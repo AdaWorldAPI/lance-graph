@@ -18,6 +18,10 @@
 //!   deltas over one borrowed base, merged on read, with saccades as alpha
 //!   overlay claims. Moved in slice S2 from
 //!   `cognitive-shader-driver/examples/thought_layers_probe.rs`.
+//!   `ThoughtTables::rebase` is the resident rebase: when W0 advances, each
+//!   surviving thought's behaviour is replayed against the new W0 and its
+//!   delta recomputed (kept, redundant and discarded, or refused for a
+//!   replan); nothing is carried, kept as history or written.
 //! - `oracle` and `fixtures` (feature `oracle`): the from-scratch reference and
 //!   the pre-registered fixtures (D-TGB-0). They are the independent oracle
 //!   every implementation is checked against, not execution, so they are off
