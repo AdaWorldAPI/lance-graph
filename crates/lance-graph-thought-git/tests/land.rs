@@ -125,7 +125,8 @@ fn a_landed_thought_commits_once_and_survivors_rebase_onto_it() {
     );
     assert_eq!(casts[0].payload, a2.to_vec());
     assert_eq!(casts[1].payload, a5.to_vec());
-    assert_eq!(tt.read(thought(1), w0[2].key), Err(Refusal::Unplaced));
+    // Not discarded before the writer settles.
+    assert_eq!(tt.read(thought(1), w0[2].key).unwrap(), a2);
 
     let mut wal = MemWal {
         head: DatasetVersion(4),
@@ -138,6 +139,9 @@ fn a_landed_thought_commits_once_and_survivors_rebase_onto_it() {
         "{outcome:?}"
     );
     assert_eq!(wal.images.len(), 1);
+    // Settled: the caller discards the landed thought.
+    tt.discard(thought(1)).unwrap();
+    assert_eq!(tt.read(thought(1), w0[2].key), Err(Refusal::Unplaced));
 
     // W0's next version is the sealed image over the old one.
     let mut next_w0 = w0.clone();
@@ -186,4 +190,44 @@ fn a_thought_equal_to_w0_lands_nothing() {
         }
     );
     assert!(wal.images.is_empty());
+}
+
+/// FAILS IF: a fenced landing has lost the thought (it must still be placed and
+/// read what it wrote), or landing it again at the current head does not
+/// commit.
+#[test]
+fn a_fenced_land_keeps_the_thought_for_a_retry() {
+    let w0 = base(4);
+    let alloc = AlphaAllocation::over(&w0);
+    let mut tt = ThoughtTables::over(&alloc, 1);
+    let t = tt.open_table().unwrap();
+    tt.place(thought(4), Placement::Table(t)).unwrap();
+    let a = changed(&w0[1], 5, 0x55);
+    tt.write(thought(4), w0[1].key, 1, &a).unwrap();
+
+    // Another landing moved the head: the frame's base is stale.
+    let mut wal = MemWal {
+        head: DatasetVersion(6),
+        images: Vec::new(),
+    };
+    let stale = CycleFrame::new(CycleId(1), DatasetVersion(5));
+    let casts = tt.land(thought(4), CycleId(1), OWNER, 0).unwrap();
+    let err = run(persist_cycle(&mut wal, stale, casts)).unwrap_err();
+    assert!(format!("{err:?}").contains("Fenced"), "{err:?}");
+    assert!(wal.images.is_empty());
+    assert_eq!(
+        tt.read(thought(4), w0[1].key).unwrap(),
+        a,
+        "the thought survived"
+    );
+
+    // Regenerate against the current head and land again.
+    let frame = CycleFrame::new(CycleId(1), wal.head);
+    let casts = tt.land(thought(4), CycleId(1), OWNER, 0).unwrap();
+    let outcome = run(persist_cycle(&mut wal, frame, casts)).unwrap();
+    assert!(
+        matches!(outcome, CommitOutcome::Committed { .. }),
+        "{outcome:?}"
+    );
+    assert_eq!(wal.images[0].1[&1], a.to_vec());
 }
