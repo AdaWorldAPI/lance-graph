@@ -39,6 +39,9 @@ use lance_graph_contract::lane_codec::{EpiLaneClass, EpiLaneSpec, LaneWidth};
 use ndarray::hpc::codec9::EpiLane9;
 use std::marker::PhantomData;
 
+#[cfg(feature = "land")]
+use lance_graph_planner::persist_sink::{CycleId, MailboxId, SweepSlot};
+
 /// One thought's writes for [`ThoughtTables::write_parallel`].
 pub type ThoughtJob = (ThoughtId, Vec<(AlphaAddr, [u8; 512])>);
 
@@ -560,6 +563,56 @@ impl<'a> ThoughtTables<'a> {
             _ => {}
         }
         Ok(())
+    }
+
+    /// Land `thought` through the canonical write path. W0 is main; landing is
+    /// the ordinary write W0 would have taken with no thought git, so this adds
+    /// nothing of its own: one [`SweepSlot`] per W0 row the thought reads
+    /// differently, its payload the full 512-byte row from the merge on read
+    /// (the artifact `LanceCycleWriter` validates), `row` the row's ordinal in
+    /// W0, `stream_position` from `first_position` up, in row order, no paired
+    /// move. The caller hands them to `seal_cycle` / `persist_cycle`, which
+    /// freezes, coalesces, hashes and commits them once. The thought is freed;
+    /// the survivors move onto the new W0 with [`rebase`](Self::rebase).
+    ///
+    /// A slot-placed thought lands only its own slot over W0.
+    ///
+    /// # Errors
+    /// [`Refusal::Unplaced`] when `thought` has no placement.
+    #[cfg(feature = "land")]
+    pub fn land(
+        &mut self,
+        thought: ThoughtId,
+        cycle: CycleId,
+        owner: MailboxId,
+        first_position: u64,
+    ) -> Result<Vec<SweepSlot>, Refusal> {
+        let p = *self.placement.get(&thought).ok_or(Refusal::Unplaced)?;
+        let mine = Self::allowed(p);
+        let mut ords: Vec<u32> = self.tables[p.table().0 as usize]
+            .deltas
+            .iter()
+            .filter(|(_, d)| d.slots & mine != 0)
+            .map(|(&o, _)| o)
+            .collect();
+        ords.sort_unstable();
+        let mut casts = Vec::with_capacity(ords.len());
+        for ord in ords {
+            let addr = self.alloc.base()[ord as usize].key;
+            // A delta exists only where the thought differs from W0 (`write`
+            // drops one that returns to the base), so every row here lands.
+            let row = self.read(thought, addr)?;
+            casts.push(SweepSlot {
+                cycle,
+                stream_position: first_position + casts.len() as u64,
+                owner,
+                row: u64::from(ord),
+                paired_move: None,
+                payload: row.to_vec(),
+            });
+        }
+        self.discard(thought)?;
+        Ok(casts)
     }
 
     /// Rebase every live thought onto a new W0, in memory. W0 advanced (a

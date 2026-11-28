@@ -16,6 +16,10 @@ lance-graph-contract = { path = "../lance-graph-contract" }
 # The canonical DR512 codec decides whether a 9-bit lane was never touched
 # (`spaces::never_touched`); the same sibling checkout as every other crate.
 ndarray = { path = "../../../ndarray", default-features = false, features = ["std"] }
+# Feature `land` only: the canonical writer's landing type (`SweepSlot`), so a
+# landed thought becomes casts for `seal_cycle` / `persist_cycle` and
+# `LanceCycleWriter`, the one writer. No store is linked here.
+lance-graph-planner = { path = "../lance-graph-planner", optional = true }
 
 [features]
 default = []
@@ -23,7 +27,15 @@ default = []
 # the independent reference every implementation is checked against, not
 # execution: off by default, so nothing on the hot path can reach them.
 oracle = []
+# Land a resident thought through the canonical write path.
+land = ["dep:lance-graph-planner"]
 
 [dev-dependencies]
 # The crate's own tests always run against the oracle.
-lance-graph-thought-git = { path = ".", features = ["oracle"] }
+lance-graph-thought-git = { path = ".", features = ["oracle", "land"] }
+tokio = { version = "1", features = ["rt"] }
+
+# One ndarray: the planner names the sibling checkout by path, crates in its
+# graph by the git coordinate.
+[patch."https://github.com/AdaWorldAPI/ndarray"]
+ndarray = { path = "../../../ndarray" }
