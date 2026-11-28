@@ -6,8 +6,9 @@
 //! pool; it has no production land, rebase or persistence pipeline.
 //!
 //! The pre-registration, written before any thought-git code existed. Its
-//! fixtures, the oracle, the slot pool (S1), the squash gate (S3a) and the
-//! receipt (S4a) moved to `lance-graph-thought-git` (D-TGB-7); what stays here
+//! fixtures, the oracle, the slot pool (S1) and the squash gate (S3a) moved to
+//! `lance-graph-thought-git` (D-TGB-7), and the D-TGB-4 receipt was removed
+//! (replay is class-governed, not receipt-based); what stays here
 //! is the pre-registration itself and the signal checks over the contract,
 //! which use the crate's fixtures:
 //!
