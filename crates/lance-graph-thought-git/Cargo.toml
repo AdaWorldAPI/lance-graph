@@ -34,6 +34,14 @@ land = ["dep:lance-graph-planner"]
 # The crate's own tests always run against the oracle.
 lance-graph-thought-git = { path = ".", features = ["oracle", "land"] }
 tokio = { version = "1", features = ["rt"] }
+# D-TGB-5 durable falsifier only (`tests/durable_reads.rs`, gated on `land`):
+# a real `LanceCycleWriter` to land through, and Lance's own `delta()` to read
+# the two versions back. Never a normal dependency.
+# `ndarray-hpc` too: lance-graph's code names `ndarray` unconditionally, so it
+# does not build with the default features off and that one missing.
+lance-graph = { path = "../lance-graph", default-features = false, features = ["planner", "ndarray-hpc"] }
+lance = { version = "14.*", default-features = false }
+futures = "0.3"
 
 # One ndarray: the planner names the sibling checkout by path, crates in its
 # graph by the git coordinate.

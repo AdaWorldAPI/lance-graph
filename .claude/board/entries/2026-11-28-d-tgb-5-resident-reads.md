@@ -44,6 +44,36 @@ table once, rebuilds no row and allocates nothing per row.
   The third passed at first, because every compared row in the fixture had a
   single slot. The fixture now writes two slots on every fifth row.
 
-**Open:** `log`, and `diff` across two durable versions checked against Lance
-`delta()`. Both read the versions W0 lands through `LanceCycleWriter`
-(D-TGB-7, owned by the Vector session), so they wait for that landing.
+**Durable half (2026-11-28).** No durable read code is written, because Git's
+reads on main already exist:
+
+- `log` is `WalSink::timeline()`;
+- `checkout` is Lance's `checkout_version`;
+- a durable `diff` reads the versions' fragments.
+
+`tests/durable_reads.rs` is the falsifier. Two thoughts land in two cycles
+through `land` → `persist_cycle` → a real `LanceCycleWriter`. The image rows
+each version added (check out both versions, scan the fragments only the later
+one holds) must equal the resident `diff(Main, t)`, with each row's bytes as
+`checkout(t)` read them before landing. Two disables were each seen red:
+
+- `land` writes W0's row instead of the thought's;
+- the reader scans every fragment, not only the added ones.
+
+Two findings measured while building it:
+
+- **Lance `delta()` cannot separate two later versions of the cycle store.**
+  The store is created without stable row ids, so Lance reports
+  `_row_created_at_version = 1` for every row, including rows written in
+  version 2. `delta()` returns the right rows from the empty store and none
+  between v1 and v2. The plan's "durable `diff` equals Lance `delta()`" holds
+  only for datasets with row-version tracking. Turning that on changes the
+  writer's storage format, which is the writer owner's decision. The test pins
+  both behaviours.
+- **`lance-graph` does not build with `default-features = false`.**
+  `graph/hydrate.rs`, `datafusion_planner/vector_ops.rs` and
+  `graph/blasgraph/hdr.rs` name `ndarray` without the `ndarray-hpc` gate. The
+  documented fallback build is broken. The dev-dependency enables
+  `ndarray-hpc` to get past it.
+
+Open: none for D-TGB-5.
