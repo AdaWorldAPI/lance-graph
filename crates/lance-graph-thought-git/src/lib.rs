@@ -35,15 +35,12 @@
 //! receipt and its simulated `VersionStore` / `CommitWitness` / `MetadataTable`
 //! were removed (each field mapped to its native home on EXO-379).
 //!
-//! W0 is what would exist with no thought git: main, persisted, borrowed as
-//! the base and never written by a thought space. W1..=63 live in memory only.
-//! So there is no separate givens table (the givens are W0's rows, read in
-//! place), and landing is an ordinary write: `ThoughtTables::land` hands back
-//! the thought's sparse row deltas, the caller writes them into W0 with
-//! `RowDelta::apply_to`, and the canonical path (batch writer cast,
-//! `LanceCycleWriter`) takes them like any other write. No commit id or
-//! witness is added. The squash of one resident thought into another is
-//! `ThoughtTables::squash` (younger slots over older). Inventory: EXO-379.
+//! W0 is main: the persisted state, borrowed as the base, never written by a
+//! thought space. W1..=63 live in memory only. So there is no separate givens
+//! table: the givens are W0's rows, read in place. The squash of one resident
+//! thought into another is `ThoughtTables::squash` (younger slots over older).
+//! What remains is the durable landing through `LanceCycleWriter`; the
+//! inventory is on EXO-379.
 
 #[cfg(feature = "oracle")]
 pub mod fixtures;

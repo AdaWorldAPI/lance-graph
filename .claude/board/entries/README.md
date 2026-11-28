@@ -25,7 +25,7 @@ index row, (3) no duplicate entry id. Checks 1 and 2 are deliberately
 opposite directions; the stranding this convention prevents shows up in
 exactly one of them, never both.
 
-715 entries, 2026-08-06 .. 2026-11-28.
+714 entries, 2026-08-06 .. 2026-11-28.
 
 | date | entry id | finding | file |
 |---|---|---|---|
@@ -36,7 +36,6 @@ exactly one of them, never both.
 | 2026-11-28 | `D-TGB-7` |  | [2026-11-28-d-tgb-7-s2-resident-spaces.md](2026-11-28-d-tgb-7-s2-resident-spaces.md) |
 | 2026-11-28 | `D-TGB-7` |  | [2026-11-28-d-tgb-7-s1-thought-git-crate.md](2026-11-28-d-tgb-7-s1-thought-git-crate.md) |
 | 2026-11-28 | `D-TGB-7` |  | [2026-11-28-d-tgb-7-probe-retired.md](2026-11-28-d-tgb-7-probe-retired.md) |
-| 2026-11-28 | `D-TGB-7` |  | [2026-11-28-d-tgb-7-landing-is-an-ordinary-write.md](2026-11-28-d-tgb-7-landing-is-an-ordinary-write.md) |
 | 2026-11-28 | `D-TGB-4` |  | [2026-11-28-d-tgb-4-receipt-retired.md](2026-11-28-d-tgb-4-receipt-retired.md) |
 | 2026-11-27 | `codegraph-unread-bodies` |  | [2026-11-27-codegraph-unread-bodies.md](2026-11-27-codegraph-unread-bodies.md) |
 | 2026-11-26 | `mailbox-lanes-retire-and-positional-lanes` |  | [2026-11-26-mailbox-lanes-retire-and-positional-lanes.md](2026-11-26-mailbox-lanes-retire-and-positional-lanes.md) |
