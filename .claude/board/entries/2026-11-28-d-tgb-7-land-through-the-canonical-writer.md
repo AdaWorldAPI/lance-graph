@@ -17,7 +17,7 @@ lead to `LanceCycleWriter`:
 - stream positions run in row order from `first_position`;
 - there is no paired move.
 
-The thought is then freed. The canonical path freezes, coalesces, hashes and
+The thought stays placed until the writer settles (corrected the same day: discarding it before `persist_cycle` lost it on `Fenced`). On `Committed` / `Reconciled` the caller discards it; on `Fenced` it rebases it onto the current head and lands again. The canonical path freezes, coalesces, hashes and
 commits the cycle once. Survivors then move onto the new W0 with
 `ThoughtTables::rebase`. No new type, writer, receipt or commit id is added.
 

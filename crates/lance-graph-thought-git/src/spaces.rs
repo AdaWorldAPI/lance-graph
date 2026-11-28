@@ -572,8 +572,14 @@ impl<'a> ThoughtTables<'a> {
     /// (the artifact `LanceCycleWriter` validates), `row` the row's ordinal in
     /// W0, `stream_position` from `first_position` up, in row order, no paired
     /// move. The caller hands them to `seal_cycle` / `persist_cycle`, which
-    /// freezes, coalesces, hashes and commits them once. The thought is freed;
-    /// the survivors move onto the new W0 with [`rebase`](Self::rebase).
+    /// freezes, coalesces, hashes and commits them once.
+    ///
+    /// The thought stays placed: it is not discarded before the writer settles
+    /// the landing. On `Committed` or `Reconciled` the caller discards it (it is
+    /// in W0 now) and moves the survivors onto the new W0 with
+    /// [`rebase`](Self::rebase). On `Fenced` the head moved: the casts are
+    /// stale, the thought is still here, and the caller rebases it onto the
+    /// current head and lands again.
     ///
     /// A slot-placed thought lands only its own slot over W0.
     ///
@@ -581,7 +587,7 @@ impl<'a> ThoughtTables<'a> {
     /// [`Refusal::Unplaced`] when `thought` has no placement.
     #[cfg(feature = "land")]
     pub fn land(
-        &mut self,
+        &self,
         thought: ThoughtId,
         cycle: CycleId,
         owner: MailboxId,
@@ -611,7 +617,6 @@ impl<'a> ThoughtTables<'a> {
                 payload: row.to_vec(),
             });
         }
-        self.discard(thought)?;
         Ok(casts)
     }
 
