@@ -39,9 +39,13 @@
 //! receipt and its simulated `VersionStore` / `CommitWitness` / `MetadataTable`
 //! were removed (each field mapped to its native home on EXO-379).
 //!
-//! The givens layer, the squash over the resident deltas and the durable
-//! landing through `LanceCycleWriter` follow in later slices; the inventory is on
-//! EXO-379.
+//! W0 is main, the persisted state, borrowed as the base; W1..=63 are
+//! resident branches, in memory only. The givens are the borrowed W0, not a
+//! hydrated population. `ThoughtTables::land` (feature `land`) turns a thought
+//! into casts for the canonical write path (`seal_cycle` / `persist_cycle` →
+//! `LanceCycleWriter`): one full 512-byte row per W0 row it changed. The
+//! survivors then move onto the new W0 with `ThoughtTables::rebase`. The
+//! inventory is on EXO-379.
 
 #[cfg(feature = "oracle")]
 pub mod fixtures;
