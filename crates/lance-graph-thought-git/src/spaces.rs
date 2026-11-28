@@ -562,6 +562,72 @@ impl<'a> ThoughtTables<'a> {
         Ok(())
     }
 
+    /// Rebase every live thought onto a new W0, in memory. W0 advanced (a
+    /// landing made a new version), so each surviving thought replays its own
+    /// deterministic behaviour against the new W0 and its sparse delta is
+    /// recomputed by [`write`](Self::write) against the new base. Old deltas
+    /// are not carried or merged.
+    ///
+    /// `behaviour` is the participant's recompute hook (the class-declared
+    /// behaviour of the thought; admitting it is the caller's): given the
+    /// thought and the new W0, it returns the rows the thought concludes, or
+    /// `None` when its admission conditions no longer hold. Per thought:
+    ///
+    /// - still admissible and still different from W0: kept, same placement;
+    /// - every row now equals W0: redundant, discarded;
+    /// - `None`, or a write the placement refuses: refused, for the caller to
+    ///   replan; not carried.
+    ///
+    /// Returns the tables over the new W0 and three DR64 masks over the
+    /// thoughts' W addresses: `(next, kept, redundant, refused)`. The old
+    /// tables are consumed; no branch history is kept and nothing is written
+    /// outside memory.
+    pub fn rebase<'b>(
+        self,
+        alloc: &'b AlphaAllocation<'b>,
+        cycle: u32,
+        mut behaviour: impl FnMut(ThoughtId, &'b AlphaAllocation<'b>) -> Option<RowWrites>,
+    ) -> (ThoughtTables<'b>, u64, u64, u64) {
+        let mut next = ThoughtTables::over(alloc, cycle);
+        for _ in 0..self.tables.len() {
+            // Same table count as before, so every placement is valid again.
+            let _ = next.open_table();
+        }
+        let mut thoughts: Vec<(ThoughtId, Placement)> =
+            self.placement.iter().map(|(&t, &p)| (t, p)).collect();
+        thoughts.sort_unstable_by_key(|(t, _)| *t);
+        let (mut kept, mut redundant, mut refused) = (0u64, 0u64, 0u64);
+        for (t, p) in thoughts {
+            let bit = 1u64 << t.index;
+            let Some(rows) = behaviour(t, alloc) else {
+                refused |= bit;
+                continue;
+            };
+            if next.place(t, p).is_err() {
+                refused |= bit;
+                continue;
+            }
+            let ok = rows
+                .iter()
+                .all(|(addr, row)| next.write(t, *addr, 0, row).is_ok());
+            // Redundant: every row the thought concludes now reads as W0.
+            let differs = rows.iter().any(|(a, _)| {
+                next.ordinal(*a)
+                    .is_ok_and(|o| next.read(t, *a).ok() != Some(next.base_row(o)))
+            });
+            if !ok {
+                let _ = next.discard(t);
+                refused |= bit;
+            } else if !differs {
+                let _ = next.discard(t);
+                redundant |= bit;
+            } else {
+                kept |= bit;
+            }
+        }
+        (next, kept, redundant, refused)
+    }
+
     /// Bytes stored across all tables.
     #[must_use]
     pub fn stored_bytes(&self) -> usize {
@@ -649,6 +715,71 @@ mod tests {
         let mut b = row_bytes(r);
         b[slot * SLOT + 3] ^= x;
         b
+    }
+
+    /// Rebase onto a new W0: the surviving thought's behaviour is replayed and
+    /// its delta recomputed against the new base, so it sees what landed and
+    /// keeps its own conclusion; a thought W0 now already holds is redundant;
+    /// a thought whose admission no longer holds is refused.
+    #[test]
+    fn rebase_recomputes_discards_the_redundant_and_refuses() {
+        let old = base(4);
+        let alloc = AlphaAllocation::over(&old);
+        let mut tt = ThoughtTables::over(&alloc, 1);
+        for i in 0..3 {
+            let t = tt.open_table().unwrap();
+            tt.place(thought(i + 1), Placement::Table(t)).unwrap();
+        }
+        // Thought 1 sets slot 3 of row 1 to 0x77 in place.
+        let set3 = |r: &[u8; 512]| {
+            let mut b = *r;
+            b[3 * SLOT + 3] = 0x77;
+            b
+        };
+        tt.write(thought(1), old[1].key, 1, &set3(&row_bytes(&old[1])))
+            .unwrap();
+        // Thought 2 concludes slot 6 of row 2; thought 3 requires slot 4 of
+        // row 3 to stay as it was.
+        let t2 = changed(&old[2], 6, 0x22);
+        tt.write(thought(2), old[2].key, 1, &t2).unwrap();
+        let t3 = changed(&old[3], 7, 0x33);
+        tt.write(thought(3), old[3].key, 1, &t3).unwrap();
+
+        // W0 advances: slots 3 and 5 of row 1 change, row 2 takes thought 2's
+        // conclusion, slot 4 of row 3 changes.
+        // Byte 3 of slot `s` inside the value region (slots 2..).
+        let at = |s: usize| (s - 2) * SLOT + 3;
+        let mut new = old.clone();
+        new[1].value[at(3)] ^= 0x01;
+        new[1].value[at(5)] ^= 0x10;
+        new[2].value[at(6)] ^= 0x22;
+        new[3].value[at(4)] ^= 0x44;
+        let old_slot4 = row_bytes(&old[3])[4 * SLOT..5 * SLOT].to_vec();
+        let alloc2 = AlphaAllocation::over(&new);
+
+        let (next, kept, redundant, refused) = tt.rebase(&alloc2, 2, |t, a| {
+            let w0 = |i: usize| row_bytes(&a.base()[i]);
+            match t.index {
+                1 => Some(vec![(a.base()[1].key, set3(&w0(1)))]),
+                2 => Some(vec![(a.base()[2].key, t2)]),
+                3 => (w0(3)[4 * SLOT..5 * SLOT] == old_slot4[..])
+                    .then(|| vec![(a.base()[3].key, t3)]),
+                _ => None,
+            }
+        });
+        assert_eq!((kept, redundant, refused), (1 << 1, 1 << 2, 1 << 3));
+        assert_eq!(
+            next.read(thought(1), new[1].key).unwrap(),
+            set3(&row_bytes(&new[1])),
+            "sees the landed slot 5 and keeps its slot 3"
+        );
+        assert_eq!(
+            next.stored_bytes(),
+            SLOT,
+            "one recomputed slot, nothing carried"
+        );
+        assert_eq!(next.read(thought(2), new[2].key), Err(Refusal::Unplaced));
+        assert_eq!(next.read(thought(3), new[3].key), Err(Refusal::Unplaced));
     }
 
     /// Negative control: a thought that concludes the base stores nothing, but
