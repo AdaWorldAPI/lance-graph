@@ -173,6 +173,34 @@ impl RowDelta {
     pub fn stored_bytes(&self) -> usize {
         self.words.len() * SLOT
     }
+
+    /// XOR this delta into `row` in place: the write W0 would have taken had
+    /// the thinker written its conclusion directly, with no thought git.
+    ///
+    /// # Errors
+    /// [`Refusal::KeyChanged`] when the delta touches the key slot; `row` is
+    /// then left unchanged.
+    pub fn apply_to(&self, row: &mut NodeRow) -> Result<(), Refusal> {
+        if self.slots & KEY_SLOT != 0 {
+            return Err(Refusal::KeyChanged);
+        }
+        let mut k = 0;
+        for s in 1..SLOTS {
+            if self.slots & (1 << s) == 0 {
+                continue;
+            }
+            let dst: &mut [u8] = if s == 1 {
+                row.edges.as_bytes_mut()
+            } else {
+                &mut row.value[(s - 2) * SLOT..(s - 1) * SLOT]
+            };
+            for (d, x) in dst.iter_mut().zip(self.words[k]) {
+                *d ^= x;
+            }
+            k += 1;
+        }
+        Ok(())
+    }
 }
 
 /// The 512 bytes of a row, little-endian as laid out.
@@ -564,6 +592,32 @@ impl<'a> ThoughtTables<'a> {
         Ok(())
     }
 
+    /// Land `thought`: hand back its changes as `(row ordinal in the base,
+    /// delta)`, in ordinal order, and free it. W0 is what would exist with no
+    /// thought git, so landing adds nothing of its own: the caller writes each
+    /// delta into W0 with [`RowDelta::apply_to`] and the canonical path
+    /// (batch writer cast, `LanceCycleWriter`) takes it as an ordinary
+    /// sparse write. No commit id, no witness, no extra row.
+    ///
+    /// The base is borrowed, so W0 can only be written once these tables are
+    /// dropped. A slot-placed thought lands only its own slot; the thoughts
+    /// sharing its table keep theirs.
+    ///
+    /// # Errors
+    /// [`Refusal::Unplaced`] when `thought` has no placement.
+    pub fn land(&mut self, thought: ThoughtId) -> Result<Vec<(u32, RowDelta)>, Refusal> {
+        let p = *self.placement.get(&thought).ok_or(Refusal::Unplaced)?;
+        let mine = Self::allowed(p);
+        let mut out: Vec<(u32, RowDelta)> = self.tables[p.table().0 as usize]
+            .deltas
+            .iter()
+            .filter_map(|(&o, d)| d.restrict(mine).map(|d| (o, d)))
+            .collect();
+        out.sort_unstable_by_key(|(o, _)| *o);
+        self.discard(thought)?;
+        Ok(out)
+    }
+
     /// Squash `from` into `into`, in memory (W1..=63 only; W0 is the
     /// persisted base and is never written here). Both thoughts hold deltas
     /// against the same base, so each row `from` wrote becomes, slot by slot,
@@ -715,6 +769,69 @@ mod tests {
         let mut b = row_bytes(r);
         b[slot * SLOT + 3] ^= x;
         b
+    }
+
+    /// Landing yields exactly the rows a direct write would have produced:
+    /// applying the landed deltas to W0 equals writing what the thought read,
+    /// including the edge slot; untouched rows stay; the thought is freed.
+    #[test]
+    fn landing_equals_the_direct_write() {
+        let rows = base(8);
+        let alloc = AlphaAllocation::over(&rows);
+        let mut tt = ThoughtTables::over(&alloc, 1);
+        let t = tt.open_table().unwrap();
+        tt.place(thought(1), Placement::Table(t)).unwrap();
+        let mut a = changed(&rows[2], 1, 0x5A);
+        a[9 * SLOT + 3] ^= 0x11;
+        let b = changed(&rows[5], 31, 0x22);
+        tt.write(thought(1), rows[2].key, 1, &a).unwrap();
+        tt.write(thought(1), rows[5].key, 1, &b).unwrap();
+        let landed = tt.land(thought(1)).unwrap();
+        assert_eq!(tt.read(thought(1), rows[2].key), Err(Refusal::Unplaced));
+        drop(tt);
+
+        let mut w0 = rows.clone();
+        for (ord, d) in &landed {
+            d.apply_to(&mut w0[*ord as usize]).unwrap();
+        }
+        assert_eq!(landed.iter().map(|(o, _)| *o).collect::<Vec<_>>(), [2, 5]);
+        assert_eq!(row_bytes(&w0[2]), a);
+        assert_eq!(row_bytes(&w0[5]), b);
+        for i in [0, 1, 3, 4, 6, 7] {
+            assert_eq!(row_bytes(&w0[i]), row_bytes(&rows[i]), "row {i} untouched");
+        }
+    }
+
+    /// A slot-placed thought lands its slot only; the thought sharing the
+    /// table is not landed and still reads its own change.
+    #[test]
+    fn landing_a_slot_leaves_the_table_mates() {
+        let rows = base(4);
+        let alloc = AlphaAllocation::over(&rows);
+        let mut tt = ThoughtTables::over(&alloc, 1);
+        let shared = tt.open_table().unwrap();
+        tt.place(thought(1), Placement::Slot(shared, 3)).unwrap();
+        tt.place(thought(2), Placement::Slot(shared, 4)).unwrap();
+        let a = changed(&rows[1], 3, 0x11);
+        let b = changed(&rows[1], 4, 0x22);
+        tt.write(thought(1), rows[1].key, 1, &a).unwrap();
+        tt.write(thought(2), rows[1].key, 1, &b).unwrap();
+        let landed = tt.land(thought(1)).unwrap();
+        assert_eq!(landed.len(), 1);
+        assert_eq!(landed[0].1.slots, 1 << 3);
+        assert_eq!(tt.read(thought(2), rows[1].key).unwrap(), b);
+    }
+
+    /// A delta that touches the key is refused and leaves the row as it was.
+    #[test]
+    fn applying_a_key_delta_is_refused() {
+        let rows = base(2);
+        let mut key = row_bytes(&rows[0]);
+        key[0] ^= 1;
+        let d = RowDelta::between(&row_bytes(&rows[0]), &key).unwrap();
+        let mut r = rows[0];
+        assert_eq!(d.apply_to(&mut r), Err(Refusal::KeyChanged));
+        assert_eq!(row_bytes(&r), row_bytes(&rows[0]));
     }
 
     /// Squash with `from` the younger: per slot the younger wins, the older
