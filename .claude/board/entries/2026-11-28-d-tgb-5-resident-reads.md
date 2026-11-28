@@ -76,4 +76,18 @@ Two findings measured while building it:
   documented fallback build is broken. The dev-dependency enables
   `ndarray-hpc` to get past it.
 
+DECISION (owner, 2026-11-28): the canonical Lance storage format is not
+changed to make `delta()` meet the older "durable `diff` equals Lance `delta()`"
+requirement. The limitation is recorded here. Durable diffs use the existing
+version semantics: check out both versions and read the fragments the later
+one added.
+
+**Known-answer fixture KAF-1.** The `diff` optimization is kept as a fixture for
+structural learning: `crates/lance-graph-thought-git/fixtures/kaf-1-base-cancellation/`.
+It holds `before.rs` (#2235 as shipped), `after.rs` (#2237), and the law
+`(B ⊕ D_a) = (B ⊕ D_b) ⟺ D_a = D_b`, together with the two representation
+conditions the law needs (canonical deltas; slot restriction). Its oracle is the
+test `delta_comparison_equals_row_comparison`. It is the first input for the
+CodeGraph self-learning experiment.
+
 Open: none for D-TGB-5.

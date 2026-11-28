@@ -389,7 +389,9 @@ mod tests {
     }
 
     /// The reference `diff` (#2235 as first shipped): rebuild both rows and
-    /// compare them. Kept only to check the delta comparison against it.
+    /// compare them. Kept to check the delta comparison against it, and as the
+    /// executable oracle of the known-answer fixture
+    /// `fixtures/kaf-1-base-cancellation/`.
     fn diff_by_rows(tt: &ThoughtTables<'_>, a: Head, b: Head) -> AlphaMask {
         let n = tt.alloc.base().len();
         let mut words = vec![0u64; n.div_ceil(64)];
