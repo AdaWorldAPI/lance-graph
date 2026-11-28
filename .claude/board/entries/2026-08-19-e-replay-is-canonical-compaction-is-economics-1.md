@@ -28,3 +28,4 @@ description. Corrects the gating framing in
 `E-RP-SEAL-PASS1-THE-MAXIM-WORKED-1` (its findings stand; their
 consequence inverts — M2/M12 are reasons compaction stays off).
 
+⊘ 2026-11-28 (operator): **there is no compaction.** Where this text says compaction is "optional storage economics" or might "ever be enabled", read: it is never done. Sealed versions stay as written, so replay stays implicit deterministic computation from any version.

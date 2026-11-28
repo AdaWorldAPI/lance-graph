@@ -1,5 +1,7 @@
 # RP-SEAL Consolidation — First Independent Pass (2026-08-19)
 
+> ⊘ 2026-11-28 (operator): **there is no compaction.** Where this text says compaction is "optional storage economics" or might "ever be enabled", read: it is never done. Sealed versions stay as written, so replay stays implicit deterministic computation from any version. The compaction design items below (M2, M3, the Tier 2/3 layout items, the open seams) are historical.
+
 > Consolidation of the 15-researcher independent pass mandated by
 > `.claude/plans/erasure-seals-compaction-research-v1.md` (§12–§13).
 > Run `wf_ca974718-1b4`: 15/15 cells completed, 0 errors, 0 empty results,
