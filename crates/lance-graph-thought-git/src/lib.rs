@@ -8,8 +8,10 @@
 //! crosses the durable boundary, and it lands through the one canonical writer
 //! (`LanceCycleWriter`), never a second one.
 //!
-//! This crate is filled by migration from `crates/thought-git-probe`, one slice
-//! at a time, each slice moving code rather than copying it:
+//! It was filled by migration from the retired `thought-git-probe`, one slice
+//! at a time, each slice moving code rather than copying it; the probe's
+//! signal checks (`tests/signals.rs`) and its `PREREGISTRATION.md` now live
+//! here too:
 //!
 //! - [`slots`]: the slot pool (D-TGB-1), moved in slice S1.
 //! - [`spaces`]: the resident thought spaces (D-HL-5/7): sparse per-slot XOR
