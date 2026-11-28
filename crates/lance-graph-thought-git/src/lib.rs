@@ -35,9 +35,12 @@
 //! receipt and its simulated `VersionStore` / `CommitWitness` / `MetadataTable`
 //! were removed (each field mapped to its native home on EXO-379).
 //!
-//! The givens layer, the squash over the resident deltas and the durable
-//! landing through `LanceCycleWriter` follow in later slices; the inventory is on
-//! EXO-379.
+//! W0 is main: the persisted state, borrowed as the base, never written by a
+//! thought space. W1..=63 live in memory only. So there is no separate givens
+//! table: the givens are W0's rows, read in place. The squash of one resident
+//! thought into another is `ThoughtTables::squash` (younger slots over older).
+//! What remains is the durable landing through `LanceCycleWriter`; the
+//! inventory is on EXO-379.
 
 #[cfg(feature = "oracle")]
 pub mod fixtures;
