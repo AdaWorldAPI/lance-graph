@@ -35,21 +35,3 @@ lance-graph = { path = "../lance-graph", default-features = false, features = ["
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
 tempfile = "3"
-# The class-governed replay proof (tests/class_governed_replay.rs): DT64
-# admits a behaviour-class method, R2IL executes it natively over mask-RISC,
-# thought-git holds the resident W1 overlay, and the population lands and is
-# read back through the LanceCycleWriter above.
-lance-graph-r2il = { path = "../lance-graph-r2il" }
-lance-graph-mask-risc = { path = "../lance-graph-mask-risc" }
-lance-graph-thought-git = { path = "../lance-graph-thought-git" }
-ogar-loco = { git = "https://github.com/AdaWorldAPI/OGAR", branch = "main" }
-ogar-r2il = { git = "https://github.com/AdaWorldAPI/OGAR", branch = "main" }
-
-# [patch] applies only at a workspace root, so this crate repeats the root's:
-# OGAR's crates take the contract from lance-graph by git, and mask-RISC takes
-# ndarray by git; both resolve to the one sibling checkout already used here.
-[patch."https://github.com/AdaWorldAPI/lance-graph"]
-lance-graph-contract = { path = "../lance-graph-contract" }
-
-[patch."https://github.com/AdaWorldAPI/ndarray"]
-ndarray = { path = "../../../ndarray" }
