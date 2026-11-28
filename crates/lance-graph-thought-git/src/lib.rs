@@ -38,11 +38,13 @@
 //! W0 is what would exist with no thought git: main, persisted, borrowed as
 //! the base and never written by a thought space. W1..=63 live in memory only.
 //! So there is no separate givens table (the givens are W0's rows, read in
-//! place), and landing is an ordinary write: `ThoughtTables::land` hands back
-//! the thought's sparse row deltas, the caller writes them into W0 with
+//! place), and landing is an ordinary write: `ThoughtTables::land` takes a
+//! DR64 selection of thoughts by their CE64 W address, squashes them (two that
+//! disagree on a slot are refused) and hands back the sparse row deltas, the caller writes them into W0 with
 //! `RowDelta::apply_to`, and the canonical path (batch writer cast,
 //! `LanceCycleWriter`) takes them like any other write. No commit id or
-//! witness is added. The squash of one resident thought into another is
+//! witness is added. Thoughts left out of the selection stay as counterfactual
+//! branches, kept by choice. The squash of one resident thought into another is
 //! `ThoughtTables::squash` (younger slots over older). Inventory: EXO-379.
 
 #[cfg(feature = "oracle")]

@@ -32,7 +32,7 @@
 //! write it; that is a compile-time property and has no test (a test of it
 //! could not fail).
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use lance_graph_contract::alpha::{AlphaAddr, AlphaAllocation, AlphaMask, AlphaOverlay};
 use lance_graph_contract::canonical_node::NodeRow;
@@ -102,6 +102,9 @@ pub enum Refusal {
     /// The class declares no lane layout, or a different one than the write
     /// was compiled for.
     LaneLayout,
+    /// Two thoughts selected for landing changed the same slot of a row to
+    /// different bytes.
+    Divergence,
 }
 
 /// One row's change against the base: the slots that differ and their XOR.
@@ -592,29 +595,85 @@ impl<'a> ThoughtTables<'a> {
         Ok(())
     }
 
-    /// Land `thought`: hand back its changes as `(row ordinal in the base,
-    /// delta)`, in ordinal order, and free it. W0 is what would exist with no
-    /// thought git, so landing adds nothing of its own: the caller writes each
-    /// delta into W0 with [`RowDelta::apply_to`] and the canonical path
-    /// (batch writer cast, `LanceCycleWriter`) takes it as an ordinary
-    /// sparse write. No commit id, no witness, no extra row.
+    /// Land a selection of thoughts. `selection` is a DR64 mask over the 64
+    /// thought addresses: bit `i` is W = `i`, the address a thought already
+    /// carries in its `CausalEdge64` witness bits (53..58, `w_slot()`) and as
+    /// its slot index. Bit 0 is W0, which cannot be selected. The selected thoughts are
+    /// squashed together and handed back as `(row ordinal in the base,
+    /// delta)`, in ordinal order; they are freed. The thoughts left out stay
+    /// as they are: counterfactual branches over the base they branched from,
+    /// kept by choice, as an unmerged branch is kept in git.
     ///
-    /// The base is borrowed, so W0 can only be written once these tables are
-    /// dropped. A slot-placed thought lands only its own slot; the thoughts
-    /// sharing its table keep theirs.
+    /// The squash is the D-TGA-5 gate's divergence rule over the resident
+    /// deltas: every slot a selected thought changed is taken, and two
+    /// selected thoughts that changed the same slot of a row to different
+    /// bytes are refused. A slot-placed thought contributes only its slot.
+    ///
+    /// W0 is what would exist with no thought git, so landing adds nothing of
+    /// its own: the caller writes each delta into W0 with
+    /// [`RowDelta::apply_to`] and the canonical path (batch writer cast,
+    /// `LanceCycleWriter`) takes it as an ordinary sparse write. No commit id,
+    /// no witness, no extra row. The base is borrowed, so W0's next version is
+    /// written once these tables are dropped.
     ///
     /// # Errors
-    /// [`Refusal::Unplaced`] when `thought` has no placement.
-    pub fn land(&mut self, thought: ThoughtId) -> Result<Vec<(u32, RowDelta)>, Refusal> {
-        let p = *self.placement.get(&thought).ok_or(Refusal::Unplaced)?;
-        let mine = Self::allowed(p);
-        let mut out: Vec<(u32, RowDelta)> = self.tables[p.table().0 as usize]
-            .deltas
-            .iter()
-            .filter_map(|(&o, d)| d.restrict(mine).map(|d| (o, d)))
+    /// [`Refusal::BadSlot`] when bit 0 is set; [`Refusal::Unplaced`] when a
+    /// selected position holds no live thought; [`Refusal::Divergence`] when
+    /// two selected thoughts disagree on a slot. Nothing changes on error.
+    pub fn land(&mut self, selection: u64) -> Result<Vec<(u32, RowDelta)>, Refusal> {
+        if selection & 1 != 0 {
+            return Err(Refusal::BadSlot);
+        }
+        let mut chosen: Vec<ThoughtId> = self
+            .placement
+            .keys()
+            .filter(|t| selection >> t.index & 1 == 1)
+            .copied()
             .collect();
-        out.sort_unstable_by_key(|(o, _)| *o);
-        self.discard(thought)?;
+        chosen.sort_unstable();
+        if chosen.len() != selection.count_ones() as usize {
+            return Err(Refusal::Unplaced);
+        }
+        let mut ords = BTreeSet::new();
+        for t in &chosen {
+            let p = self.placement[t];
+            let mine = Self::allowed(p);
+            ords.extend(
+                self.tables[p.table().0 as usize]
+                    .deltas
+                    .iter()
+                    .filter(|(_, d)| d.slots & mine != 0)
+                    .map(|(&o, _)| o),
+            );
+        }
+        let mut out = Vec::with_capacity(ords.len());
+        for ord in ords {
+            let addr = self.alloc.base()[ord as usize].key;
+            let base = self.base_row(ord);
+            let mut row = base;
+            let mut taken = 0u32;
+            for t in &chosen {
+                let view = self.read(*t, addr)?;
+                let changed = RowDelta::between(&base, &view).map_or(0, |d| d.slots);
+                for s in (0..SLOTS).filter(|s| changed & (1 << s) != 0) {
+                    let r = s * SLOT..(s + 1) * SLOT;
+                    if taken & (1 << s) != 0 {
+                        if row[r.clone()] != view[r] {
+                            return Err(Refusal::Divergence);
+                        }
+                    } else {
+                        row[r.clone()].copy_from_slice(&view[r]);
+                        taken |= 1 << s;
+                    }
+                }
+            }
+            if let Some(d) = RowDelta::between(&base, &row) {
+                out.push((ord, d));
+            }
+        }
+        for t in chosen {
+            self.discard(t)?;
+        }
         Ok(out)
     }
 
@@ -786,7 +845,7 @@ mod tests {
         let b = changed(&rows[5], 31, 0x22);
         tt.write(thought(1), rows[2].key, 1, &a).unwrap();
         tt.write(thought(1), rows[5].key, 1, &b).unwrap();
-        let landed = tt.land(thought(1)).unwrap();
+        let landed = tt.land(1 << 1).unwrap();
         assert_eq!(tt.read(thought(1), rows[2].key), Err(Refusal::Unplaced));
         drop(tt);
 
@@ -816,10 +875,67 @@ mod tests {
         let b = changed(&rows[1], 4, 0x22);
         tt.write(thought(1), rows[1].key, 1, &a).unwrap();
         tt.write(thought(2), rows[1].key, 1, &b).unwrap();
-        let landed = tt.land(thought(1)).unwrap();
+        let landed = tt.land(1 << 1).unwrap();
         assert_eq!(landed.len(), 1);
         assert_eq!(landed[0].1.slots, 1 << 3);
         assert_eq!(tt.read(thought(2), rows[1].key).unwrap(), b);
+    }
+
+    /// A selection of two thoughts lands as one squash: disjoint slots and an
+    /// agreeing slot both land, both are freed, and the thought left out keeps
+    /// its counterfactual and still reads it.
+    #[test]
+    fn landing_a_selection_squashes_it_and_keeps_the_rest() {
+        let rows = base(4);
+        let alloc = AlphaAllocation::over(&rows);
+        let mut tt = ThoughtTables::over(&alloc, 1);
+        let (ta, tb, tc) = (
+            tt.open_table().unwrap(),
+            tt.open_table().unwrap(),
+            tt.open_table().unwrap(),
+        );
+        tt.place(thought(2), Placement::Table(ta)).unwrap();
+        tt.place(thought(5), Placement::Table(tb)).unwrap();
+        tt.place(thought(9), Placement::Table(tc)).unwrap();
+        let mut a = changed(&rows[1], 3, 0x11);
+        a[6 * SLOT + 3] ^= 0x66;
+        let mut b = changed(&rows[1], 4, 0x22);
+        b[6 * SLOT + 3] ^= 0x66;
+        let c = changed(&rows[1], 3, 0x77);
+        tt.write(thought(2), rows[1].key, 1, &a).unwrap();
+        tt.write(thought(5), rows[1].key, 1, &b).unwrap();
+        tt.write(thought(9), rows[1].key, 1, &c).unwrap();
+
+        let landed = tt.land(1 << 2 | 1 << 5).unwrap();
+        assert_eq!(landed.len(), 1);
+        assert_eq!(landed[0].1.slots, 1 << 3 | 1 << 4 | 1 << 6);
+        assert_eq!(tt.read(thought(2), rows[1].key), Err(Refusal::Unplaced));
+        assert_eq!(tt.read(thought(5), rows[1].key), Err(Refusal::Unplaced));
+        assert_eq!(tt.read(thought(9), rows[1].key).unwrap(), c);
+    }
+
+    /// Two selected thoughts that changed one slot differently are refused,
+    /// and nothing changes; selecting W0 or an empty position is refused too.
+    #[test]
+    fn landing_a_divergent_selection_is_refused() {
+        let rows = base(4);
+        let alloc = AlphaAllocation::over(&rows);
+        let mut tt = ThoughtTables::over(&alloc, 1);
+        let (ta, tb) = (tt.open_table().unwrap(), tt.open_table().unwrap());
+        tt.place(thought(2), Placement::Table(ta)).unwrap();
+        tt.place(thought(5), Placement::Table(tb)).unwrap();
+        let a = changed(&rows[1], 3, 0x11);
+        let b = changed(&rows[1], 3, 0x22);
+        tt.write(thought(2), rows[1].key, 1, &a).unwrap();
+        tt.write(thought(5), rows[1].key, 1, &b).unwrap();
+        let before = tt.stored_bytes();
+
+        assert_eq!(tt.land(1 << 2 | 1 << 5), Err(Refusal::Divergence));
+        assert_eq!(tt.land(1 | 1 << 2), Err(Refusal::BadSlot));
+        assert_eq!(tt.land(1 << 2 | 1 << 7), Err(Refusal::Unplaced));
+        assert_eq!(tt.stored_bytes(), before);
+        assert_eq!(tt.read(thought(2), rows[1].key).unwrap(), a);
+        assert_eq!(tt.read(thought(5), rows[1].key).unwrap(), b);
     }
 
     /// A delta that touches the key is refused and leaves the row as it was.
