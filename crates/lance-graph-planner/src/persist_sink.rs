@@ -660,8 +660,8 @@ pub struct Recovered {
 /// remains the layout courtesy — but it is no longer the correctness carrier:
 /// arbitrary physical placement, fragmentation, or scan order recovers
 /// identically, because this function sorts the owner's landings by their own
-/// coordinates before walking. Compaction is irrelevant to this path (optional
-/// storage economics, never semantic repair).
+/// coordinates before walking. There is no compaction, so nothing ever
+/// rewrites or repairs the sealed landings this path reads.
 ///
 /// The watermark — not phase equality — is the idempotence key
 /// (the Rubicon lifecycle is cyclic). Above the watermark the chain must be
@@ -1066,8 +1066,8 @@ mod tests {
     // PHYSICAL ITERATION ORDER MUST NOT DEFINE SEMANTIC REPLAY ORDER. The target
     // architecture allows arbitrary physical placement/fragmentation; replay is
     // ordered by the durable canonical coordinates (cycle, stream_position) —
-    // never by scan order, and never repaired by compaction (compaction is
-    // optional storage economics, outside the correctness path entirely).
+    // never by scan order. There is no compaction, so nothing ever rewrites
+    // or repairs what the scan returns.
     // Companion to `scan_sealed_does_not_repair_order_on_read`: the SCAN stays a
     // raw physical read; the CANONICAL projection happens at replay.
 
