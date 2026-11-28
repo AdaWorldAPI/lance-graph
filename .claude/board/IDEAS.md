@@ -85,6 +85,15 @@ Agents filter by `@`-mention or domain to see what's theirs.
 
 ## Open Ideas
 
+## 2026-11-28 — Deliberate rebase: replay thought A over thought B before a squash
+
+`[P2 domain:thought-git D-TGB-7]`
+
+The autonomous rebase (`ThoughtTables::rebase`, #2232) replays surviving thoughts onto the advanced W0. The same contract allows a deliberate one: replay A against B's view, in memory, to see what A becomes when B is provisionally accepted, then squash, keep or discard. A over B need not equal B over A; the difference exposes a dependency between the two hypotheses before a synthesis is committed (MedCare: test what one hypothesis becomes under another). Keep it resident, Git semantics and DR64/CE64 addressing unchanged. **Next probe:** two thoughts whose behaviours read each other's slots; show A-over-B and B-over-A differ on one row and agree on a row neither reads. **Kill:** a base other than W0 cannot be lent without a copy (then it waits on a view type). Not in the D-TGB-7 migration scope.
+
+**Fruit:** High-signal
+**Status:** Open.
+
 ## 2026-11-22 — Train D-EPI-COT C3c on "the ablation discriminated", read from the ledger's sensitivity
 
 `[P1 domain:epistemic D-EPI-COT C3c]`
