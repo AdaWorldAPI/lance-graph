@@ -37,7 +37,7 @@ Thought-Git owns the rest: identity, slot, provenance, admission and order.
 | PR | enqueue in `MergeQueue` (D-TGA-6). A PR record = `ThoughtCommitId` + base `DurableRef` + receipt plan | none | MISSING (D-TGA-6, EXO-148) |
 | checks | deterministic, rerunnable gates, each a named refusal (§2) | participant validation | partly shipped (lab + code) |
 | review | authorization, never computation: MUL/Rubicon gate and revision gate G1–G7 | none | gate exists (probe `the_mul_gate_decides_whether_the_write_crosses`); wiring open |
-| rebase | D-TGA-3 (DRed) for derived facts; replace-and-recompute only under §3 | participant recompute against the current W0 | Codegraph lab shipped (F-LAND); DRed MISSING |
+| rebase | D-TGA-3 (DRed) for derived facts; replace-and-recompute only under §3. Resident: `ThoughtTables::rebase` (2026-11-28) replays onto a base; autonomous = onto the advanced W0, deliberate = thought onto thought (not built) | participant recompute against the base (the current W0, or another thought's view) | Codegraph lab shipped (F-LAND); resident autonomous rebase shipped (#2232); branch-to-branch OPEN; DRed MISSING |
 | squash | `squash_gate` / `protected_squash` (D-TGA-5/5D), under G8 for bag cells | none | value cells shipped (lab); bag cells contract only (§4) |
 | merge/land | D-TGA-4 (up to date before landing) + D-TGB-3 (`LanceCycleWriter`), published per G10 | participant apply (infallible after its fence) | Codegraph apply + fence shipped (lab); durable land MISSING |
 | receipt/replay | D-TGB-4 `Receipt`, `MetadataTable`, `CommitWitness` | participant program id + provenance (Codegraph: PROV, `binary-lanes` §8) | lab shipped; durable MISSING (EXO-148) |
