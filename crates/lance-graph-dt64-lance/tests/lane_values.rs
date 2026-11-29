@@ -29,7 +29,9 @@ fn table() -> Table {
 }
 
 fn words(seed: u64) -> Vec<u64> {
-    (0..64).map(|i| seed.wrapping_mul(31).wrapping_add(i)).collect()
+    (0..64)
+        .map(|i| seed.wrapping_mul(31).wrapping_add(i))
+        .collect()
 }
 
 /// FAILS IF: a lane tile lands at another address than its binding resolved,
@@ -79,7 +81,9 @@ async fn lane_tiles_land_with_the_advance_and_restore_as_of_their_last_cycle() {
     // Genesis plus two advances: one Lance version each.
     assert_eq!(exit.sink.head().0, head.0 + 3);
 
-    let r = restore(&exit.sink, OWNER, VersionClock::new()).await.unwrap();
+    let r = restore(&exit.sink, OWNER, VersionClock::new())
+        .await
+        .unwrap();
     assert_eq!(r.last, RouteVersion(2));
     assert_eq!(r.lanes.len(), 2);
     assert_eq!(r.lanes[&(lane(f_n), 0)], (n2.clone(), p2.to_vec()));

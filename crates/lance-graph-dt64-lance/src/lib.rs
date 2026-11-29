@@ -102,6 +102,9 @@ fn lane_row(lane: u16, tile: TileId, part: u64) -> u64 {
 /// `presence` one bit per value, `values.len() / 64` words.
 pub type LaneTile<'a> = (u8, TileId, &'a [u64], &'a [u64]);
 
+/// Restored lane tiles: `(lane, tile) → (values, presence)`.
+pub type LaneTiles = BTreeMap<(u16, TileId), (Vec<u64>, Vec<u64>)>;
+
 fn parts(width: Width) -> u64 {
     match width {
         Width::W64 => 1,
@@ -540,7 +543,7 @@ impl MapLog {
 /// `words` little-endian in one cast, the rest zero.
 fn words_payload(words: &[u64]) -> Vec<u8> {
     let mut p = vec![0u8; CAST_BYTES];
-    for (slot, w) in p.chunks_exact_mut(8).zip(words) {
+    for (slot, w) in p.as_chunks_mut::<8>().0.iter_mut().zip(words) {
         slot.copy_from_slice(&w.to_le_bytes());
     }
     p
@@ -570,7 +573,7 @@ pub struct Restored {
     /// Every lane tile the store holds, as of the last cycle that wrote it:
     /// `(lane, tile) → (values, presence)`, keyed by the lane address it was
     /// landed at.
-    pub lanes: BTreeMap<(u16, TileId), (Vec<u64>, Vec<u64>)>,
+    pub lanes: LaneTiles,
 }
 
 /// Why a restore failed.
@@ -797,11 +800,9 @@ fn changes_of(
 }
 
 /// The lane tiles one cycle wrote: `(lane, tile) → (values, presence)`.
-fn lanes_of(
-    cycle: u64,
-    image: &BTreeMap<u64, Vec<u8>>,
-) -> Result<BTreeMap<(u16, TileId), (Vec<u64>, Vec<u64>)>, ReplayError> {
-    let mut by_tile: BTreeMap<(u16, TileId), Vec<(u64, &[u8])>> = BTreeMap::new();
+fn lanes_of(cycle: u64, image: &BTreeMap<u64, Vec<u8>>) -> Result<LaneTiles, ReplayError> {
+    type Rows<'a> = BTreeMap<(u16, TileId), Vec<(u64, &'a [u8])>>;
+    let mut by_tile: Rows<'_> = BTreeMap::new();
     for (&row, p) in image {
         if row == MARKER_ROW || row & LANE_ROW == 0 {
             continue;
