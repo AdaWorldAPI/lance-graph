@@ -252,11 +252,11 @@ Execution admitted = meaning valid (OGAR/DT64) ∧ representation compatible (DR
 | --- | --- | --- | --- |
 | D-DRISA-1-LAB | sealed DR frame as a local register file over borrowed SoA | Measured: 13/13 tests, 6 disables red, 0 allocations/query, +0.04–0.6 µs revalidation; [entry](entries/2026-11-04-d-drisa-1-register-proof.md) | this session; lab crate `drisa-register-probe` |
 | D-DRISA-3-LAB | k-of-n / Kleene / Bag on the shipped carry words | Measured: semantics exact (19/19, 7 disables red); 1.5–4.8× slower than native words in all 8 shapes; [entry](entries/2026-11-04-d-drisa-3-alu-semantics.md) | this session; ndarray / Quack owners |
-| D-DRISA-M1 | layout witness on the canonical SoA | Proposed | SoA / DR owner |
+| D-DRISA-M1 | layout witness on the canonical SoA | Proposed. VERIFIED-IN-CODE (2026-11-29): the layout correspondence is checked on every bound read by `LaneBinding::check_bound` (`dt64/src/lane.rs:718`: frame against the source's store, route, class rev + basis digest, lane mapping, scope, row order); it is not a cell-encoding decision | SoA / DR owner |
 | D-DRISA-M2 | global id → tile index, or co-addressed selections | Proposed | EXO-46 |
 | D-DRISA-M3 | result-register lifetime across calls | Proposed | result owner |
 | D-DRISA-M4 | source-location receipt | Deferred | EXO-46/89/151 |
-| D-DRISA-M5 | DR → Lance row authority | Unchanged, GATED | D4 / S-INGRESS |
+| D-DRISA-M5 | DR → Lance row authority | Exercised through the one writer on behalf of the owning mailbox: the map by #1993, bound lane values by `MapLog::advance_lanes` (2026-11-29; admission = the owner's `LaneBinding` field mask) | D4 / S-INGRESS |
 | D-DRISA-M6 | carry words as the default ALU | Proposed: refuse on current evidence | ndarray / Quack owners |
 | D-DRISA-M7 | async loopback (stage 2) as a lab | Proposed: after review of stage 1 | runtime / security review |
 
