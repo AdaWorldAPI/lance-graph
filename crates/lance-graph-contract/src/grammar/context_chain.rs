@@ -625,6 +625,7 @@ mod tests {
             _ => panic!("position 3 missing or wrong variant"),
         }
         // All other positions should equal `base`.
+        assert_eq!(replayed.fingerprints.len(), CHAIN_LEN);
         for (i, fp) in replayed.fingerprints.iter().enumerate().take(CHAIN_LEN) {
             if i == 3 {
                 continue;
