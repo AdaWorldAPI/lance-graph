@@ -127,7 +127,9 @@ XOR identity; any other constant is a term named by its value). That is how the 
 recognised. (A first version named terms by the set of argument atoms only, which made
 `row_bytes(self, addr)` and `row_bytes(self, addr + 1)` the same base; Codex found it on #2239.
 `lift.py --self-test` now pins that case, and fails with the old naming.) A
-value that no argument flows into (an iterator item) is named by the local that defines it.
+value that no argument atom flows into (an iterator item) also carries the local that defines it in
+its printed name; its identity stays the structural hash. A call with an unknown (TOP) argument is
+TOP: two unknown arguments may be different values, so they cannot share a base.
 
 Control flow (from CodeRabbit's review of #2239). A loop runs to a fixpoint: the body's output is
 joined into the state until nothing changes, so a must term holds for every number of iterations, not
@@ -139,23 +141,28 @@ the body can write becomes TOP: a value moving along a chain of copies may not h
 yet, so marking only the locals that change on one more pass would keep a stale must term. If the
 body takes a reference or writes through one, every local counts as written. A
 `return` inside a branch is recorded for the function's summary and kept out of the state after the
-branch; the summary joins every return. A loop whose body returns on every path reports that it
-returns, so a switch branch ending in one does not continue. `--self-test` pins each rule (loop shift, early return, a
-write on the returning path, counter and accumulator, a copy chain longer than the cap,
-distinct constants, a returning loop inside a branch, the chain written through references), and each test fails with its rule removed.
+branch; the summary joins every return. `break` and `continue` end their branch and record the state
+on the loop they target: the head state joins every fall-through and `continue`, and the state after
+the loop is the join of the `break` states from one pass over the final head state. A loop with no
+`break` does not continue (it reports RET), so a switch branch ending in one is left out of the join.
+`--self-test` pins each rule (loop shift, early return, a write on the returning path, counter and
+accumulator, a copy chain longer than the cap, distinct constants, a returning loop inside a branch,
+the chain written through references, unknown arguments, `break` before a `return`, the state at a
+`break`), and each test fails with its rule removed.
 
 Derived from `before`'s LLBC, with no term written by hand:
 
 | function | lifted value |
 |---|---|
-| `RowDelta::apply(self, base)` | `base ^ iter3(self, base)?` (the loop's widened contribution) |
+| `RowDelta::apply(self, base)` | `base ^ iter3(…)?` (the loop's widened contribution) |
 | `base_row(self, ord)` | `row_bytes(self, ord)` |
-| `read_ordinal(self, head, ord)` | `row_bytes(self, ord) ^ iter3(…, head, ord)?` |
+| `read_ordinal(self, head, ord)` | `row_bytes(self, ord) ^ iter3(…)?` |
 
 In `diff`, `read_ordinal(a, ord) != read_ordinal(b, ord)` lifts to a comparison whose sides share the
-must term `row_bytes(ord, self)` and differ only in the head. That is the candidate. `lift.py --emit`
+must term `row_bytes(self, ord)` (the ordinal comes from iterating both heads' deltas, so its printed
+roots are `diff`'s three arguments) and differ only in the head. That is the candidate. `lift.py --emit`
 writes it; `egglog <file>` takes it, runs the same bounded seed search over the candidate's own atoms,
-and proves `left = right` under XOR (seed: the base term; 6,013-byte proof). The OR control is not proved.
+and proves `left = right` under XOR (seed: the base term; 5,314-byte proof). The OR control is not proved.
 
 | fixture | lift | egglog |
 |---|---|---|

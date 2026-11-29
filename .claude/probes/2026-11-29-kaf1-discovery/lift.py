@@ -92,12 +92,15 @@ def as_term(v):
 
 
 def opaque(name, args):
-    """One must term for a call the interpreter does not summarise.
+    """One must term for a call the interpreter does not summarise; TOP when
+    an argument is TOP, since two unknown arguments may be different values.
 
     Its identity is structural: the callee and the full argument terms, so
     `row_bytes(self, addr)` and `row_bytes(self, addr + 1)` are different
     terms. The printed name lists only the argument atoms that flow in, for
     reading; the `~hash` suffix carries the structure."""
+    if any(not is_lin(a) for a in args):
+        return TOP
     structure = f"{name}[{','.join(as_term(a) for a in args)}]"
     roots = sorted(set(re.findall(r"@[\w.{}:]+", structure)))
     digest = hashlib.sha1(structure.encode()).hexdigest()[:8]
@@ -125,6 +128,8 @@ class Lifter:
         self.summaries = {}
         self.stack = []
         self.rets = []
+        self.breaks = []  # per enclosing loop: states at a `break` that exits it
+        self.conts = []  # per enclosing loop: states at a `continue`
         self.candidates = []
 
     # ---- places -------------------------------------------------------
@@ -277,11 +282,20 @@ class Lifter:
 
     # ---- statements ----------------------------------------------------
     def block(self, env, blk):
-        """Run a block; "RET" when every path through it returned."""
+        """Run a block. None: it falls through. "RET": every path returned.
+        "JUMP": no path falls through, and some left by `break`/`continue`
+        (those states are recorded on the loop they target)."""
         for st in blk["statements"]:
-            if self.stmt(env, st["kind"]) == "RET":
-                return "RET"
+            status = self.stmt(env, st["kind"])
+            if status:
+                return status
         return None
+
+    def jump(self, stack, k, env):
+        depth = k if isinstance(k, int) else 0
+        if len(stack) > depth:
+            stack[-1 - depth].append(dict(env))
+        return "JUMP"
 
     def stmt(self, env, k):
         if not isinstance(k, dict):
@@ -290,7 +304,15 @@ class Lifter:
                 # state that continues after this point
                 self.rets[-1].append(env.get(0))
                 return "RET"
+            if k == "Continue":
+                return self.jump(self.conts, 0, env)
+            if k == "Break":
+                return self.jump(self.breaks, 0, env)
             return None
+        if "Break" in k:
+            return self.jump(self.breaks, k["Break"], env)
+        if "Continue" in k:
+            return self.jump(self.conts, k["Continue"], env)
         if "Assign" in k:
             place, rv = k["Assign"]
             self.write(env, place, self.rvalue(env, rv))
@@ -299,52 +321,83 @@ class Lifter:
         elif "Switch" in k:
             return self.switch(env, k["Switch"])
         elif "Loop" in k:
-            # Join the body's output into the state until nothing changes, so
-            # every must term holds for every number of iterations. A local that
-            # changes on two passes in a row is a loop variable (a counter, a
-            # running value): its maybe terms grow without bound, so they are
-            # widened to one term meaning "what the iterations added" and held
-            # there. Its must terms stay: a join only removes them, so the ones
-            # left hold on every pass. The widened term is structural over the
-            # state the loop started from, so the same loop entered with other
-            # arguments gets a different term. A local still changing after
-            # LOOP_CAP passes becomes TOP rather than keeping a must term a
-            # later pass could remove.
-            converged = False
-            widened, changed_last = {}, set()
-            entry = [env[key] for key in sorted(env) if is_lin(env[key])]
-            first = dict(env)
-            if self.block(first, k["Loop"]) == "RET":
-                # every path through the body returns (a `break` path does not
-                # report RET), so nothing continues after the loop
-                return "RET"
-            for _ in range(LOOP_CAP):
-                before = dict(env)
-                branch = dict(env)
-                if self.block(branch, k["Loop"]) != "RET":
-                    for key in set(env) | set(branch):
-                        env[key] = join(env.get(key), branch.get(key))
-                changed = {key for key in set(env) | set(before) if env.get(key) != before.get(key)}
-                for key in changed & changed_last:
-                    if key not in widened and is_lin(env.get(key)):
-                        (added,) = opaque(f"iter{key}", entry)[1]
-                        widened[key] = ("LIN", env[key][1], frozenset([added]))
-                for key, w in widened.items():
-                    if is_lin(env.get(key)):
-                        # the must set can still shrink; the maybe part stays widened
-                        env[key] = ("LIN", env[key][1], w[2])
-                changed_last = changed - set(widened)
-                if env == before:
-                    converged = True
-                    break
-            if not converged:
-                # Marking only the locals that change on one more pass is not
-                # enough: a value still travelling along a chain of copies
-                # reaches the head of the chain later. Every local the body can
-                # write (an assignment or a call destination, directly or
-                # through a reference) becomes TOP.
-                for key in self.writes(env, k["Loop"]):
-                    env[key] = TOP
+            return self.loop(env, k["Loop"])
+        return None
+
+    def run_body(self, head, body, keep):
+        """One pass over a loop body from the loop-head state `head`. Returns
+        the states that go back to the head (the fall-through and each
+        `continue`) and the states that leave by `break`. Unless `keep`, the
+        returns and outer breaks recorded during the pass are dropped again:
+        only the pass from the final head state may report them."""
+        marks = [len(x) for x in self.rets + self.breaks + self.conts]
+        self.breaks.append([])
+        self.conts.append([])
+        b = dict(head)
+        status = self.block(b, body)
+        brk, cont = self.breaks.pop(), self.conts.pop()
+        if not keep:
+            for x, m in zip(self.rets + self.breaks + self.conts, marks):
+                del x[m:]
+        return cont + ([b] if status is None else []), brk
+
+    def loop(self, env, body):
+        """A loop: the state after it is the join of the states at its
+        `break`s, taken from a pass over the fixpoint of the loop-head state.
+
+        The head state joins every state that goes back to it until nothing
+        changes, so a must term holds for every number of iterations. A local
+        that changes on two passes in a row is a loop variable (a counter, a
+        running value): its maybe terms grow without bound, so they are
+        widened to one term meaning "what the iterations added" and held
+        there. Its must terms stay: a join only removes them, so the ones
+        left hold on every pass. The widened term is structural over the
+        state the loop started from, so the same loop entered with other
+        arguments gets a different term. A loop with no `break` does not
+        continue, so it reports RET."""
+        head = dict(env)
+        entry = [head[key] for key in sorted(head) if is_lin(head[key])]
+        widened, changed_last, converged = {}, set(), False
+        for _ in range(LOOP_CAP):
+            before = dict(head)
+            back, _ = self.run_body(head, body, keep=False)
+            for b in back:
+                for key in set(head) | set(b):
+                    head[key] = join(head.get(key), b.get(key))
+            changed = {key for key in set(head) | set(before) if head.get(key) != before.get(key)}
+            for key in changed & changed_last:
+                if key not in widened and is_lin(head.get(key)):
+                    (added,) = opaque(f"iter{key}", entry)[1]
+                    widened[key] = ("LIN", head[key][1], frozenset([added]))
+            for key, w in widened.items():
+                if is_lin(head.get(key)):
+                    # the must set can still shrink; the maybe part stays widened
+                    head[key] = ("LIN", head[key][1], w[2])
+            changed_last = changed - set(widened)
+            if head == before:
+                converged = True
+                break
+        written = set()
+        if not converged:
+            # Marking only the locals that change on one more pass is not
+            # enough: a value still travelling along a chain of copies reaches
+            # the head of the chain later. Every local the body can write (an
+            # assignment or a call destination, directly or through a
+            # reference) becomes TOP.
+            written = self.writes(head, body)
+            for key in written:
+                head[key] = TOP
+        _, brk = self.run_body(head, body, keep=True)
+        if not brk:
+            return "RET"
+        out = {}
+        for b in brk:
+            for key in written:
+                b[key] = TOP
+            for key in set(out) | set(b):
+                out[key] = join(out.get(key), b.get(key))
+        env.clear()
+        env.update(out)
         return None
 
     def writes(self, env, blk):
@@ -403,13 +456,17 @@ class Lifter:
                     collect(v)
 
         collect({k: v for k, v in sw.items() if k != "data"})
-        outs = []
+        outs, statuses = [], []
         for b in blocks:
             e = dict(env)
-            if self.block(e, b) != "RET":  # a returning branch does not continue
+            status = self.block(e, b)
+            statuses.append(status)
+            if status is None:  # a branch that returns or jumps does not continue
                 outs.append(e)
         if not outs:
-            return "RET" if blocks else None
+            if not blocks:
+                return None
+            return "RET" if all(x == "RET" for x in statuses) else "JUMP"
         for key in set().union(*[set(e) for e in outs]):
             v = None
             for e in outs:
@@ -445,11 +502,13 @@ class Lifter:
             return
         v = opaque(short, flat)
         local, _ = self.root(dest)
-        if "@" not in next(iter(v[1])) and local is not None:
-            # no argument flows in (an iterator item, a fresh value): the value
-            # is identified by the local that defines it, so two such values
-            # from different locals are different terms
-            v = lin(f"{short}(@{self.stack[-1].split('::')[-1]}.L{local})")
+        if is_lin(v) and "@" not in next(iter(v[1])) and local is not None:
+            # no argument atom flows in (an iterator item, a fresh value): the
+            # printed name gains the local that defines it, and keeps the
+            # structural hash, so neither two locals nor two argument lists
+            # share a term. A call with an unknown argument stays TOP.
+            digest = next(iter(v[1])).rsplit("~", 1)[-1]
+            v = lin(f"{short}(@{self.stack[-1].split('::')[-1]}.L{local})~{digest}")
         self.write(env, dest, v)
 
     def flat(self, env, v):
@@ -546,9 +605,11 @@ def self_test():
     # loop x0 may hold C, so B must not stay a must term of x0
     loc = lambda i: {"kind": {"Local": i}}
     copy = lambda d, src: {"kind": {"Assign": [loc(d), {"Use": [{"Copy": loc(src)}, "Yes"]}]}}
+    # a `while` loop's exit: `if !cond { break }` at the top of the body
+    exit_ = {"kind": {"Switch": {"data": {}, "branches": [{"statements": [{"kind": {"Break": 0}}]}, {"statements": []}]}}}
     env = {0: lin("@B"), 1: lin("@B"), 2: lin("@B"), 3: lin("@B"), 4: lin("@C")}
     L.rets.append([])
-    L.stmt(env, {"Loop": {"statements": [copy(0, 1), copy(1, 2), copy(2, 3), copy(3, 4)]}})
+    L.stmt(env, {"Loop": {"statements": [exit_, copy(0, 1), copy(1, 2), copy(2, 3), copy(3, 4)]}})
     assert "@B" not in env[0][1], show(env[0])
     # 5. a return inside a branch (CodeRabbit, #2239): the summary joins the
     # returned value with the fall-through one, not the fall-through alone
@@ -576,7 +637,7 @@ def self_test():
     # another widened term
     binop = lambda d, opn, a, b: {"kind": {"Assign": [loc(d), {"BinaryOp": [opn, a, b]}]}}
     cp, one = (lambda i: {"Copy": loc(i)}), {"Const": {}}
-    body = {"statements": [binop(9, "Mul", cp(1), one), binop(2, "BitXor", cp(2), cp(9)), binop(1, "Add", cp(1), one)]}
+    body = {"statements": [exit_, binop(9, "Mul", cp(1), one), binop(2, "BitXor", cp(2), cp(9)), binop(1, "Add", cp(1), one)]}
     widened = []
     for row in ("@row", "@other"):
         env = {1: lin("@i"), 2: lin(row)}
@@ -593,7 +654,7 @@ def self_test():
     env = {i: lin("@B") for i in range(n)}
     env[n] = lin("@C")
     L.rets.append([])
-    L.stmt(env, {"Loop": {"statements": [copy(i, i + 1) for i in range(n)]}})
+    L.stmt(env, {"Loop": {"statements": [exit_] + [copy(i, i + 1) for i in range(n)]}})
     L.rets.pop()
     assert not is_lin(env[0]) or "@B" not in env[0][1], show(env[0])
     # 8. constants are part of an opaque term's identity (CodeRabbit, #2239),
@@ -620,7 +681,7 @@ def self_test():
     env[n] = lin("@C")
     for i in range(n):
         env[R + i] = ("REF", 2000 + i)  # entry: r_i points elsewhere
-    body = []
+    body = [exit_]
     for i in range(n):
         body.append({"kind": {"Assign": [loc(R + i), {"Ref": {"place": loc(i), "kind": "Mut"}}]}})
         deref = {"kind": {"Projection": [loc(R + i), "Deref"]}}
@@ -629,7 +690,28 @@ def self_test():
     L.stmt(env, {"Loop": {"statements": body}})
     L.rets.pop()
     assert not is_lin(env[0]) or "@B" not in env[0][1], show(env[0])
-    print("self-test: 11 passed")
+    # 11. an unknown argument (CodeRabbit, #2239): two calls on two unknown
+    # addresses are not the same term, so they cannot be a shared base
+    L.candidates.clear()
+    L.compare("Ne", xor(opaque("row_bytes", [me, TOP]), da), xor(opaque("row_bytes", [me, TOP]), db))
+    assert not L.candidates, L.candidates
+    # 12. `break` leaves the loop (CodeRabbit, #2239): a branch whose loop
+    # body is `if c { break }; return` continues after the loop, so its write
+    # reaches the code after the enclosing switch
+    env = {0: lin(None), 5: lin("@A"), 7: lin("@Y")}
+    brk_then_ret = {"statements": [copy(7, 5), {"kind": {"Loop": {"statements": [exit_, {"kind": "Return"}]}}}]}
+    L.rets.append([])
+    L.stmt(env, {"Switch": {"data": {}, "branches": [brk_then_ret, {"statements": []}]}})
+    L.rets.pop()
+    assert is_lin(env[7]) and "@A" in env[7][2], show(env[7])
+    # 13. the state after a loop is the state at its `break`:
+    # `loop { x = F; if c { break }; x = G }` leaves x = F
+    env = {1: lin("@Y"), 5: lin("@F"), 6: lin("@G")}
+    L.rets.append([])
+    L.stmt(env, {"Loop": {"statements": [copy(1, 5), exit_, copy(1, 6)]}})
+    L.rets.pop()
+    assert env[1] == lin("@F"), show(env[1])
+    print("self-test: 14 passed")
 
 
 if __name__ == "__main__":
