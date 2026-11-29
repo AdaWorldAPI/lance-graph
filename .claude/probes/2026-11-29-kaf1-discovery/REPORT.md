@@ -121,8 +121,11 @@ The goal is the ability, not this optimization. For the one rewrite we already k
 
 `lift.py` is an abstract interpreter over Charon's structured LLBC. It abstracts each value as an XOR of
 terms: `must` terms always present, `maybe` terms possibly present. A call it does not summarise becomes
-one opaque term, named by the callee and the argument atoms that flow into it. Two calls with the same
-callee and the same argument atoms are the same term. That is how the shared base is recognised. A
+one opaque term. Its identity is structural, the callee and the full argument terms, so two calls are
+the same term only when their arguments are the same expressions. That is how the shared base is
+recognised. (A first version named terms by the set of argument atoms only, which made
+`row_bytes(self, addr)` and `row_bytes(self, addr + 1)` the same base; Codex found it on #2239.
+`lift.py --self-test` now pins that case, and fails with the old naming.) A
 value that no argument flows into (an iterator item) is named by the local that defines it.
 
 Derived from `before`'s LLBC, with no term written by hand:
@@ -136,7 +139,7 @@ Derived from `before`'s LLBC, with no term written by hand:
 In `diff`, `read_ordinal(a, ord) != read_ordinal(b, ord)` lifts to a comparison whose sides share the
 must term `row_bytes(ord, self)` and differ only in the head. That is the candidate. `lift.py --emit`
 writes it; `egglog <file>` takes it, runs the same bounded seed search over the candidate's own atoms,
-and proves `left = right` under XOR (seed: the base term; 4,913-byte proof). The OR control is not proved.
+and proves `left = right` under XOR (seed: the base term; 8,141-byte proof). The OR control is not proved.
 
 | fixture | lift | egglog |
 |---|---|---|

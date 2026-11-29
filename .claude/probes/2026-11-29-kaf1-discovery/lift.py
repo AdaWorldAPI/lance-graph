@@ -25,6 +25,7 @@ candidate with the egglog program that asks for `Da = Db` from
 
 Usage: python3 -I lift.py X.llbc [function-suffix ...]
 """
+import hashlib
 import json
 import re
 import sys
@@ -80,11 +81,16 @@ def as_term(v):
 
 
 def opaque(name, args):
-    """One must term, named by the callee and the argument atoms it depends on.
-    Indices and constants are dropped, so a loop's per-iteration terms collapse
-    to one: the summary says which inputs flow in, not at which position."""
-    roots = sorted(set(re.findall(r"@[\w.{}:]+", ",".join(as_term(a) for a in args))))
-    return lin(f"{name}({','.join(roots)})")
+    """One must term for a call the interpreter does not summarise.
+
+    Its identity is structural: the callee and the full argument terms, so
+    `row_bytes(self, addr)` and `row_bytes(self, addr + 1)` are different
+    terms. The printed name lists only the argument atoms that flow in, for
+    reading; the `~hash` suffix carries the structure."""
+    structure = f"{name}[{','.join(as_term(a) for a in args)}]"
+    roots = sorted(set(re.findall(r"@[\w.{}:]+", structure)))
+    digest = hashlib.sha1(structure.encode()).hexdigest()[:8]
+    return lin(f"{name}({','.join(roots)})~{digest}")
 
 
 def name_of(v):
@@ -414,7 +420,31 @@ def egglog_program(base, da, db):
     )
 
 
+def self_test():
+    """Candidates from hand-built values, no LLBC: the shared-base rule."""
+    L = Lifter({"translated": {"item_names": [], "fun_decls": [], "crate_name": "t"}})
+    L.stack.append("t::diff")
+    me, addr, a, b = lin("@self"), lin("@addr"), lin("@a"), lin("@b")
+    base = opaque("row_bytes", [me, addr])
+    base_plus_one = opaque("row_bytes", [me, opaque("Add", [addr, lin(None)])])
+    da, db = opaque("delta", [me, a, addr]), opaque("delta", [me, b, addr])
+    # 1. same base, different deltas: one candidate
+    L.compare("Ne", xor(base, da), xor(base, db))
+    assert len(L.candidates) == 1, L.candidates
+    # 2. addr vs addr + 1 (Codex review, #2239): no shared base, no candidate
+    L.candidates.clear()
+    L.compare("Ne", xor(base, da), xor(base_plus_one, db))
+    assert not L.candidates, L.candidates
+    # 3. same base, same delta: nothing to cancel, no candidate
+    L.compare("Ne", xor(base, da), xor(base, da))
+    assert not L.candidates, L.candidates
+    print("self-test: 3 passed")
+
+
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--self-test"]:
+        self_test()
+        sys.exit(0)
     argv = sys.argv[1:]
     emit = None
     if "--emit" in argv:
