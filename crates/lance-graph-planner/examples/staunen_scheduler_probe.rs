@@ -451,8 +451,8 @@ impl Basin {
     /// hydration channel and the cue.
     fn evidence(&self, skip: Option<usize>, with_cue: bool) -> Belief {
         let mut b = Belief::uniform();
-        for j in 0..4 {
-            if let (false, Some(h)) = (skip == Some(j), self.last[j]) {
+        for (j, &last) in self.last.iter().enumerate() {
+            if let (false, Some(h)) = (skip == Some(j), last) {
                 b = b.update(l_hydrate(j, h));
             }
         }
@@ -1214,8 +1214,8 @@ fn run_with(s: Shape, p: Policy, o: &Opts<'_>, mut trace: Option<&mut Trace>) ->
     let mut fifo: VecDeque<usize> = (0..n).collect();
     let mut in_fifo = vec![true; n];
     if matches!(p, Policy::Score(_)) {
-        for id in 0..n {
-            q.requeue(&world.basins[id], id, wt, &mut rep);
+        for (id, basin) in world.basins.iter().enumerate().take(n) {
+            q.requeue(basin, id, wt, &mut rep);
         }
     }
     // Report-only trailing statistics for the attractor reading.

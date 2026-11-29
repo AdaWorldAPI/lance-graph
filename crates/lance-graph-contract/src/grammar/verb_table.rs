@@ -481,8 +481,8 @@ mod tests {
         let t = VerbRoleTable::new_uniform();
         let mut count = 0;
         for f in VerbFamily::ALL.iter() {
-            for tense_idx in 0..12 {
-                let _ = t.cells[*f as usize][tense_idx];
+            // `[..12]` keeps the bounds check the indexed loop made.
+            for _cell in &t.cells[*f as usize][..12] {
                 count += 1;
             }
         }

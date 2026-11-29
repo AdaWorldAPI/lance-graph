@@ -1,6 +1,6 @@
 # Rust 1.100.1: toolchain leg measured alone
 
-**Date:** 2026-11-29 · **Status:** MEASURED; bump not done
+**Date:** 2026-11-29 · **Status:** MEASURED; lint fixes landed separately (see below); channel edit not done
 
 Method, as in the `rust-toolchain.toml` bump log: on unchanged pins, compare the error sets of
 `clippy --workspace --all-targets --keep-going --message-format=short -D warnings` under 1.99.0 and
@@ -27,3 +27,20 @@ Next, following the log's method: land the 11 lint fixes on their own, clean on 
 make the channel edit alone.
 
 Verus pins 1.100.0. Charon pins `nightly-2026-09-17`. Both stay on their own pins.
+
+## Lint fixes (2026-11-29, second pass)
+
+Running the one lint alone (`-A clippy::all -W clippy::needless_range_loop`, so other failing crates
+no longer hide it) finds **18** sites new in 1.100.1, not 11: the first count stopped at the crates
+that failed for other reasons. Baseline on 1.99.0: 2 sites in `moore_nars16_probe.rs` and 1 in
+`surreal_container`, all pre-existing and unchanged.
+
+All 18 rewritten as iterator loops (`iter().enumerate().take(n)`, `iter_mut()`); one keeps its bounds
+check with `[..12]` (`verb_table.rs`). After the fix the same command reports the identical three
+baseline sites on **both** 1.99.0 and 1.100.1. Tests of every touched crate pass on 1.100.1.
+`pearl_ladder_probe` (E0308) fails on both toolchains, as before; not touched.
+
+Behaviour note: `adaptive_codec.rs` now stops at `tree.reordered.len()` where the indexed loop would
+have panicked on a shorter `reordered`; for the sizes it is built with they are equal.
+
+Next: the channel edit alone, with its bump-log line.

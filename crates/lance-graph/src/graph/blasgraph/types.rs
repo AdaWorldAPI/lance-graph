@@ -248,16 +248,15 @@ impl BitVec {
         let mut result = BitVec::zero();
 
         if bit_shift == 0 {
-            for i in 0..VECTOR_WORDS {
+            for (i, w) in result.words.iter_mut().enumerate() {
                 let src = (i + VECTOR_WORDS - word_shift) % VECTOR_WORDS;
-                result.words[i] = self.words[src];
+                *w = self.words[src];
             }
         } else {
-            for i in 0..VECTOR_WORDS {
+            for (i, w) in result.words.iter_mut().enumerate() {
                 let src_hi = (i + VECTOR_WORDS - word_shift) % VECTOR_WORDS;
                 let src_lo = (i + VECTOR_WORDS - word_shift - 1) % VECTOR_WORDS;
-                result.words[i] =
-                    (self.words[src_hi] << bit_shift) | (self.words[src_lo] >> (64 - bit_shift));
+                *w = (self.words[src_hi] << bit_shift) | (self.words[src_lo] >> (64 - bit_shift));
             }
         }
 

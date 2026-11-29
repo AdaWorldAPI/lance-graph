@@ -100,11 +100,11 @@ const fn neighbor(lane: usize, dir: usize) -> usize {
 /// relation population exists.
 fn moore_step(reg: &mut Register128, law: PalettePerturbation<'_>, plastic: u16) {
     let before = reg.0;
-    for lane in 0..LANES {
+    for (lane, slot) in reg.0.iter_mut().enumerate().take(LANES) {
         if plastic & (1 << lane) == 0 {
             continue;
         }
-        reg.0[lane] = fold_lane(&before, lane, law);
+        *slot = fold_lane(&before, lane, law);
     }
 }
 

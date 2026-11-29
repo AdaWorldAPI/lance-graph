@@ -196,13 +196,9 @@ fn test_scope_roundtrip_properties() {
 
     // All non-self edges should be non-zero (random triples are distinct)
     for (i, nbr) in neighborhoods.iter().enumerate() {
-        for j in 0..n {
+        for (j, &e) in nbr.entries.iter().enumerate().take(n) {
             if i != j {
-                assert_ne!(
-                    nbr.entries[j], 0,
-                    "Non-self edge ({},{}) should be non-zero",
-                    i, j
-                );
+                assert_ne!(e, 0, "Non-self edge ({},{}) should be non-zero", i, j);
             }
         }
     }

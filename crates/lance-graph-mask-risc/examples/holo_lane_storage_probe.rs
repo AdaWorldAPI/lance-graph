@@ -820,8 +820,8 @@ mod tests {
         let (_, ws) = fixture(2, 1_000, 4);
         for w in &ws {
             let (b, m) = (ArmB::seal(w), ArmM::seal(w));
-            for r in 0..N {
-                assert_eq!(m.mask[r], b.mask(r), "row {r}");
+            for (r, &mr) in m.mask.iter().enumerate().take(N) {
+                assert_eq!(mr, b.mask(r), "row {r}");
             }
         }
     }
@@ -905,10 +905,10 @@ mod tests {
         let (base, ws) = fixture(1, 1_000, 4);
         let c = ArmC::seal(&ws[0]);
         let d = dense(&base, &ws[0]);
-        for l in 0..LANES {
+        for (l, plane) in c.planes.iter().enumerate().take(LANES) {
             for r in 0..N {
                 let differs = lane_bytes(&d[r], l) != lane_bytes(&base[r], l);
-                let present = c.planes[l]
+                let present = plane
                     .as_ref()
                     .is_some_and(|p| p.present[r / 64] >> (r % 64) & 1 == 1);
                 assert_eq!(present, differs, "lane {l} row {r}");
