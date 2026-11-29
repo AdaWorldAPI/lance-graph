@@ -350,14 +350,20 @@ class Lifter:
     def writes(self, env, blk):
         """Every local `blk` can write: assignment and call destinations, the
         locals they reach through a reference, and every local some reference
-        in the state points at (a call can write through it)."""
+        in the state points at (a call can write through it). If the body
+        takes a reference or writes through a dereference, the target can be a
+        reference made inside the loop, which the joined state no longer
+        records, so every local in the state counts as written."""
         out = set()
+        unknown = [False]
 
         def place(p):
             local, _ = self.root(p)
             if local is not None:
                 out.add(local)
                 out.add(self.deref(env, local))
+            if "Deref" in json.dumps(p):
+                unknown[0] = True
 
         def walk(x):
             if isinstance(x, dict):
@@ -365,6 +371,8 @@ class Lifter:
                     place(x["Assign"][0])
                 if "dest" in x and isinstance(x["dest"], dict) and "kind" in x["dest"]:
                     place(x["dest"])
+                if "Ref" in x or "RawPtr" in x:
+                    unknown[0] = True
                 for v in x.values():
                     walk(v)
             elif isinstance(x, list):
@@ -372,6 +380,8 @@ class Lifter:
                     walk(v)
 
         walk(blk)
+        if unknown[0]:
+            return set(env)
         out |= {v[1] for v in env.values() if isinstance(v, tuple) and v and v[0] == "REF"}
         return out
 
@@ -601,7 +611,25 @@ def self_test():
     L.stmt(env, {"Switch": {"data": {}, "branches": [loop_ret, {"statements": []}]}})
     L.rets.pop()
     assert env[7] == lin("@Y"), show(env[7])
-    print("self-test: 10 passed")
+    # 10. the same chain written through references made inside the loop
+    # (CodeRabbit, #2239): r_i = &x_i; *r_i = x_(i+1). The joined state loses
+    # where r_i points, so the head must still not keep B
+    n = LOOP_CAP + 3
+    R = 1000
+    env = {i: lin("@B") for i in range(n)}
+    env[n] = lin("@C")
+    for i in range(n):
+        env[R + i] = ("REF", 2000 + i)  # entry: r_i points elsewhere
+    body = []
+    for i in range(n):
+        body.append({"kind": {"Assign": [loc(R + i), {"Ref": {"place": loc(i), "kind": "Mut"}}]}})
+        deref = {"kind": {"Projection": [loc(R + i), "Deref"]}}
+        body.append({"kind": {"Assign": [deref, {"Use": [{"Copy": loc(i + 1)}, "Yes"]}]}})
+    L.rets.append([])
+    L.stmt(env, {"Loop": {"statements": body}})
+    L.rets.pop()
+    assert not is_lin(env[0]) or "@B" not in env[0][1], show(env[0])
+    print("self-test: 11 passed")
 
 
 if __name__ == "__main__":
