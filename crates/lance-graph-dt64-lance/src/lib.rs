@@ -34,6 +34,17 @@
 //!   answers as before. Rows that do not form a valid log are refused; nothing
 //!   is repaired.
 //!
+//! - **Lane values ride in the same advance** ([`MapLog::advance_lanes`]).
+//!   A changed tile of a bound lane is its value words (64 or 256 `u64`, one
+//!   cast per 64) plus one presence cast, in the advance's own cycle, so the
+//!   values, their presence and any map change land at one route version.
+//!   Only fields the owner's [`LaneBinding`] admits are landed, at the lane
+//!   address that binding resolved; the binding, not this crate, is the
+//!   authority over lane addresses. Lane rows carry [`LANE_ROW`], so a map
+//!   entry and a value entry never share a row. Unchanged tiles are not
+//!   passed and produce no cast. [`restore`] reads each lane tile back as of
+//!   the last cycle that wrote it ([`Restored::lanes`]).
+//!
 //! What a restore does **not** carry: frames. A [`Frame`] is a witness issued
 //! by one table instance, so frames sealed before a restore are foreign to the
 //! restored table (`Stale(ForeignFrame)`). Past versions stay readable through
@@ -49,6 +60,7 @@ use lance_graph_contract::collapse_gate::MailboxId;
 use lance_graph_dt64::dr::{
     AdvanceRefusal, LocalMap, MapRefusal, MapTable, RouteVersion, TileId, VersionClock, Width,
 };
+use lance_graph_dt64::lane::LaneBinding;
 use lance_graph_planner::persist_sink::{CycleId, SweepSlot, WalSink, WriteFailed};
 use lance_graph_supervisor::cycle_driver::SealRecovery;
 use lance_graph_supervisor::cycle_writer::{CycleWriterHandle, SealError, SealTicket, SubmitError};
@@ -74,6 +86,25 @@ fn tile_row(tile: TileId, part: u64) -> u64 {
     (u64::from(tile) << 3) | part
 }
 
+/// Set on every lane-value row. A map row is `tile << 3 | part` (below
+/// `2^35`) and the marker is [`u64::MAX`], so neither ever reads as a lane row.
+pub const LANE_ROW: u64 = 1 << 62;
+/// The part of a lane tile that holds its presence words.
+const PRESENCE_PART: u64 = 4;
+
+/// The image row of `part` of `tile` of `lane`.
+fn lane_row(lane: u16, tile: TileId, part: u64) -> u64 {
+    LANE_ROW | (u64::from(lane) << 40) | (u64::from(tile) << 3) | part
+}
+
+/// One changed tile of a bound lane, as [`MapLog::advance_lanes`] takes it:
+/// `(field, tile, values, presence)`. `values` holds 64 or 256 words and
+/// `presence` one bit per value, `values.len() / 64` words.
+pub type LaneTile<'a> = (u8, TileId, &'a [u64], &'a [u64]);
+
+/// Restored lane tiles: `(lane, tile) → (values, presence)`.
+pub type LaneTiles = BTreeMap<(u16, TileId), (Vec<u64>, Vec<u64>)>;
+
 fn parts(width: Width) -> u64 {
     match width {
         Width::W64 => 1,
@@ -92,6 +123,15 @@ pub enum AdvanceError {
     /// nothing further (the writer seals nothing after a failure either).
     /// Nothing was claimed.
     Poisoned { failed: RouteVersion },
+    /// A lane tile names a field the owner's binding does not admit. Nothing
+    /// was claimed.
+    FieldNotBound { field: u8 },
+    /// A lane tile is not 64 or 256 values with one presence word per 64.
+    /// Nothing was claimed.
+    LaneShape { field: u8, tile: TileId },
+    /// One advance named the same lane tile twice, by field or through two
+    /// fields bound to one lane address. Nothing was claimed.
+    DuplicateLaneTile { field: u8, tile: TileId },
     /// The writer refused the cycle. `version` was claimed and is a gap; the
     /// casts come back inside `error`.
     Submit {
@@ -285,6 +325,59 @@ impl MapLog {
         relation_map: u64,
         changes: Vec<(TileId, Option<LocalMap>)>,
     ) -> Result<RouteVersion, AdvanceError> {
+        self.advance_inner(source, relation_map, changes, Vec::new())
+    }
+
+    /// [`MapLog::advance`] together with the changed tiles of bound lanes, in
+    /// one cycle and so at one route version. Each tile's field must be one
+    /// `binding` admits ([`LaneBinding::fields`]); it lands at the lane
+    /// address that binding resolved. Pass only tiles that changed.
+    ///
+    /// # Errors
+    ///
+    /// As [`MapLog::advance`], plus [`AdvanceError::FieldNotBound`],
+    /// [`AdvanceError::LaneShape`] and [`AdvanceError::DuplicateLaneTile`],
+    /// all before a version is claimed.
+    pub fn advance_lanes(
+        &mut self,
+        source: u64,
+        relation_map: u64,
+        changes: Vec<(TileId, Option<LocalMap>)>,
+        binding: &LaneBinding,
+        tiles: &[LaneTile<'_>],
+    ) -> Result<RouteVersion, AdvanceError> {
+        let mut lanes = Vec::with_capacity(tiles.len());
+        for &(field, tile, values, presence) in tiles {
+            let addr = binding
+                .fields()
+                .has(field)
+                .then(|| binding.addr(field))
+                .flatten()
+                .ok_or(AdvanceError::FieldNotBound { field })?;
+            let parts = values.len() / IDS_PER_CAST;
+            if !matches!(values.len(), 64 | 256) || presence.len() != parts {
+                return Err(AdvanceError::LaneShape { field, tile });
+            }
+            // By resolved address, not field number: two bound fields may
+            // resolve to one lane, and their casts would then share rows.
+            if lanes
+                .iter()
+                .any(|(l, t, _, _)| *l == addr.lane && *t == tile)
+            {
+                return Err(AdvanceError::DuplicateLaneTile { field, tile });
+            }
+            lanes.push((addr.lane, tile, values, presence));
+        }
+        self.advance_inner(source, relation_map, changes, lanes)
+    }
+
+    fn advance_inner(
+        &mut self,
+        source: u64,
+        relation_map: u64,
+        changes: Vec<(TileId, Option<LocalMap>)>,
+        lanes: Vec<(u16, TileId, &[u64], &[u64])>,
+    ) -> Result<RouteVersion, AdvanceError> {
         if let Some(failed) = self.failed {
             return Err(AdvanceError::Poisoned { failed });
         }
@@ -302,6 +395,14 @@ impl MapLog {
         let mut casts = vec![self.marker(ADVANCE, version, source, relation_map)];
         for (tile, map) in &changes {
             casts.extend(self.tile_casts(version, *tile, map.as_ref()));
+        }
+        for (lane, tile, values, presence) in lanes {
+            for (part, words) in values.chunks(IDS_PER_CAST).enumerate() {
+                let row = lane_row(lane, tile, part as u64);
+                casts.push(self.cast(version, row, words_payload(words)));
+            }
+            let row = lane_row(lane, tile, PRESENCE_PART);
+            casts.push(self.cast(version, row, words_payload(presence)));
         }
         self.submit(version, Some((source, relation_map, changes)), casts)?;
         Ok(version)
@@ -445,6 +546,15 @@ impl MapLog {
     }
 }
 
+/// `words` little-endian in one cast, the rest zero.
+fn words_payload(words: &[u64]) -> Vec<u8> {
+    let mut p = vec![0u8; CAST_BYTES];
+    for (slot, w) in p.as_chunks_mut::<8>().0.iter_mut().zip(words) {
+        slot.copy_from_slice(&w.to_le_bytes());
+    }
+    p
+}
+
 /// A sealed store that can hand back each cycle's coalesced image (the
 /// payloads `WalSink::scan_sealed` deliberately does not carry).
 #[allow(async_fn_in_trait)]
@@ -466,6 +576,10 @@ pub struct Restored {
     pub next_position: u64,
     /// The last sealed cycle (the last advance's route version).
     pub last: RouteVersion,
+    /// Every lane tile the store holds, as of the last cycle that wrote it:
+    /// `(lane, tile) → (values, presence)`, keyed by the lane address it was
+    /// landed at.
+    pub lanes: LaneTiles,
 }
 
 /// Why a restore failed.
@@ -505,6 +619,9 @@ pub enum ReplayError {
     },
     /// Re-applying the advance was refused by the table.
     Apply { cycle: u64, refusal: AdvanceRefusal },
+    /// A lane tile's rows are not one width's value parts plus its presence
+    /// part.
+    LanePositions { cycle: u64, lane: u16, tile: TileId },
 }
 
 /// Rebuild a table from every sealed cycle in `sink`, re-applying each
@@ -539,10 +656,15 @@ pub async fn restore<S: SealedImages>(
         images.push((c, image));
     }
     let (table, last) = replay(&images, clock).map_err(RestoreError::Replay)?;
+    let mut lanes = BTreeMap::new();
+    for (cycle, image) in &images {
+        lanes.extend(lanes_of(*cycle, image).map_err(RestoreError::Replay)?);
+    }
     Ok(Restored {
         table,
         next_position,
         last,
+        lanes,
     })
 }
 
@@ -636,7 +758,7 @@ fn changes_of(
 ) -> Result<Vec<(TileId, Option<LocalMap>)>, ReplayError> {
     let mut by_tile: BTreeMap<TileId, Vec<(u64, &[u8])>> = BTreeMap::new();
     for (&row, p) in image {
-        if row == MARKER_ROW {
+        if row == MARKER_ROW || row & LANE_ROW != 0 {
             continue;
         }
         let tile = TileId::try_from(row >> 3).map_err(|_| ReplayError::Positions {
@@ -681,6 +803,42 @@ fn changes_of(
         changes.push((tile, Some(map)));
     }
     Ok(changes)
+}
+
+/// The lane tiles one cycle wrote: `(lane, tile) → (values, presence)`.
+fn lanes_of(cycle: u64, image: &BTreeMap<u64, Vec<u8>>) -> Result<LaneTiles, ReplayError> {
+    type Rows<'a> = BTreeMap<(u16, TileId), Vec<(u64, &'a [u8])>>;
+    let mut by_tile: Rows<'_> = BTreeMap::new();
+    for (&row, p) in image {
+        if row == MARKER_ROW || row & LANE_ROW == 0 {
+            continue;
+        }
+        let lane = ((row >> 40) & 0xFFFF) as u16;
+        let tile = ((row >> 3) & 0xFFFF_FFFF) as TileId;
+        by_tile.entry((lane, tile)).or_default().push((row & 7, p));
+    }
+    let words = |p: &[u8]| -> Vec<u64> {
+        p.as_chunks::<8>()
+            .0
+            .iter()
+            .map(|w| u64::from_le_bytes(*w))
+            .collect()
+    };
+    let mut out = BTreeMap::new();
+    for ((lane, tile), mut rows) in by_tile {
+        rows.sort_by_key(|(part, _)| *part);
+        let found: Vec<u64> = rows.iter().map(|(part, _)| *part).collect();
+        let parts = match found.as_slice() {
+            [0, PRESENCE_PART] => 1,
+            [0, 1, 2, 3, PRESENCE_PART] => 4,
+            _ => return Err(ReplayError::LanePositions { cycle, lane, tile }),
+        };
+        let values: Vec<u64> = rows[..parts].iter().flat_map(|(_, p)| words(p)).collect();
+        let mut presence = words(rows[parts].1);
+        presence.truncate(parts);
+        out.insert((lane, tile), (values, presence));
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
