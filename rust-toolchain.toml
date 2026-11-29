@@ -1,5 +1,5 @@
 [toolchain]
-channel = "1.99.0"
+channel = "1.100.1"
 # The pinned version is the `channel` line ABOVE — deliberately not restated
 # in this comment. Restating it is what made this comment wrong twice: it said
 # "1.94.1" until `10f87fb6` corrected it, then said "1.95.0" after the bump to
@@ -41,6 +41,17 @@ channel = "1.99.0"
 #                     clippy-clean under --all-targets), so it is not this
 #                     bump's. ndarray codegen witness (avx512 + avx2) and
 #                     simd-masking-parity both pass under LLVM 23.
+#   1.99.0 → 1.100.1  current stable. Same method: the toolchain leg measured
+#                     ALONE on unchanged pins, then the one lint run alone
+#                     (`-A clippy::all -W clippy::needless_range_loop`) so
+#                     crates failing for other reasons could not hide it. The
+#                     1.100 delta is ONE lint: `needless_range_loop` now fires
+#                     at 18 more sites in 13 files. Those landed SEPARATELY in
+#                     #2239 (iterator loops, with length asserts where a loop
+#                     could otherwise stop short), and after it the same
+#                     command reports the identical 3 baseline sites on both
+#                     1.99.0 and 1.100.1. Channel ONLY: `rust-version` stays
+#                     1.99.0 because no 1.100-only API is used.
 #
 # Never auto-track `stable` — bump explicitly when a future version is
 # reviewed and workspace clippy passes clean.
