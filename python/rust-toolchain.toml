@@ -2,4 +2,4 @@
 # Same channel as the root lance-graph rust-toolchain.toml, as an EXACT
 # pin (never a floating minor) so this subdir reuses the installed root
 # toolchain instead of syncing a separate channel — offline-safe (Codex #621).
-channel = "1.99.0"
+channel = "1.100.1"

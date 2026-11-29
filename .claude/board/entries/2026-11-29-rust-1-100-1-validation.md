@@ -1,6 +1,6 @@
 # Rust 1.100.1: toolchain leg measured alone
 
-**Date:** 2026-11-29 · **Status:** MEASURED; lint fixes landed separately (see below); channel edit not done
+**Date:** 2026-11-29 · **Status:** MEASURED; lint fixes landed in #2239; channel edit done (see the last section)
 
 Method, as in the `rust-toolchain.toml` bump log: on unchanged pins, compare the error sets of
 `clippy --workspace --all-targets --keep-going --message-format=short -D warnings` under 1.99.0 and
@@ -44,3 +44,11 @@ Behaviour note: `adaptive_codec.rs` now stops at `tree.reordered.len()` where th
 have panicked on a shorter `reordered`; for the sizes it is built with they are equal.
 
 Next: the channel edit alone, with its bump-log line.
+
+## Channel edit (2026-11-29)
+
+Done as its own change after #2239/#2240 merged: the root `rust-toolchain.toml`, the three toolchain
+files that follow it (`crates/bge-m3`, `crates/reader-lm`, `python`) and the five workflows pinning
+`dtolnay/rust-toolchain@1.99.0` move to 1.100.1, with a bump-log line. Channel only:
+`rust-version` stays 1.99.0 (no 1.100-only API is used), as in the 1.98.1 → 1.99.0 bump. The two
+`.claude/probes/*` toolchains stay on their own pins.
