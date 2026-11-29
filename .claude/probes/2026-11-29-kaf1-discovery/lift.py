@@ -363,6 +363,13 @@ class Lifter:
         continue, so it reports RET."""
         head = dict(env)
         entry = [head[key] for key in sorted(head) if is_lin(head[key])]
+        # The atom is structural over the entry state when that state names
+        # exact values. An entry with maybe terms or TOP does not: two runs
+        # with the same summary may hold different values, so each loop run
+        # gets its own atom instead.
+        exact = all(is_lin(v) and not v[2] for v in head.values() if v is not None and not (isinstance(v, tuple) and v and v[0] in ("REF", "AGG")))
+        Lifter.loop_runs = getattr(Lifter, "loop_runs", 0) + 1
+        run_id = Lifter.loop_runs
         widened, converged = {}, False
         for _ in range(LOOP_CAP):
             before = dict(head)
@@ -373,7 +380,10 @@ class Lifter:
             changed = {key for key in set(head) | set(before) if head.get(key) != before.get(key)}
             for key in changed:
                 if key not in widened and is_lin(head.get(key)):
-                    (added,) = opaque(f"iter{key}", entry)[1]
+                    if exact:
+                        (added,) = opaque(f"iter{key}", entry)[1]
+                    else:
+                        added = f"iter{key}(@loop{run_id})"
                     widened[key] = added
             for key, atom in widened.items():
                 if is_lin(head.get(key)):
@@ -744,7 +754,22 @@ def self_test():
     assert env[1] == env[2], (show(env[1]), show(env[2]))
     L.compare("Ne", xor(opaque("row_bytes", [me, env[1]]), da), xor(opaque("row_bytes", [me, env[2]]), db))
     assert not L.candidates, L.candidates
-    print("self-test: 17 passed")
+    # 17. a loop entered after a branch join (CodeRabbit, #2239): the entry
+    # state has maybe terms, so the widened atom cannot be named by it. It
+    # must not crash, and two such runs must not share an atom
+    env = {5: lin("@A"), 6: lin("@B")}
+    L.stmt(env, {"Switch": {"data": {}, "branches": [{"statements": [copy(1, 5)]}, {"statements": [copy(1, 6)]}]}})
+    env[2] = lin("@i")
+    atoms = []
+    for _ in range(2):
+        e = dict(env)
+        L.rets.append([])
+        L.stmt(e, {"Loop": {"statements": [exit_, binop(2, "Add", cp(2), c("1"))]}})
+        L.rets.pop()
+        assert is_lin(e[2]), show(e[2])
+        atoms.append(e[2][1])
+    assert atoms[0] != atoms[1], atoms
+    print("self-test: 18 passed")
 
 
 if __name__ == "__main__":
