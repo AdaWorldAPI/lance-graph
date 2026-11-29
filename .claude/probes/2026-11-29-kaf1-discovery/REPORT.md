@@ -200,10 +200,11 @@ The goal is the ability, not this optimization. For the one rewrite we already k
 ## Reproduce
 
 Every command runs from the lance-graph repo root. `CHARON` is a Charon checkout
-(the fork, with the minirust submodule) and `VERUS` a built Verus checkout.
+(the fork, with the minirust submodule) and `VERUS` a built Verus checkout. Either may be given as a relative path.
 
 ```sh
 PROBE=$PWD/.claude/probes/2026-11-29-kaf1-discovery
+CHARON=$(cd "$CHARON" && pwd); VERUS=$(cd "$VERUS" && pwd)   # absolute, before any cd
 # Charon
 git -C "$CHARON" submodule update --init --depth 1
 (cd "$CHARON/charon" && cargo build --release --bin charon --bin charon-driver)
