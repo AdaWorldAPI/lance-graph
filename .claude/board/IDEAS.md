@@ -92,7 +92,7 @@ Agents filter by `@`-mention or domain to see what's theirs.
 The autonomous rebase (`ThoughtTables::rebase`, #2232) replays surviving thoughts onto the advanced W0. The same contract allows a deliberate one: replay A against B's view, in memory, to see what A becomes when B is provisionally accepted, then squash, keep or discard. A over B need not equal B over A; the difference exposes a dependency between the two hypotheses before a synthesis is committed (MedCare: test what one hypothesis becomes under another). Keep it resident, Git semantics and DR64/CE64 addressing unchanged. **Next probe:** two thoughts whose behaviours read each other's slots; show A-over-B and B-over-A differ on one row and agree on a row neither reads. **Kill:** a base other than W0 cannot be lent without a copy (then it waits on a view type). Not in the D-TGB-7 migration scope.
 
 **Fruit:** High-signal
-**Status:** Done (lab) 2026-11-29: `ThoughtTables::rebase_onto` (`spaces/branch.rs`). Probe green: `a_over_b_and_b_over_a_differ` differs on row 1 only. Kill did not fire: B (thought or main) is read through `checkout`, no copy; A′ is written through the existing `write`. Board: `entries/2026-11-29-d-tgb-deliberate-rebase.md`.
+**Status:** Implemented 2026-11-29 (lab, #2237): `ThoughtTables::rebase_onto` (`spaces/branch.rs`). Probe green: `a_over_b_and_b_over_a_differ` differs on row 1 only. Kill did not fire: B (thought or main) is read through `checkout`, no copy; A′ is written through the existing `write`.
 
 ## 2026-11-22 — Train D-EPI-COT C3c on "the ablation discriminated", read from the ledger's sensitivity
 
@@ -819,6 +819,12 @@ Cross-ref: <same + PR link + plan D-id>
 
 The original Open entry's Status flips to `Implemented YYYY-MM-DD`.
 
+## 2026-11-29 — Deliberate rebase: replay thought A over thought B before a squash (from 2026-11-28)
+**Status:** Implemented 2026-11-29 via PR #2237 (lab)
+**Plan reference:** D-TGB-7 (the idea row's tag; outside the D-TGB-7 migration scope)
+
+`ThoughtTables::rebase_onto(a, b, into, placement, behaviour)` replays A's behaviour over B's view (a thought or main) into a new thought. B's rows are carried, A's conclusions replace them by address, and the result is written through the existing `write`, so its delta is against W0. A and B stay placed; `into` is discarded when A refuses or when it adds nothing over B. Six tests, including order dependence (A-over-B and B-over-A differ on row 1 only) and a slot placement judged on the final row. Board: `entries/2026-11-29-d-tgb-deliberate-rebase.md`.
+
 ---
 
 ## Integration Plan Update Log
@@ -835,6 +841,12 @@ move, new deliverable — APPEND here. This is the third-entry row.)
 
 <one paragraph: what the plan documented differently after this idea>
 ```
+
+## 2026-11-29 — Plan consequence of Deliberate rebase (from 2026-11-28)
+**Trigger idea:** Deliberate rebase: replay thought A over thought B before a squash (2026-11-28)
+**Plan change:** none. No plan version bump and no new D-id; the operation is a lab capability beside D-TGB-7, which stays the landing migration.
+**Plan entry:** none (`INTEGRATION_PLANS.md` unchanged)
+**Status board update:** none; recorded in `entries/2026-11-29-d-tgb-deliberate-rebase.md`
 
 ---
 

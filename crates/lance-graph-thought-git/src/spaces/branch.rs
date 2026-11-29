@@ -61,10 +61,26 @@ impl<'a> ThoughtTables<'a> {
             .delta_ordinals(b)
             .map(|ord| (base[ord as usize].key, self.read_ordinal(b, ord)))
             .collect();
-        self.place(into, placement)?;
-        let wrote = carried
+        // One final row per address: A's conclusion replaces B's row, so a
+        // placement is judged on what A′ holds, not on B's intermediate row.
+        let mut rows = carried;
+        let mut at: std::collections::HashMap<_, _> = rows
             .iter()
-            .chain(&concluded)
+            .enumerate()
+            .map(|(i, (addr, _))| (*addr, i))
+            .collect();
+        for (addr, row) in concluded {
+            match at.get(&addr) {
+                Some(&i) => rows[i].1 = row,
+                None => {
+                    at.insert(addr, rows.len());
+                    rows.push((addr, row));
+                }
+            }
+        }
+        self.place(into, placement)?;
+        let wrote = rows
+            .iter()
             .all(|(addr, row)| self.write(into, *addr, 0, row).is_ok());
         if !wrote {
             self.discard(into)?;
@@ -319,6 +335,38 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    /// A conclusion replaces B's row before placement is checked: A restores
+    /// B's rows to W0 and changes only slot 5, so a slot-5 placement keeps it.
+    #[test]
+    fn a_final_row_inside_the_slot_is_kept_even_when_b_s_row_is_not() {
+        let rows = base(6);
+        let alloc = AlphaAllocation::over(&rows);
+        let mut tt = tables(&alloc);
+        seed(&mut tt, &rows);
+        let w0 = |i: usize| row_bytes(&rows[i]);
+        let restore = |_: ThoughtId, _: &Checkout<'_, '_>| {
+            Some(vec![
+                (rows[1].key, set(&w0(1), 5, 0x55)),
+                (rows[3].key, w0(3)),
+            ])
+        };
+        let out = tt
+            .rebase_onto(
+                thought(1),
+                Head::Thought(thought(2)),
+                thought(3),
+                Placement::Slot(TableId(2), 5),
+                restore,
+            )
+            .unwrap();
+        assert_eq!(out, Onto::Kept);
+        assert_eq!(
+            tt.read(thought(3), rows[1].key).unwrap(),
+            set(&w0(1), 5, 0x55)
+        );
+        assert_eq!(tt.read(thought(3), rows[3].key).unwrap(), w0(3));
     }
 
     /// Unplaced A or B, or an already placed `into`, is an error, not an outcome.

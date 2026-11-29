@@ -199,14 +199,20 @@ The goal is the ability, not this optimization. For the one rewrite we already k
 
 ## Reproduce
 
+Every command runs from the lance-graph repo root. `CHARON` is a Charon checkout
+(the fork, with the minirust submodule) and `VERUS` a built Verus checkout.
+
 ```sh
-# Charon (fork, with the minirust submodule)
-git -C charon submodule update --init --depth 1
-(cd charon/charon && cargo build --release --bin charon --bin charon-driver)
-# in crates/lance-graph-thought-git at the commit under test
-charon cargo --no-dedup-serialized-ast --dest-file X.llbc -- --lib
-python3 -I dump_facts.py X.llbc X.facts.tsv
-(cd crepe && cargo run --release -- ../X.facts.tsv)
-(cd egglog && cargo run --release)
-VERUS_Z3_PATH=<verus>/source/z3 <verus>/source/target-verus/release/verus --triggers-mode silent verus/kaf1.rs
+PROBE=$PWD/.claude/probes/2026-11-29-kaf1-discovery
+# Charon
+git -C "$CHARON" submodule update --init --depth 1
+(cd "$CHARON/charon" && cargo build --release --bin charon --bin charon-driver)
+# LLBC of the crate at the commit under test
+(cd crates/lance-graph-thought-git && \
+  "$CHARON/charon/target/release/charon" cargo --no-dedup-serialized-ast --dest-file "$PROBE/X.llbc" -- --lib)
+python3 -I "$PROBE/dump_facts.py" "$PROBE/X.llbc" "$PROBE/X.facts.tsv"
+cargo run --release --manifest-path "$PROBE/crepe/Cargo.toml" -- "$PROBE/X.facts.tsv"
+cargo run --release --manifest-path "$PROBE/egglog/Cargo.toml"
+VERUS_Z3_PATH="$VERUS/source/z3" "$VERUS/source/target-verus/release/verus" \
+  --triggers-mode silent "$PROBE/verus/kaf1.rs"
 ```

@@ -13,12 +13,13 @@
   - Refused: the behaviour returns `None`, or A′'s placement refuses a row; A′ is not placed.
 - A over B and B over A differ when each rule reads the other's slot. Pinned by a test.
 
-5 tests. Four disables were each seen red:
+6 tests. The sixth (added after review) checks that A's conclusion replaces B's row before placement is judged, so a slot placement is decided on A′'s final row. Five disables were each seen red:
 
 - don't carry B's rows;
 - read main instead of B;
 - skip the redundancy check;
 - leave a refused A′ placed.
+- write B's row and A's row in turn instead of merging by address.
 
 The test fixture first carried a write that was not produced by B's rule. B over A then correctly
 dropped it, because a rebase replays behaviour, so the fixture now produces every write from a rule.
