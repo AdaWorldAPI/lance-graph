@@ -122,7 +122,8 @@ The goal is the ability, not this optimization. For the one rewrite we already k
 `lift.py` is an abstract interpreter over Charon's structured LLBC. It abstracts each value as an XOR of
 terms: `must` terms always present, `maybe` terms possibly present. A call it does not summarise becomes
 one opaque term. Its identity is structural, the callee and the full argument terms, so two calls are
-the same term only when their arguments are the same expressions. That is how the shared base is
+the same term only when their arguments are the same expressions, constants included (zero is the
+XOR identity; any other constant is a term named by its value). That is how the shared base is
 recognised. (A first version named terms by the set of argument atoms only, which made
 `row_bytes(self, addr)` and `row_bytes(self, addr + 1)` the same base; Codex found it on #2239.
 `lift.py --self-test` now pins that case, and fails with the old naming.) A
@@ -137,8 +138,10 @@ with other arguments gets a different term. If the state still changes after 32 
 the body can write becomes TOP: a value moving along a chain of copies may not have reached its head
 yet, so marking only the locals that change on one more pass would keep a stale must term. A
 `return` inside a branch is recorded for the function's summary and kept out of the state after the
-branch; the summary joins every return. `--self-test` pins each rule (loop shift, early return, a
-write on the returning path, counter and accumulator, a copy chain longer than the cap), and each test fails with its rule removed.
+branch; the summary joins every return. A loop whose body returns on every path reports that it
+returns, so a switch branch ending in one does not continue. `--self-test` pins each rule (loop shift, early return, a
+write on the returning path, counter and accumulator, a copy chain longer than the cap,
+distinct constants, a returning loop inside a branch), and each test fails with its rule removed.
 
 Derived from `before`'s LLBC, with no term written by hand:
 

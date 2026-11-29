@@ -34,6 +34,16 @@ TOP = ("TOP",)
 LOOP_CAP = 32
 
 
+def const_term(c):
+    """A constant: zero is the XOR identity and contributes no term; any other
+    constant is a term named by its value, so `addr + 1` and `addr + 2` differ."""
+    v = c.get("Untagged", [c])[0] if isinstance(c, dict) else c
+    if isinstance(v, dict) and "Integer" in v:
+        sign, (width, digits) = next(iter(v["Integer"].items()))
+        return lin(None) if digits == "0" else lin(f"#{width}:{digits}")
+    return lin("#" + hashlib.sha1(json.dumps(v, sort_keys=True).encode()).hexdigest()[:8])
+
+
 def lin(term=None, maybe=frozenset()):
     """An XOR of terms: every `must` term is present, each `maybe` term may be."""
     return ("LIN", frozenset([term]) if term else frozenset(), frozenset(maybe))
@@ -194,7 +204,7 @@ class Lifter:
         if "Move" in op:
             return self.read(env, op["Move"])
         if "Const" in op:
-            return lin(None, frozenset())  # a constant contributes no data term
+            return const_term(op["Const"])
         return TOP
 
     def operand_raw(self, env, op):
@@ -303,6 +313,11 @@ class Lifter:
             converged = False
             widened, changed_last = {}, set()
             entry = [env[key] for key in sorted(env) if is_lin(env[key])]
+            first = dict(env)
+            if self.block(first, k["Loop"]) == "RET":
+                # every path through the body returns (a `break` path does not
+                # report RET), so nothing continues after the loop
+                return "RET"
             for _ in range(LOOP_CAP):
                 before = dict(env)
                 branch = dict(env)
@@ -571,7 +586,22 @@ def self_test():
     L.stmt(env, {"Loop": {"statements": [copy(i, i + 1) for i in range(n)]}})
     L.rets.pop()
     assert not is_lin(env[0]) or "@B" not in env[0][1], show(env[0])
-    print("self-test: 8 passed")
+    # 8. constants are part of an opaque term's identity (CodeRabbit, #2239),
+    # read through Lifter.operand from LLBC-shaped constants
+    c = lambda v: {"Const": {"Untagged": [{"Integer": {"Unsigned": ["Usize", v]}}, {}]}}
+    one, two, zero = L.operand({}, c("1")), L.operand({}, c("2")), L.operand({}, c("0"))
+    assert opaque("Add", [addr, one]) != opaque("Add", [addr, two])
+    assert zero == lin(None), show(zero)
+    # 9. a loop whose body always returns, inside a switch branch (CodeRabbit,
+    # #2239): the branch does not continue, so its write does not reach the
+    # code after the switch
+    env = {0: lin(None), 5: lin("@A"), 7: lin("@Y")}
+    loop_ret = {"statements": [{"kind": copy(7, 5)["kind"]}, {"kind": {"Loop": {"statements": [{"kind": "Return"}]}}}]}
+    L.rets.append([])
+    L.stmt(env, {"Switch": {"data": {}, "branches": [loop_ret, {"statements": []}]}})
+    L.rets.pop()
+    assert env[7] == lin("@Y"), show(env[7])
+    print("self-test: 10 passed")
 
 
 if __name__ == "__main__":
