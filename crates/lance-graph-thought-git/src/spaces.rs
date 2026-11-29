@@ -643,11 +643,11 @@ impl<'a> ThoughtTables<'a> {
     ///
     /// The contract is "replay onto a base", not "onto W0": the base is
     /// whatever `alloc` borrows. This call is the autonomous rebase (W1.. onto
-    /// the advanced W0). A deliberate rebase of thought A over thought B
+    /// the advanced W0). The deliberate rebase of thought A over thought B
     /// (replay A against B's view, to see what A becomes when B is
     /// provisionally accepted, before a squash) fits the same contract and is
-    /// not built yet; A over B need not equal B over A, and that difference is
-    /// information.
+    /// [`rebase_onto`](Self::rebase_onto) in `spaces/branch.rs`; A over B need
+    /// not equal B over A, and that difference is information.
     pub fn rebase<'b>(
         self,
         alloc: &'b AlphaAllocation<'b>,
