@@ -133,10 +133,12 @@ joined into the state until nothing changes, so a must term holds for every numb
 only for one pass. A local that changes on two passes in a row is a loop variable. Its maybe terms
 are widened to one term, "what the iterations added", and its must terms stay (a join only removes
 them). The widened term is structural over the state the loop started from, so the same loop entered
-with other arguments gets a different term. A local still changing after 32 passes becomes TOP. A
+with other arguments gets a different term. If the state still changes after 32 passes, every local
+the body can write becomes TOP: a value moving along a chain of copies may not have reached its head
+yet, so marking only the locals that change on one more pass would keep a stale must term. A
 `return` inside a branch is recorded for the function's summary and kept out of the state after the
 branch; the summary joins every return. `--self-test` pins each rule (loop shift, early return, a
-write on the returning path, counter and accumulator), and each test fails with its rule removed.
+write on the returning path, counter and accumulator, a copy chain longer than the cap), and each test fails with its rule removed.
 
 Derived from `before`'s LLBC, with no term written by hand:
 

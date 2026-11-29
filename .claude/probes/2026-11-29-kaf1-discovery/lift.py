@@ -323,12 +323,42 @@ class Lifter:
                     converged = True
                     break
             if not converged:
-                again = dict(env)
-                if self.block(again, k["Loop"]) != "RET":
-                    for key in set(env) | set(again):
-                        if join(env.get(key), again.get(key)) != env.get(key):
-                            env[key] = TOP
+                # Marking only the locals that change on one more pass is not
+                # enough: a value still travelling along a chain of copies
+                # reaches the head of the chain later. Every local the body can
+                # write (an assignment or a call destination, directly or
+                # through a reference) becomes TOP.
+                for key in self.writes(env, k["Loop"]):
+                    env[key] = TOP
         return None
+
+    def writes(self, env, blk):
+        """Every local `blk` can write: assignment and call destinations, the
+        locals they reach through a reference, and every local some reference
+        in the state points at (a call can write through it)."""
+        out = set()
+
+        def place(p):
+            local, _ = self.root(p)
+            if local is not None:
+                out.add(local)
+                out.add(self.deref(env, local))
+
+        def walk(x):
+            if isinstance(x, dict):
+                if "Assign" in x and isinstance(x["Assign"], list):
+                    place(x["Assign"][0])
+                if "dest" in x and isinstance(x["dest"], dict) and "kind" in x["dest"]:
+                    place(x["dest"])
+                for v in x.values():
+                    walk(v)
+            elif isinstance(x, list):
+                for v in x:
+                    walk(v)
+
+        walk(blk)
+        out |= {v[1] for v in env.values() if isinstance(v, tuple) and v and v[0] == "REF"}
+        return out
 
     def switch(self, env, sw):
         # Charon: Switch { data: { scrutinee, branches: [[value, idx]], fallback },
@@ -531,7 +561,17 @@ def self_test():
         assert is_lin(env[2]) and row in env[2][1], show(env[2])
         widened.append(env[2][2])
     assert widened[0] != widened[1], widened
-    print("self-test: 7 passed")
+    # 7. a copy chain longer than LOOP_CAP (CodeRabbit, #2239): the value at
+    # the tail has not reached the head when the cap is hit, so the head must
+    # not keep B as a must term
+    n = LOOP_CAP + 3
+    env = {i: lin("@B") for i in range(n)}
+    env[n] = lin("@C")
+    L.rets.append([])
+    L.stmt(env, {"Loop": {"statements": [copy(i, i + 1) for i in range(n)]}})
+    L.rets.pop()
+    assert not is_lin(env[0]) or "@B" not in env[0][1], show(env[0])
+    print("self-test: 8 passed")
 
 
 if __name__ == "__main__":
