@@ -129,7 +129,8 @@ pub enum AdvanceError {
     /// A lane tile is not 64 or 256 values with one presence word per 64.
     /// Nothing was claimed.
     LaneShape { field: u8, tile: TileId },
-    /// One advance named the same lane tile twice. Nothing was claimed.
+    /// One advance named the same lane tile twice, by field or through two
+    /// fields bound to one lane address. Nothing was claimed.
     DuplicateLaneTile { field: u8, tile: TileId },
     /// The writer refused the cycle. `version` was claimed and is a gap; the
     /// casts come back inside `error`.
@@ -346,7 +347,7 @@ impl MapLog {
         tiles: &[LaneTile<'_>],
     ) -> Result<RouteVersion, AdvanceError> {
         let mut lanes = Vec::with_capacity(tiles.len());
-        for (i, &(field, tile, values, presence)) in tiles.iter().enumerate() {
+        for &(field, tile, values, presence) in tiles {
             let addr = binding
                 .fields()
                 .has(field)
@@ -357,7 +358,12 @@ impl MapLog {
             if !matches!(values.len(), 64 | 256) || presence.len() != parts {
                 return Err(AdvanceError::LaneShape { field, tile });
             }
-            if tiles[..i].iter().any(|t| t.0 == field && t.1 == tile) {
+            // By resolved address, not field number: two bound fields may
+            // resolve to one lane, and their casts would then share rows.
+            if lanes
+                .iter()
+                .any(|(l, t, _, _)| *l == addr.lane && *t == tile)
+            {
                 return Err(AdvanceError::DuplicateLaneTile { field, tile });
             }
             lanes.push((addr.lane, tile, values, presence));
