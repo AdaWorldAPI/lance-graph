@@ -64,6 +64,15 @@ fn changed(r: &[u8; 512], slot: usize, x: u8) -> [u8; 512] {
     b
 }
 
+/// Removes the dataset on drop, so a failing assertion does not leave it behind.
+struct Store(String);
+
+impl Drop for Store {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 fn store_path() -> String {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -198,7 +207,8 @@ fn durable_diff_equals_what_lance_versions_hold() {
     assert_eq!(want1.keys().copied().collect::<Vec<_>>(), [2, 99]);
     assert_eq!(want2.keys().copied().collect::<Vec<_>>(), [7, 64, 129]);
 
-    let path = store_path();
+    let store = Store(store_path());
+    let path = store.0.clone();
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -242,5 +252,4 @@ fn durable_diff_equals_what_lance_versions_hold() {
             "delta v1..v2"
         );
     });
-    let _ = std::fs::remove_dir_all(&path);
 }
