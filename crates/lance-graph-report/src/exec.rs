@@ -662,9 +662,9 @@ impl ReportPlan {
         let space = match pp.accumulator {
             Accumulator::Scalar => {
                 let mut values: Vec<Box<[i64]>> = Vec::with_capacity(nstates);
-                for s in 0..nstates {
+                for (s, state) in r.states.iter().enumerate().take(nstates) {
                     let v = run(base.clone(), s, None, &mut stats)?;
-                    values.push(vec![scalar_of(&r.states[s], v)].into_boxed_slice());
+                    values.push(vec![scalar_of(state, v)].into_boxed_slice());
                 }
                 CellSpace {
                     key,

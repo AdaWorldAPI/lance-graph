@@ -750,9 +750,9 @@ mod tests {
             Measure::CountRows(rs) => {
                 // Rows are positions; every range here is on basis 0's order.
                 let mut v = fit(acc, 0);
-                for r in 0..t.n() {
+                for (r, &m) in t.mult.iter().enumerate().take(t.n()) {
                     if rs.iter().all(|x| (x.lo..x.hi).contains(&(r as u64))) {
-                        v = binop(acc, v, fit(acc, t.mult[r].into()), false);
+                        v = binop(acc, v, fit(acc, m.into()), false);
                     }
                 }
                 v

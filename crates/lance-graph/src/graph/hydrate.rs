@@ -127,9 +127,9 @@ pub fn bgz7_to_batch(tensors: &[(String, Vec<ndarray::hpc::bgz17_bridge::Base17>
             row_idxs.push(r as u32);
             layer_idxs.push(layer);
             roles.push(role.as_u8());
-            for d in 0..17 {
-                vector_builder.values().append_value(fp.dims[d] as f32);
-                base17_builder.values().append_value(fp.dims[d]);
+            for &d in fp.dims.iter().take(17) {
+                vector_builder.values().append_value(d as f32);
+                base17_builder.values().append_value(d);
             }
             vector_builder.append(true);
             base17_builder.append(true);

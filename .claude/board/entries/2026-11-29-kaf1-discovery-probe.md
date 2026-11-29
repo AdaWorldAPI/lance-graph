@@ -30,3 +30,7 @@ OPEN:
 - a census of every site that stores a delta;
 - evaluating candidates as W1..63 thoughts, which needs a participant hook and `ProposedMethod`;
 - the `differs` rewrite, a candidate only.
+
+## Update 2026-11-29: the lift (F9)
+
+`lift.py`, an abstract interpreter over Charon LLBC, derives `read_ordinal = row_bytes(self, ord) ⊕ Δ(head)` from `before` with no hand-written term, checks the shared base by term identity, and emits the candidate; the egglog probe proves it from the group axioms with its own bounded seed search (OR control not proved). `after` yields no candidate; the two-address mutant is silent because its base terms differ, which removes the earlier false positive. Two disables red. Open: code generation from the proof, the determinism premise (assumed), CG-5 row format, W1..63 evaluation. Report: `.claude/probes/2026-11-29-kaf1-discovery/REPORT.md` F9.

@@ -114,7 +114,84 @@ The goal is the ability, not this optimization. For the one rewrite we already k
 - The negative control shows the setup does not prove false implications.
 - **Limit:** the term `read = B ⊕ D` was written by hand. The bridge from F1's LLBC facts to that term
   is a loop summary ("a copy of the base, then `^=` over the delta's words, is `B ⊕ D`"). No existing
-  machinery lifts loops to algebraic terms. **This is the main gap** (see Open).
+  machinery lifts loops to algebraic terms. **This is the main gap** (see Open). ⊘ Closed by F9: the
+  term is now derived from the LLBC, and egglog runs on the derived term.
+
+### F9. The lift: from LLBC to `Xor(base, delta)`, and the chain end to end. (TEST_OBSERVED)
+
+`lift.py` is an abstract interpreter over Charon's structured LLBC. It abstracts each value as an XOR of
+terms: `must` terms always present, `maybe` terms possibly present. A call it does not summarise becomes
+one opaque term. Its identity is structural, the callee and the full argument terms, so two calls are
+the same term only when their arguments are the same expressions, constants included (zero is the
+XOR identity; any other constant is a term named by its value). That is how the shared base is
+recognised. (A first version named terms by the set of argument atoms only, which made
+`row_bytes(self, addr)` and `row_bytes(self, addr + 1)` the same base; Codex found it on #2239.
+`lift.py --self-test` now pins that case, and fails with the old naming.) A
+value that no argument atom flows into (an iterator item) also carries the local that defines it in
+its printed name; its identity stays the structural hash. A call with an unknown (TOP) argument is
+TOP, and so is a call with an argument that has maybe terms (`A? ^ B?` may be A in one call and B in
+the other): neither can share a base.
+
+Control flow (from CodeRabbit's review of #2239). A loop runs to a fixpoint: the body's output is
+joined into the state until nothing changes, so a must term holds for every number of iterations, not
+only for one pass. A local that changes on a pass is a loop variable: its value becomes its remaining
+must terms (a join only removes them) plus one must atom, an unconstrained value for the rest of it in
+this iteration. The atom is structural over the state the loop started from, so the same loop entered
+with other arguments gets a different one; when that state has maybe terms or TOP it names no exact
+value, and each run of the loop gets its own atom instead. The entry state cannot hold an atom made inside the loop,
+and a join keeps only shared must terms, so no head-state must set contains one: a value from one
+iteration never reaches the next under the same name. Candidates, returns and outer `break`s seen in
+a pass before the head state settles are dropped; only the pass over the settled state reports them. If the state still changes after 32 passes, every local
+the body can write becomes TOP: a value moving along a chain of copies may not have reached its head
+yet, so marking only the locals that change on one more pass would keep a stale must term. If the
+body takes a reference or writes through one, every local counts as written. A
+`return` inside a branch is recorded for the function's summary and kept out of the state after the
+branch; the summary joins every return. `break` and `continue` end their branch and record the state
+on the loop they target: the head state joins every fall-through and `continue`, and the state after
+the loop is the join of the `break` states from one pass over the final head state. A loop with no
+`break` does not continue (it reports RET), so a switch branch ending in one is left out of the join.
+`--self-test` pins each rule (loop shift, early return, a write on the returning path, counter and
+accumulator, a copy chain longer than the cap, distinct constants, a returning loop inside a branch,
+the chain written through references, unknown and maybe-valued arguments, a candidate seen only
+in a provisional pass, swapped branch values, a loop entered after a join, `break` before a `return`, the state at a
+`break`), and each test fails with its rule removed.
+
+Derived from `before`'s LLBC, with no term written by hand:
+
+| function | lifted value |
+|---|---|
+| `RowDelta::apply(self, base)` | `base ^ iter3(…)?` (the loop's widened contribution) |
+| `base_row(self, ord)` | `row_bytes(self, ord)` |
+| `read_ordinal(self, head, ord)` | `row_bytes(self, ord) ^ iter3(…)?` |
+
+In `diff`, `read_ordinal(a, ord) != read_ordinal(b, ord)` lifts to a comparison whose sides share the
+must term `row_bytes(self, ord)` (the ordinal comes from iterating both heads' deltas, so its printed
+roots are `diff`'s three arguments) and differ only in the head. That is the candidate. `lift.py --emit`
+writes it; `egglog <file>` takes it, runs the same bounded seed search over the candidate's own atoms,
+and proves `left = right` under XOR (seed: the base term; 4,204-byte proof). The OR control is not proved.
+
+| fixture | lift | egglog |
+|---|---|---|
+| `before`, `diff` | 1 candidate | XOR proved; OR not proved |
+| `after`, `diff` | none (already optimized) | — |
+| mutant `mutant_differs_at` (two reads, two addresses) | none: base terms `row_bytes(self, addr_a)` and `row_bytes(self, addr_b)` differ | — |
+
+The mutant is silent for the right reason: the comparison is reached, both sides are in XOR form, and
+the bases differ. A first version was silent because `read`'s `Result` and `unwrap` were opaque; the
+lifter now sees through one-field variants (`Ok`, `Some`) and `unwrap` / `expect`, and the silence was
+re-checked by printing the operands of every comparison. This removes F3's false positive.
+
+Disables, each seen red: (D1) treat any two sides as sharing a base → the mutant becomes a candidate;
+(D2) do not model `BitXor` → `before` yields no candidate.
+
+Modelled library calls: `Option::map_or` (join of default and closure result), `PartialEq::eq` / `ne`
+on non-scalars, `unwrap` / `expect`. Every other external call is an opaque term.
+
+**Premises, ASSERTED, not checked:** opaque calls are deterministic in their arguments (true here: all
+are `&self` reads with no interior mutability), and an element of an XOR form keeps the form (XOR is
+elementwise). The lift is a dependence summary: `maybe` says a delta may be absent, not which bits it
+holds. The law holds for any value of the remainder, so the summary is enough for this rewrite; it is
+not a value semantics. Cost: 25–30 s per crate LLBC (150–190 MB) in Python.
 
 ### F6. Verus proves the law and why canonical deltas are needed.
 
@@ -182,14 +259,17 @@ The goal is the ability, not this optimization. For the one rewrite we already k
 | question | answer |
 |---|---|
 | Can Ruff/Charon expose the behaviour? | **Charon yes** (F1), once closure edges are recovered (F2). **Ruff no:** it has no Rust frontend. |
-| Can logic and e-graph machinery discover the transformation? | **In parts.** Rules find candidate sites, including one unlisted (F3, F4), but cannot yet check the shared-base premise. egglog derives the law from axioms with a bounded search (F5). The step between them, lifting `apply`'s loop to `B ⊕ D`, is still hand-written. |
+| Can logic and e-graph machinery discover the transformation? | **Yes, on this fixture.** The LLBC lift derives `B ⊕ D` and checks the shared base (F9). egglog proves the law on the derived term from the group axioms, with a bounded seed search (F5, F9). Rules on call structure find candidates but cannot check the shared base (F3). The rewrite into `diff`'s delta comparison is still the known answer, not generated: the chain proves the comparison may be replaced, not what code replaces it. |
 | Can Verus or execution verify it? | **Yes, at two levels.** Verus proves the law and the canonicality condition on a model (F6). Execution establishes equivalence on the real code and shows the condition is necessary (F7). Neither covers the packed word index formally. |
 
 ## Open (not built)
 
-1. **Loop-to-algebra lifting:** from LLBC facts to `Xor(base, D)`. The main gap. Without it, F5 starts
-   from a hand-written term.
-2. **Def-use for the shared-base premise** (CG-5 row format), to remove F3's false positive.
+1. ~~Loop-to-algebra lifting~~: done for this fixture (F9). Open: other loop shapes, and checking the
+   determinism premise instead of assuming it.
+2. ~~Def-use for the shared-base premise~~: F9 checks it by term identity. Open: carrying it in CG-5's
+   row format, so the rules and the lift share one fact source.
+2b. **Code generation from the proof:** from `Xor(B, Da) = Xor(B, Db) ⇔ Da = Db` to the slot-restricted
+   delta comparison of `after`. Not attempted.
 3. **Representation-invariant discovery:** a census over LLBC of every site that stores a delta
    (`write`, `write_parallel`), checking that each one goes through `between`.
 4. **Candidates as resident thoughts.** Here candidates were evaluated in scratch crates, not as W1..63
@@ -214,6 +294,10 @@ git -C "$CHARON" submodule update --init --depth 1
 python3 -I "$PROBE/dump_facts.py" "$PROBE/X.llbc" "$PROBE/X.facts.tsv"
 cargo run --release --manifest-path "$PROBE/crepe/Cargo.toml" -- "$PROBE/X.facts.tsv"
 cargo run --release --manifest-path "$PROBE/egglog/Cargo.toml"
+python3 -I "$PROBE/lift.py" --emit "$PROBE/X.cand.tsv" "$PROBE/X.llbc" "reads::{impl}::diff"
+cargo run --release --manifest-path "$PROBE/egglog/Cargo.toml" -- "$PROBE/X.cand.tsv"
+python3 -I "$PROBE/lift.py" --self-test
+cargo test --release --manifest-path "$PROBE/egglog/Cargo.toml"
 VERUS_Z3_PATH="$VERUS/source/z3" "$VERUS/source/target-verus/release/verus" \
   --triggers-mode silent "$PROBE/verus/kaf1.rs"
 ```

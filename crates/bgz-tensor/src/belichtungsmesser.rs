@@ -129,8 +129,8 @@ impl Belichtungsmesser {
     /// Classify an L1 distance into a band index (0..12).
     #[inline]
     pub fn classify(&self, l1: u32) -> u8 {
-        for b in 0..N_BANDS {
-            if l1 < self.bands[b].hi {
+        for (b, band) in self.bands.iter().enumerate().take(N_BANDS) {
+            if l1 < band.hi {
                 return b as u8;
             }
         }

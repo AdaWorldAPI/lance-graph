@@ -565,8 +565,8 @@ mod tests {
 
     fn fill_chain_with(fp: &CrystalFingerprint) -> ContextChain {
         let mut c = ContextChain::new();
-        for i in 0..CHAIN_LEN {
-            c.fingerprints[i] = Some(fp.clone());
+        for slot in c.fingerprints.iter_mut().take(CHAIN_LEN) {
+            *slot = Some(fp.clone());
         }
         c
     }
@@ -625,11 +625,12 @@ mod tests {
             _ => panic!("position 3 missing or wrong variant"),
         }
         // All other positions should equal `base`.
-        for i in 0..CHAIN_LEN {
+        assert_eq!(replayed.fingerprints.len(), CHAIN_LEN);
+        for (i, fp) in replayed.fingerprints.iter().enumerate().take(CHAIN_LEN) {
             if i == 3 {
                 continue;
             }
-            match (&replayed.fingerprints[i], &base) {
+            match (fp, &base) {
                 (Some(CrystalFingerprint::Binary16K(a)), CrystalFingerprint::Binary16K(b)) => {
                     assert_eq!(**a, **b, "position {i} was mutated by replay");
                 }

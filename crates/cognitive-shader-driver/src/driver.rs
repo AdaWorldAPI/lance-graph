@@ -1847,22 +1847,24 @@ mod tests {
         );
         // qualia[0] = [1.0; QUALIA_DIMS]. weight = 1.0 · 1.0 = 1.0.
         // color_acc[0..QUALIA_DIMS] = qualia[0].
-        for i in 0..QUALIA_DIMS {
+        for (i, &acc) in composite.color_acc.iter().enumerate().take(QUALIA_DIMS) {
             assert!(
-                (composite.color_acc[i] - 1.0).abs() < 1e-6,
+                (acc - 1.0).abs() < 1e-6,
                 "color_acc[{}] must equal qualia[0][{}] = 1.0, got {}",
                 i,
                 i,
-                composite.color_acc[i]
+                acc
             );
         }
         // Trailing slots [QUALIA_DIMS..ALPHA_COMPOSITE_DIMS) stay zero.
-        for i in QUALIA_DIMS..ALPHA_COMPOSITE_DIMS {
-            assert_eq!(
-                composite.color_acc[i], 0.0,
-                "color_acc[{}] beyond QUALIA_DIMS must be zero",
-                i
-            );
+        for (i, &acc) in composite
+            .color_acc
+            .iter()
+            .enumerate()
+            .take(ALPHA_COMPOSITE_DIMS)
+            .skip(QUALIA_DIMS)
+        {
+            assert_eq!(acc, 0.0, "color_acc[{}] beyond QUALIA_DIMS must be zero", i);
         }
     }
 

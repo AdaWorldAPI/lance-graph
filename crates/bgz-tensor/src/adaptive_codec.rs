@@ -102,12 +102,10 @@ fn classify_rows_by_lfd(tree: &ClamTree) -> Vec<RowPrecision> {
         if !node.is_leaf() {
             continue;
         }
-        for i in node.offset..node.offset + node.cardinality {
-            if i < n {
-                let orig_idx = tree.reordered[i];
-                if orig_idx < n {
-                    row_lfd[orig_idx] = node.lfd.value;
-                }
+        let end = (node.offset + node.cardinality).min(n);
+        for &orig_idx in tree.reordered.iter().take(end).skip(node.offset) {
+            if orig_idx < n {
+                row_lfd[orig_idx] = node.lfd.value;
             }
         }
     }
