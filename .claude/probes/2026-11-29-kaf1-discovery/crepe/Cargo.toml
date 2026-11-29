@@ -1,0 +1,11 @@
+[package]
+name = "kaf1-crepe"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+# crepe in its existing role: the Datalog oracle (crepe-plan-probe, dir-rmap-probe).
+crepe = { git = "https://github.com/AdaWorldAPI/crepe", branch = "main" }

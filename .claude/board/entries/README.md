@@ -25,10 +25,13 @@ index row, (3) no duplicate entry id. Checks 1 and 2 are deliberately
 opposite directions; the stranding this convention prevents shows up in
 exactly one of them, never both.
 
-716 entries, 2026-08-06 .. 2026-11-28.
+719 entries, 2026-08-06 .. 2026-11-29.
 
 | date | entry id | finding | file |
 |---|---|---|---|
+| 2026-11-29 | `rust-1-100-1-validation` |  | [2026-11-29-rust-1-100-1-validation.md](2026-11-29-rust-1-100-1-validation.md) |
+| 2026-11-29 | `kaf1-discovery-probe` |  | [2026-11-29-kaf1-discovery-probe.md](2026-11-29-kaf1-discovery-probe.md) |
+| 2026-11-29 | `d-tgb-deliberate-rebase` |  | [2026-11-29-d-tgb-deliberate-rebase.md](2026-11-29-d-tgb-deliberate-rebase.md) |
 | 2026-11-28 | `D-TGB-7` |  | [2026-11-28-d-tgb-7-s4a-receipt-reference.md](2026-11-28-d-tgb-7-s4a-receipt-reference.md) |
 | 2026-11-28 | `D-TGB-7` |  | [2026-11-28-d-tgb-7-s3a-squash-reference.md](2026-11-28-d-tgb-7-s3a-squash-reference.md) |
 | 2026-11-28 | `D-TGB-7` |  | [2026-11-28-d-tgb-7-s2c-slot-keyed-spaces.md](2026-11-28-d-tgb-7-s2c-slot-keyed-spaces.md) |
