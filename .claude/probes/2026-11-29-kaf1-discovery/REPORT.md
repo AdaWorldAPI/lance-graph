@@ -129,14 +129,18 @@ recognised. (A first version named terms by the set of argument atoms only, whic
 `lift.py --self-test` now pins that case, and fails with the old naming.) A
 value that no argument atom flows into (an iterator item) also carries the local that defines it in
 its printed name; its identity stays the structural hash. A call with an unknown (TOP) argument is
-TOP: two unknown arguments may be different values, so they cannot share a base.
+TOP, and so is a call with an argument that has maybe terms (`A? ^ B?` may be A in one call and B in
+the other): neither can share a base.
 
 Control flow (from CodeRabbit's review of #2239). A loop runs to a fixpoint: the body's output is
 joined into the state until nothing changes, so a must term holds for every number of iterations, not
-only for one pass. A local that changes on two passes in a row is a loop variable. Its maybe terms
-are widened to one term, "what the iterations added", and its must terms stay (a join only removes
-them). The widened term is structural over the state the loop started from, so the same loop entered
-with other arguments gets a different term. If the state still changes after 32 passes, every local
+only for one pass. A local that changes on a pass is a loop variable: its value becomes its remaining
+must terms (a join only removes them) plus one must atom, an unconstrained value for the rest of it in
+this iteration. The atom is structural over the state the loop started from, so the same loop entered
+with other arguments gets a different one. The entry state cannot hold an atom made inside the loop,
+and a join keeps only shared must terms, so no head-state must set contains one: a value from one
+iteration never reaches the next under the same name. Candidates, returns and outer `break`s seen in
+a pass before the head state settles are dropped; only the pass over the settled state reports them. If the state still changes after 32 passes, every local
 the body can write becomes TOP: a value moving along a chain of copies may not have reached its head
 yet, so marking only the locals that change on one more pass would keep a stale must term. If the
 body takes a reference or writes through one, every local counts as written. A
@@ -147,7 +151,8 @@ the loop is the join of the `break` states from one pass over the final head sta
 `break` does not continue (it reports RET), so a switch branch ending in one is left out of the join.
 `--self-test` pins each rule (loop shift, early return, a write on the returning path, counter and
 accumulator, a copy chain longer than the cap, distinct constants, a returning loop inside a branch,
-the chain written through references, unknown arguments, `break` before a `return`, the state at a
+the chain written through references, unknown and maybe-valued arguments, a candidate seen only
+in a provisional pass, `break` before a `return`, the state at a
 `break`), and each test fails with its rule removed.
 
 Derived from `before`'s LLBC, with no term written by hand:

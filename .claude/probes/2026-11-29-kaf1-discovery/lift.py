@@ -99,7 +99,9 @@ def opaque(name, args):
     `row_bytes(self, addr)` and `row_bytes(self, addr + 1)` are different
     terms. The printed name lists only the argument atoms that flow in, for
     reading; the `~hash` suffix carries the structure."""
-    if any(not is_lin(a) for a in args):
+    # An argument with a maybe term leaves the concrete value open: two such
+    # arguments with the same printed form can still be different values.
+    if any(not is_lin(a) or a[2] for a in args):
         return TOP
     structure = f"{name}[{','.join(as_term(a) for a in args)}]"
     roots = sorted(set(re.findall(r"@[\w.{}:]+", structure)))
@@ -330,14 +332,14 @@ class Lifter:
         `continue`) and the states that leave by `break`. Unless `keep`, the
         returns and outer breaks recorded during the pass are dropped again:
         only the pass from the final head state may report them."""
-        marks = [len(x) for x in self.rets + self.breaks + self.conts]
+        marks = [len(x) for x in self.rets + self.breaks + self.conts + [self.candidates]]
         self.breaks.append([])
         self.conts.append([])
         b = dict(head)
         status = self.block(b, body)
         brk, cont = self.breaks.pop(), self.conts.pop()
         if not keep:
-            for x, m in zip(self.rets + self.breaks + self.conts, marks):
+            for x, m in zip(self.rets + self.breaks + self.conts + [self.candidates], marks):
                 del x[m:]
         return cont + ([b] if status is None else []), brk
 
@@ -347,17 +349,21 @@ class Lifter:
 
         The head state joins every state that goes back to it until nothing
         changes, so a must term holds for every number of iterations. A local
-        that changes on two passes in a row is a loop variable (a counter, a
+        that changes on a pass is a loop variable (a counter, a
         running value): its maybe terms grow without bound, so they are
-        widened to one term meaning "what the iterations added" and held
-        there. Its must terms stay: a join only removes them, so the ones
+        replaced by one must atom, an unconstrained value meaning "the rest of
+        this variable in this iteration", and held there. An atom is made
+        inside the loop, so the entry state cannot hold it, and a join keeps
+        only must terms every incoming state shares: no head-state must set
+        contains one, and a value from one iteration cannot reach the next
+        under the same name. Its must terms stay: a join only removes them, so the ones
         left hold on every pass. The widened term is structural over the
         state the loop started from, so the same loop entered with other
         arguments gets a different term. A loop with no `break` does not
         continue, so it reports RET."""
         head = dict(env)
         entry = [head[key] for key in sorted(head) if is_lin(head[key])]
-        widened, changed_last, converged = {}, set(), False
+        widened, converged = {}, False
         for _ in range(LOOP_CAP):
             before = dict(head)
             back, _ = self.run_body(head, body, keep=False)
@@ -365,15 +371,15 @@ class Lifter:
                 for key in set(head) | set(b):
                     head[key] = join(head.get(key), b.get(key))
             changed = {key for key in set(head) | set(before) if head.get(key) != before.get(key)}
-            for key in changed & changed_last:
+            for key in changed:
                 if key not in widened and is_lin(head.get(key)):
                     (added,) = opaque(f"iter{key}", entry)[1]
-                    widened[key] = ("LIN", head[key][1], frozenset([added]))
-            for key, w in widened.items():
+                    widened[key] = added
+            for key, atom in widened.items():
                 if is_lin(head.get(key)):
-                    # the must set can still shrink; the maybe part stays widened
-                    head[key] = ("LIN", head[key][1], w[2])
-            changed_last = changed - set(widened)
+                    # the must set can still shrink; everything else in the value
+                    # is the one unknown atom for this loop variable
+                    head[key] = ("LIN", head[key][1] | {atom}, frozenset())
             if head == before:
                 converged = True
                 break
@@ -645,7 +651,7 @@ def self_test():
         L.stmt(env, {"Loop": body})
         L.rets.pop()
         assert is_lin(env[2]) and row in env[2][1], show(env[2])
-        widened.append(env[2][2])
+        widened.append(env[2][1] - {row})
     assert widened[0] != widened[1], widened
     # 7. a copy chain longer than LOOP_CAP (CodeRabbit, #2239): the value at
     # the tail has not reached the head when the cap is hit, so the head must
@@ -711,7 +717,23 @@ def self_test():
     L.stmt(env, {"Loop": {"statements": [copy(1, 5), exit_, copy(1, 6)]}})
     L.rets.pop()
     assert env[1] == lin("@F"), show(env[1])
-    print("self-test: 14 passed")
+    # 14. an argument with maybe terms (CodeRabbit, #2239): x and y both join
+    # to `A? ^ B?` and may still differ, so F(x) and F(y) are not one base
+    L.candidates.clear()
+    amb = join(lin("@A"), lin("@B"))
+    L.compare("Ne", xor(opaque("F", [amb]), da), xor(opaque("F", [amb]), db))
+    assert not L.candidates, L.candidates
+    # 15. a candidate seen only in a provisional loop pass (CodeRabbit, #2239):
+    # loop { if stop { break }; compare(x, y); x = z } with x = B^A, y = B^D,
+    # z = C^A. B leaves x's must set on a later pass, so no candidate survives
+    L.candidates.clear()
+    env = {1: xor(lin("@B"), lin("@A")), 2: xor(lin("@B"), lin("@D")), 3: xor(lin("@C"), lin("@A"))}
+    cmp = {"kind": {"Assign": [loc(9), {"BinaryOp": ["Ne", cp(1), cp(2)]}]}}
+    L.rets.append([])
+    L.stmt(env, {"Loop": {"statements": [exit_, cmp, copy(1, 3)]}})
+    L.rets.pop()
+    assert not L.candidates, L.candidates
+    print("self-test: 16 passed")
 
 
 if __name__ == "__main__":
