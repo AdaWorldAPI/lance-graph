@@ -1,0 +1,613 @@
+binop	lance_graph_thought_git::slots::{impl}::branch	AddChecked
+binop	lance_graph_thought_git::slots::{impl}::branch	Eq
+binop	lance_graph_thought_git::slots::{impl}::branch	Lt
+binop	lance_graph_thought_git::slots::{impl}::branch	SubChecked
+binop	lance_graph_thought_git::slots::{impl}::eq	Eq
+binop	lance_graph_thought_git::slots::{impl}::free	Lt
+binop	lance_graph_thought_git::slots::{impl}::handle	AddChecked
+binop	lance_graph_thought_git::slots::{impl}::live_index	Eq
+binop	lance_graph_thought_git::slots::{impl}::make_room	AddChecked
+binop	lance_graph_thought_git::slots::{impl}::make_room	Lt
+binop	lance_graph_thought_git::slots::{impl}::release	Lt
+binop	lance_graph_thought_git::slots::{impl}::thought	Lt
+binop	lance_graph_thought_git::slots::{impl}::touch	AddChecked
+binop	lance_graph_thought_git::slots::{impl}::touch	Lt
+binop	lance_graph_thought_git::spaces::KEY_SLOT	Lt
+binop	lance_graph_thought_git::spaces::KEY_SLOT	Shl
+binop	lance_graph_thought_git::spaces::SLOTS	Div
+binop	lance_graph_thought_git::spaces::SLOTS	Eq
+binop	lance_graph_thought_git::spaces::keep_unknown	AddChecked
+binop	lance_graph_thought_git::spaces::keep_unknown	BitAnd
+binop	lance_graph_thought_git::spaces::keep_unknown	BitOr
+binop	lance_graph_thought_git::spaces::keep_unknown	Div
+binop	lance_graph_thought_git::spaces::keep_unknown	Eq
+binop	lance_graph_thought_git::spaces::keep_unknown	Lt
+binop	lance_graph_thought_git::spaces::keep_unknown	Rem
+binop	lance_graph_thought_git::spaces::keep_unknown	Shl
+binop	lance_graph_thought_git::spaces::keep_unknown::{impl}::call_mut	BitAnd
+binop	lance_graph_thought_git::spaces::keep_unknown::{impl}::call_mut	Eq
+binop	lance_graph_thought_git::spaces::never_touched	BitOr
+binop	lance_graph_thought_git::spaces::never_touched	Lt
+binop	lance_graph_thought_git::spaces::never_touched	Shl
+binop	lance_graph_thought_git::spaces::reads::{impl}::delta_ordinals::Builtin::{impl}::call_mut	BitAnd
+binop	lance_graph_thought_git::spaces::reads::{impl}::delta_ordinals::Builtin::{impl}::call_mut	Ne
+binop	lance_graph_thought_git::spaces::reads::{impl}::diff	BitOr
+binop	lance_graph_thought_git::spaces::reads::{impl}::diff	Div
+binop	lance_graph_thought_git::spaces::reads::{impl}::diff	Eq
+binop	lance_graph_thought_git::spaces::reads::{impl}::diff	Lt
+binop	lance_graph_thought_git::spaces::reads::{impl}::diff	Rem
+binop	lance_graph_thought_git::spaces::reads::{impl}::diff	Shl
+binop	lance_graph_thought_git::spaces::reads::{impl}::eq	Eq
+binop	lance_graph_thought_git::spaces::{impl}::allowed	Lt
+binop	lance_graph_thought_git::spaces::{impl}::allowed	Shl
+binop	lance_graph_thought_git::spaces::{impl}::apply	AddChecked
+binop	lance_graph_thought_git::spaces::{impl}::apply	BitAnd
+binop	lance_graph_thought_git::spaces::{impl}::apply	BitXor
+binop	lance_graph_thought_git::spaces::{impl}::apply	Lt
+binop	lance_graph_thought_git::spaces::{impl}::apply	MulChecked
+binop	lance_graph_thought_git::spaces::{impl}::apply	Ne
+binop	lance_graph_thought_git::spaces::{impl}::apply	Shl
+binop	lance_graph_thought_git::spaces::{impl}::base_row	Lt
+binop	lance_graph_thought_git::spaces::{impl}::between	AddChecked
+binop	lance_graph_thought_git::spaces::{impl}::between	BitOr
+binop	lance_graph_thought_git::spaces::{impl}::between	BitXor
+binop	lance_graph_thought_git::spaces::{impl}::between	Lt
+binop	lance_graph_thought_git::spaces::{impl}::between	MulChecked
+binop	lance_graph_thought_git::spaces::{impl}::between	Ne
+binop	lance_graph_thought_git::spaces::{impl}::between	Shl
+binop	lance_graph_thought_git::spaces::{impl}::discard	Lt
+binop	lance_graph_thought_git::spaces::{impl}::eq	Eq
+binop	lance_graph_thought_git::spaces::{impl}::open_table	Ge
+binop	lance_graph_thought_git::spaces::{impl}::place	BitAnd
+binop	lance_graph_thought_git::spaces::{impl}::place	Ge
+binop	lance_graph_thought_git::spaces::{impl}::place	Lt
+binop	lance_graph_thought_git::spaces::{impl}::place	Ne
+binop	lance_graph_thought_git::spaces::{impl}::place	Shl
+binop	lance_graph_thought_git::spaces::{impl}::rebase	BitOr
+binop	lance_graph_thought_git::spaces::{impl}::rebase	Lt
+binop	lance_graph_thought_git::spaces::{impl}::rebase	Shl
+binop	lance_graph_thought_git::spaces::{impl}::restrict	AddChecked
+binop	lance_graph_thought_git::spaces::{impl}::restrict	BitAnd
+binop	lance_graph_thought_git::spaces::{impl}::restrict	BitOr
+binop	lance_graph_thought_git::spaces::{impl}::restrict	Lt
+binop	lance_graph_thought_git::spaces::{impl}::restrict	Ne
+binop	lance_graph_thought_git::spaces::{impl}::restrict	Shl
+binop	lance_graph_thought_git::spaces::{impl}::stored_bytes	MulChecked
+binop	lance_graph_thought_git::spaces::{impl}::write	BitAnd
+binop	lance_graph_thought_git::spaces::{impl}::write	Ne
+binop	lance_graph_thought_git::spaces::{impl}::write_parallel::Builtin::{impl}::call_once	BitAnd
+binop	lance_graph_thought_git::spaces::{impl}::write_parallel::Builtin::{impl}::call_once	Eq
+binop	lance_graph_thought_git::spaces::{impl}::write_parallel::Builtin::{impl}::call_once	Lt
+binop	lance_graph_thought_git::spaces::{impl}::written_by::{impl}::call_mut	BitOr
+binop	lance_graph_thought_git::spaces::{impl}::written_by::{impl}::call_mut	Lt
+binop	lance_graph_thought_git::spaces::{impl}::written_by::{impl}::call_mut	Shl
+call	lance_graph_thought_git::slots::{impl}::branch	core::convert::num::{impl}::from
+call	lance_graph_thought_git::slots::{impl}::branch	core::option::{impl}::map
+call	lance_graph_thought_git::slots::{impl}::branch	core::option::{impl}::transpose
+call	lance_graph_thought_git::slots::{impl}::branch	core::result::{impl}::branch
+call	lance_graph_thought_git::slots::{impl}::branch	core::result::{impl}::from_residual
+call	lance_graph_thought_git::slots::{impl}::branch	core::slice::iter::{impl}::position
+call	lance_graph_thought_git::slots::{impl}::branch	core::slice::{impl}::iter
+call	lance_graph_thought_git::slots::{impl}::branch	lance_graph_thought_git::slots::{impl}::branch::{impl}::call_once
+call	lance_graph_thought_git::slots::{impl}::branch	lance_graph_thought_git::slots::{impl}::handle
+call	lance_graph_thought_git::slots::{impl}::branch	lance_graph_thought_git::slots::{impl}::make_room
+call	lance_graph_thought_git::slots::{impl}::branch::{impl}::call_once	lance_graph_thought_git::slots::{impl}::live_index
+call	lance_graph_thought_git::slots::{impl}::candidate	core::iter::traits::iterator::Iterator::enumerate
+call	lance_graph_thought_git::slots::{impl}::candidate	core::iter::traits::iterator::Iterator::filter
+call	lance_graph_thought_git::slots::{impl}::candidate	core::iter::traits::iterator::Iterator::filter_map
+call	lance_graph_thought_git::slots::{impl}::candidate	core::iter::traits::iterator::Iterator::min_by_key
+call	lance_graph_thought_git::slots::{impl}::candidate	core::option::{impl}::expect
+call	lance_graph_thought_git::slots::{impl}::candidate	core::option::{impl}::map
+call	lance_graph_thought_git::slots::{impl}::candidate	core::slice::{impl}::iter
+call	lance_graph_thought_git::slots::{impl}::candidate	lance_graph_thought_git::slots::{impl}::candidate::{impl}::call
+call	lance_graph_thought_git::slots::{impl}::candidate	lance_graph_thought_git::slots::{impl}::candidate::{impl}::call_mut
+call	lance_graph_thought_git::slots::{impl}::candidate	lance_graph_thought_git::slots::{impl}::candidate::{impl}::call_once
+call	lance_graph_thought_git::slots::{impl}::candidate::Builtin::{impl}::call_once	lance_graph_thought_git::slots::{impl}::candidate::{impl}::call
+call	lance_graph_thought_git::slots::{impl}::candidate::{impl}::call_mut	core::cmp::PartialEq::ne
+call	lance_graph_thought_git::slots::{impl}::candidate::{impl}::call_mut	core::option::{impl}::as_ref
+call	lance_graph_thought_git::slots::{impl}::candidate::{impl}::call_mut	core::option::{impl}::map
+call	lance_graph_thought_git::slots::{impl}::candidate::{impl}::call_mut	lance_graph_thought_git::slots::{impl}::candidate::{impl}::call
+call	lance_graph_thought_git::slots::{impl}::candidate::{impl}::call_once	lance_graph_thought_git::slots::{impl}::candidate::{impl}::call_mut
+call	lance_graph_thought_git::slots::{impl}::clone	core::array::{impl}::clone
+call	lance_graph_thought_git::slots::{impl}::clone	core::clone::impls::{impl}::clone
+call	lance_graph_thought_git::slots::{impl}::clone	lance_graph_thought_git::slots::{impl}::clone
+call	lance_graph_thought_git::slots::{impl}::cmp	core::cmp::impls::{impl}::cmp
+call	lance_graph_thought_git::slots::{impl}::eq	core::cmp::impls::{impl}::eq
+call	lance_graph_thought_git::slots::{impl}::eq	core::intrinsics::discriminant_value
+call	lance_graph_thought_git::slots::{impl}::eq	core::intrinsics::unreachable
+call	lance_graph_thought_git::slots::{impl}::eq	lance_graph_thought_git::slots::{impl}::eq
+call	lance_graph_thought_git::slots::{impl}::fmt	core::fmt::{impl}::debug_struct_field2_finish
+call	lance_graph_thought_git::slots::{impl}::fmt	core::fmt::{impl}::debug_struct_field3_finish
+call	lance_graph_thought_git::slots::{impl}::fmt	core::fmt::{impl}::debug_struct_field4_finish
+call	lance_graph_thought_git::slots::{impl}::fmt	core::fmt::{impl}::debug_struct_field5_finish
+call	lance_graph_thought_git::slots::{impl}::fmt	core::fmt::{impl}::debug_tuple_field1_finish
+call	lance_graph_thought_git::slots::{impl}::fmt	core::fmt::{impl}::write_str
+call	lance_graph_thought_git::slots::{impl}::free	core::option::{impl}::expect
+call	lance_graph_thought_git::slots::{impl}::free	core::result::{impl}::branch
+call	lance_graph_thought_git::slots::{impl}::free	core::result::{impl}::from_residual
+call	lance_graph_thought_git::slots::{impl}::free	lance_graph_thought_git::slots::{impl}::live_index
+call	lance_graph_thought_git::slots::{impl}::free	lance_graph_thought_git::slots::{impl}::release
+call	lance_graph_thought_git::slots::{impl}::free	lance_graph_thought_git::slots::{impl}::reparent
+call	lance_graph_thought_git::slots::{impl}::handle	core::convert::num::ptr_try_from_impls::{impl}::try_from
+call	lance_graph_thought_git::slots::{impl}::handle	core::result::{impl}::expect
+call	lance_graph_thought_git::slots::{impl}::hash	core::hash::impls::{impl}::hash
+call	lance_graph_thought_git::slots::{impl}::live	core::iter::adapters::filter::{impl}::count
+call	lance_graph_thought_git::slots::{impl}::live	core::iter::traits::iterator::Iterator::filter
+call	lance_graph_thought_git::slots::{impl}::live	core::slice::{impl}::iter
+call	lance_graph_thought_git::slots::{impl}::live	lance_graph_thought_git::slots::{impl}::live::{impl}::call_mut
+call	lance_graph_thought_git::slots::{impl}::live	lance_graph_thought_git::slots::{impl}::live::{impl}::call_once
+call	lance_graph_thought_git::slots::{impl}::live::{impl}::call_mut	core::option::{impl}::is_some
+call	lance_graph_thought_git::slots::{impl}::live::{impl}::call_once	lance_graph_thought_git::slots::{impl}::live::{impl}::call_mut
+call	lance_graph_thought_git::slots::{impl}::live_index	core::convert::num::{impl}::from
+call	lance_graph_thought_git::slots::{impl}::live_index	core::num::{impl}::wrapping_sub
+call	lance_graph_thought_git::slots::{impl}::live_index	core::option::{impl}::copied
+call	lance_graph_thought_git::slots::{impl}::live_index	core::option::{impl}::flatten
+call	lance_graph_thought_git::slots::{impl}::live_index	core::slice::{impl}::get
+call	lance_graph_thought_git::slots::{impl}::make_room	core::option::{impl}::as_mut
+call	lance_graph_thought_git::slots::{impl}::make_room	core::option::{impl}::eq
+call	lance_graph_thought_git::slots::{impl}::make_room	core::option::{impl}::expect
+call	lance_graph_thought_git::slots::{impl}::make_room	lance_graph_thought_git::slots::{impl}::candidate
+call	lance_graph_thought_git::slots::{impl}::make_room	lance_graph_thought_git::slots::{impl}::handle
+call	lance_graph_thought_git::slots::{impl}::make_room	lance_graph_thought_git::slots::{impl}::oldest_child
+call	lance_graph_thought_git::slots::{impl}::make_room	lance_graph_thought_git::slots::{impl}::release
+call	lance_graph_thought_git::slots::{impl}::make_room	lance_graph_thought_git::slots::{impl}::reparent
+call	lance_graph_thought_git::slots::{impl}::oldest_child	core::iter::traits::iterator::Iterator::enumerate
+call	lance_graph_thought_git::slots::{impl}::oldest_child	core::iter::traits::iterator::Iterator::filter_map
+call	lance_graph_thought_git::slots::{impl}::oldest_child	core::iter::traits::iterator::Iterator::min_by_key
+call	lance_graph_thought_git::slots::{impl}::oldest_child	core::option::{impl}::map
+call	lance_graph_thought_git::slots::{impl}::oldest_child	core::slice::{impl}::iter
+call	lance_graph_thought_git::slots::{impl}::oldest_child	lance_graph_thought_git::slots::{impl}::oldest_child::{impl}::call_mut
+call	lance_graph_thought_git::slots::{impl}::oldest_child	lance_graph_thought_git::slots::{impl}::oldest_child::{impl}::call_once
+call	lance_graph_thought_git::slots::{impl}::oldest_child::Builtin::{impl}::call_once	core::option::{impl}::eq
+call	lance_graph_thought_git::slots::{impl}::oldest_child::{impl}::call_mut	core::option::{impl}::filter
+call	lance_graph_thought_git::slots::{impl}::oldest_child::{impl}::call_mut	core::option::{impl}::map
+call	lance_graph_thought_git::slots::{impl}::oldest_child::{impl}::call_once	lance_graph_thought_git::slots::{impl}::oldest_child::{impl}::call_mut
+call	lance_graph_thought_git::slots::{impl}::partial_cmp	lance_graph_thought_git::slots::{impl}::cmp
+call	lance_graph_thought_git::slots::{impl}::release	core::num::{impl}::wrapping_add
+call	lance_graph_thought_git::slots::{impl}::reparent	core::iter::adapters::flatten::{impl}::next
+call	lance_graph_thought_git::slots::{impl}::reparent	core::iter::traits::collect::{impl}::into_iter
+call	lance_graph_thought_git::slots::{impl}::reparent	core::iter::traits::iterator::Iterator::flatten
+call	lance_graph_thought_git::slots::{impl}::reparent	core::option::{impl}::eq
+call	lance_graph_thought_git::slots::{impl}::reparent	core::slice::{impl}::iter_mut
+call	lance_graph_thought_git::slots::{impl}::thought	core::option::{impl}::expect
+call	lance_graph_thought_git::slots::{impl}::thought	core::result::{impl}::branch
+call	lance_graph_thought_git::slots::{impl}::thought	core::result::{impl}::from_residual
+call	lance_graph_thought_git::slots::{impl}::thought	lance_graph_thought_git::slots::{impl}::live_index
+call	lance_graph_thought_git::slots::{impl}::touch	core::option::{impl}::as_mut
+call	lance_graph_thought_git::slots::{impl}::touch	core::result::{impl}::branch
+call	lance_graph_thought_git::slots::{impl}::touch	core::result::{impl}::from_residual
+call	lance_graph_thought_git::slots::{impl}::touch	lance_graph_thought_git::slots::{impl}::live_index
+call	lance_graph_thought_git::spaces::keep_unknown	core::convert::num::{impl}::from
+call	lance_graph_thought_git::spaces::keep_unknown	core::iter::adapters::filter::{impl}::next
+call	lance_graph_thought_git::spaces::keep_unknown	core::iter::range::{impl}::next
+call	lance_graph_thought_git::spaces::keep_unknown	core::iter::traits::collect::{impl}::into_iter
+call	lance_graph_thought_git::spaces::keep_unknown	core::iter::traits::iterator::Iterator::filter
+call	lance_graph_thought_git::spaces::keep_unknown	lance_graph_thought_git::spaces::keep_unknown::{impl}::call_mut
+call	lance_graph_thought_git::spaces::keep_unknown	lance_graph_thought_git::spaces::keep_unknown::{impl}::call_once
+call	lance_graph_thought_git::spaces::keep_unknown	lance_graph_thought_git::spaces::never_touched
+call	lance_graph_thought_git::spaces::keep_unknown::{impl}::call_mut	core::ops::bit::{impl}::shr
+call	lance_graph_thought_git::spaces::keep_unknown::{impl}::call_once	lance_graph_thought_git::spaces::keep_unknown::{impl}::call_mut
+call	lance_graph_thought_git::spaces::never_touched	core::convert::num::{impl}::from
+call	lance_graph_thought_git::spaces::never_touched	core::option::{impl}::is_some_and
+call	lance_graph_thought_git::spaces::never_touched	lance_graph_contract::lane_codec::{impl}::absent
+call	lance_graph_thought_git::spaces::never_touched	lance_graph_contract::lane_codec::{impl}::present
+call	lance_graph_thought_git::spaces::never_touched	lance_graph_contract::lane_codec::{impl}::value
+call	lance_graph_thought_git::spaces::never_touched	ndarray::hpc::codec9::{impl}::from_codeword
+call	lance_graph_thought_git::spaces::reads::{impl}::blame	core::option::{impl}::map_or
+call	lance_graph_thought_git::spaces::reads::{impl}::blame	core::result::{impl}::branch
+call	lance_graph_thought_git::spaces::reads::{impl}::blame	core::result::{impl}::from_residual
+call	lance_graph_thought_git::spaces::reads::{impl}::blame	lance_graph_thought_git::spaces::reads::{impl}::blame::{impl}::call_once
+call	lance_graph_thought_git::spaces::reads::{impl}::blame	lance_graph_thought_git::spaces::reads::{impl}::checkout
+call	lance_graph_thought_git::spaces::reads::{impl}::blame	lance_graph_thought_git::spaces::reads::{impl}::delta_at
+call	lance_graph_thought_git::spaces::reads::{impl}::blame	lance_graph_thought_git::spaces::{impl}::ordinal
+call	lance_graph_thought_git::spaces::reads::{impl}::changed	core::result::{impl}::expect
+call	lance_graph_thought_git::spaces::reads::{impl}::changed	lance_graph_thought_git::spaces::reads::{impl}::diff
+call	lance_graph_thought_git::spaces::reads::{impl}::checkout	core::option::{impl}::ok_or
+call	lance_graph_thought_git::spaces::reads::{impl}::checkout	core::result::{impl}::branch
+call	lance_graph_thought_git::spaces::reads::{impl}::checkout	core::result::{impl}::from_residual
+call	lance_graph_thought_git::spaces::reads::{impl}::checkout	std::collections::hash::map::{impl}::get
+call	lance_graph_thought_git::spaces::reads::{impl}::delta_at	alloc::vec::{impl}::index
+call	lance_graph_thought_git::spaces::reads::{impl}::delta_at	core::option::{impl}::and_then
+call	lance_graph_thought_git::spaces::reads::{impl}::delta_at	core::option::{impl}::branch
+call	lance_graph_thought_git::spaces::reads::{impl}::delta_at	core::option::{impl}::from_residual
+call	lance_graph_thought_git::spaces::reads::{impl}::delta_at	lance_graph_thought_git::spaces::reads::{impl}::delta_at::{impl}::call_once
+call	lance_graph_thought_git::spaces::reads::{impl}::delta_at	lance_graph_thought_git::spaces::{impl}::table
+call	lance_graph_thought_git::spaces::reads::{impl}::delta_at	std::collections::hash::map::{impl}::get
+call	lance_graph_thought_git::spaces::reads::{impl}::delta_at::{impl}::call_once	lance_graph_thought_git::spaces::{impl}::allowed
+call	lance_graph_thought_git::spaces::reads::{impl}::delta_at::{impl}::call_once	lance_graph_thought_git::spaces::{impl}::restrict
+call	lance_graph_thought_git::spaces::reads::{impl}::delta_ordinals	core::iter::traits::iterator::Iterator::flat_map
+call	lance_graph_thought_git::spaces::reads::{impl}::delta_ordinals	core::option::{impl}::copied
+call	lance_graph_thought_git::spaces::reads::{impl}::delta_ordinals	core::option::{impl}::into_iter
+call	lance_graph_thought_git::spaces::reads::{impl}::delta_ordinals	lance_graph_thought_git::spaces::reads::{impl}::delta_ordinals::{impl}::call_mut
+call	lance_graph_thought_git::spaces::reads::{impl}::delta_ordinals	lance_graph_thought_git::spaces::reads::{impl}::delta_ordinals::{impl}::call_once
+call	lance_graph_thought_git::spaces::reads::{impl}::delta_ordinals	std::collections::hash::map::{impl}::get
+call	lance_graph_thought_git::spaces::reads::{impl}::delta_ordinals::Builtin::{impl}::call_once	lance_graph_thought_git::spaces::reads::{impl}::delta_ordinals::Builtin::{impl}::call_mut
+call	lance_graph_thought_git::spaces::reads::{impl}::delta_ordinals::{impl}::call_mut	alloc::vec::{impl}::index
+call	lance_graph_thought_git::spaces::reads::{impl}::delta_ordinals::{impl}::call_mut	core::iter::traits::iterator::Iterator::filter
+call	lance_graph_thought_git::spaces::reads::{impl}::delta_ordinals::{impl}::call_mut	core::iter::traits::iterator::Iterator::map
+call	lance_graph_thought_git::spaces::reads::{impl}::delta_ordinals::{impl}::call_mut	lance_graph_thought_git::spaces::{impl}::allowed
+call	lance_graph_thought_git::spaces::reads::{impl}::delta_ordinals::{impl}::call_mut	lance_graph_thought_git::spaces::{impl}::table
+call	lance_graph_thought_git::spaces::reads::{impl}::delta_ordinals::{impl}::call_mut	std::collections::hash::map::{impl}::iter
+call	lance_graph_thought_git::spaces::reads::{impl}::delta_ordinals::{impl}::call_once	lance_graph_thought_git::spaces::reads::{impl}::delta_ordinals::{impl}::call_mut
+call	lance_graph_thought_git::spaces::reads::{impl}::diff	alloc::vec::from_elem
+call	lance_graph_thought_git::spaces::reads::{impl}::diff	alloc::vec::{impl}::index_mut
+call	lance_graph_thought_git::spaces::reads::{impl}::diff	alloc::vec::{impl}::into_boxed_slice
+call	lance_graph_thought_git::spaces::reads::{impl}::diff	core::array::equality::{impl}::ne
+call	lance_graph_thought_git::spaces::reads::{impl}::diff	core::convert::num::ptr_try_from_impls::{impl}::try_from
+call	lance_graph_thought_git::spaces::reads::{impl}::diff	core::iter::adapters::chain::{impl}::next
+call	lance_graph_thought_git::spaces::reads::{impl}::diff	core::iter::traits::collect::{impl}::into_iter
+call	lance_graph_thought_git::spaces::reads::{impl}::diff	core::iter::traits::iterator::Iterator::chain
+call	lance_graph_thought_git::spaces::reads::{impl}::diff	core::num::{impl}::div_ceil
+call	lance_graph_thought_git::spaces::reads::{impl}::diff	core::result::{impl}::branch
+call	lance_graph_thought_git::spaces::reads::{impl}::diff	core::result::{impl}::from_residual
+call	lance_graph_thought_git::spaces::reads::{impl}::diff	core::result::{impl}::unwrap_or
+call	lance_graph_thought_git::spaces::reads::{impl}::diff	core::slice::{impl}::len
+call	lance_graph_thought_git::spaces::reads::{impl}::diff	lance_graph_contract::alpha::{impl}::base
+call	lance_graph_thought_git::spaces::reads::{impl}::diff	lance_graph_contract::alpha::{impl}::from_words
+call	lance_graph_thought_git::spaces::reads::{impl}::diff	lance_graph_thought_git::spaces::reads::{impl}::checkout
+call	lance_graph_thought_git::spaces::reads::{impl}::diff	lance_graph_thought_git::spaces::reads::{impl}::delta_ordinals
+call	lance_graph_thought_git::spaces::reads::{impl}::diff	lance_graph_thought_git::spaces::reads::{impl}::read_ordinal
+call	lance_graph_thought_git::spaces::reads::{impl}::eq	core::cmp::impls::{impl}::eq
+call	lance_graph_thought_git::spaces::reads::{impl}::eq	core::intrinsics::discriminant_value
+call	lance_graph_thought_git::spaces::reads::{impl}::eq	lance_graph_thought_git::spaces::reads::{impl}::eq
+call	lance_graph_thought_git::spaces::reads::{impl}::fmt	core::fmt::{impl}::debug_struct_field2_finish
+call	lance_graph_thought_git::spaces::reads::{impl}::fmt	core::fmt::{impl}::debug_tuple_field1_finish
+call	lance_graph_thought_git::spaces::reads::{impl}::fmt	core::fmt::{impl}::write_str
+call	lance_graph_thought_git::spaces::reads::{impl}::read	core::result::{impl}::branch
+call	lance_graph_thought_git::spaces::reads::{impl}::read	core::result::{impl}::from_residual
+call	lance_graph_thought_git::spaces::reads::{impl}::read	lance_graph_thought_git::spaces::reads::{impl}::read_ordinal
+call	lance_graph_thought_git::spaces::reads::{impl}::read	lance_graph_thought_git::spaces::{impl}::ordinal
+call	lance_graph_thought_git::spaces::reads::{impl}::read_ordinal	core::option::{impl}::map_or
+call	lance_graph_thought_git::spaces::reads::{impl}::read_ordinal	lance_graph_thought_git::spaces::reads::{impl}::delta_at
+call	lance_graph_thought_git::spaces::reads::{impl}::read_ordinal	lance_graph_thought_git::spaces::reads::{impl}::read_ordinal::{impl}::call_once
+call	lance_graph_thought_git::spaces::reads::{impl}::read_ordinal	lance_graph_thought_git::spaces::{impl}::base_row
+call	lance_graph_thought_git::spaces::reads::{impl}::read_ordinal::{impl}::call_once	lance_graph_thought_git::spaces::{impl}::apply
+call	lance_graph_thought_git::spaces::row_bytes	core::array::{impl}::index_mut
+call	lance_graph_thought_git::spaces::row_bytes	core::slice::{impl}::copy_from_slice
+call	lance_graph_thought_git::spaces::row_bytes	lance_graph_contract::canonical_node::{impl}::as_bytes
+call	lance_graph_thought_git::spaces::{impl}::apply	alloc::vec::{impl}::index
+call	lance_graph_thought_git::spaces::{impl}::apply	core::iter::range::{impl}::next
+call	lance_graph_thought_git::spaces::{impl}::apply	core::iter::traits::collect::{impl}::into_iter
+call	lance_graph_thought_git::spaces::{impl}::base_row	lance_graph_contract::alpha::{impl}::base
+call	lance_graph_thought_git::spaces::{impl}::base_row	lance_graph_thought_git::spaces::row_bytes
+call	lance_graph_thought_git::spaces::{impl}::between	alloc::vec::{impl}::new
+call	lance_graph_thought_git::spaces::{impl}::between	alloc::vec::{impl}::push
+call	lance_graph_thought_git::spaces::{impl}::between	core::bool::{impl}::then_some
+call	lance_graph_thought_git::spaces::{impl}::between	core::iter::adapters::enumerate::{impl}::next
+call	lance_graph_thought_git::spaces::{impl}::between	core::iter::range::{impl}::next
+call	lance_graph_thought_git::spaces::{impl}::between	core::iter::traits::collect::{impl}::into_iter
+call	lance_graph_thought_git::spaces::{impl}::between	core::iter::traits::iterator::Iterator::enumerate
+call	lance_graph_thought_git::spaces::{impl}::between	core::slice::{impl}::iter_mut
+call	lance_graph_thought_git::spaces::{impl}::bind_lanes	core::cmp::PartialEq::ne
+call	lance_graph_thought_git::spaces::{impl}::clone	alloc::vec::{impl}::clone
+call	lance_graph_thought_git::spaces::{impl}::clone	core::clone::impls::{impl}::clone
+call	lance_graph_thought_git::spaces::{impl}::cmp	core::cmp::impls::{impl}::cmp
+call	lance_graph_thought_git::spaces::{impl}::differs	core::option::{impl}::map_or
+call	lance_graph_thought_git::spaces::{impl}::differs	core::result::{impl}::branch
+call	lance_graph_thought_git::spaces::{impl}::differs	core::result::{impl}::from_residual
+call	lance_graph_thought_git::spaces::{impl}::differs	lance_graph_thought_git::spaces::{impl}::between
+call	lance_graph_thought_git::spaces::{impl}::differs	lance_graph_thought_git::spaces::{impl}::differs::{impl}::call_once
+call	lance_graph_thought_git::spaces::{impl}::differs	lance_graph_thought_git::spaces::{impl}::read
+call	lance_graph_thought_git::spaces::{impl}::discard	alloc::vec::{impl}::index_mut
+call	lance_graph_thought_git::spaces::{impl}::discard	core::option::{impl}::ok_or
+call	lance_graph_thought_git::spaces::{impl}::discard	core::result::{impl}::branch
+call	lance_graph_thought_git::spaces::{impl}::discard	core::result::{impl}::from_residual
+call	lance_graph_thought_git::spaces::{impl}::discard	lance_graph_thought_git::spaces::{impl}::allowed
+call	lance_graph_thought_git::spaces::{impl}::discard	lance_graph_thought_git::spaces::{impl}::discard::{impl}::call_mut
+call	lance_graph_thought_git::spaces::{impl}::discard	lance_graph_thought_git::spaces::{impl}::discard::{impl}::call_once
+call	lance_graph_thought_git::spaces::{impl}::discard	lance_graph_thought_git::spaces::{impl}::table
+call	lance_graph_thought_git::spaces::{impl}::discard	std::collections::hash::map::{impl}::remove
+call	lance_graph_thought_git::spaces::{impl}::discard	std::collections::hash::map::{impl}::retain
+call	lance_graph_thought_git::spaces::{impl}::discard::{impl}::call_mut	lance_graph_thought_git::spaces::{impl}::restrict
+call	lance_graph_thought_git::spaces::{impl}::discard::{impl}::call_once	lance_graph_thought_git::spaces::{impl}::discard::{impl}::call_mut
+call	lance_graph_thought_git::spaces::{impl}::eq	alloc::vec::partial_eq::{impl}::eq
+call	lance_graph_thought_git::spaces::{impl}::eq	core::cmp::impls::{impl}::eq
+call	lance_graph_thought_git::spaces::{impl}::eq	core::intrinsics::discriminant_value
+call	lance_graph_thought_git::spaces::{impl}::eq	core::intrinsics::unreachable
+call	lance_graph_thought_git::spaces::{impl}::fmt	core::fmt::{impl}::debug_struct_field1_finish
+call	lance_graph_thought_git::spaces::{impl}::fmt	core::fmt::{impl}::debug_struct_field2_finish
+call	lance_graph_thought_git::spaces::{impl}::fmt	core::fmt::{impl}::debug_tuple_field1_finish
+call	lance_graph_thought_git::spaces::{impl}::fmt	core::fmt::{impl}::debug_tuple_field2_finish
+call	lance_graph_thought_git::spaces::{impl}::fmt	core::fmt::{impl}::write_str
+call	lance_graph_thought_git::spaces::{impl}::hash	core::hash::impls::{impl}::hash
+call	lance_graph_thought_git::spaces::{impl}::look	core::option::{impl}::ok_or
+call	lance_graph_thought_git::spaces::{impl}::look	core::result::{impl}::branch
+call	lance_graph_thought_git::spaces::{impl}::look	core::result::{impl}::from_residual
+call	lance_graph_thought_git::spaces::{impl}::look	core::result::{impl}::map
+call	lance_graph_thought_git::spaces::{impl}::look	core::result::{impl}::map_err
+call	lance_graph_thought_git::spaces::{impl}::look	lance_graph_contract::alpha::{impl}::claim
+call	lance_graph_thought_git::spaces::{impl}::look	lance_graph_thought_git::spaces::{impl}::look::{impl}::call_once
+call	lance_graph_thought_git::spaces::{impl}::look	std::collections::hash::map::{impl}::get_mut
+call	lance_graph_thought_git::spaces::{impl}::looked	core::option::{impl}::ok_or
+call	lance_graph_thought_git::spaces::{impl}::looked	core::result::{impl}::branch
+call	lance_graph_thought_git::spaces::{impl}::looked	core::result::{impl}::from_residual
+call	lance_graph_thought_git::spaces::{impl}::looked	lance_graph_contract::alpha::{impl}::attended_mask
+call	lance_graph_thought_git::spaces::{impl}::looked	std::collections::hash::map::{impl}::get
+call	lance_graph_thought_git::spaces::{impl}::open_table	alloc::vec::{impl}::len
+call	lance_graph_thought_git::spaces::{impl}::open_table	alloc::vec::{impl}::push
+call	lance_graph_thought_git::spaces::{impl}::open_table	core::convert::num::ptr_try_from_impls::{impl}::try_from
+call	lance_graph_thought_git::spaces::{impl}::open_table	core::result::{impl}::branch
+call	lance_graph_thought_git::spaces::{impl}::open_table	core::result::{impl}::from_residual
+call	lance_graph_thought_git::spaces::{impl}::open_table	core::result::{impl}::map_err
+call	lance_graph_thought_git::spaces::{impl}::open_table	lance_graph_thought_git::spaces::{impl}::open_table::{impl}::call_once
+call	lance_graph_thought_git::spaces::{impl}::open_table	std::collections::hash::map::{impl}::new
+call	lance_graph_thought_git::spaces::{impl}::ordinal	core::option::{impl}::ok_or
+call	lance_graph_thought_git::spaces::{impl}::ordinal	lance_graph_contract::alpha::{impl}::ordinal
+call	lance_graph_thought_git::spaces::{impl}::over	alloc::vec::{impl}::new
+call	lance_graph_thought_git::spaces::{impl}::over	std::collections::hash::map::{impl}::new
+call	lance_graph_thought_git::spaces::{impl}::partial_cmp	lance_graph_thought_git::spaces::{impl}::cmp
+call	lance_graph_thought_git::spaces::{impl}::place	alloc::vec::{impl}::deref_mut
+call	lance_graph_thought_git::spaces::{impl}::place	core::option::{impl}::is_some
+call	lance_graph_thought_git::spaces::{impl}::place	core::option::{impl}::ok_or
+call	lance_graph_thought_git::spaces::{impl}::place	core::result::{impl}::branch
+call	lance_graph_thought_git::spaces::{impl}::place	core::result::{impl}::from_residual
+call	lance_graph_thought_git::spaces::{impl}::place	core::slice::iter::{impl}::all
+call	lance_graph_thought_git::spaces::{impl}::place	core::slice::{impl}::get_mut
+call	lance_graph_thought_git::spaces::{impl}::place	core::slice::{impl}::iter
+call	lance_graph_thought_git::spaces::{impl}::place	lance_graph_contract::alpha::{impl}::over_shared
+call	lance_graph_thought_git::spaces::{impl}::place	lance_graph_thought_git::spaces::{impl}::table
+call	lance_graph_thought_git::spaces::{impl}::place	std::collections::hash::map::{impl}::contains_key
+call	lance_graph_thought_git::spaces::{impl}::place	std::collections::hash::map::{impl}::insert
+call	lance_graph_thought_git::spaces::{impl}::read	alloc::vec::{impl}::index
+call	lance_graph_thought_git::spaces::{impl}::read	core::option::{impl}::and_then
+call	lance_graph_thought_git::spaces::{impl}::read	core::option::{impl}::ok_or
+call	lance_graph_thought_git::spaces::{impl}::read	core::result::{impl}::branch
+call	lance_graph_thought_git::spaces::{impl}::read	core::result::{impl}::from_residual
+call	lance_graph_thought_git::spaces::{impl}::read	lance_graph_thought_git::spaces::{impl}::apply
+call	lance_graph_thought_git::spaces::{impl}::read	lance_graph_thought_git::spaces::{impl}::base_row
+call	lance_graph_thought_git::spaces::{impl}::read	lance_graph_thought_git::spaces::{impl}::ordinal
+call	lance_graph_thought_git::spaces::{impl}::read	lance_graph_thought_git::spaces::{impl}::read::{impl}::call_once
+call	lance_graph_thought_git::spaces::{impl}::read	lance_graph_thought_git::spaces::{impl}::table
+call	lance_graph_thought_git::spaces::{impl}::read	std::collections::hash::map::{impl}::get
+call	lance_graph_thought_git::spaces::{impl}::read::{impl}::call_once	lance_graph_thought_git::spaces::{impl}::allowed
+call	lance_graph_thought_git::spaces::{impl}::read::{impl}::call_once	lance_graph_thought_git::spaces::{impl}::restrict
+call	lance_graph_thought_git::spaces::{impl}::rebase	alloc::vec::into_iter::{impl}::next
+call	lance_graph_thought_git::spaces::{impl}::rebase	alloc::vec::{impl}::deref
+call	lance_graph_thought_git::spaces::{impl}::rebase	alloc::vec::{impl}::deref_mut
+call	lance_graph_thought_git::spaces::{impl}::rebase	alloc::vec::{impl}::into_iter
+call	lance_graph_thought_git::spaces::{impl}::rebase	alloc::vec::{impl}::len
+call	lance_graph_thought_git::spaces::{impl}::rebase	core::iter::range::{impl}::next
+call	lance_graph_thought_git::spaces::{impl}::rebase	core::iter::traits::collect::{impl}::into_iter
+call	lance_graph_thought_git::spaces::{impl}::rebase	core::iter::traits::iterator::Iterator::collect
+call	lance_graph_thought_git::spaces::{impl}::rebase	core::iter::traits::iterator::Iterator::map
+call	lance_graph_thought_git::spaces::{impl}::rebase	core::result::{impl}::is_err
+call	lance_graph_thought_git::spaces::{impl}::rebase	core::slice::iter::{impl}::all
+call	lance_graph_thought_git::spaces::{impl}::rebase	core::slice::iter::{impl}::any
+call	lance_graph_thought_git::spaces::{impl}::rebase	core::slice::{impl}::iter
+call	lance_graph_thought_git::spaces::{impl}::rebase	core::slice::{impl}::sort_unstable_by_key
+call	lance_graph_thought_git::spaces::{impl}::rebase	lance_graph_thought_git::spaces::{impl}::discard
+call	lance_graph_thought_git::spaces::{impl}::rebase	lance_graph_thought_git::spaces::{impl}::open_table
+call	lance_graph_thought_git::spaces::{impl}::rebase	lance_graph_thought_git::spaces::{impl}::over
+call	lance_graph_thought_git::spaces::{impl}::rebase	lance_graph_thought_git::spaces::{impl}::place
+call	lance_graph_thought_git::spaces::{impl}::rebase	lance_graph_thought_git::spaces::{impl}::rebase::{impl}::call_mut
+call	lance_graph_thought_git::spaces::{impl}::rebase	lance_graph_thought_git::spaces::{impl}::rebase::{impl}::call_once
+call	lance_graph_thought_git::spaces::{impl}::rebase	std::collections::hash::map::{impl}::iter
+call	lance_graph_thought_git::spaces::{impl}::rebase::Builtin::{impl}::call_once	core::cmp::PartialEq::ne
+call	lance_graph_thought_git::spaces::{impl}::rebase::Builtin::{impl}::call_once	core::result::{impl}::ok
+call	lance_graph_thought_git::spaces::{impl}::rebase::Builtin::{impl}::call_once	lance_graph_thought_git::spaces::{impl}::base_row
+call	lance_graph_thought_git::spaces::{impl}::rebase::Builtin::{impl}::call_once	lance_graph_thought_git::spaces::{impl}::read
+call	lance_graph_thought_git::spaces::{impl}::rebase::{impl}::call_mut	core::result::{impl}::is_ok
+call	lance_graph_thought_git::spaces::{impl}::rebase::{impl}::call_mut	core::result::{impl}::is_ok_and
+call	lance_graph_thought_git::spaces::{impl}::rebase::{impl}::call_mut	lance_graph_thought_git::spaces::{impl}::ordinal
+call	lance_graph_thought_git::spaces::{impl}::rebase::{impl}::call_mut	lance_graph_thought_git::spaces::{impl}::write
+call	lance_graph_thought_git::spaces::{impl}::rebase::{impl}::call_once	lance_graph_thought_git::spaces::{impl}::rebase::{impl}::call_mut
+call	lance_graph_thought_git::spaces::{impl}::restrict	alloc::vec::{impl}::index
+call	lance_graph_thought_git::spaces::{impl}::restrict	alloc::vec::{impl}::new
+call	lance_graph_thought_git::spaces::{impl}::restrict	alloc::vec::{impl}::push
+call	lance_graph_thought_git::spaces::{impl}::restrict	core::bool::{impl}::then_some
+call	lance_graph_thought_git::spaces::{impl}::restrict	core::iter::range::{impl}::next
+call	lance_graph_thought_git::spaces::{impl}::restrict	core::iter::traits::collect::{impl}::into_iter
+call	lance_graph_thought_git::spaces::{impl}::scanpath	core::iter::traits::iterator::Iterator::collect
+call	lance_graph_thought_git::spaces::{impl}::scanpath	core::option::{impl}::ok_or
+call	lance_graph_thought_git::spaces::{impl}::scanpath	core::result::{impl}::branch
+call	lance_graph_thought_git::spaces::{impl}::scanpath	core::result::{impl}::from_residual
+call	lance_graph_thought_git::spaces::{impl}::scanpath	lance_graph_contract::alpha::{impl}::scanpath
+call	lance_graph_thought_git::spaces::{impl}::scanpath	std::collections::hash::map::{impl}::get
+call	lance_graph_thought_git::spaces::{impl}::stored_bytes	alloc::vec::{impl}::deref
+call	lance_graph_thought_git::spaces::{impl}::stored_bytes	alloc::vec::{impl}::len
+call	lance_graph_thought_git::spaces::{impl}::stored_bytes	core::iter::traits::iterator::Iterator::flat_map
+call	lance_graph_thought_git::spaces::{impl}::stored_bytes	core::iter::traits::iterator::Iterator::map
+call	lance_graph_thought_git::spaces::{impl}::stored_bytes	core::iter::traits::iterator::Iterator::sum
+call	lance_graph_thought_git::spaces::{impl}::stored_bytes	core::slice::{impl}::iter
+call	lance_graph_thought_git::spaces::{impl}::stored_bytes	lance_graph_thought_git::spaces::{impl}::stored_bytes::{impl}::call_mut
+call	lance_graph_thought_git::spaces::{impl}::stored_bytes	lance_graph_thought_git::spaces::{impl}::stored_bytes::{impl}::call_once
+call	lance_graph_thought_git::spaces::{impl}::stored_bytes::{impl}::call_mut	std::collections::hash::map::{impl}::values
+call	lance_graph_thought_git::spaces::{impl}::stored_bytes::{impl}::call_once	lance_graph_thought_git::spaces::{impl}::stored_bytes::{impl}::call_mut
+call	lance_graph_thought_git::spaces::{impl}::tables_used	alloc::vec::{impl}::len
+call	lance_graph_thought_git::spaces::{impl}::write	alloc::vec::{impl}::index_mut
+call	lance_graph_thought_git::spaces::{impl}::write	core::option::{impl}::and_then
+call	lance_graph_thought_git::spaces::{impl}::write	core::option::{impl}::as_ref
+call	lance_graph_thought_git::spaces::{impl}::write	core::option::{impl}::cloned
+call	lance_graph_thought_git::spaces::{impl}::write	core::option::{impl}::eq
+call	lance_graph_thought_git::spaces::{impl}::write	core::option::{impl}::map_or
+call	lance_graph_thought_git::spaces::{impl}::write	core::option::{impl}::ok_or
+call	lance_graph_thought_git::spaces::{impl}::write	core::result::{impl}::branch
+call	lance_graph_thought_git::spaces::{impl}::write	core::result::{impl}::from_residual
+call	lance_graph_thought_git::spaces::{impl}::write	core::result::{impl}::map_err
+call	lance_graph_thought_git::spaces::{impl}::write	lance_graph_contract::alpha::{impl}::claim
+call	lance_graph_thought_git::spaces::{impl}::write	lance_graph_thought_git::spaces::{impl}::allowed
+call	lance_graph_thought_git::spaces::{impl}::write	lance_graph_thought_git::spaces::{impl}::apply
+call	lance_graph_thought_git::spaces::{impl}::write	lance_graph_thought_git::spaces::{impl}::base_row
+call	lance_graph_thought_git::spaces::{impl}::write	lance_graph_thought_git::spaces::{impl}::between
+call	lance_graph_thought_git::spaces::{impl}::write	lance_graph_thought_git::spaces::{impl}::ordinal
+call	lance_graph_thought_git::spaces::{impl}::write	lance_graph_thought_git::spaces::{impl}::table
+call	lance_graph_thought_git::spaces::{impl}::write	lance_graph_thought_git::spaces::{impl}::write::{impl}::call_once
+call	lance_graph_thought_git::spaces::{impl}::write	std::collections::hash::map::{impl}::get
+call	lance_graph_thought_git::spaces::{impl}::write	std::collections::hash::map::{impl}::get_mut
+call	lance_graph_thought_git::spaces::{impl}::write	std::collections::hash::map::{impl}::insert
+call	lance_graph_thought_git::spaces::{impl}::write	std::collections::hash::map::{impl}::remove
+call	lance_graph_thought_git::spaces::{impl}::write::{impl}::call_once	lance_graph_thought_git::spaces::{impl}::restrict
+call	lance_graph_thought_git::spaces::{impl}::write_epi	core::result::{impl}::branch
+call	lance_graph_thought_git::spaces::{impl}::write_epi	core::result::{impl}::from_residual
+call	lance_graph_thought_git::spaces::{impl}::write_epi	lance_graph_thought_git::spaces::keep_unknown
+call	lance_graph_thought_git::spaces::{impl}::write_epi	lance_graph_thought_git::spaces::{impl}::read
+call	lance_graph_thought_git::spaces::{impl}::write_epi	lance_graph_thought_git::spaces::{impl}::write
+call	lance_graph_thought_git::spaces::{impl}::write_parallel	core::iter::traits::iterator::Iterator::collect
+call	lance_graph_thought_git::spaces::{impl}::write_parallel	core::iter::traits::iterator::Iterator::map
+call	lance_graph_thought_git::spaces::{impl}::write_parallel	core::slice::iter::{impl}::into_iter
+call	lance_graph_thought_git::spaces::{impl}::write_parallel	core::slice::iter::{impl}::next
+call	lance_graph_thought_git::spaces::{impl}::write_parallel	lance_graph_thought_git::spaces::{impl}::write_parallel::{impl}::call_mut
+call	lance_graph_thought_git::spaces::{impl}::write_parallel	lance_graph_thought_git::spaces::{impl}::write_parallel::{impl}::call_once
+call	lance_graph_thought_git::spaces::{impl}::write_parallel	std::collections::hash::map::{impl}::get
+call	lance_graph_thought_git::spaces::{impl}::write_parallel	std::collections::hash::map::{impl}::insert
+call	lance_graph_thought_git::spaces::{impl}::write_parallel	std::collections::hash::map::{impl}::iter_mut
+call	lance_graph_thought_git::spaces::{impl}::write_parallel	std::collections::hash::map::{impl}::new
+call	lance_graph_thought_git::spaces::{impl}::write_parallel	std::thread::scoped::scope
+call	lance_graph_thought_git::spaces::{impl}::write_parallel::Builtin::{impl}::call_once	alloc::vec::{impl}::into_iter
+call	lance_graph_thought_git::spaces::{impl}::write_parallel::Builtin::{impl}::call_once	core::slice::iter::{impl}::next
+call	lance_graph_thought_git::spaces::{impl}::write_parallel::Builtin::{impl}::call_once	lance_graph_contract::alpha::{impl}::base
+call	lance_graph_thought_git::spaces::{impl}::write_parallel::Builtin::{impl}::call_once	lance_graph_contract::alpha::{impl}::claim
+call	lance_graph_thought_git::spaces::{impl}::write_parallel::Builtin::{impl}::call_once	lance_graph_contract::alpha::{impl}::ordinal
+call	lance_graph_thought_git::spaces::{impl}::write_parallel::Builtin::{impl}::call_once	lance_graph_thought_git::spaces::row_bytes
+call	lance_graph_thought_git::spaces::{impl}::write_parallel::Builtin::{impl}::call_once	lance_graph_thought_git::spaces::{impl}::between
+call	lance_graph_thought_git::spaces::{impl}::write_parallel::Builtin::{impl}::call_once	std::collections::hash::map::{impl}::insert
+call	lance_graph_thought_git::spaces::{impl}::write_parallel::Builtin::{impl}::call_once	std::collections::hash::map::{impl}::remove
+call	lance_graph_thought_git::spaces::{impl}::write_parallel::{impl}::call_once	alloc::vec::{impl}::deref_mut
+call	lance_graph_thought_git::spaces::{impl}::write_parallel::{impl}::call_once	core::iter::adapters::enumerate::{impl}::next
+call	lance_graph_thought_git::spaces::{impl}::write_parallel::{impl}::call_once	core::iter::traits::collect::{impl}::into_iter
+call	lance_graph_thought_git::spaces::{impl}::write_parallel::{impl}::call_once	core::iter::traits::iterator::Iterator::enumerate
+call	lance_graph_thought_git::spaces::{impl}::write_parallel::{impl}::call_once	core::option::{impl}::copied
+call	lance_graph_thought_git::spaces::{impl}::write_parallel::{impl}::call_once	core::slice::{impl}::iter_mut
+call	lance_graph_thought_git::spaces::{impl}::write_parallel::{impl}::call_once	lance_graph_thought_git::spaces::{impl}::write_parallel::{impl}::call_mut
+call	lance_graph_thought_git::spaces::{impl}::write_parallel::{impl}::call_once	std::collections::hash::map::{impl}::get
+call	lance_graph_thought_git::spaces::{impl}::write_parallel::{impl}::call_once	std::collections::hash::map::{impl}::remove
+call	lance_graph_thought_git::spaces::{impl}::write_parallel::{impl}::call_once	std::thread::scoped::{impl}::spawn
+call	lance_graph_thought_git::spaces::{impl}::written_by	alloc::vec::{impl}::deref
+call	lance_graph_thought_git::spaces::{impl}::written_by	core::iter::adapters::filter::{impl}::fold
+call	lance_graph_thought_git::spaces::{impl}::written_by	core::iter::traits::iterator::Iterator::enumerate
+call	lance_graph_thought_git::spaces::{impl}::written_by	core::iter::traits::iterator::Iterator::filter
+call	lance_graph_thought_git::spaces::{impl}::written_by	core::slice::{impl}::iter
+call	lance_graph_thought_git::spaces::{impl}::written_by	lance_graph_thought_git::spaces::{impl}::ordinal
+call	lance_graph_thought_git::spaces::{impl}::written_by	lance_graph_thought_git::spaces::{impl}::written_by::{impl}::call_mut
+call	lance_graph_thought_git::spaces::{impl}::written_by	lance_graph_thought_git::spaces::{impl}::written_by::{impl}::call_once
+call	lance_graph_thought_git::spaces::{impl}::written_by::{impl}::call_mut	std::collections::hash::map::{impl}::contains_key
+call	lance_graph_thought_git::spaces::{impl}::written_by::{impl}::call_once	lance_graph_thought_git::spaces::{impl}::written_by::{impl}::call_mut
+call	lance_graph_thought_git::spaces::{impl}::{impl}::call_mut	lance_graph_thought_git::spaces::{impl}::stored_bytes
+call	lance_graph_thought_git::spaces::{impl}::{impl}::call_once	lance_graph_thought_git::spaces::{impl}::stored_bytes
+local	lance_graph_thought_git::slots::LIVE_SLOTS	
+local	lance_graph_thought_git::slots::{impl}::assert_fields_are_eq	
+local	lance_graph_thought_git::slots::{impl}::branch	
+local	lance_graph_thought_git::slots::{impl}::branch::{impl}::call_once	
+local	lance_graph_thought_git::slots::{impl}::candidate	
+local	lance_graph_thought_git::slots::{impl}::candidate::Builtin::{impl}::call_once	
+local	lance_graph_thought_git::slots::{impl}::candidate::{impl}::call	
+local	lance_graph_thought_git::slots::{impl}::candidate::{impl}::call_mut	
+local	lance_graph_thought_git::slots::{impl}::candidate::{impl}::call_once	
+local	lance_graph_thought_git::slots::{impl}::clone	
+local	lance_graph_thought_git::slots::{impl}::cmp	
+local	lance_graph_thought_git::slots::{impl}::eq	
+local	lance_graph_thought_git::slots::{impl}::fmt	
+local	lance_graph_thought_git::slots::{impl}::free	
+local	lance_graph_thought_git::slots::{impl}::handle	
+local	lance_graph_thought_git::slots::{impl}::hash	
+local	lance_graph_thought_git::slots::{impl}::live	
+local	lance_graph_thought_git::slots::{impl}::live::{impl}::call_mut	
+local	lance_graph_thought_git::slots::{impl}::live::{impl}::call_once	
+local	lance_graph_thought_git::slots::{impl}::live_index	
+local	lance_graph_thought_git::slots::{impl}::make_room	
+local	lance_graph_thought_git::slots::{impl}::new	
+local	lance_graph_thought_git::slots::{impl}::oldest_child	
+local	lance_graph_thought_git::slots::{impl}::oldest_child::Builtin::{impl}::call_once	
+local	lance_graph_thought_git::slots::{impl}::oldest_child::{impl}::call_mut	
+local	lance_graph_thought_git::slots::{impl}::oldest_child::{impl}::call_once	
+local	lance_graph_thought_git::slots::{impl}::partial_cmp	
+local	lance_graph_thought_git::slots::{impl}::release	
+local	lance_graph_thought_git::slots::{impl}::reparent	
+local	lance_graph_thought_git::slots::{impl}::thought	
+local	lance_graph_thought_git::slots::{impl}::touch	
+local	lance_graph_thought_git::spaces::KEY_SLOT	
+local	lance_graph_thought_git::spaces::MAX_TABLES	
+local	lance_graph_thought_git::spaces::RowDelta::{impl}::Builtin	
+local	lance_graph_thought_git::spaces::SLOT	
+local	lance_graph_thought_git::spaces::SLOTS	
+local	lance_graph_thought_git::spaces::Table::{impl}::Builtin	
+local	lance_graph_thought_git::spaces::ThoughtTables::{impl}::Builtin	
+local	lance_graph_thought_git::spaces::keep_unknown	
+local	lance_graph_thought_git::spaces::keep_unknown::{impl}::call_mut	
+local	lance_graph_thought_git::spaces::keep_unknown::{impl}::call_once	
+local	lance_graph_thought_git::spaces::never_touched	
+local	lance_graph_thought_git::spaces::reads::{impl}::assert_fields_are_eq	
+local	lance_graph_thought_git::spaces::reads::{impl}::blame	
+local	lance_graph_thought_git::spaces::reads::{impl}::blame::{impl}::call_once	
+local	lance_graph_thought_git::spaces::reads::{impl}::changed	
+local	lance_graph_thought_git::spaces::reads::{impl}::checkout	
+local	lance_graph_thought_git::spaces::reads::{impl}::clone	
+local	lance_graph_thought_git::spaces::reads::{impl}::delta_at	
+local	lance_graph_thought_git::spaces::reads::{impl}::delta_at::{impl}::call_once	
+local	lance_graph_thought_git::spaces::reads::{impl}::delta_ordinals	
+local	lance_graph_thought_git::spaces::reads::{impl}::delta_ordinals::Builtin::{impl}::call_mut	
+local	lance_graph_thought_git::spaces::reads::{impl}::delta_ordinals::Builtin::{impl}::call_once	
+local	lance_graph_thought_git::spaces::reads::{impl}::delta_ordinals::{impl}::call_mut	
+local	lance_graph_thought_git::spaces::reads::{impl}::delta_ordinals::{impl}::call_once	
+local	lance_graph_thought_git::spaces::reads::{impl}::diff	
+local	lance_graph_thought_git::spaces::reads::{impl}::eq	
+local	lance_graph_thought_git::spaces::reads::{impl}::fmt	
+local	lance_graph_thought_git::spaces::reads::{impl}::from_main	
+local	lance_graph_thought_git::spaces::reads::{impl}::head	
+local	lance_graph_thought_git::spaces::reads::{impl}::read	
+local	lance_graph_thought_git::spaces::reads::{impl}::read_ordinal	
+local	lance_graph_thought_git::spaces::reads::{impl}::read_ordinal::{impl}::call_once	
+local	lance_graph_thought_git::spaces::row_bytes	
+local	lance_graph_thought_git::spaces::{impl}::allowed	
+local	lance_graph_thought_git::spaces::{impl}::apply	
+local	lance_graph_thought_git::spaces::{impl}::assert_fields_are_eq	
+local	lance_graph_thought_git::spaces::{impl}::base_row	
+local	lance_graph_thought_git::spaces::{impl}::between	
+local	lance_graph_thought_git::spaces::{impl}::bind_lanes	
+local	lance_graph_thought_git::spaces::{impl}::bind_lanes::Builtin	
+local	lance_graph_thought_git::spaces::{impl}::class	
+local	lance_graph_thought_git::spaces::{impl}::clone	
+local	lance_graph_thought_git::spaces::{impl}::cmp	
+local	lance_graph_thought_git::spaces::{impl}::differs	
+local	lance_graph_thought_git::spaces::{impl}::differs::{impl}::call_once	
+local	lance_graph_thought_git::spaces::{impl}::discard	
+local	lance_graph_thought_git::spaces::{impl}::discard::{impl}::call_mut	
+local	lance_graph_thought_git::spaces::{impl}::discard::{impl}::call_once	
+local	lance_graph_thought_git::spaces::{impl}::eq	
+local	lance_graph_thought_git::spaces::{impl}::fmt	
+local	lance_graph_thought_git::spaces::{impl}::hash	
+local	lance_graph_thought_git::spaces::{impl}::look	
+local	lance_graph_thought_git::spaces::{impl}::look::{impl}::call_once	
+local	lance_graph_thought_git::spaces::{impl}::looked	
+local	lance_graph_thought_git::spaces::{impl}::open_table	
+local	lance_graph_thought_git::spaces::{impl}::open_table::{impl}::call_once	
+local	lance_graph_thought_git::spaces::{impl}::ordinal	
+local	lance_graph_thought_git::spaces::{impl}::over	
+local	lance_graph_thought_git::spaces::{impl}::partial_cmp	
+local	lance_graph_thought_git::spaces::{impl}::place	
+local	lance_graph_thought_git::spaces::{impl}::read	
+local	lance_graph_thought_git::spaces::{impl}::read::{impl}::call_once	
+local	lance_graph_thought_git::spaces::{impl}::rebase	
+local	lance_graph_thought_git::spaces::{impl}::rebase::Builtin::{impl}::call_once	
+local	lance_graph_thought_git::spaces::{impl}::rebase::{impl}::call_mut	
+local	lance_graph_thought_git::spaces::{impl}::rebase::{impl}::call_once	
+local	lance_graph_thought_git::spaces::{impl}::restrict	
+local	lance_graph_thought_git::spaces::{impl}::scanpath	
+local	lance_graph_thought_git::spaces::{impl}::stored_bytes	
+local	lance_graph_thought_git::spaces::{impl}::stored_bytes::{impl}::call_mut	
+local	lance_graph_thought_git::spaces::{impl}::stored_bytes::{impl}::call_once	
+local	lance_graph_thought_git::spaces::{impl}::table	
+local	lance_graph_thought_git::spaces::{impl}::tables_used	
+local	lance_graph_thought_git::spaces::{impl}::write	
+local	lance_graph_thought_git::spaces::{impl}::write::{impl}::call_once	
+local	lance_graph_thought_git::spaces::{impl}::write_epi	
+local	lance_graph_thought_git::spaces::{impl}::write_epi::Builtin	
+local	lance_graph_thought_git::spaces::{impl}::write_parallel	
+local	lance_graph_thought_git::spaces::{impl}::write_parallel::Builtin::{impl}::call_once	
+local	lance_graph_thought_git::spaces::{impl}::write_parallel::{impl}::call_mut	
+local	lance_graph_thought_git::spaces::{impl}::write_parallel::{impl}::call_once	
+local	lance_graph_thought_git::spaces::{impl}::written_by	
+local	lance_graph_thought_git::spaces::{impl}::written_by::{impl}::call_mut	
+local	lance_graph_thought_git::spaces::{impl}::written_by::{impl}::call_once	
+local	lance_graph_thought_git::spaces::{impl}::{impl}::call_mut	
+local	lance_graph_thought_git::spaces::{impl}::{impl}::call_once	
+loop	lance_graph_thought_git::slots::{impl}::reparent	
+loop	lance_graph_thought_git::spaces::keep_unknown	
+loop	lance_graph_thought_git::spaces::reads::{impl}::diff	
+loop	lance_graph_thought_git::spaces::{impl}::apply	
+loop	lance_graph_thought_git::spaces::{impl}::between	
+loop	lance_graph_thought_git::spaces::{impl}::rebase	
+loop	lance_graph_thought_git::spaces::{impl}::restrict	
+loop	lance_graph_thought_git::spaces::{impl}::write_parallel	
+loop	lance_graph_thought_git::spaces::{impl}::write_parallel::Builtin::{impl}::call_once	
+loop	lance_graph_thought_git::spaces::{impl}::write_parallel::{impl}::call_once	

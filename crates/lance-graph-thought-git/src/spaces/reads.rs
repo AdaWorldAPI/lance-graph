@@ -16,7 +16,7 @@
 
 use lance_graph_contract::alpha::{AlphaAddr, AlphaMask};
 
-use super::{Refusal, RowDelta, ThoughtId, ThoughtTables};
+use super::{Refusal, RowDelta, SLOT, SLOTS, Table, ThoughtId, ThoughtTables};
 
 /// Which state a read selects.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,7 +77,7 @@ impl<'a> ThoughtTables<'a> {
     }
 
     /// The base ordinals at which `head` holds a delta.
-    fn delta_ordinals(&self, head: Head) -> impl Iterator<Item = u32> + '_ {
+    pub(super) fn delta_ordinals(&self, head: Head) -> impl Iterator<Item = u32> + '_ {
         let owned = match head {
             Head::Thought(t) => self.placement.get(&t).copied(),
             Head::Main => None,
@@ -92,15 +92,25 @@ impl<'a> ThoughtTables<'a> {
         })
     }
 
+    /// The head's table and the slots it owns, resolved once per read.
+    fn head_table(&self, head: Head) -> Option<(&Table, u32)> {
+        let Head::Thought(t) = head else {
+            return None;
+        };
+        let p = *self.placement.get(&t)?;
+        Some((&self.tables[p.table().0 as usize], Self::allowed(p)))
+    }
+
     /// What `head` reads at the base ordinal `ord`.
-    fn read_ordinal(&self, head: Head, ord: u32) -> [u8; 512] {
+    pub(super) fn read_ordinal(&self, head: Head, ord: u32) -> [u8; 512] {
         let base = self.base_row(ord);
         self.delta_at(head, ord).map_or(base, |d| d.apply(&base))
     }
 
     /// The rows `a` and `b` read differently, as a mask over the base
-    /// ordinals. Only rows that either head's delta touches are compared; two
-    /// heads that wrote the same bytes do not differ.
+    /// ordinals. Only rows that either head's delta touches are compared, and
+    /// they are compared by their deltas, never by rebuilt rows; two heads
+    /// that wrote the same bytes do not differ.
     ///
     /// # Errors
     /// [`Refusal::Unplaced`] when either head is a thought with no placement.
@@ -109,8 +119,9 @@ impl<'a> ThoughtTables<'a> {
         self.checkout(b)?;
         let n = self.alloc.base().len();
         let mut words = vec![0u64; n.div_ceil(64)];
+        let (ta, tb) = (self.head_table(a), self.head_table(b));
         for ord in self.delta_ordinals(a).chain(self.delta_ordinals(b)) {
-            if self.read_ordinal(a, ord) != self.read_ordinal(b, ord) {
+            if !same_delta(ta, tb, ord) {
                 words[(ord / 64) as usize] |= 1u64 << (ord % 64);
             }
         }
@@ -133,6 +144,36 @@ impl<'a> ThoughtTables<'a> {
             from_head: self.delta_at(head, ord).map_or(0, |d| d.slots),
         })
     }
+}
+
+/// Whether two heads read alike at `ord`: their deltas restricted to their
+/// own slots are equal. Both read `base XOR delta` over one base, so the base
+/// cancels. A stored delta holds only nonzero slot words
+/// (`RowDelta::between`), so equal restricted deltas are equal word for word.
+/// Slot masks first, then the changed words in place; nothing is allocated
+/// or rebuilt.
+fn same_delta(a: Option<(&Table, u32)>, b: Option<(&Table, u32)>, ord: u32) -> bool {
+    match (owned_delta(a, ord), owned_delta(b, ord)) {
+        (None, None) => true,
+        (Some((s, _)), None) | (None, Some((s, _))) => s == 0,
+        (Some((sa, da)), Some((sb, db))) => {
+            sa == sb
+                && (0..SLOTS as u32)
+                    .filter(|s| sa >> s & 1 == 1)
+                    .all(|s| word(da, s) == word(db, s))
+        }
+    }
+}
+
+/// The head's delta at `ord`, with the slots of it the head owns.
+fn owned_delta(head: Option<(&Table, u32)>, ord: u32) -> Option<(u32, &RowDelta)> {
+    let (t, mine) = head?;
+    t.deltas.get(&ord).map(|d| (d.slots & mine, d))
+}
+
+/// Word `k` of a delta belongs to its k-th set slot.
+fn word(d: &RowDelta, slot: u32) -> [u8; SLOT] {
+    d.words[(d.slots & ((1u32 << slot) - 1)).count_ones() as usize]
 }
 
 impl Checkout<'_, '_> {
@@ -192,6 +233,12 @@ mod tests {
 
     fn changed(r: &NodeRow, slot: usize, x: u8) -> [u8; 512] {
         let mut b = row_bytes(r);
+        b[slot * SLOT + 3] ^= x;
+        b
+    }
+
+    fn changed_bytes(b: &[u8; 512], slot: usize, x: u8) -> [u8; 512] {
+        let mut b = *b;
         b[slot * SLOT + 3] ^= x;
         b
     }
@@ -339,6 +386,184 @@ mod tests {
         assert_eq!(b.from_main(), !(1u32 << 9));
         assert_eq!(tt.blame(t1, rows[71].key).unwrap().from_head, 0);
         assert_eq!(tt.blame(Head::Main, rows[70].key).unwrap().from_head, 0);
+    }
+
+    /// The reference `diff` (#2235 as first shipped): rebuild both rows and
+    /// compare them. Kept to check the delta comparison against it, and as the
+    /// executable oracle of the known-answer fixture
+    /// `fixtures/kaf-1-base-cancellation/`.
+    fn diff_by_rows(tt: &ThoughtTables<'_>, a: Head, b: Head) -> AlphaMask {
+        let n = tt.alloc.base().len();
+        let mut words = vec![0u64; n.div_ceil(64)];
+        for ord in tt.delta_ordinals(a).chain(tt.delta_ordinals(b)) {
+            if tt.read_ordinal(a, ord) != tt.read_ordinal(b, ord) {
+                words[(ord / 64) as usize] |= 1u64 << (ord % 64);
+            }
+        }
+        AlphaMask::from_words(words.into_boxed_slice(), n as u32)
+    }
+
+    /// Two whole-table thoughts and two slot thoughts over `n` rows. Thought
+    /// 2 copies thought 1 on every third row it touches, and the slot
+    /// thoughts share rows and differ only in their own slot.
+    fn wide<'a>(
+        alloc: &'a AlphaAllocation<'a>,
+        rows: &[NodeRow],
+        touch: usize,
+    ) -> ThoughtTables<'a> {
+        let mut tt = ThoughtTables::over(alloc, 1);
+        for i in 1..=2 {
+            let t = tt.open_table().unwrap();
+            tt.place(thought(i), Placement::Table(t)).unwrap();
+        }
+        let shared = tt.open_table().unwrap();
+        tt.place(thought(3), Placement::Slot(shared, 4)).unwrap();
+        tt.place(thought(4), Placement::Slot(shared, 5)).unwrap();
+        for k in 0..touch {
+            let r = &rows[(k * 7) % rows.len()];
+            let x = (k % 251) as u8 | 1;
+            tt.write(thought(1), r.key, 1, &changed(r, 2 + k % 29, x))
+                .unwrap();
+            let y = if k % 3 == 0 { x } else { x ^ 0x80 };
+            tt.write(thought(2), r.key, 1, &changed(r, 2 + k % 29, y))
+                .unwrap();
+            // A second slot on every fifth row. Where the first slot agrees
+            // (k % 15 == 0) the two thoughts differ only in their second
+            // word, so a comparison that reads the wrong word cannot pass.
+            if k % 5 == 0 {
+                let t1 = tt.read(thought(1), r.key).unwrap();
+                tt.write(thought(1), r.key, 1, &changed_bytes(&t1, 31, 0x40))
+                    .unwrap();
+                let t2 = tt.read(thought(2), r.key).unwrap();
+                tt.write(thought(2), r.key, 1, &changed_bytes(&t2, 31, 0x41))
+                    .unwrap();
+            }
+            if k % 2 == 0 {
+                tt.write(thought(3), r.key, 1, &changed(r, 4, x)).unwrap();
+                tt.write(thought(4), r.key, 1, &changed(r, 5, x)).unwrap();
+            }
+        }
+        tt
+    }
+
+    fn all_heads() -> Vec<Head> {
+        std::iter::once(Head::Main)
+            .chain((1..=4).map(|i| Head::Thought(thought(i))))
+            .collect()
+    }
+
+    /// The delta comparison equals the row comparison for every pair of
+    /// heads, including equal values written by two thoughts and slot
+    /// thoughts sharing a table.
+    #[test]
+    fn delta_comparison_equals_row_comparison() {
+        let rows = base(2048);
+        let alloc = AlphaAllocation::over(&rows);
+        let tt = wide(&alloc, &rows, 1500);
+        let mut differs = 0;
+        for &a in &all_heads() {
+            for &b in &all_heads() {
+                let got = tt.diff(a, b).unwrap();
+                assert_eq!(got, diff_by_rows(&tt, a, b), "{a:?} vs {b:?}");
+                differs += got.count();
+            }
+        }
+        // Anti-vacuity: equal writes exist (t1 == t2 on a third of rows) and
+        // differences exist.
+        let (t1, t2) = (Head::Thought(thought(1)), Head::Thought(thought(2)));
+        let d12 = tt.diff(t1, t2).unwrap().count();
+        let d01 = tt.diff(Head::Main, t1).unwrap().count();
+        assert!(d12 > 0 && d12 < d01, "d12 {d12}, d01 {d01}");
+        // Rows where the thoughts agree on the first slot and differ only in
+        // the second word are reported.
+        let m = tt.diff(t1, t2).unwrap();
+        let second_only: Vec<u32> = (0..1500u32)
+            .filter(|k| k % 15 == 0)
+            .map(|k| (k * 7) % 2048)
+            .collect();
+        assert!(!second_only.is_empty());
+        assert!(second_only.iter().all(|&o| m.contains(o)));
+        assert!(differs > 0);
+    }
+
+    /// Timing, release only: `cargo test --release -- --ignored --nocapture
+    /// diff_timing`. Reports nanoseconds per touched row for both forms.
+    #[test]
+    #[ignore = "timing; run in release"]
+    fn diff_timing() {
+        let rows = base(4096);
+        let alloc = AlphaAllocation::over(&rows);
+        let tt = wide(&alloc, &rows, 4096);
+        let (t1, t2) = (Head::Thought(thought(1)), Head::Thought(thought(2)));
+        let touched = tt.delta_ordinals(t1).count() + tt.delta_ordinals(t2).count();
+        let reps = 200;
+        let time = |f: &dyn Fn() -> AlphaMask| {
+            let mut best = u128::MAX;
+            for _ in 0..5 {
+                let t = std::time::Instant::now();
+                for _ in 0..reps {
+                    std::hint::black_box(f());
+                }
+                best = best.min(t.elapsed().as_nanos());
+            }
+            best as f64 / reps as f64 / touched as f64
+        };
+        let by_rows = time(&|| diff_by_rows(&tt, t1, t2));
+        let by_deltas = time(&|| tt.diff(t1, t2).unwrap());
+        assert_eq!(diff_by_rows(&tt, t1, t2), tt.diff(t1, t2).unwrap());
+        println!("touched {touched}: rows {by_rows:.1} ns/row, deltas {by_deltas:.1} ns/row");
+    }
+
+    /// KAF-1's representation condition is load-bearing. Two stored deltas
+    /// with the same XOR value, one of them carrying an all-zero slot word,
+    /// read alike, so the row comparison reports no difference. The delta
+    /// comparison reports one, because it assumes canonical deltas. Stored
+    /// deltas are canonical (`RowDelta::between` and `restrict`), so this
+    /// state cannot arise through `write`; the test injects it to show the
+    /// condition is necessary, not only sufficient.
+    #[test]
+    fn a_non_canonical_delta_breaks_the_delta_comparison() {
+        let rows = base(4);
+        let alloc = AlphaAllocation::over(&rows);
+        let mut tt = ThoughtTables::over(&alloc, 1);
+        for i in 1..=2 {
+            let t = tt.open_table().unwrap();
+            tt.place(thought(i), Placement::Table(t)).unwrap();
+        }
+        let word = {
+            let mut w = [0u8; SLOT];
+            w[3] = 0x5a;
+            w
+        };
+        tt.tables[0].deltas.insert(
+            2,
+            RowDelta {
+                slots: 1 << 4,
+                words: vec![word],
+            },
+        );
+        // Same XOR value, plus slot 5 with an all-zero word.
+        tt.tables[1].deltas.insert(
+            2,
+            RowDelta {
+                slots: (1 << 4) | (1 << 5),
+                words: vec![word, [0u8; SLOT]],
+            },
+        );
+        let (t1, t2) = (Head::Thought(thought(1)), Head::Thought(thought(2)));
+        assert_eq!(
+            tt.read(thought(1), rows[2].key).unwrap(),
+            tt.read(thought(2), rows[2].key).unwrap(),
+            "the two thoughts read alike"
+        );
+        assert!(
+            diff_by_rows(&tt, t1, t2).is_empty(),
+            "row comparison: equal"
+        );
+        assert!(
+            tt.diff(t1, t2).unwrap().contains(2),
+            "delta comparison without canonical deltas: reports a difference"
+        );
     }
 
     /// A discarded thought cannot be checked out, and its rows stop

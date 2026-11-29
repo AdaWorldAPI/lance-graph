@@ -33,6 +33,11 @@ jobs:
           path: ndarray
       - name: Setup rust toolchain (pinned by rust-toolchain.toml)
         run: rustup show
+      # The durable D-TGB-5 test lands through `LanceCycleWriter`, so the test
+      # targets build lance, whose build compiles .proto files: `protoc` and the
+      # well-known includes (libprotobuf-dev) are both needed.
+      - name: Install protoc and the protobuf includes (for lance)
+        run: "$GITHUB_WORKSPACE/lance-graph/.github/scripts/install-protoc.sh"
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
