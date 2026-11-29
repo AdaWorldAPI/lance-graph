@@ -137,3 +137,19 @@ fn main() {
 fn first_line(s: &str) -> String {
     s.lines().next().unwrap_or("").chars().take(160).collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::candidate;
+
+    #[test]
+    fn xor_cancels_the_shared_base() {
+        let got = candidate("Xor", "B", "Da", "Db");
+        assert!(got.is_some(), "B ^ Da = B ^ Db must give Da = Db");
+    }
+
+    #[test]
+    fn or_does_not_cancel_the_shared_base() {
+        assert_eq!(candidate("Or", "B", "Da", "Db"), None);
+    }
+}

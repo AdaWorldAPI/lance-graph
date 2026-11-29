@@ -31,6 +31,7 @@ import re
 import sys
 
 TOP = ("TOP",)
+LOOP_CAP = 32
 
 
 def lin(term=None, maybe=frozenset()):
@@ -113,6 +114,7 @@ class Lifter:
         self.crate = t["crate_name"]
         self.summaries = {}
         self.stack = []
+        self.rets = []
         self.candidates = []
 
     # ---- places -------------------------------------------------------
@@ -265,29 +267,67 @@ class Lifter:
 
     # ---- statements ----------------------------------------------------
     def block(self, env, blk):
+        """Run a block; "RET" when every path through it returned."""
         for st in blk["statements"]:
             if self.stmt(env, st["kind"]) == "RET":
                 return "RET"
+        return None
 
     def stmt(self, env, k):
         if not isinstance(k, dict):
-            return "RET" if k == "Return" else None
+            if k == "Return":
+                # a completed return: recorded for the summary, kept out of the
+                # state that continues after this point
+                self.rets[-1].append(env.get(0))
+                return "RET"
+            return None
         if "Assign" in k:
             place, rv = k["Assign"]
             self.write(env, place, self.rvalue(env, rv))
         elif "Call" in k:
             self.call(env, k["Call"]["call"])
         elif "Switch" in k:
-            self.switch(env, k["Switch"])
+            return self.switch(env, k["Switch"])
         elif "Loop" in k:
-            for _ in range(3):  # join to a fixpoint; the domain is small
+            # Join the body's output into the state until nothing changes, so
+            # every must term holds for every number of iterations. A local that
+            # changes on two passes in a row is a loop variable (a counter, a
+            # running value): its maybe terms grow without bound, so they are
+            # widened to one term meaning "what the iterations added" and held
+            # there. Its must terms stay: a join only removes them, so the ones
+            # left hold on every pass. The widened term is structural over the
+            # state the loop started from, so the same loop entered with other
+            # arguments gets a different term. A local still changing after
+            # LOOP_CAP passes becomes TOP rather than keeping a must term a
+            # later pass could remove.
+            converged = False
+            widened, changed_last = {}, set()
+            entry = [env[key] for key in sorted(env) if is_lin(env[key])]
+            for _ in range(LOOP_CAP):
                 before = dict(env)
                 branch = dict(env)
-                self.block(branch, k["Loop"])
-                for key in set(env) | set(branch):
-                    env[key] = join(env.get(key), branch.get(key))
+                if self.block(branch, k["Loop"]) != "RET":
+                    for key in set(env) | set(branch):
+                        env[key] = join(env.get(key), branch.get(key))
+                changed = {key for key in set(env) | set(before) if env.get(key) != before.get(key)}
+                for key in changed & changed_last:
+                    if key not in widened and is_lin(env.get(key)):
+                        (added,) = opaque(f"iter{key}", entry)[1]
+                        widened[key] = ("LIN", env[key][1], frozenset([added]))
+                for key, w in widened.items():
+                    if is_lin(env.get(key)):
+                        # the must set can still shrink; the maybe part stays widened
+                        env[key] = ("LIN", env[key][1], w[2])
+                changed_last = changed - set(widened)
                 if env == before:
+                    converged = True
                     break
+            if not converged:
+                again = dict(env)
+                if self.block(again, k["Loop"]) != "RET":
+                    for key in set(env) | set(again):
+                        if join(env.get(key), again.get(key)) != env.get(key):
+                            env[key] = TOP
         return None
 
     def switch(self, env, sw):
@@ -311,10 +351,10 @@ class Lifter:
         outs = []
         for b in blocks:
             e = dict(env)
-            self.block(e, b)
-            outs.append(e)
+            if self.block(e, b) != "RET":  # a returning branch does not continue
+                outs.append(e)
         if not outs:
-            return
+            return "RET" if blocks else None
         for key in set().union(*[set(e) for e in outs]):
             v = None
             for e in outs:
@@ -396,12 +436,21 @@ class Lifter:
             else:
                 env[i] = a
         self.stack.append(name)
+        self.rets.append([])
         try:
-            self.block(env, s["body"])
+            fell_through = self.block(env, s["body"]) != "RET"
         finally:
             self.stack.pop()
-        r = env.get(0)
-        return r if r is not None and not (isinstance(r, tuple) and r[0] in ("REF", "AGG")) else TOP
+            rets = self.rets.pop()
+        if fell_through:
+            rets.append(env.get(0))
+        # the summary is the join over every completed return
+        r = None
+        for v in rets:
+            if v is None or (isinstance(v, tuple) and v[0] in ("REF", "AGG")):
+                return TOP
+            r = join(r, v)
+        return r if r is not None else TOP
 
     def run(self, suffixes):
         for fid, n in sorted(self.names.items(), key=lambda x: x[1]):
@@ -438,7 +487,51 @@ def self_test():
     # 3. same base, same delta: nothing to cancel, no candidate
     L.compare("Ne", xor(base, da), xor(base, da))
     assert not L.candidates, L.candidates
-    print("self-test: 3 passed")
+    # 4. a loop shifting values along a chain (CodeRabbit, #2239): after the
+    # loop x0 may hold C, so B must not stay a must term of x0
+    loc = lambda i: {"kind": {"Local": i}}
+    copy = lambda d, src: {"kind": {"Assign": [loc(d), {"Use": [{"Copy": loc(src)}, "Yes"]}]}}
+    env = {0: lin("@B"), 1: lin("@B"), 2: lin("@B"), 3: lin("@B"), 4: lin("@C")}
+    L.rets.append([])
+    L.stmt(env, {"Loop": {"statements": [copy(0, 1), copy(1, 2), copy(2, 3), copy(3, 4)]}})
+    assert "@B" not in env[0][1], show(env[0])
+    # 5. a return inside a branch (CodeRabbit, #2239): the summary joins the
+    # returned value with the fall-through one, not the fall-through alone
+    env = {0: lin(None), 5: lin("@A"), 6: lin("@Bv")}
+    ret_a = {"statements": [{"kind": {"Assign": [loc(0), {"Use": [{"Copy": loc(5)}, "Yes"]}]}}, {"kind": "Return"}]}
+    L.rets[-1].clear()
+    L.stmt(env, {"Switch": {"data": {}, "branches": [ret_a, {"statements": []}]}})
+    L.stmt(env, copy(0, 6)["kind"])
+    L.rets[-1].append(env[0])
+    out = None
+    for v in L.rets.pop():
+        out = join(out, v)
+    assert "@A" in out[2] and "@Bv" in out[2] and not out[1], show(out)
+    # ... and a write made only on the returning path does not reach the code
+    # after the switch
+    env = {0: lin(None), 5: lin("@A"), 7: lin("@Y")}
+    ret_w = {"statements": [{"kind": copy(7, 5)["kind"]}, {"kind": "Return"}]}
+    L.rets.append([])
+    L.stmt(env, {"Switch": {"data": {}, "branches": [ret_w, {"statements": []}]}})
+    L.rets.pop()
+    assert env[7] == lin("@Y"), show(env[7])
+    # 6. a counter and an accumulator (`acc ^= f(i); i += 1`): the counter grows
+    # on every pass, so the loop converges only by widening; the accumulator
+    # keeps its must term, and the same loop entered with another row gets
+    # another widened term
+    binop = lambda d, opn, a, b: {"kind": {"Assign": [loc(d), {"BinaryOp": [opn, a, b]}]}}
+    cp, one = (lambda i: {"Copy": loc(i)}), {"Const": {}}
+    body = {"statements": [binop(9, "Mul", cp(1), one), binop(2, "BitXor", cp(2), cp(9)), binop(1, "Add", cp(1), one)]}
+    widened = []
+    for row in ("@row", "@other"):
+        env = {1: lin("@i"), 2: lin(row)}
+        L.rets.append([])
+        L.stmt(env, {"Loop": body})
+        L.rets.pop()
+        assert is_lin(env[2]) and row in env[2][1], show(env[2])
+        widened.append(env[2][2])
+    assert widened[0] != widened[1], widened
+    print("self-test: 7 passed")
 
 
 if __name__ == "__main__":

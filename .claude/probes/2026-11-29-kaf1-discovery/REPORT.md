@@ -128,18 +128,28 @@ recognised. (A first version named terms by the set of argument atoms only, whic
 `lift.py --self-test` now pins that case, and fails with the old naming.) A
 value that no argument flows into (an iterator item) is named by the local that defines it.
 
+Control flow (from CodeRabbit's review of #2239). A loop runs to a fixpoint: the body's output is
+joined into the state until nothing changes, so a must term holds for every number of iterations, not
+only for one pass. A local that changes on two passes in a row is a loop variable. Its maybe terms
+are widened to one term, "what the iterations added", and its must terms stay (a join only removes
+them). The widened term is structural over the state the loop started from, so the same loop entered
+with other arguments gets a different term. A local still changing after 32 passes becomes TOP. A
+`return` inside a branch is recorded for the function's summary and kept out of the state after the
+branch; the summary joins every return. `--self-test` pins each rule (loop shift, early return, a
+write on the returning path, counter and accumulator), and each test fails with its rule removed.
+
 Derived from `before`'s LLBC, with no term written by hand:
 
 | function | lifted value |
 |---|---|
-| `RowDelta::apply(self, base)` | `base ^ index(self)?` |
+| `RowDelta::apply(self, base)` | `base ^ iter3(self, base)?` (the loop's widened contribution) |
 | `base_row(self, ord)` | `row_bytes(self, ord)` |
-| `read_ordinal(self, head, ord)` | `row_bytes(self, ord) ^ index(self, head, ord)?` |
+| `read_ordinal(self, head, ord)` | `row_bytes(self, ord) ^ iter3(…, head, ord)?` |
 
 In `diff`, `read_ordinal(a, ord) != read_ordinal(b, ord)` lifts to a comparison whose sides share the
 must term `row_bytes(ord, self)` and differ only in the head. That is the candidate. `lift.py --emit`
 writes it; `egglog <file>` takes it, runs the same bounded seed search over the candidate's own atoms,
-and proves `left = right` under XOR (seed: the base term; 8,141-byte proof). The OR control is not proved.
+and proves `left = right` under XOR (seed: the base term; 6,013-byte proof). The OR control is not proved.
 
 | fixture | lift | egglog |
 |---|---|---|
@@ -267,6 +277,8 @@ cargo run --release --manifest-path "$PROBE/crepe/Cargo.toml" -- "$PROBE/X.facts
 cargo run --release --manifest-path "$PROBE/egglog/Cargo.toml"
 python3 -I "$PROBE/lift.py" --emit "$PROBE/X.cand.tsv" "$PROBE/X.llbc" "reads::{impl}::diff"
 cargo run --release --manifest-path "$PROBE/egglog/Cargo.toml" -- "$PROBE/X.cand.tsv"
+python3 -I "$PROBE/lift.py" --self-test
+cargo test --release --manifest-path "$PROBE/egglog/Cargo.toml"
 VERUS_Z3_PATH="$VERUS/source/z3" "$VERUS/source/target-verus/release/verus" \
   --triggers-mode silent "$PROBE/verus/kaf1.rs"
 ```
