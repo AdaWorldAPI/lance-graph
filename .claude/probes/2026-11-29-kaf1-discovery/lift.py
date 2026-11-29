@@ -1,0 +1,442 @@
+"""KAF-1 lift: from Charon LLBC to `Xor(base, delta)` terms, with no hand-written term.
+
+An abstract interpreter over the structured LLBC of a crate's local functions.
+Each value is abstracted as an XOR-linear form
+
+    Lin(base, others)   value = base XOR (an XOR of terms in `others`)
+
+or TOP when the interpreter cannot keep that form (any non-XOR mixing of two
+forms that carry data, an unmodelled construct). `base` and the members of
+`others` are opaque terms. A call the interpreter does not summarise becomes a
+term named by the callee and its argument terms, so two calls with the same
+callee and the same arguments are the same term (the shared-base premise; it
+holds for calls on `&self` with no interior mutability, which is assumed here
+and reported as a premise).
+
+Within a loop or a weak update (a write into an element or field), the new
+value is joined with the old one: join keeps the form when both sides have the
+same base, and unions `others` (a contributor may or may not be present). That
+is a dependence summary, not an exact value.
+
+Output: for every comparison `a == b` / `a != b` whose operands lift to
+Lin(B, Da) and Lin(B, Db) with the same B and different contributors, a
+candidate with the egglog program that asks for `Da = Db` from
+`Xor(B, Da) = Xor(B, Db)`. The candidate is the input to `egglog/` (F5).
+
+Usage: python3 -I lift.py X.llbc [function-suffix ...]
+"""
+import json
+import re
+import sys
+
+TOP = ("TOP",)
+
+
+def lin(term=None, maybe=frozenset()):
+    """An XOR of terms: every `must` term is present, each `maybe` term may be."""
+    return ("LIN", frozenset([term]) if term else frozenset(), frozenset(maybe))
+
+
+def is_lin(v):
+    return isinstance(v, tuple) and v and v[0] == "LIN"
+
+
+def show(v):
+    if not is_lin(v):
+        return "TOP"
+    _, m, q = v
+    parts = sorted(m) + [f"{t}?" for t in sorted(q)]
+    return " ^ ".join(parts) if parts else "0"
+
+
+def join(a, b):
+    """Either a or b: a term in both musts stays must; any other term is maybe."""
+    if a is None:
+        return b
+    if b is None or a == b:
+        return a
+    if not is_lin(a) or not is_lin(b):
+        return TOP
+    _, ma, qa = a
+    _, mb, qb = b
+    return ("LIN", ma & mb, qa | qb | (ma ^ mb))
+
+
+def xor(a, b):
+    if not is_lin(a) or not is_lin(b):
+        return TOP
+    _, ma, qa = a
+    _, mb, qb = b
+    maybe = qa | qb
+    must = (ma ^ mb) - maybe
+    # a term that is must on one side and maybe on the other may cancel
+    maybe = maybe | ((ma | mb) & maybe)
+    return ("LIN", must, maybe - must)
+
+
+def as_term(v):
+    """A value used as an argument or operand of an opaque term."""
+    return "?" if not is_lin(v) else "(" + show(v) + ")"
+
+
+def opaque(name, args):
+    """One must term, named by the callee and the argument atoms it depends on.
+    Indices and constants are dropped, so a loop's per-iteration terms collapse
+    to one: the summary says which inputs flow in, not at which position."""
+    roots = sorted(set(re.findall(r"@[\w.{}:]+", ",".join(as_term(a) for a in args))))
+    return lin(f"{name}({','.join(roots)})")
+
+
+def name_of(v):
+    out = []
+    for e in v:
+        if "Ident" in e:
+            out.append(e["Ident"][0])
+        elif "Impl" in e:
+            out.append("{impl}")
+        else:
+            out.append(next(iter(e)))
+    return "::".join(out)
+
+
+class Lifter:
+    def __init__(self, llbc):
+        t = llbc["translated"]
+        self.names = {it["key"]["Fun"]: name_of(it["value"]) for it in t["item_names"] if "Fun" in it["key"]}
+        self.decls = {f["def_id"]: f for f in t["fun_decls"] if f}
+        self.crate = t["crate_name"]
+        self.summaries = {}
+        self.stack = []
+        self.candidates = []
+
+    # ---- places -------------------------------------------------------
+    @staticmethod
+    def root(place):
+        k = place["kind"]
+        while "Projection" in k:
+            k = k["Projection"][0]["kind"]
+        return k.get("Local"), ("Projection" in place["kind"])
+
+    def deref(self, env, local):
+        """Follow a reference local to the local it points at."""
+        seen = 0
+        while isinstance(env.get(local), tuple) and env[local][0] == "REF" and seen < 8:
+            local = env[local][1]
+            seen += 1
+        return local
+
+    def place_value(self, env, place):
+        """Evaluate a place: Local, Global, or a projection chain over one."""
+        k = place["kind"]
+        if "Local" in k:
+            v = env.get(k["Local"])
+            return opaque(f"uninit{k['Local']}", []) if v is None else v
+        if "Projection" not in k:
+            return opaque("global", [])
+        inner, elem = k["Projection"]
+        v = self.place_value(env, inner)
+        if elem == "Deref":
+            seen = 0
+            while isinstance(v, tuple) and v and v[0] == "REF" and seen < 8:
+                t = env.get(v[1])
+                v = opaque(f"uninit{v[1]}", []) if t is None else t
+                seen += 1
+            return v
+        if isinstance(elem, dict) and "Field" in elem:
+            idx = elem["Field"][1]
+            if isinstance(v, tuple) and v and v[0] == "AGG":
+                return v[1][idx] if isinstance(idx, int) and idx < len(v[1]) else TOP
+            return v  # a field of a value depends on the value
+        return v  # Index: an element keeps the form (XOR is elementwise)
+
+    def indices(self, env, place):
+        """The index operands along a place's projection chain."""
+        out = []
+        k = place["kind"]
+        while "Projection" in k:
+            inner, elem = k["Projection"]
+            if isinstance(elem, dict) and "Index" in elem:
+                out.append(self.operand(env, elem["Index"]["offset"]))
+            k = inner["kind"]
+        return out
+
+    def read(self, env, place):
+        v = self.place_value(env, place)
+        seen = 0
+        while isinstance(v, tuple) and v and v[0] == "REF" and seen < 8:
+            t = env.get(v[1])
+            v = TOP if t is None else t
+            seen += 1
+        return v if is_lin(v) else TOP
+
+    def write(self, env, place, val):
+        local, projected = self.root(place)
+        if local is None:
+            return
+        target = self.deref(env, local) if projected else local
+        if projected:
+            env[target] = join(env.get(target), val)
+        else:
+            env[target] = val
+
+    # ---- operands and rvalues -----------------------------------------
+    def operand(self, env, op):
+        if "Copy" in op:
+            return self.read(env, op["Copy"])
+        if "Move" in op:
+            return self.read(env, op["Move"])
+        if "Const" in op:
+            return lin(None, frozenset())  # a constant contributes no data term
+        return TOP
+
+    def operand_raw(self, env, op):
+        """Like operand, but keeps reference and aggregate values (for call args)."""
+        for k in ("Copy", "Move"):
+            if k in op:
+                v = self.place_value(env, op[k])
+                if isinstance(v, tuple) and v and v[0] in ("REF", "AGG"):
+                    return v
+                return self.read(env, op[k])
+        return self.operand(env, op)
+
+    def rvalue(self, env, rv):
+        if "Use" in rv:
+            return self.operand_raw(env, rv["Use"][0])
+        if "Ref" in rv:
+            local, projected = self.root(rv["Ref"]["place"])
+            if local is None:
+                return TOP
+            if projected:
+                v = self.read(env, rv["Ref"]["place"])
+                idx = self.indices(env, rv["Ref"]["place"])
+                if idx and is_lin(v) and len(v[1]) == 1 and not v[2]:
+                    # the address of one element of an opaque value: which
+                    # element is part of its identity
+                    return opaque("at", [v] + idx)
+                return v
+            return ("REF", local)
+        if "BinaryOp" in rv:
+            op, a, b = rv["BinaryOp"]
+            opn = op if isinstance(op, str) else next(iter(op))
+            va, vb = self.operand(env, a), self.operand(env, b)
+            if opn == "BitXor":
+                return xor(va, vb)
+            if opn in ("Eq", "Ne"):
+                self.compare(opn, va, vb)
+            return opaque(opn, [va, vb])
+        if "Aggregate" in rv:
+            kind, ops = rv["Aggregate"][0], rv["Aggregate"][1]
+            vals = [self.operand_raw(env, o) for o in ops]
+            if isinstance(kind, dict) and "Adt" in kind and len(vals) == 1 and is_lin(vals[0]):
+                # a one-field enum variant (`Ok(x)`, `Some(x)`) carries x's data
+                return vals[0]
+            return ("AGG", vals)
+        if "Discriminant" in rv:
+            return opaque("discr", [self.read(env, rv["Discriminant"])])
+        if "UnaryOp" in rv:
+            op, a = rv["UnaryOp"]
+            opn = op if isinstance(op, str) else next(iter(op))
+            v = self.operand(env, a)
+            # a cast keeps the value's data dependence; Not/Neg do not keep XOR form
+            return v if opn == "Cast" else opaque(opn, [v])
+        return TOP
+
+    # ---- comparisons ---------------------------------------------------
+    def compare(self, opn, va, vb):
+        """`x == y` where x = B ^ Ra and y = B ^ Rb share a must term B."""
+        if not is_lin(va) or not is_lin(vb):
+            return
+        _, ma, qa = va
+        _, mb, qb = vb
+        common = ma & mb
+        if not common:
+            return
+        ra = ("LIN", ma - common, qa)
+        rb = ("LIN", mb - common, qb)
+        if ra == rb or show(ra) == "0" or show(rb) == "0":
+            return
+        self.candidates.append((self.stack[-1], opn, " ^ ".join(sorted(common)), show(ra), show(rb)))
+
+    # ---- statements ----------------------------------------------------
+    def block(self, env, blk):
+        for st in blk["statements"]:
+            if self.stmt(env, st["kind"]) == "RET":
+                return "RET"
+
+    def stmt(self, env, k):
+        if not isinstance(k, dict):
+            return "RET" if k == "Return" else None
+        if "Assign" in k:
+            place, rv = k["Assign"]
+            self.write(env, place, self.rvalue(env, rv))
+        elif "Call" in k:
+            self.call(env, k["Call"]["call"])
+        elif "Switch" in k:
+            self.switch(env, k["Switch"])
+        elif "Loop" in k:
+            for _ in range(3):  # join to a fixpoint; the domain is small
+                before = dict(env)
+                branch = dict(env)
+                self.block(branch, k["Loop"])
+                for key in set(env) | set(branch):
+                    env[key] = join(env.get(key), branch.get(key))
+                if env == before:
+                    break
+        return None
+
+    def switch(self, env, sw):
+        # Charon: Switch { data: { scrutinee, branches: [[value, idx]], fallback },
+        #                  branches: [block, ...] }; other forms keep blocks as
+        # values with "statements".
+        blocks = []
+
+        def collect(x):
+            if isinstance(x, dict):
+                if "statements" in x:
+                    blocks.append(x)
+                else:
+                    for v in x.values():
+                        collect(v)
+            elif isinstance(x, list):
+                for v in x:
+                    collect(v)
+
+        collect({k: v for k, v in sw.items() if k != "data"})
+        outs = []
+        for b in blocks:
+            e = dict(env)
+            self.block(e, b)
+            outs.append(e)
+        if not outs:
+            return
+        for key in set().union(*[set(e) for e in outs]):
+            v = None
+            for e in outs:
+                v = join(v, e.get(key))
+            env[key] = v
+
+    def call(self, env, c):
+        f = c["func"]
+        args = [self.operand_raw(env, a) for a in c["args"]]
+        dest = c["dest"]
+        fid = f.get("Regular", {}).get("kind", {}).get("Fun") if "Regular" in f else None
+        name = self.names.get(fid, "?")
+        short = name.split("::")[-1]
+        flat = [a if not (isinstance(a, tuple) and a[0] in ("REF", "AGG")) else self.flat(env, a) for a in args]
+        if short in ("unwrap", "expect") and flat and is_lin(flat[0]):
+            # unwrapping a transparent wrapper (see Aggregate) is the payload
+            self.write(env, dest, flat[0])
+            return
+        if short in ("eq", "ne") and len(args) == 2:
+            # `a == b` on non-scalars is a call to PartialEq::eq / ne
+            self.compare(short.capitalize(), flat[0], flat[1])
+        if name.endswith("::map_or") and len(args) == 3:
+            # Option::map_or(opt, default, f): join(default, f(payload))
+            closure = args[2]
+            res = self.closure_call(env, closure, flat[0])
+            self.write(env, dest, join(flat[1], res))
+            return
+        if fid in self.decls and name.startswith(self.crate + "::") and len(self.stack) < 12:
+            r = self.summarise(fid, args, env)
+            # a local function the interpreter cannot keep in XOR form is still a
+            # deterministic function of its arguments: one opaque term
+            self.write(env, dest, r if is_lin(r) else opaque(short, flat))
+            return
+        v = opaque(short, flat)
+        local, _ = self.root(dest)
+        if "@" not in next(iter(v[1])) and local is not None:
+            # no argument flows in (an iterator item, a fresh value): the value
+            # is identified by the local that defines it, so two such values
+            # from different locals are different terms
+            v = lin(f"{short}(@{self.stack[-1].split('::')[-1]}.L{local})")
+        self.write(env, dest, v)
+
+    def flat(self, env, v):
+        if v[0] == "REF":
+            return env.get(self.deref(env, v[1]), TOP) if not isinstance(env.get(self.deref(env, v[1])), tuple) or env.get(self.deref(env, v[1]))[0] not in ("REF", "AGG") else TOP
+        return TOP
+
+    def closure_call(self, env, closure, payload):
+        """The closure is an aggregate of captures; find its body by name."""
+        caller = self.stack[-1]
+        for fid, n in self.names.items():
+            if n.startswith(caller + "::{impl}::call_once") and fid in self.decls:
+                return self.summarise(fid, [closure, payload], env)
+        return TOP
+
+    def summarise(self, fid, args, caller_env):
+        name = self.names[fid]
+        body = self.decls[fid].get("body")
+        if not isinstance(body, dict) or "Structured" not in body:
+            return opaque(name.split("::")[-1], [])
+        s = body["Structured"]
+        env = {}
+        # arguments are locals 1..=n; copy reference targets into this frame
+        for i, a in enumerate(args, start=1):
+            if isinstance(a, tuple) and a[0] == "REF":
+                tgt = caller_env.get(self.deref(caller_env, a[1]))
+                env[1000 + i] = tgt if tgt is not None else lin(f"@arg{i}")
+                env[i] = ("REF", 1000 + i)
+            elif isinstance(a, tuple) and a[0] == "AGG":
+                fields = []
+                for j, fv in enumerate(a[1]):
+                    if isinstance(fv, tuple) and fv[0] == "REF":
+                        tgt = caller_env.get(self.deref(caller_env, fv[1]))
+                        env[2000 + 16 * i + j] = tgt if tgt is not None else TOP
+                        fields.append(("REF", 2000 + 16 * i + j))
+                    else:
+                        fields.append(fv)
+                env[i] = ("AGG", fields)
+            else:
+                env[i] = a
+        self.stack.append(name)
+        try:
+            self.block(env, s["body"])
+        finally:
+            self.stack.pop()
+        r = env.get(0)
+        return r if r is not None and not (isinstance(r, tuple) and r[0] in ("REF", "AGG")) else TOP
+
+    def run(self, suffixes):
+        for fid, n in sorted(self.names.items(), key=lambda x: x[1]):
+            if fid in self.decls and n.startswith(self.crate + "::") and any(n.endswith(s) for s in suffixes):
+                # entry: every argument is its own opaque term
+                nargs = self.decls[fid]["body"]["Structured"]["locals"]["arg_count"]
+                args = [lin(f"@{n.split('::')[-1]}.arg{i}") for i in range(1, nargs + 1)]
+                self.summarise(fid, args, {})
+
+
+def egglog_program(base, da, db):
+    a = lambda s: f'(Atom "{s}")'
+    return (
+        f"(let l (Xor {a(base)} {a(da)}))\n(let r (Xor {a(base)} {a(db)}))\n(union l r)\n"
+        f"(prove (= {a(da)} {a(db)}))"
+    )
+
+
+if __name__ == "__main__":
+    argv = sys.argv[1:]
+    emit = None
+    if "--emit" in argv:
+        k = argv.index("--emit")
+        emit = argv[k + 1]
+        del argv[k : k + 2]
+    llbc = json.load(open(argv[0]))
+    sfx = argv[1:] or ["::diff"]
+    L = Lifter(llbc)
+    L.run(sfx)
+    seen = set()
+    for f, opn, b, da, db in L.candidates:
+        key = (f, opn, b, da, db)
+        if key in seen:
+            continue
+        seen.add(key)
+        print(f"CANDIDATE in {f}: {opn}\n  base   = {b}\n  left   = {da}\n  right  = {db}")
+        print("  egglog:\n    " + egglog_program(b, da, db).replace("\n", "\n    "))
+    if not seen:
+        print("no candidate")
+    if emit:
+        # one candidate per line: function, base, left remainder, right remainder
+        with open(emit, "w") as o:
+            for f, opn, b, da, db in sorted(seen):
+                o.write("\t".join((f, b, da, db)) + "\n")
