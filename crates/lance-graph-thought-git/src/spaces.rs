@@ -1432,4 +1432,5 @@ mod tests {
     }
 }
 
+pub mod branch;
 pub mod reads;

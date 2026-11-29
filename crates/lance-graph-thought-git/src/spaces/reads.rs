@@ -77,7 +77,7 @@ impl<'a> ThoughtTables<'a> {
     }
 
     /// The base ordinals at which `head` holds a delta.
-    fn delta_ordinals(&self, head: Head) -> impl Iterator<Item = u32> + '_ {
+    pub(super) fn delta_ordinals(&self, head: Head) -> impl Iterator<Item = u32> + '_ {
         let owned = match head {
             Head::Thought(t) => self.placement.get(&t).copied(),
             Head::Main => None,
@@ -102,7 +102,7 @@ impl<'a> ThoughtTables<'a> {
     }
 
     /// What `head` reads at the base ordinal `ord`.
-    fn read_ordinal(&self, head: Head, ord: u32) -> [u8; 512] {
+    pub(super) fn read_ordinal(&self, head: Head, ord: u32) -> [u8; 512] {
         let base = self.base_row(ord);
         self.delta_at(head, ord).map_or(base, |d| d.apply(&base))
     }
