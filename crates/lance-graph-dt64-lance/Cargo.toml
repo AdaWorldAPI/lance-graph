@@ -35,3 +35,5 @@ lance-graph = { path = "../lance-graph", default-features = false, features = ["
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
 tempfile = "3"
+# Tests take a real owner binding from an intake table.
+lance-graph-intake = { path = "../lance-graph-intake" }
