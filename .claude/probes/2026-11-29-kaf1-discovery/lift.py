@@ -370,6 +370,9 @@ class Lifter:
         exact = all(is_lin(v) and not v[2] for v in head.values() if v is not None and not (isinstance(v, tuple) and v and v[0] in ("REF", "AGG")))
         Lifter.loop_runs = getattr(Lifter, "loop_runs", 0) + 1
         run_id = Lifter.loop_runs
+        # the loop site: its function and its body, so two different loops
+        # entered with the same state still get different atoms
+        site = f"{self.stack[-1] if self.stack else '?'}#" + hashlib.sha1(json.dumps(body, sort_keys=True).encode()).hexdigest()[:8]
         widened, converged = {}, False
         for _ in range(LOOP_CAP):
             before = dict(head)
@@ -381,7 +384,7 @@ class Lifter:
             for key in changed:
                 if key not in widened and is_lin(head.get(key)):
                     if exact:
-                        (added,) = opaque(f"iter{key}", entry)[1]
+                        (added,) = opaque(f"iter{key}@{site}", entry)[1]
                     else:
                         added = f"iter{key}(@loop{run_id})"
                     widened[key] = added
@@ -769,7 +772,18 @@ def self_test():
         assert is_lin(e[2]), show(e[2])
         atoms.append(e[2][1])
     assert atoms[0] != atoms[1], atoms
-    print("self-test: 18 passed")
+    # 18. two different loops entered with the same exact state (CodeRabbit,
+    # #2239): `i += 1` and `i += 2` from i = 0 end at different values, so
+    # their atoms must differ
+    results = []
+    for step in ("1", "2"):
+        e = {2: lin("@i")}
+        L.rets.append([])
+        L.stmt(e, {"Loop": {"statements": [exit_, binop(2, "Add", cp(2), c(step))]}})
+        L.rets.pop()
+        results.append(e[2])
+    assert results[0] != results[1], (show(results[0]), show(results[1]))
+    print("self-test: 19 passed")
 
 
 if __name__ == "__main__":

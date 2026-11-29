@@ -136,8 +136,8 @@ Control flow (from CodeRabbit's review of #2239). A loop runs to a fixpoint: the
 joined into the state until nothing changes, so a must term holds for every number of iterations, not
 only for one pass. A local that changes on a pass is a loop variable: its value becomes its remaining
 must terms (a join only removes them) plus one must atom, an unconstrained value for the rest of it in
-this iteration. The atom is structural over the state the loop started from, so the same loop entered
-with other arguments gets a different one; when that state has maybe terms or TOP it names no exact
+this iteration. The atom is structural over the loop site (function and body) and the state the loop
+started from, so another loop, or the same loop entered with other arguments, gets a different one; when that state has maybe terms or TOP it names no exact
 value, and each run of the loop gets its own atom instead. The entry state cannot hold an atom made inside the loop,
 and a join keeps only shared must terms, so no head-state must set contains one: a value from one
 iteration never reaches the next under the same name. Candidates, returns and outer `break`s seen in
@@ -153,7 +153,7 @@ the loop is the join of the `break` states from one pass over the final head sta
 `--self-test` pins each rule (loop shift, early return, a write on the returning path, counter and
 accumulator, a copy chain longer than the cap, distinct constants, a returning loop inside a branch,
 the chain written through references, unknown and maybe-valued arguments, a candidate seen only
-in a provisional pass, swapped branch values, a loop entered after a join, `break` before a `return`, the state at a
+in a provisional pass, swapped branch values, a loop entered after a join, two loops from one entry state, `break` before a `return`, the state at a
 `break`), and each test fails with its rule removed.
 
 Derived from `before`'s LLBC, with no term written by hand:
