@@ -733,7 +733,18 @@ def self_test():
     L.stmt(env, {"Loop": {"statements": [exit_, cmp, copy(1, 3)]}})
     L.rets.pop()
     assert not L.candidates, L.candidates
-    print("self-test: 16 passed")
+    # 16. swapped branch values (CodeRabbit, #2239): one branch sets
+    # (x, y) = (A, B), the other (B, A). Both join to the same summary yet
+    # differ at runtime, so row_bytes(x) and row_bytes(y) are not one base
+    L.candidates.clear()
+    env = {5: lin("@A"), 6: lin("@B")}
+    swap_ab = {"statements": [copy(1, 5), copy(2, 6)]}
+    swap_ba = {"statements": [copy(1, 6), copy(2, 5)]}
+    L.stmt(env, {"Switch": {"data": {}, "branches": [swap_ab, swap_ba]}})
+    assert env[1] == env[2], (show(env[1]), show(env[2]))
+    L.compare("Ne", xor(opaque("row_bytes", [me, env[1]]), da), xor(opaque("row_bytes", [me, env[2]]), db))
+    assert not L.candidates, L.candidates
+    print("self-test: 17 passed")
 
 
 if __name__ == "__main__":
