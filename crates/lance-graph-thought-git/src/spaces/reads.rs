@@ -514,6 +514,58 @@ mod tests {
         println!("touched {touched}: rows {by_rows:.1} ns/row, deltas {by_deltas:.1} ns/row");
     }
 
+    /// KAF-1's representation condition is load-bearing. Two stored deltas
+    /// with the same XOR value, one of them carrying an all-zero slot word,
+    /// read alike, so the row comparison reports no difference. The delta
+    /// comparison reports one, because it assumes canonical deltas. Stored
+    /// deltas are canonical (`RowDelta::between` and `restrict`), so this
+    /// state cannot arise through `write`; the test injects it to show the
+    /// condition is necessary, not only sufficient.
+    #[test]
+    fn a_non_canonical_delta_breaks_the_delta_comparison() {
+        let rows = base(4);
+        let alloc = AlphaAllocation::over(&rows);
+        let mut tt = ThoughtTables::over(&alloc, 1);
+        for i in 1..=2 {
+            let t = tt.open_table().unwrap();
+            tt.place(thought(i), Placement::Table(t)).unwrap();
+        }
+        let word = {
+            let mut w = [0u8; SLOT];
+            w[3] = 0x5a;
+            w
+        };
+        tt.tables[0].deltas.insert(
+            2,
+            RowDelta {
+                slots: 1 << 4,
+                words: vec![word],
+            },
+        );
+        // Same XOR value, plus slot 5 with an all-zero word.
+        tt.tables[1].deltas.insert(
+            2,
+            RowDelta {
+                slots: (1 << 4) | (1 << 5),
+                words: vec![word, [0u8; SLOT]],
+            },
+        );
+        let (t1, t2) = (Head::Thought(thought(1)), Head::Thought(thought(2)));
+        assert_eq!(
+            tt.read(thought(1), rows[2].key).unwrap(),
+            tt.read(thought(2), rows[2].key).unwrap(),
+            "the two thoughts read alike"
+        );
+        assert!(
+            diff_by_rows(&tt, t1, t2).is_empty(),
+            "row comparison: equal"
+        );
+        assert!(
+            tt.diff(t1, t2).unwrap().contains(2),
+            "delta comparison without canonical deltas: reports a difference"
+        );
+    }
+
     /// A discarded thought cannot be checked out, and its rows stop
     /// differing from main for everyone else.
     #[test]
