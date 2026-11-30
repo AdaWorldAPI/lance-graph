@@ -15,6 +15,8 @@ The cognitive condition matcher remains in relalg/R2IL/Quack/Mask-RISC. This cra
 - NAL evidence = epistemic support, deliberately outside this arbitration score.
 - Motivation = future optional priority signal, not implicit authorization.
 - Every `Candidate` carries `evaluated_at`, the snapshot its eligibility was computed against; `arbitrate` refuses the whole batch (`Refusal::StaleCandidate`) if any candidate was evaluated at another snapshot.
+- Refusal precedence is fixed: stale snapshot (`StaleCandidate`), then duplicate production identity (`DuplicateRuleId`, eligible or not, smallest id reported), then eligibility, then non-finite scores on eligible candidates only (`InvalidScore`), then `NoEligibleProduction`. A masked-out candidate is never scored.
+- `arbitrate` allocates nothing. Cost: `cargo run --release --example arbitrate_cost` (1/8/32/63 candidates, ns per call, allocations counted).
 - Snapshot identity and witness version are explicit; currently local experimental types, to be replaced by canonical contract ABI.
 - The 64-thought frontier is a caller policy, not an ACT-R buffer count.
 
