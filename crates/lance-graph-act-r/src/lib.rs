@@ -1,12 +1,28 @@
-//! Deterministic ACT-R production arbitration.
+//! Deterministic ACT-R production arbitration over the W coordinate.
 //!
 //! ACT-R is the cognitive architecture *Adaptive Control of Thought, Rational*.
 //! This crate is not an actor or mailbox framework.
 //!
 //! The caller evaluates production conditions through relalg/R2IL/Quack/Mask-RISC.
 //! This crate never interprets expressions, reads storage, or executes effects.
-//! It chooses an eligible rule and returns a witnessed *proposal*.
+//! It chooses an eligible lane and returns a witnessed *proposal*.
 //! Not a complete ACT-R implementation (no buffer timing or learning yet).
+//!
+//! **A candidate is a W lane.** The W coordinate is CausalEdge64's 6-bit thought
+//! layer (bits 53-58): 0 is W0, main, and 1..=63 are the resident thoughts.
+//! Arbitration reads the same coordinates as a DR64 row, one participation bit
+//! per lane: which lanes are candidates, which are eligible and which were
+//! evaluated at the snapshot are each one `u64`, and utility and activation
+//! are 64-wide lanes read in place at the eligible positions. A candidate's
+//! identity is its bit position, so two candidates cannot share one; the
+//! (row, W) address is read, never built. A production with no W coordinate
+//! is W0.
+
+/// Lanes per arbitration: the 6-bit W coordinate.
+pub const LANES: usize = 64;
+
+/// W0: main, the givens. A candidate without a W coordinate is this lane.
+pub const W0: u8 = 0;
 
 /// Address of the observed cognitive state. These local types are an experimental
 /// boundary; replace with canonical lance-graph contract types before integration.
@@ -19,142 +35,121 @@ pub struct Snapshot {
     pub witness_version: u64,
 }
 
-/// Rule eligibility is supplied by the sole external masking evaluator.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Candidate {
-    pub rule_id: u64,
-    pub eligible: bool,
+/// The candidates of one arbitration, by W lane. Bit `w` of each mask is lane
+/// `w`; `utility[w]` and `activation[w]` are read only where `eligible` has
+/// bit `w` set, so a masked-out lane needs no evaluated score.
+#[derive(Clone, Copy, Debug)]
+pub struct Lanes<'a> {
+    /// Lanes that are candidates. Bit 0 is W0.
+    pub present: u64,
+    /// Candidate lanes whose production applies, from the sole external
+    /// masking evaluator.
+    pub eligible: u64,
+    /// Lanes whose eligibility was computed at the arbitrated snapshot.
+    pub evaluated: u64,
     /// Expected learned usefulness of the procedure, not epistemic truth.
-    pub utility: f32,
+    pub utility: &'a [f32; LANES],
     /// ACT-R-inspired accessibility, not evidence or permission.
-    pub activation: f32,
-    /// The state the evaluator read when it computed `eligible`.
-    /// [`arbitrate`] refuses the batch unless this equals its `snapshot`.
-    pub evaluated_at: Snapshot,
+    pub activation: &'a [f32; LANES],
 }
 
 /// An intent is not an authorized effect or committed state transition.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Decision {
     pub snapshot: Snapshot,
-    pub rule_id: u64,
+    /// The selected W lane.
+    pub lane: u8,
     pub utility: f32,
     pub activation: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
-    NoEligibleProduction,
-    /// An eligible candidate has a NaN or infinite utility or activation.
-    /// Ineligible candidates are never scored, so their values are not checked.
-    InvalidScore,
-    /// Two candidates in one batch carry the same `rule_id`. A [`Decision`]
-    /// names the winner only by `rule_id`, so two such candidates are not
-    /// distinguishable alternatives. This is production-identity admission at
-    /// the arbitration boundary, not a DISTINCT over the caller's data: the
-    /// same production applicable at two thought coordinates belongs in two
-    /// snapshots. `rule_id` is the smallest duplicated id, so the refusal does
-    /// not depend on candidate order.
-    DuplicateRuleId {
-        rule_id: u64,
-    },
-    /// A candidate was evaluated against another state than the one being
-    /// arbitrated. The whole batch is refused: dropping the candidate would
-    /// hide a rule whose current eligibility is unknown.
+    /// A candidate lane was not evaluated at the arbitrated snapshot. The whole
+    /// batch is refused: dropping the lane would hide a production whose
+    /// current eligibility is unknown. `lane` is the lowest such lane.
     StaleCandidate {
-        rule_id: u64,
-        evaluated_at: Snapshot,
+        lane: u8,
     },
+    /// A lane is eligible but not a candidate, so its identity was never
+    /// admitted. `lane` is the lowest such lane.
+    EligibleNotPresent {
+        lane: u8,
+    },
+    /// An eligible lane has a NaN or infinite utility or activation. Lanes that
+    /// are not eligible are never scored. `lane` is the lowest such lane.
+    InvalidScore {
+        lane: u8,
+    },
+    NoEligibleProduction,
+}
+
+/// The lowest set bit of a nonzero `mask` as a lane (`trailing_zeros` of a
+/// nonzero `u64` is at most 63).
+fn lowest(mask: u64) -> u8 {
+    mask.trailing_zeros() as u8
 }
 
 /// Deterministic arbitration: maximize utility, then activation, then prefer
-/// smaller rule ID. No hidden RNG, external LLM, SQL or JSON enters this path.
+/// the smaller W lane. No hidden RNG, external LLM, SQL or JSON enters this path.
 ///
-/// The checks run in a fixed order, and the first that fails decides the
-/// refusal:
+/// The checks run in a fixed order over the masks, and the first that fails
+/// decides the refusal:
 ///
-/// 1. **Snapshot admission.** Every candidate, eligible or not, must have been
-///    evaluated at `snapshot`; otherwise [`Refusal::StaleCandidate`] (the first
-///    stale candidate in slice order). A decision is never stamped with a state
-///    its eligibility was not computed against.
-/// 2. **Production identity.** Every `rule_id` occurs once, eligible or not;
-///    otherwise [`Refusal::DuplicateRuleId`].
-/// 3. **Eligibility.** Ineligible candidates are skipped without reading their
-///    scores, so a masked-out production needs no evaluated utility.
-/// 4. **Scores.** An eligible candidate with a NaN or infinite utility or
-///    activation refuses the batch with [`Refusal::InvalidScore`].
-/// 5. **Selection.** No eligible candidate gives
-///    [`Refusal::NoEligibleProduction`].
+/// 1. **Snapshot admission.** Every candidate lane, eligible or not, must have
+///    been evaluated at `snapshot`; otherwise [`Refusal::StaleCandidate`].
+/// 2. **Identity admission.** Every eligible lane must be a candidate;
+///    otherwise [`Refusal::EligibleNotPresent`]. Two candidates cannot share
+///    an identity: the identity is the bit.
+/// 3. **Eligibility.** Lanes that are not eligible are skipped without reading
+///    their scores.
+/// 4. **Scores.** An eligible lane with a NaN or infinite utility or activation
+///    refuses the batch with [`Refusal::InvalidScore`].
+/// 5. **Selection.** No eligible lane gives [`Refusal::NoEligibleProduction`].
 ///
-/// Allocates nothing. The identity check sorts the ids in a stack buffer up to
-/// 64 candidates and compares pairs above that.
-pub fn arbitrate(snapshot: Snapshot, candidates: &[Candidate]) -> Result<Decision, Refusal> {
-    if let Some(stale) = candidates.iter().find(|c| c.evaluated_at != snapshot) {
+/// Every refusal names the lowest offending lane, so no answer depends on an
+/// order the caller chose. Allocates nothing and visits only eligible lanes.
+pub fn arbitrate(snapshot: Snapshot, lanes: &Lanes<'_>) -> Result<Decision, Refusal> {
+    let stale = (lanes.present | lanes.eligible) & !lanes.evaluated;
+    if stale != 0 {
         return Err(Refusal::StaleCandidate {
-            rule_id: stale.rule_id,
-            evaluated_at: stale.evaluated_at,
+            lane: lowest(stale),
         });
     }
-    if let Some(rule_id) = smallest_duplicate_rule_id(candidates) {
-        return Err(Refusal::DuplicateRuleId { rule_id });
+    let unadmitted = lanes.eligible & !lanes.present;
+    if unadmitted != 0 {
+        return Err(Refusal::EligibleNotPresent {
+            lane: lowest(unadmitted),
+        });
     }
-    let mut best: Option<Candidate> = None;
-    for &candidate in candidates.iter().filter(|c| c.eligible) {
-        if !candidate.utility.is_finite() || !candidate.activation.is_finite() {
-            return Err(Refusal::InvalidScore);
+    let mut best: Option<(u8, f32, f32)> = None;
+    let mut rest = lanes.eligible;
+    while rest != 0 {
+        // Ascending lane order: an exact tie keeps the earlier, smaller lane.
+        let w = lowest(rest);
+        rest &= rest - 1;
+        let (u, a) = (
+            lanes.utility[usize::from(w)],
+            lanes.activation[usize::from(w)],
+        );
+        if !u.is_finite() || !a.is_finite() {
+            return Err(Refusal::InvalidScore { lane: w });
         }
         let replace = match best {
             None => true,
-            Some(previous) => {
-                candidate.utility > previous.utility
-                    || (candidate.utility == previous.utility
-                        && (candidate.activation > previous.activation
-                            || (candidate.activation == previous.activation
-                                && candidate.rule_id < previous.rule_id)))
-            }
+            Some((_, bu, ba)) => u > bu || (u == bu && a > ba),
         };
         if replace {
-            best = Some(candidate);
+            best = Some((w, u, a));
         }
     }
-    let selected = best.ok_or(Refusal::NoEligibleProduction)?;
+    let (lane, utility, activation) = best.ok_or(Refusal::NoEligibleProduction)?;
     Ok(Decision {
         snapshot,
-        rule_id: selected.rule_id,
-        utility: selected.utility,
-        activation: selected.activation,
+        lane,
+        utility,
+        activation,
     })
-}
-
-/// Largest batch the identity check sorts in a stack buffer. The 64-thought
-/// frontier never exceeds it; a larger batch falls back to pairwise compares.
-const SORTED_IDENTITY_MAX: usize = 64;
-
-/// The smallest `rule_id` that occurs more than once, without allocating.
-///
-/// Up to [`SORTED_IDENTITY_MAX`] candidates, the ids are copied into a stack
-/// array, sorted and scanned for equal neighbours (`n log n`). Above it,
-/// candidate pairs are compared (`n(n-1)/2`).
-fn smallest_duplicate_rule_id(candidates: &[Candidate]) -> Option<u64> {
-    if candidates.len() <= SORTED_IDENTITY_MAX {
-        let mut ids = [0u64; SORTED_IDENTITY_MAX];
-        let ids = &mut ids[..candidates.len()];
-        for (slot, c) in ids.iter_mut().zip(candidates) {
-            *slot = c.rule_id;
-        }
-        ids.sort_unstable();
-        return ids.windows(2).find(|w| w[0] == w[1]).map(|w| w[0]);
-    }
-    let mut smallest: Option<u64> = None;
-    for (i, a) in candidates.iter().enumerate() {
-        if smallest.is_some_and(|s| a.rule_id >= s) {
-            continue;
-        }
-        if candidates[i + 1..].iter().any(|b| b.rule_id == a.rule_id) {
-            smallest = Some(a.rule_id);
-        }
-    }
-    smallest
 }
 
 /// Only checks that a proposal still refers to the observed snapshot.
@@ -174,133 +169,243 @@ mod tests {
         thought_address: 42,
         witness_version: 8,
     };
+    const ALL: u64 = u64::MAX;
 
-    fn candidate(rule_id: u64, eligible: bool, utility: f32, activation: f32) -> Candidate {
-        at(STATE, rule_id, eligible, utility, activation)
+    /// Score lanes for a test: every lane starts at a NaN, so a test that
+    /// forgets to set a lane it relies on fails instead of passing on zeros.
+    struct Scores {
+        utility: [f32; LANES],
+        activation: [f32; LANES],
     }
 
-    fn at(s: Snapshot, rule_id: u64, eligible: bool, utility: f32, activation: f32) -> Candidate {
-        Candidate {
-            rule_id,
-            eligible,
-            utility,
-            activation,
-            evaluated_at: s,
+    impl Scores {
+        fn new() -> Self {
+            Self {
+                utility: [f32::NAN; LANES],
+                activation: [f32::NAN; LANES],
+            }
         }
+        fn set(mut self, w: usize, u: f32, a: f32) -> Self {
+            self.utility[w] = u;
+            self.activation[w] = a;
+            self
+        }
+        fn lanes(&self, present: u64, eligible: u64, evaluated: u64) -> Lanes<'_> {
+            Lanes {
+                present,
+                eligible,
+                evaluated,
+                utility: &self.utility,
+                activation: &self.activation,
+            }
+        }
+    }
+
+    fn bits(ws: &[u8]) -> u64 {
+        ws.iter().fold(0, |m, &w| m | 1 << w)
     }
 
     #[test]
     fn eligible_utility_beats_ineligible_high_score() {
-        let result = arbitrate(
-            STATE,
-            &[
-                candidate(1, false, 100.0, 100.0),
-                candidate(2, true, 0.7, 0.3),
-            ],
-        )
-        .unwrap();
-        assert_eq!(result.rule_id, 2);
-    }
-
-    #[test]
-    fn tie_break_is_independent_of_candidate_order() {
-        let a = candidate(3, true, 0.7, 0.5);
-        let b = candidate(2, true, 0.7, 0.5);
-        assert_eq!(arbitrate(STATE, &[a, b]).unwrap().rule_id, 2);
-        assert_eq!(arbitrate(STATE, &[b, a]).unwrap().rule_id, 2);
+        let s = Scores::new().set(1, 100.0, 100.0).set(2, 0.7, 0.3);
+        let d = arbitrate(STATE, &s.lanes(bits(&[1, 2]), bits(&[2]), ALL)).unwrap();
+        assert_eq!(d.lane, 2);
     }
 
     #[test]
     fn activation_is_secondary_to_utility() {
-        assert_eq!(
-            arbitrate(
-                STATE,
-                &[candidate(1, true, 0.8, 0.1), candidate(2, true, 0.7, 0.9)]
-            )
-            .unwrap()
-            .rule_id,
-            1
-        );
+        let s = Scores::new().set(1, 0.8, 0.1).set(2, 0.7, 0.9);
+        let m = bits(&[1, 2]);
+        assert_eq!(arbitrate(STATE, &s.lanes(m, m, ALL)).unwrap().lane, 1);
+    }
+
+    /// Equal utility: the higher activation wins, even on the larger lane.
+    #[test]
+    fn activation_breaks_a_utility_tie() {
+        let s = Scores::new().set(3, 0.5, 0.1).set(9, 0.5, 0.8);
+        let m = bits(&[3, 9]);
+        assert_eq!(arbitrate(STATE, &s.lanes(m, m, ALL)).unwrap().lane, 9);
+    }
+
+    /// An exact tie in utility and activation falls to the smaller lane, and
+    /// `-0.0 == 0.0` is an exact tie.
+    #[test]
+    fn exact_ties_fall_to_the_smaller_lane() {
+        let s = Scores::new()
+            .set(30, 0.0, 0.5)
+            .set(10, -0.0, 0.5)
+            .set(20, 0.0, 0.5);
+        let m = bits(&[10, 20, 30]);
+        assert_eq!(arbitrate(STATE, &s.lanes(m, m, ALL)).unwrap().lane, 10);
+    }
+
+    /// A production with no W coordinate is W0, an ordinary lane.
+    #[test]
+    fn w0_is_an_ordinary_lane() {
+        let s = Scores::new().set(usize::from(W0), 0.5, 0.5);
+        let m = bits(&[W0]);
+        let d = arbitrate(STATE, &s.lanes(m, m, m)).unwrap();
+        assert_eq!(d.lane, W0);
+        let s = s.set(63, 0.9, 0.0);
+        let m = bits(&[W0, 63]);
+        assert_eq!(arbitrate(STATE, &s.lanes(m, m, m)).unwrap().lane, 63);
     }
 
     #[test]
     fn refuses_non_finite_eligible_scores() {
+        for (u, a) in [
+            (f32::NAN, 0.0),
+            (0.0, f32::INFINITY),
+            (f32::NEG_INFINITY, 0.0),
+        ] {
+            let s = Scores::new().set(4, u, a);
+            let m = bits(&[4]);
+            assert_eq!(
+                arbitrate(STATE, &s.lanes(m, m, ALL)),
+                Err(Refusal::InvalidScore { lane: 4 })
+            );
+        }
+    }
+
+    /// Eligibility precedes scoring: a masked-out lane is never read. Every
+    /// lane but 3 holds a NaN here.
+    #[test]
+    fn masked_out_lanes_are_never_scored() {
+        let s = Scores::new().set(3, 0.4, 0.4);
+        let d = arbitrate(STATE, &s.lanes(ALL, bits(&[3]), ALL)).unwrap();
+        assert_eq!(d.lane, 3);
+    }
+
+    /// The lowest invalid eligible lane is named, whatever the other lanes hold.
+    #[test]
+    fn invalid_score_names_the_lowest_lane() {
+        let s = Scores::new().set(2, 0.9, 0.9).set(40, 0.1, 0.1);
+        let m = bits(&[2, 9, 40, 50]);
         assert_eq!(
-            arbitrate(STATE, &[candidate(1, true, f32::NAN, 0.0)]),
-            Err(Refusal::InvalidScore)
-        );
-        assert_eq!(
-            arbitrate(STATE, &[candidate(1, true, 0.0, f32::INFINITY)]),
-            Err(Refusal::InvalidScore)
+            arbitrate(STATE, &s.lanes(m, m, ALL)),
+            Err(Refusal::InvalidScore { lane: 9 })
         );
     }
 
     #[test]
     fn no_eligible_production_is_explicit() {
+        let s = Scores::new().set(1, 1.0, 1.0);
         assert_eq!(
-            arbitrate(STATE, &[candidate(1, false, 1.0, 1.0)]),
+            arbitrate(STATE, &s.lanes(bits(&[1]), 0, ALL)),
+            Err(Refusal::NoEligibleProduction)
+        );
+        assert_eq!(
+            arbitrate(STATE, &s.lanes(0, 0, 0)),
             Err(Refusal::NoEligibleProduction)
         );
     }
 
-    /// The #1615 defect: eligibility computed at v7, arbitrated at v8.
-    /// Before the fix this returned a decision stamped with v8.
+    /// The #1615 defect in lane form: eligibility computed at v7, arbitrated
+    /// at v8. The caller marks no lane as evaluated at v8.
     #[test]
     fn stale_candidate_eligibility_is_refused() {
+        let s = Scores::new().set(1, 0.5, 0.5);
+        let m = bits(&[1]);
         assert_eq!(
-            arbitrate(NEXT, &[candidate(1, true, 0.5, 0.5)]),
-            Err(Refusal::StaleCandidate {
-                rule_id: 1,
-                evaluated_at: STATE
-            })
+            arbitrate(NEXT, &s.lanes(m, m, 0)),
+            Err(Refusal::StaleCandidate { lane: 1 })
         );
     }
 
-    /// Silence twin: the same candidate at its own state is accepted.
+    /// Silence twin: the same lane evaluated at the snapshot is accepted.
     #[test]
     fn fresh_candidate_is_accepted() {
-        let d = arbitrate(NEXT, &[at(NEXT, 1, true, 0.5, 0.5)]).unwrap();
-        assert_eq!((d.rule_id, d.snapshot), (1, NEXT));
+        let s = Scores::new().set(1, 0.5, 0.5);
+        let m = bits(&[1]);
+        let d = arbitrate(NEXT, &s.lanes(m, m, m)).unwrap();
+        assert_eq!((d.lane, d.snapshot), (1, NEXT));
     }
 
-    /// One stale candidate refuses the whole batch, even when it is ineligible
-    /// and would lose: its current eligibility is unknown.
+    /// One stale lane refuses the whole batch, even when it is ineligible and
+    /// would lose: its current eligibility is unknown.
     #[test]
-    fn mixed_candidate_generations_are_refused() {
-        let batch = [at(NEXT, 1, true, 0.9, 0.9), at(STATE, 2, false, 0.1, 0.1)];
+    fn a_stale_ineligible_lane_refuses_the_batch() {
+        let s = Scores::new().set(1, 0.9, 0.9);
+        let present = bits(&[1, 2]);
         assert_eq!(
-            arbitrate(NEXT, &batch),
-            Err(Refusal::StaleCandidate {
-                rule_id: 2,
-                evaluated_at: STATE
-            })
+            arbitrate(NEXT, &s.lanes(present, bits(&[1]), bits(&[1]))),
+            Err(Refusal::StaleCandidate { lane: 2 })
         );
     }
 
-    /// A reused thought address under a new witness version is another state.
+    /// Identity admission: a lane eligible without being a candidate.
     #[test]
-    fn recycled_thought_address_is_refused() {
-        let recycled = Snapshot {
-            thought_address: 42,
-            witness_version: 1_000,
-        };
-        assert!(matches!(
-            arbitrate(recycled, &[candidate(1, true, 0.5, 0.5)]),
-            Err(Refusal::StaleCandidate { .. })
-        ));
-        let other_thought = Snapshot {
-            thought_address: 43,
-            witness_version: 7,
-        };
-        assert!(matches!(
-            arbitrate(other_thought, &[candidate(1, true, 0.5, 0.5)]),
-            Err(Refusal::StaleCandidate { .. })
-        ));
+    fn an_eligible_lane_must_be_a_candidate() {
+        let s = Scores::new().set(5, 0.5, 0.5).set(6, 0.5, 0.5);
+        assert_eq!(
+            arbitrate(STATE, &s.lanes(bits(&[5]), bits(&[5, 6]), ALL)),
+            Err(Refusal::EligibleNotPresent { lane: 6 })
+        );
+    }
+
+    /// Precedence 1 before 2: a lane both unadmitted and stale is stale.
+    #[test]
+    fn snapshot_admission_precedes_identity_admission() {
+        let s = Scores::new().set(6, 0.5, 0.5);
+        assert_eq!(
+            arbitrate(STATE, &s.lanes(0, bits(&[6]), 0)),
+            Err(Refusal::StaleCandidate { lane: 6 })
+        );
+    }
+
+    /// Precedence 2 before 4: an unadmitted lane is refused before any score
+    /// is read (every score here is a NaN).
+    #[test]
+    fn identity_admission_precedes_scores() {
+        let s = Scores::new();
+        assert_eq!(
+            arbitrate(STATE, &s.lanes(bits(&[1]), bits(&[1, 2]), ALL)),
+            Err(Refusal::EligibleNotPresent { lane: 2 })
+        );
+    }
+
+    /// Precedence 4 before 5: an invalid score on the only eligible lane.
+    #[test]
+    fn invalid_score_precedes_no_eligible_production() {
+        let s = Scores::new();
+        let m = bits(&[7]);
+        assert_eq!(
+            arbitrate(STATE, &s.lanes(m, m, ALL)),
+            Err(Refusal::InvalidScore { lane: 7 })
+        );
+    }
+
+    /// Over all 64 lanes the answer equals an independent oracle: sort every
+    /// eligible lane by (utility desc, activation desc, lane asc), take the
+    /// first.
+    #[test]
+    fn selection_matches_a_sorted_oracle_at_full_width() {
+        let mut s = Scores::new();
+        for w in 0..LANES {
+            s = s.set(
+                w,
+                ((w * 37) % 11) as f32 / 10.0,
+                ((w * 13) % 7) as f32 / 10.0,
+            );
+        }
+        for eligible in [ALL, 0xAAAA_AAAA_AAAA_AAAA, 0x8000_0000_0000_0001, 1 << 17] {
+            let d = arbitrate(STATE, &s.lanes(ALL, eligible, ALL)).unwrap();
+            let mut order: Vec<usize> = (0..LANES).filter(|w| eligible >> w & 1 == 1).collect();
+            order.sort_by(|&x, &y| {
+                s.utility[y]
+                    .total_cmp(&s.utility[x])
+                    .then(s.activation[y].total_cmp(&s.activation[x]))
+                    .then(x.cmp(&y))
+            });
+            assert_eq!(usize::from(d.lane), order[0], "eligible {eligible:#x}");
+        }
     }
 
     #[test]
     fn stale_decision_is_rejected_by_witness_check() {
-        let decision = arbitrate(STATE, &[candidate(1, true, 0.5, 0.5)]).unwrap();
+        let s = Scores::new().set(1, 0.5, 0.5);
+        let m = bits(&[1]);
+        let decision = arbitrate(STATE, &s.lanes(m, m, m)).unwrap();
         assert!(witness_matches(&decision, STATE));
         assert!(!witness_matches(&decision, NEXT));
         assert!(!witness_matches(
@@ -310,178 +415,5 @@ mod tests {
                 witness_version: 7
             }
         ));
-    }
-
-    #[test]
-    fn duplicate_rule_id_is_refused() {
-        let batch = [candidate(4, true, 0.9, 0.1), candidate(4, true, 0.2, 0.8)];
-        assert_eq!(
-            arbitrate(STATE, &batch),
-            Err(Refusal::DuplicateRuleId { rule_id: 4 })
-        );
-    }
-
-    /// Identity admission precedes eligibility: an ineligible twin still
-    /// makes the identity ambiguous.
-    #[test]
-    fn duplicate_with_an_ineligible_twin_is_refused() {
-        let batch = [candidate(4, true, 0.9, 0.1), candidate(4, false, 0.0, 0.0)];
-        assert_eq!(
-            arbitrate(STATE, &batch),
-            Err(Refusal::DuplicateRuleId { rule_id: 4 })
-        );
-    }
-
-    /// Silence twin: equal scores under distinct ids are a tie, not a
-    /// duplicate.
-    #[test]
-    fn distinct_ids_with_equal_scores_are_accepted() {
-        let batch = [candidate(4, true, 0.5, 0.5), candidate(5, true, 0.5, 0.5)];
-        assert_eq!(arbitrate(STATE, &batch).unwrap().rule_id, 4);
-    }
-
-    #[test]
-    fn duplicate_refusal_names_the_smallest_id_in_any_order() {
-        let mut batch = [
-            candidate(9, true, 0.1, 0.1),
-            candidate(5, true, 0.1, 0.1),
-            candidate(3, false, 0.1, 0.1),
-            candidate(5, true, 0.1, 0.1),
-            candidate(3, true, 0.1, 0.1),
-        ];
-        for _ in 0..batch.len() {
-            assert_eq!(
-                arbitrate(STATE, &batch),
-                Err(Refusal::DuplicateRuleId { rule_id: 3 })
-            );
-            batch.rotate_left(1);
-        }
-        batch.reverse();
-        assert_eq!(
-            arbitrate(STATE, &batch),
-            Err(Refusal::DuplicateRuleId { rule_id: 3 })
-        );
-    }
-
-    /// Eligibility precedes scoring: a masked-out production is never scored.
-    #[test]
-    fn masked_out_non_finite_scores_are_accepted() {
-        let batch = [
-            candidate(1, false, f32::NAN, f32::NAN),
-            candidate(2, false, f32::INFINITY, f32::NEG_INFINITY),
-            candidate(3, true, 0.4, 0.4),
-        ];
-        assert_eq!(arbitrate(STATE, &batch).unwrap().rule_id, 3);
-    }
-
-    /// The same non-finite value on an eligible candidate refuses, whatever
-    /// its position and whatever else is in the batch.
-    #[test]
-    fn eligible_non_finite_score_refuses_in_any_position() {
-        let good = candidate(1, true, 0.9, 0.9);
-        let bad = candidate(2, true, f32::NEG_INFINITY, 0.0);
-        assert_eq!(arbitrate(STATE, &[good, bad]), Err(Refusal::InvalidScore));
-        assert_eq!(arbitrate(STATE, &[bad, good]), Err(Refusal::InvalidScore));
-    }
-
-    #[test]
-    fn empty_batch_has_no_eligible_production() {
-        assert_eq!(arbitrate(STATE, &[]), Err(Refusal::NoEligibleProduction));
-    }
-
-    /// Precedence 1 before 2: a stale batch is refused as stale even when it
-    /// also carries a duplicate.
-    #[test]
-    fn stale_snapshot_precedes_duplicate_identity() {
-        let batch = [candidate(4, true, 0.5, 0.5), at(NEXT, 4, true, 0.5, 0.5)];
-        assert!(matches!(
-            arbitrate(STATE, &batch),
-            Err(Refusal::StaleCandidate { rule_id: 4, .. })
-        ));
-    }
-
-    /// Precedence 2 before 4: a duplicate is refused before any score is read.
-    #[test]
-    fn duplicate_identity_precedes_invalid_score() {
-        let batch = [
-            candidate(4, true, f32::NAN, 0.0),
-            candidate(4, true, 0.5, 0.5),
-        ];
-        assert_eq!(
-            arbitrate(STATE, &batch),
-            Err(Refusal::DuplicateRuleId { rule_id: 4 })
-        );
-    }
-
-    /// Precedence 2 before 5: a duplicate is refused even when nothing is
-    /// eligible.
-    #[test]
-    fn duplicate_identity_precedes_no_eligible_production() {
-        let batch = [candidate(4, false, 0.5, 0.5), candidate(4, false, 0.5, 0.5)];
-        assert_eq!(
-            arbitrate(STATE, &batch),
-            Err(Refusal::DuplicateRuleId { rule_id: 4 })
-        );
-    }
-
-    /// Precedence 4 before 5: an eligible non-finite score refuses even when
-    /// it is the only eligible candidate.
-    #[test]
-    fn invalid_score_precedes_no_eligible_production() {
-        let batch = [
-            candidate(1, false, 0.5, 0.5),
-            candidate(2, true, f32::NAN, 0.5),
-        ];
-        assert_eq!(arbitrate(STATE, &batch), Err(Refusal::InvalidScore));
-    }
-
-    /// 63 candidates (the frontier) in three orders give one decision.
-    #[test]
-    fn decision_is_independent_of_candidate_order_at_the_frontier() {
-        let mut batch: Vec<Candidate> = (0..63u64)
-            .map(|i| {
-                let u = ((i * 37) % 11) as f32 / 10.0;
-                let a = ((i * 13) % 7) as f32 / 10.0;
-                candidate(1_000 - i, i % 5 != 0, u, a)
-            })
-            .collect();
-        let expected = arbitrate(STATE, &batch).unwrap();
-        batch.reverse();
-        assert_eq!(arbitrate(STATE, &batch).unwrap(), expected);
-        batch.rotate_left(17);
-        assert_eq!(arbitrate(STATE, &batch).unwrap(), expected);
-    }
-
-    /// An exact tie in utility and activation falls to the smallest id, and
-    /// `-0.0 == 0.0` is an exact tie.
-    #[test]
-    fn exact_ties_fall_to_the_smallest_rule_id() {
-        let batch = [
-            candidate(30, true, 0.0, 0.5),
-            candidate(10, true, -0.0, 0.5),
-            candidate(20, true, 0.0, 0.5),
-        ];
-        assert_eq!(arbitrate(STATE, &batch).unwrap().rule_id, 10);
-    }
-
-    /// The stack-sorted path (up to 64 candidates) and the pairwise path
-    /// (above 64) give the same answer on either side of the boundary.
-    #[test]
-    fn identity_check_agrees_across_the_sorted_boundary() {
-        for n in [4usize, 63, 64, 65, 130] {
-            let mut batch: Vec<Candidate> = (0..n as u64)
-                .map(|i| candidate(10_000 - i * 3, i % 2 == 0, 0.5, 0.5))
-                .collect();
-            assert!(arbitrate(STATE, &batch).is_ok(), "n = {n}: distinct ids");
-            let larger = batch[0].rule_id;
-            let smaller = batch[n - 1].rule_id;
-            batch[n / 2].rule_id = larger;
-            batch[1].rule_id = smaller;
-            assert_eq!(
-                arbitrate(STATE, &batch),
-                Err(Refusal::DuplicateRuleId { rule_id: smaller }),
-                "n = {n}"
-            );
-        }
     }
 }

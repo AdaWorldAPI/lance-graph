@@ -45,6 +45,8 @@ REVISIT WHEN: §9 PR 6 shows a verified cheaper equivalent derivation selected d
 - **Fixture size.** Three methods and five DO rows are enough for the first deterministic integration. No cognitive tasks are manufactured to fill 63 slots. Semantic correctness and the 1/8/32/63 capacity benchmark are separate measurements.
 - **Arms A–F** stay as written in §6, for the later learning experiment only.
 
+**Amendment (operator, 2026-11-30, after slice 1): the candidate identity is the W coordinate.** ThoughtGit is one more 64-bit lane over the DR64 row, and CausalEdge64's 6-bit W field (bits 53-58) is the implicit column address. The (row, W) address is read, never built. `arbitrate` therefore takes `Lanes`: three `u64` masks over W (`present`, `eligible`, `evaluated`) and two borrowed 64-wide score lanes. Selection visits only the eligible bits, and a refusal names the lowest offending lane. A production with no W coordinate is W0; a lazily materialized binding may supply one later. The id list, the `rule_id` uniqueness check and the stack sort from slice 1 (#2247) are removed: duplicates cannot be expressed when identity is a bit. M2 follows the same shape, a per-row `u64` over W plus a read addressed by (w, ordinal), never a per-thought list.
+
 **Future horizon (preserved, none a prerequisite).** Application and falsification environments: Helix/Flipper, Go, Crossword, Checkers and Chess through OGAR-Loco and Blockly/Scratch. Synergies: COCA, CAM-PQ96, ARM discovery, ScentLearner, NSL, ONNX/TFLite, CE64 plasticity.
 
 Sections 1–8 below are the full reconciliation as first drafted, kept intact. Where they conflict with §0, §0 wins. §9 is replaced.
