@@ -1,6 +1,6 @@
 # One Identity parity census (D-ONEIDENTITY-PARITY), first pass
 
-**Date:** 2026-11-30 · **Status:** OPEN (census pass 1 of n) · **Pins:** lance-graph `3c185a5d4`, lance-context `177968b`, OGAR `f0ffef2`
+**Date:** 2026-11-30 · **Status:** OPEN (census pass 1 of n) · **Pins:** lance-graph `3c185a5d4`, lance-context `177968b`, OGAR `f0ffef2`, report-rs `9dbbb0a`
 
 One Identity's public repositories are used as a semantic compatibility spec, not as code to port. Each capability gets a verdict and a source link on both sides:
 
@@ -59,8 +59,8 @@ Imx paths are under `IdentityManager.Imx/imxweb/projects/`.
 | 8 | Company policies and violations | Imx `pol/src/lib/policy-violations/policy-violations.service.ts:242` `portal_policies_violations_approve_post` | none found | SEMANTIC-GAP |
 | 9 | Attestation / recertification campaigns | Imx `att/src/lib/decision/attestation-cases.service.ts:203` `portal_attestation_decide_post`; `att/src/lib/runs/runs.service.ts:90,130` (extend, reminder) | "attest" in lance-graph means proof attestation (crepe-plan-probe); none in `lance-graph-rbac`, `lance-graph-dir-sim`, `lance-graph-report` | SEMANTIC-GAP |
 | 10 | Access request: IT Shop, cart, approve, deny, escalate | Imx `qer/src/lib/itshopapprove/approvals.service.ts:177-193` (`denydecision`, `escalate`, `directdecision`, `decide`) | `lance-graph-contract/src/bridge_gate.rs` (approval candidate, not read) | SEMANTIC-GAP for the request lifecycle; UNVERIFIED for the gate |
-| 11 | Delegation | Imx `qer/src/lib/delegation/delegation.service.ts:39-130` | none found | SEMANTIC-GAP |
-| 12 | Authorization decision | Safeguard access policies (`safeguard-ps/src/requests.psm1:89` `Me/RequestEntitlements`) | `lance-graph-rbac/src/authorize.rs` (classid-keyed kernel; its doc says CONJECTURE until PROBE-OGAR-RBAC-AUTHORIZE is green); OGAR `ogar-rbac` | NATIVE kernel, parity UNVERIFIED |
+| 11 | Delegation | Imx `qer/src/lib/delegation/delegation.service.ts:39-130` | report-rs `src/portal_roles.rs:13-21`: assign at most your own reach, a local stub because ogar-rbac has no delegation-ceiling primitive | SEMANTIC-GAP upstream (local stub in report-rs) |
+| 12 | Authorization decision | Safeguard access policies (`safeguard-ps/src/requests.psm1:89` `Me/RequestEntitlements`) | kernel `lance-graph-rbac/src/authorize.rs` (its doc: CONJECTURE until PROBE-OGAR-RBAC-AUTHORIZE is green); authority OGAR `ogar-rbac/src/lib.rs:155` `authorize_user`, `:327` `authorize_identity`, needing an `ogar_auth` `AuthenticatedUser`; `lance-graph-ogar/src/rbac_impl.rs` is the older copy, marked REHOMED to ogar-rbac; used by report-rs `src/iam.rs` (feature `iam`) | NATIVE, kernel parity UNVERIFIED |
 | 13 | Risk index | Imx `qer/src/lib/risk/riskanalysis.component.ts:79` `portal_risk_analyze_get` | none found | SEMANTIC-GAP |
 | 14 | Licences per user | Imx `aad/src/lib/azure-ad/azure-ad.service.ts:128-137` (subsku, denied service plans) | `dir-sim/src/license.rs:1-8` (DR64 planes; at most 64 codes per tenant) | NATIVE (at most 64 licence-state codes) |
 | 15 | Reporting | IM.PowerBI `src/IdentityManager.pq` (OpenAPI `/api/doc` over the app server; no DAX in the repo); safeguard-ps `reports.psm1:654` `Reports/Entitlements/UserEntitlements` | `lance-graph-report` (fold algebra); report-rs | NATIVE algebra; the specific report set is UNVERIFIED |
@@ -68,9 +68,13 @@ Imx paths are under `IdentityManager.Imx/imxweb/projects/`.
 | 17 | PAM credential checkout/checkin, sessions | safeguard-bash `src/new-access-request.sh:107`, `close-access-request.sh:86-92`, `start-access-request-ssh-session.sh:78` | none | SEMANTIC-GAP (request lifecycle) + ADAPTER-GAP (session proxy) |
 | 18 | A2A secret retrieval and push to DevOps vaults | SafeguardDotNet `A2A/SafeguardA2AContext.cs:143`; SafeguardDevOpsService `Logic/MonitoringLogic.cs:425-540` (push), `:612` (reverse flow) | OGAR `ogar-secrets` (tenant credential broker contract; "a Vault adapter is a separate crate") | ADAPTER-GAP |
 | 19 | Credential-change events (SignalR) | `MonitoringLogic.cs:353` `GetPersistentA2AEventListener` | lance-context WAL is the durable intake; no event-listener adapter | ADAPTER-GAP |
-| 20 | Session authentication plugins (AA: authenticate / authorize / session_ended; MFA push/OTP; ticket question) | safeguard-sessions-plugin-sdk `docs/1.1.2/aa_plugin_aa_plugin.html:437-471`; `_sources/aa_plugin_common_configuration.rst.txt:159-170` | OGAR `ogar-auth` (TOTP, Argon2id; OIDC as an endpoint seam) | partly NATIVE (primitives), session-gateway hooks UNSUPPORTED |
+| 20 | Authentication: federated login, MFA (SPS AA hooks authenticate / authorize / session_ended; MFA push/OTP) | safeguard-sessions-plugin-sdk `docs/1.1.2/aa_plugin_aa_plugin.html:437-471`; Safeguard RSTS login in the SDKs | OGAR `ogar-auth` (`federation.rs:257` `establish`: (iss, sub) → canonical user; TOTP, Argon2id), OGAR `ogar-oidc` (ID-token verifier: ES256/EdDSA, RS256 opt-in, no network I/O); report-rs `src/login.rs` (code + PKCE, server-side session, feature `oidc`) | NATIVE for login and second factor; session-gateway hooks UNSUPPORTED |
 | 21 | Scripting / transactional object API | PoSh `PSIdentityManagerUtils` (`New-UnitOfWork`, `Save-UnitOfWork`, `Invoke-ImEvent`) | ON/WHEN/DO is a hypothesis (EXO-489) | SEMANTIC-GAP (event-triggered process semantics) |
 | 22 | Durable decisions and receipts | IM history (`qer/.../rollback/rollback.service.ts:74-85`) | `dir-sim/src/store.rs` (history), `lance-graph-dir-sim-lance` (one verified Lance append per batch); lance-context `wal_watermarks.rs:1` ("never used to authorize a commit or WAL replay") | NATIVE for dir-sim history; lance-context as the observation store is UNVERIFIED (see below) |
+| 23 | Group → role grants as versioned policy | IM AERole assignment (PoSh fixture `PersonInAERole`) | OGAR `ogar-rbac/src/group_policy.rs` (append-only log, `as_of`, provenance; "never" vs "none" kept apart); read by dir-sim `actors.rs:64` `GroupRoles::from_policy` | NATIVE |
+| 24 | Access loss preview | Imx `att/.../loss-preview-table`, `cpl/.../resolve.component.ts:139` `analyzeloss` | dir-sim `actors.rs:165,176` `RoleImpact::between` (roles lost between two versions) | NATIVE for roles; the entitlement-level loss view is UNVERIFIED |
+| 25 | Role templates (birthright / role-based assignment) | Imx dynamic roles; IM role templates | report-rs `src/iam_policy.rs`: pure evaluator (policy version, declared assignment, observed memberships) → proposed changes. Its own doc calls it a local stub of an ogar-rbac primitive | SEMANTIC-GAP upstream (local stub in report-rs) |
+| 26 | Compliance rules with findings | Imx `cpl` rules and violations | report-rs `src/gov/rules_lic.rs` (LIC-001, 011–014, versioned finding store) and `src/gov/receipt.rs` (input and execution identity) | NATIVE for licence rules only; general compliance stays row 7 |
 
 ## Boundaries carried forward (verified at the pins)
 
@@ -90,6 +94,8 @@ PoSh `Contrib/FillDbWithFakeData.ps1` is One Identity's own synthetic population
 - It writes Person, Department, AERole, PersonInAERole, UNSRootB, TSBAccountDef, UNSGroupB and UNSGroupB1.
 
 It is the reference shape for the 11,000-identity slice: same tables, scaled, and deterministic.
+
+There is no `ogar-iam` crate on OGAR `main` `f0ffef2`. report-rs `docs/plans/report-egress-convergence-v1.md:29` lists it under S2 Access as "VERIFIED: report-rs `Cargo.toml:65-70`", but those lines name only `lance-graph-contract` and `lance-graph-dt64`, and `Cargo.toml` names no `ogar-iam`.
 
 OPEN:
 - Org repo listing (Active Roles, Password Manager, connectors, MCP).
