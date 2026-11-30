@@ -46,7 +46,11 @@ pub struct Lanes<'a> {
     /// Candidate lanes whose production applies, from the sole external
     /// masking evaluator.
     pub eligible: u64,
-    /// Lanes whose eligibility was computed at the arbitrated snapshot.
+    /// The state the evaluator read when it computed `eligible`. The
+    /// `evaluated` mask counts only when this equals the arbitrated snapshot;
+    /// otherwise no lane was evaluated there.
+    pub evaluated_at: Snapshot,
+    /// Lanes whose eligibility the evaluator computed at `evaluated_at`.
     pub evaluated: u64,
     /// Expected learned usefulness of the procedure, not epistemic truth.
     pub utility: &'a [f32; LANES],
@@ -97,8 +101,10 @@ fn lowest(mask: u64) -> u8 {
 /// The checks run in a fixed order over the masks, and the first that fails
 /// decides the refusal:
 ///
-/// 1. **Snapshot admission.** Every candidate lane, eligible or not, must have
-///    been evaluated at `snapshot`; otherwise [`Refusal::StaleCandidate`].
+/// 1. **Snapshot admission.** `lanes.evaluated_at` must equal `snapshot`, and
+///    every candidate lane, eligible or not, must be in `evaluated`; otherwise
+///    [`Refusal::StaleCandidate`]. Lanes evaluated at another state count as
+///    not evaluated, so a stale mask can never be stamped with a fresh witness.
 /// 2. **Identity admission.** Every eligible lane must be a candidate;
 ///    otherwise [`Refusal::EligibleNotPresent`]. Two candidates cannot share
 ///    an identity: the identity is the bit.
@@ -111,7 +117,12 @@ fn lowest(mask: u64) -> u8 {
 /// Every refusal names the lowest offending lane, so no answer depends on an
 /// order the caller chose. Allocates nothing and visits only eligible lanes.
 pub fn arbitrate(snapshot: Snapshot, lanes: &Lanes<'_>) -> Result<Decision, Refusal> {
-    let stale = (lanes.present | lanes.eligible) & !lanes.evaluated;
+    let evaluated = if lanes.evaluated_at == snapshot {
+        lanes.evaluated
+    } else {
+        0
+    };
+    let stale = (lanes.present | lanes.eligible) & !evaluated;
     if stale != 0 {
         return Err(Refusal::StaleCandidate {
             lane: lowest(stale),
@@ -192,9 +203,13 @@ mod tests {
             self
         }
         fn lanes(&self, present: u64, eligible: u64, evaluated: u64) -> Lanes<'_> {
+            self.lanes_at(STATE, present, eligible, evaluated)
+        }
+        fn lanes_at(&self, at: Snapshot, present: u64, eligible: u64, evaluated: u64) -> Lanes<'_> {
             Lanes {
                 present,
                 eligible,
+                evaluated_at: at,
                 evaluated,
                 utility: &self.utility,
                 activation: &self.activation,
@@ -301,25 +316,49 @@ mod tests {
         );
     }
 
-    /// The #1615 defect in lane form: eligibility computed at v7, arbitrated
-    /// at v8. The caller marks no lane as evaluated at v8.
+    /// The #1615 defect in lane form: every lane evaluated, but at v7, and
+    /// arbitrated at v8. A full `evaluated` mask from another state counts
+    /// for nothing.
     #[test]
     fn stale_candidate_eligibility_is_refused() {
         let s = Scores::new().set(1, 0.5, 0.5);
         let m = bits(&[1]);
         assert_eq!(
-            arbitrate(NEXT, &s.lanes(m, m, 0)),
+            arbitrate(NEXT, &s.lanes_at(STATE, m, m, ALL)),
             Err(Refusal::StaleCandidate { lane: 1 })
         );
     }
 
-    /// Silence twin: the same lane evaluated at the snapshot is accepted.
+    /// Silence twin: the same lanes evaluated at the arbitrated snapshot.
     #[test]
     fn fresh_candidate_is_accepted() {
         let s = Scores::new().set(1, 0.5, 0.5);
         let m = bits(&[1]);
-        let d = arbitrate(NEXT, &s.lanes(m, m, m)).unwrap();
+        let d = arbitrate(NEXT, &s.lanes_at(NEXT, m, m, m)).unwrap();
         assert_eq!((d.lane, d.snapshot), (1, NEXT));
+    }
+
+    /// A reused thought address under a new witness version, or another
+    /// thought address, is another state.
+    #[test]
+    fn recycled_thought_address_is_refused() {
+        let s = Scores::new().set(1, 0.5, 0.5);
+        let m = bits(&[1]);
+        for other in [
+            Snapshot {
+                thought_address: 42,
+                witness_version: 1_000,
+            },
+            Snapshot {
+                thought_address: 43,
+                witness_version: 7,
+            },
+        ] {
+            assert_eq!(
+                arbitrate(other, &s.lanes(m, m, ALL)),
+                Err(Refusal::StaleCandidate { lane: 1 })
+            );
+        }
     }
 
     /// One stale lane refuses the whole batch, even when it is ineligible and
@@ -329,7 +368,7 @@ mod tests {
         let s = Scores::new().set(1, 0.9, 0.9);
         let present = bits(&[1, 2]);
         assert_eq!(
-            arbitrate(NEXT, &s.lanes(present, bits(&[1]), bits(&[1]))),
+            arbitrate(NEXT, &s.lanes_at(NEXT, present, bits(&[1]), bits(&[1]))),
             Err(Refusal::StaleCandidate { lane: 2 })
         );
     }
