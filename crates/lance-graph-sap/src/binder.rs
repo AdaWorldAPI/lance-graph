@@ -93,7 +93,7 @@ impl Binder for CatsBinder<'_> {
         let kind = match field.carrier {
             LaneKind::I32 => FieldKind::I32,
             LaneKind::U32 => FieldKind::Code,
-            LaneKind::U64 | LaneKind::Strided => return None,
+            LaneKind::U64 | LaneKind::U8 | LaneKind::Strided => return None,
         };
         Some(BoundField {
             col,
