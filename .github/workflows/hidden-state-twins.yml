@@ -33,8 +33,9 @@ jobs:
           path: shakmaty
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@1.100.1
+        uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: 1.100.1
           components: rustfmt, clippy
 
       - name: fmt
