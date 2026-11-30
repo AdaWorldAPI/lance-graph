@@ -28,10 +28,10 @@ jobs:
       - name: Record tested substrate
         run: git -C ndarray rev-parse HEAD
       - name: Format
-        run: cargo +stable fmt --manifest-path lance-graph/crates/lance-graph-sap/Cargo.toml -- --check
+        run: cargo +1.100.1 fmt --manifest-path lance-graph/crates/lance-graph-sap/Cargo.toml -- --check
       - name: Lint
-        run: cargo +stable clippy --manifest-path lance-graph/crates/lance-graph-sap/Cargo.toml --all-targets -- -D warnings
+        run: cargo +1.100.1 clippy --manifest-path lance-graph/crates/lance-graph-sap/Cargo.toml --all-targets -- -D warnings
       - name: ABI and boundary tests
-        run: cargo +stable test --manifest-path lance-graph/crates/lance-graph-sap/Cargo.toml
+        run: cargo +1.100.1 test --manifest-path lance-graph/crates/lance-graph-sap/Cargo.toml
       - name: Executable CATS slice
-        run: cargo +stable run --manifest-path lance-graph/crates/lance-graph-sap/Cargo.toml --example cats
+        run: cargo +1.100.1 run --manifest-path lance-graph/crates/lance-graph-sap/Cargo.toml --example cats
