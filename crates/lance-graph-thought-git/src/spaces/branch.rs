@@ -48,7 +48,7 @@ impl<'a> ThoughtTables<'a> {
         behaviour: impl FnOnce(ThoughtId, &Checkout<'_, 'a>) -> Option<RowWrites>,
     ) -> Result<Onto, Refusal> {
         self.checkout(Head::Thought(a))?;
-        if self.placement.contains_key(&into) {
+        if self.placed(into).is_some() {
             return Err(Refusal::AlreadyPlaced);
         }
         let concluded = behaviour(a, &self.checkout(b)?);
