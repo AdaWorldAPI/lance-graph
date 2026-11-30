@@ -6,6 +6,8 @@ Companion: [integration plan](2026-11-30-cognitive-polyfill-register-cheapness-i
 
 ## Operator thesis
 
+**Learning is the objective; cheap resident thought is the enabling mechanism.** Current deterministic thinking is deliberately simple but insufficient: after evaluating and replaying alternatives, feedback must change subsequent *selection, attention, method/guard choice or adaptation* in a way that improves performance on unseen or later tasks under an independent oracle. Do not equate exploring more branches, storing more rollouts, or replaying the same answer with learning. Operator latency anchors (approximate, supplied 2026-11-30; reproduce and scope before claiming): durable write ~150 ms; resident bag ~15 µs; resident row ~1.5–150 ns. A write is roughly 10,000 bag-operation latency intervals, not a measured throughput promise. Keep W1..63, evaluation and immediate learning updates resident; write evidence or admitted W0 changes only through their proper cold/canonical boundaries. No write per thought, no new cognitive store.
+
 - Heckhausen/Gollwitzer Rubicon model is the cognitive phase/attention policy: deliberation, planning, action, evaluation. Psychological goal commitment is not publication of a write.
 - ThoughtGit is the focus of attention: W0 main; W1..63 in-memory speculative execution. Six-bit CE64 W names the thought lane, points nowhere. No 63 agents, full world copies, or persistent speculative worlds.
 - CodeGraph is the source-backed reasoning space. An explicit, ordered method trajectory is replayable using admitted methods, parameters and population references; not a claim about hidden model reasoning. A parent closure is lineage, not causality.
@@ -56,6 +58,13 @@ mindmap
       Canonical writer only for W0 land
       Teacher feedback 2077 2078
       CE64 plasticity later
+    Learning objective
+      Feedback changes next policy
+      Held out transfer and adaptation
+      Frozen policy and shuffled reward controls
+      Resident updates before durable writes
+      150 ms write vs 15 us bag
+      1.5 to 150 ns row anchors
     Proof
       Independent oracle and disables
       No steady state allocation target
