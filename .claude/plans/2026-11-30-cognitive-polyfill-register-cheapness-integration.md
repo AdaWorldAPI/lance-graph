@@ -2,6 +2,8 @@
 
 **2026-11-30 | PROPOSED / docs only | No implementation or performance claim.**
 
+> **⊘ RECONCILED 2026-11-30:** checked against source at `4af2ac8bb` in [`2026-11-30-cognitive-polyfill-reconciliation.md`](2026-11-30-cognitive-polyfill-reconciliation.md), which corrects 25 claims here (among them: #2228/#2229 were reverted by #2231; act-r has no learning; there is no receipt) and amends the immediate objective to a deterministic Rubicon foundation, with learning deferred. Where the two disagree, the reconciliation wins. This file is kept unchanged below.
+
 Companion [scratchpad mindmap](2026-11-30-cognitive-polyfill-register-cheapness-mindmap.md). This is an integration sequence across existing owners, not a new cognitive framework, new method ABI, new class vocabulary or independently numbered Linear program. Existing decisions take precedence. Board references were read via Linear on 2026-11-30; board status is not proof of implementation.
 
 **Linear coordination:** [EXO-510](https://linear.app/exo-red/issue/EXO-510) (lance-graph Agent2Agent Board, Backlog) is the linked integration/falsifier handoff, with 29 related existing issues and links to this draft and its two documents. Handoffs posted to [EXO-390](https://linear.app/exo-red/issue/EXO-390), [EXO-489](https://linear.app/exo-red/issue/EXO-489), [EXO-152](https://linear.app/exo-red/issue/EXO-152), and [EXO-99](https://linear.app/exo-red/issue/EXO-99). No existing status, claim, assignment or owner decision changed. #2077 remains canonical for the teacher pilot; mock first, $5 cap ([EXO-389](https://linear.app/exo-red/issue/EXO-389)).
