@@ -45,7 +45,19 @@ pub struct Decision {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
     NoEligibleProduction,
+    /// An eligible candidate has a NaN or infinite utility or activation.
+    /// Ineligible candidates are never scored, so their values are not checked.
     InvalidScore,
+    /// Two candidates in one batch carry the same `rule_id`. A [`Decision`]
+    /// names the winner only by `rule_id`, so two such candidates are not
+    /// distinguishable alternatives. This is production-identity admission at
+    /// the arbitration boundary, not a DISTINCT over the caller's data: the
+    /// same production applicable at two thought coordinates belongs in two
+    /// snapshots. `rule_id` is the smallest duplicated id, so the refusal does
+    /// not depend on candidate order.
+    DuplicateRuleId {
+        rule_id: u64,
+    },
     /// A candidate was evaluated against another state than the one being
     /// arbitrated. The whole batch is refused: dropping the candidate would
     /// hide a rule whose current eligibility is unknown.
@@ -56,19 +68,35 @@ pub enum Refusal {
 }
 
 /// Deterministic arbitration: maximize utility, then activation, then prefer
-/// smaller rule ID. NaN and infinity are refused rather than silently ordered.
-/// No hidden RNG, external LLM, SQL or JSON enters this path.
+/// smaller rule ID. No hidden RNG, external LLM, SQL or JSON enters this path.
 ///
-/// Every candidate, eligible or not, must have been evaluated at `snapshot`;
-/// otherwise the batch is refused with [`Refusal::StaleCandidate`] before any
-/// selection, so a decision is never stamped with a state its eligibility was
-/// not computed against.
+/// The checks run in a fixed order, and the first that fails decides the
+/// refusal:
+///
+/// 1. **Snapshot admission.** Every candidate, eligible or not, must have been
+///    evaluated at `snapshot`; otherwise [`Refusal::StaleCandidate`] (the first
+///    stale candidate in slice order). A decision is never stamped with a state
+///    its eligibility was not computed against.
+/// 2. **Production identity.** Every `rule_id` occurs once, eligible or not;
+///    otherwise [`Refusal::DuplicateRuleId`].
+/// 3. **Eligibility.** Ineligible candidates are skipped without reading their
+///    scores, so a masked-out production needs no evaluated utility.
+/// 4. **Scores.** An eligible candidate with a NaN or infinite utility or
+///    activation refuses the batch with [`Refusal::InvalidScore`].
+/// 5. **Selection.** No eligible candidate gives
+///    [`Refusal::NoEligibleProduction`].
+///
+/// Allocates nothing. The identity check sorts the ids in a stack buffer up to
+/// 64 candidates and compares pairs above that.
 pub fn arbitrate(snapshot: Snapshot, candidates: &[Candidate]) -> Result<Decision, Refusal> {
     if let Some(stale) = candidates.iter().find(|c| c.evaluated_at != snapshot) {
         return Err(Refusal::StaleCandidate {
             rule_id: stale.rule_id,
             evaluated_at: stale.evaluated_at,
         });
+    }
+    if let Some(rule_id) = smallest_duplicate_rule_id(candidates) {
+        return Err(Refusal::DuplicateRuleId { rule_id });
     }
     let mut best: Option<Candidate> = None;
     for &candidate in candidates.iter().filter(|c| c.eligible) {
@@ -96,6 +124,37 @@ pub fn arbitrate(snapshot: Snapshot, candidates: &[Candidate]) -> Result<Decisio
         utility: selected.utility,
         activation: selected.activation,
     })
+}
+
+/// Largest batch the identity check sorts in a stack buffer. The 64-thought
+/// frontier never exceeds it; a larger batch falls back to pairwise compares.
+const SORTED_IDENTITY_MAX: usize = 64;
+
+/// The smallest `rule_id` that occurs more than once, without allocating.
+///
+/// Up to [`SORTED_IDENTITY_MAX`] candidates, the ids are copied into a stack
+/// array, sorted and scanned for equal neighbours (`n log n`). Above it,
+/// candidate pairs are compared (`n(n-1)/2`).
+fn smallest_duplicate_rule_id(candidates: &[Candidate]) -> Option<u64> {
+    if candidates.len() <= SORTED_IDENTITY_MAX {
+        let mut ids = [0u64; SORTED_IDENTITY_MAX];
+        let ids = &mut ids[..candidates.len()];
+        for (slot, c) in ids.iter_mut().zip(candidates) {
+            *slot = c.rule_id;
+        }
+        ids.sort_unstable();
+        return ids.windows(2).find(|w| w[0] == w[1]).map(|w| w[0]);
+    }
+    let mut smallest: Option<u64> = None;
+    for (i, a) in candidates.iter().enumerate() {
+        if smallest.is_some_and(|s| a.rule_id >= s) {
+            continue;
+        }
+        if candidates[i + 1..].iter().any(|b| b.rule_id == a.rule_id) {
+            smallest = Some(a.rule_id);
+        }
+    }
+    smallest
 }
 
 /// Only checks that a proposal still refers to the observed snapshot.
@@ -251,5 +310,178 @@ mod tests {
                 witness_version: 7
             }
         ));
+    }
+
+    #[test]
+    fn duplicate_rule_id_is_refused() {
+        let batch = [candidate(4, true, 0.9, 0.1), candidate(4, true, 0.2, 0.8)];
+        assert_eq!(
+            arbitrate(STATE, &batch),
+            Err(Refusal::DuplicateRuleId { rule_id: 4 })
+        );
+    }
+
+    /// Identity admission precedes eligibility: an ineligible twin still
+    /// makes the identity ambiguous.
+    #[test]
+    fn duplicate_with_an_ineligible_twin_is_refused() {
+        let batch = [candidate(4, true, 0.9, 0.1), candidate(4, false, 0.0, 0.0)];
+        assert_eq!(
+            arbitrate(STATE, &batch),
+            Err(Refusal::DuplicateRuleId { rule_id: 4 })
+        );
+    }
+
+    /// Silence twin: equal scores under distinct ids are a tie, not a
+    /// duplicate.
+    #[test]
+    fn distinct_ids_with_equal_scores_are_accepted() {
+        let batch = [candidate(4, true, 0.5, 0.5), candidate(5, true, 0.5, 0.5)];
+        assert_eq!(arbitrate(STATE, &batch).unwrap().rule_id, 4);
+    }
+
+    #[test]
+    fn duplicate_refusal_names_the_smallest_id_in_any_order() {
+        let mut batch = [
+            candidate(9, true, 0.1, 0.1),
+            candidate(5, true, 0.1, 0.1),
+            candidate(3, false, 0.1, 0.1),
+            candidate(5, true, 0.1, 0.1),
+            candidate(3, true, 0.1, 0.1),
+        ];
+        for _ in 0..batch.len() {
+            assert_eq!(
+                arbitrate(STATE, &batch),
+                Err(Refusal::DuplicateRuleId { rule_id: 3 })
+            );
+            batch.rotate_left(1);
+        }
+        batch.reverse();
+        assert_eq!(
+            arbitrate(STATE, &batch),
+            Err(Refusal::DuplicateRuleId { rule_id: 3 })
+        );
+    }
+
+    /// Eligibility precedes scoring: a masked-out production is never scored.
+    #[test]
+    fn masked_out_non_finite_scores_are_accepted() {
+        let batch = [
+            candidate(1, false, f32::NAN, f32::NAN),
+            candidate(2, false, f32::INFINITY, f32::NEG_INFINITY),
+            candidate(3, true, 0.4, 0.4),
+        ];
+        assert_eq!(arbitrate(STATE, &batch).unwrap().rule_id, 3);
+    }
+
+    /// The same non-finite value on an eligible candidate refuses, whatever
+    /// its position and whatever else is in the batch.
+    #[test]
+    fn eligible_non_finite_score_refuses_in_any_position() {
+        let good = candidate(1, true, 0.9, 0.9);
+        let bad = candidate(2, true, f32::NEG_INFINITY, 0.0);
+        assert_eq!(arbitrate(STATE, &[good, bad]), Err(Refusal::InvalidScore));
+        assert_eq!(arbitrate(STATE, &[bad, good]), Err(Refusal::InvalidScore));
+    }
+
+    #[test]
+    fn empty_batch_has_no_eligible_production() {
+        assert_eq!(arbitrate(STATE, &[]), Err(Refusal::NoEligibleProduction));
+    }
+
+    /// Precedence 1 before 2: a stale batch is refused as stale even when it
+    /// also carries a duplicate.
+    #[test]
+    fn stale_snapshot_precedes_duplicate_identity() {
+        let batch = [candidate(4, true, 0.5, 0.5), at(NEXT, 4, true, 0.5, 0.5)];
+        assert!(matches!(
+            arbitrate(STATE, &batch),
+            Err(Refusal::StaleCandidate { rule_id: 4, .. })
+        ));
+    }
+
+    /// Precedence 2 before 4: a duplicate is refused before any score is read.
+    #[test]
+    fn duplicate_identity_precedes_invalid_score() {
+        let batch = [
+            candidate(4, true, f32::NAN, 0.0),
+            candidate(4, true, 0.5, 0.5),
+        ];
+        assert_eq!(
+            arbitrate(STATE, &batch),
+            Err(Refusal::DuplicateRuleId { rule_id: 4 })
+        );
+    }
+
+    /// Precedence 2 before 5: a duplicate is refused even when nothing is
+    /// eligible.
+    #[test]
+    fn duplicate_identity_precedes_no_eligible_production() {
+        let batch = [candidate(4, false, 0.5, 0.5), candidate(4, false, 0.5, 0.5)];
+        assert_eq!(
+            arbitrate(STATE, &batch),
+            Err(Refusal::DuplicateRuleId { rule_id: 4 })
+        );
+    }
+
+    /// Precedence 4 before 5: an eligible non-finite score refuses even when
+    /// it is the only eligible candidate.
+    #[test]
+    fn invalid_score_precedes_no_eligible_production() {
+        let batch = [
+            candidate(1, false, 0.5, 0.5),
+            candidate(2, true, f32::NAN, 0.5),
+        ];
+        assert_eq!(arbitrate(STATE, &batch), Err(Refusal::InvalidScore));
+    }
+
+    /// 63 candidates (the frontier) in three orders give one decision.
+    #[test]
+    fn decision_is_independent_of_candidate_order_at_the_frontier() {
+        let mut batch: Vec<Candidate> = (0..63u64)
+            .map(|i| {
+                let u = ((i * 37) % 11) as f32 / 10.0;
+                let a = ((i * 13) % 7) as f32 / 10.0;
+                candidate(1_000 - i, i % 5 != 0, u, a)
+            })
+            .collect();
+        let expected = arbitrate(STATE, &batch).unwrap();
+        batch.reverse();
+        assert_eq!(arbitrate(STATE, &batch).unwrap(), expected);
+        batch.rotate_left(17);
+        assert_eq!(arbitrate(STATE, &batch).unwrap(), expected);
+    }
+
+    /// An exact tie in utility and activation falls to the smallest id, and
+    /// `-0.0 == 0.0` is an exact tie.
+    #[test]
+    fn exact_ties_fall_to_the_smallest_rule_id() {
+        let batch = [
+            candidate(30, true, 0.0, 0.5),
+            candidate(10, true, -0.0, 0.5),
+            candidate(20, true, 0.0, 0.5),
+        ];
+        assert_eq!(arbitrate(STATE, &batch).unwrap().rule_id, 10);
+    }
+
+    /// The stack-sorted path (up to 64 candidates) and the pairwise path
+    /// (above 64) give the same answer on either side of the boundary.
+    #[test]
+    fn identity_check_agrees_across_the_sorted_boundary() {
+        for n in [4usize, 63, 64, 65, 130] {
+            let mut batch: Vec<Candidate> = (0..n as u64)
+                .map(|i| candidate(10_000 - i * 3, i % 2 == 0, 0.5, 0.5))
+                .collect();
+            assert!(arbitrate(STATE, &batch).is_ok(), "n = {n}: distinct ids");
+            let larger = batch[0].rule_id;
+            let smaller = batch[n - 1].rule_id;
+            batch[n / 2].rule_id = larger;
+            batch[1].rule_id = smaller;
+            assert_eq!(
+                arbitrate(STATE, &batch),
+                Err(Refusal::DuplicateRuleId { rule_id: smaller }),
+                "n = {n}"
+            );
+        }
     }
 }
