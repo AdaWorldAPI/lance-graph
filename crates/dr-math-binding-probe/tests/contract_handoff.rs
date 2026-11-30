@@ -164,6 +164,7 @@ fn class_dependency_to_mathematical_offer_to_act_r_proposal_has_no_effect_path()
     let candidate = Lanes {
         present: lane,
         eligible: if checked.false_pairs == 0 { lane } else { 0 },
+        evaluated_at: observed,
         evaluated: lane,
         utility: &utility,
         activation: &activation,
@@ -176,14 +177,9 @@ fn class_dependency_to_mathematical_offer_to_act_r_proposal_has_no_effect_path()
         thought_address: 77,
         witness_version: observed.witness_version + 1,
     };
-    // Eligibility was evaluated at `observed`, not at `moved`: no lane is
-    // marked evaluated for the moved state.
-    let at_moved = Lanes {
-        evaluated: 0,
-        ..candidate
-    };
+    // The same lanes, evaluated at `observed`, arbitrated at `moved`.
     assert_eq!(
-        arbitrate(moved, &at_moved),
+        arbitrate(moved, &candidate),
         Err(ArbitrationRefusal::StaleCandidate { lane: W0 })
     );
 }

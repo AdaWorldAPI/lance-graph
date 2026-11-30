@@ -53,6 +53,7 @@ fn main() {
         let lanes = Lanes {
             present: mask,
             eligible: mask,
+            evaluated_at: STATE,
             evaluated: mask,
             utility: &utility,
             activation: &activation,
