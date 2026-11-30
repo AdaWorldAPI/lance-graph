@@ -13,7 +13,7 @@ use dr_math_binding_probe::{
     },
 };
 use lance_graph_act_r::{
-    Candidate, Refusal as ArbitrationRefusal, Snapshot, arbitrate, witness_matches,
+    LANES, Lanes, Refusal as ArbitrationRefusal, Snapshot, W0, arbitrate, witness_matches,
 };
 use lance_graph_contract::class_view::{ClassId, ClassView, ComputeEdge, compute_dag_topo_order};
 use lance_graph_contract::ontology::{DisplayTemplate, FieldRef};
@@ -155,25 +155,37 @@ fn class_dependency_to_mathematical_offer_to_act_r_proposal_has_no_effect_path()
         thought_address: 77,
         witness_version: r.frame.revisions().source,
     };
-    let candidate = Candidate {
-        rule_id: 19,
-        eligible: checked.false_pairs == 0,
-        utility: 0.7,
-        activation: 0.4,
-        evaluated_at: observed,
+    // One production with no W coordinate: it is W0.
+    let lane = 1u64 << W0;
+    let mut utility = [0f32; LANES];
+    let mut activation = [0f32; LANES];
+    utility[usize::from(W0)] = 0.7;
+    activation[usize::from(W0)] = 0.4;
+    let candidate = Lanes {
+        present: lane,
+        eligible: if checked.false_pairs == 0 { lane } else { 0 },
+        evaluated: lane,
+        utility: &utility,
+        activation: &activation,
     };
-    let decision = arbitrate(observed, &[candidate]).unwrap();
-    assert_eq!(decision.rule_id, 19);
+    let decision = arbitrate(observed, &candidate).unwrap();
+    assert_eq!(decision.lane, W0);
     assert!(witness_matches(&decision, observed));
 
     let moved = Snapshot {
         thought_address: 77,
         witness_version: observed.witness_version + 1,
     };
-    assert!(matches!(
-        arbitrate(moved, &[candidate]),
-        Err(ArbitrationRefusal::StaleCandidate { rule_id: 19, .. })
-    ));
+    // Eligibility was evaluated at `observed`, not at `moved`: no lane is
+    // marked evaluated for the moved state.
+    let at_moved = Lanes {
+        evaluated: 0,
+        ..candidate
+    };
+    assert_eq!(
+        arbitrate(moved, &at_moved),
+        Err(ArbitrationRefusal::StaleCandidate { lane: W0 })
+    );
 }
 
 #[test]

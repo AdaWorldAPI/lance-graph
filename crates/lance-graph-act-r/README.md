@@ -14,8 +14,9 @@ The cognitive condition matcher remains in relalg/R2IL/Quack/Mask-RISC. This cra
 - Utility = estimated procedural value.
 - NAL evidence = epistemic support, deliberately outside this arbitration score.
 - Motivation = future optional priority signal, not implicit authorization.
-- Every `Candidate` carries `evaluated_at`, the snapshot its eligibility was computed against; `arbitrate` refuses the whole batch (`Refusal::StaleCandidate`) if any candidate was evaluated at another snapshot.
-- Refusal precedence is fixed: stale snapshot (`StaleCandidate`), then duplicate production identity (`DuplicateRuleId`, eligible or not, smallest id reported), then eligibility, then non-finite scores on eligible candidates only (`InvalidScore`), then `NoEligibleProduction`. A masked-out candidate is never scored.
+- `Lanes::evaluated` marks the lanes whose eligibility was computed at the arbitrated snapshot; `arbitrate` refuses the whole batch (`Refusal::StaleCandidate`) if any candidate lane is missing from it.
+- A candidate is a W lane: CausalEdge64's 6-bit thought layer, 0 = W0 (main), 1..=63 the resident thoughts. `Lanes` carries three `u64` masks over W (`present`, `eligible`, `evaluated`) and two borrowed 64-wide score lanes. Identity is the bit position, so duplicates cannot be expressed. A production with no W coordinate refers to W0, or later to a `LazyLock` binding that amortizes its W coordinate once.
+- Refusal precedence is fixed: stale snapshot (`StaleCandidate`), then identity admission (`EligibleNotPresent`), then eligibility, then non-finite scores on eligible lanes only (`InvalidScore`), then `NoEligibleProduction`. A masked-out lane is never scored. Every refusal names the lowest offending lane.
 - `arbitrate` allocates nothing. Cost: `cargo run --release --example arbitrate_cost` (1/8/32/63 candidates, ns per call, allocations counted).
 - Snapshot identity and witness version are explicit; currently local experimental types, to be replaced by canonical contract ABI.
 - The 64-thought frontier is a caller policy, not an ACT-R buffer count.
@@ -27,7 +28,7 @@ The cognitive condition matcher remains in relalg/R2IL/Quack/Mask-RISC. This cra
 Standalone `[workspace]` avoids changing the main workspace's dependency graph; the crate is listed in the root `exclude` and has its own CI job (`.github/workflows/act-r.yml`).
 
 ```rust
-use lance_graph_act_r::{Candidate, Decision, Snapshot};
+use lance_graph_act_r::{Decision, Lanes, Snapshot, W0, arbitrate};
 ```
 
 ## Next
