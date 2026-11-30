@@ -66,6 +66,9 @@ members = [
     # Generic SoA -> S3 -> volume -> Lance hydration pattern (minted here per
     # operator directive; closes ISS-REMOTE-URI-CONSTRUCTORS-PREDATE-THE-HYDRATION-DOCTRINE)
     "crates/lance-graph-hydrate",
+    # D-TGB-7 the shared thought-git crate, lifted from its own workspace so it
+    # builds with the default members and git consumers resolve it.
+    "crates/lance-graph-thought-git",
 ]
 exclude = [
     "crates/lance-graph-codegraph",
@@ -243,9 +246,6 @@ exclude = [
     # covariance/Pearson/regression answered from shared power-sum passes vs
     # request by request. Lab probe, own workspace: `cd crates/jc-batch-probe && cargo test --release`.
     "crates/jc-batch-probe",
-    # D-TGB-7 the shared thought-git crate (the probe it was migrated from is
-    # retired). Own workspace: `cd crates/lance-graph-thought-git && cargo test`.
-    "crates/lance-graph-thought-git",
     # X-C2-1 injection harness (RP-SEAL Tier 0) — fault injection over a
     # synthetic cycle; anti-vacuity gate reproduces the known in-tree
     # false-accepts against the REAL live implementations. Verify via
