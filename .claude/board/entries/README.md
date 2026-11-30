@@ -25,10 +25,11 @@ index row, (3) no duplicate entry id. Checks 1 and 2 are deliberately
 opposite directions; the stranding this convention prevents shows up in
 exactly one of them, never both.
 
-720 entries, 2026-08-06 .. 2026-11-29.
+721 entries, 2026-08-06 .. 2026-11-30.
 
 | date | entry id | finding | file |
 |---|---|---|---|
+| 2026-11-30 | `cognitive-polyfill-reconciliation` |  | [2026-11-30-cognitive-polyfill-reconciliation.md](2026-11-30-cognitive-polyfill-reconciliation.md) |
 | 2026-11-29 | `rust-1-100-1-validation` |  | [2026-11-29-rust-1-100-1-validation.md](2026-11-29-rust-1-100-1-validation.md) |
 | 2026-11-29 | `kaf1-discovery-probe` |  | [2026-11-29-kaf1-discovery-probe.md](2026-11-29-kaf1-discovery-probe.md) |
 | 2026-11-29 | `d-tgb-deliberate-rebase` |  | [2026-11-29-d-tgb-deliberate-rebase.md](2026-11-29-d-tgb-deliberate-rebase.md) |
