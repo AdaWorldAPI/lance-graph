@@ -4,6 +4,8 @@
 
 Companion: [integration plan](2026-11-30-cognitive-polyfill-register-cheapness-integration.md). Extends, does not supersede, LG-COG-001 (#2077/#2078) and the existing owner decisions.
 
+**Linear coordination:** [EXO-510](https://linear.app/exo-red/issue/EXO-510) (lance-graph Agent2Agent Board, Backlog) is the linked integration/falsifier handoff, with 29 related existing issues and links to this draft and its two documents. Handoffs posted to [EXO-390](https://linear.app/exo-red/issue/EXO-390), [EXO-489](https://linear.app/exo-red/issue/EXO-489), [EXO-152](https://linear.app/exo-red/issue/EXO-152), and [EXO-99](https://linear.app/exo-red/issue/EXO-99). No existing status, claim, assignment or owner decision changed. #2077 remains canonical for the teacher pilot; mock first, $5 cap ([EXO-389](https://linear.app/exo-red/issue/EXO-389)).
+
 ## Operator thesis
 
 **Learning is the objective; cheap resident thought is the enabling mechanism.** Current deterministic thinking is deliberately simple but insufficient: after evaluating and replaying alternatives, feedback must change subsequent *selection, attention, method/guard choice or adaptation* in a way that improves performance on unseen or later tasks under an independent oracle. Do not equate exploring more branches, storing more rollouts, or replaying the same answer with learning. Operator latency anchors (approximate, supplied 2026-11-30; reproduce and scope before claiming): durable write ~150 ms; resident bag ~15 µs; resident row ~1.5–150 ns. A write is roughly 10,000 bag-operation latency intervals, not a measured throughput promise. Keep W1..63, evaluation and immediate learning updates resident; write evidence or admitted W0 changes only through their proper cold/canonical boundaries. No write per thought, no new cognitive store.
@@ -15,7 +17,7 @@ Companion: [integration plan](2026-11-30-cognitive-polyfill-register-cheapness-i
 - ON = applicability/target population; WHEN = independently evaluable guard; DO = admitted class method/effect. Keep these separable for counterfactual ablation. Different external models need semantic parity/refusal, not nominal equivalence.
 - The virtual tuple bag over the register contract (#2160, EXO-332) is the common medium. **Cheapness is the main question.** Do not trade ordinal reads, borrowed lanes, masks and folds for cognitive object graphs, text, joins or serialization.
 - NARS is an evidence evaluator; not reward or authorization. CE64 plasticity is a later wiring synergy, not a dependency of the first resident loop.
-- Lance-context is the consumer/context/feedback membrane; RolloutDB may retain explicit experiment evidence later, but never becomes canonical truth, a second resident store or persistent W1..63.
+- Lance-context is the consumer/test harness and later receipt membrane, **beside, never inside, the production execution path** ([EXO-351](https://linear.app/exo-red/issue/EXO-351)); a durable receipt store requires write-once and witness admission ([EXO-300](https://linear.app/exo-red/issue/EXO-300), [EXO-287](https://linear.app/exo-red/issue/EXO-287)). Intervention and resident computation stay in lance-graph. RolloutDB experiment evidence is not canonical truth, a second resident store or persistent W1..63.
 
 ```mermaid
 mindmap
@@ -112,4 +114,4 @@ The W coordinate is logical: not a new DR dimension, not a pointer, not a durabl
 
 If a feature needs another tuple bag, chunk store, runtime, per-candidate interpreter, independent position map, fabricated witness, unadmitted Gather, copied full-world rows, or hot-path string/JSON/Arrow conversion, stop. Identify the existing owner and the smallest missing lawful primitive. If it cannot be lowered, report refusal. Never call reward permission, W0 advancement a psychological phase transition, or an evidence log a speculative world.
 
-No code, board status, or ABI changes in this scratchpad. No speed or completed cognitive capability is claimed.
+No code, existing board status, or ABI changes in this scratchpad. EXO-510 and the handoffs above are coordination records only. No speed or completed cognitive capability is claimed.
