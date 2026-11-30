@@ -27,7 +27,9 @@ jobs:
           path: ndarray
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@1.100.1
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
 
       - name: Execute P0/P1 no-skip differential tests
         run: cargo test --manifest-path lance-graph/crates/grammar-constraints-probe/Cargo.toml --test logic_neutrino_p0 -- --nocapture

@@ -25,8 +25,9 @@ jobs:
           ref: master
           path: ndarray
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@1.100.1
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: 1.100.1
           components: clippy
       - name: Record tested substrate
         run: git -C ndarray rev-parse HEAD
