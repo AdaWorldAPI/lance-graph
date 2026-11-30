@@ -16,7 +16,8 @@
 //! are 64-wide lanes read in place at the eligible positions. A candidate's
 //! identity is its bit position, so two candidates cannot share one; the
 //! (row, W) address is read, never built. A production with no W coordinate
-//! is W0.
+//! refers to W0, or later to a `LazyLock` binding that amortizes its W
+//! coordinate once rather than per arbitration.
 
 /// Lanes per arbitration: the 6-bit W coordinate.
 pub const LANES: usize = 64;
