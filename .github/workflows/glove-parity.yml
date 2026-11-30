@@ -28,8 +28,8 @@ jobs:
       - name: Record tested substrate
         run: git -C ndarray rev-parse HEAD
       - name: Format
-        run: cargo +stable fmt --manifest-path lance-graph/crates/lance-graph-glove-parity/Cargo.toml -- --check
+        run: cargo +1.100.1 fmt --manifest-path lance-graph/crates/lance-graph-glove-parity/Cargo.toml -- --check
       - name: Lint
-        run: cargo +stable clippy --manifest-path lance-graph/crates/lance-graph-glove-parity/Cargo.toml --all-targets -- -D warnings
+        run: cargo +1.100.1 clippy --manifest-path lance-graph/crates/lance-graph-glove-parity/Cargo.toml --all-targets -- -D warnings
       - name: Probe Q1/Q2 and negative controls
-        run: cargo +stable test --manifest-path lance-graph/crates/lance-graph-glove-parity/Cargo.toml
+        run: cargo +1.100.1 test --manifest-path lance-graph/crates/lance-graph-glove-parity/Cargo.toml
