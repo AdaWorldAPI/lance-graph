@@ -59,7 +59,7 @@ impl<'a> ThoughtTables<'a> {
     /// branched, discarded, or a stale generation).
     pub fn checkout(&self, head: Head) -> Result<Checkout<'_, 'a>, Refusal> {
         if let Head::Thought(t) = head {
-            self.placement.get(&t).ok_or(Refusal::Unplaced)?;
+            self.placed(t).ok_or(Refusal::Unplaced)?;
         }
         Ok(Checkout { tables: self, head })
     }
@@ -69,7 +69,7 @@ impl<'a> ThoughtTables<'a> {
         let Head::Thought(t) = head else {
             return None;
         };
-        let p = *self.placement.get(&t)?;
+        let p = self.placed(t)?;
         self.tables[p.table().0 as usize]
             .deltas
             .get(&ord)
@@ -79,7 +79,7 @@ impl<'a> ThoughtTables<'a> {
     /// The base ordinals at which `head` holds a delta.
     pub(super) fn delta_ordinals(&self, head: Head) -> impl Iterator<Item = u32> + '_ {
         let owned = match head {
-            Head::Thought(t) => self.placement.get(&t).copied(),
+            Head::Thought(t) => self.placed(t),
             Head::Main => None,
         };
         owned.into_iter().flat_map(move |p| {
@@ -97,7 +97,7 @@ impl<'a> ThoughtTables<'a> {
         let Head::Thought(t) = head else {
             return None;
         };
-        let p = *self.placement.get(&t)?;
+        let p = self.placed(t)?;
         Some((&self.tables[p.table().0 as usize], Self::allowed(p)))
     }
 

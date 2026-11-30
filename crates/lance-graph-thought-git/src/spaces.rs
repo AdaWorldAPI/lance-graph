@@ -47,6 +47,9 @@ pub type ThoughtJob = (ThoughtId, Vec<(AlphaAddr, [u8; 512])>);
 
 /// The table budget.
 pub const MAX_TABLES: usize = 64;
+/// W lanes: CausalEdge64's 6-bit thought layer, 0 = W0 (main), 1..=63 the
+/// resident thoughts. A thought's W coordinate is its slot index.
+pub const LANES: usize = 64;
 /// Bytes per slot: one value tenant.
 pub const SLOT: usize = 16;
 /// Slots per 512-byte row.
@@ -186,6 +189,65 @@ pub fn row_bytes(r: &NodeRow) -> [u8; 512] {
     b
 }
 
+/// One row as a thought sees it, borrowed from [`ThoughtTables::view`]: the
+/// base row and, when the thought changed it, the table's delta restricted to
+/// the slots the thought may see. A slot is read as base XOR delta word;
+/// nothing is copied until a caller asks for bytes.
+#[derive(Clone, Copy)]
+pub struct ThoughtRow<'t> {
+    base: &'t NodeRow,
+    delta: Option<&'t RowDelta>,
+    visible: u32,
+}
+
+impl<'t> ThoughtRow<'t> {
+    /// The base row (W0) underneath.
+    #[must_use]
+    pub fn base(&self) -> &'t NodeRow {
+        self.base
+    }
+
+    /// The slots in which this thought reads differently from the base, one
+    /// bit per slot.
+    #[must_use]
+    pub fn changed(&self) -> u32 {
+        self.delta.map_or(0, |d| d.slots & self.visible)
+    }
+
+    /// Slot `s` (`0..SLOTS`) as this thought sees it, or `None` past the row.
+    #[must_use]
+    pub fn slot(&self, s: usize) -> Option<[u8; SLOT]> {
+        let base = base_slot(self.base, s)?;
+        let Some(d) = self.delta.filter(|_| self.changed() >> s & 1 == 1) else {
+            return Some(*base);
+        };
+        // The delta stores its changed slots in slot order: word `k` is the
+        // `k`-th set bit of `d.slots`.
+        let k = (d.slots & ((1u32 << s) - 1)).count_ones() as usize;
+        let x = u128::from_le_bytes(*base) ^ u128::from_le_bytes(d.words[k]);
+        Some(x.to_le_bytes())
+    }
+
+    /// The whole row into `out`: byte-equal to [`ThoughtTables::read`].
+    pub fn copy_to(&self, out: &mut [u8; 512]) {
+        for (s, chunk) in out.as_chunks_mut::<SLOT>().0.iter_mut().enumerate() {
+            if let Some(b) = self.slot(s) {
+                *chunk = b;
+            }
+        }
+    }
+}
+
+/// Slot `s` of a base row in place: the key, the edge block, or 16 value bytes.
+fn base_slot(r: &NodeRow, s: usize) -> Option<&[u8; SLOT]> {
+    match s {
+        0 => Some(r.key.as_bytes()),
+        1 => Some(r.edges.as_bytes()),
+        _ if s < SLOTS => r.value[(s - 2) * SLOT..(s - 1) * SLOT].try_into().ok(),
+        _ => None,
+    }
+}
+
 /// Who owns a table.
 // At most `MAX_TABLES` of these exist, one per table, so the size of the
 // `Slots` variant (one handle per 16-byte slot) costs nothing worth a box.
@@ -263,7 +325,9 @@ pub enum Written {
 pub struct ThoughtTables<'a> {
     alloc: &'a AlphaAllocation<'a>,
     tables: Vec<Table>,
-    placement: HashMap<ThoughtId, Placement>,
+    /// Placements by W lane: entry `w` is the thought at W coordinate `w`,
+    /// with its generation, so the address is the lane and never a hash key.
+    placement: [Option<(ThoughtId, Placement)>; LANES],
     saccades: HashMap<ThoughtId, AlphaOverlay<'a>>,
     cycle: u32,
 }
@@ -275,7 +339,7 @@ impl<'a> ThoughtTables<'a> {
         Self {
             alloc,
             tables: Vec::new(),
-            placement: HashMap::new(),
+            placement: [None; LANES],
             saccades: HashMap::new(),
             cycle,
         }
@@ -308,7 +372,10 @@ impl<'a> ThoughtTables<'a> {
     /// # Errors
     /// See [`Refusal`].
     pub fn place(&mut self, thought: ThoughtId, p: Placement) -> Result<(), Refusal> {
-        if self.placement.contains_key(&thought) {
+        if usize::from(thought.index) >= LANES {
+            return Err(Refusal::OverBudget);
+        }
+        if self.placed(thought).is_some() {
             return Err(Refusal::AlreadyPlaced);
         }
         let t = self
@@ -331,10 +398,20 @@ impl<'a> ThoughtTables<'a> {
             }
             _ => return Err(Refusal::Occupied),
         }
-        self.placement.insert(thought, p);
+        self.placement[usize::from(thought.index)] = Some((thought, p));
         self.saccades
             .insert(thought, AlphaOverlay::over_shared(self.alloc, self.cycle));
         Ok(())
+    }
+
+    /// The placement of `thought`: the entry at its W lane, if that entry is
+    /// this generation. A slot index reused under a newer generation is a
+    /// different thought and finds nothing.
+    fn placed(&self, thought: ThoughtId) -> Option<Placement> {
+        match self.placement.get(usize::from(thought.index))? {
+            Some((t, p)) if *t == thought => Some(*p),
+            _ => None,
+        }
     }
 
     fn ordinal(&self, addr: AlphaAddr) -> Result<u32, Refusal> {
@@ -378,7 +455,7 @@ impl<'a> ThoughtTables<'a> {
         rung: u8,
         row: &[u8; 512],
     ) -> Result<Written, Refusal> {
-        let p = *self.placement.get(&thought).ok_or(Refusal::Unplaced)?;
+        let p = self.placed(thought).ok_or(Refusal::Unplaced)?;
         let ord = self.ordinal(addr)?;
         let base = self.base_row(ord);
         let mine = Self::allowed(p);
@@ -474,7 +551,7 @@ impl<'a> ThoughtTables<'a> {
     /// # Errors
     /// [`Refusal::Unplaced`] or [`Refusal::Unallocated`].
     pub fn read(&self, thought: ThoughtId, addr: AlphaAddr) -> Result<[u8; 512], Refusal> {
-        let p = *self.placement.get(&thought).ok_or(Refusal::Unplaced)?;
+        let p = self.placed(thought).ok_or(Refusal::Unplaced)?;
         let ord = self.ordinal(addr)?;
         let base = self.base_row(ord);
         let t = &self.tables[p.table().0 as usize];
@@ -488,6 +565,51 @@ impl<'a> ThoughtTables<'a> {
                 Some(d) => d.apply(&base),
             },
         )
+    }
+
+    /// The row as `thought` sees it, read in place: the borrowed base row and
+    /// the borrowed delta, nothing copied and nothing allocated (M2, the
+    /// #2160 register reading). [`read`](Self::read) is its oracle: every
+    /// [`ThoughtRow::slot`] equals the matching 16 bytes of `read`, and
+    /// [`ThoughtRow::copy_to`] writes exactly what `read` returns.
+    ///
+    /// # Errors
+    /// As [`read`](Self::read): a discarded or never-placed handle, including a
+    /// reused slot index under an older generation, is [`Refusal::Unplaced`].
+    pub fn view(&self, thought: ThoughtId, addr: AlphaAddr) -> Result<ThoughtRow<'_>, Refusal> {
+        let p = self.placed(thought).ok_or(Refusal::Unplaced)?;
+        let ord = self.ordinal(addr)?;
+        Ok(ThoughtRow {
+            base: &self.alloc.base()[ord as usize],
+            delta: self.tables[p.table().0 as usize].deltas.get(&ord),
+            visible: Self::allowed(p),
+        })
+    }
+
+    /// The W word of one row: bit `w` is set when the thought at W lane `w`
+    /// reads `addr` differently from the base, one participation bit per lane
+    /// as in a DR64 row. Read from the placements and the deltas in place;
+    /// nothing is built per thought and nothing is allocated. Pair it with
+    /// [`view`](Self::view) to read the slots of a set lane.
+    ///
+    /// # Errors
+    /// [`Refusal::Unallocated`] when `addr` is not in the base: an absent row
+    /// is not a row no thought changed.
+    pub fn changed_lanes(&self, addr: AlphaAddr) -> Result<u64, Refusal> {
+        let ord = self.ordinal(addr)?;
+        let mut word = 0u64;
+        for (w, entry) in self.placement.iter().enumerate() {
+            let Some((_, p)) = entry else { continue };
+            let mine = Self::allowed(*p);
+            if self.tables[p.table().0 as usize]
+                .deltas
+                .get(&ord)
+                .is_some_and(|d| d.slots & mine != 0)
+            {
+                word |= 1 << w;
+            }
+        }
+        Ok(word)
     }
 
     /// The slots in which two thoughts read `addr` differently.
@@ -546,7 +668,8 @@ impl<'a> ThoughtTables<'a> {
     /// # Errors
     /// [`Refusal::Unplaced`] when `thought` has no placement.
     pub fn discard(&mut self, thought: ThoughtId) -> Result<(), Refusal> {
-        let p = self.placement.remove(&thought).ok_or(Refusal::Unplaced)?;
+        let p = self.placed(thought).ok_or(Refusal::Unplaced)?;
+        self.placement[usize::from(thought.index)] = None;
         self.saccades.remove(&thought);
         let mine = Self::allowed(p);
         let t = &mut self.tables[p.table().0 as usize];
@@ -593,7 +716,7 @@ impl<'a> ThoughtTables<'a> {
         owner: MailboxId,
         first_position: u64,
     ) -> Result<Vec<SweepSlot>, Refusal> {
-        let p = *self.placement.get(&thought).ok_or(Refusal::Unplaced)?;
+        let p = self.placed(thought).ok_or(Refusal::Unplaced)?;
         let mine = Self::allowed(p);
         let mut ords: Vec<u32> = self.tables[p.table().0 as usize]
             .deltas
@@ -660,7 +783,7 @@ impl<'a> ThoughtTables<'a> {
             let _ = next.open_table();
         }
         let mut thoughts: Vec<(ThoughtId, Placement)> =
-            self.placement.iter().map(|(&t, &p)| (t, p)).collect();
+            self.placement.iter().flatten().copied().collect();
         thoughts.sort_unstable_by_key(|(t, _)| *t);
         let (mut kept, mut redundant, mut refused) = (0u64, 0u64, 0u64);
         for (t, p) in thoughts {
@@ -710,7 +833,7 @@ impl<'a> ThoughtTables<'a> {
         let alloc = self.alloc;
         let mut by_table: HashMap<usize, (ThoughtId, &RowWrites)> = HashMap::new();
         for (th, rows) in jobs {
-            if let Some(Placement::Table(t)) = self.placement.get(th) {
+            if let Some(Placement::Table(t)) = self.placed(*th) {
                 by_table.insert(t.0 as usize, (*th, rows));
             }
         }
