@@ -68,7 +68,7 @@ Imx paths are under `IdentityManager.Imx/imxweb/projects/`.
 | 17 | PAM credential checkout/checkin, sessions | safeguard-bash `src/new-access-request.sh:107`, `close-access-request.sh:86-92`, `start-access-request-ssh-session.sh:78` | none | SEMANTIC-GAP (request lifecycle) + ADAPTER-GAP (session proxy) |
 | 18 | A2A secret retrieval and push to DevOps vaults | SafeguardDotNet `A2A/SafeguardA2AContext.cs:143`; SafeguardDevOpsService `Logic/MonitoringLogic.cs:425-540` (push), `:612` (reverse flow) | OGAR `ogar-secrets` (tenant credential broker contract; "a Vault adapter is a separate crate") | ADAPTER-GAP |
 | 19 | Credential-change events (SignalR) | `MonitoringLogic.cs:353` `GetPersistentA2AEventListener` | lance-context WAL is the durable intake; no event-listener adapter | ADAPTER-GAP |
-| 20 | Authentication: federated login, MFA (SPS AA hooks authenticate / authorize / session_ended; MFA push/OTP) | safeguard-sessions-plugin-sdk `docs/1.1.2/aa_plugin_aa_plugin.html:437-471`; Safeguard RSTS login in the SDKs | OGAR `ogar-auth` (`federation.rs:257` `establish`: (iss, sub) → canonical user; TOTP, Argon2id), OGAR `ogar-oidc` (ID-token verifier: ES256/EdDSA, RS256 opt-in, no network I/O); report-rs `src/login.rs` (code + PKCE, server-side session, feature `oidc`) | NATIVE for login and second factor; session-gateway hooks UNSUPPORTED |
+| 20 | Authentication: federated login, MFA (SPS AA hooks authenticate / authorize / session_ended; MFA push/OTP) | safeguard-sessions-plugin-sdk `docs/1.1.2/aa_plugin_aa_plugin.html:437-471`; Safeguard RSTS login in the SDKs | OGAR `ogar-auth` (`federation.rs:257` `establish`: (iss, sub) → canonical user; TOTP, Argon2id), OGAR `ogar-oidc` (ID-token verifier: ES256/EdDSA, RS256 opt-in, no network I/O); report-rs `src/login.rs` (code + PKCE, server-side session, feature `oidc`) | NATIVE for login and second factor; session-gateway hooks UNVERIFIED (corrected in pass 2: no scope decision excludes them) |
 | 21 | Scripting / transactional object API | PoSh `PSIdentityManagerUtils` (`New-UnitOfWork`, `Save-UnitOfWork`, `Invoke-ImEvent`) | ON/WHEN/DO is a hypothesis (EXO-489) | SEMANTIC-GAP (event-triggered process semantics) |
 | 22 | Durable decisions and receipts | IM history (`qer/.../rollback/rollback.service.ts:74-85`) | `dir-sim/src/store.rs` (history), `lance-graph-dir-sim-lance` (one verified Lance append per batch); lance-context `wal_watermarks.rs:1` ("never used to authorize a commit or WAL replay") | NATIVE for dir-sim history; lance-context as the observation store is UNVERIFIED (see below) |
 | 23 | Group → role grants as versioned policy | IM AERole assignment (PoSh fixture `PersonInAERole`) | OGAR `ogar-rbac/src/group_policy.rs` (append-only log, `as_of`, provenance; "never" vs "none" kept apart); read by dir-sim `actors.rs:64` `GroupRoles::from_policy` | NATIVE |
@@ -102,3 +102,71 @@ OPEN:
 - Rows 10 and 12 need a read of `bridge_gate.rs` and a run of the rbac parity probe.
 - Whether lance-context or dir-sim-lance owns the durable observation for identity data (row 22).
 - The slice itself is not started.
+
+## Pass 2 (2026-12-01)
+
+**Pins:** lance-graph `8f951de45`, OGAR `2de15e0e7`. One Identity repos as in the table below.
+
+The org listing works now (`gh api search/repositories q=org:OneIdentity`): 73 repos.
+Pass 1 read 11, pass 2 reads 17 more.
+The remaining 45 are not read. Most are Safeguard Sessions plugins (MFA, vaults, ServiceNow, about 25), build and container repos (`bldr`, `Polypkg`, `IdentityManager.Dockerfiles`, `IdentityManager.ContainerImages`, `IdentityManager.NuGet.Cache`), Safeguard SDKs not taken in pass 1 (`safeguard.js`, `safeguard-go`, `safeguard-ansible`, `safeguard-csi-provider`), and two archived repos.
+
+| repo | commit | read |
+|---|---|---|
+| safeguard-mcp | `85413806ac` | partial: source in full, tests counted only |
+| IdentityManager.PoSh-Connector-Generator | `b970f40dcc` | partial: `.resx` and vendored web libs not read |
+| IdentityManager.PoSh-Connector-Guide | `b38581dbb5` | full |
+| IdentityManager.CyberArk | `e95bdab2d4` | partial: sync project schema types only |
+| IdentityManager.CIEMForAzure | `fe36ada43a` | README only; the rest is zip transports |
+| IdentityManager.SIEMEventFeed | `578670f49e` | full (text); the message builder is inside a zip |
+| IdentityManager.LogInsights | `29db2c751d` | partial: detectors read, UI and datastore not |
+| IdentityManager.ApiSdk | `ec54efc0cd` | full |
+| ActiveRoles-Safeguard-JIT-Access | `43acd6862e` | full |
+| active-roles-assessment-script | `ba4cd2afee` | full |
+| active-roles-assessment-dashboard | `df3b564e13` | partial: 8 of 715 files |
+| OneIdentity-Password-Manager-OneLogin-Integration | `2299006e60` | full except the MAML help duplicate |
+| Password-Manager-PwnedPasswords-Checker-with-HIBP | `a62eb51666` | full |
+| SafeguardPowerBI | `d685181caf` | full (text) |
+| IdentityManager.IGARiskDashboard | `5bbed4a74a` | README only; the report is a `.pbit` |
+| safeguard-discovery | `3e5ce0e9e8` | full |
+| BehaviorDrivenGovernance | `30c517069c` | full (text) |
+
+None of the 17 has a test project except safeguard-mcp (617 test attributes in 69 files, counted, not read) and the generator's regression script (28 assertions).
+
+### Rows 10 and 12, closed from pass 1
+
+- **Row 10.** `lance-graph-contract/src/bridge_gate.rs` is not an access-request candidate. It gates cross-tenant cognitive operations (`CognitiveOpKind`: `L6Delegation`, `L8Integration`, `QualiaWrite`, `MetaWordCommit`, `:41-50`) with `Allow`/`Deny`/`Escalate` (`:73-77`). It has no request, cart, approver or state. Row 10 stays SEMANTIC-GAP and the gate is withdrawn as a candidate.
+  - One Identity evidence added: safeguard-mcp opens a request only after checking it against `Me/RequestEntitlements` and fails closed (`SafeguardOpenAccessRequestTool.cs:101-103`). It waits up to 5 s for auto-approval (`:170`). Closing dispatches Cancel / CheckIn / Close / Acknowledge from the request's state and refuses a caller who is neither the requester nor a policy admin (`CloseAccessRequestPlanner.cs:110-114`).
+  - The SIEM feed shows the request states Identity Manager has: `OrderProduct`, `Granted`, `Assigned`, `Dismissed`, and approval against the recommendation (`CEF_TableScripts.vb:44-62`).
+- **Row 12.** `PROBE-OGAR-RBAC-AUTHORIZE` exists and passes: `cargo test -p lance-graph-rbac probe_ogar_rbac_authorize`, 1 passed (`lance-graph-rbac/src/authorize.rs:850`). It shows the classid-keyed `authorize` gives the same decision, deny reason included, as the string-keyed `Policy::evaluate` over a fixed SMB corpus. It does not compare against `ogar-rbac`'s authority or against any One Identity behaviour. Verdict: NATIVE; kernel re-keying parity VERIFIED; parity with the OGAR authority UNVERIFIED.
+
+### New evidence on existing rows
+
+| # | One Identity evidence (pass 2) | lance-graph side | verdict |
+|---|---|---|---|
+| 2 | PowerShell connector definition: schema classes with `IsUniqueKey`, `IsMandatory`, `IsMultivalue`, `IsRevision`, a listing command per class, and Insert/Update/Delete command sequences with conditions (`PoSh-Connector-Guide/README.md:1152-1896`, sample Graph connector; generator model `PowershellConnectorDefinition.cs:21`). CyberArk SCIM schema types `Container`, `ContainerPermission`, `Group`, `PrivilegedData`, `User` and the `UNS*B` mirror classes (`CyberArk SCIM Synchronization 2.projshell:460-1172`). CIEM for Azure syncs management groups, subscriptions, resource groups, resources, roles and role assignments (`CIEMForAzure/README.md:5-12`). Privileged account discovery in SQL Server, MySQL, PostgreSQL, Oracle, iDRAC, iLO; asset discovery in AWS, Azure, ESX, Hyper-V, ServiceNow (`safeguard-discovery/src/*.psm1`; its README says Safeguard now includes this). | per target system | ADAPTER-GAP per target; the declarative connector shape is a reference for an adapter contract |
+| 4 | Active Roles assessment reads dynamic groups and flags expensive ones (`accountNameHistory` count ≥ 1000, `Get-ARAssessmentReport.ps1:1145`) and rules whose GUIDs no longer resolve (`:291`, `:310`). | dir-sim dynamic roles (pass 1) | evidence only; no verdict change |
+| 6, 26 | The assessment dashboard declares its checks as data: JSON KPI definitions over AD and Active Roles attributes, e.g. krbtgt password age, `minPwdLength < 12`, lockout off or above 10, `PasswordNotRequired`, reversible encryption, delegation to Everyone / Authenticated Users / Domain Users (`ActiveDirectory.definitions.json:657-1600`, `ActiveRoles.definitions.json:1191-1303`). 8 of 715 files read. | `lance-graph-report` folds | NATIVE algebra; the AD hygiene KPI set is UNVERIFIED |
+| 9 | Usage-driven attestation: last login per user and app from OneLogin events of type 8 is written to `CCC_LastUsedDate`; an attestation policy recommends revoking apps unused for 90 days (`BehaviorDrivenGovernance/CCC Update LastUsed Date Script.txt:121-135`, README `:140-152`). | none read | UNVERIFIED |
+| 13 | IGA risk dashboard scope: high-risk users, overdue attestations, inactive accounts with activity, long-unused accounts, data quality (`IGARiskDashboard/README.md:8-14`). The report itself is a `.pbit`, not read. | pass 1 | UNVERIFIED |
+| 15 | Safeguard Power BI connector: entitlement reports per account, asset and user, ownership reports, failed task reports, audit logs (`SafeguardPasswords/Src/Modules/Constants.pqm:44-75`). Its "Discovered Services" table looks up `Endpoints[DiscoveredServices]` (`SafeguardPasswords.pq:107`), but `Endpoints` defines only `DiscoveredService` (`Constants.pqm:22`). | `lance-graph-report`; report-rs | NATIVE algebra; report set UNVERIFIED |
+| 17 | Credential release split by audience: block 1 (assistant) metadata only, block 2 (user) the plaintext (`SafeguardRetrieveCredentialTool.cs:164-176`). The generic API tool refuses credential endpoints before any I/O (`SafeguardApiTool.cs:860-868`). | none found | SEMANTIC-GAP |
+| 18, 19 | JIT privilege: a Windows service subscribes to Safeguard access-request events over SignalR (`ServiceInit.cs:95-106`). `AccessRequestAvailable` sets an Active Roles virtual attribute to true; every other event sets it to false (`Service.cs:113-121`). No duration is read; revocation follows the events. | grep for `expires_at`, `valid_until`, `not_after`, `time-bound`, `just-in-time`, `JIT` in `lance-graph-rbac/src`, `lance-graph-dir-sim/src`, OGAR `ogar-rbac/src`, `ogar-auth/src`: no matches | SEMANTIC-GAP as searched |
+| 20 | Password Manager MFA through OneLogin (device select, push or OTP, `PWM_OneLogin_MFA_Authentication_2_Authenticate_Device.ps1:112-137`). Breach check against Have I Been Pwned sends only the first 5 hex characters of the SHA-1 hash (`compromised_password_checker.ps1:91-98`). | `ogar-oidc`, `ogar-auth` (pass 1) | UNVERIFIED (MFA and the breach check were not compared) |
+| 21 | Identity Manager API server plugins declare routes with `Method.Define("…")`, opt out of authentication with `AllowUnauthenticated()`, and gate on a program function with `CheckFeaturePlugin("ApiServer_Admin")` (`ApiSdk/doc/03-definition-api.md:406-470`). | pass 1 | evidence only |
+
+### New rows
+
+| # | capability | One Identity evidence | lance-graph side | verdict |
+|---|---|---|---|---|
+| 27 | SIEM event feed | Identity Manager table scripts emit CEF over syslog for access requests (10-14), attestation (20-22), compliance violations and exceptions (30-32), logins and high-risk flags (40-41) (`SIEMEventFeed/CEF_TableScripts.vb:9-113`). | `lance-graph-callcenter/src/unified_audit.rs`: merkle-chained `UnifiedAuditEvent` per authorization decision, JSONL or Lance sinks. No CEF or syslog output found (grep `CEF`, `syslog`, `siem` in `crates/**/*.rs`). | ADAPTER-GAP (CEF/syslog) and SEMANTIC-GAP (lifecycle events are not emitted, only decisions) |
+| 28 | MCP server for agents | safeguard-mcp: 9 tools (`Safeguard_Connect`, `_Disconnect`, `_Discover`, `_Execute`, `_Schema`, `_Reference`, `_OpenAccessRequest`, `_CloseAccessRequest`, `_RetrieveCredential`), stdio with device-code or PKCE login, HTTP with a bearer relay and an OAuth 2.1 bridge, secrets scrubbed from logs (`Tools/*.cs`, `OAuth/*`, `Logging/SecretRedactor.cs`). | No MCP server found (grep `tools/list`, `"jsonrpc"`, `McpServer`, `rmcp` in `crates/**/*.rs` and `Cargo.toml`). | ADAPTER-GAP as searched |
+| 29 | Operator log analysis | LogInsights parses Identity Manager NLog and Jobservice logs and detects sync runs, connector activity, sync journals, job steps and SQL statements over 2 s or transactions over 90 s (`Detectors/SQLStatementDetector.cs:15-16`). | not compared | UNVERIFIED (not compared) |
+
+### OPEN after pass 2
+
+- 45 repos unread (listed above). The Sessions plugins matter only for row 20.
+- Not read inside harvested repos: the assessment dashboard's C# evaluator and 707 other files, the CyberArk sync project beyond its schema types, everything packaged as zip, `.pbit`, `.docx` or video.
+- Row 22 ownership (lance-context or dir-sim-lance) is still undecided.
+- The 11,000-identity slice is not started.
+- `docs.oneidentity.com` is still not read.
