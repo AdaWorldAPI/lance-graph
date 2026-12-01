@@ -47,6 +47,59 @@ REVISIT WHEN: §9 PR 6 shows a verified cheaper equivalent derivation selected d
 
 **Amendment (operator, 2026-11-30, after slice 1): the candidate identity is the W coordinate.** ThoughtGit is one more 64-bit lane over the DR64 row, and CausalEdge64's 6-bit W field (bits 53-58) is the implicit column address. The (row, W) address is read, never built. `arbitrate` therefore takes `Lanes`: three `u64` masks over W (`present`, `eligible`, `evaluated`) and two borrowed 64-wide score lanes. Selection visits only the eligible bits, and a refusal names the lowest offending lane. A production with no W coordinate refers to W0, or later to a `LazyLock` binding that amortizes its W coordinate once rather than per arbitration. The id list, the `rule_id` uniqueness check and the stack sort from slice 1 (#2247) are removed: duplicates cannot be expressed when identity is a bit. M2 follows the same shape, a per-row `u64` over W plus a read addressed by (w, ordinal), never a per-thought list.
 
+**Amendment (operator, 2026-12-01): thinking is algebra over DR³ + implicit W + CE64; certification replaces argmax.** WORKING-MODEL, reached in session and recorded here before any code. Where it conflicts with earlier text in this plan, this amendment wins.
+
+- **The space.** Thoughts operate on DR³: Identity × Property × Predicate (`Extent`, dt64 `dr.rs:94-134`), read in place as 64-row bitplanes. The 64 thoughts are one more 64-wide dimension of it, like a dimension table in a star schema. The address (cell, W) is read, never built.
+- **W is implicit: it is the register in scope, not a stored lane.** CausalEdge64 is the ISA register contract. While a thought is in scope, the 6 W bits of its CE64 (bits 53-58) say which of W0..63 it is, the way an address-space id in a CPU register says which address space a memory access resolves in. Every read and write issued in that scope resolves against that W slice. Where a W slice holds nothing, the read falls back to W0. A production with no W refers to W0, or to a `LazyLock` binding that amortizes its W once. Nothing about W is stored per row, and a thought's identity is its register value, never a spelled id.
+- **CE64 is the instruction word** (causal-edge `layout.rs`).
+
+  | bits | field |
+  |---|---|
+  | 0-23 | S, P, O |
+  | 24-31 | frequency |
+  | 32-39 | confidence |
+  | 40-42 | causal |
+  | 43-45 | orientation |
+  | 46-49 | inference mantissa: direction × NARS rule (deduction/abduction, induction, revision, synthesis, intervention/counterfactual) |
+  | 50-52 | plasticity |
+  | 53-58 | W |
+  | 59-63 | epistemic state: topology at 59-60, certification at 61-63 |
+
+  Any query over it is an ABI filter, `(word & care) == pattern`, which is mask-risc `MatchU64` (`ir.rs:157`) over the edge lane as stored. No field is decoded into an object.
+- **A thought step is a fold.**
+  - The premises `A→B` and `B→C` are DR planes. Deduction is `P₁ ∘ P₂` (`relcomp::compose`: one OR per set bit). Induction and abduction compose against a transpose, and revision merges two truths for one cell.
+  - The inference mantissa selects the rule, the result's truth bits come from the NARS truth function of the inputs, and the result is written in scope at the register's W.
+  - An intervention `do(x)` is a new register W' plus one set row, then a closure over W'.
+  - Predictive branching is the same step under up to 63 W values, each a slice of the same planes.
+- **The coordinate algebra is implicit law (#2160).** `bind_law` declares a law lane; stacked laws fold into one `LawProgram` at bind time, and `borrow_law_bound` reads `law.apply(key[i])` for one multiply-add per position, or nothing for the identity, with no value stored (dt64 `lane.rs:765-812`). Coordinate maps between slices and the move between W0 and a branch's view are therefore free at read. A law is affine mod m over one key lane today, so relational compose and truth combination stay explicit folds, at nanoseconds to microseconds.
+- **Certification replaces argmax.**
+  - Two candidates never compete in one cell: each conclusion is its own edge (S, P, O) at its own W, with its own truth and epistemic state.
+  - Deciding means that verification or evaluation promotes the certification bits (61-63) of the edge it confirmed. Crossing the Rubicon is that epistemic transition in the word.
+  - Downstream selection is an ABI filter, `certification == certified` (with S/P/O and W as needed), never a maximum. Unconfirmed edges stay hypotheses at their W.
+  - Frequency and confidence order things only where NARS revision needs them, and that is a field operation.
+  - ACT-R `arbitrate` (#2249/#2250) remains only where no certification exists yet and something must be tried first. M1, an ACT-R argmax over masks, is superseded and not pursued.
+- **Lance-context is repurposed.** Its chunks are rows of the register (#2160): aligned lanes at one ordinal, never objects. A context (a session, a question, a thought's view) is a virtual tuple bag over that register (register-contract C6). The git verbs are the familiar surface:
+  - `branch` puts a new W register in scope;
+  - `add` writes in scope;
+  - `checkout` reads the W slice with W0 fallback;
+  - `diff` folds two W values;
+  - `merge`/`rebase` is `refold`/`rebase`;
+  - `log`/`blame` reads versions;
+  - `commit` is the only durable write.
+
+  The witness for each row is the in-scope CE64 W, so the spelled `ThoughtEventId` (`"thought:{w}:{t}"`, LC #8) goes away.
+- **The cost asymmetry is the purpose.** A durable write costs about 150 ms, a resident row 1.5-150 ns, and a bag about 15 µs (all relayed, unreproduced). One write therefore buys roughly 10⁴ bag-level or 10⁶-10⁸ row-level steps. The deterministic substrate spends that budget on multi-dimensional chains of thought, interventions, syllogism synthesis and predictive branching in memory, and only the certified conclusion pays the write.
+- **Withdrawn in reaching this model** (kept here so they are not re-proposed):
+  - the slice-3 lab-class design (hand-written variants, a hand-written scalar oracle, string facts);
+  - a `SlotPool`↔`ThoughtTables` join;
+  - a per-table presence map: presence is a `MatchU64` fold;
+  - a `w` lane on xlog `DeltaLog`, or a per-row witness lane: W is the register in scope;
+  - ThoughtGit as a new `LaneSource`.
+- **OPEN**
+  - Generation: the 6 W bits carry no generation, so a recycled W must not inherit the old thought's edges. Discard clears them today, and D-TGB-2 is queued.
+  - Which component performs the certification transition, and under which verification.
+  - The lance-context refactor itself, which needs an EXO-351 boundary update: lance-context becomes the git-verb surface, while execution stays in lance-graph's substrate.
+
 **Future horizon (preserved, none a prerequisite).** Application and falsification environments: Helix/Flipper, Go, Crossword, Checkers and Chess through OGAR-Loco and Blockly/Scratch. Synergies: COCA, CAM-PQ96, ARM discovery, ScentLearner, NSL, ONNX/TFLite, CE64 plasticity.
 
 Sections 1–8 below are the full reconciliation as first drafted, kept intact. Where they conflict with §0, §0 wins. §9 is replaced.
