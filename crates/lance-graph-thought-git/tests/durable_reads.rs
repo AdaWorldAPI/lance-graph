@@ -141,18 +141,23 @@ async fn appended_images(path: &str, since: u64, at: u64) -> BTreeMap<u64, Vec<u
     images(&batches)
 }
 
-/// The image rows Lance's `delta()` reports as inserted after `since`.
-async fn delta_inserted_images(path: &str, since: u64) -> BTreeMap<u64, Vec<u8>> {
+/// Lance's `delta()` "inserted rows" after `since`: the image rows on
+/// success, or Lance's error text.
+async fn delta_inserted_images(path: &str, since: u64) -> Result<BTreeMap<u64, Vec<u8>>, String> {
     let ds = Dataset::open(path).await.unwrap();
-    let delta = ds.delta().compared_against_version(since).build().unwrap();
+    let delta = ds
+        .delta()
+        .compared_against_version(since)
+        .build()
+        .map_err(|e| e.to_string())?;
     let batches: Vec<_> = delta
         .get_inserted_rows()
         .await
-        .unwrap()
+        .map_err(|e| e.to_string())?
         .try_collect()
         .await
-        .unwrap();
-    images(&batches)
+        .map_err(|e| e.to_string())?;
+    Ok(images(&batches))
 }
 
 /// FAILS IF: the image rows a landed version added, read from Lance's
@@ -240,16 +245,22 @@ fn durable_diff_equals_what_lance_versions_hold() {
         assert_eq!(appended_images(&path, v0, v1).await, want1, "v0..v1");
         assert_eq!(appended_images(&path, v0, v2).await, both, "v0..v2");
 
-        // Lance's `delta()` agrees only from the empty store. The cycle store
-        // is created without stable row ids, so every row reports
-        // `_row_created_at_version = 1` and `delta()` cannot separate two
-        // later versions (measured 2026-11-28). Pinned both ways: this fails
-        // when the store gains row-version tracking, and then the line below
-        // should become `want2`.
-        assert_eq!(delta_inserted_images(&path, v0).await, both, "delta v0..v2");
-        assert!(
-            delta_inserted_images(&path, v1).await.is_empty(),
-            "delta v1..v2"
-        );
+        // Lance's `delta()` cannot serve this store. It is created without
+        // stable row ids. On lance 14.0.2 `delta()` answered anyway, wrongly
+        // for later versions: every row reported `_row_created_at_version = 1`,
+        // so v0..v2 returned `both` and v1..v2 returned nothing (measured
+        // 2026-11-28). Lance 15.0.0 refuses instead (`InvalidInput`: "row
+        // changes require stable row ids", `lance-15.0.0/src/dataset/delta.rs`
+        // :574), from any base (measured 2026-12-02). Pinned: this fails when
+        // the store gains stable row ids or Lance changes the refusal; then
+        // v1..v2 should equal `want2`. The durable diff above, read from the
+        // versions' fragments, is the path that works.
+        for since in [v0, v1] {
+            let got = delta_inserted_images(&path, since).await;
+            assert!(
+                got.as_ref().is_err_and(|e| e.contains("stable row ids")),
+                "delta v{since}..v2: expected Lance 15's stable-row-id refusal, got {got:?}"
+            );
+        }
     });
 }
