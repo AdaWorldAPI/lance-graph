@@ -28,9 +28,10 @@
 //!   projection over the compacted latest scan (versions from the receipt)
 //!   selects exactly that row set.
 //! - **G3 `temporal.rs` edge cases**, exact outputs:
-//!   1. a reference equal to the compaction's own version (a version no cycle
-//!      owns): earlier cycles Contemporary, later ones Anachronistic (Spoiler
-//!      under rung 9);
+//!   1. a reference equal to each version the compaction commits (versions no
+//!      cycle owns; lance 14 commits two, `ReserveFragments` then `Rewrite`):
+//!      earlier cycles Contemporary, later ones Anachronistic (Spoiler under
+//!      rung 9);
 //!   2. a row whose cycle has no receipt entry (crash between commit and
 //!      receipt): see the finding in `g3_2_*` — `temporal.rs` has no input for
 //!      "version unknown", so the rule lives in the receipt join;
@@ -66,8 +67,8 @@ use futures::TryStreamExt;
 use lance::dataset::optimize::{compact_files, CompactionOptions};
 use lance::dataset::{Dataset, WriteMode, WriteParams};
 use lance_graph_planner::temporal::{
-    deinterlace_indices, local_trajectories_indices, DeinterlaceRow, LanceVersion,
-    LocalCausalRow, NoDeps, QueryReference,
+    deinterlace_indices, local_trajectories_indices, DeinterlaceRow, LanceVersion, LocalCausalRow,
+    NoDeps, QueryReference,
 };
 
 type MailboxId = u32;
@@ -240,10 +241,7 @@ impl DeinterlaceRow for Joined<'_> {
 /// The receipt join. A row whose cycle has no receipt entry is NOT joined: it
 /// has no version, and `temporal.rs` offers no input meaning "version
 /// unknown" (see `g3_2_*`). Returns the joined rows and the orphans.
-fn join<'a>(
-    rows: &'a [Row],
-    receipt: &BTreeMap<u64, u64>,
-) -> (Vec<Joined<'a>>, Vec<&'a Row>) {
+fn join<'a>(rows: &'a [Row], receipt: &BTreeMap<u64, u64>) -> (Vec<Joined<'a>>, Vec<&'a Row>) {
     let mut joined = Vec::with_capacity(rows.len());
     let mut orphans = Vec::new();
     for r in rows {
@@ -371,14 +369,21 @@ async fn proposal_c_cycle_id_survives_partial_compaction() {
 
     let pre_scan = scan(&ds).await;
     let pre_frags = fragment_ids(&ds);
-    assert_eq!(pre_frags.len() as u64, CYCLES, "precondition: one fragment per cycle");
+    assert_eq!(
+        pre_frags.len() as u64,
+        CYCLES,
+        "precondition: one fragment per cycle"
+    );
     assert_eq!(pre_scan.len() as u64, CYCLES * ROWS_PER_CYCLE);
 
     // G2 setup: full contents at four old versions, before compaction.
     let probe_versions: Vec<u64> = [0u64, 5, 11, 15].iter().map(|c| receipt[c]).collect();
     let mut before: BTreeMap<u64, Vec<Row>> = BTreeMap::new();
     for &v in &probe_versions {
-        before.insert(v, scan(&ds.checkout_version(v).await.expect("checkout")).await);
+        before.insert(
+            v,
+            scan(&ds.checkout_version(v).await.expect("checkout")).await,
+        );
     }
 
     // The young fragments: written by cycles >= HORIZON. Since the probe writes
@@ -426,6 +431,28 @@ async fn proposal_c_cycle_id_survives_partial_compaction() {
     let m = compact_files(&mut ds, opts, None).await.expect("compact");
     let t_compact = t.elapsed();
     let v_compact = ds.version().version;
+    // Every version from the last cycle to the compaction commit, with the
+    // operation that made it — the "versions without a cycle" G3.1 is about.
+    for v in receipt[&(CYCLES - 1)] + 1..=v_compact {
+        let at = ds.checkout_version(v).await.expect("checkout");
+        let op = at
+            .read_transaction()
+            .await
+            .ok()
+            .flatten()
+            .map(|t| {
+                let s = format!("{:?}", t.operation);
+                s.split(|c: char| !c.is_alphanumeric())
+                    .next()
+                    .unwrap_or("")
+                    .to_string()
+            })
+            .unwrap_or_else(|| "<no transaction file>".into());
+        eprintln!(
+            "G3.1 version v{v} (no cycle): {} fragments, op = {op}",
+            at.get_fragments().len()
+        );
+    }
     let post_frags = fragment_ids(&ds);
     let post_scan = scan(&ds).await;
     eprintln!(
@@ -481,7 +508,11 @@ async fn proposal_c_cycle_id_survives_partial_compaction() {
             BTreeSet::new()
         };
         let written: BTreeSet<Row> = at_v.difference(&at_prev).copied().collect();
-        let tagged: BTreeSet<Row> = post_set.iter().filter(|r| r.cycle_id == c).copied().collect();
+        let tagged: BTreeSet<Row> = post_set
+            .iter()
+            .filter(|r| r.cycle_id == c)
+            .copied()
+            .collect();
         assert_eq!(
             written, tagged,
             "G1b FAIL: rows tagged cycle {c} are not the rows version v{v} wrote"
@@ -519,7 +550,10 @@ async fn proposal_c_cycle_id_survives_partial_compaction() {
     // ── G3.3: ties within a cycle, deinterlace order across compaction ──────
     let (joined_pre, _) = join(&pre_scan, &receipt);
     let at_latest = QueryReference::at(v_compact, 0);
-    let ids_pre = identities(&joined_pre, &deinterlace_indices(&joined_pre, &at_latest, &NoDeps));
+    let ids_pre = identities(
+        &joined_pre,
+        &deinterlace_indices(&joined_pre, &at_latest, &NoDeps),
+    );
     let mut post_for_order = post_scan.clone();
     if disabled("tie_order") {
         post_for_order = reorder_within_cycles(&post_for_order);
@@ -544,13 +578,22 @@ async fn proposal_c_cycle_id_survives_partial_compaction() {
     // scan-order result, and the stream_position tie-break does not.
     let reordered = reorder_within_cycles(&post_scan);
     let (joined_re, _) = join(&reordered, &receipt);
-    let ids_re = identities(&joined_re, &deinterlace_indices(&joined_re, &at_latest, &NoDeps));
+    let ids_re = identities(
+        &joined_re,
+        &deinterlace_indices(&joined_re, &at_latest, &NoDeps),
+    );
     assert_ne!(
         ids_re, ids_pre,
         "can-fire: a within-cycle reorder must change the scan-order deinterlace output"
     );
-    let ids_sp_pre = identities(&joined_pre, &deinterlace_with_stream_position(&joined_pre, &at_latest));
-    let ids_sp_re = identities(&joined_re, &deinterlace_with_stream_position(&joined_re, &at_latest));
+    let ids_sp_pre = identities(
+        &joined_pre,
+        &deinterlace_with_stream_position(&joined_pre, &at_latest),
+    );
+    let ids_sp_re = identities(
+        &joined_re,
+        &deinterlace_with_stream_position(&joined_re, &at_latest),
+    );
     assert_eq!(
         ids_sp_re, ids_sp_pre,
         "the (version, stream_position) key must be invariant under a within-cycle reorder"
@@ -602,25 +645,40 @@ async fn proposal_c_cycle_id_survives_partial_compaction() {
         "precondition: the compaction version v{v_compact} belongs to no cycle"
     );
     let (joined, orphans) = join(&latest, &receipt);
-    let gap_ref = if disabled("gap_classify") { v_compact + 1 } else { v_compact };
-    for (rung, late_status) in [
-        (0u8, lance_graph_planner::temporal::TemporalStatus::Anachronistic),
-        (9u8, lance_graph_planner::temporal::TemporalStatus::Spoiler),
-    ] {
-        let q = QueryReference::at(gap_ref, rung);
-        for j in &joined {
-            let want = if j.row.cycle_id < CYCLES {
-                lance_graph_planner::temporal::TemporalStatus::Contemporary
-            } else {
-                late_status
-            };
-            assert_eq!(
-                lance_graph_planner::temporal::classify(j.version, 0, &q),
-                want,
-                "G3.1 FAIL: cycle {} (v{}) at ref v{gap_ref} rung {rung}",
-                j.row.cycle_id,
-                j.version
-            );
+    let gap_versions: Vec<u64> = (receipt[&(CYCLES - 1)] + 1..=v_compact).collect();
+    assert_eq!(
+        gap_versions.len(),
+        2,
+        "lance 14 compaction commits ReserveFragments + Rewrite: two cycle-less versions"
+    );
+    for &gap in &gap_versions {
+        let gap_ref = if disabled("gap_classify") {
+            v_compact + 1
+        } else {
+            gap
+        };
+        for (rung, late_status) in [
+            (
+                0u8,
+                lance_graph_planner::temporal::TemporalStatus::Anachronistic,
+            ),
+            (9u8, lance_graph_planner::temporal::TemporalStatus::Spoiler),
+        ] {
+            let q = QueryReference::at(gap_ref, rung);
+            for j in &joined {
+                let want = if j.row.cycle_id < CYCLES {
+                    lance_graph_planner::temporal::TemporalStatus::Contemporary
+                } else {
+                    late_status
+                };
+                assert_eq!(
+                    lance_graph_planner::temporal::classify(j.version, 0, &q),
+                    want,
+                    "G3.1 FAIL: cycle {} (v{}) at ref v{gap_ref} rung {rung}",
+                    j.row.cycle_id,
+                    j.version
+                );
+            }
         }
     }
     let strict_gap = deinterlace_indices(&joined, &QueryReference::at(v_compact, 0), &NoDeps);
@@ -630,7 +688,7 @@ async fn proposal_c_cycle_id_survives_partial_compaction() {
         "G3.1: a Strict reader at the compaction version sees exactly the pre-compaction cycles"
     );
     eprintln!(
-        "G3.1 PASS: ref = compaction v{v_compact}: cycles 0..{CYCLES} Contemporary, {LATE_CYCLES:?} \
+        "G3.1 PASS: ref = each compaction version {gap_versions:?}: cycles 0..{CYCLES} Contemporary, {LATE_CYCLES:?} \
          Anachronistic (rung 0) / Spoiler (rung 9)"
     );
 
@@ -687,7 +745,11 @@ async fn proposal_c_cycle_id_survives_partial_compaction() {
         ns,
         joined.len(),
         sink / iters as usize,
-        if cfg!(debug_assertions) { "debug" } else { "release" }
+        if cfg!(debug_assertions) {
+            "debug"
+        } else {
+            "release"
+        }
     );
 }
 
@@ -760,12 +822,11 @@ async fn stable_row_id_control_arm() {
     .await
     .expect("compact");
     let after = read(ds.clone()).await;
-    assert!(fragment_ids(&ds).len() < pre.len(), "CONTROL: compaction rewrote nothing");
-    let mismatch = |rows: &[(u64, u64)]| {
-        rows.iter()
-            .filter(|(c, v)| receipt[c] != *v)
-            .count()
-    };
+    assert!(
+        fragment_ids(&ds).len() < pre.len(),
+        "CONTROL: compaction rewrote nothing"
+    );
+    let mismatch = |rows: &[(u64, u64)]| rows.iter().filter(|(c, v)| receipt[c] != *v).count();
     eprintln!(
         "CONTROL (stable row ids ON): _row_created_at_version != receipt[cycle_id] for {} rows \
          before compaction, {} after, of {}",
@@ -773,7 +834,11 @@ async fn stable_row_id_control_arm() {
         mismatch(&after),
         after.len()
     );
-    assert_eq!(mismatch(&before), 0, "Lance's created-at version agrees with the receipt");
+    assert_eq!(
+        mismatch(&before),
+        0,
+        "Lance's created-at version agrees with the receipt"
+    );
     assert_eq!(
         mismatch(&after),
         0,

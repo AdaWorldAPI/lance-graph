@@ -965,7 +965,11 @@ mod tests {
             Row::new(300, 2, None),      // key (300, 300), tag: second legacy
         ];
         let ix = deinterlace_indices(&rows, &v_ref, &NoDeps);
-        assert_eq!(ix, vec![1, 0, 2], "tie on hlc decided by version; full tie keeps input order");
+        assert_eq!(
+            ix,
+            vec![1, 0, 2],
+            "tie on hlc decided by version; full tie keeps input order"
+        );
         let swapped = vec![rows[2].clone(), rows[1].clone(), rows[0].clone()];
         let out = deinterlace(&swapped, &v_ref, &NoDeps);
         assert_eq!(
@@ -980,16 +984,29 @@ mod tests {
     fn deinterlace_degenerate_inputs() {
         let v_ref = QueryReference::at(10, 0);
         // Empty input: empty output, both layers.
-        assert_eq!(deinterlace_indices(&Vec::<Row>::new(), &v_ref, &NoDeps), Vec::<u32>::new());
+        assert_eq!(
+            deinterlace_indices(&Vec::<Row>::new(), &v_ref, &NoDeps),
+            Vec::<u32>::new()
+        );
         assert!(local_trajectories_indices(&Vec::<CausalRow>::new()).is_empty());
         // Single row: admitted → [0]; not admitted → [].
-        assert_eq!(deinterlace_indices(&[Row::new(10, 0, None)], &v_ref, &NoDeps), vec![0]);
+        assert_eq!(
+            deinterlace_indices(&[Row::new(10, 0, None)], &v_ref, &NoDeps),
+            vec![0]
+        );
         assert_eq!(
             deinterlace_indices(&[Row::new(11, 0, None)], &v_ref, &NoDeps),
             Vec::<u32>::new()
         );
-        let one = [CausalRow { owner: 3, seq: 9, tag: "only" }];
-        assert_eq!(local_trajectories_indices(&one), BTreeMap::from([(3, vec![0])]));
+        let one = [CausalRow {
+            owner: 3,
+            seq: 9,
+            tag: "only",
+        }];
+        assert_eq!(
+            local_trajectories_indices(&one),
+            BTreeMap::from([(3, vec![0])])
+        );
     }
 
     /// D-LNC-5c G3.5: `knowable_from > ref` is Unknowable in EVERY mode, even
@@ -998,10 +1015,22 @@ mod tests {
     fn knowable_after_ref_is_unknowable_in_every_mode() {
         for rung in [0u8, 5, 9] {
             let q = QueryReference::at(10, rung);
-            assert_eq!(classify(5, 11, &q), TemporalStatus::Unknowable, "rung {rung}");
-            assert_eq!(classify(15, 11, &q), TemporalStatus::Unknowable, "rung {rung}");
+            assert_eq!(
+                classify(5, 11, &q),
+                TemporalStatus::Unknowable,
+                "rung {rung}"
+            );
+            assert_eq!(
+                classify(15, 11, &q),
+                TemporalStatus::Unknowable,
+                "rung {rung}"
+            );
             // Boundary: knowable_from == ref is knowable.
-            assert_eq!(classify(5, 10, &q), TemporalStatus::Contemporary, "rung {rung}");
+            assert_eq!(
+                classify(5, 10, &q),
+                TemporalStatus::Contemporary,
+                "rung {rung}"
+            );
             assert!(deinterlace_indices(&[Row::new(5, 11, None)], &q, &NoDeps).is_empty());
         }
     }
@@ -1012,7 +1041,10 @@ mod tests {
     /// admits exactly the rows at or below it. Two-sided: neither is vacuous.
     #[test]
     fn at_latest_default_vs_explicit_horizon() {
-        let rows: Vec<Row> = [3u64, 7, 12, 20].iter().map(|&v| Row::new(v, 0, None)).collect();
+        let rows: Vec<Row> = [3u64, 7, 12, 20]
+            .iter()
+            .map(|&v| Row::new(v, 0, None))
+            .collect();
         assert_eq!(
             deinterlace_indices(&rows, &QueryReference::default(), &NoDeps),
             vec![0, 1, 2, 3]
