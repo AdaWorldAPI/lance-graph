@@ -1240,6 +1240,10 @@ impl LanceCycleWriter {
 // `LanceCycleWriter::open` over the same path), never an in-memory echo.
 // ---------------------------------------------------------------------------
 
+/// D-LNC-5d: the EXO-511 probes against this writer (test-only).
+#[cfg(test)]
+mod exo511_probe;
+
 #[cfg(test)]
 mod tests {
     use super::*;
