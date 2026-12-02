@@ -90,6 +90,17 @@ benchmarks and PR bodies alike.
   the rule above. BASIS: these phases run once per program or only as an
   oracle, never per query. REVISIT WHEN: a cold phase moves onto a per-query
   path.
+  - **Extended to storage maintenance** (DECISION, operator, 2026-12-02,
+    EXO-511 / EXO-512; spec `.claude/plans/exo511-compaction-middle-ground-v1.md`).
+    A compaction run by the sole writer between cycles
+    (`WalMaintain::maintain`) is also a cold, out-of-fold cost. This covers its
+    `compact_files`, the V_cut manifest reads, and the stall it causes for the
+    next queued seal. It may be reported, always in µs and always labelled
+    "reported, not gates". It never licenses a ms-scale seal, scan, replay or
+    query terminal: the seal path outside a maintenance run stays under the
+    rule above. BASIS: maintenance runs only above the extreme-overhead ceiling,
+    so its frequency follows the policy, not the query rate. REVISIT WHEN:
+    maintenance runs per cycle or on a read path.
 
 ## P0 — AdaWorldAPI forks ONLY, NEVER crates.io upstream
 
