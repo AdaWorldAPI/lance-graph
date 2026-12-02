@@ -149,10 +149,6 @@
     ],
     "ask": [],
     "deny": [
-      "Edit(CLAUDE.md)",
-      "Edit(**/CLAUDE.md)",
-      "Write(CLAUDE.md)",
-      "Write(**/CLAUDE.md)",
       "Edit(.claude/board/PR_ARC_INVENTORY.md)",
       "Edit(.claude/board/LATEST_STATE.md)",
       "Edit(.claude/board/STATUS_BOARD.md)",
