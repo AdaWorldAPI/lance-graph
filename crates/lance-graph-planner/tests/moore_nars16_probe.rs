@@ -608,8 +608,8 @@ fn slot_rotation_changes_the_geometric_direction() {
             assert_eq!(rels[i] == rels[j], i == j);
         }
     }
-    for k in 0..8 {
-        assert_ne!(directed_relation((k + 1) % 8, lane), rels[k]);
+    for (k, rel) in rels.iter().enumerate() {
+        assert_ne!(directed_relation((k + 1) % 8, lane), *rel);
     }
 }
 
@@ -634,12 +634,12 @@ fn polarity_reverses_the_relation_and_leaves_plasticity_alone() {
         let a = MooreTenant::project(edges, polarity, Mutation::None).unwrap();
         polarity.iter_mut().for_each(|p| *p = !*p);
         let b = MooreTenant::project(edges, polarity, Mutation::None).unwrap();
-        for k in 0..8 {
+        for (k, &partner) in partners.iter().enumerate() {
             assert_eq!(
-                run(Op::LearnSelf, a.operand(k).edge, partners[k], &t)
+                run(Op::LearnSelf, a.operand(k).edge, partner, &t)
                     .unwrap()
                     .0,
-                run(Op::LearnSelf, b.operand(k).edge, partners[k], &t)
+                run(Op::LearnSelf, b.operand(k).edge, partner, &t)
                     .unwrap()
                     .0
             );

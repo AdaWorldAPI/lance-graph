@@ -98,7 +98,7 @@ fn edge(s: u8, o: u8, freq: u8, conf: u8, mask: CausalMask) -> CausalEdge64 {
         freq,
         conf,
         mask,
-        0b101,
+        causal_edge::Orientation::from_code(0b101),
         InferenceType::Deduction,
         PlasticityState::S_HOT,
         0,
