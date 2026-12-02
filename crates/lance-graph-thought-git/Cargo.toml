@@ -42,4 +42,7 @@ tokio = { version = "1", features = ["rt"] }
 # does not build with the default features off and that one missing.
 lance-graph = { path = "../lance-graph", default-features = false, features = ["planner", "ndarray-hpc"] }
 lance = { version = "14.*", default-features = false }
+# W0-index probe only (`tests/w0_index_branch_probe.rs`): the BTree scalar
+# index type and its params. Same lockstep pin as `lance`.
+lance-index = { version = "14.*", default-features = false }
 futures = "0.3"
