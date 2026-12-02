@@ -30,7 +30,12 @@ What it does, in order:
        definition of every local involved, only from `RowDelta::between` or
        `RowDelta::restrict` results (through moves, copies, reborrows, `Option`
        aggregates, downcasts, tuple fields, and `Option::and_then` / `map`
-       whose closure returns such a result).
+       whose closure returns such a result). `restrict` only keeps a canonical
+       delta canonical (it copies words, it never drops a zero word), so its
+       receiver is traced too: it must itself be such a result, or a delta read
+       from the stored map (`get` on a shared borrow of `deltas`, or the value
+       a `retain` closure is handed), which is canonical by induction because
+       every writer of the map is checked here.
      - `retain`: every write through a `&mut RowDelta` in the closure assigns a
        value derived only from a `restrict` result, and nothing else can reach
        the `&mut RowDelta` (no field write, no mutable reborrow, no escape).
@@ -42,7 +47,7 @@ What it does, in order:
 5. Verdict: PROVED iff every writer is SAFE and both producer patterns pass,
    else UNKNOWN with every reason. DISPROVED is never printed.
 
-Usage: python3 -I census.py <file.llbc> [--disable retain-closures|insert-provenance|producer-guard]
+Usage: python3 -I census.py <file.llbc> [--disable retain-closures|insert-provenance|producer-guard|restrict-receiver]
 """
 import gc
 import json
@@ -53,7 +58,7 @@ from collections import defaultdict
 MUT_KINDS = ("Mut", "TwoPhaseMut", "UniqueImmutable")
 # empty-map constructors: a map built by one of these holds no delta at all
 EMPTY_MAP_CTORS = ("new", "default", "with_capacity", "with_hasher", "with_capacity_and_hasher")
-DISABLES = ("retain-closures", "insert-provenance", "producer-guard")
+DISABLES = ("retain-closures", "insert-provenance", "producer-guard", "restrict-receiver")
 
 
 # ---------------------------------------------------------------- LLBC access
@@ -242,6 +247,11 @@ class Cx:
                 self.closure_of[tid] = cl["info"]["closure_body"]["id"]
         self.closure_bodies = set(self.closure_of.values())
         self.memo = {}
+        # closure body -> (caller Fn, the Option operand whose payload the closure receives),
+        # set when an `and_then` / `map` call is traced into its closure
+        self.bind = {}
+        # retain closure bodies: field 1 of their argument tuple is a stored delta
+        self.stored_arg = set()
 
     def _type(self, name):
         hits = [i for i, n in self.type_names.items() if n == name]
@@ -322,6 +332,13 @@ def trace_local(cx, fx, local, elems, seen):
     if local in fx.mut_borrowed:
         return [f"{cx.disp(fx.fid)}: _{local} is mutably borrowed (value not trackable)"]
     out = []
+    if local == 2 and fx.arg_count == 2 and elems:
+        # a closure's arguments arrive as one tuple in local 2
+        if fx.fid in cx.stored_arg and elems[0] == ("F", None, 1):
+            return []  # the delta a `retain` closure is handed: stored, canonical by induction
+        if fx.fid in cx.bind and elems[0] == ("F", None, 0):
+            cfx, opt = cx.bind[fx.fid]
+            return trace_operand(cx, cfx, opt, (("F", 1, 0),) + elems[1:], seen)  # Some's payload
     if 1 <= local <= fx.arg_count:
         out.append(f"{cx.disp(fx.fid)}: derives from function parameter _{local}")
     defs = fx.defs.get(local, [])
@@ -383,16 +400,36 @@ def trace_rvalue(cx, fx, rv, elems, seen):
 
 def trace_call(cx, fx, call, elems, seen):
     fid, name, short = cx.callee(call)
-    if cx.is_producer(fid):
+    prod = cx.is_producer(fid)
+    if prod == "between":
         return []
+    if prod == "restrict":
+        if "restrict-receiver" in cx.disabled or not call["args"]:
+            return []
+        return [f"restrict receiver: {p}" for p in trace_operand(cx, fx, call["args"][0], (("D",),), seen)]
+    if short == "get" and len(call["args"]) == 2 and not cx.is_local_name(name) \
+            and ("hash::map" in name or "btree" in name) and borrows_stored_map(cx, fx, call["args"][0]):
+        return []  # a delta read from the stored map: canonical by induction over the writers
     if name.startswith("core::option::") and short in ("and_then", "map") and len(call["args"]) == 2:
         body = closure_body(cx, fx, call["args"][1])
         if body is None:
             return [f"{cx.disp(fx.fid)}: {short} closure not found"]
+        cx.bind[body] = (fx, call["args"][0])
         cfx = cx.fn(body)
         rest = elems if short == "and_then" else (elems[1:] if elems else ())
         return trace_local(cx, cfx, 0, rest, seen)
     return [f"{cx.disp(fx.fid)}: derives from call to {name}"]
+
+
+def borrows_stored_map(cx, fx, op):
+    """`op` is a plain local whose every definition is a shared borrow of `deltas`."""
+    p = op_place(op)
+    if p is None or "Projection" in p["kind"] or root_local(p) is None or root_local(p) in fx.mut_borrowed:
+        return False
+    defs = fx.defs.get(root_local(p), [])
+    return bool(defs) and all(
+        not d and kind == "assign" and "Ref" in rv and rv["Ref"].get("kind") == "Shared"
+        and deltas_step(cx, rv["Ref"]["place"]) is not None for d, kind, rv, _ in defs)
 
 
 def closure_body(cx, fx, op):
@@ -444,6 +481,7 @@ def analyse_retain_closure(cx, body_fid):
     """Problems (empty = SAFE) for a `retain` closure."""
     fx = cx.fn(body_fid)
     rd = cx.rowdelta
+    cx.stored_arg.add(body_fid)
     sig = cx.decls[body_fid]["signature"]["inputs"]
     if not any(mentions_adt(t, rd) and "Mut" in json.dumps(t) for t in sig):
         return [f"{cx.disp(body_fid)}: no &mut RowDelta in the closure signature (shape not understood)"]
@@ -854,7 +892,8 @@ def main(argv):
         disabled.append(args[i + 1])
         del args[i:i + 2]
     if len(args) != 1:
-        sys.exit("usage: python3 -I census.py <file.llbc> [--disable retain-closures|insert-provenance|producer-guard]")
+        sys.exit("usage: python3 -I census.py <file.llbc> "
+                 "[--disable retain-closures|insert-provenance|producer-guard|restrict-receiver]")
     gc.disable()  # the LLBC is millions of long-lived objects: cyclic GC only costs time
     with open(args[0]) as fh:
         llbc = json.load(fh)

@@ -9,7 +9,11 @@
 //! and is compiled only under the `kaf1_m2` feature. On the M2 arm its final
 //! assertion is expected to fail; that is the point. Test 5
 //! (`restrict_writer_keeps_diff_exact`) needs the M3 arm
-//! (`ThoughtTables::keep_slots_for_probe`, feature `kaf1_m3`).
+//! (`ThoughtTables::keep_slots_for_probe`, feature `kaf1_m3`). Test 6
+//! (`restricted_delta_with_zero_word`) is test 4 for the M4 arm, where the
+//! caller's delta reaches the map through `RowDelta::restrict`
+//! (`ThoughtTables::set_restricted_for_probe`, feature `kaf1_m4`); its final
+//! assertion is expected to fail there.
 
 use lance_graph_contract::alpha::{AlphaAddr, AlphaAllocation, AlphaMask};
 use lance_graph_contract::canonical_node::{EdgeBlock, NodeGuid, NodeRow, TailVariant};
@@ -257,4 +261,48 @@ fn restrict_writer_keeps_diff_exact() {
         assert_diff_equals_rows(&tt, Head::Main, h2, &rows, &ctx);
     }
     assert!(restricted > 400, "only {restricted} restrictions ran");
+}
+
+/// The M2 case again, but the stored value is `restrict(u32::MAX)` of the
+/// caller's delta. `restrict` copies words and never drops a zero word, so the
+/// zero word survives into the map. Needs `ThoughtTables::set_restricted_for_probe`,
+/// which the M4 mutant adds; its final assertion is EXPECTED to fail on M4.
+#[cfg(feature = "kaf1_m4")]
+#[test]
+fn restricted_delta_with_zero_word() {
+    use lance_graph_thought_git::spaces::{RowDelta, TableId};
+
+    let rows = base(4);
+    let alloc = AlphaAllocation::over(&rows);
+    let mut tt = ThoughtTables::over(&alloc, 1);
+    let (t1, t2) = (thought(1), thought(2));
+    for t in [t1, t2] {
+        let table = tt.open_table().expect("table budget");
+        tt.place(t, Placement::Table(table)).expect("whole table");
+    }
+    let mut word = [0u8; SLOT];
+    word[3] = 0x5a;
+    let addr = rows[2].key;
+    let canonical = RowDelta {
+        slots: 1 << 4,
+        words: vec![word],
+    };
+    let padded = RowDelta {
+        slots: (1 << 4) | (1 << 5),
+        words: vec![word, [0u8; SLOT]],
+    };
+    // restrict keeps the zero word: the laundering the census must not accept
+    assert_eq!(padded.restrict(u32::MAX).expect("non-empty").words.len(), 2);
+    tt.set_restricted_for_probe(TableId(0), addr, &canonical)
+        .expect("placed");
+    tt.set_restricted_for_probe(TableId(1), addr, &padded)
+        .expect("placed");
+    let (h1, h2) = (Head::Thought(t1), Head::Thought(t2));
+    let by_rows = rows_differ_mask(&tt, h1, h2, &rows);
+    assert!(by_rows.is_empty(), "the row comparison says equal");
+    assert_eq!(
+        tt.diff(h1, h2).expect("placed"),
+        by_rows,
+        "diff must equal the row comparison (EXPECTED to fail on the M4 arm)"
+    );
 }

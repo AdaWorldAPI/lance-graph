@@ -3,7 +3,7 @@
 # ///
 """Apply one arm of the KAF-1 diff equivalence experiment to a checkout of lance-graph-thought-git.
 
-    python3 -I arms.py <crate dir> A0|M1|M2|M3
+    python3 -I arms.py <crate dir> A0|M1|M2|M3|M4
 
 A0 changes nothing. Every edit's anchor must occur exactly once, so an arm whose edit no longer
 applies is an error, never a silent copy of the unmodified crate. See PREREGISTRATION.md.
@@ -47,6 +47,22 @@ M3_FN = '''
     }
 '''
 
+M4_FN = '''
+    /// KAF-1 probe arm M4: store a caller-supplied delta after passing it through `restrict`.
+    pub fn set_restricted_for_probe(
+        &mut self,
+        table: TableId,
+        addr: AlphaAddr,
+        d: &RowDelta,
+    ) -> Result<(), Refusal> {
+        let ord = self.ordinal(addr)?;
+        if let Some(r) = d.restrict(u32::MAX) {
+            self.tables[table.0 as usize].deltas.insert(ord, r);
+        }
+        Ok(())
+    }
+'''
+
 # The anchor for new methods: the start of ThoughtTables::stored_bytes (the second
 # `stored_bytes`; the first belongs to RowDelta and is indented the same way, so the
 # anchor carries its doc line).
@@ -62,6 +78,10 @@ ARMS = {
     "M3": [
         ("src/spaces.rs", TABLES_ANCHOR, M3_FN.lstrip("\n") + "\n" + TABLES_ANCHOR),
         ("Cargo.toml", "[features]\ndefault = []\n", "[features]\ndefault = []\nkaf1_m3 = []\n"),
+    ],
+    "M4": [
+        ("src/spaces.rs", TABLES_ANCHOR, M4_FN.lstrip("\n") + "\n" + TABLES_ANCHOR),
+        ("Cargo.toml", "[features]\ndefault = []\n", "[features]\ndefault = []\nkaf1_m4 = []\n"),
     ],
 }
 
