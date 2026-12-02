@@ -13,7 +13,9 @@ execution oracle and the preregistered expectation.
 
 The producers `RowDelta::between` and `restrict` are **PATTERN-CHECKED, not proved**: the census
 checks that `between` pushes a word only under a single-definition `x != 0` guard, not that `x` is the
-OR of the pushed word's bytes.
+OR of the pushed word's bytes. `restrict` only keeps a canonical delta canonical (it copies words and
+never drops a zero word), so the census also traces its receiver: to a `between`/`restrict` result,
+or to a delta read from the stored map, which is canonical by induction over the checked writers.
 
 ## Results
 
@@ -23,8 +25,14 @@ OR of the pushed word's bytes.
 | M1 | `between` keeps slot 5 when its word is zero | UNKNOWN: `between` push at `spaces.rs:135` not under the guard | divergence at iteration 0: rows equal, `diff` reports row 6 | UNKNOWN / divergence | yes |
 | M2 | new `pub fn` stores a caller's `RowDelta` | UNKNOWN: insert at `spaces.rs:828` derives from parameter `_4` | random test passes; injected zero word: rows equal, `diff` reports row 2 | UNKNOWN / divergence | yes |
 | M3 | new `pub fn` replaces a delta by its `restrict` | PROVED; the new insert and remove found and SAFE (8 writers) | no divergence (2000 steps, >400 restrictions) | PROVED / none | yes |
+| M4 † | new `pub fn` stores `restrict(u32::MAX)` of a caller's `RowDelta` | UNKNOWN: `restrict` receiver at `spaces.rs:829` derives from parameter `_4` | random test passes; injected zero word survives `restrict`: rows equal, `diff` reports row 2 | UNKNOWN / divergence | yes |
 
 Falsifiers F1–F5: none fired.
+
+† **Not preregistered.** M4 was added after the Codex review of #2266, which found that the first
+census accepted every `restrict` result without looking at its receiver. On M4 that census read
+PROVED while execution diverged, so the first A0–M3 results above stood on a rule that could not
+fire on this case. The census now traces the receiver; A0–M3 verdicts are unchanged under it.
 
 ## Disable runs
 
@@ -33,6 +41,11 @@ Falsifiers F1–F5: none fired.
 | `insert-provenance` | M2 | UNKNOWN | PROVED (the provenance check is load-bearing) |
 | `producer-guard` | M1 | UNKNOWN | PROVED (the guard pattern is load-bearing) |
 | `retain-closures` | A0 | PROVED | PROVED: inert here, because no arm changes the `retain` closure |
+| `restrict-receiver` † | M4 | UNKNOWN | PROVED (the receiver trace is load-bearing; this is the first census's behaviour) |
+
+The receiver trace accepts three sources on A0, and each is needed there: with the stored-map `get`
+rule, the `retain` closure's stored argument, or the `and_then` closure binding removed (in memory),
+A0 goes UNKNOWN at `write` (`spaces.rs:494`) or `discard` (`spaces.rs:676`).
 
 The census author also mutated the A0 LLBC in memory (retargeted `between`/`restrict` calls,
 `*d = *d` in the retain closure, `Ne`→`Eq`, guard constant 0→5, a second guard definition,
@@ -79,9 +92,9 @@ the analysis itself is under 0.06 s.
 
 ```sh
 P=.claude/probes/2026-12-02-kaf1-diff-equivalence; CRATE=<worktree>/crates/lance-graph-thought-git
-python3 -I $P/arms.py $CRATE M1          # or A0 / M2 / M3; revert with git checkout between arms
+python3 -I $P/arms.py $CRATE M1          # or A0 / M2 / M3 / M4; revert with git checkout between arms
 (cd $CRATE && <charon c69e231>/charon/target/release/charon cargo --no-dedup-serialized-ast \
    --dest-file /tmp/M1.llbc -- --lib)
-python3 -I $P/census.py /tmp/M1.llbc [--disable insert-provenance|producer-guard|retain-closures]
-cp $P/kaf1_equiv.rs $CRATE/tests/ && (cd $CRATE && cargo test --test kaf1_equiv [--features kaf1_m2|kaf1_m3])
+python3 -I $P/census.py /tmp/M1.llbc [--disable insert-provenance|producer-guard|retain-closures|restrict-receiver]
+cp $P/kaf1_equiv.rs $CRATE/tests/ && (cd $CRATE && cargo test --test kaf1_equiv [--features kaf1_m2|kaf1_m3|kaf1_m4])
 ```

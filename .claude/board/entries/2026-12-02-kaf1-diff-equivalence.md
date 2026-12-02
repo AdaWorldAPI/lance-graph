@@ -10,8 +10,11 @@ preregistered and all agreeing with a public-API execution oracle:
 - M1 (`between` keeps a zero word): UNKNOWN, oracle diverges.
 - M2 (a public writer of caller deltas): UNKNOWN, oracle diverges.
 - M3 (a public writer of `restrict` results): PROVED, no divergence.
+- M4 (a caller's delta passed through `restrict`, added after review, not preregistered): UNKNOWN,
+  oracle diverges. The first census accepted any `restrict` result and read PROVED here; it now
+  traces `restrict`'s receiver (Codex review, #2266).
 
-Disabling provenance or the guard check turns M2 or M1 to PROVED.
+Disabling provenance, the guard check or the receiver trace turns M2, M1 or M4 to PROVED.
 
 The invariant needed no supplied intent: module privacy closes the writer set. The producers
 (`between`, `restrict`) are pattern-checked, not proved.
