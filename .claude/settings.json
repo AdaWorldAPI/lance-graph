@@ -147,7 +147,12 @@
       "Bash(cargo clippy *)",
       "Bash(cargo build *)"
     ],
-    "ask": [],
+    "ask": [
+      "Edit(CLAUDE.md)",
+      "Edit(**/CLAUDE.md)",
+      "Write(CLAUDE.md)",
+      "Write(**/CLAUDE.md)"
+    ],
     "deny": [
       "Edit(.claude/board/PR_ARC_INVENTORY.md)",
       "Edit(.claude/board/LATEST_STATE.md)",
