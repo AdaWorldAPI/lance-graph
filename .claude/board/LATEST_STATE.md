@@ -1,3 +1,9 @@
+## 2026-12-02 — EXO-511 probes: receipt rule holds, R7 order premise falsified on lance 14.0.2 (D-LNC-5d, merged #2261)
+
+### Current Contract Inventory — net delta
+
+- None. Test-only: `cycle_id_compaction_probe.rs` `mod exo511` and `graph::cycle_sink::exo511_probe` (`#[cfg(test)]`). Entry `entries/2026-12-02-d-lnc-5d-exo511-probes.md`.
+
 ## 2026-11-25 — dir-sim user class: OU path lanes and `UserBasis` (D-DIRSIM-DT64-PATHS, merged #2188)
 
 ### Current Contract Inventory — net delta

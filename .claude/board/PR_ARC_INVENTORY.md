@@ -1,3 +1,10 @@
+## 2026-12-02 — lance-graph PR #2261 (merged `18cdd8c`) — D-LNC-5d: EXO-511 probes P1–P6
+
+- **Added:** `crates/lance-graph/tests/cycle_id_compaction_probe.rs` `mod exo511` (P4/G1, G8, P3/G5, P5/G6, G7 on raw Lance); `crates/lance-graph/src/graph/cycle_sink/exo511_probe.rs` (P1/G2+G3, P2/G4, P6/G9, G10 against `LanceCycleWriter`, a `#[cfg(test)]` child of `cycle_sink`). Probes only; R2–R8 modelled test-side.
+- **Locked (measured, lance 14.0.2):** a compaction adds 2 versions (ReserveFragments + Rewrite) in all 6 option × index arms; `base+1` equals the returned version for every cycle, including one sealed right after a compaction; a foreign append publishes at base+2 and is caught; skipping head adoption fences. Lance sorts fragments by id after every commit (`manifest_build.rs:1675`), so a compacted age prefix lands after the young fragments: G5 FAIL against the spec. G2 PARTIAL (`receipt_holds` lacks the genesis `Overwrite` case). 21/21 disable runs red.
+- **Not done:** R7 redesign (global stored-order decision, EXO-512); genesis case for `receipt_holds`; V_cut eligibility progress after the first rewrite; lance 15 runtime check (source keeps the sort).
+- **Confidence:** merged; investigation complete; D-LNC-5e blocked on the R7 decision.
+
 ## 2026-11-25 — lance-graph PR #2188 (merged `be002fd`) — D-DIRSIM-DT64-PATHS: OU path levels as bound lanes, published `UserBasis`
 
 - **Added:** `lance-graph-dir-sim::dt64::{UserBasis, F_PATH1, PATH_IRI_PREFIX}`; `dir:ouPath/1..16` bind the level code of a user's `Dn128` beside UPN and primary SMTP; `View::location`, sharing `slot_dn` with `node_state`.
