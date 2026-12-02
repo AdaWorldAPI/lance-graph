@@ -25,12 +25,15 @@ index row, (3) no duplicate entry id. Checks 1 and 2 are deliberately
 opposite directions; the stranding this convention prevents shows up in
 exactly one of them, never both.
 
-727 entries, 2026-08-06 .. 2026-12-02.
+730 entries, 2026-08-06 .. 2026-12-02.
 
 | date | entry id | finding | file |
 |---|---|---|---|
+| 2026-12-02 | `w0-index-branch-probe` |  | [2026-12-02-w0-index-branch-probe.md](2026-12-02-w0-index-branch-probe.md) |
 | 2026-12-02 | `kaf1-diff-equivalence` |  | [2026-12-02-kaf1-diff-equivalence.md](2026-12-02-kaf1-diff-equivalence.md) |
+| 2026-12-02 | `exo512-page-binding-compaction-probe` |  | [2026-12-02-exo512-page-binding-compaction-probe.md](2026-12-02-exo512-page-binding-compaction-probe.md) |
 | 2026-12-02 | `dt64-verus-model-proofs` |  | [2026-12-02-dt64-verus-model-proofs.md](2026-12-02-dt64-verus-model-proofs.md) |
+| 2026-12-02 | `D-LNC-5f` |  | [2026-12-02-d-lnc-5f-index-and-g2l-probes.md](2026-12-02-d-lnc-5f-index-and-g2l-probes.md) |
 | 2026-12-02 | `D-LNC-5d` |  | [2026-12-02-d-lnc-5d-exo511-probes.md](2026-12-02-d-lnc-5d-exo511-probes.md) |
 | 2026-12-02 | `D-LNC-5c` |  | [2026-12-02-cycle-id-receipt-survives-partial-compaction.md](2026-12-02-cycle-id-receipt-survives-partial-compaction.md) |
 | 2026-12-02 | `D-LNC-5d` |  | [2026-12-02-coresearch-exo511-compaction-middle-ground.md](2026-12-02-coresearch-exo511-compaction-middle-ground.md) |
