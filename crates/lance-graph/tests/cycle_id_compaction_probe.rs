@@ -40,6 +40,7 @@
 //!      scan-order key FAIL and the `(version, stream_position)` key hold;
 //!   4. `local_trajectories_indices` across compaction, with a tied `cast_seq`
 //!      (the cycle id) and a unique one (`stream_position`).
+//!
 //!   (G3.5 degenerate inputs are pure unit tests in `temporal.rs`.)
 //! - **G4 cost.** Fragment counts; in-memory deinterlace in ns/row; Lance I/O
 //!   only in µs, a millisecond result is printed as a STOP with its cause.
@@ -844,4 +845,922 @@ async fn stable_row_id_control_arm() {
         0,
         "Lance's created-at version survives compaction and still agrees with the receipt"
     );
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// D-LNC-5d — EXO-511 probes on raw Lance: P4/G1 (+G8), P3/G5, P5/G6 + G7.
+//
+// Spec: `.claude/plans/exo511-compaction-middle-ground-v1.md` §5. Every Lance
+// behaviour printed or asserted here is an OBSERVATION of lance 14.0.2, not a
+// Lance contract (upstream disclaims row order under compaction, lance issue
+// #3465). The probes against the production writer (P1, P2, P6, G10) live in
+// `src/graph/cycle_sink/exo511_probe.rs`, where `LanceCycleWriter` is reachable.
+//
+// Disable runs: `PROBE_DISABLE=<guard>`; each sabotage prints
+// `DISABLE <guard> APPLIED`. Guards in this block: `g1_silence`, `g8_guard`,
+// `g5_pin`, `g5_order`, `g5_precondition`, `g6_fire`, `g6_silent`, `g6_frag_inert`,
+// `g6_bytes_inert`, `g6_disabled`, `g7_monotone`, `g7_missing`, `g7_min_age`.
+//
+// Maintenance costs (compaction, V_cut reads) are reported in µs and labelled
+// "reported, not gates"; they are never a gate.
+// ════════════════════════════════════════════════════════════════════════════
+mod exo511 {
+    use super::*;
+    use lance::dataset::index::DatasetIndexRemapperOptions;
+    use lance::dataset::optimize::{commit_compaction, plan_compaction};
+    use lance::index::DatasetIndexExt;
+    use lance::table::format::Manifest;
+    use lance_index::scalar::ScalarIndexParams;
+    use lance_index::IndexType;
+    use std::time::Duration;
+
+    /// A maintenance cost: always printed in µs, never a gate.
+    fn report_cold(label: &str, t: Duration) {
+        eprintln!("COLD {label}: {} µs (reported, not gates)", t.as_micros());
+    }
+
+    /// The operation that produced the version `ds` is checked out at — the
+    /// variant name of lance's `Operation`, or `<none>` without a transaction file.
+    async fn op_name(ds: &Dataset) -> String {
+        ds.read_transaction()
+            .await
+            .ok()
+            .flatten()
+            .map(|t| {
+                format!("{:?}", t.operation)
+                    .split(|c: char| !c.is_alphanumeric())
+                    .next()
+                    .unwrap_or("")
+                    .to_string()
+            })
+            .unwrap_or_else(|| "<none>".into())
+    }
+
+    /// `(version, op)` for every version in `(lo, hi]`.
+    async fn ops_in(ds: &Dataset, lo: u64, hi: u64) -> Vec<(u64, String)> {
+        let mut out = Vec::new();
+        for v in lo + 1..=hi {
+            let at = ds.checkout_version(v).await.expect("checkout");
+            out.push((v, op_name(&at).await));
+        }
+        out
+    }
+
+    /// R8, probe-local: every version a compaction added is Rewrite or
+    /// ReserveFragments. Returns the first offending version.
+    fn maintenance_ops_only(ops: &[(u64, String)]) -> Result<(), (u64, String)> {
+        match ops
+            .iter()
+            .find(|(_, op)| op != "Rewrite" && op != "ReserveFragments")
+        {
+            Some(bad) => Err(bad.clone()),
+            None => Ok(()),
+        }
+    }
+
+    /// `n` cycles, one append each; returns the opened dataset.
+    async fn write_cycles(path: &str, n: u64) -> Dataset {
+        for c in 0..n {
+            seal(path, c, c == 0, false).await;
+        }
+        Dataset::open(path).await.expect("open")
+    }
+
+    /// Fragment ids at manifest positions `>= horizon` (the young suffix).
+    fn suffix_ids(ds: &Dataset, horizon: usize) -> Vec<u32> {
+        fragment_ids(ds)[horizon..]
+            .iter()
+            .map(|&f| f as u32)
+            .collect()
+    }
+
+    /// Order-sensitive fold over the scan (count, positional hash of
+    /// `(cycle_id, stream_position)`), streamed over the lanes; no row objects.
+    async fn order_fold(ds: &Dataset) -> (u64, u64) {
+        let mut sc = ds.scan();
+        sc.project(&["cycle_id", "stream_position"])
+            .expect("project");
+        let mut s = sc.try_into_stream().await.expect("scan");
+        let (mut n, mut h) = (0u64, 0xCBF2_9CE4_8422_2325u64);
+        while let Some(b) = s.try_next().await.expect("batch") {
+            let (c, sp) = (u64_col(&b, "cycle_id"), u64_col(&b, "stream_position"));
+            for i in 0..b.num_rows() {
+                h = (h ^ c.value(i)).wrapping_mul(0x100_0000_01B3);
+                h = (h ^ sp.value(i)).wrapping_mul(0x100_0000_01B3);
+                n += 1;
+            }
+        }
+        (n, h)
+    }
+
+    /// For the Rewrite transaction at the handle's version: each group's old
+    /// fragment ids in the order the transaction lists them.
+    async fn rewrite_groups(ds: &Dataset) -> Vec<Vec<u64>> {
+        use lance::dataset::transaction::Operation;
+        match ds
+            .read_transaction()
+            .await
+            .ok()
+            .flatten()
+            .map(|t| t.operation)
+        {
+            Some(Operation::Rewrite { groups, .. }) => groups
+                .iter()
+                .map(|g| g.old_fragments.iter().map(|f| f.id).collect())
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    // ── P4 / G1 — run first ─────────────────────────────────────────────────
+
+    /// Versions per compaction and their ops, across option × index arms.
+    /// No count is asserted (the D-LNC-5c measurement at default options was 2);
+    /// the R8 guard and the silence twin are.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn p4_g1_versions_per_compaction_by_options_and_index() {
+        // In 14.0.2 the default already IS `defer_index_remap: false`, so the
+        // spec's two option arms are one configuration; `true` is added as the
+        // informative contrast.
+        let default_defer = CompactionOptions::default().defer_index_remap;
+        eprintln!("G1 CompactionOptions::default().defer_index_remap = {default_defer}");
+        let arms: [(&str, Option<bool>); 3] = [
+            ("default", None),
+            ("defer_index_remap=false", Some(false)),
+            ("defer_index_remap=true", Some(true)),
+        ];
+        let mut lines = Vec::new();
+        for (name, defer) in arms {
+            for indexed in [false, true] {
+                let dir = tempfile::tempdir().expect("tempdir");
+                let path = dir.path().join("ds").to_string_lossy().to_string();
+                let mut ds = write_cycles(&path, CYCLES).await;
+                if indexed {
+                    ds.create_index_builder(
+                        &["cycle_id"],
+                        IndexType::BTree,
+                        &ScalarIndexParams::default(),
+                    )
+                    .name("cycle_idx".into())
+                    .await
+                    .expect("scalar index");
+                }
+                let mut opts = CompactionOptions {
+                    excluded_fragment_ids: suffix_ids(&ds, HORIZON as usize),
+                    ..Default::default()
+                };
+                if let Some(d) = defer {
+                    opts.defer_index_remap = d;
+                }
+                let pre = ds.version().version;
+                let t = Instant::now();
+                let res = compact_files(&mut ds, opts.clone(), None).await;
+                let elapsed = t.elapsed();
+                let post = ds.version().version;
+                let ops = ops_in(&ds, pre, post).await;
+                match &res {
+                    Ok(m) => {
+                        let line = format!(
+                            "G1 [{name}, index={indexed}] versions per compaction = {} {:?}; \
+                             fragments removed {}, added {}",
+                            post - pre,
+                            ops,
+                            m.fragments_removed,
+                            m.fragments_added
+                        );
+                        eprintln!("{line}");
+                        lines.push(line);
+                        report_cold(&format!("G1 [{name}, index={indexed}] compaction"), elapsed);
+                        assert!(m.fragments_removed > 0, "anti-vacuity: the arm compacted");
+                        assert_eq!(
+                            maintenance_ops_only(&ops),
+                            Ok(()),
+                            "G1/R8 FAIL [{name}, index={indexed}]: a non-maintenance op in the window"
+                        );
+                    }
+                    Err(e) => {
+                        let line = format!(
+                            "G1 [{name}, index={indexed}] compaction REFUSED by lance: {e} \
+                             ({} versions added: {ops:?})",
+                            post - pre
+                        );
+                        eprintln!("{line}");
+                        lines.push(line);
+                    }
+                }
+                // Silence twin: the same plan again finds nothing to compact.
+                let mut again = opts.clone();
+                if disabled("g1_silence") {
+                    again.excluded_fragment_ids.clear();
+                }
+                let pre2 = ds.version().version;
+                let res2 = compact_files(&mut ds, again, None).await;
+                let post2 = ds.version().version;
+                if res.is_ok() {
+                    assert_eq!(
+                        post2 - pre2,
+                        0,
+                        "G1 silence twin FAIL [{name}, index={indexed}]: nothing to compact \
+                         still added {} versions ({:?}; {res2:?})",
+                        post2 - pre2,
+                        ops_in(&ds, pre2, post2).await
+                    );
+                }
+            }
+        }
+        eprintln!("G1 SUMMARY:\n  {}", lines.join("\n  "));
+    }
+
+    /// G8 can-fire: a foreign Append inside the compaction window (after the
+    /// rewrite, before its commit) is caught by the R8 classification. Silence
+    /// twin: the same window without the foreign write passes.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn g8_foreign_append_inside_the_compaction_window_trips_the_guard() {
+        for foreign in [false, true] {
+            let dir = tempfile::tempdir().expect("tempdir");
+            let path = dir.path().join("ds").to_string_lossy().to_string();
+            let mut ds = write_cycles(&path, CYCLES).await;
+            let opts = CompactionOptions {
+                excluded_fragment_ids: suffix_ids(&ds, HORIZON as usize),
+                ..Default::default()
+            };
+            let pre = ds.version().version;
+            let plan = plan_compaction(&ds, &opts).await.expect("plan");
+            let mut done = Vec::new();
+            for task in plan.compaction_tasks() {
+                done.push(task.execute(&ds).await.expect("rewrite"));
+            }
+            let inject = foreign && !disabled("g8_guard");
+            if inject {
+                // A second writer appends between the rewrite and its commit.
+                seal(&path, 900, false, false).await;
+            }
+            commit_compaction(
+                &mut ds,
+                done,
+                Arc::new(DatasetIndexRemapperOptions::default()),
+                &opts,
+            )
+            .await
+            .expect("commit compaction");
+            let post = ds.version().version;
+            let ops = ops_in(&ds, pre, post).await;
+            eprintln!("G8 [foreign append = {foreign}] window ({pre}, {post}] = {ops:?}");
+            if foreign {
+                let caught = maintenance_ops_only(&ops);
+                assert!(
+                    caught.is_err(),
+                    "G8 can-fire FAIL: a foreign write in the window was not caught: {ops:?}"
+                );
+                eprintln!("G8 can-fire PASS: guard flags {:?}", caught.unwrap_err());
+            } else {
+                assert_eq!(
+                    maintenance_ops_only(&ops),
+                    Ok(()),
+                    "G8 silence FAIL: {ops:?}"
+                );
+            }
+        }
+    }
+
+    // ── P3 / G5 ─────────────────────────────────────────────────────────────
+
+    /// R7, probe-local: the fragments to compact must be the first `k` of the
+    /// current manifest, in order, and the dataset must carry no index.
+    fn prefix_precondition(
+        manifest_ids: &[u64],
+        old_ids: &[u64],
+        has_index: bool,
+    ) -> Result<(), &'static str> {
+        if has_index {
+            return Err("dataset has an index");
+        }
+        if old_ids.is_empty() || old_ids.len() > manifest_ids.len() {
+            return Err("empty or oversized prefix");
+        }
+        if manifest_ids[..old_ids.len()] != *old_ids {
+            return Err("not a contiguous prefix of the current manifest");
+        }
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn p3_g5_prefix_compaction_keeps_order_and_positions() {
+        let targets = [
+            (
+                "default target",
+                CompactionOptions::default().target_rows_per_fragment,
+            ),
+            ("target = 2 x rows/cycle", 2 * ROWS_PER_CYCLE as usize),
+        ];
+        for (tname, target) in targets {
+            // Prefix arm.
+            let dir = tempfile::tempdir().expect("tempdir");
+            let path = dir.path().join("ds").to_string_lossy().to_string();
+            let mut ds = write_cycles(&path, CYCLES).await;
+            let pre_ids = fragment_ids(&ds);
+            let pre_fold = order_fold(&ds).await;
+            let young: Vec<u64> = pre_ids[HORIZON as usize..].to_vec();
+            let mut opts = CompactionOptions {
+                target_rows_per_fragment: target,
+                excluded_fragment_ids: young.iter().map(|&f| f as u32).collect(),
+                ..Default::default()
+            };
+            if disabled("g5_pin") {
+                // Compact everything: no young suffix is left to lead.
+                opts.excluded_fragment_ids.clear();
+            }
+            let t = Instant::now();
+            let m = compact_files(&mut ds, opts, None).await.expect("compact");
+            report_cold(&format!("G5 prefix compaction ({tname})"), t.elapsed());
+            let post_ids = fragment_ids(&ds);
+            let post_fold = order_fold(&ds).await;
+            eprintln!(
+                "G5 prefix [{tname}]: Rewrite groups' old-fragment order (as committed) = {:?}",
+                rewrite_groups(&ds).await
+            );
+            let merged = post_ids.len().saturating_sub(young.len());
+            eprintln!(
+                "G5 prefix [{tname}]: {} -> {} fragments (merged group = {merged}, removed {}, \
+                 added {}); manifest before {pre_ids:?} after {post_ids:?}",
+                pre_ids.len(),
+                post_ids.len(),
+                m.fragments_removed,
+                m.fragments_added
+            );
+            assert!(
+                m.fragments_removed > 0,
+                "anti-vacuity: the prefix compacted"
+            );
+            // The spec claim (R7): the merged group sits at index 0 and scan
+            // order is unchanged. Recorded, not asserted — 14.0.2 contradicts it.
+            let spec_holds = post_ids[..merged].iter().all(|f| !pre_ids.contains(f))
+                && post_ids[merged..] == young[..]
+                && post_fold == pre_fold;
+            eprintln!(
+                "G5 prefix [{tname}] spec R7 claim (merged group at 0, order kept) = {}",
+                if spec_holds { "PASS" } else { "FAIL" }
+            );
+            // The 14.0.2 OBSERVATION, pinned so a lance bump that changes it
+            // goes red: `manifest_build.rs:1675` sorts fragments by id after
+            // every operation, so the merged prefix (new, highest ids) lands
+            // AFTER the young suffix, and the scan sees old cycles last.
+            assert!(
+                post_ids.windows(2).all(|w| w[0] < w[1]),
+                "G5 pin [{tname}]: the manifest is no longer in fragment-id order: {post_ids:?}"
+            );
+            assert_eq!(
+                post_ids.get(..young.len()),
+                Some(&young[..]),
+                "G5 pin [{tname}]: the young suffix no longer leads the manifest"
+            );
+            assert!(
+                post_ids[young.len()..].iter().all(|f| !pre_ids.contains(f)),
+                "G5 pin [{tname}]: the merged group is not at the end"
+            );
+            assert_ne!(
+                post_fold, pre_fold,
+                "G5 pin [{tname}]: scan order did not change across a prefix compaction"
+            );
+            eprintln!(
+                "G5 prefix [{tname}] pin PASS: manifest in id order, young suffix first, merged prefix \
+                 last, scan order changed"
+            );
+
+            // Suffix arm: compact every fragment from position 8 to the head.
+            // Nothing is younger than the merged group, so the id sort keeps
+            // write order.
+            let dir3 = tempfile::tempdir().expect("tempdir");
+            let path3 = dir3.path().join("ds").to_string_lossy().to_string();
+            let mut ds3 = write_cycles(&path3, CYCLES).await;
+            let ids3 = fragment_ids(&ds3);
+            let pre3 = order_fold(&ds3).await;
+            let mut keep: Vec<u32> = ids3[..8].iter().map(|&f| f as u32).collect();
+            if disabled("g5_order") {
+                // Leave a young fragment out of the rewrite: no longer a suffix.
+                keep.push(ids3[CYCLES as usize - 1] as u32);
+            }
+            let m3 = compact_files(
+                &mut ds3,
+                CompactionOptions {
+                    target_rows_per_fragment: target,
+                    excluded_fragment_ids: keep,
+                    ..Default::default()
+                },
+                None,
+            )
+            .await
+            .expect("compact");
+            let post3 = fragment_ids(&ds3);
+            eprintln!(
+                "G5 suffix [{tname}]: removed {}, added {}; manifest after {post3:?}",
+                m3.fragments_removed, m3.fragments_added
+            );
+            assert!(
+                m3.fragments_removed > 0,
+                "anti-vacuity: the suffix compacted"
+            );
+            assert_eq!(
+                order_fold(&ds3).await,
+                pre3,
+                "G5 suffix FAIL [{tname}]: compacting a manifest suffix changed scan order"
+            );
+            eprintln!("G5 suffix [{tname}] PASS: a compacted suffix keeps write order");
+
+            // Non-contiguous arm: exclude the fragments at positions 3 and 7.
+            let dir2 = tempfile::tempdir().expect("tempdir");
+            let path2 = dir2.path().join("ds").to_string_lossy().to_string();
+            let mut ds2 = write_cycles(&path2, CYCLES).await;
+            let ids2 = fragment_ids(&ds2);
+            let pre2 = order_fold(&ds2).await;
+            let excl = vec![ids2[3] as u32, ids2[7] as u32];
+            let m2 = compact_files(
+                &mut ds2,
+                CompactionOptions {
+                    target_rows_per_fragment: target,
+                    excluded_fragment_ids: excl.clone(),
+                    ..Default::default()
+                },
+                None,
+            )
+            .await
+            .expect("compact");
+            let post_ids2 = fragment_ids(&ds2);
+            let pos = |id: u32| post_ids2.iter().position(|&f| f == id as u64);
+            let moved = order_fold(&ds2).await != pre2;
+            eprintln!(
+                "G5 non-contiguous [{tname}] exclude {excl:?}: removed {}, added {}; manifest after \
+                 {post_ids2:?}; excluded now at positions {:?}; scan order changed = {moved}",
+                m2.fragments_removed,
+                m2.fragments_added,
+                excl.iter().map(|&i| pos(i)).collect::<Vec<_>>()
+            );
+            if moved {
+                eprintln!("G5 non-contiguous [{tname}] can-fire: a move is visible");
+            } else {
+                eprintln!(
+                    "G5 non-contiguous [{tname}] BLIND: no move. Excluded fragments end bins, so \
+                     every planned group is a contiguous run and 14.0.2 splices each in place; \
+                     this arm cannot produce the non-contiguous group the spec asks about"
+                );
+            }
+        }
+
+        // R7 precondition: can-fire on a non-contiguous set and on an indexed
+        // dataset, silent on a no-index prefix — inputs read from real datasets.
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("ds").to_string_lossy().to_string();
+        let mut ds = write_cycles(&path, CYCLES).await;
+        let ids = fragment_ids(&ds);
+        let no_index = ds.load_indices().await.expect("indices").is_empty();
+        assert!(no_index, "precondition: fresh dataset has no index");
+        let prefix: Vec<u64> = ids[..HORIZON as usize].to_vec();
+        let mut gap: Vec<u64> = vec![ids[0], ids[1], ids[3]];
+        if disabled("g5_precondition") {
+            gap = prefix.clone();
+        }
+        assert_eq!(
+            prefix_precondition(&ids, &prefix, !no_index),
+            Ok(()),
+            "R7 silence FAIL"
+        );
+        assert!(
+            prefix_precondition(&ids, &gap, !no_index).is_err(),
+            "R7 can-fire FAIL: a non-contiguous set was admitted"
+        );
+        assert!(
+            prefix_precondition(&ids, &ids[1..4], !no_index).is_err(),
+            "R7 can-fire FAIL: a run not starting at index 0 was admitted"
+        );
+        ds.create_index_builder(
+            &["cycle_id"],
+            IndexType::BTree,
+            &ScalarIndexParams::default(),
+        )
+        .name("cycle_idx".into())
+        .await
+        .expect("index");
+        let has_index = !ds.load_indices().await.expect("indices").is_empty();
+        assert!(
+            prefix_precondition(&ids, &prefix, has_index).is_err(),
+            "R7 can-fire FAIL: an indexed dataset was admitted"
+        );
+        eprintln!("G5 R7 precondition PASS: refuses gap / non-zero start / index; admits a no-index prefix");
+    }
+
+    // ── P5 / G6 ─────────────────────────────────────────────────────────────
+
+    /// The R5 policy, probe-local. `None` disables an axis.
+    #[derive(Debug, Clone, Copy)]
+    struct CompactionPolicy {
+        target_rows_per_fragment: u64,
+        fragment_ratio: Option<u64>,
+        bytes_ratio: Option<u64>,
+        /// Bytes per row of a compacted dataset — an OFFLINE calibration, like
+        /// the 15× figure itself; never measured at runtime.
+        compacted_bytes_per_row: u64,
+    }
+    impl CompactionPolicy {
+        fn new(target: u64, bpr: u64) -> Self {
+            Self {
+                target_rows_per_fragment: target,
+                fragment_ratio: Some(15),
+                bytes_ratio: Some(15),
+                compacted_bytes_per_row: bpr,
+            }
+        }
+        fn disabled() -> Self {
+            Self {
+                target_rows_per_fragment: 1,
+                fragment_ratio: None,
+                bytes_ratio: None,
+                compacted_bytes_per_row: 1,
+            }
+        }
+    }
+
+    /// What `compaction_due` reads from the manifest: (fragments, rows, bytes).
+    /// `bytes` is `None` when any data file has no recorded size.
+    fn manifest_stats(m: &Manifest) -> (u64, u64, Option<u64>) {
+        let frags = m.fragments.len() as u64;
+        let rows = m
+            .fragments
+            .iter()
+            .map(|f| f.physical_rows.unwrap_or(0) as u64)
+            .sum();
+        let bytes = m
+            .fragments
+            .iter()
+            .flat_map(|f| f.files.iter())
+            .map(|d| d.file_size_bytes.get().map(|n| n.get()))
+            .sum::<Option<u64>>();
+        (frags, rows, bytes)
+    }
+
+    /// R5, probe-local and pure: integer comparisons over the held manifest
+    /// only. No clock, no I/O.
+    fn compaction_due(m: &Manifest, p: &CompactionPolicy) -> bool {
+        let (frags, rows, bytes) = manifest_stats(m);
+        let baseline_frags = rows.div_ceil(p.target_rows_per_fragment.max(1)).max(1);
+        let by_frags = p
+            .fragment_ratio
+            .is_some_and(|r| frags >= r * baseline_frags);
+        let by_bytes = match (p.bytes_ratio, bytes) {
+            (Some(r), Some(b)) => b >= r * rows.max(1) * p.compacted_bytes_per_row,
+            _ => false,
+        };
+        by_frags || by_bytes
+    }
+
+    /// `n` appends of `rows_each` rows (cycle id = append index).
+    async fn write_small(path: &str, n: u64, rows_each: u64) -> Dataset {
+        for c in 0..n {
+            let rows: Vec<Row> = (0..rows_each)
+                .map(|k| Row {
+                    cycle_id: c,
+                    owner: OWNERS[(k % 3) as usize],
+                    stream_position: c * rows_each + k,
+                    row: k,
+                    payload: k,
+                })
+                .collect();
+            let reader = arrow_array::RecordBatchIterator::new(
+                vec![Ok(to_batch(&rows))].into_iter(),
+                schema(),
+            );
+            let params = WriteParams {
+                mode: if c == 0 {
+                    WriteMode::Create
+                } else {
+                    WriteMode::Append
+                },
+                ..Default::default()
+            };
+            Dataset::write(reader, path, Some(params))
+                .await
+                .expect("write");
+        }
+        Dataset::open(path).await.expect("open")
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn p5_g6_compaction_due_fires_stays_silent_and_is_inert_both_ways() {
+        const TARGET: u64 = 128;
+        // Fixture A: 200 × 4-row fragments. Fixture B: 200 fragments at target.
+        let da = tempfile::tempdir().expect("tempdir");
+        let pa = da.path().join("a").to_string_lossy().to_string();
+        let mut small = write_small(&pa, 200, 4).await;
+        let db = tempfile::tempdir().expect("tempdir");
+        let pb = db.path().join("b").to_string_lossy().to_string();
+        let at_target = write_small(&pb, 200, TARGET).await;
+
+        // Fixture C: A freshly compacted. Its bytes/row is the offline calibration.
+        let dc = tempfile::tempdir().expect("tempdir");
+        let pc = dc.path().join("c").to_string_lossy().to_string();
+        let mut compacted = write_small(&pc, 200, 4).await;
+        compact_files(
+            &mut compacted,
+            CompactionOptions {
+                target_rows_per_fragment: TARGET as usize,
+                ..Default::default()
+            },
+            None,
+        )
+        .await
+        .expect("compact");
+        let (cf, cr, cb) = manifest_stats(compacted.manifest());
+        let bpr = cb.expect("lance 14.0.2 records data-file sizes in the manifest") / cr;
+        let p = CompactionPolicy::new(TARGET, bpr);
+
+        let stats = |ds: &Dataset| manifest_stats(ds.manifest());
+        let ratios = |ds: &Dataset| {
+            let (f, r, b) = stats(ds);
+            let fr = f / r.div_ceil(TARGET).max(1);
+            let br = b.map(|b| b / (r * bpr));
+            (fr, br)
+        };
+        for (name, ds) in [
+            ("200x4", &small),
+            ("200 at target", &at_target),
+            ("compacted", &compacted),
+        ] {
+            let (f, r, b) = stats(ds);
+            let (fr, br) = ratios(ds);
+            eprintln!(
+                "G6 [{name}] fragments {f}, rows {r}, bytes {b:?}; fragment ratio {fr}x, \
+                 bytes ratio {br:?}x (compacted bytes/row {bpr}); due = {}",
+                compaction_due(ds.manifest(), &p)
+            );
+        }
+        let _ = cf;
+
+        // Fires on 200 × 4; silent at target and when freshly compacted.
+        let fire_in = if disabled("g6_fire") {
+            &at_target
+        } else {
+            &small
+        };
+        assert!(
+            compaction_due(fire_in.manifest(), &p),
+            "G6 can-fire FAIL on 200 x 4-row fragments"
+        );
+        let silent_in = if disabled("g6_silent") {
+            &small
+        } else {
+            &at_target
+        };
+        assert!(
+            !compaction_due(silent_in.manifest(), &p),
+            "G6 silence FAIL: 200 fragments at target"
+        );
+        assert!(
+            !compaction_due(compacted.manifest(), &p),
+            "G6 silence FAIL: freshly compacted"
+        );
+
+        // Fragment-ratio inertness, both directions (bytes axis off).
+        let (fr_small, br_small) = ratios(&small);
+        let (fr_tgt, _) = ratios(&at_target);
+        let frag_only = |r: u64| CompactionPolicy {
+            fragment_ratio: Some(r),
+            bytes_ratio: None,
+            ..p
+        };
+        let raise = if disabled("g6_frag_inert") {
+            fr_small
+        } else {
+            fr_small + 1
+        };
+        assert!(
+            compaction_due(small.manifest(), &frag_only(fr_small)),
+            "frag axis fires at its own ratio"
+        );
+        assert!(
+            !compaction_due(small.manifest(), &frag_only(raise)),
+            "G6 fragment-ratio inertness FAIL: raising the ratio past {fr_small}x did not silence"
+        );
+        assert!(
+            !compaction_due(at_target.manifest(), &frag_only(fr_tgt + 1)),
+            "at-target silent above its ratio"
+        );
+        assert!(
+            compaction_due(at_target.manifest(), &frag_only(fr_tgt)),
+            "G6 fragment-ratio inertness FAIL: lowering the ratio to {fr_tgt}x did not admit"
+        );
+
+        // Bytes-ratio inertness, both directions (fragment axis off).
+        let br_small = br_small.expect("sizes known");
+        let bytes_only = |r: u64| CompactionPolicy {
+            fragment_ratio: None,
+            bytes_ratio: Some(r),
+            ..p
+        };
+        let raise_b = if disabled("g6_bytes_inert") {
+            br_small
+        } else {
+            br_small + 1
+        };
+        assert!(
+            br_small >= 1,
+            "anti-vacuity: the small fixture carries a bytes overhead"
+        );
+        assert!(
+            compaction_due(small.manifest(), &bytes_only(br_small)),
+            "bytes axis fires at its own ratio"
+        );
+        assert!(
+            !compaction_due(small.manifest(), &bytes_only(raise_b)),
+            "G6 bytes-ratio inertness FAIL: raising past {br_small}x did not silence"
+        );
+        assert!(
+            !compaction_due(compacted.manifest(), &bytes_only(2)),
+            "compacted is silent at 2x bytes"
+        );
+        assert!(
+            compaction_due(compacted.manifest(), &bytes_only(1)),
+            "G6 bytes-ratio inertness FAIL: lowering to 1x did not admit the compacted dataset"
+        );
+
+        // disabled() never fires.
+        let off = if disabled("g6_disabled") {
+            p
+        } else {
+            CompactionPolicy::disabled()
+        };
+        for ds in [&small, &at_target, &compacted] {
+            assert!(
+                !compaction_due(ds.manifest(), &off),
+                "G6 FAIL: a disabled policy fired"
+            );
+        }
+        // Compacting A makes the trigger go quiet on the same dataset.
+        compact_files(
+            &mut small,
+            CompactionOptions {
+                target_rows_per_fragment: TARGET as usize,
+                ..Default::default()
+            },
+            None,
+        )
+        .await
+        .expect("compact");
+        assert!(
+            !compaction_due(small.manifest(), &p),
+            "G6: silent after compacting the fixture that fired"
+        );
+        eprintln!("G6 PASS: fires on 200x4, silent at target / compacted / disabled; both ratios inert both ways");
+    }
+
+    // ── G7: V_cut by binary search over manifest timestamps (R6) ────────────
+
+    #[derive(Debug, PartialEq, Eq)]
+    enum VCut {
+        Found(u64),
+        NoneOldEnough,
+        Refused(String),
+    }
+
+    /// R6, probe-local: the last version in `[lo, hi]` whose timestamp is
+    /// `<= cutoff`. Probes both ends first, then bisects; refuses on a probe
+    /// error (a missing version) or when any two probed timestamps are out of
+    /// version order. Only probed versions are checked.
+    async fn v_cut<F, Fut>(
+        lo: u64,
+        hi: u64,
+        cutoff: u128,
+        check_monotone: bool,
+        probe: F,
+    ) -> (VCut, usize)
+    where
+        F: Fn(u64) -> Fut,
+        Fut: std::future::Future<Output = Result<u128, String>>,
+    {
+        let mut seen: Vec<(u64, u128)> = Vec::new();
+        let get = async |v: u64, seen: &mut Vec<(u64, u128)>| -> Result<u128, String> {
+            let ts = probe(v).await?;
+            if check_monotone {
+                for &(pv, pts) in seen.iter() {
+                    if (pv < v && pts > ts) || (pv > v && pts < ts) {
+                        return Err(format!("non-monotone: v{pv}@{pts} vs v{v}@{ts}"));
+                    }
+                }
+            }
+            seen.push((v, ts));
+            Ok(ts)
+        };
+        let t_lo = match get(lo, &mut seen).await {
+            Ok(t) => t,
+            Err(e) => return (VCut::Refused(e), seen.len()),
+        };
+        let t_hi = match get(hi, &mut seen).await {
+            Ok(t) => t,
+            Err(e) => return (VCut::Refused(e), seen.len()),
+        };
+        if t_lo > cutoff {
+            return (VCut::NoneOldEnough, seen.len());
+        }
+        if t_hi <= cutoff {
+            return (VCut::Found(hi), seen.len());
+        }
+        let (mut good, mut bad) = (lo, hi);
+        while bad - good > 1 {
+            let mid = good + (bad - good) / 2;
+            match get(mid, &mut seen).await {
+                Ok(t) if t <= cutoff => good = mid,
+                Ok(_) => bad = mid,
+                Err(e) => return (VCut::Refused(e), seen.len()),
+            }
+        }
+        (VCut::Found(good), seen.len())
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn g7_v_cut_refuses_on_non_monotone_or_missing_and_min_age_is_inert() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("ds").to_string_lossy().to_string();
+        let ds = write_cycles(&path, CYCLES).await;
+        let head = ds.version().version;
+        let ts = |v: u64| {
+            let ds = ds.clone();
+            async move {
+                ds.checkout_version(v)
+                    .await
+                    .map(|d| d.manifest().timestamp_nanos)
+                    .map_err(|e| format!("v{v}: {e}"))
+            }
+        };
+        let t12 = ts(12).await.expect("ts");
+        let now = ts(head).await.expect("ts");
+        let oldest = ts(1).await.expect("ts");
+
+        // Silent arm: monotone real timestamps, the cutoff at v12's own time.
+        let t = Instant::now();
+        let (found, probes) = v_cut(1, head, t12, true, ts).await;
+        report_cold(
+            &format!("G7 V_cut search ({probes} manifest reads)"),
+            t.elapsed(),
+        );
+        assert_eq!(
+            found,
+            VCut::Found(12),
+            "G7 silence FAIL: monotone timestamps"
+        );
+
+        // Can-fire: one probed version reports a timestamp before v1's. The
+        // cutoff sits between v1 and the head, so the bisection reaches v12.
+        let check = !disabled("g7_monotone");
+        let skewed = |v: u64| {
+            let f = ts(v);
+            async move { f.await.map(|t| if v == 12 { 0 } else { t }) }
+        };
+        let (blind, n) = v_cut(1, head, now, true, skewed).await;
+        eprintln!(
+            "G7 probed-only caveat: with the cutoff at the head the search reads {n} versions, \
+             never v12, and returns {blind:?} — the skew is invisible to it"
+        );
+        assert_eq!(
+            blind,
+            VCut::Found(head),
+            "R6 sees only the versions it probes"
+        );
+        let (r, _) = v_cut(1, head, t12, check, skewed).await;
+        assert!(
+            matches!(r, VCut::Refused(_)),
+            "G7 can-fire FAIL: non-monotone probes admitted: {r:?}"
+        );
+        eprintln!("G7 non-monotone -> {r:?}");
+
+        // Can-fire: a missing version (past the head) is a refusal, not a guess.
+        let hi = if disabled("g7_missing") {
+            head
+        } else {
+            head + 5
+        };
+        let (r, _) = v_cut(1, hi, now, true, ts).await;
+        assert!(
+            matches!(r, VCut::Refused(_)),
+            "G7 can-fire FAIL: a missing version was admitted: {r:?}"
+        );
+        eprintln!("G7 missing version -> {r:?}");
+
+        // min_age inertness: cutoff = now - min_age.
+        let past_oldest = if disabled("g7_min_age") {
+            0
+        } else {
+            now - oldest + 1
+        };
+        let (r, _) = v_cut(1, head, now - past_oldest, true, ts).await;
+        assert_eq!(
+            r,
+            VCut::NoneOldEnough,
+            "G7 min_age FAIL: raised past the oldest version it must refuse"
+        );
+        let (r, _) = v_cut(1, head, now, true, ts).await;
+        assert_eq!(
+            r,
+            VCut::Found(head),
+            "G7 min_age FAIL: lowered to 0 it must admit"
+        );
+        eprintln!("G7 PASS: monotone -> Found(12); non-monotone and missing refuse; min_age inert both ways");
+    }
 }
