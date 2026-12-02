@@ -25,10 +25,11 @@ index row, (3) no duplicate entry id. Checks 1 and 2 are deliberately
 opposite directions; the stranding this convention prevents shows up in
 exactly one of them, never both.
 
-723 entries, 2026-08-06 .. 2026-12-02.
+724 entries, 2026-08-06 .. 2026-12-02.
 
 | date | entry id | finding | file |
 |---|---|---|---|
+| 2026-12-02 | `dt64-verus-model-proofs` |  | [2026-12-02-dt64-verus-model-proofs.md](2026-12-02-dt64-verus-model-proofs.md) |
 | 2026-12-02 | `D-LNC-5c` |  | [2026-12-02-cycle-id-receipt-survives-partial-compaction.md](2026-12-02-cycle-id-receipt-survives-partial-compaction.md) |
 | 2026-11-30 | `D-ONEIDENTITY-PARITY` |  | [2026-11-30-oneidentity-parity-census.md](2026-11-30-oneidentity-parity-census.md) |
 | 2026-11-30 | `cognitive-polyfill-reconciliation` |  | [2026-11-30-cognitive-polyfill-reconciliation.md](2026-11-30-cognitive-polyfill-reconciliation.md) |
