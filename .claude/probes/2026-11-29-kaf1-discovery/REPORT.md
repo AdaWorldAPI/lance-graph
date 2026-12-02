@@ -187,11 +187,73 @@ Disables, each seen red: (D1) treat any two sides as sharing a base → the muta
 Modelled library calls: `Option::map_or` (join of default and closure result), `PartialEq::eq` / `ne`
 on non-scalars, `unwrap` / `expect`. Every other external call is an opaque term.
 
-**Premises, ASSERTED, not checked:** opaque calls are deterministic in their arguments (true here: all
-are `&self` reads with no interior mutability), and an element of an XOR form keeps the form (XOR is
-elementwise). The lift is a dependence summary: `maybe` says a delta may be absent, not which bits it
+**Premises.** That opaque calls are deterministic in their arguments is now CHECKED, not asserted (F10).
+ASSERTED, not checked: an element of an XOR form keeps the form (XOR is elementwise). The lift is a dependence summary: `maybe` says a delta may be absent, not which bits it
 holds. The law holds for any value of the remainder, so the summary is enough for this rewrite; it is
 not a value semantics. Cost: 25–30 s per crate LLBC (150–190 MB) in Python.
+
+### F10. The determinism premise, checked. (TEST_OBSERVED)
+
+A shared base cancels only if both calls return the same value. The lift now checks this instead of
+assuming it. Four rules:
+
+| rule | what it guards |
+|---|---|
+| A call whose result can depend on more than its arguments gets a term equal to no other: an external path into interior mutability, synchronisation, I/O, time, threads, process or randomness, a call through a pointer, or a local function that reads a non-constant global directly or through any callee. | an impure call posing as a shared base |
+| A read of a constant global (`NamedConst`, `AnonConst`, `VTable`) is one term per global; any other global read is its own term at every read. Before, every global read was the same term. | two statics, or two reads of a mutable one, posing as one value |
+| After a call, what it received through a mutable borrow (`&mut`, two-phase) is a new term. Before, `next(&mut it)` left `it` unchanged, so two `next()` calls could share a term. | state a call changes, kept as if unchanged |
+| `index_mut`, `deref_mut`, `as_mut`, `as_mut_slice` and `get_unchecked_mut` only hand out a reference into their argument, so their result is that reference and a write through it is a (weak) write to the argument. Before, such a write updated only the temporary. | a lost update through a returned `&mut` |
+
+Also, a local function without a body is now named by its arguments (it was one term for every call).
+
+On the fixture the census marks every function on the `diff` path pure, including `row_bytes`,
+`read_ordinal`, `apply` and `delta_ordinals`, so the result is unchanged. `before` gives one candidate,
+proved under XOR (4,204-byte proof) and not under OR; `after` and the mutant give none. Self-tests 19–24
+pin the rules, and each fails with its rule removed (7 disables, each red at its own assertion).
+
+Caveat: an external call is pure unless its path matches the impure list. The fixture's external calls
+(range `next`, `Vec` indexing, `HashMap::get`, `copy_from_slice`, `Option`/`Result` helpers, `as_bytes`)
+are all deterministic in their arguments, but a new impure library path needs adding to the list.
+Writes through references returned by calls other than the five accessors are covered only by the
+mutable-borrow rule at the call.
+
+### F11. Code generation from the proof. (TEST_OBSERVED)
+
+`codegen.py` turns the proved candidate into Rust. The lift now records where each opaque call term is
+first made: every frame on the call stack, with the span of its call statement. For the `before`
+candidate the base `row_bytes(…)` comes from `diff` (line 113) → `read_ordinal` (line 97,
+`self.base_row(ord)`) → `base_row`. The generator:
+
+1. copies `read_ordinal` as `read_ordinal_delta`, with the base call replaced by the XOR identity of
+   `base_row`'s result type (`[0u8; 512]`, read from the LLBC signature);
+2. copies `diff` as `diff_generated`, its comparison calling `read_ordinal_delta` on both sides.
+
+It emits code only where the lift found a candidate: `before` and the mutant (whose `diff` is
+`before`'s) get the rewrite, `after` gets none. The output is pasted verbatim into the crate's tests
+(`reads.rs`), and `codegen.py --check` fails when the two differ.
+
+**The premise the proof cannot state.** The law cancels `B` only if each side is `B ^ D` with `D`
+independent of `B`. The lift's atoms are opaque, so it cannot see that `RowDelta::apply(d, B)` is
+`B ^ apply(d, 0)`. The test `a_delta_read_is_its_base_xor_a_base_free_part` checks that over 200
+random deltas, on the base each was made from and on another one.
+
+**Diff against `after`.** `after` makes two moves; the proof licenses one.
+
+| move | `diff_generated` | `after` (`same_delta`) | licensed by |
+|---|---|---|---|
+| cancel the base | yes: compares `apply(d, 0)` per head | yes | the XOR law (F5) plus the premise above |
+| compare slot masks and words in place, no 512-byte row | no: materialises two rows | yes | canonical deltas (F6), not the law |
+
+So the generated form is the safer one: `generated_base_cancelled_diff_equals_row_diff` shows it equals
+the row comparison for every pair of heads, and also on the non-canonical state that
+`a_non_canonical_delta_breaks_the_delta_comparison` injects, where `after`'s `diff` reports a
+difference and the rows do not. What the generator cannot produce is `after`'s representation step;
+that needs a fact about every writer (Open 3), not the algebra.
+
+Disables, each seen red: (D1) `read_ordinal_delta` returns its base without applying the delta →
+`generated_base_cancelled_diff_equals_row_diff` fails; (D2) `RowDelta::apply` ORs instead of XORs →
+`a_delta_read_is_its_base_xor_a_base_free_part` fails; (D3) `--check` against a file without the
+generated code exits 1.
 
 ### F6. Verus proves the law and why canonical deltas are needed.
 
@@ -264,12 +326,13 @@ not a value semantics. Cost: 25–30 s per crate LLBC (150–190 MB) in Python.
 
 ## Open (not built)
 
-1. ~~Loop-to-algebra lifting~~: done for this fixture (F9). Open: other loop shapes, and checking the
-   determinism premise instead of assuming it.
+1. ~~Loop-to-algebra lifting~~: done for this fixture (F9). Open: other loop shapes. ~~The determinism
+   premise~~: checked (F10); open: an allowlist of pure external paths instead of a list of impure ones.
 2. ~~Def-use for the shared-base premise~~: F9 checks it by term identity. Open: carrying it in CG-5's
    row format, so the rules and the lift share one fact source.
-2b. **Code generation from the proof:** from `Xor(B, Da) = Xor(B, Db) ⇔ Da = Db` to the slot-restricted
-   delta comparison of `after`. Not attempted.
+2b. ~~Code generation from the proof~~: done for the base-cancelling move (F11). Open: the slot
+   restriction of `after`, which needs Open 3, and rewrites of call shapes other than one base call in
+   a function both sides share.
 3. **Representation-invariant discovery:** a census over LLBC of every site that stores a delta
    (`write`, `write_parallel`), checking that each one goes through `between`.
 4. **Candidates as resident thoughts.** Here candidates were evaluated in scratch crates, not as W1..63
@@ -297,6 +360,7 @@ cargo run --release --manifest-path "$PROBE/egglog/Cargo.toml"
 python3 -I "$PROBE/lift.py" --emit "$PROBE/X.cand.tsv" "$PROBE/X.llbc" "reads::{impl}::diff"
 cargo run --release --manifest-path "$PROBE/egglog/Cargo.toml" -- "$PROBE/X.cand.tsv"
 python3 -I "$PROBE/lift.py" --self-test
+python3 -I "$PROBE/codegen.py" "$PROBE/X.llbc" --check crates/lance-graph-thought-git/src/spaces/reads.rs
 cargo test --release --manifest-path "$PROBE/egglog/Cargo.toml"
 VERUS_Z3_PATH="$VERUS/source/z3" "$VERUS/source/target-verus/release/verus" \
   --triggers-mode silent "$PROBE/verus/kaf1.rs"

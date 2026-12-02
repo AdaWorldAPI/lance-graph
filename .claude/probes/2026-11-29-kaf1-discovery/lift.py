@@ -31,6 +31,15 @@ import re
 import sys
 
 TOP = ("TOP",)
+# global kinds that are one fixed value for the whole run
+CONST_GLOBALS = ("NamedConst", "AnonConst", "VTable")
+# external paths whose result can depend on more than the arguments' values
+IMPURE_PATHS = ("::cell::", "Cell", "atomic", "::sync::", "Mutex", "RwLock", "::io::", "::fs::",
+                "::net::", "::time::", "::env::", "::thread::", "::process::", "rand", "random")
+# calls that only return a `&mut` into their first argument and change nothing
+# themselves: the result is a reference to that argument, so a write through
+# it is a (weak) write to the argument
+MUT_ACCESSORS = ("index_mut", "deref_mut", "as_mut", "as_mut_slice", "get_unchecked_mut")
 LOOP_CAP = 32
 
 
@@ -133,6 +142,19 @@ class Lifter:
         self.breaks = []  # per enclosing loop: states at a `break` that exits it
         self.conts = []  # per enclosing loop: states at a `continue`
         self.candidates = []
+        # the determinism premise: which globals are fixed values, which
+        # locals were mutably borrowed, and a counter for terms that must
+        # never equal another
+        self.global_kinds = {g["def_id"]: g.get("global_kind") for g in t.get("global_decls", []) if g}
+        self.global_names = {g["def_id"]: name_of(g) for g in t.get("global_decls", []) if g}
+        self.fresh_n = 0
+        self.impure_memo = {}
+        # where each opaque call term was first made: per frame on the
+        # stack, the span of the call statement in it (the code generator
+        # rewrites the outermost call below the comparison)
+        self.cur_span = None
+        self.span_stack = []
+        self.origins = {}
 
     # ---- places -------------------------------------------------------
     @staticmethod
@@ -157,7 +179,14 @@ class Lifter:
             v = env.get(k["Local"])
             return opaque(f"uninit{k['Local']}", []) if v is None else v
         if "Projection" not in k:
-            return opaque("global", [])
+            if "Global" in k:
+                gid = k["Global"].get("id")
+                if self.global_kinds.get(gid) in CONST_GLOBALS:
+                    # a constant is one value for the whole run
+                    return lin(f"@const.{self.global_names.get(gid, gid)}")
+            # a static may change, or be shared mutable state: every read is
+            # its own value
+            return self.fresh("static")
         inner, elem = k["Projection"]
         v = self.place_value(env, inner)
         if elem == "Deref":
@@ -239,6 +268,9 @@ class Lifter:
                     # element is part of its identity
                     return opaque("at", [v] + idx)
                 return v
+            if rv["Ref"].get("kind") in ("Mut", "TwoPhaseMut"):
+                # a mutable borrow: a call handed it may write through it
+                return ("REF", local, "mut")
             return ("REF", local)
         if "BinaryOp" in rv:
             op, a, b = rv["BinaryOp"]
@@ -288,6 +320,7 @@ class Lifter:
         "JUMP": no path falls through, and some left by `break`/`continue`
         (those states are recorded on the loop they target)."""
         for st in blk["statements"]:
+            self.cur_span = st.get("span")
             status = self.stmt(env, st["kind"])
             if status:
                 return status
@@ -344,6 +377,8 @@ class Lifter:
         return cont + ([b] if status is None else []), brk
 
     def loop(self, env, body):
+        Lifter.loop_runs = getattr(Lifter, "loop_runs", 0) + 1
+        run_id = Lifter.loop_runs
         """A loop: the state after it is the join of the states at its
         `break`s, taken from a pass over the fixpoint of the loop-head state.
 
@@ -368,8 +403,6 @@ class Lifter:
         # with the same summary may hold different values, so each loop run
         # gets its own atom instead.
         exact = all(is_lin(v) and not v[2] for v in head.values() if v is not None and not (isinstance(v, tuple) and v and v[0] in ("REF", "AGG")))
-        Lifter.loop_runs = getattr(Lifter, "loop_runs", 0) + 1
-        run_id = Lifter.loop_runs
         # the loop site: its function and its body, so two different loops
         # entered with the same state still get different atoms
         site = f"{self.stack[-1] if self.stack else '?'}#" + hashlib.sha1(json.dumps(body, sort_keys=True).encode()).hexdigest()[:8]
@@ -492,6 +525,52 @@ class Lifter:
                 v = join(v, e.get(key))
             env[key] = v
 
+    def fresh(self, tag):
+        """The value of something that is not a function of its arguments:
+        equal to no other term. Made inside a loop it changes on every pass,
+        and widening turns the local holding it into the loop variable's atom,
+        so the loop still settles."""
+        self.fresh_n += 1
+        return lin(f"{tag}#{self.fresh_n}(@impure)")
+
+    def impure_reason(self, fid, name, seen=None):
+        """Why a call might not be a function of its arguments' values, or
+        None. A local function inherits the reason of anything it reads or
+        calls; an external one is judged by its path."""
+        if fid in self.impure_memo:
+            return self.impure_memo[fid]
+        seen = seen or set()
+        if fid in seen:
+            return None
+        seen.add(fid)
+        reason = None
+        if fid in self.decls and name.startswith(self.crate + "::"):
+            def walk(x):
+                nonlocal reason
+                if reason or not isinstance(x, (dict, list)):
+                    return
+                if isinstance(x, dict):
+                    if "Global" in x and isinstance(x["Global"], dict) and "id" in x["Global"]:
+                        if self.global_kinds.get(x["Global"]["id"]) not in CONST_GLOBALS:
+                            reason = "reads a static"
+                            return
+                    fn = x.get("Regular", {}).get("kind", {}).get("Fun") if isinstance(x.get("Regular"), dict) else None
+                    if fn is not None and fn != fid:
+                        r = self.impure_reason(fn, self.names.get(fn, "?"), seen)
+                        if r:
+                            reason = f"calls {self.names.get(fn, '?')}: {r}"
+                            return
+                    for v in x.values():
+                        walk(v)
+                else:
+                    for v in x:
+                        walk(v)
+            walk(self.decls[fid].get("body"))
+        elif any(m in name for m in IMPURE_PATHS):
+            reason = "outside state (" + next(m for m in IMPURE_PATHS if m in name) + ")"
+        self.impure_memo[fid] = reason
+        return reason
+
     def call(self, env, c):
         f = c["func"]
         args = [self.operand_raw(env, a) for a in c["args"]]
@@ -499,6 +578,23 @@ class Lifter:
         fid = f.get("Regular", {}).get("kind", {}).get("Fun") if "Regular" in f else None
         name = self.names.get(fid, "?")
         short = name.split("::")[-1]
+        if self.call_value(env, c, args, dest, fid, name, short) == "accessor":
+            return
+        # a call may write through every mutable borrow it is handed
+        for a in args:
+            if isinstance(a, tuple) and len(a) > 2 and a[0] == "REF" and a[2] == "mut":
+                tgt = self.deref(env, a[1])
+                if tgt in env and not (isinstance(env[tgt], tuple) and env[tgt][0] in ("REF", "AGG")):
+                    env[tgt] = self.fresh(f"after.{short}")
+
+    def call_value(self, env, c, args, dest, fid, name, short):
+        if short in MUT_ACCESSORS and args and isinstance(args[0], tuple) and args[0][0] == "REF":
+            env[self.root(dest)[0]] = ("REF", self.deref(env, args[0][1]), "mut")
+            return "accessor"
+        reason = self.impure_reason(fid, name) if fid is not None else "indirect call"
+        if reason:
+            self.write(env, dest, self.fresh(short))
+            return
         flat = [a if not (isinstance(a, tuple) and a[0] in ("REF", "AGG")) else self.flat(env, a) for a in args]
         if short in ("unwrap", "expect") and flat and is_lin(flat[0]):
             # unwrapping a transparent wrapper (see Aggregate) is the payload
@@ -517,9 +613,9 @@ class Lifter:
             r = self.summarise(fid, args, env)
             # a local function the interpreter cannot keep in XOR form is still a
             # deterministic function of its arguments: one opaque term
-            self.write(env, dest, r if is_lin(r) else opaque(short, flat))
+            self.write(env, dest, r if is_lin(r) else self.note_origin(opaque(short, flat)))
             return
-        v = opaque(short, flat)
+        v = self.note_origin(opaque(short, flat))
         local, _ = self.root(dest)
         if is_lin(v) and "@" not in next(iter(v[1])) and local is not None:
             # no argument atom flows in (an iterator item, a fresh value): the
@@ -529,6 +625,15 @@ class Lifter:
             digest = next(iter(v[1])).rsplit("~", 1)[-1]
             v = lin(f"{short}(@{self.stack[-1].split('::')[-1]}.L{local})~{digest}")
         self.write(env, dest, v)
+
+    def note_origin(self, v):
+        """Record where a single-term call value is first made: each frame on
+        the stack with the span of its call statement."""
+        if is_lin(v) and len(v[1]) == 1 and not v[2]:
+            # span_stack[0] is the entry's, which no caller made
+            frames = list(zip(self.stack, self.span_stack[1:] + [self.cur_span]))
+            self.origins.setdefault(next(iter(v[1])), frames)
+        return v
 
     def flat(self, env, v):
         if v[0] == "REF":
@@ -547,7 +652,8 @@ class Lifter:
         name = self.names[fid]
         body = self.decls[fid].get("body")
         if not isinstance(body, dict) or "Structured" not in body:
-            return opaque(name.split("::")[-1], [])
+            # no body to read: the caller names it by its arguments
+            return TOP
         s = body["Structured"]
         env = {}
         # arguments are locals 1..=n; copy reference targets into this frame
@@ -569,11 +675,13 @@ class Lifter:
             else:
                 env[i] = a
         self.stack.append(name)
+        self.span_stack.append(self.cur_span)
         self.rets.append([])
         try:
             fell_through = self.block(env, s["body"]) != "RET"
         finally:
             self.stack.pop()
+            self.cur_span = self.span_stack.pop()
             rets = self.rets.pop()
         if fell_through:
             rets.append(env.get(0))
@@ -783,7 +891,67 @@ def self_test():
         L.rets.pop()
         results.append(e[2])
     assert results[0] != results[1], (show(results[0]), show(results[1]))
-    print("self-test: 19 passed")
+    # --- the determinism premise -------------------------------------------
+    # a call statement to function id `fid`, writing local `d`
+    def call_stmt(fid, d, *ops):
+        return {"Call": {"call": {"func": {"Regular": {"kind": {"Fun": fid}}}, "args": list(ops), "dest": loc(d)}}}
+    def ref(d, src, mut=False):
+        return {"kind": {"Assign": [loc(d), {"Ref": {"place": loc(src), "kind": "Mut" if mut else "Shared"}}]}}
+    # 19. an external call that reads outside state is not a function of its
+    # arguments: two calls with the same argument do not share a base
+    L.names[900] = "std::time::Instant::now_at"
+    env = {1: lin("@x")}
+    L.stmt(env, call_stmt(900, 2, cp(1)))
+    L.stmt(env, call_stmt(900, 3, cp(1)))
+    L.candidates.clear()
+    L.compare("Ne", xor(env[2], da), xor(env[3], db))
+    assert not L.candidates and env[2] != env[3], (show(env[2]), show(env[3]))
+    # ... while a pure external call with the same argument is one term
+    L.names[901] = "core::num::div_ceil"
+    L.stmt(env, call_stmt(901, 4, cp(1)))
+    L.stmt(env, call_stmt(901, 5, cp(1)))
+    assert env[4] == env[5], (show(env[4]), show(env[5]))
+    # 20. a call handed a mutable borrow may change what it points at
+    L.names[902] = "alloc::vec::Vec::push"
+    env = {1: xor(lin("@B"), lin("@A")), 9: lin("@v")}
+    L.stmt(env, ref(7, 1, mut=True)["kind"])
+    L.stmt(env, call_stmt(902, 8, {"Move": loc(7)}, cp(9)))
+    assert "@B" not in env[1][1], show(env[1])
+    # ... and one handed a shared borrow does not
+    env = {1: xor(lin("@B"), lin("@A")), 9: lin("@v")}
+    L.stmt(env, ref(7, 1)["kind"])
+    L.stmt(env, call_stmt(902, 8, {"Move": loc(7)}, cp(9)))
+    assert "@B" in env[1][1], show(env[1])
+    # 21. `index_mut` only hands out a reference into its argument: a write
+    # through it is a write to the argument, not a lost update
+    L.names[903] = "core::array::index_mut"
+    env = {1: lin("@B"), 4: lin("@W")}
+    L.stmt(env, ref(7, 1, mut=True)["kind"])
+    L.stmt(env, call_stmt(903, 8, {"Move": loc(7)}, c("0")))
+    L.stmt(env, {"Assign": [{"kind": {"Projection": [loc(8), "Deref"]}}, {"Use": [cp(4), "Yes"]}]})
+    assert is_lin(env[1]) and "@W" in env[1][2], show(env[1])
+    # 22. a read of a static is its own value at each read site; a constant
+    # is one value everywhere
+    L.global_kinds.update({70: "Static", 71: "NamedConst"})
+    L.global_names.update({70: "COUNTER", 71: "LIMIT"})
+    g = lambda gid: {"kind": {"Global": {"id": gid}}}
+    s1, s2 = g(70), g(70)
+    assert L.place_value({}, s1) != L.place_value({}, s2)
+    assert L.place_value({}, g(71)) == L.place_value({}, g(71))
+    # ... and a local function that reads a static, directly or through a
+    # callee, is impure
+    L.names.update({904: "t::reads_static", 905: "t::calls_it"})
+    L.decls[904] = {"body": {"Structured": {"body": {"statements": [{"kind": {"Assign": [loc(0), {"Use": [{"Copy": g(70)}, "Yes"]}]}}]}}}}
+    L.decls[905] = {"body": {"Structured": {"body": {"statements": [{"kind": call_stmt(904, 0)}]}}}}
+    assert L.impure_reason(905, "t::calls_it"), "a static read two calls down must make the caller impure"
+    # 23. a local function without a body is named by its arguments
+    L.names[906] = "t::extern_fn"
+    L.decls[906] = {"body": None}
+    env = {1: lin("@p"), 2: lin("@q")}
+    L.stmt(env, call_stmt(906, 3, cp(1)))
+    L.stmt(env, call_stmt(906, 4, cp(2)))
+    assert env[3] != env[4], (show(env[3]), show(env[4]))
+    print("self-test: 24 passed")
 
 
 if __name__ == "__main__":
