@@ -11,6 +11,7 @@ pub mod graph;
 pub mod impact_report;
 #[cfg(test)]
 mod lab_wal;
+pub mod proofs;
 pub mod query;
 
 pub use graph::{Codegraph, IntakeRefusal, Pos, RefreshRefusal, RefreshStats, RunStatus};

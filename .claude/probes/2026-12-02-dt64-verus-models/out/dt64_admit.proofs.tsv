@@ -1,0 +1,15 @@
+#version 1
+#schema verdict	spec	mode	def_path	file	start	end
+VERIFIED	SPEC	proof	pos_spec	.claude/probes/2026-12-02-dt64-verus-models/verus/dt64_admit.rs	5133	5757
+VERIFIED	SPEC	proof	admitted_passed_every_check	.claude/probes/2026-12-02-dt64-verus-models/verus/dt64_admit.rs	5904	6468
+VERIFIED	SPEC	proof	issued_reference_is_admitted	.claude/probes/2026-12-02-dt64-verus-models/verus/dt64_admit.rs	6744	7053
+VERIFIED	SPEC	proof	well_formed_never_panics	.claude/probes/2026-12-02-dt64-verus-models/verus/dt64_admit.rs	7137	7577
+VERIFIED	SPEC	proof	can_panic_without_digests	.claude/probes/2026-12-02-dt64-verus-models/verus/dt64_admit.rs	7714	8484
+VERIFIED	SPEC	proof	guard_dropped_exactly	.claude/probes/2026-12-02-dt64-verus-models/verus/dt64_admit.rs	9104	9337
+VERIFIED	SPEC	proof	guard_added_exactly	.claude/probes/2026-12-02-dt64-verus-models/verus/dt64_admit.rs	9339	9568
+VERIFIED	SPEC	proof	guard_mismatch_exactly	.claude/probes/2026-12-02-dt64-verus-models/verus/dt64_admit.rs	9570	9865
+VERIFIED	SPEC	proof	foreign_digest_reports_binding_mismatch	.claude/probes/2026-12-02-dt64-verus-models/verus/dt64_admit.rs	10035	10509
+VERIFIED	SPEC	proof	can_admit	.claude/probes/2026-12-02-dt64-verus-models/verus/dt64_admit.rs	10910	11213
+VERIFIED	SPEC	proof	can_refuse_each_guard	.claude/probes/2026-12-02-dt64-verus-models/verus/dt64_admit.rs	11215	11984
+VERIFIED	SPEC	proof	can_refuse_added_guard	.claude/probes/2026-12-02-dt64-verus-models/verus/dt64_admit.rs	11986	12768
+VERIFIED	NO_SPEC	exec	main	.claude/probes/2026-12-02-dt64-verus-models/verus/dt64_admit.rs	12770	12783

@@ -1,0 +1,3 @@
+#version 1
+#schema path	fnv64
+crates/lance-graph-dt64/src/lib.rs	d0fb801732b70ead
