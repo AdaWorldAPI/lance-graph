@@ -72,7 +72,7 @@ impl<'a> ThoughtTables<'a> {
         let p = self.placed(t)?;
         self.tables[p.table().0 as usize]
             .deltas
-            .get(&ord)
+            .get(ord)
             .and_then(|d| d.restrict(Self::allowed(p)))
     }
 
@@ -88,7 +88,7 @@ impl<'a> ThoughtTables<'a> {
                 .deltas
                 .iter()
                 .filter(move |(_, d)| d.slots & mine != 0)
-                .map(|(&ord, _)| ord)
+                .map(|(ord, _)| ord)
         })
     }
 
@@ -168,7 +168,7 @@ fn same_delta(a: Option<(&Table, u32)>, b: Option<(&Table, u32)>, ord: u32) -> b
 /// The head's delta at `ord`, with the slots of it the head owns.
 fn owned_delta(head: Option<(&Table, u32)>, ord: u32) -> Option<(u32, &RowDelta)> {
     let (t, mine) = head?;
-    t.deltas.get(&ord).map(|d| (d.slots & mine, d))
+    t.deltas.get(ord).map(|d| (d.slots & mine, d))
 }
 
 /// Word `k` of a delta belongs to its k-th set slot.

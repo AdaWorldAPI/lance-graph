@@ -63,21 +63,30 @@ impl<'a> ThoughtTables<'a> {
             .collect();
         // One final row per address: A's conclusion replaces B's row, so a
         // placement is judged on what A′ holds, not on B's intermediate row.
-        let mut rows = carried;
-        let mut at: std::collections::HashMap<_, _> = rows
-            .iter()
-            .enumerate()
-            .map(|(i, (addr, _))| (*addr, i))
-            .collect();
-        for (addr, row) in concluded {
-            match at.get(&addr) {
-                Some(&i) => rows[i].1 = row,
-                None => {
-                    at.insert(addr, rows.len());
-                    rows.push((addr, row));
+        // Addresses resolve to W0 positions and are marked in a bit plane
+        // over them; the last conclusion for a position wins. An address
+        // outside W0 is kept, so its write refuses as it always did.
+        let mut concluded_at = vec![0u64; base.len().div_ceil(64)];
+        let mut last: RowWrites = Vec::with_capacity(concluded.len());
+        for (addr, row) in concluded.into_iter().rev() {
+            if let Ok(o) = self.ordinal(addr) {
+                let (w, b) = (o as usize / 64, o % 64);
+                if concluded_at[w] >> b & 1 == 1 {
+                    continue;
                 }
+                concluded_at[w] |= 1 << b;
             }
+            last.push((addr, row));
         }
+        last.reverse();
+        let mut rows: RowWrites = carried
+            .into_iter()
+            .filter(|(addr, _)| {
+                self.ordinal(*addr)
+                    .is_ok_and(|o| concluded_at[o as usize / 64] >> (o % 64) & 1 == 0)
+            })
+            .collect();
+        rows.extend(last);
         self.place(into, placement)?;
         let wrote = rows
             .iter()
