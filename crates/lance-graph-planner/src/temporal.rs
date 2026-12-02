@@ -438,8 +438,10 @@ where
 /// The layer-1 counterpart of [`DeinterlaceRow`]: where `DeinterlaceRow` exposes
 /// the *epistemic* clocks (lance version / knowable-from / HLC), this exposes the
 /// *causal* coordinates (owner + cast sequence) that split the interleaved stream
-/// into per-owner local chains. A durable persistence witness
-/// (`persist_sink::DurableWitness`) is the production implementor.
+/// into per-owner local chains. In-tree implementor:
+/// [`crate::chain_replay::ReplayTraceRow`]; over the sealed stream the owner is
+/// [`crate::persist_sink::SweepSlot::owner`] and the order key is
+/// [`crate::persist_sink::SweepSlot::stream_position`].
 pub trait LocalCausalRow {
     /// The mailbox that owns this row — the deinterlace grouping key.
     fn owner(&self) -> MailboxId;
@@ -452,9 +454,10 @@ pub trait LocalCausalRow {
     /// `cast_seq` keep their global arrival order — a tie-break that makes replay
     /// order depend on scan order. A per-process counter (e.g. `BatchWriter`'s
     /// `CastId`, which resets to 0 on restart) is therefore NOT a valid key:
-    /// different writer lifetimes collide. Use a durable-log position instead
-    /// (`persist_sink::LandedWitness` keys on `DurableCoordinate::log_order`, the
-    /// WAL entry position, which never resets).
+    /// different writer lifetimes collide. Use a durable order key instead:
+    /// [`crate::persist_sink::SweepSlot::stream_position`], whose contract is
+    /// monotonic per owner across sealed cycles (it is the recovery watermark in
+    /// [`crate::persist_sink::recover_and_apply`]).
     fn cast_seq(&self) -> u64;
 }
 
