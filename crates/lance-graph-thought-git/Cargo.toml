@@ -46,3 +46,7 @@ lance = { version = "14.*", default-features = false }
 # index type and its params. Same lockstep pin as `lance`.
 lance-index = { version = "14.*", default-features = false }
 futures = "0.3"
+# EXO-511 index/G2L probe only (`tests/exo511_index_g2l_probe.rs`): the BTree
+# scalar index parameters for the W0 fixture. Already in the graph through
+# lance; never a normal dependency.
+lance-index = { workspace = true }
