@@ -184,6 +184,9 @@ The implementation PR (D-LNC-5e) carries R2–R8, plus:
 
 ## 6. Open for the operator
 
+**CLOSED 2026-12-02 (operator): option (b).** The CLAUDE.md cold-cost exception now covers maintenance. Compaction, the V_cut reads and the next seal's stall are reported in µs and labelled "reported, not gates". The seal path outside a maintenance run stays under the no-ms rule. In G4, the stall is therefore reported, not gated. The text below is kept as the record of the choice.
+
+
 **Stall unit (from the firewall review).** A compaction inside the writer loop very likely takes more than 1000 µs, which `report_io` would STOP on. Two options:
 - (a) pre-register a µs ceiling for `maintain` together with the next seal's stall; or
 - (b) extend CLAUDE.md's "cold, out-of-fold … reported, not gates" exception to maintenance through a `DECISION:` in `P-EXO-11`.

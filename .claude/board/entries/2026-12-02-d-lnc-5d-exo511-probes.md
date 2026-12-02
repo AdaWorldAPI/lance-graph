@@ -40,6 +40,6 @@ Every Lance behaviour below is a 14.0.2 observation, not a Lance contract (lance
 
 ## Environment notes
 
-`protoc` had to be installed and `AdaWorldAPI/ndarray` cloned beside the repo for the workspace to build. The toolchain resolved to 1.100.1. CLAUDE.md's "cold, out-of-fold" exception text at HEAD names only egglog and MORK; the maintenance costs here follow the D-LNC-5d brief and are labelled "reported, not gates".
+`protoc` had to be installed and `AdaWorldAPI/ndarray` cloned beside the repo for the workspace to build. The toolchain resolved to 1.100.1. Maintenance costs are labelled "reported, not gates" under CLAUDE.md's cold-cost exception as extended to storage maintenance (`f31ed7f`, DECISION 2026-12-02, EXO-511/EXO-512).
 
 OPEN: the R7 redesign (operator); whether Lance 15 behaves as the source predicts (run these probes on the bump); release-profile costs; an idea not yet probed: our lanes as a Lance 15 `ScalarIndexPlugin` with an ordered-search path (it would not touch the fragment-id sort, and R7 refuses indexed datasets today). Next probe: a minimal plugin over `cycle`, run through these fixtures. Kill: the scan never consumes the advertised order. (The `IDEAS.md` row was refused by the session's permission settings.)

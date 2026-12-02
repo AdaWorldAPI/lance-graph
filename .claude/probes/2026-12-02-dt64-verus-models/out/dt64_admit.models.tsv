@@ -1,0 +1,11 @@
+#version 1
+#schema model	subject	target_file	target_fnv64
+admitted_passed_every_check	lance_graph_dt64::{BindStore}::admit	crates/lance-graph-dt64/src/lib.rs	d0fb801732b70ead
+issued_reference_is_admitted	lance_graph_dt64::{BindStore}::admit	crates/lance-graph-dt64/src/lib.rs	d0fb801732b70ead
+well_formed_never_panics	lance_graph_dt64::{BindStore}::admit	crates/lance-graph-dt64/src/lib.rs	d0fb801732b70ead
+guard_dropped_exactly	lance_graph_dt64::{BindStore}::admit	crates/lance-graph-dt64/src/lib.rs	d0fb801732b70ead
+guard_added_exactly	lance_graph_dt64::{BindStore}::admit	crates/lance-graph-dt64/src/lib.rs	d0fb801732b70ead
+guard_mismatch_exactly	lance_graph_dt64::{BindStore}::admit	crates/lance-graph-dt64/src/lib.rs	d0fb801732b70ead
+foreign_digest_reports_binding_mismatch	lance_graph_dt64::{BindStore}::admit	crates/lance-graph-dt64/src/lib.rs	d0fb801732b70ead
+issued_reference_is_admitted	lance_graph_dt64::{BindStore}::method_ref	crates/lance-graph-dt64/src/lib.rs	d0fb801732b70ead
+well_formed_never_panics	lance_graph_dt64::{BindStore}::method_ref	crates/lance-graph-dt64/src/lib.rs	d0fb801732b70ead
