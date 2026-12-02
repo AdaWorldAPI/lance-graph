@@ -583,4 +583,123 @@ mod tests {
         });
         assert_eq!(tt.checkout(stale).err(), Some(Refusal::Unplaced));
     }
+
+    // KAF-1 rewrite generated from the proof by the probe's `codegen.py`
+    // (`.claude/probes/2026-11-29-kaf1-discovery`), run on the `before`
+    // fixture: `read_ordinal` with its base replaced by the XOR identity, and
+    // `diff` comparing that on both sides. `codegen.py --check` fails when
+    // this copy drifts from what the generator emits.
+    impl ThoughtTables<'_> {
+        fn read_ordinal_delta(&self, head: Head, ord: u32) -> [u8; 512] {
+            let base = [0u8; 512] /* B: self.base_row(ord) */;
+            self.delta_at(head, ord).map_or(base, |d| d.apply(&base))
+        }
+
+        pub fn diff_generated(&self, a: Head, b: Head) -> Result<AlphaMask, Refusal> {
+            self.checkout(a)?;
+            self.checkout(b)?;
+            let n = self.alloc.base().len();
+            let mut words = vec![0u64; n.div_ceil(64)];
+            for ord in self.delta_ordinals(a).chain(self.delta_ordinals(b)) {
+                if self.read_ordinal_delta(a, ord) != self.read_ordinal_delta(b, ord) {
+                    words[(ord / 64) as usize] |= 1u64 << (ord % 64);
+                }
+            }
+            Ok(AlphaMask::from_words(
+                words.into_boxed_slice(),
+                u32::try_from(n).unwrap_or(u32::MAX),
+            ))
+        }
+    }
+
+    /// The premise the proof cannot state: a read is `B ^ D` with `D`
+    /// independent of `B`. For `RowDelta::apply` that is
+    /// `apply(d, B) == B ^ apply(d, 0)` for every delta and base.
+    #[test]
+    fn a_delta_read_is_its_base_xor_a_base_free_part() {
+        let mut x = 0x9E37_79B9_7F4A_7C15u64;
+        let mut next = || {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x
+        };
+        let mut nonzero = 0;
+        for _ in 0..200 {
+            let mut base = [0u8; 512];
+            let mut new = [0u8; 512];
+            for (b, n) in base.iter_mut().zip(new.iter_mut()) {
+                *b = next() as u8;
+                *n = if next() % 4 == 0 { next() as u8 } else { *b };
+            }
+            let Some(d) = RowDelta::between(&base, &new) else {
+                continue;
+            };
+            nonzero += 1;
+            let free = d.apply(&[0u8; 512]);
+            let mut expect = base;
+            for (e, f) in expect.iter_mut().zip(free.iter()) {
+                *e ^= f;
+            }
+            assert_eq!(d.apply(&base), expect);
+            // and over a base it was not made from
+            let other = [0x5au8; 512];
+            let mut expect = other;
+            for (e, f) in expect.iter_mut().zip(free.iter()) {
+                *e ^= f;
+            }
+            assert_eq!(d.apply(&other), expect);
+        }
+        assert!(nonzero > 150, "nonzero deltas: {nonzero}");
+    }
+
+    /// The generated rewrite equals the row comparison for every pair of
+    /// heads, and, unlike the hand-written `diff`, it needs no canonical
+    /// deltas: it compares the XOR values, so an all-zero slot word reads
+    /// like an absent one.
+    #[test]
+    fn generated_base_cancelled_diff_equals_row_diff() {
+        let rows = base(2048);
+        let alloc = AlphaAllocation::over(&rows);
+        let tt = wide(&alloc, &rows, 1500);
+        let mut differs = 0;
+        for &a in &all_heads() {
+            for &b in &all_heads() {
+                let got = tt.diff_generated(a, b).unwrap();
+                assert_eq!(got, diff_by_rows(&tt, a, b), "{a:?} vs {b:?}");
+                differs += got.count();
+            }
+        }
+        assert!(differs > 0);
+
+        // The state `a_non_canonical_delta_breaks_the_delta_comparison`
+        // injects: same XOR value, one delta with an extra all-zero slot.
+        let rows = base(4);
+        let alloc = AlphaAllocation::over(&rows);
+        let mut tt = ThoughtTables::over(&alloc, 1);
+        for i in 1..=2 {
+            let t = tt.open_table().unwrap();
+            tt.place(thought(i), Placement::Table(t)).unwrap();
+        }
+        let mut word = [0u8; SLOT];
+        word[3] = 0x5a;
+        tt.tables[0].deltas.insert(
+            2,
+            RowDelta {
+                slots: 1 << 4,
+                words: vec![word],
+            },
+        );
+        tt.tables[1].deltas.insert(
+            2,
+            RowDelta {
+                slots: (1 << 4) | (1 << 5),
+                words: vec![word, [0u8; SLOT]],
+            },
+        );
+        let (t1, t2) = (Head::Thought(thought(1)), Head::Thought(thought(2)));
+        assert!(diff_by_rows(&tt, t1, t2).is_empty());
+        assert!(tt.diff_generated(t1, t2).unwrap().is_empty());
+        assert!(tt.diff(t1, t2).unwrap().contains(2));
+    }
 }

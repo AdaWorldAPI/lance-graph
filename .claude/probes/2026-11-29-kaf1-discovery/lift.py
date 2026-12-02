@@ -149,6 +149,12 @@ class Lifter:
         self.global_names = {g["def_id"]: name_of(g) for g in t.get("global_decls", []) if g}
         self.fresh_n = 0
         self.impure_memo = {}
+        # where each opaque call term was first made: per frame on the
+        # stack, the span of the call statement in it (the code generator
+        # rewrites the outermost call below the comparison)
+        self.cur_span = None
+        self.span_stack = []
+        self.origins = {}
 
     # ---- places -------------------------------------------------------
     @staticmethod
@@ -314,6 +320,7 @@ class Lifter:
         "JUMP": no path falls through, and some left by `break`/`continue`
         (those states are recorded on the loop they target)."""
         for st in blk["statements"]:
+            self.cur_span = st.get("span")
             status = self.stmt(env, st["kind"])
             if status:
                 return status
@@ -606,9 +613,9 @@ class Lifter:
             r = self.summarise(fid, args, env)
             # a local function the interpreter cannot keep in XOR form is still a
             # deterministic function of its arguments: one opaque term
-            self.write(env, dest, r if is_lin(r) else opaque(short, flat))
+            self.write(env, dest, r if is_lin(r) else self.note_origin(opaque(short, flat)))
             return
-        v = opaque(short, flat)
+        v = self.note_origin(opaque(short, flat))
         local, _ = self.root(dest)
         if is_lin(v) and "@" not in next(iter(v[1])) and local is not None:
             # no argument atom flows in (an iterator item, a fresh value): the
@@ -618,6 +625,15 @@ class Lifter:
             digest = next(iter(v[1])).rsplit("~", 1)[-1]
             v = lin(f"{short}(@{self.stack[-1].split('::')[-1]}.L{local})~{digest}")
         self.write(env, dest, v)
+
+    def note_origin(self, v):
+        """Record where a single-term call value is first made: each frame on
+        the stack with the span of its call statement."""
+        if is_lin(v) and len(v[1]) == 1 and not v[2]:
+            # span_stack[0] is the entry's, which no caller made
+            frames = list(zip(self.stack, self.span_stack[1:] + [self.cur_span]))
+            self.origins.setdefault(next(iter(v[1])), frames)
+        return v
 
     def flat(self, env, v):
         if v[0] == "REF":
@@ -659,11 +675,13 @@ class Lifter:
             else:
                 env[i] = a
         self.stack.append(name)
+        self.span_stack.append(self.cur_span)
         self.rets.append([])
         try:
             fell_through = self.block(env, s["body"]) != "RET"
         finally:
             self.stack.pop()
+            self.cur_span = self.span_stack.pop()
             rets = self.rets.pop()
         if fell_through:
             rets.append(env.get(0))

@@ -217,6 +217,44 @@ are all deterministic in their arguments, but a new impure library path needs ad
 Writes through references returned by calls other than the five accessors are covered only by the
 mutable-borrow rule at the call.
 
+### F11. Code generation from the proof. (TEST_OBSERVED)
+
+`codegen.py` turns the proved candidate into Rust. The lift now records where each opaque call term is
+first made: every frame on the call stack, with the span of its call statement. For the `before`
+candidate the base `row_bytes(…)` comes from `diff` (line 113) → `read_ordinal` (line 97,
+`self.base_row(ord)`) → `base_row`. The generator:
+
+1. copies `read_ordinal` as `read_ordinal_delta`, with the base call replaced by the XOR identity of
+   `base_row`'s result type (`[0u8; 512]`, read from the LLBC signature);
+2. copies `diff` as `diff_generated`, its comparison calling `read_ordinal_delta` on both sides.
+
+It emits code only where the lift found a candidate: `before` and the mutant (whose `diff` is
+`before`'s) get the rewrite, `after` gets none. The output is pasted verbatim into the crate's tests
+(`reads.rs`), and `codegen.py --check` fails when the two differ.
+
+**The premise the proof cannot state.** The law cancels `B` only if each side is `B ^ D` with `D`
+independent of `B`. The lift's atoms are opaque, so it cannot see that `RowDelta::apply(d, B)` is
+`B ^ apply(d, 0)`. The test `a_delta_read_is_its_base_xor_a_base_free_part` checks that over 200
+random deltas, on the base each was made from and on another one.
+
+**Diff against `after`.** `after` makes two moves; the proof licenses one.
+
+| move | `diff_generated` | `after` (`same_delta`) | licensed by |
+|---|---|---|---|
+| cancel the base | yes: compares `apply(d, 0)` per head | yes | the XOR law (F5) plus the premise above |
+| compare slot masks and words in place, no 512-byte row | no: materialises two rows | yes | canonical deltas (F6), not the law |
+
+So the generated form is the safer one: `generated_base_cancelled_diff_equals_row_diff` shows it equals
+the row comparison for every pair of heads, and also on the non-canonical state that
+`a_non_canonical_delta_breaks_the_delta_comparison` injects, where `after`'s `diff` reports a
+difference and the rows do not. What the generator cannot produce is `after`'s representation step;
+that needs a fact about every writer (Open 3), not the algebra.
+
+Disables, each seen red: (D1) `read_ordinal_delta` returns its base without applying the delta →
+`generated_base_cancelled_diff_equals_row_diff` fails; (D2) `RowDelta::apply` ORs instead of XORs →
+`a_delta_read_is_its_base_xor_a_base_free_part` fails; (D3) `--check` against a file without the
+generated code exits 1.
+
 ### F6. Verus proves the law and why canonical deltas are needed.
 
 **Grade:** MODEL-PROVED. 8 items verified, 0 errors, 0.94 s.
@@ -292,8 +330,9 @@ mutable-borrow rule at the call.
    premise~~: checked (F10); open: an allowlist of pure external paths instead of a list of impure ones.
 2. ~~Def-use for the shared-base premise~~: F9 checks it by term identity. Open: carrying it in CG-5's
    row format, so the rules and the lift share one fact source.
-2b. **Code generation from the proof:** from `Xor(B, Da) = Xor(B, Db) ⇔ Da = Db` to the slot-restricted
-   delta comparison of `after`. Not attempted.
+2b. ~~Code generation from the proof~~: done for the base-cancelling move (F11). Open: the slot
+   restriction of `after`, which needs Open 3, and rewrites of call shapes other than one base call in
+   a function both sides share.
 3. **Representation-invariant discovery:** a census over LLBC of every site that stores a delta
    (`write`, `write_parallel`), checking that each one goes through `between`.
 4. **Candidates as resident thoughts.** Here candidates were evaluated in scratch crates, not as W1..63
@@ -321,6 +360,7 @@ cargo run --release --manifest-path "$PROBE/egglog/Cargo.toml"
 python3 -I "$PROBE/lift.py" --emit "$PROBE/X.cand.tsv" "$PROBE/X.llbc" "reads::{impl}::diff"
 cargo run --release --manifest-path "$PROBE/egglog/Cargo.toml" -- "$PROBE/X.cand.tsv"
 python3 -I "$PROBE/lift.py" --self-test
+python3 -I "$PROBE/codegen.py" "$PROBE/X.llbc" --check crates/lance-graph-thought-git/src/spaces/reads.rs
 cargo test --release --manifest-path "$PROBE/egglog/Cargo.toml"
 VERUS_Z3_PATH="$VERUS/source/z3" "$VERUS/source/target-verus/release/verus" \
   --triggers-mode silent "$PROBE/verus/kaf1.rs"
