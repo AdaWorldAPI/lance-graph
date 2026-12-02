@@ -1,3 +1,10 @@
+## 2026-12-02 — lance-graph PR #2266 (merged `33b8240`) — KAF-1: diff equivalence proved from compiler facts
+
+- **Added:** probe `.claude/probes/2026-12-02-kaf1-diff-equivalence/` (preregistration, `arms.py`, `census.py` writer census over Charon LLBC, `kaf1_equiv.rs` public-API oracle, report); board entry `entries/2026-12-02-kaf1-diff-equivalence.md`. No crate source changed.
+- **Locked (measured):** census and oracle agree on all five arms (A0 and M3 PROVED, no divergence; M1, M2, M4 UNKNOWN, oracle diverges); four disable runs each flip their arm to PROVED. M4 and the `restrict` receiver trace were added after a Codex review found the first census accepted any `restrict` result.
+- **Not done:** producer lemma proved (pattern-checked only); `cfg(test)` writers; census as a Codegraph row kind or incremental.
+- **Confidence:** merged; lab probe only.
+
 ## 2026-12-02 — lance-graph PR #2260 (merged `1cd8eba66`) — Codegraph reads Verus verdicts; dt64 `admit` proven on a model
 
 - **Added:** `lance_graph_codegraph::proofs` (`Proofs::open`, `models_of`, `at_site`): a read-only view of `<crate>.proofs.tsv` (AdaWorldAPI/verus `--codegraph-out`) and hand-written `<crate>.models.tsv` links, graded ASSERTED; MODEL-PROVED only when every link holds (verified with a spec, target digest fresh). Probe `2026-12-02-dt64-verus-models`: a Verus model of `BindStore::admit` / `method_ref`.
