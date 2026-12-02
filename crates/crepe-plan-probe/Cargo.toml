@@ -29,11 +29,11 @@ lance-graph-contract = { path = "../lance-graph-contract" }
 # Stage 3 (D-HOLO-H14d): the relations live in a Lance table and are read
 # under the address mask (`with_row_addr_prefilter`). lance 14 / lancedb 0.41
 # move in lockstep, patch floated, as in the workspace manifest.
-lance = { version = "14.*", default-features = false }
-lancedb = { version = "0.41.*", default-features = false, features = ["remote"] }
-arrow-array = "58"
-arrow-buffer = "58"
-arrow-schema = "58"
+lance = { version = "15.*", default-features = false }
+lancedb = { version = "0.42.*", default-features = false, features = ["remote"] }
+arrow-array = "59"
+arrow-buffer = "59"
+arrow-schema = "59"
 futures = "0.3"
 # The SIMD facade: a side's restriction is one compare over its lane into a
 # mask (`eq_u32_to_mask`). Same coordinate as mask-risc and
