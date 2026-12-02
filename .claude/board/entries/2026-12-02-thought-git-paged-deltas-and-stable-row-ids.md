@@ -10,13 +10,13 @@
 
 **Paged deltas.** `Table.deltas` was `HashMap<u32, RowDelta>`. It is now `spaces/paged.rs` `PagedDeltas`:
 - Addressing: the W0 position's four bytes select shelf → page (one 64k table, 256 × 256) → tile (256 rows) → row.
-- Thin provisioning: a tile, page or shelf is created on first touch and freed when emptied. The directory auto-expands up to 2³² rows (2 TiB of 512-byte rows).
+- Reserve, don't claim: every level is a 256-bit presence plane (reserves 256 positions for 32 bytes) plus only the present children, packed by rank, as `RowDelta` packs slot words. A shelf, page, tile or row slot is claimed only when a write reaches it, and released when it empties. The address space covers 2³² rows (2 TiB of 512-byte rows).
 - Iteration is in position order, so `land` no longer sorts.
 
 Saccades, the `write_parallel` scratch maps and the `rebase_onto` dedup are now indexed by W lane, table index or a W0-position bit plane. No hash map remains in the crate. All crate tests pass; clippy and fmt are clean.
 
 OPEN:
-- A touched tile costs about 8 KiB at any density. Memory against the hash map at evenly spread medium density is unmeasured, and so is lookup cost (four hops versus one hash).
+- Claim cost is per written row plus 32 bytes of plane per claimed level. A claim below existing children shifts at most 255 entries. Neither cost is measured, and neither is lookup (four rank steps versus one hash).
 - NodeGuid → ordinal still goes through hash maps in `contract::alpha` (`AlphaAllocation::ordinal`, `AlphaOverlay.at`).
 - The KAF-1 writer census (`2026-12-02-kaf1-diff-equivalence.md`) was taken over the hash map. The writer set now goes through `PagedDeltas`, so the census has to be re-run.
 - `cycle_id_compaction_probe` and the D-LNC-5d probes have not been re-run on Lance 15.

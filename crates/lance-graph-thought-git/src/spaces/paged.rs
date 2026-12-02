@@ -1,122 +1,181 @@
-//! A thought table's deltas, addressed by W0 position and thin-provisioned.
+//! A thought table's deltas, addressed by W0 position: reserve, don't claim.
 //!
-//! The ordinal is the address: four bytes, read high to low, select a shelf,
-//! a page, a tile and a row (`256 × 256 × 256 × 256`). A page is one 64k
-//! table (`256 × 256` rows, a rail's `u8:u8` address); a tile is 256 rows.
-//! Nothing is reserved up front: a tile, its page and its shelf exist only
-//! once a row in them holds a delta, and they go again when the last delta
-//! in them does. The directory auto-expands, a shelf at a time, up to the
-//! whole `u32` ordinal space (2^32 rows of 512 bytes, 2 TiB of address).
+//! The ordinal is the address. Its four bytes, read high to low, select a
+//! shelf, a page, a tile and a row (`256 × 256 × 256 × 256`, the whole `u32`
+//! space: 2^32 rows of 512 bytes, 2 TiB of address). A page is one 64k table
+//! (`256 × 256` rows, a rail's `u8:u8` address); a tile is 256 rows.
 //!
-//! Order is the position order. Iteration walks shelves, pages, tiles and
-//! the tile's presence bits in ascending order, so it yields ordinals
-//! ascending without a sort. Nothing here hashes.
+//! Every level is the same [`Level`]: a 256-bit presence plane and the
+//! children whose bit is set, packed in position order and found by rank
+//! (the popcount below the position), as a [`RowDelta`] packs its slot
+//! words. The plane RESERVES all 256 positions for 32 bytes; a child is
+//! CLAIMED only when a write reaches it, and released when its last delta
+//! goes. A row slot is claimed only for a row that holds a delta, so a tile
+//! costs what its written rows cost, never 256 rows.
+//!
+//! Writes are sparse (only rows that differ from W0 are held) and reads
+//! merge on read (`base XOR delta`, in `spaces.rs`). Order is the position
+//! order: iteration walks set bits ascending at every level, so ordinals
+//! come out ascending without a sort. Nothing here hashes.
 
 use super::RowDelta;
 
-const FAN: usize = 256;
-const WORDS: usize = FAN / 64;
+const WORDS: usize = 4;
 
-/// 256 rows: a presence bit and a delta per row.
-struct Tile {
+/// 256 positions: a presence plane and the present children, by rank.
+struct Level<T> {
     present: [u64; WORDS],
-    rows: [Option<RowDelta>; FAN],
+    kids: Vec<T>,
 }
 
-impl Tile {
-    fn new() -> Box<Self> {
-        Box::new(Self {
+impl<T> Default for Level<T> {
+    fn default() -> Self {
+        Self {
             present: [0; WORDS],
-            rows: [const { None }; FAN],
-        })
+            kids: Vec::new(),
+        }
+    }
+}
+
+impl<T> Level<T> {
+    fn has(&self, i: u8) -> bool {
+        self.present[usize::from(i) / 64] >> (i % 64) & 1 == 1
+    }
+
+    /// The number of present positions below `i`: the child's index.
+    fn rank(&self, i: u8) -> usize {
+        let (w, b) = (usize::from(i) / 64, u32::from(i % 64));
+        let below: u32 = self.present[..w].iter().map(|x| x.count_ones()).sum();
+        (below + (self.present[w] & ((1u64 << b) - 1)).count_ones()) as usize
+    }
+
+    fn get(&self, i: u8) -> Option<&T> {
+        self.has(i).then(|| &self.kids[self.rank(i)])
+    }
+
+    fn get_mut(&mut self, i: u8) -> Option<&mut T> {
+        if !self.has(i) {
+            return None;
+        }
+        let k = self.rank(i);
+        Some(&mut self.kids[k])
+    }
+
+    /// The child at `i`, claimed with `make` if the position was only
+    /// reserved.
+    fn claim(&mut self, i: u8, make: impl FnOnce() -> T) -> &mut T {
+        let k = self.rank(i);
+        if !self.has(i) {
+            self.kids.insert(k, make());
+            self.present[usize::from(i) / 64] |= 1 << (i % 64);
+        }
+        &mut self.kids[k]
+    }
+
+    /// Release the child at `i`; the position stays reserved.
+    fn release(&mut self, i: u8) {
+        if self.has(i) {
+            let k = self.rank(i);
+            self.kids.remove(k);
+            self.present[usize::from(i) / 64] &= !(1 << (i % 64));
+        }
     }
 
     fn is_empty(&self) -> bool {
-        self.present.iter().all(|&w| w == 0)
+        self.kids.is_empty()
+    }
+
+    /// Keep the children `f` keeps, in place; a dropped child's position
+    /// goes back to reserved. No allocation.
+    fn retain(&mut self, mut f: impl FnMut(&mut T) -> bool) {
+        let mut pos = [0u8; 256];
+        for (slot, (i, _)) in pos.iter_mut().zip(self.iter()) {
+            *slot = i;
+        }
+        let mut k = 0;
+        let present = &mut self.present;
+        self.kids.retain_mut(|kid| {
+            let i = pos[k];
+            k += 1;
+            let keep = f(kid);
+            if !keep {
+                present[usize::from(i) / 64] &= !(1 << (i % 64));
+            }
+            keep
+        });
+    }
+
+    /// Present children with their position, ascending.
+    fn iter(&self) -> impl Iterator<Item = (u8, &T)> + '_ {
+        let positions = (0..WORDS).flat_map(move |w| {
+            let mut bits = self.present[w];
+            std::iter::from_fn(move || {
+                (bits != 0).then(|| {
+                    let b = bits.trailing_zeros() as usize;
+                    bits &= bits - 1;
+                    (w * 64 + b) as u8
+                })
+            })
+        });
+        positions.zip(self.kids.iter())
     }
 }
 
-/// One 64k table: 256 tiles.
-type Page = [Option<Box<Tile>>; FAN];
-/// 256 pages: 16M rows.
-type Shelf = [Option<Box<Page>>; FAN];
-
-fn split(ord: u32) -> (usize, usize, usize, usize) {
-    let [shelf, page, tile, row] = ord.to_be_bytes();
-    (
-        usize::from(shelf),
-        usize::from(page),
-        usize::from(tile),
-        usize::from(row),
-    )
-}
-
-fn join(shelf: usize, page: usize, tile: usize, row: usize) -> u32 {
-    u32::from_be_bytes([shelf as u8, page as u8, tile as u8, row as u8])
-}
+type Tile = Level<RowDelta>;
+type Page = Level<Tile>;
+type Shelf = Level<Page>;
 
 /// The deltas of one thought table, by W0 ordinal.
 #[derive(Default)]
 pub(crate) struct PagedDeltas {
-    /// Grows to the highest shelf touched; never past 256.
-    shelves: Vec<Option<Box<Shelf>>>,
+    shelves: Level<Shelf>,
 }
 
 impl PagedDeltas {
-    fn tile(&self, ord: u32) -> Option<(&Tile, usize)> {
-        let (s, p, t, r) = split(ord);
-        let tile = self.shelves.get(s)?.as_ref()?[p].as_ref()?[t].as_ref()?;
-        Some((tile, r))
-    }
-
     /// The delta at `ord`.
     pub(crate) fn get(&self, ord: u32) -> Option<&RowDelta> {
-        let (tile, r) = self.tile(ord)?;
-        tile.rows[r].as_ref()
+        let [s, p, t, r] = ord.to_be_bytes();
+        self.shelves.get(s)?.get(p)?.get(t)?.get(r)
     }
 
     /// Whether `ord` holds a delta.
     pub(crate) fn contains(&self, ord: u32) -> bool {
-        self.tile(ord)
-            .is_some_and(|(tile, r)| tile.present[r / 64] >> (r % 64) & 1 == 1)
+        self.get(ord).is_some()
     }
 
-    /// Store `d` at `ord`, provisioning its tile, page and shelf if needed.
+    /// Store `d` at `ord`, claiming the path to it where only reserved.
     pub(crate) fn insert(&mut self, ord: u32, d: RowDelta) {
-        let (s, p, t, r) = split(ord);
-        if self.shelves.len() <= s {
-            self.shelves.resize_with(s + 1, || None);
-        }
-        let shelf = self.shelves[s].get_or_insert_with(|| Box::new([const { None }; FAN]));
-        let page = shelf[p].get_or_insert_with(|| Box::new([const { None }; FAN]));
-        let tile = page[t].get_or_insert_with(Tile::new);
-        tile.present[r / 64] |= 1 << (r % 64);
-        tile.rows[r] = Some(d);
+        let [s, p, t, r] = ord.to_be_bytes();
+        let tile = self
+            .shelves
+            .claim(s, Shelf::default)
+            .claim(p, Page::default)
+            .claim(t, Tile::default);
+        *tile.claim(r, || RowDelta {
+            slots: 0,
+            words: Vec::new(),
+        }) = d;
     }
 
-    /// Drop the delta at `ord`; release its tile, page and shelf once empty.
+    /// Drop the delta at `ord`, releasing each level that empties.
     pub(crate) fn remove(&mut self, ord: u32) {
-        let (s, p, t, r) = split(ord);
-        let Some(Some(shelf)) = self.shelves.get_mut(s) else {
+        let [s, p, t, r] = ord.to_be_bytes();
+        let Some(shelf) = self.shelves.get_mut(s) else {
             return;
         };
-        let Some(page) = shelf[p].as_mut() else {
+        let Some(page) = shelf.get_mut(p) else {
             return;
         };
-        let Some(tile) = page[t].as_mut() else {
+        let Some(tile) = page.get_mut(t) else {
             return;
         };
-        tile.present[r / 64] &= !(1 << (r % 64));
-        tile.rows[r] = None;
+        tile.release(r);
         if tile.is_empty() {
-            page[t] = None;
-            if page.iter().all(Option::is_none) {
-                shelf[p] = None;
-                if shelf.iter().all(Option::is_none) {
-                    self.shelves[s] = None;
-                    while self.shelves.last().is_some_and(Option::is_none) {
-                        self.shelves.pop();
-                    }
+            page.release(t);
+            if page.is_empty() {
+                shelf.release(p);
+                if shelf.is_empty() {
+                    self.shelves.release(s);
                 }
             }
         }
@@ -124,27 +183,11 @@ impl PagedDeltas {
 
     /// Every delta with its ordinal, in ascending position order.
     pub(crate) fn iter(&self) -> impl Iterator<Item = (u32, &RowDelta)> + '_ {
-        self.shelves.iter().enumerate().flat_map(|(s, shelf)| {
-            shelf.iter().flat_map(move |shelf| {
-                shelf.iter().enumerate().flat_map(move |(p, page)| {
-                    page.iter().flat_map(move |page| {
-                        page.iter().enumerate().flat_map(move |(t, tile)| {
-                            tile.iter().flat_map(move |tile| {
-                                (0..WORDS).flat_map(move |w| {
-                                    let mut bits = tile.present[w];
-                                    std::iter::from_fn(move || {
-                                        if bits == 0 {
-                                            return None;
-                                        }
-                                        let b = bits.trailing_zeros() as usize;
-                                        bits &= bits - 1;
-                                        let r = w * 64 + b;
-                                        tile.rows[r].as_ref().map(|d| (join(s, p, t, r), d))
-                                    })
-                                })
-                            })
-                        })
-                    })
+        self.shelves.iter().flat_map(|(s, shelf)| {
+            shelf.iter().flat_map(move |(p, page)| {
+                page.iter().flat_map(move |(t, tile)| {
+                    tile.iter()
+                        .map(move |(r, d)| (u32::from_be_bytes([s, p, t, r]), d))
                 })
             })
         })
@@ -157,46 +200,29 @@ impl PagedDeltas {
 
     /// Keep only the deltas `f` keeps; `f` may rewrite a kept delta.
     pub(crate) fn retain(&mut self, mut f: impl FnMut(&mut RowDelta) -> bool) {
-        let drop: Vec<u32> = {
-            let mut drop = Vec::new();
-            for (s, shelf) in self.shelves.iter_mut().enumerate() {
-                let Some(shelf) = shelf else { continue };
-                for (p, page) in shelf.iter_mut().enumerate() {
-                    let Some(page) = page else { continue };
-                    for (t, tile) in page.iter_mut().enumerate() {
-                        let Some(tile) = tile else { continue };
-                        for (r, row) in tile.rows.iter_mut().enumerate() {
-                            if let Some(d) = row
-                                && !f(d)
-                            {
-                                drop.push(join(s, p, t, r));
-                            }
-                        }
-                    }
-                }
-            }
-            drop
-        };
-        for ord in drop {
-            self.remove(ord);
-        }
+        self.shelves.retain(|shelf| {
+            shelf.retain(|page| {
+                page.retain(|tile| {
+                    tile.retain(&mut f);
+                    !tile.is_empty()
+                });
+                !page.is_empty()
+            });
+            !shelf.is_empty()
+        });
     }
 
-    /// Tiles provisioned: the thin-provisioning claim, in 256-row units.
+    /// Claimed tiles and claimed rows: what the writes actually cost.
     #[cfg(test)]
-    pub(crate) fn tiles(&self) -> usize {
-        self.shelves
+    pub(crate) fn claimed(&self) -> (usize, usize) {
+        let tiles = self
+            .shelves
+            .kids
             .iter()
-            .flatten()
-            .flat_map(|s| s.iter().flatten())
-            .flat_map(|p| p.iter().flatten())
-            .count()
-    }
-
-    /// Shelves the directory has grown to.
-    #[cfg(test)]
-    pub(crate) fn shelf_span(&self) -> usize {
-        self.shelves.len()
+            .flat_map(|s| &s.kids)
+            .map(|p| p.kids.len())
+            .sum();
+        (tiles, self.iter().count())
     }
 }
 
@@ -211,12 +237,16 @@ mod tests {
         }
     }
 
-    /// FAILS IF: iteration is not ascending by position, a write outside the
-    /// touched tiles provisions anything, or an emptied tile, page or shelf
-    /// stays provisioned.
+    /// FAILS IF: iteration is not ascending by position, a write claims more
+    /// than its path and its row, or an emptied level stays claimed.
     #[test]
-    fn position_order_and_thin_provisioning() {
+    fn position_order_reserve_dont_claim() {
         let mut m = PagedDeltas::default();
+        assert_eq!(
+            m.claimed(),
+            (0, 0),
+            "the whole space is reserved, nothing claimed"
+        );
         // Out of order, across tiles, pages and shelves.
         let ords = [
             0x0300_0001,
@@ -240,27 +270,28 @@ mod tests {
         }
         assert!(!m.contains(6) && m.get(6).is_none());
         // 4 and 5 share tile 0; 0x0101 is tile 1; 0xFF00 tile 0xFF; then one
-        // tile each in page 1, shelf 3 and shelf 0xFF.
-        assert_eq!(m.tiles(), 6);
-        assert_eq!(m.shelf_span(), 256, "the directory grew to the top shelf");
+        // tile each in page 1, shelf 3 and shelf 0xFF. Seven rows claimed,
+        // not 6 × 256.
+        assert_eq!(m.claimed(), (6, 7));
 
-        // Releasing the top shelf's only delta shrinks the directory back.
+        // Overwriting a row claims nothing new.
+        m.insert(5, d(99));
+        assert_eq!(m.claimed(), (6, 7));
+        assert_eq!(m.get(5), Some(&d(99)));
+
         m.remove(0xFFFF_FFFF);
-        assert_eq!(m.shelf_span(), 4);
-        // Emptying a shared tile releases it only when its last row goes.
         m.remove(4);
-        assert_eq!(m.tiles(), 5);
+        assert_eq!(m.claimed(), (5, 5), "tile 0 still holds row 5");
         m.remove(5);
-        assert_eq!(m.tiles(), 4);
-        // Removing something absent changes nothing.
+        assert_eq!(m.claimed(), (4, 4));
+        // Removing something only reserved changes nothing.
         m.remove(0x0200_0000);
         m.remove(7);
-        assert_eq!(m.tiles(), 4);
+        assert_eq!(m.claimed(), (4, 4));
 
         m.retain(|_| false);
-        assert_eq!(m.tiles(), 0);
-        assert_eq!(m.shelf_span(), 0);
-        assert_eq!(m.iter().count(), 0);
+        assert_eq!(m.claimed(), (0, 0));
+        assert!(m.shelves.is_empty());
     }
 
     /// FAILS IF: `retain` keeps what it should drop, or loses a rewrite.
@@ -279,5 +310,17 @@ mod tests {
         });
         let got: Vec<(u32, u8)> = m.iter().map(|(o, x)| (o, x.words[0][0])).collect();
         assert_eq!(got, [(1, 9), (300, 9), (70_000, 9)]);
+    }
+
+    /// FAILS IF: rank-packed children drift from their positions when a
+    /// claim lands below existing ones (the insert-at-rank path).
+    #[test]
+    fn claims_below_existing_children_keep_positions() {
+        let mut m = PagedDeltas::default();
+        for o in (0..256u32).rev() {
+            m.insert(o, d(o as u8));
+        }
+        assert!(m.iter().all(|(o, x)| x.words[0][0] == o as u8));
+        assert_eq!(m.claimed(), (1, 256));
     }
 }
