@@ -1,3 +1,10 @@
+## 2026-12-02 — lance-graph PR #2260 (merged `1cd8eba66`) — Codegraph reads Verus verdicts; dt64 `admit` proven on a model
+
+- **Added:** `lance_graph_codegraph::proofs` (`Proofs::open`, `models_of`, `at_site`): a read-only view of `<crate>.proofs.tsv` (AdaWorldAPI/verus `--codegraph-out`) and hand-written `<crate>.models.tsv` links, graded ASSERTED; MODEL-PROVED only when every link holds (verified with a spec, target digest fresh). Probe `2026-12-02-dt64-verus-models`: a Verus model of `BindStore::admit` / `method_ref`.
+- **Locked (measured):** `tests/proofs.rs` 10 tests, three disables red (freshness, spec, all-links); model 14 verified, five mutants each red in their lemma.
+- **Not done:** join to a real Charon store of dt64; model-file freshness; MODEL-PROVED says nothing about the model matching the code.
+- **Confidence:** merged without a CI run on the head.
+
 ## 2026-12-02 — lance-graph PR #2261 (merged `18cdd8c`) — D-LNC-5d: EXO-511 probes P1–P6
 
 - **Added:** `crates/lance-graph/tests/cycle_id_compaction_probe.rs` `mod exo511` (P4/G1, G8, P3/G5, P5/G6, G7 on raw Lance); `crates/lance-graph/src/graph/cycle_sink/exo511_probe.rs` (P1/G2+G3, P2/G4, P6/G9, G10 against `LanceCycleWriter`, a `#[cfg(test)]` child of `cycle_sink`). Probes only; R2–R8 modelled test-side.

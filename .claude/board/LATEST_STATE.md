@@ -1,3 +1,9 @@
+## 2026-12-02 — Codegraph reads Verus verdicts and MODELS links (merged #2260)
+
+### Current Contract Inventory — net delta
+
+- `lance-graph-codegraph::proofs` (lab): `Proofs::open(dir)` reads `<crate>.proofs.tsv` (`verdict spec mode def_path file start end`, from the AdaWorldAPI Verus fork's `--codegraph-out`) and `<crate>.models.tsv` (`model subject target_file target_fnv64`); `models_of(subject) -> ModelAnswer::{ModelProved, NotProved, NoModel}`; `at_site(file, start, end)`. Never folded into `impact` or a mask.
+
 ## 2026-12-02 — EXO-511 probes: receipt rule holds, R7 order premise falsified on lance 14.0.2 (D-LNC-5d, merged #2261)
 
 ### Current Contract Inventory — net delta
