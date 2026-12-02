@@ -1,3 +1,10 @@
+## 2026-12-02 — lance-graph PR #2260 (merged `1cd8eba66`) — Codegraph reads Verus verdicts; dt64 `admit` proven on a model
+
+- **Added:** `lance_graph_codegraph::proofs` (`Proofs::open`, `models_of`, `at_site`): a read-only view of `<crate>.proofs.tsv` (AdaWorldAPI/verus `--codegraph-out`) and hand-written `<crate>.models.tsv` links, graded ASSERTED; MODEL-PROVED only when every link holds (verified with a spec, target digest fresh). Probe `2026-12-02-dt64-verus-models`: a Verus model of `BindStore::admit` / `method_ref`.
+- **Locked (measured):** `tests/proofs.rs` 10 tests, three disables red (freshness, spec, all-links); model 14 verified, five mutants each red in their lemma.
+- **Not done:** join to a real Charon store of dt64; model-file freshness; MODEL-PROVED says nothing about the model matching the code.
+- **Confidence:** merged without a CI run on the head.
+
 ## 2026-11-25 — lance-graph PR #2188 (merged `be002fd`) — D-DIRSIM-DT64-PATHS: OU path levels as bound lanes, published `UserBasis`
 
 - **Added:** `lance-graph-dir-sim::dt64::{UserBasis, F_PATH1, PATH_IRI_PREFIX}`; `dir:ouPath/1..16` bind the level code of a user's `Dn128` beside UPN and primary SMTP; `View::location`, sharing `slot_dn` with `node_state`.

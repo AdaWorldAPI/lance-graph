@@ -1,0 +1,87 @@
+# KAF-1 diff equivalence from compiler facts: results
+
+**Status:** MEASURED, lab only. Preregistered in `PREREGISTRATION.md` (committed before any run).
+No crate source changed; arms were applied to a scratch worktree by `arms.py`.
+
+## Answer
+
+From Charon LLBC alone, with no specification and no ghost code, the census establishes that every
+delta stored in `Table.deltas` is canonical, so `ThoughtTables::diff` (compare deltas) answers the
+same as the row comparison it replaced. The closed world comes from privacy: `deltas` is private to
+the `spaces` module, so the library's writers are all the writers. Every census verdict matched the
+execution oracle and the preregistered expectation.
+
+The producers `RowDelta::between` and `restrict` are **PATTERN-CHECKED, not proved**: the census
+checks that `between` pushes a word only under a single-definition `x != 0` guard, not that `x` is the
+OR of the pushed word's bytes.
+
+## Results
+
+| arm | change | census | oracle (`kaf1_equiv.rs`) | preregistered | match |
+|---|---|---|---|---|---|
+| A0 | none (`main` `18cdd8c70`) | PROVED; 6 writers SAFE, both producers PASS | no divergence (2000 random writes) | PROVED / none | yes |
+| M1 | `between` keeps slot 5 when its word is zero | UNKNOWN: `between` push at `spaces.rs:135` not under the guard | divergence at iteration 0: rows equal, `diff` reports row 6 | UNKNOWN / divergence | yes |
+| M2 | new `pub fn` stores a caller's `RowDelta` | UNKNOWN: insert at `spaces.rs:828` derives from parameter `_4` | random test passes; injected zero word: rows equal, `diff` reports row 2 | UNKNOWN / divergence | yes |
+| M3 | new `pub fn` replaces a delta by its `restrict` | PROVED; the new insert and remove found and SAFE (8 writers) | no divergence (2000 steps, >400 restrictions) | PROVED / none | yes |
+
+Falsifiers F1–F5: none fired.
+
+## Disable runs
+
+| disable | arm | before | after |
+|---|---|---|---|
+| `insert-provenance` | M2 | UNKNOWN | PROVED (the provenance check is load-bearing) |
+| `producer-guard` | M1 | UNKNOWN | PROVED (the guard pattern is load-bearing) |
+| `retain-closures` | A0 | PROVED | PROVED: inert here, because no arm changes the `retain` closure |
+
+The census author also mutated the A0 LLBC in memory (retargeted `between`/`restrict` calls,
+`*d = *d` in the retain closure, `Ne`→`Eq`, guard constant 0→5, a second guard definition,
+`get_mut` instead of `remove`); each went UNKNOWN or FAIL with the expected reason, and each disable
+turned its mutation back to PROVED. Those in-memory mutations are evidence that the rules can fire,
+not arms of this experiment.
+
+## Costs (reported, not gates)
+
+| step | cost |
+|---|---|
+| Charon extraction, lib target, cold (deps included) | 43,107,000 µs |
+| Charon extraction per arm, warm | 11,066,000 – 12,304,000 µs |
+| LLBC size | 212 MB per arm |
+| census analysis, excluding JSON load | 39,000 – 57,000 µs |
+| census JSON load | ≈ 7,000,000 µs |
+| oracle test run per arm, after build | 80,000 – 130,000 µs |
+| oracle build, cold (dev-dependencies incl. lance) | 278,000,000 µs |
+
+Extraction dominates. Re-checking one edit costs a warm Charon run plus the JSON load, about 18 s;
+the analysis itself is under 0.06 s.
+
+## Findings
+
+- **Intent was not needed for this invariant.** The preregistration's earlier guess (UNKNOWN from
+  code alone) was wrong for this function: module privacy closes the writer set, so the invariant is
+  a fact about the code, not a supplied contract. It would not hold if `deltas` or a writer were
+  public (M2 shows the census then says UNKNOWN, and execution finds the defect).
+- **Charon copies a `match` tail into every arm.** `write`'s insert and remove appear 64 times each
+  in the LLBC; the census analyses every copy.
+- **`self.words[k]` is a call, not a projection** in this LLBC (`Index::index` then a copy); the
+  `restrict` pattern accepts both.
+
+## Open
+
+- The producers are pattern-checked. A proof that `between` never stores a zero word needs the
+  word's byte-OR relation (a Verus lemma over the code, or an abstract interpretation step).
+- The `retain`-closure rule was not exercised by a real arm.
+- Test-only writers (`cfg(test)` in `reads.rs`) are outside the library LLBC and are a declared gap.
+- The census is a probe script over one crate's LLBC (no Codegraph row kind); it is not incremental:
+  each edit costs a full re-extraction of the crate.
+
+## Reproduce
+
+```sh
+P=.claude/probes/2026-12-02-kaf1-diff-equivalence; CRATE=<worktree>/crates/lance-graph-thought-git
+python3 -I $P/arms.py $CRATE M1          # or A0 / M2 / M3; revert with git checkout between arms
+(cd $CRATE && <charon c69e231>/charon/target/release/charon cargo --no-dedup-serialized-ast \
+   --dest-file /tmp/M1.llbc -- --lib)
+python3 -I $P/census.py /tmp/M1.llbc [--disable insert-provenance|producer-guard|retain-closures]
+cp $P/kaf1_equiv.rs $CRATE/tests/ && (cd $CRATE && cargo test --test kaf1_equiv [--features kaf1_m2|kaf1_m3])
+```
