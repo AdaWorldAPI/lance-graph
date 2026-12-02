@@ -438,8 +438,11 @@ where
 /// The layer-1 counterpart of [`DeinterlaceRow`]: where `DeinterlaceRow` exposes
 /// the *epistemic* clocks (lance version / knowable-from / HLC), this exposes the
 /// *causal* coordinates (owner + cast sequence) that split the interleaved stream
-/// into per-owner local chains. A durable persistence witness
-/// (`persist_sink::DurableWitness`) is the production implementor.
+/// into per-owner local chains. The in-crate implementor is
+/// `chain_replay::ReplayTraceRow`. The durable persistence side
+/// (`persist_sink::LandedSlot`, read back by `WalSink::scan_sealed`) carries the
+/// matching coordinates — `slot.owner` and `slot.stream_position` — but does not
+/// implement this trait itself.
 pub trait LocalCausalRow {
     /// The mailbox that owns this row — the deinterlace grouping key.
     fn owner(&self) -> MailboxId;
@@ -452,9 +455,11 @@ pub trait LocalCausalRow {
     /// `cast_seq` keep their global arrival order — a tie-break that makes replay
     /// order depend on scan order. A per-process counter (e.g. `BatchWriter`'s
     /// `CastId`, which resets to 0 on restart) is therefore NOT a valid key:
-    /// different writer lifetimes collide. Use a durable-log position instead
-    /// (`persist_sink::LandedWitness` keys on `DurableCoordinate::log_order`, the
-    /// WAL entry position, which never resets).
+    /// different writer lifetimes collide. Use a durable position instead:
+    /// `persist_sink::SweepSlot::stream_position`, whose contract is "monotonic
+    /// per owner ACROSS cycles" and which survives in every sealed
+    /// `persist_sink::LandedSlot` (`persist_sink::recover_and_apply` replays by
+    /// `(cycle, stream_position)`).
     fn cast_seq(&self) -> u64;
 }
 
@@ -946,6 +951,80 @@ mod tests {
             order,
             vec![500, 750, 900],
             "legacy row must sort by its lance_version, not 0"
+        );
+
+        // D-LNC-5c G3.5 extension — key collisions in the mixed form. A
+        // legacy row whose lance_version equals an HLC tick ties on the first
+        // key and is decided by the second (lance_version): the HLC row at
+        // version 100 sorts before the legacy row at 300. Two legacy rows of
+        // one version tie on both keys and keep INPUT order (stable sort) —
+        // the scan-order dependence the compaction probe measures.
+        let rows = vec![
+            Row::new(300, 1, None),      // key (300, 300), tag: first legacy
+            Row::new(100, 1, Some(300)), // key (300, 100)
+            Row::new(300, 2, None),      // key (300, 300), tag: second legacy
+        ];
+        let ix = deinterlace_indices(&rows, &v_ref, &NoDeps);
+        assert_eq!(ix, vec![1, 0, 2], "tie on hlc decided by version; full tie keeps input order");
+        let swapped = vec![rows[2].clone(), rows[1].clone(), rows[0].clone()];
+        let out = deinterlace(&swapped, &v_ref, &NoDeps);
+        assert_eq!(
+            out.iter().map(|r| r.knowable).collect::<Vec<_>>(),
+            vec![1, 2, 1],
+            "swapping the two fully-tied rows in the input swaps them in the output"
+        );
+    }
+
+    /// D-LNC-5c G3.5: degenerate inputs, exact outputs.
+    #[test]
+    fn deinterlace_degenerate_inputs() {
+        let v_ref = QueryReference::at(10, 0);
+        // Empty input: empty output, both layers.
+        assert_eq!(deinterlace_indices(&Vec::<Row>::new(), &v_ref, &NoDeps), Vec::<u32>::new());
+        assert!(local_trajectories_indices(&Vec::<CausalRow>::new()).is_empty());
+        // Single row: admitted → [0]; not admitted → [].
+        assert_eq!(deinterlace_indices(&[Row::new(10, 0, None)], &v_ref, &NoDeps), vec![0]);
+        assert_eq!(
+            deinterlace_indices(&[Row::new(11, 0, None)], &v_ref, &NoDeps),
+            Vec::<u32>::new()
+        );
+        let one = [CausalRow { owner: 3, seq: 9, tag: "only" }];
+        assert_eq!(local_trajectories_indices(&one), BTreeMap::from([(3, vec![0])]));
+    }
+
+    /// D-LNC-5c G3.5: `knowable_from > ref` is Unknowable in EVERY mode, even
+    /// for a row whose version is in-horizon, and never dispatched.
+    #[test]
+    fn knowable_after_ref_is_unknowable_in_every_mode() {
+        for rung in [0u8, 5, 9] {
+            let q = QueryReference::at(10, rung);
+            assert_eq!(classify(5, 11, &q), TemporalStatus::Unknowable, "rung {rung}");
+            assert_eq!(classify(15, 11, &q), TemporalStatus::Unknowable, "rung {rung}");
+            // Boundary: knowable_from == ref is knowable.
+            assert_eq!(classify(5, 10, &q), TemporalStatus::Contemporary, "rung {rung}");
+            assert!(deinterlace_indices(&[Row::new(5, 11, None)], &q, &NoDeps).is_empty());
+        }
+    }
+
+    /// D-LNC-5c G3.5: the `u64::MAX` default (at_latest) against an explicit
+    /// horizon over the same rows. The default admits everything, including a
+    /// row "from the future" of the explicit horizon; the explicit horizon
+    /// admits exactly the rows at or below it. Two-sided: neither is vacuous.
+    #[test]
+    fn at_latest_default_vs_explicit_horizon() {
+        let rows: Vec<Row> = [3u64, 7, 12, 20].iter().map(|&v| Row::new(v, 0, None)).collect();
+        assert_eq!(
+            deinterlace_indices(&rows, &QueryReference::default(), &NoDeps),
+            vec![0, 1, 2, 3]
+        );
+        assert_eq!(
+            deinterlace_indices(&rows, &QueryReference::at(12, 0), &NoDeps),
+            vec![0, 1, 2]
+        );
+        // at(u64::MAX, 0) is the default's horizon spelled explicitly.
+        assert_eq!(
+            deinterlace_indices(&rows, &QueryReference::at(u64::MAX, 0), &NoDeps),
+            deinterlace_indices(&rows, &QueryReference::default(), &NoDeps)
         );
     }
 

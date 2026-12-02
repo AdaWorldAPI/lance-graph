@@ -37,8 +37,8 @@
 //! [`LocalCausalRow::cast_seq`] requires a key *unique and monotonic per owner
 //! ACROSS process restarts*, and says in its own doc that a per-process
 //! counter is **not** valid. [`replay_chain`] therefore takes a caller-supplied
-//! `base_seq` (a durable-log position in production, e.g.
-//! `persist_sink::LandedWitness`'s `DurableCoordinate::log_order`) and never
+//! `base_seq` (a durable position in production, e.g. the
+//! `SweepSlot::stream_position` of a sealed `persist_sink::LandedSlot`) and never
 //! invents one. A replay that minted its own counter would produce traces that
 //! collide across restarts — the exact failure the trait warns about.
 
