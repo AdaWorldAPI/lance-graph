@@ -187,11 +187,35 @@ Disables, each seen red: (D1) treat any two sides as sharing a base → the muta
 Modelled library calls: `Option::map_or` (join of default and closure result), `PartialEq::eq` / `ne`
 on non-scalars, `unwrap` / `expect`. Every other external call is an opaque term.
 
-**Premises, ASSERTED, not checked:** opaque calls are deterministic in their arguments (true here: all
-are `&self` reads with no interior mutability), and an element of an XOR form keeps the form (XOR is
-elementwise). The lift is a dependence summary: `maybe` says a delta may be absent, not which bits it
+**Premises.** That opaque calls are deterministic in their arguments is now CHECKED, not asserted (F10).
+ASSERTED, not checked: an element of an XOR form keeps the form (XOR is elementwise). The lift is a dependence summary: `maybe` says a delta may be absent, not which bits it
 holds. The law holds for any value of the remainder, so the summary is enough for this rewrite; it is
 not a value semantics. Cost: 25–30 s per crate LLBC (150–190 MB) in Python.
+
+### F10. The determinism premise, checked. (TEST_OBSERVED)
+
+A shared base cancels only if both calls return the same value. The lift now checks this instead of
+assuming it. Four rules:
+
+| rule | what it guards |
+|---|---|
+| A call whose result can depend on more than its arguments gets a term equal to no other: an external path into interior mutability, synchronisation, I/O, time, threads, process or randomness, a call through a pointer, or a local function that reads a non-constant global directly or through any callee. | an impure call posing as a shared base |
+| A read of a constant global (`NamedConst`, `AnonConst`, `VTable`) is one term per global; any other global read is its own term at every read. Before, every global read was the same term. | two statics, or two reads of a mutable one, posing as one value |
+| After a call, what it received through a mutable borrow (`&mut`, two-phase) is a new term. Before, `next(&mut it)` left `it` unchanged, so two `next()` calls could share a term. | state a call changes, kept as if unchanged |
+| `index_mut`, `deref_mut`, `as_mut`, `as_mut_slice` and `get_unchecked_mut` only hand out a reference into their argument, so their result is that reference and a write through it is a (weak) write to the argument. Before, such a write updated only the temporary. | a lost update through a returned `&mut` |
+
+Also, a local function without a body is now named by its arguments (it was one term for every call).
+
+On the fixture the census marks every function on the `diff` path pure, including `row_bytes`,
+`read_ordinal`, `apply` and `delta_ordinals`, so the result is unchanged. `before` gives one candidate,
+proved under XOR (4,204-byte proof) and not under OR; `after` and the mutant give none. Self-tests 19–24
+pin the rules, and each fails with its rule removed (7 disables, each red at its own assertion).
+
+Caveat: an external call is pure unless its path matches the impure list. The fixture's external calls
+(range `next`, `Vec` indexing, `HashMap::get`, `copy_from_slice`, `Option`/`Result` helpers, `as_bytes`)
+are all deterministic in their arguments, but a new impure library path needs adding to the list.
+Writes through references returned by calls other than the five accessors are covered only by the
+mutable-borrow rule at the call.
 
 ### F6. Verus proves the law and why canonical deltas are needed.
 
@@ -264,8 +288,8 @@ not a value semantics. Cost: 25–30 s per crate LLBC (150–190 MB) in Python.
 
 ## Open (not built)
 
-1. ~~Loop-to-algebra lifting~~: done for this fixture (F9). Open: other loop shapes, and checking the
-   determinism premise instead of assuming it.
+1. ~~Loop-to-algebra lifting~~: done for this fixture (F9). Open: other loop shapes. ~~The determinism
+   premise~~: checked (F10); open: an allowlist of pure external paths instead of a list of impure ones.
 2. ~~Def-use for the shared-base premise~~: F9 checks it by term identity. Open: carrying it in CG-5's
    row format, so the rules and the lift share one fact source.
 2b. **Code generation from the proof:** from `Xor(B, Da) = Xor(B, Db) ⇔ Da = Db` to the slot-restricted
