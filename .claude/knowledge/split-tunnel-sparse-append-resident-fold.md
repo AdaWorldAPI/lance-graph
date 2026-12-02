@@ -77,6 +77,12 @@ persistence half. It is **not** a use of the `Alpha*` types.
      the next one.
    - Compaction would add Lance versions and break the version ⇔ batch mapping.
    - It is also unnecessary: the read path never scans Lance.
+   - ⊘ 2026-12-02 (operator, EXO-511; spec `.claude/plans/exo511-compaction-middle-ground-v1.md` §7). **Struck:** "never compact" only. Compaction runs only above an extreme-overhead ceiling: a partial compaction of a contiguous prefix of fragments older than 7 days, done by the sole writer between cycles.
+     **Does not break the version ⇔ batch mapping:** a cycle's version is derived as `base_version + 1` and checked against Lance's own transaction record. A compaction version is classified as "no new rows", never as a missing batch.
+     **Survives unchanged:**
+     - "never update in place": a Rewrite is a new version;
+     - write = sparse append, read = resident fold;
+     - newest-wins by append order, with no sort.
 4. **Lance is read exactly once per process: at replay.**
    - Replay decodes every record, applies them through the same `apply` a live
      writer uses, and only on success installs them as the resident set.

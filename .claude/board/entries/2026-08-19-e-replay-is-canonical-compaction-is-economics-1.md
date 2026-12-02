@@ -29,3 +29,12 @@ description. Corrects the gating framing in
 consequence inverts — M2/M12 are reasons compaction stays off).
 
 ⊘ 2026-11-28 (operator): **there is no compaction.** Where this text says compaction is "optional storage economics" or might "ever be enabled", read: it is never done. Sealed versions stay as written, so replay stays implicit deterministic computation from any version.
+
+⊘ 2026-12-02 (operator, EXO-511; spec `.claude/plans/exo511-compaction-middle-ground-v1.md` §7). **Struck:** the 2026-11-28 note's "there is no compaction … never done" and the F-NOCOMPACT default-operating framing. Compaction now runs only above an extreme-overhead ceiling. It runs as a partial compaction of fragments older than 7 days, done by the sole writer between cycles. **Survives unchanged:**
+- compaction is only storage economics, never semantic repair or a prerequisite for cognition (EXO-511 is exactly an economics trigger);
+- tombstoned state stays historically addressable;
+- historical visibility is a QueryReference projection;
+- sealed versions stay as written;
+- replay works from any version: every version is kept (no cleanup) and stays a valid horizon.
+
+**Narrowed, not dropped:** "physical iteration order must not define semantic replay order". The stored write order (`stream_position`, fixed before the single append) is the canonical coordinate. `recover_and_apply`'s `(cycle, stream_position)` sort stays the restart oracle. A compaction is admitted only when it preserves that order: a contiguous prefix of an unindexed dataset, re-probed at every lance bump.

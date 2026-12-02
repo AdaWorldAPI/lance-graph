@@ -174,6 +174,25 @@ the cohort (4). Anyone proposing it owns that cost explicitly.
 
 ---
 
+## The cycle receipt: which version a sealed cycle published (EXO-511, 2026-12-02)
+
+**CURRENT-CONTRACT** (spec `.claude/plans/exo511-compaction-middle-ground-v1.md` R2/R3; decision EXO-511).
+
+- **Rule:** `pub(N) = base_version(N) + 1`, derived and never stored. `FrameMeta::publication_version()` is a method, not a field.
+  - Basis: the fence proves `base_version == head` immediately before the append, and the sole writer's append commits one version.
+  - This rule replaces the T0.3 reading `base_version(N+1)`, which a maintenance commit between cycles shifts.
+- **Checkable, not assumed.** An append can publish at `base + k` (lance retries and rebases a commit internally). So the anchor counts only when `receipt_holds`: the transaction of version `base + 1` is an Append, and `checkout(base + 1)` contains cycle N's frame row.
+  - When the check fails, the writer stops with `WriterStop::Topology { published }`. The cycle's real version is the first manifest that contains its frame.
+- **Only `publication_version()` values are cycle anchors.**
+  - `Reconciled.current_head` is the head, not a cycle's version.
+  - Compaction versions (Rewrite / ReserveFragments) add no rows and are not cycle anchors.
+  - Every version stays a valid `QueryReference::at` horizon: nothing is deleted, and there is no cleanup.
+- **Order:** the stored write order is the canonical coordinate. No read path sorts it. A compaction is admitted only when it preserves that order: a contiguous prefix of an unindexed dataset.
+
+Implementation is pending (D-LNC-5e), behind the D-LNC-5d probes.
+
+---
+
 ## Cross-refs
 
 - `.claude/plans/measure-64k-axes-v3.md` § O-arm MEASURED RESULTS (the divergence).

@@ -1,3 +1,8 @@
+## 2026-12-02 — EXO-511 middle ground: cycle receipt, read order, compaction above a ceiling → `.claude/plans/exo511-compaction-middle-ground-v1.md`
+
+**Status:** RATIFIED SPEC (v3) / DOCS ONLY, after `/coresearch` and `/5plus3`. No new column: the existing `cycle` column is the cycle id. Receipt `pub(N) = base_version(N) + 1`, derived and checkable against Lance's own transaction record (`receipt_holds`). A topology break stops the sole writer with an `Ok` reply (no `CommitError` change). Compaction sits behind an optional `WalMaintain` trait, runs inside the sole writer between cycles, and is triggered by a pure manifest-metadata ceiling (default 15×, 7-day age). Only a contiguous prefix of an unindexed dataset is compacted. No read-time sort, no stable row ids, no cleanup. D-LNC-5d probes gate D-LNC-5e.
+**Confidence:** inventory read first-hand at origin/main; lance 14.0.2 behaviour read from source and tagged as observation, not contract; nothing built or measured.
+
 ## 2026-11-30 — Cognitive polyfill reconciliation: #2245 against source, and the deterministic Rubicon foundation → `.claude/plans/2026-11-30-cognitive-polyfill-reconciliation.md`
 
 **Status:** PROPOSED / DOCS ONLY. Amends #2245 without deleting it: a 29-row reconciliation matrix, 25 corrections, a reuse map, a corrected mindmap, and board contradictions. The amended objective is a deterministic Heckhausen/Gollwitzer Rubicon model over the existing kanban carriers, with ACT-R `arbitrate` as the selection polyfill for CodeGraph-grounded derivations explored in ThoughtGit and judged by independent oracles. Six owner slices; learning is deferred.
