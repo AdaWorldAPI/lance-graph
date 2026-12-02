@@ -11,7 +11,7 @@ Every Lance behaviour below is a 14.0.2 observation, not a Lance contract (lance
 |---|---|---|
 | **G1 (P4, first)** | PASS (measured, no count asserted) | 2 versions per compaction, `ReserveFragments` then `Rewrite`, in all 6 arms {default, `defer_index_remap=false`, `=true`} × {no index, BTree on `cycle_id`}. Silence twin: 0 versions. **Spec note:** `CompactionOptions::default().defer_index_remap` is already `false` in 14.0.2, so the spec's two option arms are one configuration; `=true` was added as the contrast. R8's explicit `defer_index_remap: false` is redundant (harmless). |
 | G8 (R8) | PASS | Foreign Append between rewrite and commit → window `(24,27]` = Append, ReserveFragments, Rewrite → guard flags v25 Append. Silence: `(24,26]` = ReserveFragments, Rewrite → Ok. |
-| **G2 (P1)** | PASS, one spec gap | `base+1 == returned version` for all 18 cycles, including cycle 16 sealed after the compaction. `receipt_holds` as written ("op at base+1 is an Append") **fails for cycle 0**: the creating commit is an `Overwrite`. T0.3 `base(N+1)` reading is wrong at exactly cycle 15 (predicted v18 = maintenance head, returned v16). |
+| **G2 (P1)** | **PARTIAL** against the written requirement | `base+1 == returned version` for all 18 cycles, including cycle 16 sealed after the compaction. `receipt_holds` as written ("op at base+1 is an Append") **fails for cycle 0**: the creating commit is an `Overwrite`. T0.3 `base(N+1)` reading is wrong at exactly cycle 15 (predicted v18 = maintenance head, returned v16). |
 | G3 can-fire | PASS | Foreign append before the seal: base v4, published v6 (k = 2); anchor v5 is an Append without the frame → `receipt_holds` false; commit-time check false; manifest walk recovers v6. `WriterStop::Topology` / `Poisoned` replies are D-LNC-5e and not modelled. |
 | G3 silence | PASS (evidence, not proof) | 1001 commits including a compaction (v1000 → v1002) then a seal: commit-time check never fired; `receipt_holds` true on every 100th frame and on cycle 1000. |
 | G4 (P2) | PASS | Adopt: maintenance v5 → v7, next seal `Committed` v8. Skip adoption: `Fenced { current_head: v7 }`, nothing written. Foreign-handle compaction: the writer framed on stale v5, the append rebased and published v8 (`Committed`, k = 3); commit-time check false, so it is not silent. Cold, reported, not gates: maintain 23 387 µs; maintain + next seal 29 162 µs. |
@@ -20,6 +20,8 @@ Every Lance behaviour below is a 14.0.2 observation, not a Lance contract (lance
 | G7 (R6) | PASS | Monotone → `Found(12)` (6 manifest reads, 1 402–7 784 µs cold). Non-monotone probe → refused; missing version → refused; `min_age` inert both ways. Caveat measured: with the cutoff at the head the search reads only the 2 endpoints, and the skew is invisible. |
 | G9 (P6) | PASS | Reopened writer seeds `committed_through = 5`. Old cycle framed on the current head → `HashConflict` ×5; true replay with the original frame → `Reconciled` ×6; one frame per cycle; head unchanged. A replay re-framed on a new head is `HashConflict` by design (`base_version` is in the hash, `persist_sink.rs:394-400`). |
 | G10 | PASS on the gated checks; stored order changes | Second identical compaction: 0 removed, 0 versions. `recover_and_apply` identical (10 moves). Folded counts and sums at 10 cycle anchors and both maintenance versions identical before and after, and `at(v)` over the latest scan equals `checkout(v)`. **Not preserved:** `scan_sealed` / `timeline()` stored order becomes `[6..9, 0..5]` (pinned). Folds are permutation-insensitive and say nothing about order. A second `maintain` with the same V_cut is refused by R7 (`NotAPrefix`), not a no-op. |
+
+**Status:** D-LNC-5d is complete as an investigation. D-LNC-5e stays blocked on the R7 decision (EXO-512): whether global stored order may change. Owner-local paging makes an alternative testable; it does not decide that policy.
 
 **Disable runs:** 21 guards, each run via `PROBE_DISABLE`. Every run had exit 101, `test result: FAILED`, and the `DISABLE … APPLIED` marker present, and each failed at its own assertion (`g5_pin` first hit an underflow; fixed and re-run red at the pin). Guards: `g1_silence g8_guard g5_pin g5_order g5_precondition g6_fire g6_silent g6_frag_inert g6_bytes_inert g6_disabled g7_monotone g7_missing g7_min_age g2_rule g3_fire g4_adopt g9_counter g10_idempotent g10_projection g10_recover`.
 
@@ -32,9 +34,9 @@ Every Lance behaviour below is a 14.0.2 observation, not a Lance contract (lance
 ## Spec consequences (proposed on EXO-512, not decided)
 
 1. R7 cannot keep read order = write order for an age prefix on 14.0.2. Options for the operator: accept a changed stored order (conflicts with F1/F8); compact only manifest suffixes (changes EXO-511's "older than 7 days" policy); or a separately probed design.
-2. R2's `receipt_holds` needs a case for the creating commit (`Overwrite` at v1, base 0).
+2. R2's `receipt_holds` needs a narrowly defined genesis case: the dataset-creating `Overwrite` at v1 with base 0 only — not a blanket acceptance of `Overwrite`.
 3. G1 option axis: default already equals `defer_index_remap=false`.
-4. R7 refuses every `maintain` whose V_cut predates the last compaction until V_cut passes it (it increments the refusal counter on each idle tick meanwhile).
+4. **Eligibility progress (R6/R7):** after one rewrite, every `maintain` whose V_cut predates it is refused (`NotAPrefix`), because the fragments of `checkout(V_cut)` are gone from the current manifest. This is a progress defect, not diagnostic noise: the next design must show that successive maintenance runs can still select eligible old data after the first rewrite.
 
 ## Environment notes
 
