@@ -1,0 +1,26 @@
+# NNUE over DR64: Codec9 cell lanes, CausalEdge64 neighbour edges whose
+# frequency/confidence come from lance-graph-arm-discovery, and an
+# incrementally updated integer accumulator (the NNUE shape). Isolated,
+# test-only probe: NOT a workspace member, NOT a runtime. Verify with
+#   cargo test --manifest-path crates/nnue-dr64-probe/Cargo.toml
+[package]
+name = "nnue-dr64-probe"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.99.0"
+publish = false
+license = "MIT OR Apache-2.0"
+description = "One-hop neighbour accumulator over a 64-cell field: Codec9 lanes, CE64 edges (arm-discovery F/C, plasticity, Epi5), NNUE-style incremental update, integer only."
+
+[workspace]
+
+[dependencies]
+# Cell values: one Codec9 lane each; -0 is "never touched".
+ndarray = { git = "https://github.com/AdaWorldAPI/ndarray", branch = "master", default-features = false, features = ["std"] }
+# One CausalEdge64 per (cell, Moore slot).
+causal-edge = { path = "../causal-edge" }
+# Edge frequency/confidence from co-occurrence counts.
+lance-graph-arm-discovery = { path = "../lance-graph-arm-discovery" }
+
+[patch."https://github.com/AdaWorldAPI/ndarray"]
+ndarray = { path = "../../../ndarray" }
