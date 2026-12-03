@@ -7,16 +7,25 @@ const ASSOCIATED: u8 = 1 << 2;
 /// Supports, IndirectUnknown (`topology 2`): certified, intermediates unknown.
 const UNHYDRATED: u8 = 2 | 3 << 2;
 
-fn hot(cooccur: u32) -> CausalEdge64 {
-    edge_from_counts(cooccur, 100, PlasticityState::ALL_HOT, SUPPORTS)
+fn link(cooccur: u32, antecedent_count: u32, plasticity: PlasticityState, epi5: u8) -> Link {
+    Link {
+        cooccur,
+        antecedent_count,
+        plasticity,
+        epi5,
+    }
+}
+
+fn hot(cooccur: u32) -> Link {
+    link(cooccur, 100, PlasticityState::ALL_HOT, SUPPORTS)
 }
 
 /// Every ring-1 edge hot and certified; every ring-2 edge certified but not
 /// yet hydrated, so it pulls nothing.
-fn uniform() -> [[CausalEdge64; RING]; CELLS] {
+fn uniform() -> [[Link; RING]; CELLS] {
     let mut row = [hot(90); RING];
     for e in &mut row[RING1..] {
-        *e = edge_from_counts(90, 100, PlasticityState::ALL_HOT, UNHYDRATED);
+        *e = link(90, 100, PlasticityState::ALL_HOT, UNHYDRATED);
     }
     [row; CELLS]
 }
@@ -42,14 +51,14 @@ fn incremental_update_equals_a_full_refresh() {
     for (c, row) in edges.iter_mut().enumerate() {
         for (s, e) in row.iter_mut().enumerate() {
             *e = match (c + s) % 4 {
-                0 => edge_from_counts(
+                0 => link(
                     10 + (c as u32 % 80),
                     100,
                     PlasticityState::ALL_HOT,
                     SUPPORTS,
                 ),
-                1 => edge_from_counts(50, 100, PlasticityState::ALL_FROZEN, SUPPORTS),
-                2 => edge_from_counts(70, 100, PlasticityState::ALL_HOT, ASSOCIATED),
+                1 => link(50, 100, PlasticityState::ALL_FROZEN, SUPPORTS),
+                2 => link(70, 100, PlasticityState::ALL_HOT, ASSOCIATED),
                 _ => hot(95),
             };
         }
@@ -89,7 +98,7 @@ fn a_never_touched_neighbour_does_not_pull() {
 fn a_frozen_edge_does_not_pull() {
     let centre = 3 * SIDE + 3;
     let mut edges = uniform();
-    edges[centre][6] = edge_from_counts(90, 100, PlasticityState::ALL_FROZEN, SUPPORTS);
+    edges[centre][6] = link(90, 100, PlasticityState::ALL_FROZEN, SUPPORTS);
     let mut f = Field::new(edges);
     f.set(neighbor(centre, 1).unwrap(), lane_of(10));
     f.set(neighbor(centre, 6).unwrap(), lane_of(200));
@@ -106,7 +115,7 @@ fn a_frozen_edge_does_not_pull() {
 fn an_uncertified_edge_does_not_pull() {
     let centre = 3 * SIDE + 3;
     let mut edges = uniform();
-    edges[centre][6] = edge_from_counts(90, 100, PlasticityState::ALL_HOT, ASSOCIATED);
+    edges[centre][6] = link(90, 100, PlasticityState::ALL_HOT, ASSOCIATED);
     let mut f = Field::new(edges);
     f.set(neighbor(centre, 1).unwrap(), lane_of(10));
     f.set(neighbor(centre, 6).unwrap(), lane_of(200));
@@ -196,18 +205,22 @@ mod tflite_verdicts {
         assert!(of(&[0; 1000]).truth().unwrap().1 < 255);
     }
 
-    /// FAILS IF: an edge filled from verdicts does not pull in the field.
+    /// FAILS IF: a ring-1 edge with no counts, filled from verdicts alone,
+    /// does not pull in the field.
     #[test]
     fn a_verdict_edge_pulls_like_any_other() {
         let centre = 3 * SIDE + 3;
         let mut edges = uniform();
-        let strong = of(&[127; 9]).apply(edges[centre][1]);
-        let weak = of(&[-100; 9]).apply(edges[centre][6]);
-        edges[centre][1] = strong;
-        edges[centre][6] = weak;
+        edges[centre][1] = link(0, 0, PlasticityState::ALL_HOT, SUPPORTS);
+        edges[centre][6] = link(0, 0, PlasticityState::ALL_HOT, SUPPORTS);
         let mut f = Field::new(edges);
         f.set(neighbor(centre, 1).unwrap(), lane_of(0));
         f.set(neighbor(centre, 6).unwrap(), lane_of(200));
+        assert!(f.predict(centre).never_touched(), "no evidence, no pull");
+        for _ in 0..9 {
+            f.observe(centre, 1, 127).unwrap();
+            f.observe(centre, 6, -100).unwrap();
+        }
         let p = f.predict(centre).value().unwrap();
         assert!(p < 100, "the high-probability neighbour dominates: {p}");
     }
@@ -295,7 +308,7 @@ mod pearl_hydrate {
         let mid = neighbor(CENTRE, 7).unwrap(); // (1, 1): the only intermediate.
         let mut edges = uniform();
         // Freeze `mid -> far`: it is no longer a sealed fact.
-        edges[mid][7] = edge_from_counts(90, 100, PlasticityState::ALL_FROZEN, SUPPORTS);
+        edges[mid][7] = link(90, 100, PlasticityState::ALL_FROZEN, SUPPORTS);
         let mut f = Field::new(edges);
         f.hydrate_ring2(reading(&d)).unwrap();
         assert_eq!(
@@ -314,7 +327,7 @@ mod pearl_hydrate {
     fn an_uncertified_binding_is_not_sealed() {
         let d = declarations();
         let mut edges = uniform();
-        edges[CENTRE][7] = edge_from_counts(90, 100, PlasticityState::ALL_HOT, ASSOCIATED);
+        edges[CENTRE][7] = link(90, 100, PlasticityState::ALL_HOT, ASSOCIATED);
         let mut f = Field::new(edges);
         f.hydrate_ring2(reading(&d)).unwrap();
         assert_eq!(f.edge(CENTRE, SE2).epistemic_raw5() & 3, 2);
@@ -375,8 +388,7 @@ mod pearl_hydrate {
 
 mod ring2_verdicts {
     use super::*;
-    use crate::VerdictRefusal;
-    use crate::tflite::Verdicts;
+    use crate::{Evidence, VerdictRefusal};
     use lance_graph_contract::band_reading::EdgeProvenance;
     use lance_graph_contract::class_view::ClassId;
     use lance_graph_contract::epistemic_state5::{Epi5Declarations, Epi5Gen, Epi5Reading};
@@ -416,21 +428,30 @@ mod ring2_verdicts {
         f
     }
 
-    /// FAILS IF: a verdict is accepted on a ring-1 slot or past the grid.
+    /// FAILS IF: a verdict is accepted past the grid or on a slot that does
+    /// not exist, or refused on an in-grid ring-1 or ring-2 edge.
     #[test]
-    fn only_in_grid_ring2_edges_take_verdicts() {
+    fn every_in_grid_edge_takes_verdicts() {
         let mut f = Field::new(uniform());
-        assert_eq!(f.observe(CENTRE, 1, 100), Err(VerdictRefusal::NotRing2(1)));
+        assert_eq!(
+            f.observe(CENTRE, RING, 100),
+            Err(VerdictRefusal::NoSuchSlot(RING))
+        );
         assert_eq!(
             f.observe(0, NW2, 100),
             Err(VerdictRefusal::OffGrid { cell: 0, slot: NW2 })
         );
         assert_eq!(
-            f.verdicts(0, NW2).unwrap().count,
+            f.observe(0, 0, 100),
+            Err(VerdictRefusal::OffGrid { cell: 0, slot: 0 })
+        );
+        assert_eq!(
+            f.evidence(0, NW2).unwrap().verdicts.count,
             0,
             "a refusal records nothing"
         );
-        assert!(f.observe(CENTRE, SE2, 100).is_ok());
+        assert!(f.observe(CENTRE, 1, 100).is_ok(), "ring 1");
+        assert!(f.observe(CENTRE, SE2, 100).is_ok(), "ring 2");
     }
 
     /// FAILS IF: the edge's F and C are not the verdict sums' truth, or a
@@ -443,12 +464,12 @@ mod ring2_verdicts {
         for q in [127, 100, -20] {
             f.observe(CENTRE, SE2, q).unwrap();
         }
-        let mut expect = Verdicts::default();
+        let mut expect = Evidence::of(link(90, 100, PlasticityState::ALL_HOT, UNHYDRATED));
         for q in [127, 100, -20] {
-            expect.observe(q);
+            expect.verdicts.observe(q);
         }
         let e = f.edge(CENTRE, SE2);
-        assert_eq!(Some((e.frequency_u8(), e.confidence_u8())), expect.truth());
+        assert_eq!((e.frequency_u8(), e.confidence_u8()), expect.truth());
         assert_ne!(
             e.frequency_u8(),
             before.frequency_u8(),
@@ -545,7 +566,7 @@ mod ring2_verdicts {
         for i in 0..3_000 {
             let cell = (r.next() % CELLS as u64) as usize;
             if i % 3 == 0 {
-                let s = RING1 + (r.next() % (RING - RING1) as u64) as usize;
+                let s = (r.next() % RING as u64) as usize;
                 if f.observe(cell, s, (r.next() % 256) as u8 as i8).is_ok() {
                     observed += 1;
                 }
@@ -555,5 +576,150 @@ mod ring2_verdicts {
             assert_eq!(f.acc, f.refresh());
         }
         assert!(observed > 500, "the sequence observes verdicts: {observed}");
+    }
+}
+
+mod revision {
+    use super::*;
+    use crate::Evidence;
+    use crate::tflite::Verdicts;
+    use lance_graph_arm_discovery::{CandidateRule, NARS_PERSONALITY_K, arm_to_truth_u8};
+    use lance_graph_contract::band_reading::EdgeProvenance;
+    use lance_graph_contract::epistemic_state5::{Epi5Declarations, Epi5Gen, Epi5Reading};
+    use lance_graph_contract::rail_geometry::RailAxis;
+    use lance_graph_planner::pearl::Reading;
+
+    const CENTRE: usize = 3 * SIDE + 3;
+
+    fn arm(cooccur: u32, antecedent_count: u32) -> (u8, u8) {
+        let t = arm_to_truth_u8(
+            &CandidateRule {
+                antecedent: Vec::new(),
+                consequent: Vec::new(),
+                cooccur,
+                antecedent_count,
+                window: antecedent_count,
+            },
+            NARS_PERSONALITY_K,
+        );
+        (t.frequency, t.confidence)
+    }
+
+    fn counts(cooccur: u32, antecedent_count: u32) -> Evidence {
+        Evidence::of(link(
+            cooccur,
+            antecedent_count,
+            PlasticityState::ALL_HOT,
+            SUPPORTS,
+        ))
+    }
+
+    /// FAILS IF: with no verdicts the revision differs from arm-discovery's
+    /// own translator, over every count pair up to 120.
+    #[test]
+    fn counts_alone_are_exactly_arm_discovery() {
+        for a in 0..=120u32 {
+            for c in 0..=a {
+                assert_eq!(counts(c, a).truth(), arm(c, a), "cooccur {c} of {a}");
+            }
+        }
+    }
+
+    /// FAILS IF: with no counts the revision differs from the verdicts' own
+    /// truth.
+    #[test]
+    fn verdicts_alone_are_exactly_tflite() {
+        let mut r = Lcg(5);
+        for n in 1..200 {
+            let mut e = counts(0, 0);
+            let mut v = Verdicts::default();
+            for _ in 0..n {
+                let q = (r.next() % 256) as u8 as i8;
+                e.verdicts.observe(q);
+                v.observe(q);
+            }
+            assert_eq!(Some(e.truth()), v.truth(), "{n} verdicts");
+        }
+    }
+
+    /// FAILS IF: verdicts replace the counts instead of revising them: the
+    /// frequency must land strictly between the two sources' own, and the
+    /// confidence must exceed both.
+    #[test]
+    fn verdicts_revise_counts_rather_than_replace_them() {
+        let mut both = counts(20, 100);
+        let mut only = counts(0, 0);
+        for _ in 0..30 {
+            both.verdicts.observe(127);
+            only.verdicts.observe(127);
+        }
+        let (fa, ca) = arm(20, 100);
+        let (fv, cv) = only.truth();
+        let (f, c) = both.truth();
+        assert!(fa < f && f < fv, "{fa} < {f} < {fv}");
+        assert!(c > ca && c > cv, "{c} > {ca}, {cv}");
+    }
+
+    /// FAILS IF: the field's edge after verdicts is not the revised truth of
+    /// its counts and verdicts, on a ring-1 edge.
+    #[test]
+    fn a_ring1_edge_is_revised_in_the_field() {
+        let mut f = Field::new(uniform());
+        for q in [-128i8, -128, 0] {
+            f.observe(CENTRE, 1, q).unwrap();
+        }
+        let mut expect = counts(90, 100);
+        for q in [-128i8, -128, 0] {
+            expect.verdicts.observe(q);
+        }
+        let e = f.edge(CENTRE, 1);
+        assert_eq!((e.frequency_u8(), e.confidence_u8()), expect.truth());
+        assert_ne!((e.frequency_u8(), e.confidence_u8()), arm(90, 100));
+    }
+
+    /// FAILS IF: ring-1 verdicts change what hydration sees: verdicts that
+    /// drive a binding's F to 0 must neither unseal it nor make hydration
+    /// order-dependent.
+    #[test]
+    fn ring1_verdicts_commute_with_hydration() {
+        let mut d = Epi5Declarations::new();
+        d.declare(
+            0x0902,
+            RailAxis::Taxonomy,
+            Epi5Reading {
+                generation: Epi5Gen::V1,
+            },
+        );
+        let rd = Reading {
+            declarations: &d,
+            class: 0x0902,
+            rail: RailAxis::Taxonomy,
+            provenance: EdgeProvenance::V2Stamped,
+        };
+        let mut edges = uniform();
+        // A binding with no counts: verdicts alone set its F.
+        edges[CENTRE][7] = link(0, 0, PlasticityState::ALL_HOT, SUPPORTS);
+        let (mut a, mut b) = (Field::new(edges), Field::new(edges));
+        a.hydrate_ring2(rd).unwrap();
+        for _ in 0..5 {
+            a.observe(CENTRE, 7, -128).unwrap();
+            b.observe(CENTRE, 7, -128).unwrap();
+        }
+        assert_eq!(
+            b.edge(CENTRE, 7).frequency_u8(),
+            0,
+            "the fixture drives F to 0"
+        );
+        b.hydrate_ring2(rd).unwrap();
+        for c in 0..CELLS {
+            for s in 0..RING {
+                assert_eq!(a.edge(c, s), b.edge(c, s), "cell {c} slot {s}");
+            }
+        }
+        assert_eq!(
+            b.edge(CENTRE, RING - 1).epistemic_raw5() & 3,
+            1,
+            "still hydrated"
+        );
     }
 }
