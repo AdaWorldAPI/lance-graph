@@ -512,8 +512,8 @@ pub(crate) fn recurse(
 /// Per-pair reach over all lengths, tile by tile.
 pub(crate) fn reach(r: &Run, t: usize) -> Box<[u64]> {
     let mut out = tile();
-    for l in 0..LENS {
-        if let Some(w) = &r.walk[l][t] {
+    for walk in r.walk.iter().take(LENS) {
+        if let Some(w) = &walk[t] {
             for (o, &x) in out.iter_mut().zip(w.iter()) {
                 *o |= x;
             }

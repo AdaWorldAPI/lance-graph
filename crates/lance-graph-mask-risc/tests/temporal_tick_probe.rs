@@ -312,7 +312,10 @@ fn p1_a_stale_witness_is_refused_before_any_seek() {
         bytes: &rewritten_bytes,
         ..sealed
     };
-    assert!(changed.attest().is_ok(), "the rewrite keeps the lane sorted");
+    assert!(
+        changed.attest().is_ok(),
+        "the rewrite keeps the lane sorted"
+    );
     assert_eq!(changed.bound(&w, D0, D0 + DAY), Err(Refused::Digest));
 
     // Silence twin: the original lane still accepts its own witness.
@@ -371,10 +374,7 @@ fn p1_empty_and_reversed_windows() {
     let (lo, hi) = lane.bound(&w, at, at).unwrap();
     assert_eq!(lo, hi);
     assert_eq!(run(&range_program(lo, hi), &planes), Value::Count(0));
-    assert_eq!(
-        lane.bound(&w, at + 1, at),
-        Err(Refused::StopBeforeStart)
-    );
+    assert_eq!(lane.bound(&w, at + 1, at), Err(Refused::StopBeforeStart));
 }
 
 /// FAILS IF two owners reporting at identical ticks are not separated: the
@@ -468,7 +468,14 @@ fn half_sum(
         },
     );
     let mut s = Scratch::for_program(&p, records).expect("addressable");
-    let got = execute_extent(&p, &planes, &Foreign::NONE, &mut s, Out::None, extent.clone());
+    let got = execute_extent(
+        &p,
+        &planes,
+        &Foreign::NONE,
+        &mut s,
+        Out::None,
+        extent.clone(),
+    );
     if extent == (0..records) {
         assert_eq!(
             got,
@@ -499,7 +506,10 @@ fn exact_sum(
 
 fn all_rows(n: usize) -> [MaskOp; 1] {
     [MaskOp::Pred {
-        pred: Pred::Range { lo: 0, hi: n as u32 },
+        pred: Pred::Range {
+            lo: 0,
+            hi: n as u32,
+        },
         under: None,
         dst: 0,
     }]
@@ -549,7 +559,13 @@ fn p2_split_sum_is_exact_where_a_plain_i64_sum_overflows() {
 #[test]
 fn p2_the_split_sum_is_unsigned() {
     let ticks: Vec<u64> = (0..200u64)
-        .map(|i| if i % 2 == 0 { (1 << 63) + i } else { u64::MAX - i })
+        .map(|i| {
+            if i % 2 == 0 {
+                (1 << 63) + i
+            } else {
+                u64::MAX - i
+            }
+        })
         .collect();
     let bytes = lane_bytes(ticks.iter().copied());
     let n = ticks.len();
@@ -641,7 +657,15 @@ fn time_in(bytes: &[u8], state: &[u8], s: u8, rows: Range<usize>, frame_stop: u6
         },
     ];
     let extent = rows.start..rows.end - 1;
-    let entries = exact_sum(bytes, 8, pairs, &extra, &ops, Operand::Scratch(2), extent.clone());
+    let entries = exact_sum(
+        bytes,
+        8,
+        pairs,
+        &extra,
+        &ops,
+        Operand::Scratch(2),
+        extent.clone(),
+    );
     let exits = exact_sum(bytes, 8, pairs, &extra, &ops, Operand::Scratch(3), extent);
     let ticks = rows_of(bytes);
     let mut d = exits - entries;

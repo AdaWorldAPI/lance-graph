@@ -121,10 +121,7 @@ fn assert_refused_without_stable_row_ids(e: &lance::Error, arm: &str) {
 }
 
 /// One arm: build a two-version dataset and report the inserted-row count.
-async fn inserted_between_v1_and_v2(
-    dir: &tempfile::TempDir,
-    stable: bool,
-) -> lance::Result<usize> {
+async fn inserted_between_v1_and_v2(dir: &tempfile::TempDir, stable: bool) -> lance::Result<usize> {
     let path = dir.path().join("ds").to_string_lossy().to_string();
     let ds = write(&path, batch(&[1, 2], &["a", "b"]), stable, true).await;
     let v1 = ds.version().version;
