@@ -30,8 +30,6 @@
 //! write it; that is a compile-time property and has no test (a test of it
 //! could not fail).
 
-use std::collections::HashMap;
-
 use lance_graph_contract::alpha::{AlphaAddr, AlphaAllocation, AlphaMask, AlphaOverlay};
 use lance_graph_contract::canonical_node::NodeRow;
 use lance_graph_contract::class_view::{ClassId, ClassView};
@@ -54,6 +52,9 @@ pub const LANES: usize = 64;
 pub const SLOT: usize = 16;
 /// Slots per 512-byte row.
 pub const SLOTS: usize = 512 / SLOT;
+/// Rows per table: one 64k identity space (256 tiles of 256, DR's
+/// `DR256_GLOBAL_X64`). A W0 position at or past it has no place in a table.
+pub const TABLE_ROWS: u32 = 1 << 16;
 /// The key occupies slot 0. It is the address and never changes.
 const KEY_SLOT: u32 = 1 << 0;
 
@@ -258,10 +259,11 @@ enum Owner {
     Slots([Option<ThoughtId>; SLOTS]),
 }
 
-/// One thought table: its deltas. Saccades live per thought.
+/// One thought table: its deltas, by W0 position, thin-provisioned
+/// ([`PagedDeltas`]). Saccades live per thought.
 pub struct Table {
     owner: Owner,
-    deltas: HashMap<u32, RowDelta>,
+    deltas: PagedDeltas,
 }
 
 /// Whether a lane of `row` is absent (presence 0, value 0) under `spec`. A
@@ -328,7 +330,9 @@ pub struct ThoughtTables<'a> {
     /// Placements by W lane: entry `w` is the thought at W coordinate `w`,
     /// with its generation, so the address is the lane and never a hash key.
     placement: [Option<(ThoughtId, Placement)>; LANES],
-    saccades: HashMap<ThoughtId, AlphaOverlay<'a>>,
+    /// Saccades by W lane, beside the placement at the same lane: the entry
+    /// carries its thought, so a stale generation finds nothing.
+    saccades: [Option<(ThoughtId, AlphaOverlay<'a>)>; LANES],
     cycle: u32,
 }
 
@@ -340,7 +344,7 @@ impl<'a> ThoughtTables<'a> {
             alloc,
             tables: Vec::new(),
             placement: [None; LANES],
-            saccades: HashMap::new(),
+            saccades: std::array::from_fn(|_| None),
             cycle,
         }
     }
@@ -362,7 +366,7 @@ impl<'a> ThoughtTables<'a> {
         let id = TableId(u8::try_from(self.tables.len()).map_err(|_| Refusal::OverBudget)?);
         self.tables.push(Table {
             owner: Owner::Slots([None; SLOTS]),
-            deltas: HashMap::new(),
+            deltas: PagedDeltas::default(),
         });
         Ok(id)
     }
@@ -399,8 +403,8 @@ impl<'a> ThoughtTables<'a> {
             _ => return Err(Refusal::Occupied),
         }
         self.placement[usize::from(thought.index)] = Some((thought, p));
-        self.saccades
-            .insert(thought, AlphaOverlay::over_shared(self.alloc, self.cycle));
+        self.saccades[usize::from(thought.index)] =
+            Some((thought, AlphaOverlay::over_shared(self.alloc, self.cycle)));
         Ok(())
     }
 
@@ -414,8 +418,25 @@ impl<'a> ThoughtTables<'a> {
         }
     }
 
+    fn saccade(&self, thought: ThoughtId) -> Option<&AlphaOverlay<'a>> {
+        match self.saccades.get(usize::from(thought.index))? {
+            Some((t, o)) if *t == thought => Some(o),
+            _ => None,
+        }
+    }
+
+    fn saccade_mut(&mut self, thought: ThoughtId) -> Option<&mut AlphaOverlay<'a>> {
+        match self.saccades.get_mut(usize::from(thought.index))? {
+            Some((t, o)) if *t == thought => Some(o),
+            _ => None,
+        }
+    }
+
     fn ordinal(&self, addr: AlphaAddr) -> Result<u32, Refusal> {
-        self.alloc.ordinal(addr).ok_or(Refusal::Unallocated)
+        self.alloc
+            .ordinal(addr)
+            .filter(|&o| o < TABLE_ROWS)
+            .ok_or(Refusal::Unallocated)
     }
 
     fn base_row(&self, ord: u32) -> [u8; 512] {
@@ -435,8 +456,7 @@ impl<'a> ThoughtTables<'a> {
     /// # Errors
     /// [`Refusal::Unplaced`] or [`Refusal::Unallocated`].
     pub fn look(&mut self, thought: ThoughtId, addr: AlphaAddr, rung: u8) -> Result<(), Refusal> {
-        self.saccades
-            .get_mut(&thought)
+        self.saccade_mut(thought)
             .ok_or(Refusal::Unplaced)?
             .claim(addr, rung)
             .map(|_| ())
@@ -468,14 +488,13 @@ impl<'a> ThoughtTables<'a> {
                 return Err(Refusal::OutsideSlot);
             }
         }
-        self.saccades
-            .get_mut(&thought)
+        self.saccade_mut(thought)
             .ok_or(Refusal::Unplaced)?
             .claim(addr, rung)
             .map_err(|_| Refusal::Unallocated)?;
         let t = &mut self.tables[p.table().0 as usize];
         // Keep the other slots' owners' bytes; replace only this thought's.
-        let others = t.deltas.get(&ord).and_then(|d| d.restrict(!mine));
+        let others = t.deltas.get(ord).and_then(|d| d.restrict(!mine));
         let merged = match (others, delta.and_then(|d| d.restrict(mine))) {
             (None, None) => None,
             (Some(a), None) => Some(a),
@@ -485,16 +504,12 @@ impl<'a> ThoughtTables<'a> {
                 RowDelta::between(&base, &full)
             }
         };
-        let before = t.deltas.get(&ord).cloned();
+        let before = t.deltas.get(ord).cloned();
         match merged {
-            None => {
-                t.deltas.remove(&ord);
-            }
-            Some(d) => {
-                t.deltas.insert(ord, d);
-            }
+            None => t.deltas.remove(ord),
+            Some(d) => t.deltas.insert(ord, d),
         }
-        let after = t.deltas.get(&ord);
+        let after = t.deltas.get(ord);
         Ok(if before.as_ref() == after {
             Written::NoChange
         } else {
@@ -556,11 +571,7 @@ impl<'a> ThoughtTables<'a> {
         let base = self.base_row(ord);
         let t = &self.tables[p.table().0 as usize];
         Ok(
-            match t
-                .deltas
-                .get(&ord)
-                .and_then(|d| d.restrict(Self::allowed(p)))
-            {
+            match t.deltas.get(ord).and_then(|d| d.restrict(Self::allowed(p))) {
                 None => base,
                 Some(d) => d.apply(&base),
             },
@@ -581,7 +592,7 @@ impl<'a> ThoughtTables<'a> {
         let ord = self.ordinal(addr)?;
         Ok(ThoughtRow {
             base: &self.alloc.base()[ord as usize],
-            delta: self.tables[p.table().0 as usize].deltas.get(&ord),
+            delta: self.tables[p.table().0 as usize].deltas.get(ord),
             visible: Self::allowed(p),
         })
     }
@@ -603,7 +614,7 @@ impl<'a> ThoughtTables<'a> {
             let mine = Self::allowed(*p);
             if self.tables[p.table().0 as usize]
                 .deltas
-                .get(&ord)
+                .get(ord)
                 .is_some_and(|d| d.slots & mine != 0)
             {
                 word |= 1 << w;
@@ -630,7 +641,7 @@ impl<'a> ThoughtTables<'a> {
         self.tables
             .iter()
             .enumerate()
-            .filter(|(_, t)| t.deltas.contains_key(&ord))
+            .filter(|(_, t)| t.deltas.contains(ord))
             .fold(0u64, |w, (i, _)| w | 1 << i)
     }
 
@@ -640,8 +651,7 @@ impl<'a> ThoughtTables<'a> {
     /// [`Refusal::Unplaced`].
     pub fn looked(&self, thought: ThoughtId) -> Result<AlphaMask, Refusal> {
         Ok(self
-            .saccades
-            .get(&thought)
+            .saccade(thought)
             .ok_or(Refusal::Unplaced)?
             .attended_mask())
     }
@@ -652,8 +662,7 @@ impl<'a> ThoughtTables<'a> {
     /// [`Refusal::Unplaced`].
     pub fn scanpath(&self, thought: ThoughtId) -> Result<Vec<AlphaAddr>, Refusal> {
         Ok(self
-            .saccades
-            .get(&thought)
+            .saccade(thought)
             .ok_or(Refusal::Unplaced)?
             .scanpath()
             .collect())
@@ -670,10 +679,10 @@ impl<'a> ThoughtTables<'a> {
     pub fn discard(&mut self, thought: ThoughtId) -> Result<(), Refusal> {
         let p = self.placed(thought).ok_or(Refusal::Unplaced)?;
         self.placement[usize::from(thought.index)] = None;
-        self.saccades.remove(&thought);
+        self.saccades[usize::from(thought.index)] = None;
         let mine = Self::allowed(p);
         let t = &mut self.tables[p.table().0 as usize];
-        t.deltas.retain(|_, d| match d.restrict(!mine) {
+        t.deltas.retain(|d| match d.restrict(!mine) {
             Some(rest) => {
                 *d = rest;
                 true
@@ -718,14 +727,13 @@ impl<'a> ThoughtTables<'a> {
     ) -> Result<Vec<SweepSlot>, Refusal> {
         let p = self.placed(thought).ok_or(Refusal::Unplaced)?;
         let mine = Self::allowed(p);
-        let mut ords: Vec<u32> = self.tables[p.table().0 as usize]
+        // Position order is the table's own order: no sort.
+        let ords = self.tables[p.table().0 as usize]
             .deltas
             .iter()
             .filter(|(_, d)| d.slots & mine != 0)
-            .map(|(&o, _)| o)
-            .collect();
-        ords.sort_unstable();
-        let mut casts = Vec::with_capacity(ords.len());
+            .map(|(o, _)| o);
+        let mut casts = Vec::new();
         for ord in ords {
             let addr = self.alloc.base()[ord as usize].key;
             // A delta exists only where the thought differs from W0 (`write`
@@ -831,34 +839,37 @@ impl<'a> ThoughtTables<'a> {
     /// holds only its own table.
     pub fn write_parallel(&mut self, jobs: &[ThoughtJob]) {
         let alloc = self.alloc;
-        let mut by_table: HashMap<usize, (ThoughtId, &RowWrites)> = HashMap::new();
+        // By table index, then by W lane: positions, not hash keys.
+        let mut by_table: [Option<(ThoughtId, &RowWrites)>; MAX_TABLES] = [None; MAX_TABLES];
         for (th, rows) in jobs {
             if let Some(Placement::Table(t)) = self.placed(*th) {
-                by_table.insert(t.0 as usize, (*th, rows));
+                by_table[t.0 as usize] = Some((*th, rows));
             }
         }
-        let mut overlays: HashMap<ThoughtId, &mut AlphaOverlay<'a>> =
-            self.saccades.iter_mut().map(|(k, v)| (*k, v)).collect();
+        let mut overlays: [Option<&mut AlphaOverlay<'a>>; LANES] = std::array::from_fn(|_| None);
+        for (lane, entry) in self.saccades.iter_mut().enumerate() {
+            if let Some((th, o)) = entry
+                && by_table.iter().flatten().any(|(t, _)| t == th)
+            {
+                overlays[lane] = Some(o);
+            }
+        }
         std::thread::scope(|s| {
             for (i, t) in self.tables.iter_mut().enumerate() {
-                if let Some((th, rows)) = by_table.get(&i).copied() {
-                    let Some(sacc) = overlays.remove(&th) else {
+                if let Some((th, rows)) = by_table[i] {
+                    let Some(sacc) = overlays[usize::from(th.index)].take() else {
                         continue;
                     };
                     s.spawn(move || {
                         for (addr, row) in rows {
-                            let Some(ord) = alloc.ordinal(*addr) else {
+                            let Some(ord) = alloc.ordinal(*addr).filter(|&o| o < TABLE_ROWS) else {
                                 continue;
                             };
                             let base = row_bytes(&alloc.base()[ord as usize]);
                             let _ = sacc.claim(*addr, 0);
                             match RowDelta::between(&base, row) {
-                                Some(d) if d.slots & KEY_SLOT == 0 => {
-                                    t.deltas.insert(ord, d);
-                                }
-                                _ => {
-                                    t.deltas.remove(&ord);
-                                }
+                                Some(d) if d.slots & KEY_SLOT == 0 => t.deltas.insert(ord, d),
+                                _ => t.deltas.remove(ord),
                             }
                         }
                     });
@@ -990,6 +1001,41 @@ mod tests {
             tt.looked(thought(1)).unwrap().contains(3),
             "the look is recorded"
         );
+    }
+
+    /// FAILS IF: a table takes a W0 position outside its 64k identity space,
+    /// or refuses the last one inside it. The law maps `0xFFFF` to tile
+    /// `0xFF`, row `0xFF`; `0x1_0000` has no tile.
+    #[test]
+    fn a_table_is_one_64k_space() {
+        // A V3 identity is 16 bits: one family names exactly 64k rows, so the
+        // row past the table is minted in the next family.
+        let mut rows = base(TABLE_ROWS - 1);
+        for (family, identity) in [(0x22, 0xFFFF), (0x23, 0)] {
+            rows.push(NodeRow {
+                key: NodeGuid::mint_for(TailVariant::V3, 0x0C0C_0000, 1, 2, 3, 4, family, identity),
+                edges: EdgeBlock::default(),
+                value: [7; 480],
+            });
+        }
+        let alloc = AlphaAllocation::over(&rows);
+        let mut tt = ThoughtTables::over(&alloc, 1);
+        let t = tt.open_table().unwrap();
+        tt.place(thought(1), Placement::Table(t)).unwrap();
+        let last = (TABLE_ROWS - 1) as usize;
+        let new = changed(&rows[last], 7, 0x5A);
+        assert_eq!(
+            tt.write(thought(1), rows[last].key, 1, &new),
+            Ok(Written::Stored { slots: 1 << 7 })
+        );
+        assert_eq!(tt.read(thought(1), rows[last].key).unwrap(), new);
+        let past = TABLE_ROWS as usize;
+        let new = changed(&rows[past], 7, 0x5A);
+        assert_eq!(
+            tt.write(thought(1), rows[past].key, 1, &new),
+            Err(Refusal::Unallocated)
+        );
+        assert_eq!(tt.stored_bytes(), SLOT, "only the row inside the table");
     }
 
     /// Positive control: one changed slot stores exactly that slot, and the
@@ -1556,4 +1602,7 @@ mod tests {
 }
 
 pub mod branch;
+mod paged;
 pub mod reads;
+
+use paged::PagedDeltas;

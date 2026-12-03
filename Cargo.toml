@@ -393,12 +393,13 @@ resolver = "2"
 # Crate-level pins (canonical source of truth — workspace.dependencies is not
 # used; each consumer crate declares its own pin with exact-equals so the
 # whole graph resolves to the same semver):
-#   lance           = "14.*"     (lance-arrow / lance-index / lance-linalg /
+#   lance           = "15.*"     (lance-arrow / lance-index / lance-linalg /
 #                                 lance-namespace bump in lock-step)
-#   lancedb         = "0.41.*"
-#   datafusion      = "54"       (+ datafusion-common / -expr / -sql /
+#   lancedb         = "0.42.*"   (0.42.1 requires lance =15.0.0, arrow ^59.2,
+#                                 datafusion ^55, object_store ^0.14.1)
+#   datafusion      = "55"       (+ datafusion-common / -expr / -sql /
 #                                 -functions-aggregate)
-#   arrow-array     = "58"       (+ arrow-schema / -buffer / -ipc / arrow)
+#   arrow-array     = "59"       (+ arrow-schema / -buffer / -ipc / arrow)
 
 # ─── [patch.crates-io] — point ndarray at the AdaWorldAPI fork ──────────────
 #
@@ -466,7 +467,7 @@ resolver = "2"
 # fork of `aws-smithy-json` fixed against `aws-smithy-types 1.7` -- the two
 # call sites need `.into()` and one wildcard arm; upstream's own compiler
 # hints spell both out.
-lance = { version = "14.*", default-features = false, features = [
+lance = { version = "15.*", default-features = false, features = [
     "azure",
     "gcp",
     "oss",
@@ -476,9 +477,9 @@ lance = { version = "14.*", default-features = false, features = [
     "goosefs",
     "geo",
 ] }
-lance-linalg = "14.*"
-lance-index = "14.*"
-lancedb = { version = "0.41.*", default-features = false }
+lance-linalg = "15.*"
+lance-index = "15.*"
+lancedb = { version = "0.42.*", default-features = false }
 # ⊘ OPERATOR RULING 2026-09-18 — NEVER PIN TO `.0.0`; FLOAT THE PATCH.
 # *"never pin to x.00, always float x.*"* / *"so no decimal .0.0"*. The
 # `=X.Y.0` exact-equals these replaced are RETIRED. Floating the patch is
@@ -494,14 +495,14 @@ lancedb = { version = "0.41.*", default-features = false }
 # the pins were once exact; the lockstep FACT still holds, and the deliberate
 # bump is now the MAJOR (11 → 12), which floating the patch does not touch.
 # arrow/datafusion were already caret and are unaffected.
-arrow = "58"
-arrow-array = "58"
-arrow-schema = "58"
-datafusion = { version = "54", default-features = false }
-datafusion-common = "54"
-datafusion-expr = "54"
-datafusion-sql = "54"
-datafusion-functions-aggregate = "54"
+arrow = "59"
+arrow-array = "59"
+arrow-schema = "59"
+datafusion = { version = "55", default-features = false }
+datafusion-common = "55"
+datafusion-expr = "55"
+datafusion-sql = "55"
+datafusion-functions-aggregate = "55"
 # `object_store` follows LANCE, not DataFusion: lance 12 moved to ^0.14.1 while
 # datafusion 54 stays on ^0.13.2, so both are in the graph whatever this says
 # (upstream's split, not ours). Every direct use in this workspace hands the

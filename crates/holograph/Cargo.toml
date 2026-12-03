@@ -27,16 +27,16 @@ full = ["simd", "parallel", "datafusion-storage", "lancedb", "ffi"]
 #   16K = 2048 bytes (256 words)
 #   32K = 4096 bytes (512 words, 3D holographic)
 # Exact pins, lockstep with the workspace (see root Cargo.toml).
-arrow = { version = "58", features = ["ffi"], optional = true }
-arrow-array = "58"
-arrow-schema = "58"
-arrow-buffer = "58"
+arrow = { version = "59", features = ["ffi"], optional = true }
+arrow-array = "59"
+arrow-schema = "59"
+arrow-buffer = "59"
 
 # Query engine — DataFusion 52
-datafusion = { version = "54", optional = true }
+datafusion = { version = "55", optional = true }
 
 # Lance columnar format — 100x faster random access than Parquet
-lance = { version = "14.*", optional = true, default-features = false }
+lance = { version = "15.*", optional = true, default-features = false }
 
 # Async runtime
 tokio = { version = "1.49", features = ["rt-multi-thread", "macros"], optional = true }

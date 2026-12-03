@@ -45,6 +45,14 @@
 //! - **A3 (update arm)** — overwrite an existing key's value and ask
 //!   `get_updated_rows`. Same two-sided treatment.
 //!
+//! ## Lance 15 (2026-12-03)
+//!
+//! lance 15 gates the insert and update arms on stable row ids at both
+//! endpoints (`delta.rs:568`, "row changes require stable row ids"). The
+//! question above now has a fixed answer: without stable row ids the arms
+//! refuse. A1 and the physical half of A3 assert that refusal; if a later
+//! lance answers again, they fail and the probe must be re-registered.
+//!
 //! Run: `cargo test -p lance-graph --test delta_version_columns_probe -- --nocapture`
 
 use std::sync::Arc;
@@ -99,8 +107,24 @@ async fn count(stream: lance::dataset::scanner::DatasetRecordBatchStream) -> usi
     batches.iter().map(RecordBatch::num_rows).sum()
 }
 
+/// Lance 15 (`lance-15.0.0/src/dataset/delta.rs:568`) refuses the insert and
+/// update arms on an endpoint without stable row ids. lance 11..14 answered
+/// instead. A physical-address arm must now see exactly this refusal.
+fn assert_refused_without_stable_row_ids(e: &lance::Error, arm: &str) {
+    let msg = e.to_string();
+    assert!(
+        msg.contains("row changes require stable row ids"),
+        "{arm}: lance 15 refuses this arm without stable row ids; got a \
+         different error: {msg}"
+    );
+    eprintln!("{arm} stable_row_ids=false: REFUSED as lance 15 documents ({msg})");
+}
+
 /// One arm: build a two-version dataset and report the inserted-row count.
-async fn inserted_between_v1_and_v2(dir: &tempfile::TempDir, stable: bool) -> usize {
+async fn inserted_between_v1_and_v2(
+    dir: &tempfile::TempDir,
+    stable: bool,
+) -> lance::Result<usize> {
     let path = dir.path().join("ds").to_string_lossy().to_string();
     let ds = write(&path, batch(&[1, 2], &["a", "b"]), stable, true).await;
     let v1 = ds.version().version;
@@ -114,7 +138,7 @@ async fn inserted_between_v1_and_v2(dir: &tempfile::TempDir, stable: bool) -> us
         .with_end_version(v2)
         .build()
         .expect("delta builder");
-    count(delta.get_inserted_rows().await.expect("get_inserted_rows")).await
+    Ok(count(delta.get_inserted_rows().await?).await)
 }
 
 /// The insert arm. Runs [`inserted_between_v1_and_v2`] twice over two
@@ -128,7 +152,9 @@ async fn the_insert_delta_arm_on_physical_addresses_vs_stable_row_ids() {
     let dir2 = tempfile::tempdir().expect("tempdir");
 
     // A2 first — the CONTROL. If this is 0 the probe measures its own wiring.
-    let stable = inserted_between_v1_and_v2(&dir2, true).await;
+    let stable = inserted_between_v1_and_v2(&dir2, true)
+        .await
+        .expect("get_inserted_rows with stable row ids");
     eprintln!("A2 stable_row_ids=true  inserted rows v1->v2 = {stable}");
     assert_eq!(
         stable, 2,
@@ -138,26 +164,16 @@ async fn the_insert_delta_arm_on_physical_addresses_vs_stable_row_ids() {
          reported as a finding about lance."
     );
 
-    // A1 — the question.
-    let physical = inserted_between_v1_and_v2(&dir, false).await;
-    eprintln!("A1 stable_row_ids=false inserted rows v1->v2 = {physical}");
-
-    // Deliberately NOT an assert on a hoped-for value: both outcomes are real
-    // findings and the point is to LEARN which. The gate is only that the
-    // control held, which is asserted above.
-    if physical == 2 {
-        eprintln!(
-            "RESULT: the insert delta arm WORKS on physical row addresses. \
-             GraphDiff's new_nodes/modified_nodes can be served natively with \
-             no new addressing regime."
-        );
-    } else {
-        eprintln!(
-            "RESULT: the insert delta arm returns {physical} (expected 2) \
-             WITHOUT stable row ids. The version columns are not usable in \
-             physical-address mode; the insert/update half is gated behind \
-             the same D-LNC-5 decision as the delete arm."
-        );
+    // A1 — the question. lance 11..14 answered it (the comment history of
+    // this file records both possible answers); lance 15 refuses the arm on a
+    // store without stable row ids, so the physical answer is the refusal.
+    match inserted_between_v1_and_v2(&dir, false).await {
+        Err(e) => assert_refused_without_stable_row_ids(&e, "A1 get_inserted_rows"),
+        Ok(physical) => panic!(
+            "A1: lance 15 answered the insert arm without stable row ids \
+             ({physical} rows); the refusal at delta.rs:568 is gone, re-read \
+             the delta source and re-register this probe"
+        ),
     }
 }
 
@@ -253,10 +269,21 @@ async fn the_update_arm_reports_a_changed_row_under_both_modes() {
             .with_end_version(v2)
             .build()
             .expect("delta builder");
-        let n = count(delta.get_updated_rows().await.expect("get_updated_rows")).await;
-        eprintln!(
-            "A3 update arm stable_row_ids={stable} v{v1}->v{v2}: control HELD \
-             (version advanced, value changed); updated rows = {n}"
-        );
+        match (stable, delta.get_updated_rows().await) {
+            (true, Ok(stream)) => {
+                let n = count(stream).await;
+                eprintln!(
+                    "A3 update arm stable_row_ids=true v{v1}->v{v2}: control HELD \
+                     (version advanced, value changed); updated rows = {n}"
+                );
+                assert_eq!(n, 1, "A3: the one upserted row is reported as updated");
+            }
+            (true, Err(e)) => panic!("A3: get_updated_rows with stable row ids: {e}"),
+            (false, Err(e)) => assert_refused_without_stable_row_ids(&e, "A3 get_updated_rows"),
+            (false, Ok(_)) => panic!(
+                "A3: lance 15 answered the update arm without stable row ids; \
+                 the refusal at delta.rs:568 is gone, re-register this probe"
+            ),
+        }
     }
 }

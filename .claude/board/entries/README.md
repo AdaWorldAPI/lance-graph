@@ -25,11 +25,14 @@ index row, (3) no duplicate entry id. Checks 1 and 2 are deliberately
 opposite directions; the stranding this convention prevents shows up in
 exactly one of them, never both.
 
-730 entries, 2026-08-06 .. 2026-12-02.
+733 entries, 2026-08-06 .. 2026-12-03.
 
 | date | entry id | finding | file |
 |---|---|---|---|
+| 2026-12-03 | `stable-row-id-follows-position-law` |  | [2026-12-03-stable-row-id-follows-position-law.md](2026-12-03-stable-row-id-follows-position-law.md) |
 | 2026-12-02 | `w0-index-branch-probe` |  | [2026-12-02-w0-index-branch-probe.md](2026-12-02-w0-index-branch-probe.md) |
+| 2026-12-02 | `thought-git-paged-deltas-and-stable-row-ids` |  | [2026-12-02-thought-git-paged-deltas-and-stable-row-ids.md](2026-12-02-thought-git-paged-deltas-and-stable-row-ids.md) |
+| 2026-12-02 | `r0-temporal-tick-probes` |  | [2026-12-02-r0-temporal-tick-probes.md](2026-12-02-r0-temporal-tick-probes.md) |
 | 2026-12-02 | `kaf1-diff-equivalence` |  | [2026-12-02-kaf1-diff-equivalence.md](2026-12-02-kaf1-diff-equivalence.md) |
 | 2026-12-02 | `exo512-page-binding-compaction-probe` |  | [2026-12-02-exo512-page-binding-compaction-probe.md](2026-12-02-exo512-page-binding-compaction-probe.md) |
 | 2026-12-02 | `dt64-verus-model-proofs` |  | [2026-12-02-dt64-verus-model-proofs.md](2026-12-02-dt64-verus-model-proofs.md) |

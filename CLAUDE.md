@@ -1565,30 +1565,38 @@ cd crates/lance-graph-python && maturin develop
 # arrow 59.x and datafusion 55 exist but are unreachable from ANY published
 # lance or lancedb -- so 58/54 is the LATEST compatible, not a conservative one.
 # A lancedb bump therefore buys a newer lance major and nothing else.
+# ⊘ SUPERSEDED 2026-12-02 by the lance-15 bump: lance 15.0.0 and lancedb 0.42.1
+# require arrow ^59.2.0 / datafusion ^55.0.0 (crates.io index, read that day),
+# so the arrow/datafusion majors DID move with this lance major. The paragraph
+# above stays true of lance 9..14 only.
 # (Rust crate line is 0.33.0 -> 0.37.1 -> 0.38.0; 0.34/0.35/0.36 do not exist as
 # Rust crates -- those numbers are the independently-versioned PyPI package.)
 #
-# The lance family moves in EXACT lockstep -- currently the 14 line. Line of state:
+# The lance family moves in EXACT lockstep -- currently the 15 line. Line of state:
 # lance 7 (2026-06-14) -> 9 (the lance-9 sweep, b2b08b07 / PR #896 arc) -> 10
 # (#1187, D-LNC-1) -> 11 (#1190, D-LNC-3, probe-gated on the D-LNC-2 fragment-id
 # probe #1189) -> 12 (2026-09-25, lancedb 0.39) -> 13 (2026-10-10, lancedb 0.40,
 # Rust 1.99; lance 13 needs object_store ^0.14.1) -> 14 (2026-11-11, lancedb 0.41,
-# lance =14.0.2; object_store ^0.14.1 unchanged). arrow/datafusion did NOT move
-# with any of them. lance 12 DID move `object_store` 0.13 -> 0.14 while
+# lance =14.0.2; object_store ^0.14.1 unchanged) -> 15 (2026-12-02, lancedb
+# 0.42.1, lance =15.0.0, object_store ^0.14.2, Rust >= 1.95; arrow 58 -> 59 and
+# datafusion 54 -> 55 moved WITH it). arrow/datafusion did NOT move with any of
+# lance 9..14. lance 12 DID move `object_store` 0.13 -> 0.14 while
 # datafusion 54 stays on 0.13, so both are in the graph; our direct
 # `object_store` follows lance (every call site hands it to lance).
 # ⊘ The "=9.0.0 / lancedb =0.33.0" ruling recorded below as
 # E-PIN-LANCE9-LANCEDB033-DF541-ARROW58-NO-DF53-1 is SUPERSEDED on its lance
-# and lancedb coordinates ONLY (now 14 / 0.41.0); its datafusion half stands
-# verbatim -- DF 54.1, never DF 53, and the `delta` feature stays removed.
+# and lancedb coordinates ONLY (now 15 / 0.42.1); its datafusion half stood
+# verbatim -- DF 54.1, never DF 53, and the `delta` feature stays removed --
+# until the lance-15 bump moved the single datafusion major to 55 (still ONE
+# major in the graph, still no DF 53, `delta` still removed).
 # (A duplicated copy of this sentence stood here since the lance-9 sweep; both
 # copies carried the stale number, so both are replaced by this one.)
-arrow = "58"          # unmoved by the lance-9, -10 and -11 sweeps alike
-datafusion = "54"     # OUR direct pin, in every crate that DEPENDS on it
+arrow = "59"          # unmoved by lance 9..14; moved 58 -> 59 with lance 15
+datafusion = "55"     # OUR direct pin, in every crate that DEPENDS on it
                       # (lance-graph, -catalog, -callcenter, -python, holograph),
                       # and the sub-crates move with it: datafusion-common / -expr
-                      # / -sql / -functions-aggregate are all "54". lance /
-                      # lancedb / lance-index / lance-datafusion require 54 too.
+                      # / -sql / -functions-aggregate are all "55". lance /
+                      # lancedb / lance-index / lance-datafusion require 55 too.
                       # (Grep caveat: `lance-graph-planner/Cargo.toml` has
                       # `datafusion = []` under [features] — a FEATURE NAME, not a
                       # version pin. It is not a counter-example.)
@@ -1608,16 +1616,17 @@ datafusion = "54"     # OUR direct pin, in every crate that DEPENDS on it
                       # 2026-08-18; crates.io releases still DF 53) — as its
                       # own deliberate PR if a consumer needs Delta.
                       # Probe: .claude/plans/lance9-datafusion54-upgrade-probe-v1.md
-lance = "14.*"            # lancedb 0.41 requires `=14.0.2`; we float the patch
-lance-linalg = "14.*"     # and resolve to whatever it demands (today 14.0.2)
-lance-index = "14.*"
-lancedb = "0.41.*"        # the lance-14 pairing (`default-features = false` in
+lance = "15.*"            # lancedb 0.42.1 requires `=15.0.0`; we float the patch
+lance-linalg = "15.*"     # and resolve to whatever it demands (today 15.0.0)
+lance-index = "15.*"
+lancedb = "0.42.*"        # the lance-15 pairing (`default-features = false` in
                           # the workspace table; consumers behind `lancedb-sdk`
-                          # add `remote`; 0.40.0 needed it to compile, not re-checked for 0.41).
+                          # add `remote`; 0.40.0 needed it to compile, not re-checked since).
                           # NOTE: the Rust crate line is 0.33.0 -> 0.37.1 ->
-                          # 0.38.0 -> 0.39.0 -> 0.40.0 -> 0.41.0; 0.34/0.35/0.36 exist only as the
+                          # 0.38.0 -> 0.39.0 -> 0.40.0 -> 0.41.0 -> 0.42.1; 0.34/0.35/0.36 exist only as the
                           # independently-versioned PyPI package.
-rust = "1.99.0"           # rust-toolchain.toml is authoritative; see its bump log
+rust = "1.100.1"          # rust-toolchain.toml is authoritative; see its bump log
+                          # (`rust-version` in the manifests, the MSRV, stays 1.99.0)
 ndarray = { path = "../../../ndarray" }  # AdaWorldAPI fork, default, optional fallback
 nom = "7.1"
 snafu = "0.8"
