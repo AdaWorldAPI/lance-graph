@@ -25,11 +25,12 @@ index row, (3) no duplicate entry id. Checks 1 and 2 are deliberately
 opposite directions; the stranding this convention prevents shows up in
 exactly one of them, never both.
 
-733 entries, 2026-08-06 .. 2026-12-03.
+734 entries, 2026-08-06 .. 2026-12-03.
 
 | date | entry id | finding | file |
 |---|---|---|---|
 | 2026-12-03 | `stable-row-id-follows-position-law` |  | [2026-12-03-stable-row-id-follows-position-law.md](2026-12-03-stable-row-id-follows-position-law.md) |
+| 2026-12-03 | `lance-s3-needs-aws-sdk` |  | [2026-12-03-lance-s3-needs-aws-sdk.md](2026-12-03-lance-s3-needs-aws-sdk.md) |
 | 2026-12-02 | `w0-index-branch-probe` |  | [2026-12-02-w0-index-branch-probe.md](2026-12-02-w0-index-branch-probe.md) |
 | 2026-12-02 | `thought-git-paged-deltas-and-stable-row-ids` |  | [2026-12-02-thought-git-paged-deltas-and-stable-row-ids.md](2026-12-02-thought-git-paged-deltas-and-stable-row-ids.md) |
 | 2026-12-02 | `r0-temporal-tick-probes` |  | [2026-12-02-r0-temporal-tick-probes.md](2026-12-02-r0-temporal-tick-probes.md) |
