@@ -280,8 +280,7 @@ fn the_fixture_is_not_vacuous() {
     let (mut all, mut sec, mut mail) = (vec![0; gw], vec![0; gw], vec![0; gw]);
     let (mut sec_differs, mut mail_differs, mut roles) = (0, 0, 0);
     let (mut sec_some, mut mail_some) = (0, 0);
-    for u in 0..f.users.len() {
-        let uo = ord.user[u];
+    for &uo in ord.user.iter().take(f.users.len()) {
         c.groups_of(uo, Chain::All, &mut all);
         c.groups_of(uo, Chain::Security, &mut sec);
         c.groups_of(uo, Chain::Mail, &mut mail);

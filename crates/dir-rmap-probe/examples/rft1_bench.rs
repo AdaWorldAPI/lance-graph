@@ -166,10 +166,10 @@ fn main() {
     let arm_c = || {
         let (mut bag, mut distinct) = (0u64, 0u64);
         for (m, &n) in members.iter().zip(&counts) {
-            for i in 0..n {
-                for r in 0..64 {
-                    let mut buf = m.member[i];
-                    mask_and_assign(&mut buf, &carriers.role_slots[r]);
+            for &row in m.member.iter().take(n) {
+                for slots in carriers.role_slots.iter().take(64) {
+                    let mut buf = row;
+                    mask_and_assign(&mut buf, slots);
                     let c = popcount_batch_u64(&buf);
                     bag += c;
                     distinct += u64::from(c > 0);
@@ -182,8 +182,7 @@ fn main() {
     let arm_cp = || {
         let (mut bag, mut distinct) = (0u64, 0u64);
         for (m, &n) in members.iter().zip(&counts) {
-            for i in 0..n {
-                let present = m.member[i];
+            for &present in m.member.iter().take(n) {
                 let mut support = [0u64];
                 for s in ones(&present) {
                     mask_or_assign(&mut support, std::slice::from_ref(&qr.role[s]));
@@ -202,8 +201,7 @@ fn main() {
     let arm_b = || {
         let mut paths: Vec<(u32, u8, u16)> = Vec::new();
         for (p, (m, &n)) in members.iter().zip(&counts).enumerate() {
-            for i in 0..n {
-                let present = m.member[i];
+            for (i, &present) in m.member.iter().enumerate().take(n) {
                 for s in ones(&present) {
                     for r in 0..64u8 {
                         if qr.role[s] >> r & 1 == 1 {

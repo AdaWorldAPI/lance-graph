@@ -104,8 +104,8 @@ fn main() {
     }
     s.push_str(";\nINSERT INTO grant_ VALUES ");
     let mut first = true;
-    for g in 0..b.groups {
-        for role in ones(&[b.grants[g]]) {
+    for (g, &grant) in b.grants.iter().enumerate().take(b.groups) {
+        for role in ones(&[grant]) {
             let _ = write!(s, "{}({g},{role})", if first { "" } else { "," });
             first = false;
         }
