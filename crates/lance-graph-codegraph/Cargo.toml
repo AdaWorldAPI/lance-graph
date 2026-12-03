@@ -15,6 +15,8 @@ lance-graph-dt64 = { path = "../lance-graph-dt64" }
 lance-graph-quack = { path = "../lance-graph-quack" }
 lance-graph-mask-risc = { path = "../lance-graph-mask-risc" }
 lance-graph-contract = { path = "../lance-graph-contract" }
+# The CausalEdge64 layout (zero-dep): `certificate` writes the W lane and bits 59..63.
+causal-edge = { path = "../causal-edge" }
 ndarray = { git = "https://github.com/AdaWorldAPI/ndarray", branch = "master", default-features = false, features = ["std"] }
 
 [dev-dependencies]

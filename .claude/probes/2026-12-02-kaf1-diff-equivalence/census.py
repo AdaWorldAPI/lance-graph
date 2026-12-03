@@ -61,6 +61,7 @@ Usage: python3 -I census.py <file.llbc> [--disable retain-closures|insert-proven
 """
 import gc
 import json
+from pathlib import Path
 import sys
 import time
 from collections import defaultdict
@@ -1040,9 +1041,19 @@ def main(argv):
             sys.exit(f"--disable takes one of {', '.join(DISABLES)}")
         disabled.append(args[i + 1])
         del args[i:i + 2]
+    cert = None
+    if "--certificate-out" in args:
+        i = args.index("--certificate-out")
+        if i + 3 >= len(args) or args[i + 2] != "--arm":
+            sys.exit("--certificate-out takes <file.tsv> --arm <name>")
+        cert = (args[i + 1], args[i + 3])
+        del args[i:i + 4]
+        if disabled:
+            sys.exit("--certificate-out refuses a run with --disable: a disabled rule certifies nothing")
     if len(args) != 1:
         sys.exit("usage: python3 -I census.py <file.llbc> "
-                 "[--disable retain-closures|insert-provenance|producer-guard|restrict-receiver|container-summary]")
+                 "[--disable retain-closures|insert-provenance|producer-guard|restrict-receiver|container-summary] "
+                 "[--certificate-out <file.tsv> --arm <name>]")
     gc.disable()  # the LLBC is millions of long-lived objects: cyclic GC only costs time
     with open(args[0]) as fh:
         llbc = json.load(fh)
@@ -1054,6 +1065,45 @@ def main(argv):
         print("REASON\t" + r)
     print("VERDICT\t" + ("UNKNOWN" if reasons else "PROVED"))
     print(f"TIME\t{secs:.3f}")
+    if cert is not None:
+        write_certificate_rows(cx, rows, not reasons, *cert)
+
+
+CERT_SCHEMA = "#schema arm\twriter\tcallee\tsite\tholds\troute"
+
+
+def route_of(cx, callee, safe):
+    """How the writer's SAFE verdict reaches the invariant (CausalEdge64 topology).
+
+    DIRECT: the census read the write itself and needs no other fact (a removal, or a fresh
+    std map). LEMMA: the verdict rests on a pattern-checked fact (the producers `between` /
+    `restrict`, or the paged container summary), so the step between write and invariant is
+    unproved. UNKNOWN: the census could not trace the write."""
+    if not safe:
+        return "UNKNOWN"
+    if cx.deltas_ty is not None and cx.deltas_ty == cx.paged:
+        return "LEMMA"
+    if callee in ("remove", "clear", "<construct Table>"):
+        return "DIRECT"
+    return "LEMMA"
+
+
+def write_certificate_rows(cx, rows, proved, path, arm):
+    """Append one row per writer site for `lance_graph_codegraph::certificate`. `holds` is
+    true only when the writer is SAFE and the whole run PROVED: a SAFE writer in an arm whose
+    producer or container check failed rests on a lemma that does not hold."""
+    out = Path(path)
+    new = not out.exists()
+    with out.open("a") as fh:
+        if new:
+            fh.write("#version 1\n" + CERT_SCHEMA + "\n")
+        for r in rows:
+            if r[0] != "WRITER":
+                continue
+            _, writer, callee, site, verdict, _reason = r
+            safe = verdict == "SAFE" and proved
+            fh.write("\t".join((arm, writer, callee, site, "true" if safe else "false",
+                                 route_of(cx, callee, safe))) + "\n")
 
 
 if __name__ == "__main__":
