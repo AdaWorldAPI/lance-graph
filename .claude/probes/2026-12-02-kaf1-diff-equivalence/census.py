@@ -241,6 +241,7 @@ class Cx:
         self.trait_names = {it["key"]["TraitDecl"]: name_of(it["value"]) for it in t["item_names"]
                             if "TraitDecl" in it["key"]}
         self.types = {x["def_id"]: x for x in t["type_decls"] if x}
+        self.trait_impls = {x["def_id"]: x for x in t["trait_impls"] if x}
         self.decls = {f["def_id"]: f for f in t["fun_decls"] if f}
         self.local = {fid for fid, n in self.names.items() if n.startswith(self.crate + "::") and fid in self.decls
                       and isinstance(self.decls[fid].get("body"), dict) and "Structured" in self.decls[fid]["body"]}
@@ -324,6 +325,10 @@ class Cx:
         for e in self.raw_names.get(fid, []):
             if "Impl" in e and isinstance(e["Impl"], dict) and "Ty" in e["Impl"]:
                 return adt_id(e["Impl"]["Ty"]["skip_binder"])
+            if "Impl" in e and isinstance(e["Impl"], dict) and "Trait" in e["Impl"]:
+                ti = self.trait_impls.get(e["Impl"]["Trait"])
+                tys = ti["impl_trait"]["generics"]["types"] if ti else []
+                return adt_id(tys[0]) if tys else None
         return None
 
     def is_container_method(self, fid, name):
@@ -626,7 +631,8 @@ def construct_record(cx, fx, operand, st):
             probs.append("the deltas operand has no definition")
         for dest, kind, payload, _ in defs:
             fid, name, short = cx.callee(payload) if kind == "call" else (None, "<assign>", "<assign>")
-            if dest or kind != "call" or short not in EMPTY_MAP_CTORS or cx.is_local_name(name):
+            own = kind == "call" and cx.is_local_name(name) and cx.is_container_method(fid, name)
+            if dest or kind != "call" or short not in EMPTY_MAP_CTORS or (cx.is_local_name(name) and not own):
                 probs.append(f"the deltas operand is not a fresh empty map ({name})")
     return dict(fx=fx, st=st, callee="<construct Table>", verdict="UNPROVEN" if probs else "SAFE",
                 reason="; ".join(probs) if probs else "a new Table starts from a fresh empty map")
@@ -737,6 +743,18 @@ def classify_call(cx, fx, c, argi, st):
     return rec
 
 
+def param_or_move_of(fx, local, param):
+    """`local` is `param`, or a temporary whose only definition is a plain move of it."""
+    if local == param:
+        return True
+    defs = fx.defs.get(local, [])
+    if len(defs) != 1 or defs[0][0] or defs[0][1] != "assign":
+        return False
+    rv = defs[0][2]
+    src = op_place(rv["Use"][0]) if "Use" in rv else None
+    return src is not None and "Projection" not in src["kind"] and root_local(src) == param and "Move" in rv["Use"][0]
+
+
 # --------------------------------------------------------- container summary
 FN_TRAITS = ("core::ops::function::Fn", "core::ops::function::FnMut", "core::ops::function::FnOnce",
              "core::marker::Sized", "core::default::Default")
@@ -760,7 +778,7 @@ def check_container(cx):
         if any(mentions_adt(l["ty"], rd) for l in fx.locals.values()):
             bad.append(f"K1 {cx.disp(f)}: names RowDelta")
         for cl in d.get("generics", {}).get("trait_clauses", []):
-            tr = cl.get("trait", {})
+            tr = cl.get("trait_") or cl.get("trait") or {}
             tid = (tr.get("skip_binder") or tr).get("id") if isinstance(tr, dict) else None
             tn = cx.trait_names.get(tid, f"trait{tid}")
             if tn not in FN_TRAITS:
@@ -808,7 +826,7 @@ def check_container(cx):
                     bad.append(f"K2 {ln}: write to a RowDelta field")
                 elif steps and steps[-1][0] == "Deref" and adt_id(dest["ty"]) == rd and T(dest["ty"]).get("Adt"):
                     src = op_place(rv["Use"][0]) if rv is not None and "Use" in rv else None
-                    from_param = src is not None and "Projection" not in src["kind"] and root_local(src) == 3
+                    from_param = src is not None and "Projection" not in src["kind"] and param_or_move_of(fx, root_local(src), 3)
                     if f in insert and from_param and not e["parents"]:
                         stored_from_param += 1
                     else:
