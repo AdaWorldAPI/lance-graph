@@ -3,7 +3,7 @@
 //! relations of an xlog [`Cube`].
 
 use std::cell::OnceCell;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 use lance_graph_dt64::dr::{Axis, LocalMap, MapRefusal, MapTable, TileId, Width};
@@ -268,6 +268,11 @@ pub struct Codegraph {
     /// Certificates placed on positions, sorted by position
     /// ([`Codegraph::attach_certificates`]); emptied by every committed refresh.
     pub(crate) certificates: Vec<(Pos, crate::certificate::Certificate)>,
+    /// Crate name -> the revision of the source its rows were read from, taken from
+    /// `<crate>.files.tsv` when the rows were read (at open, at a committed refresh), so a
+    /// certificate is checked against the resident rows, never against the directory as it is
+    /// later. A crate without a `files.tsv` has no entry.
+    pub(crate) revisions: BTreeMap<String, crate::certificate_store::Revision>,
     /// Test-only: make the next refresh's validation refuse at a chosen
     /// point, so the falsifiers can show a refusal changes nothing.
     #[cfg(test)]
@@ -570,6 +575,8 @@ pub(crate) struct PreparedRefresh {
     kid: u32,
     fresh: Lanes,
     stats: RefreshStats,
+    krate: String,
+    revision: Option<crate::certificate_store::Revision>,
 }
 
 impl Codegraph {
@@ -589,6 +596,15 @@ impl Codegraph {
         };
         pos.absorb(staged);
         let crates = crate_statuses(&lanes, &symbols);
+        let mut revisions = BTreeMap::new();
+        for &id in crates.keys() {
+            let name = symbols.name(id);
+            if let Some(r) =
+                crate::certificate_store::Revision::read(dir, name).map_err(IntakeRefusal::Io)?
+            {
+                revisions.insert(name.to_owned(), r);
+            }
+        }
         let n = pos.len();
         let mut rel = edges_of(&lanes, 0..lanes.len(), &pos, dynamic_pos(&symbols, &pos));
         rel[NODE as usize] = (0..n as u32).map(|p| (p, p)).collect();
@@ -638,6 +654,7 @@ impl Codegraph {
             rposs: OnceCell::new(),
             generation: 0,
             certificates: Vec::new(),
+            revisions,
             #[cfg(test)]
             inject: None,
         })
@@ -737,9 +754,15 @@ impl Codegraph {
         let unread: &[String] = res_file
             .as_ref()
             .map_or(&[], |r| r.unread_bodies.as_slice());
+        // The source revision is read with the rows: a refresh whose rows are unchanged but
+        // whose `files.tsv` moved still takes the full path, so the recorded revision is the
+        // one the resident rows came from.
+        let revision = crate::certificate_store::Revision::read(dir, krate)
+            .map_err(|e| RefreshRefusal::Intake(IntakeRefusal::Io(e)))?;
         let unchanged = |digest| {
-            self.symbols.get(krate).is_some_and(|k| {
-                self.lanes.digest_of(k) == Some(digest)
+            self.revisions.get(krate) == revision.as_ref()
+                && self.symbols.get(krate).is_some_and(|k| {
+                    self.lanes.digest_of(k) == Some(digest)
                     && self.lanes.residuals_of(k) == Some(residuals)
                     // The counts can match while the subjects differ (one
                     // unread body swapped for another).
@@ -749,7 +772,7 @@ impl Codegraph {
                         .iter()
                         .map(|&id| self.symbols.name(id))
                         .eq(unread.iter().map(String::as_str))
-            })
+                })
         };
         match artifact::crate_source(dir, krate) {
             Some(CrateSource::Bin(path)) => {
@@ -906,6 +929,8 @@ impl Codegraph {
             kid,
             fresh,
             stats,
+            krate: krate.to_owned(),
+            revision,
         }))
     }
 
@@ -946,6 +971,8 @@ impl Codegraph {
             kid,
             fresh,
             mut stats,
+            krate,
+            revision,
             ..
         } = prepared;
 
@@ -957,6 +984,10 @@ impl Codegraph {
         self.generation += 1;
         // A placed certificate was computed on the source this refresh replaces.
         self.certificates.clear();
+        match revision {
+            Some(r) => self.revisions.insert(krate, r),
+            None => self.revisions.remove(&krate),
+        };
         self.symbols.absorb(names);
         self.pos.absorb(positions);
         let frame = match grown {
