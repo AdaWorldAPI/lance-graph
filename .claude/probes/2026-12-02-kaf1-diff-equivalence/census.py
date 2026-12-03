@@ -1083,7 +1083,7 @@ def route_of(cx, callee, safe):
         return "UNKNOWN"
     if cx.deltas_ty is not None and cx.deltas_ty == cx.paged:
         return "LEMMA"
-    if callee in ("remove", "clear", "<construct Table>"):
+    if callee in ("remove", "clear", "<construct Table>") or callee in EMPTY_MAP_CTORS:
         return "DIRECT"
     return "LEMMA"
 
@@ -1093,7 +1093,12 @@ def write_certificate_rows(cx, rows, proved, path, arm):
     true only when the writer is SAFE and the whole run PROVED: a SAFE writer in an arm whose
     producer or container check failed rests on a lemma that does not hold."""
     out = Path(path)
-    new = not out.exists()
+    new = not out.exists() or out.stat().st_size == 0
+    if not new:
+        held = {line.split("\t", 1)[0] for line in out.read_text().splitlines()
+                if line and not line.startswith("#")}
+        if arm in held:
+            sys.exit(f"--certificate-out: {path} already holds arm {arm}; write it to a new file")
     with out.open("a") as fh:
         if new:
             fh.write("#version 1\n" + CERT_SCHEMA + "\n")

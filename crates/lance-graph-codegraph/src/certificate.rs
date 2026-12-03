@@ -177,6 +177,13 @@ pub enum CertificateRefusal {
     LaneAssignment(String),
     /// A census row names an arm the runs file does not.
     UnknownArm(String),
+    /// A census row repeats the arm, writer, callee and site of an earlier row; 1-based line.
+    Duplicate {
+        /// The file.
+        file: String,
+        /// The repeated line.
+        line: usize,
+    },
 }
 
 /// `edge` with `lane` in W and `state` in bits 59..63; nothing else moves.
@@ -334,11 +341,18 @@ pub fn open(dir: &Path, name: &str) -> Result<Vec<Certificate>, CertificateRefus
     let runs = parse_runs(&runs_name, &read_file(dir, &runs_name)?)?;
     let census = read_file(dir, &census_name)?;
     let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     for (line, f) in body(&census_name, &census, CENSUS_SCHEMA)? {
         let bad = || CertificateRefusal::Field {
             file: census_name.clone(),
             line,
         };
+        if !seen.insert((f[0], f[1], f[2], f[3])) {
+            return Err(CertificateRefusal::Duplicate {
+                file: census_name,
+                line,
+            });
+        }
         let run = runs
             .iter()
             .find(|r| r.arm == f[0])

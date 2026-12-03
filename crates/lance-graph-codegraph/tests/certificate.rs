@@ -287,6 +287,23 @@ fn lanes_and_files_outside_the_format_are_refused() {
         "spaces.rs:367\ttrue\tLEMMA",
         "spaces.rs:367\ttrue\tMAYBE",
     );
+    let dup = variant(
+        "dup",
+        "kaf1_main.census.tsv",
+        "spaces.rs:367\ttrue\tLEMMA\n",
+        "spaces.rs:367\ttrue\tLEMMA\nPLACEHOLDER",
+    );
+    let text = fs::read_to_string(dup.join("kaf1_main.census.tsv")).expect("read");
+    let row = text
+        .lines()
+        .find(|l| l.contains("spaces.rs:367\ttrue\tLEMMA"))
+        .expect("row");
+    let flipped = row.replace("\ttrue\tLEMMA", "\tfalse\tUNKNOWN");
+    fs::write(
+        dup.join("kaf1_main.census.tsv"),
+        text.replacen("PLACEHOLDER", &format!("{flipped}\n"), 1),
+    )
+    .expect("write");
     let open = |d: &Path| certificate::open(d, "kaf1_main").map(|_| ()).unwrap_err();
     assert!(matches!(
         open(&lane_zero_mutant),
@@ -302,6 +319,11 @@ fn lanes_and_files_outside_the_format_are_refused() {
     assert!(matches!(
         open(&route),
         CertificateRefusal::Field { line: 3, .. }
+    ));
+    // The same writer site exported twice with a changed verdict: refused, not returned twice.
+    assert!(matches!(
+        open(&dup),
+        CertificateRefusal::Duplicate { line: 4, .. }
     ));
 }
 
