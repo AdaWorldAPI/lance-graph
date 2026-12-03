@@ -672,10 +672,21 @@ impl<'a> AlphaAllocation<'a> {
 pub struct AlphaOverlay<'a> {
     alloc: AllocRef<'a>,
     claimed: Vec<NodeRow>,
-    /// `(base ordinal, index into claimed)`, sorted by ordinal: the claimed
-    /// rows' own position table, searched, never hashed.
-    at: Vec<(u32, u32)>,
+    /// Claimed index by base ordinal, addressed by law: tile `ordinal >> 8`,
+    /// row `ordinal & 0xFF`. A tile is allocated only when a claim lands in
+    /// it (reserve, don't claim); [`UNCLAIMED`] marks an empty row. O(1) per
+    /// claim in any order, nothing shifted, nothing hashed.
+    at: Vec<Option<Box<[u32; 256]>>>,
     cycle: u32,
+}
+
+/// An empty row in an [`AlphaOverlay`] claim tile.
+const UNCLAIMED: u32 = u32::MAX;
+
+/// The claim-tile directory for a base of `len` rows: one empty slot per
+/// 256 ordinals.
+fn claim_tiles(len: usize) -> Vec<Option<Box<[u32; 256]>>> {
+    vec![None; len.div_ceil(256)]
 }
 
 /// How an overlay holds its allocation: **owned** (one overlay, one allocation)
@@ -714,7 +725,7 @@ impl<'a> AlphaOverlay<'a> {
         Self {
             alloc: AllocRef::Borrowed(alloc),
             claimed: Vec::new(),
-            at: Vec::new(),
+            at: claim_tiles(alloc.base().len()),
             cycle,
         }
     }
@@ -722,10 +733,11 @@ impl<'a> AlphaOverlay<'a> {
     /// A fresh, fully-unclaimed overlay over `alloc` for one thinking `cycle`.
     #[must_use]
     pub fn new(alloc: AlphaAllocation<'a>, cycle: u32) -> Self {
+        let at = claim_tiles(alloc.base().len());
         Self {
             alloc: AllocRef::Owned(alloc),
             claimed: Vec::new(),
-            at: Vec::new(),
+            at,
             cycle,
         }
     }
@@ -744,9 +756,7 @@ impl<'a> AlphaOverlay<'a> {
         let Some(ord) = self.alloc.ordinal(addr) else {
             return Err(AlphaError::Unallocated(addr));
         };
-        let slot = self.at.binary_search_by_key(&ord, |&(o, _)| o);
-        if let Ok(j) = slot {
-            let i = self.at[j].1 as usize;
+        if let Some(i) = self.claimed_index(ord) {
             // A regression. The first visit's seq/rung/cycle are NOT rewritten —
             // attention returning does not change where it had been — but the
             // return itself is counted, because that is the diagnosis.
@@ -774,11 +784,8 @@ impl<'a> AlphaOverlay<'a> {
         };
         row.value[ALPHA_STAMP_OFFSET..ALPHA_STAMP_OFFSET + ALPHA_STAMP_BYTES]
             .copy_from_slice(&stamp.to_le_slot());
-        let j = slot.unwrap_or_else(|j| j);
-        self.at.insert(
-            j,
-            (ord, u32::try_from(self.claimed.len()).unwrap_or(u32::MAX)),
-        );
+        let tile = self.at[(ord >> 8) as usize].get_or_insert_with(|| Box::new([UNCLAIMED; 256]));
+        tile[(ord & 0xFF) as usize] = u32::try_from(self.claimed.len()).unwrap_or(UNCLAIMED);
         self.claimed.push(row);
         Ok(AlphaClaim { seq, fresh: true })
     }
@@ -807,9 +814,15 @@ impl<'a> AlphaOverlay<'a> {
     /// Never falls back to the base row.
     #[must_use]
     pub fn get(&self, addr: AlphaAddr) -> Option<&NodeRow> {
-        let ord = self.alloc.ordinal(addr)?;
-        let j = self.at.binary_search_by_key(&ord, |&(o, _)| o).ok()?;
-        Some(&self.claimed[self.at[j].1 as usize])
+        let i = self.claimed_index(self.alloc.ordinal(addr)?)?;
+        Some(&self.claimed[i])
+    }
+
+    /// The claimed index at base ordinal `ord`, read by the tile law.
+    fn claimed_index(&self, ord: u32) -> Option<usize> {
+        let tile = self.at.get((ord >> 8) as usize)?.as_ref()?;
+        let i = tile[(ord & 0xFF) as usize];
+        (i != UNCLAIMED).then_some(i as usize)
     }
 
     /// How many rows are materialised.
@@ -851,8 +864,13 @@ impl<'a> AlphaOverlay<'a> {
     #[must_use]
     pub fn attended_mask(&self) -> AlphaMask {
         let mut m = AlphaMask::empty(self.alloc.base().len());
-        for &(o, _) in &self.at {
-            m.set(o);
+        for (t, tile) in self.at.iter().enumerate() {
+            let Some(tile) = tile else { continue };
+            for (r, &i) in tile.iter().enumerate() {
+                if i != UNCLAIMED {
+                    m.set(((t as u32) << 8) | r as u32);
+                }
+            }
         }
         m
     }
@@ -976,6 +994,41 @@ mod tests {
             let m = ov.attended_mask();
             assert_eq!(m.materialize_ordinals(), vec![1, 3]);
         }
+    }
+
+    /// Claims in descending order across tiles resolve through the tile law,
+    /// and only the tiles a claim reached are allocated.
+    #[test]
+    fn reverse_order_claims_resolve_and_claim_only_touched_tiles() {
+        let rows: Vec<NodeRow> = (0u32..600)
+            .map(|i| NodeRow {
+                key: NodeGuid::new(0x0B0B_0000, 1, 2, 3, 0x11, i + 1),
+                edges: crate::canonical_node::EdgeBlock::default(),
+                value: [0u8; 480],
+            })
+            .collect();
+        let alloc = AlphaAllocation::over(&rows);
+        let mut ov = AlphaOverlay::new(alloc, 1);
+        let picks = [599u32, 520, 300, 260, 5, 0];
+        for &o in &picks {
+            assert!(ov.claim(rows[o as usize].key, 1).unwrap().fresh);
+        }
+        assert_eq!(ov.at.len(), 3, "one directory slot per 256 ordinals");
+        let touched = ov.at.iter().filter(|t| t.is_some()).count();
+        assert_eq!(touched, 3);
+        for (seq, &o) in picks.iter().enumerate() {
+            let r = ov.get(rows[o as usize].key).expect("claimed");
+            assert_eq!(stamp_of(r).seq, seq as u32, "ordinal {o}");
+        }
+        assert!(ov.get(rows[1].key).is_none());
+        let mut want = picks.to_vec();
+        want.sort_unstable();
+        assert_eq!(ov.attended_mask().materialize_ordinals(), want);
+
+        let rows2 = &rows[..300];
+        let mut ov2 = AlphaOverlay::new(AlphaAllocation::over(rows2), 1);
+        ov2.claim(rows2[10].key, 1).unwrap();
+        assert_eq!(ov2.at.iter().filter(|t| t.is_some()).count(), 1);
     }
 
     #[test]
