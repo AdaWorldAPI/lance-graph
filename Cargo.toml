@@ -86,6 +86,7 @@ exclude = [
     "crates/deepnsm-v2",
     # NSL neighbor selection vs a frozen NSL oracle: zero deps, own [workspace].
     "crates/lance-graph-nsl",
+    "crates/nnue-dr64-probe",
     "crates/lance-graph-osint",
     "crates/reader-lm",
     "crates/bge-m3",
