@@ -1,3 +1,10 @@
+## 2026-12-03 — lance-graph PR #2275 (merged `efb457b`) — CausalEdge64 certificates for census and Verus verdicts
+
+- **Added:** `lance_graph_codegraph::certificate` (lab): `Route`, `Evidence` (route plus holds, preregistered, oracle_agrees, intervention), `certify(edge, lane, state)` (W lane in bits 53..58, `EpistemicState5` raw5 in bits 59..63, nothing else moves; lane > 63 refused), `read` through `Epi5Declarations` only, `open(dir, name)` joining `<name>.census.tsv` with `<name>.runs.tsv`, `Evidence::verus`. `census.py --certificate-out <file> --arm <name>`. Fixtures `tests/data/certificate/` from the real KAF-1 census. Board entry `entries/2026-12-03-ce64-verdict-certificates.md`.
+- **Locked (measured):** evidence ladder Open → Supports → CausalCandidate → Causes, each rung needing the one below; route is the topology (DIRECT / KNOWN / LEMMA / UNKNOWN); one arm per lane, base arm alone in lane 0. On main B0 reads IndirectUnknown × Causes in lane 0 and B2/B4/B5/B6 Unknown × Open in lanes 1–4; on the HashMap base 3 of 6 A0 writers are Direct. 14 tests (9 integration, 5 parser unit tests); disable runs red for ladder rung, lemma topology, lane cap, base lane, shared lane, duplicate row, repeated arm name. CodeRabbit found 3 exporter defects (fresh-map route, empty output file, repeated export); all fixed.
+- **Not done:** no store writes certificates yet; the class id is a test constant (minting is OGAR's); intervention and oracle flags are set by hand in the runs file.
+- **Confidence:** merged; lab crate.
+
 ## 2026-12-03 — lance-graph PR #2272 (merged `0fdd3a7`) — KAF-1 writer census on main after #2268 (paged deltas)
 
 - **Added:** census follows writes into `PagedDeltas` and checks the container as a summary (K1 `Level<T>` never names `RowDelta`; K2 only `insert` stores a whole `RowDelta`, from its parameter; K3 placeholders carry no words and their vector is never borrowed mutably); arms B0/B2/B4/B5 (preregistered addendum) and B6 (after review); board entry `entries/2026-12-03-kaf1-paged-deltas.md`. No crate source changed.

@@ -1,3 +1,9 @@
+## 2026-12-03 — Verdicts as CausalEdge64 certificates (merged #2275)
+
+### Current Contract Inventory — net delta
+
+- `lance-graph-codegraph::certificate` (lab): `Route::{Direct, KnownIntermediates, Lemma, Unknown}`, `Evidence` with `certification()` / `state()` / `verus(&ProofRow)`, `certify(CausalEdge64, lane, EpistemicState5) -> Result<CausalEdge64, CertificateRefusal>`, `read(&Epi5Declarations, class, rail, edge)`, `open(dir, name) -> Vec<Certificate>`. Reads TSV written by `census.py --certificate-out`; refusals `Lane`, `Io`, `Version`, `Schema`, `Field`, `LaneAssignment`, `UnknownArm`, `Duplicate`. Entry `entries/2026-12-03-ce64-verdict-certificates.md`.
+
 ## 2026-12-03 — KAF-1 census holds on main after #2268 (merged #2272)
 
 ### Current Contract Inventory — net delta
