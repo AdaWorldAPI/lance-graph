@@ -809,8 +809,11 @@ def check_container(cx):
                         w = rv["Aggregate"][1][cx.words_idx]
                         wp = op_place(w)
                         defs = fx.defs.get(root_local(wp), []) if wp is not None and "Projection" not in wp["kind"] else []
-                        ok = bool(defs) and all(kind == "call" and cx.callee(pl)[2] == "new" and "vec" in cx.callee(pl)[1]
-                                                for _, kind, pl, _ in defs)
+                        # the empty vector must also never be borrowed mutably (a `push` through a
+                        # borrow leaves the `Vec::new` definition in place)
+                        ok = bool(defs) and root_local(wp) not in fx.mut_borrowed \
+                            and all(kind == "call" and cx.callee(pl)[2] == "new" and "vec" in cx.callee(pl)[1]
+                                    for _, kind, pl, _ in defs)
                         if not ok:
                             bad.append(f"K3 {ln}: a RowDelta is built with words not from Vec::new")
             elif "Call" in k:

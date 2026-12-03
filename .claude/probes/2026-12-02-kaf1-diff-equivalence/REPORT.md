@@ -92,6 +92,14 @@ and checks its code as a summary (K1–K3 in `census.py`'s docstring; PATTERN-CH
 | B2 | M2 on paged deltas | UNKNOWN: insert at `spaces.rs:836` derives from parameter `_4` | injected zero word: rows equal, `diff` reports row 2 | UNKNOWN / divergence | yes |
 | B4 | M4 on paged deltas | UNKNOWN: `restrict` receiver at `spaces.rs:837` derives from parameter `_4` | injected zero word survives `restrict`: rows equal, `diff` reports row 2 | UNKNOWN / divergence | yes |
 | B5 | `PagedDeltas::remove` leaves a tombstone with an all-zero word | UNKNOWN: container K2 and K3 at `paged.rs:166` | divergence at iteration 6: rows equal, `diff` reports row 2 | UNKNOWN / divergence | yes |
+| B6 † | `remove` releases, then re-claims the row with a placeholder whose `Vec::new` words get a zero word pushed | UNKNOWN: container K3 at `paged.rs:169` | divergence at iteration 3: `diff` reports row 6 beyond the row comparison | — | — |
+
+† **Not preregistered.** B6 follows the Codex review of #2272: K3 accepted a placeholder's `words`
+when its only definition was `Vec::new`, but a `push` through a borrow mutates it without a new
+definition. On B6 as written Charon moves the vector into a temporary before building the
+`RowDelta`, so the old rule already refused it, for the wrong reason. Pointing that aggregate at the
+`Vec::new` local itself (in memory) made the old summary PASS. K3 now also refuses a `words` local
+that is ever borrowed mutably; the in-memory variant then FAILs, and every arm keeps its verdict.
 
 Disable: `container-summary` on B5 turns UNKNOWN into PROVED while execution still diverges, so the
 summary is load-bearing.
