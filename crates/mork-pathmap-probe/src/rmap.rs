@@ -989,8 +989,6 @@ impl FocusLanes {
 /// focus), so re-resolving the escape list finds them; from another changed
 /// slot, that slot's own forward seek finds them. Returns the new CSR and
 /// tile.
-// A slot number is the coordinate, not a loop counter.
-#[expect(clippy::needless_range_loop)]
 pub fn rebind(
     forward: &SortedRun<'_>,
     old: &Focus,

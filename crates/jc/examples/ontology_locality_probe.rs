@@ -476,8 +476,8 @@ pub fn locality(edges: &[(usize, usize)], basin: &[usize]) -> (usize, usize, f64
 pub fn fan_out(graph: &ClassGraph, basin: &[usize]) -> (usize, BTreeMap<usize, usize>) {
     let mut hist: BTreeMap<usize, usize> = BTreeMap::new();
     let mut max_fo = 0usize;
-    for c in 0..graph.n_classes() {
-        let distinct: BTreeSet<usize> = graph.parents[c].iter().map(|&p| basin[p]).collect();
+    for parents in graph.parents.iter().take(graph.n_classes()) {
+        let distinct: BTreeSet<usize> = parents.iter().map(|&p| basin[p]).collect();
         let fo = distinct.len();
         max_fo = max_fo.max(fo);
         *hist.entry(fo).or_insert(0) += 1;
