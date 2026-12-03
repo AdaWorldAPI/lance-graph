@@ -15,8 +15,8 @@
 
 Saccades, the `write_parallel` scratch maps and the `rebase_onto` dedup are now indexed by W lane, table index or a W0-position bit plane. No hash map remains in the crate. All crate tests pass; clippy and fmt are clean.
 
+Cost basis (corrected 2026-12-03): the hash map was never the measured design. `2026-10-14-delta-granularity-economics.md` measured 16-byte slot deltas as the default (12 + 16k bytes per dirty row), and `2026-10-14-identity-sessions-morton.md` measured that a 64k class tile (256 × 256) is addressed by position with no trie (558 ns point read against 776–6,725 ns for the trie arms). `PagedDeltas` restores that addressing: a page is that tile. It was not re-timed; nothing in it is new cost.
+
 OPEN:
-- Claim cost is per written row plus 32 bytes of plane per claimed level. A claim below existing children shifts at most 255 entries. Neither cost is measured, and neither is lookup (four rank steps versus one hash).
-- NodeGuid → ordinal still goes through hash maps in `contract::alpha` (`AlphaAllocation::ordinal`, `AlphaOverlay.at`).
-- The KAF-1 writer census (`2026-12-02-kaf1-diff-equivalence.md`) was taken over the hash map. The writer set now goes through `PagedDeltas`, so the census has to be re-run.
-- `cycle_id_compaction_probe` and the D-LNC-5d probes have not been re-run on Lance 15.
+- NodeGuid → ordinal still goes through hash maps in `contract::alpha` (`AlphaAllocation.addrs` `HashSet`, `ordinals`, `AlphaOverlay.at`); see 2026-12-03 entry.
+- The KAF-1 writer census (`2026-12-02-kaf1-diff-equivalence.md`) was taken over the hash map. `census.py` matches std map methods by short name, so `PagedDeltas::{insert,retain,remove}` needs a rule; Charon is not installed in this container.
