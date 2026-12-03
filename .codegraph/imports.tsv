@@ -12021,7 +12021,7 @@ sigker	crates/sigker/src/randomized.rs	207	super::*	-	use	test	POSSIBLE
 sigker	crates/sigker/src/randomized.rs	49	ndarray::hpc::randomized_signature::randomized_signature_sweep	-	use	-	CONFIRMED
 sigker	crates/sigker/src/randomized.rs	50	std::f64::consts::PI	-	use	-	CONFIRMED
 sigker	crates/sigker/src/shuffle.rs	92	super::*	-	use	test	POSSIBLE
-sigker	crates/sigker/src/signature.rs	213	super::*	-	use	test	POSSIBLE
+sigker	crates/sigker/src/signature.rs	211	super::*	-	use	test	POSSIBLE
 sigker	crates/sigker/src/signature.rs	22	std::fmt	-	use	-	CONFIRMED
 sigma-tier-router	crates/sigma-tier-router/src/lib.rs	34	lance_graph_contract::mul::GateDecision	-	use	-	CONFIRMED
 sigma-tier-router	crates/sigma-tier-router/src/lib.rs	34	lance_graph_contract::mul::i4_eval::gate_decision_i4	-	use	-	CONFIRMED

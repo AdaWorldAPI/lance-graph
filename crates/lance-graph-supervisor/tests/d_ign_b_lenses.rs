@@ -595,8 +595,8 @@ mod d_ign_b_lenses {
         }
         owner.set_populated(verses.len());
         owner.tick();
-        for r in 0..firing_rows {
-            owner.energy[r] = FIRE_ENERGY;
+        for e in owner.energy.iter_mut().take(firing_rows) {
+            *e = FIRE_ENERGY;
         }
         owner
     }

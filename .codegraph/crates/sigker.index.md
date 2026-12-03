@@ -3,7 +3,7 @@
 crate: sigker
 path: crates/sigker
 workspace: excluded
-digest: bba9d06cfb4672cb
+digest: 5f4983b8710e8811
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
@@ -68,7 +68,7 @@ Generated; the code is the truth. See ../index.md.
 - fn Signature::is_empty [pub] — crates/sigker/src/signature.rs:64 CONFIRMED
 - fn signature_truncated [pub] — crates/sigker/src/signature.rs:96 CONFIRMED
 - fn tensor_multiply [pub(crate)] — crates/sigker/src/signature.rs:153 CONFIRMED
-- fn pow_usize [pub(crate)] — crates/sigker/src/signature.rs:199 CONFIRMED
+- fn pow_usize [pub(crate)] — crates/sigker/src/signature.rs:197 CONFIRMED
 
 ## Imports from in-scope crates
 

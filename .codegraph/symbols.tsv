@@ -23316,7 +23316,7 @@ sigker	crates/sigker/src/randomized.rs	67	impl	RandomizedSignatureBuilder	-	-	CO
 sigker	crates/sigker/src/randomized.rs	69	fn	RandomizedSignatureBuilder::new	pub	-	CONFIRMED
 sigker	crates/sigker/src/shuffle.rs	36	fn	shuffle_product	pub	-	CONFIRMED
 sigker	crates/sigker/src/signature.rs	153	fn	tensor_multiply	pub(crate)	-	CONFIRMED
-sigker	crates/sigker/src/signature.rs	199	fn	pow_usize	pub(crate)	-	CONFIRMED
+sigker	crates/sigker/src/signature.rs	197	fn	pow_usize	pub(crate)	-	CONFIRMED
 sigker	crates/sigker/src/signature.rs	38	struct	Signature	pub	-	CONFIRMED
 sigker	crates/sigker/src/signature.rs	47	impl	Signature	-	-	CONFIRMED
 sigker	crates/sigker/src/signature.rs	49	fn	Signature::identity	pub	-	CONFIRMED

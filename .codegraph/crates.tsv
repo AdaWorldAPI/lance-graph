@@ -97,7 +97,7 @@ r2il-mask-abi-probe	crates/r2il-mask-abi-probe	excluded	2b8f0278386f7605
 reader-lm	crates/reader-lm	excluded	8d6cc81794eba1b4
 rp-seal-t0-probe	crates/rp-seal-t0-probe	excluded	164e1a234ca85d94
 sag-ra-probe	crates/sag-ra-probe	excluded	fd49ec1a86fe0c59
-sigker	crates/sigker	excluded	bba9d06cfb4672cb
+sigker	crates/sigker	excluded	5f4983b8710e8811
 sigma-tier-router	crates/sigma-tier-router	member	40944f8f04bc8ff6
 soa64-u64-lab	crates/soa64-u64-lab	excluded	16ae99e98ac8a815
 surreal_container	crates/surreal_container	member	f48bffc5f9476b8f
