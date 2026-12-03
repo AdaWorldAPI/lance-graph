@@ -58,7 +58,7 @@ unicode-normalization = "0.1"
 unicase = "2"
 
 [dev-dependencies]
-tokio = { version = "1", features = ["rt"] }
+tokio = { version = "1", features = ["rt", "time"] }
 tempfile = "3"
 # `tests/land.rs` only: the real canonical writer to land through.
 lance-graph = { path = "../lance-graph", default-features = false, features = ["planner", "ndarray-hpc"] }

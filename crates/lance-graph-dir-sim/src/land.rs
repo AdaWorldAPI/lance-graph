@@ -172,7 +172,7 @@ fn row(kind: NodeKind, ordinal: u16, state: &NodeState) -> Result<NodeRow, LandR
 }
 
 /// W0: the observed version's nodes as rows, users then groups.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct ObservedRows {
     rows: Vec<NodeRow>,
 }
