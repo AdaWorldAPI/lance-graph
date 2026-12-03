@@ -4,11 +4,20 @@ name: Thought-git crate
 # workspace job builds it. It path-deps lance-graph-contract and the sibling
 # ndarray checkout (the canonical DR512 codec, `../../../ndarray`), so the job
 # checks out ndarray beside lance-graph.
-# Manual-only: GitHub-hosted runner minutes are capped (the account's
-# included minutes are used up), so this workflow no longer starts on push,
-# pull_request or a schedule. Run it from the Actions tab when needed, and run
-# the same checks locally before pushing.
 on:
+  pull_request:
+    paths:
+      - 'crates/lance-graph-thought-git/**'
+      - 'crates/lance-graph-contract/**'
+      - '.github/workflows/thought-git-probe.yml'
+      - 'rust-toolchain.toml'
+  push:
+    branches: [main]
+    paths:
+      - 'crates/lance-graph-thought-git/**'
+      - 'crates/lance-graph-contract/**'
+      - '.github/workflows/thought-git-probe.yml'
+      - 'rust-toolchain.toml'
   workflow_dispatch:
 permissions:
   contents: read
