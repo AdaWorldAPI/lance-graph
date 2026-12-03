@@ -564,6 +564,54 @@ Sequencing. S1 is next. It is the only slice that should start before the operat
 
 Sequencing as of 2026-12-03: S1, S2, S3 and Q1 shipped; Q3 decided. Next: the `advance_lanes` width change, then S9 and S4.
 
+Sequencing update 2026-12-03 (later): the `advance_lanes` width change shipped (#2283); S9's landing half is in PR #2284; its comparison half (replay and per-window SQL) is open. S10 waits on Q5.
+
+### S10: Dimension lookup in `lance-graph-vrl` (added 2026-12-03)
+
+- Goal: VRL's enrichment lookup (`get_enrichment_table_record!`) lowered as an XVERWEIS over two classes in one BindStore: the fact's key lane resolves to dimension positions under the dimension's frame, and the dimension's fields are read at those positions as the last step (`Recipe::rows_at`, positional `Rows`). One result reads both registers; no joined row is built before the returned cells.
+- Owner: lance-graph (`lance-graph-vrl`; positions from intake's `live_positions_for_keys`, or the cube's coordinate map within one tile).
+- Acceptance: a match reads the dimension's fields; no match reads them as absent (OpenObserve answers an empty object, `src/transform/src/enrichment.rs:47-57`); a duplicate dimension key follows Q5; a dimension frame that moved is refused; dimension lanes are borrowed only for output columns that ask for them.
+- Ablation: drop the duplicate check, which must turn its test red.
+- Not in scope: `find_enrichment_table_records!` (many rows), date conditions, case-insensitive match.
+- Depends on: Q5.
+
+## 12a. The model: medallion over the register contract (added 2026-12-03)
+
+Recorded from the operator's framing in session, checked against code where cited. It changes no decision above; it states how the pieces read together.
+
+**Layers.**
+
+| layer | here | code |
+|---|---|---|
+| bronze | OpenObserve: every event, retention, the certified record. It ingests Datadog (`src/api/ingest/src/request/datadog.rs`) and OTLP (`src/api/grpc/.../otlp.rs`) itself and runs VRL at ingest (`vrl` 0.31, `src/transform`), with enrichment tables as its dimension tables (`src/transform/src/enrichment.rs`). Vector is an optional path in. | section 0a |
+| bronze → silver | Vector ⇄ `lance-graph-vector`: one VRL program, run as Vector's `remap` and compiled in-process by `lance-graph-vrl`; schema-revision check, event-id dedup, values placed into typed lanes; a rename keeps the field's IRI | `lance-graph-vector/src/lib.rs` |
+| silver | the intake `Table` per customer: typed lanes, conformed; dimensions (identity first) are classes in the BindStore | `lance-graph-intake`, `BindStore` |
+| gold | a `lance-graph-vrl` recipe over silver lanes, never stored rows: folds, dimension lookups (S10), the cube's late joins | `Recipe`, `Rows`, `lance-graph-xlog/src/cube.rs` (#2160) |
+| causal | `CausalEdge64` value lanes; versions from thought-git W0 plus sparse deltas merged on read, ordered by `temporal.rs`; a versioned join is a cube join or closure at a stream position | `causal-edge/src/edge.rs:175`, `lance-graph-thought-git`, `lance-graph-planner/src/temporal.rs` |
+| promotion | S9: replay from OpenObserve, compare windows, land W0 only on agreement; gold is rebuilt from bronze, never patched | #2284 |
+
+Two differences from a Databricks medallion: gold is a recipe, not a table, so it cannot drift from silver; and the live tier is resident and provisional (section 0a).
+
+**One row shape.** Every piece reads as `identity[index].key : identity[index].value` (EXO-332, #2160; `register-contract-reconciliation.md` §0, `lane_law.rs`): aligned lanes at one ordinal, each with its presence bit, never a stored pair, join last, and the only materialization is the returned cells.
+
+| piece | `.key` | `.value` |
+|---|---|---|
+| identity (dir-sim, OGAR `ogar-dir-core`, `ogar-dir-sim`; authority `ogar-auth`, `ogar-oidc`, `ogar-az`, `ogar-rbac`) | scope-qualified `Guid128` via `LocalMap::global` | field lanes from one `borrow_all` |
+| status word (HYPOTHESIS, see below) | the identity | one `u64`, 16 × 4-bit positions read in place |
+| recipient type | the identity | one `u64` (`ogar-dir-sim/src/exchange.rs`, `msExchRecipientTypeDetails`) |
+| thought-git W0..W63 | the row | one `u64` slot word, bit k = Wk holds a delta |
+| causal edge | the edge row | one `CausalEdge64` |
+| DR64 relation | row coordinate i | one `u64` axis word (a binary DR64 tile is 64 words, 512 B, `dr.rs:69`); DR256 is four words per axis |
+| dimension lookup | the fact's key lane, resolved to dimension positions | the dimension's lanes at those positions, last |
+
+So every carrier is `u64` words and one fold algebra covers them: mask-risc over `u64` on `ndarray::simd`. Bitsets (DR axes, the slot word) fold bitwise; packed fields (`CausalEdge64`, the status word) fold after a mask-and-compare isolates the field. No value passes through a float.
+
+**Identity is the shared dimension.** Stalwart (via Spear's `mail::iam`), OpenObserve logs and traces, sentinel-rs findings and OIDC events each resolve their actor field against it with the S10 lookup. A resolved event is an edge (actor, action, object), which is what the causal layer reads. Customers never meet: one table, one scope and one `MapLog` per customer.
+
+**Status word (HYPOTHESIS, design source not located).** One `u64` per identity, 16 nibble positions, one per system (AD enabled, Entra `accountEnabled`, Exchange mailbox state, Intune compliance, OIDC, Stalwart, spare). Per contract rule 5, absent is value 0: nibble 0 at a position means that system holds no record, and the word's presence bit 0 means no status at all. Unknown is not stored; it is what a comparison over an absent value answers (D-RSP-5). Codes are unsigned (not the signed `I4x32` of `a3-carrier-v1.md`); the code tables and the slot assignment belong in OGAR, versioned. A nibble change is a delta in the thought-git stream and a `CausalEdge64` edge.
+
+**OPEN.** `ogar-iam` and a "Lance-context" refactor were named in session; neither was found (OGAR crates present: `ogar-auth`, `ogar-az`, `ogar-oidc`, `ogar-rbac`, `ogar-dir-core`, `ogar-dir-sim`; no such crate on lance-graph main).
+
 ## 13. Open decisions
 
 | id | question | recommendation |
@@ -572,6 +620,8 @@ Sequencing as of 2026-12-03: S1, S2, S3 and Q1 shipped; Q3 decided. Next: the `a
 | Q2 | Which VRL version is normative: Vector's 7738f74 or OpenObserve's 0.31.0 | Vector's; test both; report drift |
 | Q3 | Where the intake adapter crate lives: an extension of `lance-graph-intake`, or a new crate in lance-graph (`paperless-rs` owns only Dockerfile and settings) | DECIDED 2026-12-03: extend `lance-graph-intake`, which owns the field bindings (D-RSP-5); a new crate would be a second owner |
 | Q4 | Datadog trace redirection is unverified on the agent side | keep traces out of slice 1; verify with a real Agent in S6 before claiming support |
+| Q5 | S10, a dimension key that matches several rows: upstream VRL errors; OpenObserve returns the first row in table order (`src/transform/src/enrichment.rs:56`) | refuse a dimension with duplicate keys at registration, so it never backs a gold recipe or a nightly comparison; follow OpenObserve's empty answer for no match |
+| Q2 (reopened 2026-12-03) | OpenObserve runs VRL itself at ingest and is the nightly oracle (section 0a), so its 0.31 semantics are the ones S9 compares against | run the differential harness against OpenObserve's pin as well as Vector's; operator to restate which is normative |
 
 ## Appendix A: the probe program
 
