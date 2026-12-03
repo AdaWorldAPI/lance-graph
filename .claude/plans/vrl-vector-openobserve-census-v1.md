@@ -564,7 +564,7 @@ Sequencing. S1 is next. It is the only slice that should start before the operat
 
 Sequencing as of 2026-12-03: S1, S2, S3 and Q1 shipped; Q3 decided. Next: the `advance_lanes` width change, then S9 and S4.
 
-Sequencing update 2026-12-03 (later): the `advance_lanes` width change shipped (#2283); S9's landing half is in PR #2284; its comparison half (replay and per-window SQL) is open. S10 waits on Q5.
+Sequencing update 2026-12-03 (later): the `advance_lanes` width change shipped (#2283); S9's landing half shipped (#2284, `MapLog::land_if_agreed`); its comparison half (replay and per-window SQL) is open. S10 waits on Q5.
 
 ### S10: Dimension lookup in `lance-graph-vrl` (added 2026-12-03)
 
