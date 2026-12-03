@@ -28,10 +28,26 @@ fn disabled(guard: &str) -> bool {
     on
 }
 
+/// Removes the store on drop, so a panicking assertion (the disable run)
+/// cleans up too. Declared before the runtime, so it drops after it.
+struct Scratch(std::path::PathBuf);
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 #[test]
 fn w0_stable_row_id_is_its_position() {
-    let dir = std::env::temp_dir().join(format!("stable_row_id_law_{}", std::process::id()));
-    let path = dir.to_string_lossy().into_owned();
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("clock")
+        .as_nanos();
+    let dir = Scratch(std::env::temp_dir().join(format!(
+        "stable_row_id_law_{}_{nanos}",
+        std::process::id()
+    )));
+    let path = dir.0.to_string_lossy().into_owned();
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -92,5 +108,4 @@ fn w0_stable_row_id_is_its_position() {
         assert_eq!(seen, N, "every W0 row read");
         assert_eq!(off_law, 0, "a W0 row's stable row id is not its position");
     });
-    let _ = std::fs::remove_dir_all(&dir);
 }
