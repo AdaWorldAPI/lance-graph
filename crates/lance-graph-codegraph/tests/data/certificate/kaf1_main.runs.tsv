@@ -1,0 +1,7 @@
+#version 1
+#schema arm	kind	lane	preregistered	oracle_agrees	intervention
+B0	base	0	true	true	true
+B2	mutant	1	true	true	true
+B4	mutant	2	true	true	true
+B5	mutant	3	true	true	true
+B6	mutant	4	false	true	true
