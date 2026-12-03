@@ -146,3 +146,61 @@ fn zero_is_plus_zero_never_the_sentinel() {
     assert!(!lane_of(0).never_touched());
     assert_eq!(lane_of(-300).value(), Some(-255));
 }
+
+mod tflite_verdicts {
+    use super::*;
+    use crate::tflite::Verdicts;
+
+    fn of(qs: &[i8]) -> Verdicts {
+        let mut v = Verdicts::default();
+        for &q in qs {
+            v.observe(q);
+        }
+        v
+    }
+
+    /// FAILS IF: the softmax byte is not read with scale 1/256 and zero
+    /// point −128.
+    #[test]
+    fn one_verdict_reads_as_its_probability() {
+        assert_eq!(of(&[127]).truth(), Some((254, 127)));
+        assert_eq!(of(&[-128]).truth(), Some((0, 127)));
+        assert_eq!(of(&[0]).truth(), Some((127, 127)));
+        assert_eq!(Verdicts::default().truth(), None);
+    }
+
+    /// FAILS IF: the result depends on arrival order.
+    #[test]
+    fn verdict_order_does_not_matter() {
+        let a = of(&[100, -50, 20, -128, 127, 3]);
+        let b = of(&[127, 3, -128, 20, 100, -50]);
+        assert_eq!(a.truth(), b.truth());
+    }
+
+    /// FAILS IF: confidence follows the probabilities instead of the number
+    /// of verdicts, or reaches certainty.
+    #[test]
+    fn confidence_counts_verdicts_and_stays_below_certainty() {
+        let low = of(&[-128; 9]).truth().unwrap();
+        let high = of(&[127; 9]).truth().unwrap();
+        assert_eq!(low.1, high.1, "same count, same confidence");
+        assert!(of(&[0; 20]).truth().unwrap().1 > of(&[0; 2]).truth().unwrap().1);
+        assert!(of(&[0; 1000]).truth().unwrap().1 < 255);
+    }
+
+    /// FAILS IF: an edge filled from verdicts does not pull in the field.
+    #[test]
+    fn a_verdict_edge_pulls_like_any_other() {
+        let centre = 3 * SIDE + 3;
+        let mut edges = uniform();
+        let strong = of(&[127; 9]).apply(edges[centre][1]);
+        let weak = of(&[-100; 9]).apply(edges[centre][6]);
+        edges[centre][1] = strong;
+        edges[centre][6] = weak;
+        let mut f = Field::new(edges);
+        f.set(neighbor(centre, 1).unwrap(), lane_of(0));
+        f.set(neighbor(centre, 6).unwrap(), lane_of(200));
+        let p = f.predict(centre).value().unwrap();
+        assert!(p < 100, "the high-probability neighbour dominates: {p}");
+    }
+}

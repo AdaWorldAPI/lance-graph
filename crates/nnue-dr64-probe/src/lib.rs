@@ -23,6 +23,9 @@
 //! - **Graph term.** [`Field::graph_term`] is the NSL neighbour regularizer in
 //!   integer form: `Σ |own − predicted|` over cells where both are touched.
 //!
+//! - **TFLite.** [`tflite::Verdicts`] turns int8 softmax outputs into an
+//!   edge's F and C by summing their evidence; see that module.
+//!
 //! Not wired yet: the Aerial+ proposer itself (only its translator is used
 //! here), a declared Epi5 reading for a class, `lance-graph-nsl` (every type
 //! in it is float or string-keyed, so only its semantics are reproduced).
@@ -217,6 +220,8 @@ impl Field {
             .sum()
     }
 }
+
+pub mod tflite;
 
 #[cfg(test)]
 mod tests;
