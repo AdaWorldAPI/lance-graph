@@ -46,18 +46,30 @@ lance-graph-dt64 = { path = "../lance-graph-dt64", optional = true }
 # (`ogar_rbac::GroupRolePolicy`); `GroupRoles::from_policy` reads one
 # version of it. The directory supplies membership only.
 ogar-rbac = { git = "https://github.com/AdaWorldAPI/OGAR", branch = "main", optional = true }
+# Feature `land` only: a simulated version lands as resident thought writes
+# over the observed rows (W0), through thought-git `land` into
+# `persist_cycle` / `LanceCycleWriter`, the one canonical writer. No store is
+# linked here; the caller owns the writer.
+lance-graph-thought-git = { path = "../lance-graph-thought-git", features = ["land"], optional = true }
+lance-graph-planner = { path = "../lance-graph-planner", optional = true }
 # RFC 4518 string preparation (NFKC) for case-ignore LDAP matching.
 unicode-normalization = "0.1"
 # Full Unicode case folding (RFC 3454 B.2) for the same.
 unicase = "2"
 
 [dev-dependencies]
+tokio = { version = "1", features = ["rt", "time"] }
+tempfile = "3"
+# `tests/land.rs` only: the real canonical writer to land through.
+lance-graph = { path = "../lance-graph", default-features = false, features = ["planner", "ndarray-hpc"] }
+lance = { version = "15.*", default-features = false }
 lance-graph-dt64 = { path = "../lance-graph-dt64" }
 lance-graph-contract = { path = "../lance-graph-contract" }
 
 [features]
 rbac = ["dep:lance-graph-contract", "dep:ogar-rbac"]
 dt64 = ["dep:lance-graph-dt64", "dep:lance-graph-contract"]
+land = ["dep:lance-graph-thought-git", "dep:lance-graph-planner", "dep:lance-graph-contract"]
 
 # mask-risc names ndarray by its canonical git coordinate; point it at the
 # sibling checkout so this workspace has one ndarray identity and needs no
@@ -89,3 +101,7 @@ required-features = ["rbac"]
 [[test]]
 name = "membership_path"
 required-features = ["rbac"]
+
+[[test]]
+name = "land"
+required-features = ["land"]

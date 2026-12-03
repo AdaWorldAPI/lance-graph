@@ -44,6 +44,8 @@ pub mod dt64;
 mod exec;
 pub mod groups;
 pub mod image;
+#[cfg(feature = "land")]
+pub mod land;
 pub mod ldap;
 pub mod license;
 pub mod log;
