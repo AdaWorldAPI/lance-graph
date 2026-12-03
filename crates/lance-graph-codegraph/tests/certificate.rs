@@ -255,7 +255,8 @@ fn run_evidence_moves_the_certification_of_real_rows() {
 
 #[test]
 fn lanes_and_files_outside_the_format_are_refused() {
-    let lane_zero_mutant = variant("l0", "kaf1_main.runs.tsv", "B2\tmutant\t1", "B2\tmutant\t0");
+    // B0 relabelled a mutant, alone in lane 0: only the base-lane rule can refuse it.
+    let lane_zero_mutant = variant("l0", "kaf1_main.runs.tsv", "B0\tbase\t0", "B0\tmutant\t0");
     let shared = variant(
         "shared",
         "kaf1_main.runs.tsv",
