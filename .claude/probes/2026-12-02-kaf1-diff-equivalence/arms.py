@@ -3,7 +3,8 @@
 # ///
 """Apply one arm of the KAF-1 diff equivalence experiment to a checkout of lance-graph-thought-git.
 
-    python3 -I arms.py <crate dir> A0|M1|M2|M3|M4
+    python3 -I arms.py <crate dir> A0|M1|M2|M3|M4      (base 18cdd8c70)
+    python3 -I arms.py <crate dir> B0|B2|B4|B5|B6      (main after #2268, paged deltas)
 
 A0 changes nothing. Every edit's anchor must occur exactly once, so an arm whose edit no longer
 applies is an error, never a silent copy of the unmodified crate. See PREREGISTRATION.md.
@@ -84,6 +85,45 @@ ARMS = {
         ("Cargo.toml", "[features]\ndefault = []\n", "[features]\ndefault = []\nkaf1_m4 = []\n"),
     ],
 }
+
+
+# B5: PagedDeltas::remove leaves a tombstone with an all-zero word instead of releasing.
+B5_OLD = """        let Some(tile) = self.tiles.get_mut(t) else {
+            return;
+        };
+        tile.release(r);"""
+B5_NEW = """        let Some(tile) = self.tiles.get_mut(t) else {
+            return;
+        };
+        if let Some(slot) = tile.get_mut(r) {
+            *slot = RowDelta {
+                slots: 1 << 5,
+                words: vec![[0; 16]],
+            };
+            return;
+        }
+        tile.release(r);"""
+
+ARMS["B0"] = []
+ARMS["B2"] = ARMS["M2"]
+ARMS["B4"] = ARMS["M4"]
+ARMS["B5"] = [("src/spaces/paged.rs", B5_OLD, B5_NEW)]
+
+# B6 (added after the Codex review of #2272, not preregistered): `remove` releases the row, then
+# claims it again with a placeholder whose empty `words` vector is pushed a zero word afterwards.
+B6_NEW = """        let Some(tile) = self.tiles.get_mut(t) else {
+            return;
+        };
+        tile.release(r);
+        tile.claim(r, || {
+            let mut words = Vec::new();
+            words.push([0; 16]);
+            RowDelta {
+                slots: 1 << 5,
+                words,
+            }
+        });"""
+ARMS["B6"] = [("src/spaces/paged.rs", B5_OLD, B6_NEW)]
 
 
 def main() -> None:

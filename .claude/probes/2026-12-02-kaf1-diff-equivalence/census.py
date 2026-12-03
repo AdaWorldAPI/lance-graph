@@ -41,13 +41,23 @@ What it does, in order:
        the `&mut RowDelta` (no field write, no mutable reborrow, no escape).
      - anything else (`get_mut`, `entry`, `iter_mut`, `values_mut`, `extend`,
        a local callee, a trait method, a closure capture): UNPROVEN.
+   The map is either a `std` `HashMap` or, since #2268, the crate's own
+   `spaces::paged::PagedDeltas`, whose `insert` / `remove` / `retain` / `get`
+   are classified the same way. Its own code is then checked as a CONTAINER
+   SUMMARY (pattern-checked, not proved): K1 the generic `Level<T>` never names
+   `RowDelta` and is bounded only by `Fn*` / `Sized` / `Default`, so it can
+   only move values it was given; K2 the non-generic paged code writes a whole
+   `RowDelta` only in `insert`, unconditionally, from its value parameter, and
+   writes no `RowDelta` field, borrows no `kids` mutably and hands no
+   `&mut RowDelta` to a call; K3 every `RowDelta` it builds has `words` from
+   `Vec::new` (no word, so no zero word).
 4. Check the two producers BY PATTERN (not proved): `between` pushes only inside
    the then-branch of a switch on `x != 0` (single definition); `restrict`
    pushes only copies of `self.words[..]`.
 5. Verdict: PROVED iff every writer is SAFE and both producer patterns pass,
    else UNKNOWN with every reason. DISPROVED is never printed.
 
-Usage: python3 -I census.py <file.llbc> [--disable retain-closures|insert-provenance|producer-guard|restrict-receiver]
+Usage: python3 -I census.py <file.llbc> [--disable retain-closures|insert-provenance|producer-guard|restrict-receiver|container-summary]
 """
 import gc
 import json
@@ -58,7 +68,7 @@ from collections import defaultdict
 MUT_KINDS = ("Mut", "TwoPhaseMut", "UniqueImmutable")
 # empty-map constructors: a map built by one of these holds no delta at all
 EMPTY_MAP_CTORS = ("new", "default", "with_capacity", "with_hasher", "with_capacity_and_hasher")
-DISABLES = ("retain-closures", "insert-provenance", "producer-guard", "restrict-receiver")
+DISABLES = ("retain-closures", "insert-provenance", "producer-guard", "restrict-receiver", "container-summary")
 
 
 # ---------------------------------------------------------------- LLBC access
@@ -228,15 +238,23 @@ class Cx:
         self.names = {it["key"]["Fun"]: name_of(it["value"]) for it in t["item_names"] if "Fun" in it["key"]}
         self.raw_names = {it["key"]["Fun"]: it["value"] for it in t["item_names"] if "Fun" in it["key"]}
         self.type_names = {it["key"]["Type"]: name_of(it["value"]) for it in t["item_names"] if "Type" in it["key"]}
+        self.trait_names = {it["key"]["TraitDecl"]: name_of(it["value"]) for it in t["item_names"]
+                            if "TraitDecl" in it["key"]}
         self.types = {x["def_id"]: x for x in t["type_decls"] if x}
+        self.trait_impls = {x["def_id"]: x for x in t["trait_impls"] if x}
         self.decls = {f["def_id"]: f for f in t["fun_decls"] if f}
         self.local = {fid for fid, n in self.names.items() if n.startswith(self.crate + "::") and fid in self.decls
                       and isinstance(self.decls[fid].get("body"), dict) and "Structured" in self.decls[fid]["body"]}
         self.table = self._type(self.crate + "::spaces::Table")
         self.rowdelta = self._type(self.crate + "::spaces::RowDelta")
         self.deltas_idx = self.words_idx = None
+        self.paged = self._type(self.crate + "::spaces::paged::PagedDeltas")
+        self.level = self._type(self.crate + "::spaces::paged::Level")
+        self.deltas_ty = None
         if self.table is not None:
             self.deltas_idx = self._field(self.table, "deltas")
+            if self.deltas_idx is not None:
+                self.deltas_ty = adt_id(self.types[self.table]["kind"]["Struct"][self.deltas_idx]["ty"])
         if self.rowdelta is not None:
             self.words_idx = self._field(self.rowdelta, "words")
         self.fns = {}
@@ -250,8 +268,8 @@ class Cx:
         # closure body -> (caller Fn, the Option operand whose payload the closure receives),
         # set when an `and_then` / `map` call is traced into its closure
         self.bind = {}
-        # retain closure bodies: field 1 of their argument tuple is a stored delta
-        self.stored_arg = set()
+        # retain closure body -> the field of its argument tuple that is the stored delta
+        self.stored_arg = {}
 
     def _type(self, name):
         hits = [i for i, n in self.type_names.items() if n == name]
@@ -302,6 +320,23 @@ class Cx:
     def is_local_name(self, n):
         return n.startswith(self.crate + "::")
 
+    def impl_adt(self, fid):
+        """The ADT of the impl block a function (or a closure inside one) belongs to."""
+        for e in self.raw_names.get(fid, []):
+            if "Impl" in e and isinstance(e["Impl"], dict) and "Ty" in e["Impl"]:
+                return adt_id(e["Impl"]["Ty"]["skip_binder"])
+            if "Impl" in e and isinstance(e["Impl"], dict) and "Trait" in e["Impl"]:
+                ti = self.trait_impls.get(e["Impl"]["Trait"])
+                tys = ti["impl_trait"]["generics"]["types"] if ti else []
+                return adt_id(tys[0]) if tys else None
+        return None
+
+    def is_container_method(self, fid, name):
+        """A method of the map type `deltas` holds: std HashMap, or the local PagedDeltas."""
+        if self.deltas_ty is not None and self.deltas_ty == self.paged:
+            return fid in self.local and self.impl_adt(fid) == self.paged
+        return (not self.is_local_name(name)) and ("hash::map" in name or "hashbrown" in name)
+
     def is_producer(self, fid):
         """A local `RowDelta::between` / `RowDelta::restrict`: an inherent method of
         RowDelta that returns an Option<RowDelta>."""
@@ -334,7 +369,7 @@ def trace_local(cx, fx, local, elems, seen):
     out = []
     if local == 2 and fx.arg_count == 2 and elems:
         # a closure's arguments arrive as one tuple in local 2
-        if fx.fid in cx.stored_arg and elems[0] == ("F", None, 1):
+        if fx.fid in cx.stored_arg and elems[0] == ("F", None, cx.stored_arg[fx.fid]):
             return []  # the delta a `retain` closure is handed: stored, canonical by induction
         if fx.fid in cx.bind and elems[0] == ("F", None, 0):
             cfx, opt = cx.bind[fx.fid]
@@ -407,8 +442,8 @@ def trace_call(cx, fx, call, elems, seen):
         if "restrict-receiver" in cx.disabled or not call["args"]:
             return []
         return [f"restrict receiver: {p}" for p in trace_operand(cx, fx, call["args"][0], (("D",),), seen)]
-    if short == "get" and len(call["args"]) == 2 and not cx.is_local_name(name) \
-            and ("hash::map" in name or "btree" in name) and borrows_stored_map(cx, fx, call["args"][0]):
+    if short == "get" and len(call["args"]) == 2 and cx.is_container_method(fid, name) \
+            and borrows_stored_map(cx, fx, call["args"][0]):
         return []  # a delta read from the stored map: canonical by induction over the writers
     if name.startswith("core::option::") and short in ("and_then", "map") and len(call["args"]) == 2:
         body = closure_body(cx, fx, call["args"][1])
@@ -481,8 +516,12 @@ def analyse_retain_closure(cx, body_fid):
     """Problems (empty = SAFE) for a `retain` closure."""
     fx = cx.fn(body_fid)
     rd = cx.rowdelta
-    cx.stored_arg.add(body_fid)
     sig = cx.decls[body_fid]["signature"]["inputs"]
+    tup = T(fx.locals[2]["ty"]) if 2 in fx.locals else None
+    parts = tup["Adt"]["generics"]["types"] if isinstance(tup, dict) and "Adt" in tup else []
+    hits = [i for i, ty in enumerate(parts) if is_mut_ref_to(ty, rd)]
+    if len(hits) == 1:
+        cx.stored_arg[body_fid] = hits[0]
     if not any(mentions_adt(t, rd) and "Mut" in json.dumps(t) for t in sig):
         return [f"{cx.disp(body_fid)}: no &mut RowDelta in the closure signature (shape not understood)"]
     problems, writes = [], 0
@@ -592,7 +631,8 @@ def construct_record(cx, fx, operand, st):
             probs.append("the deltas operand has no definition")
         for dest, kind, payload, _ in defs:
             fid, name, short = cx.callee(payload) if kind == "call" else (None, "<assign>", "<assign>")
-            if dest or kind != "call" or short not in EMPTY_MAP_CTORS or cx.is_local_name(name):
+            own = kind == "call" and cx.is_local_name(name) and cx.is_container_method(fid, name)
+            if dest or kind != "call" or short not in EMPTY_MAP_CTORS or (cx.is_local_name(name) and not own):
                 probs.append(f"the deltas operand is not a fresh empty map ({name})")
     return dict(fx=fx, st=st, callee="<construct Table>", verdict="UNPROVEN" if probs else "SAFE",
                 reason="; ".join(probs) if probs else "a new Table starts from a fresh empty map")
@@ -673,7 +713,7 @@ def follow_borrow(cx, fx, dest, st0, raw):
 def classify_call(cx, fx, c, argi, st):
     fid, name, short = cx.callee(c)
     rec = dict(fx=fx, st=st, callee=short)
-    std_map = (not cx.is_local_name(name)) and argi == 0 and ("hash::map" in name or "hashbrown" in name)
+    std_map = argi == 0 and cx.is_container_method(fid, name)
     if not std_map:
         rec.update(verdict="UNPROVEN", reason=f"unanalysed mutable access: {name} receives the deltas map")
     elif short in ("remove", "clear"):
@@ -701,6 +741,106 @@ def classify_call(cx, fx, c, argi, st):
     else:
         rec.update(verdict="UNPROVEN", reason=f"unanalysed mutable access: {short}")
     return rec
+
+
+def param_or_move_of(fx, local, param):
+    """`local` is `param`, or a temporary whose only definition is a plain move of it."""
+    if local == param:
+        return True
+    defs = fx.defs.get(local, [])
+    if len(defs) != 1 or defs[0][0] or defs[0][1] != "assign":
+        return False
+    rv = defs[0][2]
+    src = op_place(rv["Use"][0]) if "Use" in rv else None
+    return src is not None and "Projection" not in src["kind"] and root_local(src) == param and "Move" in rv["Use"][0]
+
+
+# --------------------------------------------------------- container summary
+FN_TRAITS = ("core::ops::function::Fn", "core::ops::function::FnMut", "core::ops::function::FnOnce",
+             "core::marker::Sized", "core::default::Default")
+
+
+def check_container(cx):
+    """PATTERN, not proved: the local map type can only hold what `insert` was given,
+    placeholders without words, and what a `retain` closure leaves. K1..K3 in the
+    module docstring. Returns (ok, why)."""
+    rd, prefix = cx.rowdelta, cx.crate + "::spaces::paged::"
+    fids = [f for f in sorted(cx.local) if cx.names[f].startswith(prefix)]
+    level = [f for f in fids if cx.impl_adt(f) == cx.level]
+    other = [f for f in fids if cx.impl_adt(f) != cx.level]
+    kids_idx = cx._field(cx.level, "kids") if cx.level is not None else None
+    bad = []
+    if not level or kids_idx is None:
+        return False, "Level<T> or its kids field not found (the summary cannot be matched)"
+    # K1: parametric Level code
+    for f in level:
+        fx, d = cx.fn(f), cx.decls[f]
+        if any(mentions_adt(l["ty"], rd) for l in fx.locals.values()):
+            bad.append(f"K1 {cx.disp(f)}: names RowDelta")
+        for cl in d.get("generics", {}).get("trait_clauses", []):
+            tr = cl.get("trait_") or cl.get("trait") or {}
+            tid = (tr.get("skip_binder") or tr).get("id") if isinstance(tr, dict) else None
+            tn = cx.trait_names.get(tid, f"trait{tid}")
+            if tn not in FN_TRAITS:
+                bad.append(f"K1 {cx.disp(f)}: bounded by {tn}")
+    insert = [f for f in other if cx.names[f].endswith("::insert") and cx.fn(f).arg_count == 3]
+    stored_from_param = 0
+    for f in other:
+        fx, where = cx.fn(f), cx.disp(f)
+        for e in fx.flat:
+            k, st = e["kind"], e["st"]
+            if not isinstance(k, dict):
+                continue
+            ln = f"{where}:{fx.span(st)}"
+            dests = []
+            if "Assign" in k:
+                dests.append((k["Assign"][0], k["Assign"][1]))
+                rv = k["Assign"][1]
+                for rk in ("Ref", "RawPtr"):
+                    if rk in rv and (rk == "RawPtr" or rv[rk].get("kind") in MUT_KINDS):
+                        _, steps = steps_of(rv[rk]["place"])
+                        for el, inner in steps:
+                            if isinstance(el, dict) and "Field" in el and adt_id(inner["ty"]) in (rd, cx.level) \
+                                    and (adt_id(inner["ty"]) == rd or el["Field"][1] == kids_idx):
+                                bad.append(f"K2 {ln}: mutable borrow into a RowDelta or Level.kids")
+                if "Aggregate" in rv:
+                    kd = rv["Aggregate"][0]
+                    if isinstance(kd, dict) and "Adt" in kd and kd["Adt"][0].get("id") == rd:
+                        w = rv["Aggregate"][1][cx.words_idx]
+                        wp = op_place(w)
+                        defs = fx.defs.get(root_local(wp), []) if wp is not None and "Projection" not in wp["kind"] else []
+                        # the empty vector must also never be borrowed mutably (a `push` through a
+                        # borrow leaves the `Vec::new` definition in place)
+                        ok = bool(defs) and root_local(wp) not in fx.mut_borrowed \
+                            and all(kind == "call" and cx.callee(pl)[2] == "new" and "vec" in cx.callee(pl)[1]
+                                    for _, kind, pl, _ in defs)
+                        if not ok:
+                            bad.append(f"K3 {ln}: a RowDelta is built with words not from Vec::new")
+            elif "Call" in k:
+                c = k["Call"]["call"]
+                dests.append((c["dest"], None))
+                for a in c["args"]:
+                    ap = op_place(a)
+                    if ap is not None and is_mut_ref_to(ap["ty"], rd):
+                        bad.append(f"K2 {ln}: a &mut RowDelta is passed to {cx.callee(c)[1]}")
+            for dest, rv in dests:
+                _, steps = steps_of(dest)
+                if any(isinstance(el, dict) and "Field" in el and adt_id(inner["ty"]) == rd for el, inner in steps):
+                    bad.append(f"K2 {ln}: write to a RowDelta field")
+                elif steps and steps[-1][0] == "Deref" and adt_id(dest["ty"]) == rd and T(dest["ty"]).get("Adt"):
+                    src = op_place(rv["Use"][0]) if rv is not None and "Use" in rv else None
+                    from_param = src is not None and "Projection" not in src["kind"] and param_or_move_of(fx, root_local(src), 3)
+                    if f in insert and from_param and not e["parents"]:
+                        stored_from_param += 1
+                    else:
+                        bad.append(f"K2 {ln}: a whole RowDelta is written (only insert may, from its parameter)")
+    if len(insert) != 1 or stored_from_param < 1:
+        bad.append(f"K2: expected one insert storing its parameter, found {len(insert)} insert(s), "
+                   f"{stored_from_param} store(s)")
+    if bad:
+        return False, "; ".join(sorted(set(bad)))
+    return True, (f"K1 {len(level)} Level<T> functions parametric; K2 {len(other)} other paged functions, "
+                  f"one whole-RowDelta write (insert, from its parameter); K3 placeholders have no words")
 
 
 # ----------------------------------------------------------------- producers
@@ -879,6 +1019,15 @@ def run(llbc, disabled=()):
         prods.append(("PRODUCER", cx.disp(fids[0]), "PASS" if ok else "FAIL", f"PATTERN-CHECKED, not proved: {why}"))
         if not ok:
             reasons.append(f"producer {cx.disp(fids[0])}: {why}")
+    if cx.deltas_ty is not None and cx.deltas_ty == cx.paged:
+        if "container-summary" in cx.disabled:
+            ok, why = True, "DISABLED container-summary: not checked"
+        else:
+            ok, why = check_container(cx)
+        prods.append(("CONTAINER", "spaces::paged::PagedDeltas", "PASS" if ok else "FAIL",
+                      f"PATTERN-CHECKED, not proved: {why}"))
+        if not ok:
+            reasons.append(f"container PagedDeltas: {why}")
     return cx, rows, prods, reasons, time.perf_counter() - t0
 
 
@@ -893,7 +1042,7 @@ def main(argv):
         del args[i:i + 2]
     if len(args) != 1:
         sys.exit("usage: python3 -I census.py <file.llbc> "
-                 "[--disable retain-closures|insert-provenance|producer-guard|restrict-receiver]")
+                 "[--disable retain-closures|insert-provenance|producer-guard|restrict-receiver|container-summary]")
     gc.disable()  # the LLBC is millions of long-lived objects: cyclic GC only costs time
     with open(args[0]) as fh:
         llbc = json.load(fh)

@@ -79,12 +79,68 @@ the analysis itself is under 0.06 s.
 - **`self.words[k]` is a call, not a projection** in this LLBC (`Index::index` then a copy); the
   `restrict` pattern accepts both.
 
+## Main after #2268: paged deltas
+
+Preregistered in the addendum to `PREREGISTRATION.md` (committed before these runs). #2268 replaced
+the `HashMap` behind `Table.deltas` with `PagedDeltas`, a two-level rank-packed tree over a generic
+`Level<T>`, and added a writer (`write_parallel`). The census now follows writes into the container
+and checks its code as a summary (K1–K3 in `census.py`'s docstring; PATTERN-CHECKED, not proved).
+
+| arm | change (base `0126938d3`) | census | oracle (`kaf1_equiv.rs`) | preregistered | match |
+|---|---|---|---|---|---|
+| B0 | none | PROVED; 6 writers SAFE (incl. `write_parallel`'s insert and remove), both producers PASS, container PASS | no divergence | PROVED / none | yes |
+| B2 | M2 on paged deltas | UNKNOWN: insert at `spaces.rs:836` derives from parameter `_4` | injected zero word: rows equal, `diff` reports row 2 | UNKNOWN / divergence | yes |
+| B4 | M4 on paged deltas | UNKNOWN: `restrict` receiver at `spaces.rs:837` derives from parameter `_4` | injected zero word survives `restrict`: rows equal, `diff` reports row 2 | UNKNOWN / divergence | yes |
+| B5 | `PagedDeltas::remove` leaves a tombstone with an all-zero word | UNKNOWN: container K2 and K3 at `paged.rs:166` | divergence at iteration 6: rows equal, `diff` reports row 2 | UNKNOWN / divergence | yes |
+| B6 † | `remove` releases, then re-claims the row with a placeholder whose `Vec::new` words get a zero word pushed | UNKNOWN: container K3 at `paged.rs:169` | divergence at iteration 3: `diff` reports row 6 beyond the row comparison | — | — |
+
+† **Not preregistered.** B6 follows the Codex review of #2272: K3 accepted a placeholder's `words`
+when its only definition was `Vec::new`, but a `push` through a borrow mutates it without a new
+definition. On B6 as written Charon moves the vector into a temporary before building the
+`RowDelta`, so the old rule already refused it, for the wrong reason. Pointing that aggregate at the
+`Vec::new` local itself (in memory) made the old summary PASS. K3 now also refuses a `words` local
+that is ever borrowed mutably; the in-memory variant then FAILs, and every arm keeps its verdict.
+
+Disable: `container-summary` on B5 turns UNKNOWN into PROVED while execution still diverges, so the
+summary is load-bearing.
+
+**F6 fired on the first run:** B0 read UNKNOWN, for the three census shapes described below; it reads
+PROVED only after the census was corrected to read them. The table is the corrected census, run on
+every arm after the correction. F7 and F8 did not fire.
+
+**Extraction needed a flag.** Without it, Charon exhausted the 14.3 GB memory limit on the whole crate,
+on `spaces`, and on each of `reads` and `branch` alone. `paged` alone extracted, at 544 MB, 464 MB of
+it the declaration of `PagedDeltas::values`: its `impl Iterator` type is expanded in full and carries
+marker-trait clauses (`Sized`, `Send`, `Sync`) at every nesting level. `--hide-marker-traits` takes
+`paged` to 2.9 MB and the whole crate to 60 MB. The census reads no marker trait (K1 accepts `Sized`),
+and A0 re-extracted with the flag (15.5 MB, against 212 MB) gives census output identical line for
+line. Two dead ends, recorded so they are not retried: making `write_parallel` opaque does not help,
+and `--opaque` cannot name a method of an inherent impl (Charon's matcher returns `false` for that
+case without a warning); a `_` glob reaches it, but the hidden type stays in the signature (87 MB).
+
+**The census met three LLBC shapes it had not seen** on the first B0 run (UNKNOWN before the fix):
+trait clauses are under `trait_`, so K1 read every bound as unknown; Charon moves `insert`'s parameter
+into a temporary before the store, so K2 found no store; `open_table` builds the map with the derived
+`PagedDeltas::default`, whose impl is named by trait, so it was not recognised as the container's own
+constructor. Each is read as extracted now. Accepting the container's constructor is covered by the
+summary: paged code builds a `RowDelta` only as a placeholder with no words (K3), so a fresh container
+holds nothing non-canonical. A0–M4 keep their verdicts.
+
+| step (B arms, reported, not gates) | cost |
+|---|---|
+| Charon extraction, whole crate, warm | 6,144,000 – 6,464,000 µs |
+| Charon extraction, first run in a fresh worktree | 17,682,000 µs |
+| LLBC size | 60 MB |
+| census analysis, excluding JSON load | 42,000 – 44,000 µs |
+
 ## Open
 
 - The producers are pattern-checked. A proof that `between` never stores a zero word needs the
   word's byte-OR relation (a Verus lemma over the code, or an abstract interpretation step).
 - The `retain`-closure rule was not exercised by a real arm.
 - Test-only writers (`cfg(test)` in `reads.rs`) are outside the library LLBC and are a declared gap.
+- The container summary K1–K3 is a pattern over `paged.rs`, not a proof; a new container method
+  that writes a whole `RowDelta` anywhere but `insert` is refused, not analysed.
 - The census is a probe script over one crate's LLBC (no Codegraph row kind); it is not incremental:
   each edit costs a full re-extraction of the crate.
 
@@ -92,9 +148,9 @@ the analysis itself is under 0.06 s.
 
 ```sh
 P=.claude/probes/2026-12-02-kaf1-diff-equivalence; CRATE=<worktree>/crates/lance-graph-thought-git
-python3 -I $P/arms.py $CRATE M1          # or A0 / M2 / M3 / M4; revert with git checkout between arms
+python3 -I $P/arms.py $CRATE M1          # A0..M4 on 18cdd8c70, B0/B2/B4/B5 on 0126938d3; git checkout between arms
 (cd $CRATE && <charon c69e231>/charon/target/release/charon cargo --no-dedup-serialized-ast \
-   --dest-file /tmp/M1.llbc -- --lib)
-python3 -I $P/census.py /tmp/M1.llbc [--disable insert-provenance|producer-guard|retain-closures|restrict-receiver]
+   --hide-marker-traits --dest-file /tmp/M1.llbc -- --lib)   # the flag is required on 0126938d3
+python3 -I $P/census.py /tmp/M1.llbc [--disable insert-provenance|producer-guard|retain-closures|restrict-receiver|container-summary]
 cp $P/kaf1_equiv.rs $CRATE/tests/ && (cd $CRATE && cargo test --test kaf1_equiv [--features kaf1_m2|kaf1_m3|kaf1_m4])
 ```
