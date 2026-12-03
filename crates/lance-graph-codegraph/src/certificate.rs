@@ -376,3 +376,62 @@ pub fn open(dir: &Path, name: &str) -> Result<Vec<Certificate>, CertificateRefus
     }
     Ok(out)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const HEAD: &str =
+        "#version 1\n#schema arm\tkind\tlane\tpreregistered\toracle_agrees\tintervention\n";
+
+    fn runs(rows: &str) -> Result<Vec<Run>, CertificateRefusal> {
+        parse_runs("r.tsv", &format!("{HEAD}{rows}"))
+    }
+
+    #[test]
+    fn a_well_formed_runs_file_parses() {
+        let r = runs("A\tbase\t0\ttrue\tfalse\ttrue\nB\tmutant\t7\tfalse\ttrue\tfalse\n")
+            .expect("runs");
+        assert_eq!(r.len(), 2);
+        assert_eq!((r[1].lane, r[1].base, r[1].oracle_agrees), (7, false, true));
+    }
+
+    #[test]
+    fn a_bad_version_is_refused() {
+        let text = HEAD.replacen("#version 1", "#version 2", 1);
+        assert_eq!(
+            parse_runs("r.tsv", &text).map(|_| ()),
+            Err(CertificateRefusal::Version("r.tsv".into()))
+        );
+    }
+
+    #[test]
+    fn a_wrong_field_count_names_its_line() {
+        assert_eq!(
+            runs("A\tbase\t0\ttrue\ttrue\ttrue\nB\tmutant\t1\ttrue\ttrue\n").map(|_| ()),
+            Err(CertificateRefusal::Field {
+                file: "r.tsv".into(),
+                line: 4
+            })
+        );
+    }
+
+    #[test]
+    fn a_boolean_outside_true_and_false_is_refused() {
+        assert_eq!(
+            runs("A\tbase\t0\ttrue\tyes\ttrue\n").map(|_| ()),
+            Err(CertificateRefusal::Field {
+                file: "r.tsv".into(),
+                line: 3
+            })
+        );
+    }
+
+    #[test]
+    fn a_repeated_arm_name_is_refused_even_in_another_lane() {
+        assert!(matches!(
+            runs("A\tbase\t0\ttrue\ttrue\ttrue\nB\tmutant\t1\ttrue\ttrue\ttrue\nB\tmutant\t2\ttrue\ttrue\ttrue\n"),
+            Err(CertificateRefusal::LaneAssignment(_))
+        ));
+    }
+}
