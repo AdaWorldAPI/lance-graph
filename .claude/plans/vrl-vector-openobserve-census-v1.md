@@ -564,16 +564,16 @@ Sequencing. S1 is next. It is the only slice that should start before the operat
 
 Sequencing as of 2026-12-03: S1, S2, S3 and Q1 shipped; Q3 decided. Next: the `advance_lanes` width change, then S9 and S4.
 
-Sequencing update 2026-12-03 (later): the `advance_lanes` width change shipped (#2283); S9's landing half shipped (#2284, `MapLog::land_if_agreed`); its comparison half (replay and per-window SQL) is open. S10 waits on Q5.
+Sequencing update 2026-12-03 (later): the `advance_lanes` width change shipped (#2283); S9's landing half shipped (#2284, `MapLog::land_if_agreed`); its comparison half (replay and per-window SQL) is open. S10 is ready.
 
 ### S10: Dimension lookup in `lance-graph-vrl` (added 2026-12-03)
 
-- Goal: VRL's enrichment lookup (`get_enrichment_table_record!`) lowered as an XVERWEIS over two classes in one BindStore: the fact's key lane resolves to dimension positions under the dimension's frame, and the dimension's fields are read at those positions as the last step (`Recipe::rows_at`, positional `Rows`). One result reads both registers; no joined row is built before the returned cells.
-- Owner: lance-graph (`lance-graph-vrl`; positions from intake's `live_positions_for_keys`, or the cube's coordinate map within one tile).
-- Acceptance: a match reads the dimension's fields; no match reads them as absent (OpenObserve answers an empty object, `src/transform/src/enrichment.rs:47-57`); a duplicate dimension key follows Q5; a dimension frame that moved is refused; dimension lanes are borrowed only for output columns that ask for them.
-- Ablation: drop the duplicate check, which must turn its test red.
+- Goal: the fact-to-dimension lookup as the XVERWEIS of D-METHOD-COORDINATE-1 (`docs/plans/d-bagop-xverweis-polyfill-v1.md`): a DT64 `MethodRef` over two classes in one BindStore. The fact's key lane resolves to the dimension's coordinate under the dimension's frame, and the dimension's fields are read there as the last step (`Recipe::rows_at`, positional `Rows`). One result reads both registers; no joined row is built before the returned cells.
+- The relation is many-to-one. OpenObserve tables are per tenant, and an identity key (`objectGUID`, `userPrincipalName`) is immutable and unique within the tenant's table, so every fact reference resolves to exactly one coordinate or to not-found. Millions of log events referencing one identity is the normal case, not an ambiguity. No ambiguity or mutability case is modelled unless a test case shows it occurring.
+- Not the same shape: the message relation keyed by (sender time × Message-ID) has several entries per key by design (receive, deliver). That multiplicity is the data: it is kept as a Bag (D-METHOD-COORDINATE-1 §3, "a method that counts occurrences preserves Bag multiplicity"), the event kind is a field of each entry, and no entry is ever dropped to make the key unique. Each entry's actor still resolves to exactly one identity through the S10 lookup.
+- Owner: lance-graph (`lance-graph-vrl`; coordinates from intake's `live_positions_for_keys`, or the cube's coordinate map within one tile).
+- Acceptance: a reference reads the dimension's fields; a reference with no identity reads them as absent; a dimension frame that moved is refused; many fact rows sharing one key read the same coordinate; dimension lanes are borrowed only for output columns that ask for them.
 - Not in scope: `find_enrichment_table_records!` (many rows), date conditions, case-insensitive match.
-- Depends on: Q5.
 
 ## 12a. The model: medallion over the register contract (added 2026-12-03)
 
@@ -620,7 +620,6 @@ So every carrier is `u64` words and one fold algebra covers them: mask-risc over
 | Q2 | Which VRL version is normative: Vector's 7738f74 or OpenObserve's 0.31.0 | Vector's; test both; report drift |
 | Q3 | Where the intake adapter crate lives: an extension of `lance-graph-intake`, or a new crate in lance-graph (`paperless-rs` owns only Dockerfile and settings) | DECIDED 2026-12-03: extend `lance-graph-intake`, which owns the field bindings (D-RSP-5); a new crate would be a second owner |
 | Q4 | Datadog trace redirection is unverified on the agent side | keep traces out of slice 1; verify with a real Agent in S6 before claiming support |
-| Q5 | S10, a dimension key that matches several rows: upstream VRL errors; OpenObserve returns the first row in table order (`src/transform/src/enrichment.rs:56`) | refuse a dimension with duplicate keys at registration, so it never backs a gold recipe or a nightly comparison; follow OpenObserve's empty answer for no match |
 | Q2 (reopened 2026-12-03) | OpenObserve runs VRL itself at ingest and is the nightly oracle (section 0a), so its 0.31 semantics are the ones S9 compares against | run the differential harness against OpenObserve's pin as well as Vector's; operator to restate which is normative |
 
 ## Appendix A: the probe program
