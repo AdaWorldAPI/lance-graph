@@ -71,8 +71,6 @@
 //! the block costs nothing and keeps the row canon-shaped for the day it is
 //! (RESERVE, DON'T RECLAIM).
 
-use std::collections::{HashMap, HashSet};
-use std::sync::OnceLock;
 
 use crate::canonical_node::{NodeGuid, NodeRow};
 
@@ -528,25 +526,19 @@ impl AlphaMask {
 
 /// The **address space** of an overlay, derived from a base spine.
 ///
-/// Holds no rows. The [`HashSet`] is a lookup index over keys the base spine
-/// already owns — the allocation itself costs nothing on disk and is never
-/// written: it IS the base dataset's key column, read through a borrow.
+/// Holds no rows and hashes nothing. An address resolves to its base ordinal
+/// by binary search over the key facet: directly over the base when the base
+/// is already key-sorted, else over one sorted position table (the global →
+/// local inversion: base positions ordered by key, `u32` each). That table is
+/// the only thing materialized, built once; the base slice is immutable for
+/// the allocation's lifetime, so it never goes stale.
 pub struct AlphaAllocation<'a> {
     base: &'a [NodeRow],
-    addrs: HashSet<AlphaAddr>,
-    /// The addr → base-ordinal projection, built **lazily, once**.
-    ///
-    /// The base slice is immutable for the allocation's whole lifetime, so
-    /// this index can never go stale — which is exactly what licenses caching
-    /// it. The MUTABLE readings (which ordinals are claimed) are never cached;
-    /// they are recomputed from the overlay on demand. Cache the immutable
-    /// projection, recompute the mutable reading — that split is the whole
-    /// invalidation story, because it leaves nothing to invalidate.
-    ///
-    /// `OnceLock`, not `OnceCell`: the extra `Sync` costs nothing here and
-    /// keeps the allocation usable behind a shared reference in async
-    /// contexts (`write_alpha_overlay` already crosses an `await`).
-    ordinals: OnceLock<HashMap<AlphaAddr, u32>>,
+    /// Base positions ordered by key bytes. Empty when `base` is key-sorted
+    /// already, in which case the position is the identity.
+    by_key: Box<[u32]>,
+    /// Distinct keys, counted once over the sorted order.
+    distinct: usize,
 }
 
 impl<'a> AlphaAllocation<'a> {
@@ -554,12 +546,44 @@ impl<'a> AlphaAllocation<'a> {
     /// `medcare_cohorts::obo_store::store().node_rows()`.
     #[must_use]
     pub fn over(base: &'a [NodeRow]) -> Self {
-        let addrs = base.iter().map(|r| r.key).collect();
-        Self {
+        let sorted = base
+            .windows(2)
+            .all(|w| w[0].key.as_bytes() <= w[1].key.as_bytes());
+        let by_key: Box<[u32]> = if sorted {
+            Box::default()
+        } else {
+            let mut t: Vec<u32> = (0..base.len())
+                .map(|i| u32::try_from(i).unwrap_or(u32::MAX))
+                .collect();
+            // Stable: equal keys keep base order, so the last one is the
+            // highest position (the reading `ordinal` returns).
+            t.sort_by(|&a, &b| {
+                base[a as usize]
+                    .key
+                    .as_bytes()
+                    .cmp(base[b as usize].key.as_bytes())
+            });
+            t.into_boxed_slice()
+        };
+        let mut a = Self {
             base,
-            addrs,
-            ordinals: OnceLock::new(),
-        }
+            by_key,
+            distinct: 0,
+        };
+        a.distinct = (0..base.len())
+            .filter(|&i| i == 0 || a.key_in_order(i) != a.key_in_order(i - 1))
+            .count();
+        a
+    }
+
+    /// The key at sorted position `i`.
+    fn key_in_order(&self, i: usize) -> &[u8; 16] {
+        let p = if self.by_key.is_empty() {
+            i
+        } else {
+            self.by_key[i] as usize
+        };
+        self.base[p].key.as_bytes()
     }
 
     /// The base-slice ordinal of `addr`, or [`None`] for a foreign address.
@@ -568,20 +592,31 @@ impl<'a> AlphaAllocation<'a> {
     /// canonical, re-derivable coordinate this allocation has. It is NOT an
     /// insertion order and NOT a claim order; those are properties of an
     /// overlay, and an ordinal that depended on either would make every mask
-    /// meaningless across overlays.
+    /// meaningless across overlays. A key that occurs twice in the base
+    /// resolves to its last position.
     #[must_use]
     pub fn ordinal(&self, addr: AlphaAddr) -> Option<u32> {
-        self.ordinal_index().get(&addr).copied()
-    }
-
-    fn ordinal_index(&self) -> &HashMap<AlphaAddr, u32> {
-        self.ordinals.get_or_init(|| {
-            self.base
-                .iter()
-                .enumerate()
-                .map(|(i, r)| (r.key, u32::try_from(i).unwrap_or(u32::MAX)))
-                .collect()
-        })
+        let want = addr.as_bytes();
+        let mut lo = 0usize;
+        let mut hi = self.base.len();
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            if self.key_in_order(mid) <= want {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        if lo == 0 || self.key_in_order(lo - 1) != want {
+            return None;
+        }
+        let i = lo - 1;
+        let p = if self.by_key.is_empty() {
+            i
+        } else {
+            self.by_key[i] as usize
+        };
+        u32::try_from(p).ok()
     }
 
     /// A mask with exactly the given addresses set — how a COLD expected
@@ -610,19 +645,19 @@ impl<'a> AlphaAllocation<'a> {
     /// How many addresses exist. Never how many rows the overlay holds.
     #[must_use]
     pub fn len(&self) -> usize {
-        self.addrs.len()
+        self.distinct
     }
 
     /// Whether the allocation is empty.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.addrs.is_empty()
+        self.base.is_empty()
     }
 
     /// Whether `addr` is an address of this spine.
     #[must_use]
     pub fn contains(&self, addr: AlphaAddr) -> bool {
-        self.addrs.contains(&addr)
+        self.ordinal(addr).is_some()
     }
 
     /// The base rows, borrowed — read-only, by construction.
@@ -638,7 +673,9 @@ impl<'a> AlphaAllocation<'a> {
 pub struct AlphaOverlay<'a> {
     alloc: AllocRef<'a>,
     claimed: Vec<NodeRow>,
-    at: HashMap<AlphaAddr, usize>,
+    /// `(base ordinal, index into claimed)`, sorted by ordinal: the claimed
+    /// rows' own position table, searched, never hashed.
+    at: Vec<(u32, u32)>,
     cycle: u32,
 }
 
@@ -648,8 +685,8 @@ pub struct AlphaOverlay<'a> {
 /// The borrowed arm exists for the parallel fan-out
 /// ([`crate::alpha_tunnel`]): ten lanes over the same spine must not mean ten
 /// copies of the address set. Allocating is defined as costing *zero rows* —
-/// ten `HashSet`s of every address in the base would contradict that in the
-/// one place it is supposed to hold.
+/// ten copies of the position table would contradict that in the one place it
+/// is supposed to hold.
 ///
 /// Every read goes through [`Deref`], so `AlphaOverlay`'s own code is unchanged
 /// and cannot tell the two arms apart — which is what keeps this additive.
@@ -678,7 +715,7 @@ impl<'a> AlphaOverlay<'a> {
         Self {
             alloc: AllocRef::Borrowed(alloc),
             claimed: Vec::new(),
-            at: HashMap::new(),
+            at: Vec::new(),
             cycle,
         }
     }
@@ -689,7 +726,7 @@ impl<'a> AlphaOverlay<'a> {
         Self {
             alloc: AllocRef::Owned(alloc),
             claimed: Vec::new(),
-            at: HashMap::new(),
+            at: Vec::new(),
             cycle,
         }
     }
@@ -705,22 +742,24 @@ impl<'a> AlphaOverlay<'a> {
     /// spine. A revisit is **not** an error: it returns the first visit's `seq`
     /// with `fresh: false` and leaves the stored row untouched.
     pub fn claim(&mut self, addr: AlphaAddr, rung: u8) -> Result<AlphaClaim, AlphaError> {
-        if let Some(&i) = self.at.get(&addr) {
+        let Some(ord) = self.alloc.ordinal(addr) else {
+            return Err(AlphaError::Unallocated(addr));
+        };
+        let slot = self.at.binary_search_by_key(&ord, |&(o, _)| o);
+        if let Ok(j) = slot {
+            let i = self.at[j].1 as usize;
             // A regression. The first visit's seq/rung/cycle are NOT rewritten —
             // attention returning does not change where it had been — but the
             // return itself is counted, because that is the diagnosis.
             let mut st = stamp_of(&self.claimed[i]);
             st.visits = st.visits.saturating_add(1);
-            let slot = st.to_le_slot();
+            let bytes = st.to_le_slot();
             self.claimed[i].value[ALPHA_STAMP_OFFSET..ALPHA_STAMP_OFFSET + ALPHA_STAMP_BYTES]
-                .copy_from_slice(&slot);
+                .copy_from_slice(&bytes);
             return Ok(AlphaClaim {
                 seq: st.seq,
                 fresh: false,
             });
-        }
-        if !self.alloc.contains(addr) {
-            return Err(AlphaError::Unallocated(addr));
         }
         let seq = u32::try_from(self.claimed.len()).unwrap_or(u32::MAX);
         let mut row = NodeRow {
@@ -736,7 +775,9 @@ impl<'a> AlphaOverlay<'a> {
         };
         row.value[ALPHA_STAMP_OFFSET..ALPHA_STAMP_OFFSET + ALPHA_STAMP_BYTES]
             .copy_from_slice(&stamp.to_le_slot());
-        self.at.insert(addr, self.claimed.len());
+        let j = slot.unwrap_or_else(|j| j);
+        self.at
+            .insert(j, (ord, u32::try_from(self.claimed.len()).unwrap_or(u32::MAX)));
         self.claimed.push(row);
         Ok(AlphaClaim { seq, fresh: true })
     }
@@ -765,7 +806,9 @@ impl<'a> AlphaOverlay<'a> {
     /// Never falls back to the base row.
     #[must_use]
     pub fn get(&self, addr: AlphaAddr) -> Option<&NodeRow> {
-        self.at.get(&addr).map(|&i| &self.claimed[i])
+        let ord = self.alloc.ordinal(addr)?;
+        let j = self.at.binary_search_by_key(&ord, |&(o, _)| o).ok()?;
+        Some(&self.claimed[self.at[j].1 as usize])
     }
 
     /// How many rows are materialised.
@@ -807,10 +850,8 @@ impl<'a> AlphaOverlay<'a> {
     #[must_use]
     pub fn attended_mask(&self) -> AlphaMask {
         let mut m = AlphaMask::empty(self.alloc.base().len());
-        for addr in self.at.keys() {
-            if let Some(o) = self.alloc.ordinal(*addr) {
-                m.set(o);
-            }
+        for &(o, _) in &self.at {
+            m.set(o);
         }
         m
     }
@@ -842,7 +883,7 @@ impl<'a> AlphaOverlay<'a> {
             .base()
             .iter()
             .map(|r| r.key)
-            .filter(move |a| !self.at.contains_key(a))
+            .filter(move |a| self.get(*a).is_none())
     }
 
     /// The **regressions**: addresses attention came back to, with their visit
@@ -889,6 +930,7 @@ impl<'a> AlphaOverlay<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashSet;
 
     /// A synthetic 5-row spine for the mask falsifiers — deliberately NOT the
     /// OBO bake (empty after a container reset) and deliberately `n % 64 != 0`,
@@ -902,6 +944,37 @@ mod tests {
                 value: [0u8; 480],
             })
             .collect()
+    }
+
+    /// Every base row resolves to its own position, foreign keys are refused,
+    /// and both lookup paths run: a key-sorted base builds no position table,
+    /// a shuffled one builds exactly one entry per row.
+    #[test]
+    fn ordinals_resolve_by_search_on_sorted_and_unsorted_bases() {
+        let sorted = tiny_base();
+        let mut shuffled = sorted.clone();
+        shuffled.swap(0, 4);
+        shuffled.swap(1, 3);
+        let foreign = NodeGuid::new(0x0C0C_0000, 1, 2, 3, 0x11, 99);
+        for (rows, want_table) in [(&sorted, 0usize), (&shuffled, 5usize)] {
+            let alloc = AlphaAllocation::over(rows);
+            assert_eq!(alloc.by_key.len(), want_table, "lookup path");
+            assert_eq!(alloc.len(), rows.len());
+            for (i, r) in rows.iter().enumerate() {
+                assert_eq!(alloc.ordinal(r.key), Some(i as u32), "row {i}");
+            }
+            assert_eq!(alloc.ordinal(foreign), None);
+            assert!(!alloc.contains(foreign));
+            let mut ov = AlphaOverlay::new(alloc, 1);
+            assert!(ov.claim(foreign, 1).is_err());
+            ov.claim(rows[3].key, 1).unwrap();
+            ov.claim(rows[1].key, 1).unwrap();
+            assert!(!ov.claim(rows[3].key, 1).unwrap().fresh);
+            assert_eq!(ov.get(rows[1].key).map(|r| r.key), Some(rows[1].key));
+            assert!(ov.get(rows[0].key).is_none());
+            let m = ov.attended_mask();
+            assert_eq!(m.materialize_ordinals(), vec![1, 3]);
+        }
     }
 
     #[test]
