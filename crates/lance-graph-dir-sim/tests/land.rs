@@ -169,3 +169,22 @@ fn a_removed_membership_is_refused_whole() {
         other => panic!("{other:?}"),
     }
 }
+
+/// FAILS IF: a re-observation that deleted a user cannot build W0, or the
+/// survivor's change lands on a shifted position.
+#[test]
+fn a_reobserved_deletion_leaves_a_vacant_slot_and_positions_stay() {
+    let mut st = VersionStore::new();
+    st.observe("lab", 1_000, observed()).unwrap();
+    let mut next = observed();
+    next.nodes.retain(|(id, _)| *id != g(ALICE));
+    next.members.clear();
+    let g1 = st.reobserve("lab", 2_000, next).unwrap();
+    let w0 = ObservedRows::of(&st, g1).unwrap();
+    assert_eq!(w0.rows().len(), 4, "ALICE's slot is kept");
+    assert_eq!(w0.rows()[0].value, [0u8; 480], "and reads −0");
+
+    let g2 = st.simulate(g1, &Disable(vec![g(CAROL)]), &ev()).unwrap();
+    let casts = land_version(&st, g1, &w0, g2, CycleId(1), OWNER, 0).unwrap();
+    assert_eq!(casts.iter().map(|c| c.row).collect::<Vec<_>>(), [2]);
+}

@@ -44,7 +44,7 @@ use lance_graph_contract::collapse_gate::MailboxId;
 use lance_graph_contract::ogar_codebook::{canonical_concept_id, compose_classid};
 use lance_graph_planner::persist_sink::{CycleId, SweepSlot};
 use lance_graph_thought_git::slots::Slot;
-use lance_graph_thought_git::spaces::{row_bytes, Placement, Refusal, ThoughtTables};
+use lance_graph_thought_git::spaces::{row_bytes, Placement, Refusal, ThoughtTables, TABLE_ROWS};
 use ogar_dir_core::Guid128;
 use ogar_dir_sim::{Change, NodeKind, NodeState, VersionId};
 
@@ -82,7 +82,7 @@ pub enum LandRefusal {
     Sim(SimError),
     /// The contract codebook has no class for a node kind.
     NoClass(NodeKind),
-    /// A population is larger than a row key's 16-bit ordinal.
+    /// Users and groups together exceed one thought table's rows.
     TooManyNodes(usize),
     /// The change cannot land yet (see the module doc).
     Unlandable {
@@ -171,6 +171,31 @@ fn row(kind: NodeKind, ordinal: u16, state: &NodeState) -> Result<NodeRow, LandR
     })
 }
 
+/// W0 holds users then groups in one thought table, so both populations
+/// together must fit its rows.
+fn within_table(users: usize, groups: usize) -> Result<(), LandRefusal> {
+    let total = users + groups;
+    if total > TABLE_ROWS as usize {
+        return Err(LandRefusal::TooManyNodes(total));
+    }
+    Ok(())
+}
+
+/// The row at a population slot. A vacant slot (a node a re-observation
+/// deleted keeps its ordinal) is keyed like any other and reads −0: its value
+/// is all zero, so every position after it stays where it is.
+fn slot_row(
+    kind: NodeKind,
+    ordinal: u16,
+    state: Option<&NodeState>,
+) -> Result<NodeRow, LandRefusal> {
+    Ok(NodeRow {
+        key: key_of(kind, ordinal)?,
+        edges: EdgeBlock::default(),
+        value: state.map_or([0u8; 480], value_of),
+    })
+}
+
 /// W0: the observed version's nodes as rows, users then groups.
 #[derive(Clone)]
 pub struct ObservedRows {
@@ -186,27 +211,21 @@ impl ObservedRows {
     pub fn of(store: &VersionStore, observed: VersionId) -> Result<Self, LandRefusal> {
         let view = store.view(observed)?;
         let (users, groups) = (view.users_len(), view.groups_len());
-        for n in [users, groups] {
-            if n > usize::from(u16::MAX) + 1 {
-                return Err(LandRefusal::TooManyNodes(n));
-            }
-        }
+        within_table(users, groups)?;
         let mut rows = Vec::with_capacity(users + groups);
         for i in 0..users {
             let o = i as u16;
-            let g = view
+            let state = view
                 .user_guid(UserOrdinal(o))
-                .ok_or(LandRefusal::TooManyNodes(i))?;
-            let s = view.node_state(&g).ok_or(LandRefusal::NotObserved(g))?;
-            rows.push(row(NodeKind::User, o, &s)?);
+                .and_then(|g| view.node_state(&g));
+            rows.push(slot_row(NodeKind::User, o, state.as_ref())?);
         }
         for i in 0..groups {
             let o = i as u16;
-            let g = view
+            let state = view
                 .group_guid(GroupOrdinal(o))
-                .ok_or(LandRefusal::TooManyNodes(i))?;
-            let s = view.node_state(&g).ok_or(LandRefusal::NotObserved(g))?;
-            rows.push(row(NodeKind::Group, o, &s)?);
+                .and_then(|g| view.node_state(&g));
+            rows.push(slot_row(NodeKind::Group, o, state.as_ref())?);
         }
         Ok(Self { rows })
     }
@@ -285,4 +304,84 @@ pub fn land_version(
         tt.write(THOUGHT, r.key, 1, &row_bytes(&r))?;
     }
     Ok(tt.land(THOUGHT, cycle, owner, first_position)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ogar_dir_core::Dn128;
+    use ogar_dir_sim::ValueId;
+
+    fn state(active: Option<bool>) -> NodeState {
+        NodeState {
+            kind: NodeKind::User,
+            active,
+            upn: None,
+            primary_smtp: None,
+            dn: None,
+            recipient: None,
+        }
+    }
+
+    /// FAILS IF: a field lands at another offset or byte order, or absent and
+    /// code 0 read the same.
+    #[test]
+    fn the_value_layout_is_pinned_byte_for_byte() {
+        let v = value_of(&state(None));
+        let mut unknown = [0u8; 480];
+        unknown[0] = 1;
+        assert_eq!(
+            v, unknown,
+            "a user with nothing known is kind 1 and −0 elsewhere"
+        );
+        assert_eq!(value_of(&state(Some(false)))[1], 1);
+        assert_eq!(value_of(&state(Some(true)))[1], 3);
+
+        let mut s = state(Some(true));
+        s.upn = Some(ValueId(0));
+        s.primary_smtp = Some(ValueId(0x0102_0304));
+        s.dn = Some(Dn128::new(&[7, 9]).unwrap());
+        let v = value_of(&s);
+        assert_eq!(v[2], PRESENT_UPN | PRESENT_SMTP | PRESENT_DN);
+        assert_eq!(&v[4..8], &[0, 0, 0, 0], "code 0, present");
+        assert_eq!(&v[8..12], &[4, 3, 2, 1], "little-endian");
+        assert_eq!(v[12], 2);
+        assert_eq!(&v[16..18], &[7, 9]);
+        assert!(v[18..].iter().all(|&b| b == 0));
+
+        let mut absent = s;
+        absent.upn = None;
+        assert_eq!(
+            value_of(&absent)[2] & PRESENT_UPN,
+            0,
+            "absent is not code 0"
+        );
+    }
+
+    /// FAILS IF: a vacant slot is refused or carries a value, or a group
+    /// kind reads as a user.
+    #[test]
+    fn a_vacant_slot_is_keyed_and_reads_minus_zero() {
+        let r = slot_row(NodeKind::User, 4, None).unwrap();
+        assert_eq!(r.value, [0u8; 480]);
+        assert_eq!(
+            r.key.as_bytes(),
+            key_of(NodeKind::User, 4).unwrap().as_bytes()
+        );
+        assert_ne!(
+            key_of(NodeKind::User, 4).unwrap().as_bytes(),
+            key_of(NodeKind::Group, 4).unwrap().as_bytes()
+        );
+    }
+
+    /// FAILS IF: the bound admits one row past the table, or refuses a full one.
+    #[test]
+    fn both_populations_together_must_fit_one_table() {
+        assert!(within_table(65_535, 1).is_ok());
+        assert!(within_table(65_536, 0).is_ok());
+        assert_eq!(
+            within_table(65_536, 1),
+            Err(LandRefusal::TooManyNodes(65_537))
+        );
+    }
 }
