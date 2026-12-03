@@ -1,6 +1,6 @@
 # lance-graph-vrl × Vector × OpenObserve: reuse census and integration plan (v1)
 
-**Status:** PROPOSED / DOCS ONLY (2026-11-25). Census and plan; nothing built. One measurement: the upstream-VRL probe in Appendix A. S1, S2, S3 and Q1 shipped since (`STATUS_BOARD.md` D-VRL-S1/S2/S3/Q1). **Amended 2026-12-03:** section 0a (ownership and the two tiers) supersedes the parts of sections 5, 6, 7 and 12 it names; Q3 decided in section 13.
+**Status:** PROPOSED / DOCS ONLY (2026-11-25). Census and plan. One measurement: the upstream-VRL probe in Appendix A. S1, S2, S3 and Q1 shipped since (`STATUS_BOARD.md` D-VRL-S1/S2/S3/Q1). **Amended 2026-12-03:** section 0a (ownership and the two tiers) supersedes the parts of sections 5, 6, 7 and 12 it names; Q3 decided in section 13. S4 to S9 are not built.
 **Neighbours:** `.claude/plans/registered-source-profiles-v1.md` (D-RSP-5, the field seam this plan builds on); `.claude/plans/adaptive-exact-decimal-binding-v1.md` (D-AED, VRL decimal literals at ingestion).
 
 Scope note. The subject is `lance-graph-vrl`: whether upstream VRL can validate and lower into it, and how a Vector-fed telemetry stream reaches it. First published as `docs/VECTOR-VRL-OPENOBSERVE-CENSUS.md` in AdaWorldAPI/paperless-rs (PR #11); this copy is the maintained one. The census covers lance-graph and its siblings at pinned commits; lance-graph links point at f5e625f. Every factual claim below is tied to a source link at those commits. Where a fact could not be verified, the text says UNVERIFIED or NOT FOUND.
@@ -41,7 +41,7 @@ Two tiers:
 | lives in | resident memory only: thought-git branches W1..63 over the validated W0 | W0, persisted through the one canonical writer (`LanceCycleWriter`) |
 | writes | none during the day | one landing per night, per customer table |
 | an answer is labelled | live as of stream position X (provisional) | validated through night N |
-| check | none required; it is a working view | replay from OpenObserve, compare with OpenObserve's SQL on closed windows (S5's acceptance), land only if equal |
+| check | none required; it is a working view | replay from OpenObserve; per closed window compare the event-id sets (not only counts) and OpenObserve's SQL aggregates (S5's acceptance); land only if both are equal |
 | when wrong | discarded; the next night rebuilds | the landing is refused and the previous W0 stays |
 
 The live tier holds delta events, not the dataset. A live answer is validated W0 plus a fold over today's deltas, read in stream order: sparse write and merge on read over an immutable borrowed base, as in `lance-graph-thought-git`. The stream order is the existing deinterlace key of `lance-graph-planner/src/temporal.rs` (`(server_id, lance_version, hlc_tick)`, `QueryReference::at`, `deinterlace_indices`, which returns positions and copies no row). A version-range question ("what changed between 10:00 and 11:00") is a read over that range. Resident state grows with the deltas since the last validation, not with the dataset, and resets when the night lands them in W0.
@@ -52,6 +52,7 @@ What this supersedes:
 
 - Section 5 (intake) and S4: the receiver feeds the resident live tier only. It needs no write path, no exactly-once delivery and no recovery of its own: a restart rebuilds the view from W0 plus a replay from OpenObserve. Event-id dedup and the schema-revision check stay.
 - Section 6 (incremental evaluation), finding (e): no incremental runtime is needed. A live aggregate is W0's validated value plus a mask-risc fold over the day's deltas; the "recompute the affected window" rule holds within the day. Cumulative counters: proposal, a delta against the last value seen at intake, with a counter reset refused rather than folded; not built. Histograms, distributions and sketches stay unsupported, in Vector and OpenObserve.
+- Section 7 (OpenObserve interoperability), consistency contract: the nightly validation diffs the event-id sets of every closed window, also when the counts agree. The event id is a hash over the normalized line (section 5), so a changed field changes the id and a corrupted event cannot pass on equal counts.
 - Section 7 (OpenObserve interoperability): the replay flow becomes the nightly validation and the restart path, not an occasional recovery. Loop prevention (S7) matters more, because the nightly replay must never read lance-graph's findings back as bronze.
 
 The arrow major does not have to match. lance-graph is on lance 15, lancedb 0.42, arrow 59 and datafusion 55 (#2268), the same arrow and datafusion majors as OpenObserve at the pinned commit (761446c: arrow 59.3.0, datafusion 55.1.0). OpenObserve `main` has since moved to arrow 60.1.0 and datafusion 56.0.0, which lance 15 cannot follow (it requires arrow ^59.2). Nothing in this plan links OpenObserve crates: every flow is Vector's HTTP sink or OpenObserve's HTTP search, and Arrow IPC is stable across arrow-rs majors.
@@ -553,10 +554,10 @@ Second fixture: `ogar-flow-m365` and `ogar-az` observations (for example `accoun
 
 ### S9: Nightly validation and landing (added 2026-12-03)
 
-- Goal: per customer table, replay the closed day from OpenObserve, fold it over W0, compare every closed window with OpenObserve's SQL, and land the day's changed tiles through `MapLog::advance_lanes` and the one `LanceCycleWriter` only when all windows agree.
+- Goal: per customer table, replay every closed day after the day W0 is validated through, in order, folding each over the state before it. For every closed window compare the event-id sets and OpenObserve's SQL aggregates. Land the changed tiles through `MapLog::advance_lanes` and the one `LanceCycleWriter` only when every day in that sequence agrees. A rejected day keeps W0 where it is, so no later day can land past it; the next run starts again from that day.
 - Owner: lance-graph.
-- Acceptance: a day that agrees lands once, and an unchanged day writes nothing; one corrupted event makes the comparison fail and nothing lands; the previous W0 stays readable throughout.
-- Ablation: skip the comparison, so the corrupted day lands, which must turn red.
+- Acceptance: a day that agrees lands once, and an unchanged day writes nothing; one corrupted event with equal counts makes the comparison fail and nothing lands; with Tuesday rejected, Wednesday does not land until Tuesday validates, after which both land in order; the previous W0 stays readable throughout.
+- Ablation: compare counts only, so the corrupted day lands, which must turn red. Let a day land past a rejected one, which must turn red.
 - Not in scope: the live tier, cross-customer reports.
 - Depends on: `advance_lanes` accepting u32 and i32 tiles at their own width (today it takes one u64 per position).
 
