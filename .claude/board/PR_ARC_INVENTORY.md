@@ -1,3 +1,19 @@
+## 2026-12-03 — lance-graph PR #2280 (merged `71b74cc`) — certificates checked against the resident revision; PR CI on again
+
+- **Added:**
+  - `certificate_store::Revision`. The store reads each crate's revision with its rows, at `open` and at a committed refresh, and `attach_certificates(certificates)` checks against it (Codex P1 on #2279, whose merged head lacked the fix).
+  - The `pull_request` and `push` triggers of 40 workflows, reversing the trigger half of `ce1ddcb65e` (2026-11-16). lance-graph is public, so hosted runners cost no minutes.
+  - `.coderabbit.yaml` with `commit_status: false`.
+- **Locked (measured):**
+  - All 39 PR workflows green on the head; 43 check runs succeeded, one skipped (Rust Publish).
+  - Getting there cleared drift left by 17 days without CI:
+    - clippy 1.100 `needless_range_loop` in jc, dir-rmap-probe, mork-pathmap-probe, crepe-plan-probe, relalg, supervisor and sigker;
+    - rustfmt in thought-git, lance-graph and mask-risc;
+    - stale FRUITS, `.codegraph` (11 moved architecture anchors), SUPERSESSION-INDEX and entries ids (four duplicates);
+    - two unclassified epistemic writers in the causal-edge writer census: `certificate::certify` and `nnue-dr64-probe::edge_from_counts`.
+- **Not done:** CodeRabbit still posts its check: `skipped` when it skips for too many files, which does not fail a PR. Whether a rate-limited review still reads `cancelled` is unmeasured.
+- **Confidence:** merged.
+
 ## 2026-12-03 — lance-graph PR #2279 (merged `6102ffc`) — verdict certificates placed on the codegraph store
 
 - **Added:**
