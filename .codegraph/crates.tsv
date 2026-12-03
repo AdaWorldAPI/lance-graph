@@ -70,7 +70,7 @@ lance-graph-python	crates/lance-graph-python	excluded	58f978cacce728d0
 lance-graph-quack	crates/lance-graph-quack	member	ce8a2c58a791f330
 lance-graph-r2il	crates/lance-graph-r2il	member	71465a19bb596f1d
 lance-graph-rbac	crates/lance-graph-rbac	member	c927314bc0a6cc1e
-lance-graph-relalg	crates/lance-graph-relalg	excluded	4f774d3448c6631b
+lance-graph-relalg	crates/lance-graph-relalg	excluded	6d360aef63cddc8d
 lance-graph-report	crates/lance-graph-report	member	3f183f03b1e5137f
 lance-graph-report-ogar	crates/lance-graph-report-ogar	excluded	ddf0a6f58227508b
 lance-graph-sap	crates/lance-graph-sap	excluded	ad67c12f3eece523

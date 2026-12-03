@@ -3,7 +3,7 @@
 crate: lance-graph-relalg
 path: crates/lance-graph-relalg
 workspace: excluded
-digest: 4f774d3448c6631b
+digest: 6d360aef63cddc8d
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
