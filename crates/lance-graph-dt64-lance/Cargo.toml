@@ -36,6 +36,9 @@ lance-graph = { path = "../lance-graph", default-features = false, features = ["
 # Ablation only: stop writing the lane width into the presence cast, so a
 # narrow tile restores as u64. `tests/lane_values.rs` must turn red.
 disable-lane-kind = []
+# Ablation only: land a nightly day without comparing its windows to the
+# oracle. `tests/nightly.rs` must turn red.
+disable-nightly-compare = []
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
