@@ -1,3 +1,23 @@
+## 2026-12-03 — lance-graph PR #2279 (merged `6102ffc`) — verdict certificates placed on the codegraph store
+
+- **Added:**
+  - `lance_graph_codegraph::certificate_store`: `Codegraph::attach_certificates`, `certificates_at` and `certified`.
+    - `certified` is a position mask per W lane and required certification, read through `Epi5Declarations`.
+    - A certificate is placed by the byte span of its writer function's `DEFINES` row, and only when the store holds the same crate revision (FNV-1a 64 over the crate's sorted `files.tsv` lines). Other revisions and unread files are handed back. A certificate of the store's own revision with no matching span refuses the call.
+    - A committed refresh removes every placed certificate.
+  - Census certificate format 2 (`revision file start end`).
+  - Fixture stores `tests/data/certificate_store/{main,18cdd8c}` (thought-git, imported by `ruff_charon`).
+  - Board entry `entries/2026-12-03-certificates-on-the-codegraph-store.md`.
+- **Locked (measured):**
+  - `main`: 6 B0 certificates placed on 4 positions; 26 mutant certificates handed back.
+  - HashMap base: 6 placed, 28 handed back.
+  - B5 and B6 share the base's `spaces.rs` but not its crate revision.
+- **Not done:**
+  - The merged head `025b25b` checked the revision against the directory at attach time, not the resident rows (Codex P1, which arrived 4 s before the merge). The fix is in the follow-up PR, which reads the revision with the rows.
+  - Verus rows are not placed.
+  - A refresh drops all certificates.
+- **Confidence:** merged; lab crate.
+
 ## 2026-12-03 — lance-graph PR #2275 (merged `efb457b`) — CausalEdge64 certificates for census and Verus verdicts
 
 - **Added:** `lance_graph_codegraph::certificate` (lab): `Route`, `Evidence` (route plus holds, preregistered, oracle_agrees, intervention), `certify(edge, lane, state)` (W lane in bits 53..58, `EpistemicState5` raw5 in bits 59..63, nothing else moves; lane > 63 refused), `read` through `Epi5Declarations` only, `open(dir, name)` joining `<name>.census.tsv` with `<name>.runs.tsv`, `Evidence::verus`. `census.py --certificate-out <file> --arm <name>`. Fixtures `tests/data/certificate/` from the real KAF-1 census. Board entry `entries/2026-12-03-ce64-verdict-certificates.md`.
