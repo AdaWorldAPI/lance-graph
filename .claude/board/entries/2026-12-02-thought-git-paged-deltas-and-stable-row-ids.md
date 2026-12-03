@@ -20,3 +20,4 @@ Cost basis (corrected 2026-12-03): the hash map was never the measured design. `
 OPEN:
 - NodeGuid → ordinal still goes through hash maps in `contract::alpha` (`AlphaAllocation.addrs` `HashSet`, `ordinals`, `AlphaOverlay.at`); see 2026-12-03 entry.
 - The KAF-1 writer census (`2026-12-02-kaf1-diff-equivalence.md`) was taken over the hash map. `census.py` matches std map methods by short name, so `PagedDeltas::{insert,retain,remove}` needs a rule; Charon is not installed in this container.
+- Compaction is deferred to the next PR (2026-12-03). Row order is fixed by the 64k NodeGuid positions; reordering exists only in the temporary index used for DR64 global-to-local lookup. `cycle_id_compaction_probe` still fails its G5 suffix arm on Lance 15 and is that PR's scope.

@@ -1240,18 +1240,11 @@ mod exo511 {
                 // Leave a young fragment out of the rewrite: no longer a suffix.
                 keep.push(ids3[CYCLES as usize - 1] as u32);
             }
-            // One task at a time. Lance (14.0.2 `optimize.rs:1126`, 15
-            // `lance-table-runtime` `optimize.rs:122`) runs rewrite tasks with
-            // `buffer_unordered` and reserves new fragment ids in completion
-            // order, so with several groups the id-sorted manifest permutes
-            // them. Serial tasks complete in plan order.
-            let num_threads = if disabled("g5_serial") { None } else { Some(1) };
             let m3 = compact_files(
                 &mut ds3,
                 CompactionOptions {
                     target_rows_per_fragment: target,
                     excluded_fragment_ids: keep,
-                    num_threads,
                     ..Default::default()
                 },
                 None,

@@ -288,10 +288,6 @@ impl LanceCycleWriter {
             CompactionOptions {
                 excluded_fragment_ids: excluded,
                 defer_index_remap: false,
-                // Serial tasks: Lance runs rewrite tasks `buffer_unordered`
-                // and reserves new fragment ids in completion order, so
-                // concurrent groups can land permuted under the id sort.
-                num_threads: Some(1),
                 ..Default::default()
             },
             None,
