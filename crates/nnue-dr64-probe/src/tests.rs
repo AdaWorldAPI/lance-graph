@@ -723,3 +723,31 @@ mod revision {
         );
     }
 }
+
+/// FAILS IF: an edge does not carry its own slot in W, or F/C/SPO/Epi5 moved
+/// when W was stamped, or a revision or hydration loses W.
+#[test]
+fn every_edge_names_its_w_slot() {
+    let mut f = Field::new(uniform());
+    for c in 0..CELLS {
+        for s in 0..RING {
+            assert_eq!(usize::from(f.edge(c, s).w_slot()), s, "cell {c} slot {s}");
+        }
+    }
+    let raw = hot(90).edge();
+    let stamped = f.edge(3 * SIDE + 3, 1);
+    assert_eq!(
+        (
+            stamped.frequency_u8(),
+            stamped.confidence_u8(),
+            stamped.epistemic_raw5()
+        ),
+        (
+            raw.frequency_u8(),
+            raw.confidence_u8(),
+            raw.epistemic_raw5()
+        )
+    );
+    f.observe(3 * SIDE + 3, 5, -128).unwrap();
+    assert_eq!(f.edge(3 * SIDE + 3, 5).w_slot(), 5);
+}

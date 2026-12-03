@@ -64,8 +64,10 @@ pub const SIDE: usize = 8;
 pub const CELLS: usize = SIDE * SIDE;
 /// Moore (ring-1) slots.
 pub const RING1: usize = 8;
-/// Ring-1 plus ring-2 slots.
+/// Ring-1 plus ring-2 slots. Each slot's edge names itself in W (bits
+/// 53..58, 64 slots), so RING must stay within 64.
 pub const RING: usize = 24;
+const _: () = assert!(RING <= 64);
 /// Slot offsets: the Moore slots `NW, N, NE, W, E, SW, S, SE` (0..8), then the
 /// sixteen ring-2 offsets in raster order (8..24). Both runs are point
 /// symmetric in raster order, so reversing a run negates its offsets.
@@ -282,9 +284,11 @@ pub enum VerdictRefusal {
 }
 
 impl Field {
-    /// A field of untouched cells over `links`. Each edge's S, P and O are
+    /// A field of untouched cells over `links`. Each edge's S, P, O and W are
     /// stamped from its slot: S = the cell, P = [`NEIGHBOUR`], O = the cell in
-    /// that slot (S itself past the grid edge, where the edge reads nothing).
+    /// that slot (S itself past the grid edge, where the edge reads nothing),
+    /// W (bits 53..58) = the slot index, so each of a cell's 24 edges is the
+    /// u64 for its own W slot.
     /// Each link's counts become the base of that edge's [`Evidence`].
     pub fn new(links: [[Link; RING]; CELLS]) -> Self {
         let mut edges = [[CausalEdge64::from_le_bytes([0; 8]); RING]; CELLS];
@@ -296,6 +300,7 @@ impl Field {
                 e.set_s_idx(cell as u8);
                 e.set_p_idx(NEIGHBOUR);
                 e.set_o_idx(neighbor(cell, s).unwrap_or(cell) as u8);
+                e.set_w_slot(s as u8);
                 evidence[cell][s] = Evidence::of(link);
             }
         }
