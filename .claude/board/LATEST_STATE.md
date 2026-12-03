@@ -1,3 +1,9 @@
+## 2026-12-03 — Certificates checked against the resident revision; PR CI on again (merged #2280)
+
+### Current Contract Inventory — net delta
+
+- `lance-graph-codegraph::certificate_store`: `Revision { digest, paths }` with `Revision::read(dir, krate)`. `attach_certificates(Vec<Certificate>)` no longer takes a directory: it checks against the revision recorded when the crate's rows were read. `AttachRefusal::Io` is removed.
+
 ## 2026-12-03 — Verdict certificates placed on the codegraph store (merged #2279)
 
 ### Current Contract Inventory — net delta
