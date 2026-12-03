@@ -1,3 +1,10 @@
+## 2026-12-03 — lance-graph PR #2272 (merged `0fdd3a7`) — KAF-1 writer census on main after #2268 (paged deltas)
+
+- **Added:** census follows writes into `PagedDeltas` and checks the container as a summary (K1 `Level<T>` never names `RowDelta`; K2 only `insert` stores a whole `RowDelta`, from its parameter; K3 placeholders carry no words and their vector is never borrowed mutably); arms B0/B2/B4/B5 (preregistered addendum) and B6 (after review); board entry `entries/2026-12-03-kaf1-paged-deltas.md`. No crate source changed.
+- **Locked (measured):** B0 PROVED with no divergence; B2, B4, B5, B6 UNKNOWN with divergence; the `container-summary` disable turns B5 PROVED. F6 fired on first contact (three unseen LLBC shapes) and is reported. Charon needs `--hide-marker-traits` on this crate (out of memory without it; A0 census output identical with it). B6 and the K3 borrow rule follow a Codex review.
+- **Not done:** container summary and producers are pattern-checked, not proved; `cfg(test)` writers.
+- **Confidence:** merged; lab probe only.
+
 ## 2026-12-02 — lance-graph PR #2266 (merged `33b8240`) — KAF-1: diff equivalence proved from compiler facts
 
 - **Added:** probe `.claude/probes/2026-12-02-kaf1-diff-equivalence/` (preregistration, `arms.py`, `census.py` writer census over Charon LLBC, `kaf1_equiv.rs` public-API oracle, report); board entry `entries/2026-12-02-kaf1-diff-equivalence.md`. No crate source changed.
