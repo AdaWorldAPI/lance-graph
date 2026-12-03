@@ -71,7 +71,6 @@
 //! the block costs nothing and keeps the row canon-shaped for the day it is
 //! (RESERVE, DON'T RECLAIM).
 
-
 use crate::canonical_node::{NodeGuid, NodeRow};
 
 /// An address in the overlay — the base row's [`NodeGuid`], copied verbatim.
@@ -776,8 +775,10 @@ impl<'a> AlphaOverlay<'a> {
         row.value[ALPHA_STAMP_OFFSET..ALPHA_STAMP_OFFSET + ALPHA_STAMP_BYTES]
             .copy_from_slice(&stamp.to_le_slot());
         let j = slot.unwrap_or_else(|j| j);
-        self.at
-            .insert(j, (ord, u32::try_from(self.claimed.len()).unwrap_or(u32::MAX)));
+        self.at.insert(
+            j,
+            (ord, u32::try_from(self.claimed.len()).unwrap_or(u32::MAX)),
+        );
         self.claimed.push(row);
         Ok(AlphaClaim { seq, fresh: true })
     }
