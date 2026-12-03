@@ -244,6 +244,8 @@ class Cx:
         self.types = {x["def_id"]: x for x in t["type_decls"] if x}
         self.trait_impls = {x["def_id"]: x for x in t["trait_impls"] if x}
         self.decls = {f["def_id"]: f for f in t["fun_decls"] if f}
+        self.contents = {f["id"]: f["contents"].encode() for f in t["files"] if f.get("contents") is not None}
+        self.writer_spans = {}  # grouped WRITER row -> {(file, start, end)} of its writer functions
         self.local = {fid for fid, n in self.names.items() if n.startswith(self.crate + "::") and fid in self.decls
                       and isinstance(self.decls[fid].get("body"), dict) and "Structured" in self.decls[fid]["body"]}
         self.table = self._type(self.crate + "::spaces::Table")
@@ -282,6 +284,28 @@ class Cx:
             return None
         hits = [i for i, f in enumerate(st) if f.get("name") == fname]
         return hits[0] if len(hits) == 1 else None
+
+    def fn_span(self, fid):
+        """`(file, start, end)` of the function's item span in bytes, computed as Charon's
+        `SpanData::to_byte_range` (line start in bytes, plus the column) and as `ruff_charon`
+        writes it on the function's DEFINES row; None when Charon kept no file contents."""
+        try:
+            d = self.decls[fid]["item_meta"]["span"]["Untagged"]["data"]
+        except (KeyError, TypeError):
+            return None
+        src = self.contents.get(d["file_id"])
+        if src is None:
+            return None
+
+        def to_byte(loc):  # Charon's line_to_start_byte: split on b"\n" only, keeping it
+            start = 0
+            for i, line in enumerate(src.split(b"\n")):
+                if loc["line"] == i + 1:
+                    break
+                start += len(line) + 1
+            return start + loc["col"]
+
+        return (self.files[d["file_id"]], to_byte(d["beg"]), to_byte(d["end"]))
 
     def fn(self, fid):
         if fid not in self.fns:
@@ -1000,6 +1024,7 @@ def run(llbc, disabled=()):
     for w in writers:
         key = ("WRITER", cx.disp(w["fx"].fid), w["callee"], w["fx"].span(w["st"]), w["verdict"], w["reason"])
         grouped[key] = grouped.get(key, 0) + 1
+        cx.writer_spans.setdefault(key[:5], set()).add(cx.fn_span(w["fx"].fid))
     for key, n in grouped.items():
         rows.append(key[:-1] + (key[-1] + (f" [{n} copies in the LLBC]" if n > 1 else ""),))
         if key[4] != "SAFE":
@@ -1069,7 +1094,23 @@ def main(argv):
         write_certificate_rows(cx, rows, not reasons, *cert)
 
 
-CERT_SCHEMA = "#schema arm\twriter\tcallee\tsite\tholds\troute"
+def fnv64(data):
+    """FNV-1a 64 over bytes: the digest `ruff_charon` writes per file in `<crate>.files.tsv`."""
+    h = 0xCBF29CE484222325
+    for b in data:
+        h = ((h ^ b) * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
+    return h
+
+
+def revision(cx):
+    """The crate revision the census read: FNV-1a 64 over `path\\tfnv64\\n` for every file whose
+    contents Charon kept, sorted by path; the same lines `ruff_charon` writes to
+    `<crate>.files.tsv`, so the store can compute it from that file."""
+    lines = sorted(f"{cx.files[i]}\t{fnv64(c):016x}\n" for i, c in cx.contents.items())
+    return f"{fnv64(''.join(lines).encode()):016x}"
+
+
+CERT_SCHEMA = "#schema arm\twriter\tcallee\tsite\tholds\troute\trevision\tfile\tstart\tend"
 
 
 def route_of(cx, callee, safe):
@@ -1099,16 +1140,21 @@ def write_certificate_rows(cx, rows, proved, path, arm):
                 if line and not line.startswith("#")}
         if arm in held:
             sys.exit(f"--certificate-out: {path} already holds arm {arm}; write it to a new file")
+    rev = revision(cx)
     with out.open("a") as fh:
         if new:
-            fh.write("#version 1\n" + CERT_SCHEMA + "\n")
+            fh.write("#version 2\n" + CERT_SCHEMA + "\n")
         for r in rows:
             if r[0] != "WRITER":
                 continue
             _, writer, callee, site, verdict, _reason = r
             safe = verdict == "SAFE" and proved
-            fh.write("\t".join((arm, writer, callee, site, "true" if safe else "false",
-                                 route_of(cx, callee, safe))) + "\n")
+            # One row per writer function: a closure's site can sit in more than one.
+            for span in sorted(cx.writer_spans.get(r[:5], ()), key=str):
+                if span is None:
+                    sys.exit(f"--certificate-out: no byte span for writer {writer} at {site}")
+                fh.write("\t".join((arm, writer, callee, site, "true" if safe else "false",
+                                     route_of(cx, callee, safe), rev, *map(str, span))) + "\n")
 
 
 if __name__ == "__main__":
