@@ -32,6 +32,11 @@ lance-graph-supervisor = { path = "../lance-graph-supervisor", features = ["cycl
 # is required: lance-graph does not build without it (its fallback is stale).
 lance-graph = { path = "../lance-graph", default-features = false, features = ["planner", "ndarray-hpc"] }
 
+[features]
+# Ablation only: stop writing the lane width into the presence cast, so a
+# narrow tile restores as u64. `tests/lane_values.rs` must turn red.
+disable-lane-kind = []
+
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
 tempfile = "3"

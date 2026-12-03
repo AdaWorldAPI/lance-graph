@@ -35,9 +35,12 @@
 //!   is repaired.
 //!
 //! - **Lane values ride in the same advance** ([`MapLog::advance_lanes`]).
-//!   A changed tile of a bound lane is its value words (64 or 256 `u64`, one
-//!   cast per 64) plus one presence cast, in the advance's own cycle, so the
+//!   A changed tile of a bound lane is 64 or 256 values at their own width
+//!   ([`LaneValues`]: `u64`, `u32` or `i32`, little-endian, one cast per 512
+//!   bytes) plus one presence cast, in the advance's own cycle, so the
 //!   values, their presence and any map change land at one route version.
+//!   The presence cast's last byte names the width ([`LANE_KIND_BYTE`]);
+//!   zero is `u64`, so stores written before narrow lanes read unchanged.
 //!   Only fields the owner's [`LaneBinding`] admits are landed, at the lane
 //!   address that binding resolved; the binding, not this crate, is the
 //!   authority over lane addresses. Lane rows carry [`LANE_ROW`], so a map
@@ -97,13 +100,73 @@ fn lane_row(lane: u16, tile: TileId, part: u64) -> u64 {
     LANE_ROW | (u64::from(lane) << 40) | (u64::from(tile) << 3) | part
 }
 
+/// The byte of a lane tile's presence cast that names its value width
+/// (`0` = `u64`, `1` = `u32`, `2` = `i32`). Presence uses at most 32 bytes, so
+/// the last byte is free; a store written before narrow lanes holds zero
+/// there and reads as `u64`.
+pub const LANE_KIND_BYTE: usize = CAST_BYTES - 1;
+
+/// The values of one lane tile, borrowed at the width the owner holds them.
+/// A `u32` or `i32` tile of 256 values is two casts, not four: a cast is 512
+/// bytes, never a fixed count of words.
+#[derive(Debug, Clone, Copy)]
+pub enum LaneValues<'a> {
+    U64(&'a [u64]),
+    U32(&'a [u32]),
+    I32(&'a [i32]),
+}
+
+impl LaneValues<'_> {
+    fn len(&self) -> usize {
+        match self {
+            LaneValues::U64(v) => v.len(),
+            LaneValues::U32(v) => v.len(),
+            LaneValues::I32(v) => v.len(),
+        }
+    }
+
+    fn kind(&self) -> u8 {
+        match self {
+            LaneValues::U64(_) => 0,
+            LaneValues::U32(_) => 1,
+            LaneValues::I32(_) => 2,
+        }
+    }
+
+    /// The values little-endian, split into cast payloads (the last one
+    /// zero-padded).
+    fn payloads(&self) -> Vec<Vec<u8>> {
+        let bytes: Vec<u8> = match self {
+            LaneValues::U64(v) => v.iter().flat_map(|x| x.to_le_bytes()).collect(),
+            LaneValues::U32(v) => v.iter().flat_map(|x| x.to_le_bytes()).collect(),
+            LaneValues::I32(v) => v.iter().flat_map(|x| x.to_le_bytes()).collect(),
+        };
+        bytes
+            .chunks(CAST_BYTES)
+            .map(|c| {
+                let mut p = vec![0u8; CAST_BYTES];
+                p[..c.len()].copy_from_slice(c);
+                p
+            })
+            .collect()
+    }
+}
+
+/// Restored values of one lane tile, at the width they were landed at.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OwnedLaneValues {
+    U64(Vec<u64>),
+    U32(Vec<u32>),
+    I32(Vec<i32>),
+}
+
 /// One changed tile of a bound lane, as [`MapLog::advance_lanes`] takes it:
-/// `(field, tile, values, presence)`. `values` holds 64 or 256 words and
+/// `(field, tile, values, presence)`. `values` holds 64 or 256 values and
 /// `presence` one bit per value, `values.len() / 64` words.
-pub type LaneTile<'a> = (u8, TileId, &'a [u64], &'a [u64]);
+pub type LaneTile<'a> = (u8, TileId, LaneValues<'a>, &'a [u64]);
 
 /// Restored lane tiles: `(lane, tile) → (values, presence)`.
-pub type LaneTiles = BTreeMap<(u16, TileId), (Vec<u64>, Vec<u64>)>;
+pub type LaneTiles = BTreeMap<(u16, TileId), (OwnedLaneValues, Vec<u64>)>;
 
 fn parts(width: Width) -> u64 {
     match width {
@@ -126,7 +189,8 @@ pub enum AdvanceError {
     /// A lane tile names a field the owner's binding does not admit. Nothing
     /// was claimed.
     FieldNotBound { field: u8 },
-    /// A lane tile is not 64 or 256 values with one presence word per 64.
+    /// A lane tile is not 64 or 256 values (at any width) with one presence
+    /// word per 64 values.
     /// Nothing was claimed.
     LaneShape { field: u8, tile: TileId },
     /// One advance named the same lane tile twice, by field or through two
@@ -354,8 +418,7 @@ impl MapLog {
                 .then(|| binding.addr(field))
                 .flatten()
                 .ok_or(AdvanceError::FieldNotBound { field })?;
-            let parts = values.len() / IDS_PER_CAST;
-            if !matches!(values.len(), 64 | 256) || presence.len() != parts {
+            if !matches!(values.len(), 64 | 256) || presence.len() != values.len() / 64 {
                 return Err(AdvanceError::LaneShape { field, tile });
             }
             // By resolved address, not field number: two bound fields may
@@ -376,7 +439,7 @@ impl MapLog {
         source: u64,
         relation_map: u64,
         changes: Vec<(TileId, Option<LocalMap>)>,
-        lanes: Vec<(u16, TileId, &[u64], &[u64])>,
+        lanes: Vec<(u16, TileId, LaneValues<'_>, &[u64])>,
     ) -> Result<RouteVersion, AdvanceError> {
         if let Some(failed) = self.failed {
             return Err(AdvanceError::Poisoned { failed });
@@ -397,12 +460,16 @@ impl MapLog {
             casts.extend(self.tile_casts(version, *tile, map.as_ref()));
         }
         for (lane, tile, values, presence) in lanes {
-            for (part, words) in values.chunks(IDS_PER_CAST).enumerate() {
+            for (part, payload) in values.payloads().into_iter().enumerate() {
                 let row = lane_row(lane, tile, part as u64);
-                casts.push(self.cast(version, row, words_payload(words)));
+                casts.push(self.cast(version, row, payload));
             }
             let row = lane_row(lane, tile, PRESENCE_PART);
-            casts.push(self.cast(version, row, words_payload(presence)));
+            let mut p = words_payload(presence);
+            if !cfg!(feature = "disable-lane-kind") {
+                p[LANE_KIND_BYTE] = values.kind();
+            }
+            casts.push(self.cast(version, row, p));
         }
         self.submit(version, Some((source, relation_map, changes)), casts)?;
         Ok(version)
@@ -622,6 +689,13 @@ pub enum ReplayError {
     /// A lane tile's rows are not one width's value parts plus its presence
     /// part.
     LanePositions { cycle: u64, lane: u16, tile: TileId },
+    /// A lane tile's presence cast names no known value width.
+    LaneKind {
+        cycle: u64,
+        lane: u16,
+        tile: TileId,
+        kind: u8,
+    },
 }
 
 /// Rebuild a table from every sealed cycle in `sink`, re-applying each
@@ -828,14 +902,55 @@ fn lanes_of(cycle: u64, image: &BTreeMap<u64, Vec<u8>>) -> Result<LaneTiles, Rep
     for ((lane, tile), mut rows) in by_tile {
         rows.sort_by_key(|(part, _)| *part);
         let found: Vec<u64> = rows.iter().map(|(part, _)| *part).collect();
-        let parts = match found.as_slice() {
-            [0, PRESENCE_PART] => 1,
-            [0, 1, 2, 3, PRESENCE_PART] => 4,
+        let Some(&(_, pres)) = rows.last() else {
+            return Err(ReplayError::LanePositions { cycle, lane, tile });
+        };
+        let kind = pres.get(LANE_KIND_BYTE).copied().unwrap_or(0);
+        let width = match kind {
+            0 => 8,
+            1 | 2 => 4,
+            _ => {
+                return Err(ReplayError::LaneKind {
+                    cycle,
+                    lane,
+                    tile,
+                    kind,
+                })
+            }
+        };
+        // The value count follows from the part count at this width; only
+        // 64 and 256 values are ever landed.
+        let n = match (width, found.as_slice()) {
+            (_, [0, PRESENCE_PART]) => 64,
+            (8, [0, 1, 2, 3, PRESENCE_PART]) | (4, [0, 1, PRESENCE_PART]) => 256,
             _ => return Err(ReplayError::LanePositions { cycle, lane, tile }),
         };
-        let values: Vec<u64> = rows[..parts].iter().flat_map(|(_, p)| words(p)).collect();
-        let mut presence = words(rows[parts].1);
-        presence.truncate(parts);
+        let bytes: Vec<u8> = rows[..rows.len() - 1]
+            .iter()
+            .flat_map(|(_, p)| p.iter().copied())
+            .take(n * width)
+            .collect();
+        let values = match kind {
+            0 => OwnedLaneValues::U64(words(&bytes)),
+            1 => OwnedLaneValues::U32(
+                bytes
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|w| u32::from_le_bytes(*w))
+                    .collect(),
+            ),
+            _ => OwnedLaneValues::I32(
+                bytes
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|w| i32::from_le_bytes(*w))
+                    .collect(),
+            ),
+        };
+        let mut presence = words(pres);
+        presence.truncate(n / 64);
         out.insert((lane, tile), (values, presence));
     }
     Ok(out)
