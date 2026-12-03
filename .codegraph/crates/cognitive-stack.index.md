@@ -3,26 +3,26 @@
 crate: cognitive-stack
 path: crates/cognitive-stack
 workspace: excluded
-digest: 9c0b588a5fdc31ba
+digest: 59111c0a9203af3d
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep cognitive-compiler normal — crates/cognitive-stack/Cargo.toml:41 CONFIRMED
-- dep elixir-template normal — crates/cognitive-stack/Cargo.toml:38 CONFIRMED
-- dep lance-graph normal — crates/cognitive-stack/Cargo.toml:47 CONFIRMED
-- dep lance-graph-contract normal — crates/cognitive-stack/Cargo.toml:48 CONFIRMED
-- dep lance-graph-ogar normal — crates/cognitive-stack/Cargo.toml:98 CONFIRMED
-- dep template-equivalence normal — crates/cognitive-stack/Cargo.toml:40 CONFIRMED
-- dep template-runtime normal — crates/cognitive-stack/Cargo.toml:39 CONFIRMED
-- dep ndarray normal — crates/cognitive-stack/Cargo.toml:53 CONFIRMED
-- dep ogar-adapter-surrealql normal optional — crates/cognitive-stack/Cargo.toml:83 CONFIRMED
-- dep ogar-ontology normal — crates/cognitive-stack/Cargo.toml:81 CONFIRMED
-- dep ogar-vocab normal — crates/cognitive-stack/Cargo.toml:80 CONFIRMED
-- dep ractor normal — crates/cognitive-stack/Cargo.toml:91 CONFIRMED
-- dep surrealdb-core normal optional — crates/cognitive-stack/Cargo.toml:94 CONFIRMED
+- dep cognitive-compiler normal — crates/cognitive-stack/Cargo.toml:42 CONFIRMED
+- dep elixir-template normal — crates/cognitive-stack/Cargo.toml:39 CONFIRMED
+- dep lance-graph normal — crates/cognitive-stack/Cargo.toml:48 CONFIRMED
+- dep lance-graph-contract normal — crates/cognitive-stack/Cargo.toml:49 CONFIRMED
+- dep lance-graph-ogar normal — crates/cognitive-stack/Cargo.toml:99 CONFIRMED
+- dep template-equivalence normal — crates/cognitive-stack/Cargo.toml:41 CONFIRMED
+- dep template-runtime normal — crates/cognitive-stack/Cargo.toml:40 CONFIRMED
+- dep ndarray normal — crates/cognitive-stack/Cargo.toml:54 CONFIRMED
+- dep ogar-adapter-surrealql normal optional — crates/cognitive-stack/Cargo.toml:84 CONFIRMED
+- dep ogar-ontology normal — crates/cognitive-stack/Cargo.toml:82 CONFIRMED
+- dep ogar-vocab normal — crates/cognitive-stack/Cargo.toml:81 CONFIRMED
+- dep ractor normal — crates/cognitive-stack/Cargo.toml:92 CONFIRMED
+- dep surrealdb-core normal optional — crates/cognitive-stack/Cargo.toml:95 CONFIRMED
 
 ## Depended on by
 
@@ -63,14 +63,14 @@ flowchart LR
   n22["elixir-template"]
   n34["lance-graph"]
   n45["lance-graph-contract"]
-  n58["lance-graph-ogar"]
-  n93["template-equivalence"]
-  n94["template-runtime"]
+  n60["lance-graph-ogar"]
+  n102["template-equivalence"]
+  n103["template-runtime"]
   n8 --> n5
   n8 --> n22
   n8 --> n34
   n8 --> n45
-  n8 --> n58
-  n8 --> n93
-  n8 --> n94
+  n8 --> n60
+  n8 --> n102
+  n8 --> n103
 ```

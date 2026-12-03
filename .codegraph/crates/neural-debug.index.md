@@ -3,21 +3,21 @@
 crate: neural-debug
 path: crates/neural-debug
 workspace: member
-digest: aff1b0439f67c98c
+digest: 8aad8e6c009fb9fe
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep regex normal — crates/neural-debug/Cargo.toml:16 CONFIRMED
-- dep serde normal — crates/neural-debug/Cargo.toml:13 CONFIRMED
-- dep serde_json normal — crates/neural-debug/Cargo.toml:14 CONFIRMED
-- dep walkdir normal — crates/neural-debug/Cargo.toml:15 CONFIRMED
+- dep regex normal — crates/neural-debug/Cargo.toml:17 CONFIRMED
+- dep serde normal — crates/neural-debug/Cargo.toml:14 CONFIRMED
+- dep serde_json normal — crates/neural-debug/Cargo.toml:15 CONFIRMED
+- dep walkdir normal — crates/neural-debug/Cargo.toml:16 CONFIRMED
 
 ## Depended on by
 
-- rdep jc dev — crates/jc/Cargo.toml:39 CONFIRMED
+- rdep jc dev — crates/jc/Cargo.toml:40 CONFIRMED
 
 ## Public items
 
@@ -85,5 +85,5 @@ Generated from Cargo manifests — extracted relationships only.
 
 ```mermaid
 flowchart LR
-  n76["neural-debug"]
+  n83["neural-debug"]
 ```

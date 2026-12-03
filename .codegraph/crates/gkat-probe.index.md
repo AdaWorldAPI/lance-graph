@@ -3,7 +3,7 @@
 crate: gkat-probe
 path: crates/gkat-probe
 workspace: excluded
-digest: 7d4a094d66265f2b
+digest: 9c54cd236a6d3821
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.

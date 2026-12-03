@@ -3,7 +3,7 @@
 crate: pg-parity-harness
 path: crates/pg-parity-harness
 workspace: member
-digest: 11e53762034e9f10
+digest: 368da2fec3033e98
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
@@ -13,7 +13,10 @@ Generated; the code is the truth. See ../index.md.
 
 ## Depended on by
 
-- rdep lance-graph-r2il dev — crates/lance-graph-r2il/Cargo.toml:39 CONFIRMED
+- rdep lance-graph-intake dev — crates/lance-graph-intake/Cargo.toml:17 CONFIRMED
+- rdep lance-graph-pg-row dev — crates/lance-graph-pg-row/Cargo.toml:16 CONFIRMED
+- rdep lance-graph-r2il dev — crates/lance-graph-r2il/Cargo.toml:40 CONFIRMED
+- rdep lance-graph-xlog dev — crates/lance-graph-xlog/Cargo.toml:28 CONFIRMED
 
 ## Public items
 
@@ -65,11 +68,11 @@ CALL_GRAPH=ARTIFACT_MISSING
 
 ## Architecture
 
-- arch LaneBinding checked-by LaneBinding::check [CONFIRMED] validation=OK — crates/lance-graph-dt64/src/lane.rs:374 CONFIRMED
+- arch LaneBinding checked-by LaneBinding::check [CONFIRMED] validation=OK — crates/lance-graph-dt64/src/lane.rs:434 CONFIRMED
 
 Generated from Cargo manifests — extracted relationships only.
 
 ```mermaid
 flowchart LR
-  n81["pg-parity-harness"]
+  n89["pg-parity-harness"]
 ```

@@ -3,14 +3,14 @@
 crate: duckdb-selvec-compat
 path: crates/duckdb-selvec-compat
 workspace: excluded
-digest: 1aeaec508586352f
+digest: 753867745d4b058a
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep lance-graph-mask-risc dev — crates/duckdb-selvec-compat/Cargo.toml:19 CONFIRMED
+- dep lance-graph-mask-risc dev — crates/duckdb-selvec-compat/Cargo.toml:20 CONFIRMED
 
 ## Depended on by
 

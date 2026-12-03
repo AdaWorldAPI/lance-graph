@@ -3,17 +3,17 @@
 crate: jc-batch-probe
 path: crates/jc-batch-probe
 workspace: excluded
-digest: 0b005a4e6fa2b7c4
+digest: 4939ff886e378b15
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep jc normal — crates/jc-batch-probe/Cargo.toml:18 CONFIRMED
-- dep lance-graph-mask-risc normal — crates/jc-batch-probe/Cargo.toml:16 CONFIRMED
-- dep lance-graph-relalg normal — crates/jc-batch-probe/Cargo.toml:14 CONFIRMED
-- dep ndarray normal — crates/jc-batch-probe/Cargo.toml:21 CONFIRMED
+- dep jc normal — crates/jc-batch-probe/Cargo.toml:19 CONFIRMED
+- dep lance-graph-mask-risc normal — crates/jc-batch-probe/Cargo.toml:17 CONFIRMED
+- dep lance-graph-relalg normal — crates/jc-batch-probe/Cargo.toml:15 CONFIRMED
+- dep ndarray normal — crates/jc-batch-probe/Cargo.toml:22 CONFIRMED
 
 ## Depended on by
 
@@ -81,9 +81,9 @@ Generated from Cargo manifests — extracted relationships only.
 flowchart LR
   n32["jc"]
   n33["jc-batch-probe"]
-  n54["lance-graph-mask-risc"]
-  n67["lance-graph-relalg"]
+  n56["lance-graph-mask-risc"]
+  n70["lance-graph-relalg"]
   n33 --> n32
-  n33 --> n54
-  n33 --> n67
+  n33 --> n56
+  n33 --> n70
 ```

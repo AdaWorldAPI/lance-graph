@@ -3,24 +3,24 @@
 crate: lance-graph-python
 path: crates/lance-graph-python
 workspace: excluded
-digest: 09be59d43fefa7f5
+digest: 58f978cacce728d0
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep lance-graph normal — crates/lance-graph-python/Cargo.toml:20 CONFIRMED
-- dep arrow normal — crates/lance-graph-python/Cargo.toml:14 CONFIRMED
-- dep arrow-array normal — crates/lance-graph-python/Cargo.toml:15 CONFIRMED
-- dep arrow-ipc normal — crates/lance-graph-python/Cargo.toml:17 CONFIRMED
-- dep arrow-schema normal — crates/lance-graph-python/Cargo.toml:16 CONFIRMED
-- dep datafusion normal — crates/lance-graph-python/Cargo.toml:18 CONFIRMED
-- dep futures normal — crates/lance-graph-python/Cargo.toml:19 CONFIRMED
-- dep pyo3 normal — crates/lance-graph-python/Cargo.toml:23 CONFIRMED
-- dep serde normal — crates/lance-graph-python/Cargo.toml:21 CONFIRMED
-- dep serde_json normal — crates/lance-graph-python/Cargo.toml:22 CONFIRMED
-- dep tokio normal — crates/lance-graph-python/Cargo.toml:24 CONFIRMED
+- dep lance-graph normal — crates/lance-graph-python/Cargo.toml:21 CONFIRMED
+- dep arrow normal — crates/lance-graph-python/Cargo.toml:15 CONFIRMED
+- dep arrow-array normal — crates/lance-graph-python/Cargo.toml:16 CONFIRMED
+- dep arrow-ipc normal — crates/lance-graph-python/Cargo.toml:18 CONFIRMED
+- dep arrow-schema normal — crates/lance-graph-python/Cargo.toml:17 CONFIRMED
+- dep datafusion normal — crates/lance-graph-python/Cargo.toml:19 CONFIRMED
+- dep futures normal — crates/lance-graph-python/Cargo.toml:20 CONFIRMED
+- dep pyo3 normal — crates/lance-graph-python/Cargo.toml:24 CONFIRMED
+- dep serde normal — crates/lance-graph-python/Cargo.toml:22 CONFIRMED
+- dep serde_json normal — crates/lance-graph-python/Cargo.toml:23 CONFIRMED
+- dep tokio normal — crates/lance-graph-python/Cargo.toml:25 CONFIRMED
 
 ## Depended on by
 
@@ -93,6 +93,6 @@ Generated from Cargo manifests — extracted relationships only.
 ```mermaid
 flowchart LR
   n34["lance-graph"]
-  n63["lance-graph-python"]
-  n63 --> n34
+  n66["lance-graph-python"]
+  n66 --> n34
 ```

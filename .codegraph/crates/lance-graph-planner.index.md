@@ -3,41 +3,44 @@
 crate: lance-graph-planner
 path: crates/lance-graph-planner
 workspace: member
-digest: b9f361d61ff779ad
+digest: 18abe192ca0762df
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep bgz17 normal — crates/lance-graph-planner/Cargo.toml:36 CONFIRMED
-- dep causal-edge normal — crates/lance-graph-planner/Cargo.toml:27 CONFIRMED
-- dep cognitive-shader-driver dev — crates/lance-graph-planner/Cargo.toml:78 CONFIRMED
-- dep jc dev — crates/lance-graph-planner/Cargo.toml:96 CONFIRMED
-- dep lance-graph-contract normal — crates/lance-graph-planner/Cargo.toml:40 CONFIRMED
-- dep p64-bridge normal — crates/lance-graph-planner/Cargo.toml:33 CONFIRMED
-- dep axum normal optional — crates/lance-graph-planner/Cargo.toml:43 CONFIRMED
-- dep ndarray normal — crates/lance-graph-planner/Cargo.toml:24 CONFIRMED
-- dep p64 normal — crates/lance-graph-planner/Cargo.toml:30 CONFIRMED
-- dep serde normal — crates/lance-graph-planner/Cargo.toml:10 CONFIRMED
-- dep serde_json normal — crates/lance-graph-planner/Cargo.toml:11 CONFIRMED
-- dep serde_yml normal — crates/lance-graph-planner/Cargo.toml:12 CONFIRMED
-- dep thiserror normal — crates/lance-graph-planner/Cargo.toml:15 CONFIRMED
-- dep tokio dev — crates/lance-graph-planner/Cargo.toml:60 CONFIRMED
-- dep tokio normal — crates/lance-graph-planner/Cargo.toml:18 CONFIRMED
-- dep tracing normal — crates/lance-graph-planner/Cargo.toml:21 CONFIRMED
+- dep bgz17 normal — crates/lance-graph-planner/Cargo.toml:37 CONFIRMED
+- dep causal-edge normal — crates/lance-graph-planner/Cargo.toml:28 CONFIRMED
+- dep cognitive-shader-driver dev — crates/lance-graph-planner/Cargo.toml:79 CONFIRMED
+- dep jc dev — crates/lance-graph-planner/Cargo.toml:97 CONFIRMED
+- dep lance-graph-contract normal — crates/lance-graph-planner/Cargo.toml:41 CONFIRMED
+- dep p64-bridge normal — crates/lance-graph-planner/Cargo.toml:34 CONFIRMED
+- dep axum normal optional — crates/lance-graph-planner/Cargo.toml:44 CONFIRMED
+- dep ndarray normal — crates/lance-graph-planner/Cargo.toml:25 CONFIRMED
+- dep p64 normal — crates/lance-graph-planner/Cargo.toml:31 CONFIRMED
+- dep serde normal — crates/lance-graph-planner/Cargo.toml:11 CONFIRMED
+- dep serde_json normal — crates/lance-graph-planner/Cargo.toml:12 CONFIRMED
+- dep serde_yml normal — crates/lance-graph-planner/Cargo.toml:13 CONFIRMED
+- dep thiserror normal — crates/lance-graph-planner/Cargo.toml:16 CONFIRMED
+- dep tokio dev — crates/lance-graph-planner/Cargo.toml:61 CONFIRMED
+- dep tokio normal — crates/lance-graph-planner/Cargo.toml:19 CONFIRMED
+- dep tracing normal — crates/lance-graph-planner/Cargo.toml:22 CONFIRMED
 
 ## Depended on by
 
 - rdep cognitive-shader-driver normal optional — crates/cognitive-shader-driver/Cargo.toml:248 CONFIRMED
-- rdep drf-focus-probe dev — crates/drf-focus-probe/Cargo.toml:26 CONFIRMED
-- rdep drf-focus-probe normal optional — crates/drf-focus-probe/Cargo.toml:19 CONFIRMED
-- rdep lance-graph dev — crates/lance-graph/Cargo.toml:175 CONFIRMED
-- rdep lance-graph normal optional — crates/lance-graph/Cargo.toml:92 CONFIRMED
-- rdep lance-graph-codegraph dev — crates/lance-graph-codegraph/Cargo.toml:23 CONFIRMED
-- rdep lance-graph-dt64-lance normal — crates/lance-graph-dt64-lance/Cargo.toml:28 CONFIRMED
+- rdep drf-focus-probe dev — crates/drf-focus-probe/Cargo.toml:27 CONFIRMED
+- rdep drf-focus-probe normal optional — crates/drf-focus-probe/Cargo.toml:20 CONFIRMED
+- rdep lance-graph dev — crates/lance-graph/Cargo.toml:181 CONFIRMED
+- rdep lance-graph normal optional — crates/lance-graph/Cargo.toml:93 CONFIRMED
+- rdep lance-graph-codegraph dev — crates/lance-graph-codegraph/Cargo.toml:26 CONFIRMED
+- rdep lance-graph-dir-sim normal optional — crates/lance-graph-dir-sim/Cargo.toml:54 CONFIRMED
+- rdep lance-graph-dt64-lance normal — crates/lance-graph-dt64-lance/Cargo.toml:29 CONFIRMED
 - rdep lance-graph-osint normal — crates/lance-graph-osint/Cargo.toml:11 CONFIRMED
-- rdep lance-graph-supervisor normal optional — crates/lance-graph-supervisor/Cargo.toml:17 CONFIRMED
+- rdep lance-graph-supervisor normal optional — crates/lance-graph-supervisor/Cargo.toml:18 CONFIRMED
+- rdep lance-graph-thought-git normal optional — crates/lance-graph-thought-git/Cargo.toml:23 CONFIRMED
+- rdep nnue-dr64-probe normal — crates/nnue-dr64-probe/Cargo.toml:25 CONFIRMED
 
 ## Public items
 
@@ -357,7 +360,7 @@ CALL_GRAPH=ARTIFACT_MISSING
 
 ## Architecture
 
-- arch LaneBinding checked-by LaneBinding::check [CONFIRMED] validation=OK — crates/lance-graph-dt64/src/lane.rs:374 CONFIRMED
+- arch LaneBinding checked-by LaneBinding::check [CONFIRMED] validation=OK — crates/lance-graph-dt64/src/lane.rs:434 CONFIRMED
 
 Generated from Cargo manifests — extracted relationships only.
 
@@ -369,19 +372,25 @@ flowchart LR
   n16["drf-focus-probe"]
   n34["lance-graph"]
   n45["lance-graph-contract"]
+  n47["lance-graph-dir-sim"]
   n49["lance-graph-dt64-lance"]
-  n61["lance-graph-osint"]
-  n62["lance-graph-planner"]
-  n71["lance-graph-supervisor"]
-  n79["p64-bridge"]
-  n7 --> n62
-  n16 --> n62
-  n34 --> n62
-  n49 --> n62
-  n61 --> n62
-  n62 --> n2
-  n62 --> n3
-  n62 --> n45
-  n62 --> n79
-  n71 --> n62
+  n63["lance-graph-osint"]
+  n65["lance-graph-planner"]
+  n75["lance-graph-supervisor"]
+  n76["lance-graph-thought-git"]
+  n84["nnue-dr64-probe"]
+  n87["p64-bridge"]
+  n7 --> n65
+  n16 --> n65
+  n34 --> n65
+  n47 --> n65
+  n49 --> n65
+  n63 --> n65
+  n65 --> n2
+  n65 --> n3
+  n65 --> n45
+  n65 --> n87
+  n75 --> n65
+  n76 --> n65
+  n84 --> n65
 ```

@@ -5,11 +5,11 @@ Generated; the code is the truth. Same-name symbols stay separate per file.
 ## Definitions
 
 ### lance-graph-dt64 crates/lance-graph-dt64/src/lib.rs
-- struct MethodBinding [pub] — crates/lance-graph-dt64/src/lib.rs:216 CONFIRMED
+- struct MethodBinding [pub] — crates/lance-graph-dt64/src/lib.rs:233 CONFIRMED
 
 ## Impls mentioning it
 
-- impl MethodBinding — crates/lance-graph-dt64/src/lib.rs:234 POSSIBLE
+- impl MethodBinding — crates/lance-graph-dt64/src/lib.rs:251 POSSIBLE
 
 ## Imports (not resolved to a definition)
 
@@ -64,21 +64,21 @@ Generated; the code is the truth. Same-name symbols stay separate per file.
 - crates/lance-graph-dt64/src/lib.rs:11 POSSIBLE
 - crates/lance-graph-dt64/src/lib.rs:17 POSSIBLE
 - crates/lance-graph-dt64/src/lib.rs:27 POSSIBLE
-- crates/lance-graph-dt64/src/lib.rs:216 POSSIBLE
-- crates/lance-graph-dt64/src/lib.rs:234 POSSIBLE
-- crates/lance-graph-dt64/src/lib.rs:237 POSSIBLE
-- crates/lance-graph-dt64/src/lib.rs:276 POSSIBLE
-- crates/lance-graph-dt64/src/lib.rs:415 POSSIBLE
-- crates/lance-graph-dt64/src/lib.rs:667 POSSIBLE
-- crates/lance-graph-dt64/src/lib.rs:694 POSSIBLE
-- crates/lance-graph-dt64/src/lib.rs:761 POSSIBLE
-- crates/lance-graph-dt64/src/lib.rs:766 POSSIBLE
-- crates/lance-graph-dt64/src/lib.rs:836 POSSIBLE
-- crates/lance-graph-dt64/src/lib.rs:849 POSSIBLE
-- crates/lance-graph-dt64/src/lib.rs:865 POSSIBLE
-- crates/lance-graph-dt64/src/lib.rs:1191 POSSIBLE
-- crates/lance-graph-dt64/src/lib.rs:1216 POSSIBLE
-- crates/lance-graph-dt64/src/lib.rs:1346 POSSIBLE
+- crates/lance-graph-dt64/src/lib.rs:233 POSSIBLE
+- crates/lance-graph-dt64/src/lib.rs:251 POSSIBLE
+- crates/lance-graph-dt64/src/lib.rs:254 POSSIBLE
+- crates/lance-graph-dt64/src/lib.rs:293 POSSIBLE
+- crates/lance-graph-dt64/src/lib.rs:432 POSSIBLE
+- crates/lance-graph-dt64/src/lib.rs:685 POSSIBLE
+- crates/lance-graph-dt64/src/lib.rs:712 POSSIBLE
+- crates/lance-graph-dt64/src/lib.rs:779 POSSIBLE
+- crates/lance-graph-dt64/src/lib.rs:784 POSSIBLE
+- crates/lance-graph-dt64/src/lib.rs:854 POSSIBLE
+- crates/lance-graph-dt64/src/lib.rs:867 POSSIBLE
+- crates/lance-graph-dt64/src/lib.rs:883 POSSIBLE
+- crates/lance-graph-dt64/src/lib.rs:1214 POSSIBLE
+- crates/lance-graph-dt64/src/lib.rs:1239 POSSIBLE
+- crates/lance-graph-dt64/src/lib.rs:1369 POSSIBLE
 - crates/lance-graph-r2il/src/binding.rs:1 POSSIBLE
 - crates/lance-graph-report/src/lane_source/tests.rs:17 POSSIBLE
 - crates/lance-graph-report/src/lane_source/tests.rs:140 POSSIBLE

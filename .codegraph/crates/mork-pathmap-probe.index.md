@@ -3,23 +3,23 @@
 crate: mork-pathmap-probe
 path: crates/mork-pathmap-probe
 workspace: excluded
-digest: 131fa9e0639e7027
+digest: fef9ad6d4dbeae6e
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep lance-graph-mask-risc normal — crates/mork-pathmap-probe/Cargo.toml:37 CONFIRMED
-- dep arrow-buffer normal — crates/mork-pathmap-probe/Cargo.toml:44 CONFIRMED
-- dep mork normal — crates/mork-pathmap-probe/Cargo.toml:32 CONFIRMED
-- dep mork-expr normal — crates/mork-pathmap-probe/Cargo.toml:33 CONFIRMED
-- dep ndarray normal — crates/mork-pathmap-probe/Cargo.toml:41 CONFIRMED
-- dep pathmap normal — crates/mork-pathmap-probe/Cargo.toml:34 CONFIRMED
+- dep lance-graph-mask-risc normal — crates/mork-pathmap-probe/Cargo.toml:38 CONFIRMED
+- dep arrow-buffer normal — crates/mork-pathmap-probe/Cargo.toml:45 CONFIRMED
+- dep mork normal — crates/mork-pathmap-probe/Cargo.toml:33 CONFIRMED
+- dep mork-expr normal — crates/mork-pathmap-probe/Cargo.toml:34 CONFIRMED
+- dep ndarray normal — crates/mork-pathmap-probe/Cargo.toml:42 CONFIRMED
+- dep pathmap normal — crates/mork-pathmap-probe/Cargo.toml:35 CONFIRMED
 
 ## Depended on by
 
-- rdep crepe-plan-probe normal — crates/crepe-plan-probe/Cargo.toml:24 CONFIRMED
+- rdep crepe-plan-probe normal — crates/crepe-plan-probe/Cargo.toml:25 CONFIRMED
 
 ## Public items
 
@@ -267,8 +267,8 @@ Generated from Cargo manifests — extracted relationships only.
 ```mermaid
 flowchart LR
   n9["crepe-plan-probe"]
-  n54["lance-graph-mask-risc"]
-  n75["mork-pathmap-probe"]
-  n9 --> n75
-  n75 --> n54
+  n56["lance-graph-mask-risc"]
+  n82["mork-pathmap-probe"]
+  n9 --> n82
+  n82 --> n56
 ```

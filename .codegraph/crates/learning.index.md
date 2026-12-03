@@ -3,15 +3,15 @@
 crate: learning
 path: crates/learning
 workspace: excluded
-digest: df68f779a8369953
+digest: 445e86f794a90112
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep lance-graph-contract normal — crates/learning/Cargo.toml:17 CONFIRMED
-- dep ndarray normal — crates/learning/Cargo.toml:16 CONFIRMED
+- dep lance-graph-contract normal — crates/learning/Cargo.toml:18 CONFIRMED
+- dep ndarray normal — crates/learning/Cargo.toml:17 CONFIRMED
 
 ## Depended on by
 
@@ -238,6 +238,6 @@ Generated from Cargo manifests — extracted relationships only.
 ```mermaid
 flowchart LR
   n45["lance-graph-contract"]
-  n74["learning"]
-  n74 --> n45
+  n81["learning"]
+  n81 --> n45
 ```

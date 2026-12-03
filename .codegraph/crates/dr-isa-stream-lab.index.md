@@ -3,16 +3,16 @@
 crate: dr-isa-stream-lab
 path: crates/dr-isa-stream-lab
 workspace: excluded
-digest: d41e659457cb13a5
+digest: c2269859048b4020
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep lance-graph-contract normal — crates/dr-isa-stream-lab/Cargo.toml:19 CONFIRMED
-- dep lance-graph-dt64 normal — crates/dr-isa-stream-lab/Cargo.toml:18 CONFIRMED
-- dep ndarray normal — crates/dr-isa-stream-lab/Cargo.toml:20 CONFIRMED
+- dep lance-graph-contract normal — crates/dr-isa-stream-lab/Cargo.toml:20 CONFIRMED
+- dep lance-graph-dt64 normal — crates/dr-isa-stream-lab/Cargo.toml:19 CONFIRMED
+- dep ndarray normal — crates/dr-isa-stream-lab/Cargo.toml:21 CONFIRMED
 
 ## Depended on by
 

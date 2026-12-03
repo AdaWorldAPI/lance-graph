@@ -3,16 +3,16 @@
 crate: dt64-hotplug-probe
 path: crates/dt64-hotplug-probe
 workspace: excluded
-digest: c43e2257308e1dea
+digest: 3b22ab3e3acc04f7
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep lance-graph-contract normal — crates/dt64-hotplug-probe/Cargo.toml:18 CONFIRMED
-- dep lance-graph-dt64 normal — crates/dt64-hotplug-probe/Cargo.toml:19 CONFIRMED
-- dep lance-graph-ogar normal — crates/dt64-hotplug-probe/Cargo.toml:22 CONFIRMED
+- dep lance-graph-contract normal — crates/dt64-hotplug-probe/Cargo.toml:19 CONFIRMED
+- dep lance-graph-dt64 normal — crates/dt64-hotplug-probe/Cargo.toml:20 CONFIRMED
+- dep lance-graph-ogar normal — crates/dt64-hotplug-probe/Cargo.toml:23 CONFIRMED
 
 ## Depended on by
 
@@ -54,8 +54,8 @@ flowchart LR
   n19["dt64-hotplug-probe"]
   n45["lance-graph-contract"]
   n48["lance-graph-dt64"]
-  n58["lance-graph-ogar"]
+  n60["lance-graph-ogar"]
   n19 --> n45
   n19 --> n48
-  n19 --> n58
+  n19 --> n60
 ```

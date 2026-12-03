@@ -3,26 +3,26 @@
 crate: bgz-tensor
 path: crates/bgz-tensor
 workspace: member
-digest: 5d1e33d8228a9cf4
+digest: ce2713d98e1bcaf6
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep holograph normal — crates/bgz-tensor/Cargo.toml:26 CONFIRMED
-- dep lance-graph-contract normal optional — crates/bgz-tensor/Cargo.toml:27 CONFIRMED
-- dep ndarray normal — crates/bgz-tensor/Cargo.toml:25 CONFIRMED
-- dep serde normal optional — crates/bgz-tensor/Cargo.toml:28 CONFIRMED
-- dep serde_json normal optional — crates/bgz-tensor/Cargo.toml:29 CONFIRMED
-- dep sha2 normal optional — crates/bgz-tensor/Cargo.toml:30 CONFIRMED
+- dep holograph normal — crates/bgz-tensor/Cargo.toml:27 CONFIRMED
+- dep lance-graph-contract normal optional — crates/bgz-tensor/Cargo.toml:28 CONFIRMED
+- dep ndarray normal — crates/bgz-tensor/Cargo.toml:26 CONFIRMED
+- dep serde normal optional — crates/bgz-tensor/Cargo.toml:29 CONFIRMED
+- dep serde_json normal optional — crates/bgz-tensor/Cargo.toml:30 CONFIRMED
+- dep sha2 normal optional — crates/bgz-tensor/Cargo.toml:31 CONFIRMED
 
 ## Depended on by
 
 - rdep bge-m3 normal — crates/bge-m3/Cargo.toml:11 CONFIRMED
-- rdep cognitive-shader-driver dev — crates/cognitive-shader-driver/Cargo.toml:298 CONFIRMED
+- rdep cognitive-shader-driver dev — crates/cognitive-shader-driver/Cargo.toml:301 CONFIRMED
 - rdep highheelbgz normal optional — crates/highheelbgz/Cargo.toml:19 CONFIRMED
-- rdep lance-graph normal optional — crates/lance-graph/Cargo.toml:104 CONFIRMED
+- rdep lance-graph normal optional — crates/lance-graph/Cargo.toml:105 CONFIRMED
 - rdep reader-lm normal — crates/reader-lm/Cargo.toml:11 CONFIRMED
 - rdep thinking-engine normal — crates/thinking-engine/Cargo.toml:19 CONFIRMED
 
@@ -32,10 +32,10 @@ Generated; the code is the truth. See ../index.md.
 - struct AdaptiveRow [pub] — crates/bgz-tensor/src/adaptive_codec.rs:35 CONFIRMED
 - struct AdaptiveCodecTensor [pub] — crates/bgz-tensor/src/adaptive_codec.rs:46 CONFIRMED
 - struct AdaptiveStats [pub] — crates/bgz-tensor/src/adaptive_codec.rs:57 CONFIRMED
-- fn AdaptiveCodecTensor::encode [pub] — crates/bgz-tensor/src/adaptive_codec.rs:139 CONFIRMED
-- fn AdaptiveCodecTensor::reconstruct_row [pub] — crates/bgz-tensor/src/adaptive_codec.rs:288 CONFIRMED
-- fn AdaptiveCodecTensor::reconstruct_all [pub] — crates/bgz-tensor/src/adaptive_codec.rs:345 CONFIRMED
-- fn AdaptiveCodecTensor::compression_summary [pub] — crates/bgz-tensor/src/adaptive_codec.rs:349 CONFIRMED
+- fn AdaptiveCodecTensor::encode [pub] — crates/bgz-tensor/src/adaptive_codec.rs:137 CONFIRMED
+- fn AdaptiveCodecTensor::reconstruct_row [pub] — crates/bgz-tensor/src/adaptive_codec.rs:286 CONFIRMED
+- fn AdaptiveCodecTensor::reconstruct_all [pub] — crates/bgz-tensor/src/adaptive_codec.rs:343 CONFIRMED
+- fn AdaptiveCodecTensor::compression_summary [pub] — crates/bgz-tensor/src/adaptive_codec.rs:347 CONFIRMED
 - struct AttentionTable [pub] — crates/bgz-tensor/src/attention.rs:34 CONFIRMED
 - struct ComposeTable [pub] — crates/bgz-tensor/src/attention.rs:49 CONFIRMED
 - struct AttentionSemiring [pub] — crates/bgz-tensor/src/attention.rs:58 CONFIRMED
@@ -255,13 +255,13 @@ flowchart LR
   n31["holograph"]
   n34["lance-graph"]
   n45["lance-graph-contract"]
-  n85["reader-lm"]
-  n95["thinking-engine"]
+  n94["reader-lm"]
+  n104["thinking-engine"]
   n0 --> n1
   n1 --> n31
   n1 --> n45
   n28 --> n1
   n34 --> n1
-  n85 --> n1
-  n95 --> n1
+  n94 --> n1
+  n104 --> n1
 ```

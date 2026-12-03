@@ -3,15 +3,15 @@
 crate: lance-graph-turbovec
 path: crates/lance-graph-turbovec
 workspace: excluded
-digest: 48262b70177f6f83
+digest: cbbe4f9654f400d9
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep ndarray normal — crates/lance-graph-turbovec/Cargo.toml:33 CONFIRMED
-- dep turbovec normal — crates/lance-graph-turbovec/Cargo.toml:30 CONFIRMED
+- dep ndarray normal — crates/lance-graph-turbovec/Cargo.toml:34 CONFIRMED
+- dep turbovec normal — crates/lance-graph-turbovec/Cargo.toml:31 CONFIRMED
 
 ## Depended on by
 
@@ -45,5 +45,5 @@ Generated from Cargo manifests — extracted relationships only.
 
 ```mermaid
 flowchart LR
-  n72["lance-graph-turbovec"]
+  n77["lance-graph-turbovec"]
 ```

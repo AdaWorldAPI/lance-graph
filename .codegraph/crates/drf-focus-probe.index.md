@@ -3,22 +3,22 @@
 crate: drf-focus-probe
 path: crates/drf-focus-probe
 workspace: excluded
-digest: bc1dcb22072bc2dd
+digest: 344901b6eed94252
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep lance-graph-contract dev — crates/drf-focus-probe/Cargo.toml:27 CONFIRMED
-- dep lance-graph-mask-risc dev — crates/drf-focus-probe/Cargo.toml:32 CONFIRMED
-- dep lance-graph-planner dev — crates/drf-focus-probe/Cargo.toml:26 CONFIRMED
-- dep lance-graph-planner normal optional — crates/drf-focus-probe/Cargo.toml:19 CONFIRMED
-- dep lance-graph-quack dev — crates/drf-focus-probe/Cargo.toml:31 CONFIRMED
-- dep lance-graph-relalg dev — crates/drf-focus-probe/Cargo.toml:33 CONFIRMED
-- dep lance-graph-supervisor dev — crates/drf-focus-probe/Cargo.toml:25 CONFIRMED
-- dep ndarray normal — crates/drf-focus-probe/Cargo.toml:17 CONFIRMED
-- dep tokio dev — crates/drf-focus-probe/Cargo.toml:28 CONFIRMED
+- dep lance-graph-contract dev — crates/drf-focus-probe/Cargo.toml:28 CONFIRMED
+- dep lance-graph-mask-risc dev — crates/drf-focus-probe/Cargo.toml:33 CONFIRMED
+- dep lance-graph-planner dev — crates/drf-focus-probe/Cargo.toml:27 CONFIRMED
+- dep lance-graph-planner normal optional — crates/drf-focus-probe/Cargo.toml:20 CONFIRMED
+- dep lance-graph-quack dev — crates/drf-focus-probe/Cargo.toml:32 CONFIRMED
+- dep lance-graph-relalg dev — crates/drf-focus-probe/Cargo.toml:34 CONFIRMED
+- dep lance-graph-supervisor dev — crates/drf-focus-probe/Cargo.toml:26 CONFIRMED
+- dep ndarray normal — crates/drf-focus-probe/Cargo.toml:18 CONFIRMED
+- dep tokio dev — crates/drf-focus-probe/Cargo.toml:29 CONFIRMED
 
 ## Depended on by
 
@@ -101,6 +101,6 @@ Generated from Cargo manifests — extracted relationships only.
 ```mermaid
 flowchart LR
   n16["drf-focus-probe"]
-  n62["lance-graph-planner"]
-  n16 --> n62
+  n65["lance-graph-planner"]
+  n16 --> n65
 ```

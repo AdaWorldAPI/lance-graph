@@ -3,28 +3,28 @@
 crate: lance-graph-hydrate
 path: crates/lance-graph-hydrate
 workspace: member
-digest: 9d14e9cc5ba8b211
+digest: 841a96ba77fc0493
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep arrow dev — crates/lance-graph-hydrate/Cargo.toml:52 CONFIRMED
-- dep futures normal — crates/lance-graph-hydrate/Cargo.toml:30 CONFIRMED
-- dep lance normal — crates/lance-graph-hydrate/Cargo.toml:28 CONFIRMED
-- dep libc normal target=cfg(unix) — crates/lance-graph-hydrate/Cargo.toml:47 CONFIRMED
-- dep object_store normal — crates/lance-graph-hydrate/Cargo.toml:29 CONFIRMED
-- dep sha2 normal — crates/lance-graph-hydrate/Cargo.toml:32 CONFIRMED
-- dep tempfile dev — crates/lance-graph-hydrate/Cargo.toml:51 CONFIRMED
-- dep thiserror normal — crates/lance-graph-hydrate/Cargo.toml:44 CONFIRMED
-- dep tokio dev — crates/lance-graph-hydrate/Cargo.toml:50 CONFIRMED
-- dep tokio normal — crates/lance-graph-hydrate/Cargo.toml:31 CONFIRMED
-- dep zip normal — crates/lance-graph-hydrate/Cargo.toml:43 CONFIRMED
+- dep arrow dev — crates/lance-graph-hydrate/Cargo.toml:53 CONFIRMED
+- dep futures normal — crates/lance-graph-hydrate/Cargo.toml:31 CONFIRMED
+- dep lance normal — crates/lance-graph-hydrate/Cargo.toml:29 CONFIRMED
+- dep libc normal target=cfg(unix) — crates/lance-graph-hydrate/Cargo.toml:48 CONFIRMED
+- dep object_store normal — crates/lance-graph-hydrate/Cargo.toml:30 CONFIRMED
+- dep sha2 normal — crates/lance-graph-hydrate/Cargo.toml:33 CONFIRMED
+- dep tempfile dev — crates/lance-graph-hydrate/Cargo.toml:52 CONFIRMED
+- dep thiserror normal — crates/lance-graph-hydrate/Cargo.toml:45 CONFIRMED
+- dep tokio dev — crates/lance-graph-hydrate/Cargo.toml:51 CONFIRMED
+- dep tokio normal — crates/lance-graph-hydrate/Cargo.toml:32 CONFIRMED
+- dep zip normal — crates/lance-graph-hydrate/Cargo.toml:44 CONFIRMED
 
 ## Depended on by
 
-- rdep lance-graph normal — crates/lance-graph/Cargo.toml:25 CONFIRMED
+- rdep lance-graph normal — crates/lance-graph/Cargo.toml:26 CONFIRMED
 
 ## Public items
 
@@ -87,6 +87,6 @@ Generated from Cargo manifests — extracted relationships only.
 ```mermaid
 flowchart LR
   n34["lance-graph"]
-  n51["lance-graph-hydrate"]
-  n34 --> n51
+  n52["lance-graph-hydrate"]
+  n34 --> n52
 ```

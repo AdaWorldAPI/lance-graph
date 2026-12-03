@@ -3,27 +3,27 @@
 crate: lance-graph-catalog
 path: crates/lance-graph-catalog
 workspace: member
-digest: 80a653910e24539c
+digest: ab7ea051accf1e2b
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep arrow-schema normal — crates/lance-graph-catalog/Cargo.toml:14 CONFIRMED
-- dep async-trait normal — crates/lance-graph-catalog/Cargo.toml:15 CONFIRMED
-- dep datafusion normal — crates/lance-graph-catalog/Cargo.toml:16 CONFIRMED
-- dep lance-namespace normal — crates/lance-graph-catalog/Cargo.toml:17 CONFIRMED
-- dep reqwest normal optional — crates/lance-graph-catalog/Cargo.toml:18 CONFIRMED
-- dep serde normal — crates/lance-graph-catalog/Cargo.toml:19 CONFIRMED
-- dep serde_json normal — crates/lance-graph-catalog/Cargo.toml:20 CONFIRMED
-- dep snafu normal — crates/lance-graph-catalog/Cargo.toml:21 CONFIRMED
-- dep tokio dev — crates/lance-graph-catalog/Cargo.toml:28 CONFIRMED
-- dep wiremock dev — crates/lance-graph-catalog/Cargo.toml:29 CONFIRMED
+- dep arrow-schema normal — crates/lance-graph-catalog/Cargo.toml:15 CONFIRMED
+- dep async-trait normal — crates/lance-graph-catalog/Cargo.toml:16 CONFIRMED
+- dep datafusion normal — crates/lance-graph-catalog/Cargo.toml:17 CONFIRMED
+- dep lance-namespace normal — crates/lance-graph-catalog/Cargo.toml:18 CONFIRMED
+- dep reqwest normal optional — crates/lance-graph-catalog/Cargo.toml:19 CONFIRMED
+- dep serde normal — crates/lance-graph-catalog/Cargo.toml:20 CONFIRMED
+- dep serde_json normal — crates/lance-graph-catalog/Cargo.toml:21 CONFIRMED
+- dep snafu normal — crates/lance-graph-catalog/Cargo.toml:22 CONFIRMED
+- dep tokio dev — crates/lance-graph-catalog/Cargo.toml:29 CONFIRMED
+- dep wiremock dev — crates/lance-graph-catalog/Cargo.toml:30 CONFIRMED
 
 ## Depended on by
 
-- rdep lance-graph normal — crates/lance-graph/Cargo.toml:49 CONFIRMED
+- rdep lance-graph normal — crates/lance-graph/Cargo.toml:50 CONFIRMED
 
 ## Public items
 

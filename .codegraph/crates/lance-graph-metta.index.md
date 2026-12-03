@@ -3,16 +3,16 @@
 crate: lance-graph-metta
 path: crates/lance-graph-metta
 workspace: excluded
-digest: 12752919056fe5bb
+digest: ac13351e4bbd7f0e
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep lance-graph-mask-risc normal — crates/lance-graph-metta/Cargo.toml:15 CONFIRMED
-- dep lance-graph-quack normal — crates/lance-graph-metta/Cargo.toml:16 CONFIRMED
-- dep datafrog dev — crates/lance-graph-metta/Cargo.toml:20 CONFIRMED
+- dep lance-graph-mask-risc normal — crates/lance-graph-metta/Cargo.toml:16 CONFIRMED
+- dep lance-graph-quack normal — crates/lance-graph-metta/Cargo.toml:17 CONFIRMED
+- dep datafrog dev — crates/lance-graph-metta/Cargo.toml:21 CONFIRMED
 
 ## Depended on by
 
@@ -37,9 +37,9 @@ Generated from Cargo manifests — extracted relationships only.
 
 ```mermaid
 flowchart LR
-  n54["lance-graph-mask-risc"]
-  n55["lance-graph-metta"]
-  n64["lance-graph-quack"]
-  n55 --> n54
-  n55 --> n64
+  n56["lance-graph-mask-risc"]
+  n57["lance-graph-metta"]
+  n67["lance-graph-quack"]
+  n57 --> n56
+  n57 --> n67
 ```

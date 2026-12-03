@@ -3,18 +3,18 @@
 crate: sigker
 path: crates/sigker
 workspace: excluded
-digest: 89300faf088069db
+digest: bba9d06cfb4672cb
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep ndarray normal — crates/sigker/Cargo.toml:17 CONFIRMED
+- dep ndarray normal — crates/sigker/Cargo.toml:18 CONFIRMED
 
 ## Depended on by
 
-- rdep jc normal optional — crates/jc/Cargo.toml:22 CONFIRMED
+- rdep jc normal optional — crates/jc/Cargo.toml:23 CONFIRMED
 
 ## Public items
 
@@ -88,6 +88,6 @@ Generated from Cargo manifests — extracted relationships only.
 ```mermaid
 flowchart LR
   n32["jc"]
-  n88["sigker"]
-  n32 --> n88
+  n97["sigker"]
+  n32 --> n97
 ```

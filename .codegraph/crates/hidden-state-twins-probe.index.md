@@ -3,22 +3,22 @@
 crate: hidden-state-twins-probe
 path: crates/hidden-state-twins-probe
 workspace: excluded
-digest: 46070eaba28a67ce
+digest: 4557f29875c77b5d
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep lance-graph-contract normal — crates/hidden-state-twins-probe/Cargo.toml:18 CONFIRMED
-- dep lance-graph-dt64 normal — crates/hidden-state-twins-probe/Cargo.toml:14 CONFIRMED
-- dep lance-graph-mask-risc normal — crates/hidden-state-twins-probe/Cargo.toml:16 CONFIRMED
-- dep lance-graph-quack normal — crates/hidden-state-twins-probe/Cargo.toml:20 CONFIRMED
-- dep shakmaty dev — crates/hidden-state-twins-probe/Cargo.toml:26 CONFIRMED
+- dep lance-graph-contract normal — crates/hidden-state-twins-probe/Cargo.toml:19 CONFIRMED
+- dep lance-graph-dt64 normal — crates/hidden-state-twins-probe/Cargo.toml:15 CONFIRMED
+- dep lance-graph-mask-risc normal — crates/hidden-state-twins-probe/Cargo.toml:17 CONFIRMED
+- dep lance-graph-quack normal — crates/hidden-state-twins-probe/Cargo.toml:21 CONFIRMED
+- dep shakmaty dev — crates/hidden-state-twins-probe/Cargo.toml:27 CONFIRMED
 
 ## Depended on by
 
-- rdep quack-boundary-lab dev — crates/quack-boundary-lab/Cargo.toml:17 CONFIRMED
+- rdep quack-boundary-lab dev — crates/quack-boundary-lab/Cargo.toml:18 CONFIRMED
 
 ## Public items
 
@@ -89,10 +89,10 @@ flowchart LR
   n27["hidden-state-twins-probe"]
   n45["lance-graph-contract"]
   n48["lance-graph-dt64"]
-  n54["lance-graph-mask-risc"]
-  n64["lance-graph-quack"]
+  n56["lance-graph-mask-risc"]
+  n67["lance-graph-quack"]
   n27 --> n45
   n27 --> n48
-  n27 --> n54
-  n27 --> n64
+  n27 --> n56
+  n27 --> n67
 ```

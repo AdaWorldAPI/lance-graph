@@ -3,15 +3,15 @@
 crate: cognitive-polyfill-probe
 path: crates/cognitive-polyfill-probe
 workspace: excluded
-digest: 142eccf61ff99e10
+digest: d8f6e84c7314fb9e
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep lance-graph-dt64 normal — crates/cognitive-polyfill-probe/Cargo.toml:14 CONFIRMED
-- dep lance-graph-mask-risc normal — crates/cognitive-polyfill-probe/Cargo.toml:16 CONFIRMED
+- dep lance-graph-dt64 normal — crates/cognitive-polyfill-probe/Cargo.toml:15 CONFIRMED
+- dep lance-graph-mask-risc normal — crates/cognitive-polyfill-probe/Cargo.toml:17 CONFIRMED
 
 ## Depended on by
 
@@ -81,7 +81,7 @@ Generated from Cargo manifests — extracted relationships only.
 flowchart LR
   n6["cognitive-polyfill-probe"]
   n48["lance-graph-dt64"]
-  n54["lance-graph-mask-risc"]
+  n56["lance-graph-mask-risc"]
   n6 --> n48
-  n6 --> n54
+  n6 --> n56
 ```

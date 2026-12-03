@@ -3,22 +3,22 @@
 crate: foundry-parity-lab
 path: crates/foundry-parity-lab
 workspace: excluded
-digest: ab250d1e8e47f4fa
+digest: 2e3e9a0c3f7b0228
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep lance-graph-contract normal — crates/foundry-parity-lab/Cargo.toml:24 CONFIRMED
-- dep lance-graph-dt64 normal — crates/foundry-parity-lab/Cargo.toml:22 CONFIRMED
-- dep lance-graph-mask-risc normal — crates/foundry-parity-lab/Cargo.toml:23 CONFIRMED
-- dep lance-graph-relalg normal — crates/foundry-parity-lab/Cargo.toml:26 CONFIRMED
-- dep ndarray normal — crates/foundry-parity-lab/Cargo.toml:29 CONFIRMED
+- dep lance-graph-contract normal — crates/foundry-parity-lab/Cargo.toml:25 CONFIRMED
+- dep lance-graph-dt64 normal — crates/foundry-parity-lab/Cargo.toml:23 CONFIRMED
+- dep lance-graph-mask-risc normal — crates/foundry-parity-lab/Cargo.toml:24 CONFIRMED
+- dep lance-graph-relalg normal — crates/foundry-parity-lab/Cargo.toml:27 CONFIRMED
+- dep ndarray normal — crates/foundry-parity-lab/Cargo.toml:30 CONFIRMED
 
 ## Depended on by
 
-- rdep cg-beh-probe normal — crates/cg-beh-probe/Cargo.toml:29 CONFIRMED
+- rdep cg-beh-probe normal — crates/cg-beh-probe/Cargo.toml:30 CONFIRMED
 
 ## Public items
 
@@ -267,11 +267,11 @@ flowchart LR
   n23["foundry-parity-lab"]
   n45["lance-graph-contract"]
   n48["lance-graph-dt64"]
-  n54["lance-graph-mask-risc"]
-  n67["lance-graph-relalg"]
+  n56["lance-graph-mask-risc"]
+  n70["lance-graph-relalg"]
   n4 --> n23
   n23 --> n45
   n23 --> n48
-  n23 --> n54
-  n23 --> n67
+  n23 --> n56
+  n23 --> n70
 ```

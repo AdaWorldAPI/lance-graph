@@ -3,15 +3,15 @@
 crate: rp-seal-t0-probe
 path: crates/rp-seal-t0-probe
 workspace: excluded
-digest: 357bded4e38d9f79
+digest: 164e1a234ca85d94
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep blake3 normal — crates/rp-seal-t0-probe/Cargo.toml:19 CONFIRMED
-- dep ndarray normal — crates/rp-seal-t0-probe/Cargo.toml:20 CONFIRMED
+- dep blake3 normal — crates/rp-seal-t0-probe/Cargo.toml:20 CONFIRMED
+- dep ndarray normal — crates/rp-seal-t0-probe/Cargo.toml:21 CONFIRMED
 
 ## Depended on by
 
@@ -62,5 +62,5 @@ Generated from Cargo manifests — extracted relationships only.
 
 ```mermaid
 flowchart LR
-  n86["rp-seal-t0-probe"]
+  n95["rp-seal-t0-probe"]
 ```

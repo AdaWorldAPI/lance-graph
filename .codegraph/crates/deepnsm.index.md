@@ -3,21 +3,21 @@
 crate: deepnsm
 path: crates/deepnsm
 workspace: excluded
-digest: f45100c04ced13be
+digest: 4b22c376dc8a8463
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep lance-graph-cognitive normal optional — crates/deepnsm/Cargo.toml:40 CONFIRMED
-- dep lance-graph-contract normal — crates/deepnsm/Cargo.toml:39 CONFIRMED
-- dep ndarray normal — crates/deepnsm/Cargo.toml:33 CONFIRMED
+- dep lance-graph-cognitive normal optional — crates/deepnsm/Cargo.toml:41 CONFIRMED
+- dep lance-graph-contract normal — crates/deepnsm/Cargo.toml:40 CONFIRMED
+- dep ndarray normal — crates/deepnsm/Cargo.toml:34 CONFIRMED
 
 ## Depended on by
 
 - rdep cognitive-shader-driver normal optional — crates/cognitive-shader-driver/Cargo.toml:262 CONFIRMED
-- rdep lance-graph dev — crates/lance-graph/Cargo.toml:162 CONFIRMED
+- rdep lance-graph dev — crates/lance-graph/Cargo.toml:168 CONFIRMED
 - rdep lance-graph-osint normal — crates/lance-graph-osint/Cargo.toml:17 CONFIRMED
 
 ## Public items
@@ -281,9 +281,9 @@ flowchart LR
   n11["deepnsm"]
   n43["lance-graph-cognitive"]
   n45["lance-graph-contract"]
-  n61["lance-graph-osint"]
+  n63["lance-graph-osint"]
   n7 --> n11
   n11 --> n43
   n11 --> n45
-  n61 --> n11
+  n63 --> n11
 ```

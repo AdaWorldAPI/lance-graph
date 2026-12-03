@@ -3,20 +3,20 @@
 crate: lance-graph-rbac
 path: crates/lance-graph-rbac
 workspace: member
-digest: 8d5b2b6b3f4ede06
+digest: c927314bc0a6cc1e
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep lance-graph-contract normal — crates/lance-graph-rbac/Cargo.toml:8 CONFIRMED
-- dep lance-graph-dt64 dev — crates/lance-graph-rbac/Cargo.toml:13 CONFIRMED
+- dep lance-graph-contract normal — crates/lance-graph-rbac/Cargo.toml:9 CONFIRMED
+- dep lance-graph-dt64 dev — crates/lance-graph-rbac/Cargo.toml:14 CONFIRMED
 
 ## Depended on by
 
-- rdep lance-graph-callcenter normal — crates/lance-graph-callcenter/Cargo.toml:21 CONFIRMED
-- rdep lance-graph-consumer-conformance normal — crates/lance-graph-consumer-conformance/Cargo.toml:23 CONFIRMED
+- rdep lance-graph-callcenter normal — crates/lance-graph-callcenter/Cargo.toml:22 CONFIRMED
+- rdep lance-graph-consumer-conformance normal — crates/lance-graph-consumer-conformance/Cargo.toml:24 CONFIRMED
 
 ## Public items
 
@@ -139,8 +139,8 @@ flowchart LR
   n39["lance-graph-callcenter"]
   n44["lance-graph-consumer-conformance"]
   n45["lance-graph-contract"]
-  n66["lance-graph-rbac"]
-  n39 --> n66
-  n44 --> n66
-  n66 --> n45
+  n69["lance-graph-rbac"]
+  n39 --> n69
+  n44 --> n69
+  n69 --> n45
 ```

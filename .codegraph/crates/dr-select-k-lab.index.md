@@ -3,15 +3,15 @@
 crate: dr-select-k-lab
 path: crates/dr-select-k-lab
 workspace: excluded
-digest: c76b4e75d87f8356
+digest: 2b9dfd3d7b2d9fc6
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep lance-graph-mask-risc normal — crates/dr-select-k-lab/Cargo.toml:11 CONFIRMED
-- dep ndarray dev — crates/dr-select-k-lab/Cargo.toml:21 CONFIRMED
+- dep lance-graph-mask-risc normal — crates/dr-select-k-lab/Cargo.toml:12 CONFIRMED
+- dep ndarray dev — crates/dr-select-k-lab/Cargo.toml:22 CONFIRMED
 
 ## Depended on by
 
@@ -37,12 +37,29 @@ Generated; the code is the truth. See ../index.md.
 - fn Counters::snapshot [pub] — crates/dr-select-k-lab/src/counters.rs:32 CONFIRMED
 - enum Pattern [pub] — crates/dr-select-k-lab/src/fixture.rs:7 CONFIRMED
 - fn source [pub] — crates/dr-select-k-lab/src/fixture.rs:32 CONFIRMED
+- enum InPlaceRefusal [pub] — crates/dr-select-k-lab/src/inplace.rs:26 CONFIRMED
+- struct InPlace [pub] — crates/dr-select-k-lab/src/inplace.rs:34 CONFIRMED
+- fn InPlace::bind [pub] — crates/dr-select-k-lab/src/inplace.rs:53 CONFIRMED
+- fn InPlace::k [pub] — crates/dr-select-k-lab/src/inplace.rs:125 CONFIRMED
+- fn InPlace::is_run [pub] — crates/dr-select-k-lab/src/inplace.rs:130 CONFIRMED
+- fn InPlace::retained_bytes [pub] — crates/dr-select-k-lab/src/inplace.rs:135 CONFIRMED
+- fn InPlace::count_b_gt [pub] — crates/dr-select-k-lab/src/inplace.rs:151 CONFIRMED
+- fn InPlace::sum_a [pub] — crates/dr-select-k-lab/src/inplace.rs:181 CONFIRMED
+- fn InPlace::run_count_b_gt [pub] — crates/dr-select-k-lab/src/inplace.rs:205 CONFIRMED
+- fn InPlace::run_sum_a [pub] — crates/dr-select-k-lab/src/inplace.rs:232 CONFIRMED
+- fn InPlace::via_positions_count_b_gt [pub] — crates/dr-select-k-lab/src/inplace.rs:257 CONFIRMED
+- fn InPlace::via_positions_sum_a [pub] — crates/dr-select-k-lab/src/inplace.rs:270 CONFIRMED
 - mod bind [pub] — crates/dr-select-k-lab/src/lib.rs:27 CONFIRMED
 - mod counters [pub] — crates/dr-select-k-lab/src/lib.rs:28 CONFIRMED
 - mod fixture [pub] — crates/dr-select-k-lab/src/lib.rs:29 CONFIRMED
-- mod ops [pub] — crates/dr-select-k-lab/src/lib.rs:30 CONFIRMED
-- mod oracle [pub] — crates/dr-select-k-lab/src/lib.rs:31 CONFIRMED
-- mod source [pub] — crates/dr-select-k-lab/src/lib.rs:32 CONFIRMED
+- mod inplace [pub] — crates/dr-select-k-lab/src/lib.rs:30 CONFIRMED
+- mod ops [pub] — crates/dr-select-k-lab/src/lib.rs:31 CONFIRMED
+- mod oracle [pub] — crates/dr-select-k-lab/src/lib.rs:32 CONFIRMED
+- mod source [pub] — crates/dr-select-k-lab/src/lib.rs:33 CONFIRMED
+- fn run [pub(crate)] — crates/dr-select-k-lab/src/ops.rs:19 CONFIRMED
+- fn count_b_gt_program [pub(crate)] — crates/dr-select-k-lab/src/ops.rs:43 CONFIRMED
+- fn sum_a_program [pub(crate)] — crates/dr-select-k-lab/src/ops.rs:57 CONFIRMED
+- fn set_threshold [pub(crate)] — crates/dr-select-k-lab/src/ops.rs:68 CONFIRMED
 - enum Op [pub] — crates/dr-select-k-lab/src/ops.rs:76 CONFIRMED
 - enum Inadmissible [pub] — crates/dr-select-k-lab/src/ops.rs:88 CONFIRMED
 - fn admissible [pub] — crates/dr-select-k-lab/src/ops.rs:99 CONFIRMED
@@ -72,11 +89,16 @@ Generated; the code is the truth. See ../index.md.
 - fn Source::select_filter [pub] — crates/dr-select-k-lab/src/source.rs:99 CONFIRMED
 - fn Source::select_ordered [pub] — crates/dr-select-k-lab/src/source.rs:119 CONFIRMED
 - fn Source::take [pub(crate)] — crates/dr-select-k-lab/src/source.rs:138 CONFIRMED
-- fn Source::lanes [pub] — crates/dr-select-k-lab/src/source.rs:156 CONFIRMED
+- fn Source::operand_lanes [pub(crate)] — crates/dr-select-k-lab/src/source.rs:155 CONFIRMED
+- fn Source::lanes [pub] — crates/dr-select-k-lab/src/source.rs:162 CONFIRMED
 
 ## Imports from in-scope crates
 
 ### lance-graph-mask-risc
+- use lance_graph_mask_risc::Program — crates/dr-select-k-lab/src/inplace.rs:22 CONFIRMED
+- use lance_graph_mask_risc::Scratch — crates/dr-select-k-lab/src/inplace.rs:22 CONFIRMED
+- use lance_graph_mask_risc::Value — crates/dr-select-k-lab/src/inplace.rs:22 CONFIRMED
+- use lance_graph_mask_risc::words_for — crates/dr-select-k-lab/src/inplace.rs:22 CONFIRMED
 - use lance_graph_mask_risc::Foreign — crates/dr-select-k-lab/src/ops.rs:9 CONFIRMED
 - use lance_graph_mask_risc::LaneRef — crates/dr-select-k-lab/src/ops.rs:9 CONFIRMED
 - use lance_graph_mask_risc::MaskOp — crates/dr-select-k-lab/src/ops.rs:9 CONFIRMED
@@ -107,6 +129,6 @@ Generated from Cargo manifests — extracted relationships only.
 ```mermaid
 flowchart LR
   n14["dr-select-k-lab"]
-  n54["lance-graph-mask-risc"]
-  n14 --> n54
+  n56["lance-graph-mask-risc"]
+  n14 --> n56
 ```

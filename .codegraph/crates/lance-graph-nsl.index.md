@@ -3,7 +3,7 @@
 crate: lance-graph-nsl
 path: crates/lance-graph-nsl
 workspace: excluded
-digest: 31f7ff7d7e38244c
+digest: b40b99a128c03da1
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
@@ -100,5 +100,5 @@ Generated from Cargo manifests — extracted relationships only.
 
 ```mermaid
 flowchart LR
-  n57["lance-graph-nsl"]
+  n59["lance-graph-nsl"]
 ```

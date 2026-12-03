@@ -3,7 +3,7 @@
 crate: elixir-template
 path: crates/elixir-template
 workspace: excluded
-digest: 0258102e8c8830eb
+digest: 36b317131aacc109
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
@@ -13,7 +13,7 @@ Generated; the code is the truth. See ../index.md.
 
 ## Depended on by
 
-- rdep cognitive-stack normal — crates/cognitive-stack/Cargo.toml:38 CONFIRMED
+- rdep cognitive-stack normal — crates/cognitive-stack/Cargo.toml:39 CONFIRMED
 
 ## Public items
 

@@ -3,66 +3,68 @@
 crate: lance-graph
 path: crates/lance-graph
 workspace: member
-digest: f5e6ea79b997285a
+digest: 6ae51927a4ba0c73
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep bgz-tensor normal optional — crates/lance-graph/Cargo.toml:104 CONFIRMED
-- dep bgz17 normal optional — crates/lance-graph/Cargo.toml:101 CONFIRMED
-- dep causal-edge dev — crates/lance-graph/Cargo.toml:174 CONFIRMED
-- dep deepnsm dev — crates/lance-graph/Cargo.toml:162 CONFIRMED
-- dep lance-graph-catalog normal — crates/lance-graph/Cargo.toml:49 CONFIRMED
-- dep lance-graph-cognitive normal optional — crates/lance-graph/Cargo.toml:98 CONFIRMED
-- dep lance-graph-contract dev — crates/lance-graph/Cargo.toml:163 CONFIRMED
-- dep lance-graph-contract normal — crates/lance-graph/Cargo.toml:50 CONFIRMED
-- dep lance-graph-hydrate normal — crates/lance-graph/Cargo.toml:25 CONFIRMED
-- dep lance-graph-mask-risc normal — crates/lance-graph/Cargo.toml:56 CONFIRMED
-- dep lance-graph-planner dev — crates/lance-graph/Cargo.toml:175 CONFIRMED
-- dep lance-graph-planner normal optional — crates/lance-graph/Cargo.toml:92 CONFIRMED
-- dep lance-graph-quack normal — crates/lance-graph/Cargo.toml:57 CONFIRMED
-- dep lance-graph-r2il normal — crates/lance-graph/Cargo.toml:58 CONFIRMED
-- dep arrow normal — crates/lance-graph/Cargo.toml:29 CONFIRMED
-- dep arrow-array normal — crates/lance-graph/Cargo.toml:30 CONFIRMED
-- dep arrow-schema normal — crates/lance-graph/Cargo.toml:31 CONFIRMED
-- dep async-trait normal — crates/lance-graph/Cargo.toml:33 CONFIRMED
-- dep bytes normal — crates/lance-graph/Cargo.toml:84 CONFIRMED
-- dep chrono normal — crates/lance-graph/Cargo.toml:32 CONFIRMED
-- dep datafusion normal — crates/lance-graph/Cargo.toml:34 CONFIRMED
-- dep datafusion-common normal — crates/lance-graph/Cargo.toml:44 CONFIRMED
-- dep datafusion-expr normal — crates/lance-graph/Cargo.toml:45 CONFIRMED
-- dep datafusion-functions-aggregate normal — crates/lance-graph/Cargo.toml:47 CONFIRMED
-- dep datafusion-sql normal — crates/lance-graph/Cargo.toml:46 CONFIRMED
-- dep futures dev — crates/lance-graph/Cargo.toml:164 CONFIRMED
-- dep futures normal — crates/lance-graph/Cargo.toml:48 CONFIRMED
-- dep lance normal — crates/lance-graph/Cargo.toml:59 CONFIRMED
-- dep lance-arrow dev — crates/lance-graph/Cargo.toml:165 CONFIRMED
-- dep lance-index dev — crates/lance-graph/Cargo.toml:166 CONFIRMED
-- dep lance-linalg normal — crates/lance-graph/Cargo.toml:60 CONFIRMED
-- dep lance-namespace normal — crates/lance-graph/Cargo.toml:61 CONFIRMED
-- dep lancedb normal optional — crates/lance-graph/Cargo.toml:74 CONFIRMED
-- dep ndarray normal optional — crates/lance-graph/Cargo.toml:89 CONFIRMED
-- dep nom normal — crates/lance-graph/Cargo.toml:75 CONFIRMED
-- dep object_store dev — crates/lance-graph/Cargo.toml:196 CONFIRMED
-- dep object_store normal — crates/lance-graph/Cargo.toml:26 CONFIRMED
-- dep serde normal — crates/lance-graph/Cargo.toml:76 CONFIRMED
-- dep serde_json normal — crates/lance-graph/Cargo.toml:77 CONFIRMED
-- dep serde_yaml normal — crates/lance-graph/Cargo.toml:83 CONFIRMED
-- dep snafu normal — crates/lance-graph/Cargo.toml:85 CONFIRMED
-- dep tempfile dev — crates/lance-graph/Cargo.toml:167 CONFIRMED
-- dep tokio dev — crates/lance-graph/Cargo.toml:173 CONFIRMED
-- dep uuid dev — crates/lance-graph/Cargo.toml:172 CONFIRMED
+- dep bgz-tensor normal optional — crates/lance-graph/Cargo.toml:105 CONFIRMED
+- dep bgz17 normal optional — crates/lance-graph/Cargo.toml:102 CONFIRMED
+- dep causal-edge dev — crates/lance-graph/Cargo.toml:180 CONFIRMED
+- dep deepnsm dev — crates/lance-graph/Cargo.toml:168 CONFIRMED
+- dep lance-graph-catalog normal — crates/lance-graph/Cargo.toml:50 CONFIRMED
+- dep lance-graph-cognitive normal optional — crates/lance-graph/Cargo.toml:99 CONFIRMED
+- dep lance-graph-contract dev — crates/lance-graph/Cargo.toml:169 CONFIRMED
+- dep lance-graph-contract normal — crates/lance-graph/Cargo.toml:51 CONFIRMED
+- dep lance-graph-hydrate normal — crates/lance-graph/Cargo.toml:26 CONFIRMED
+- dep lance-graph-mask-risc normal — crates/lance-graph/Cargo.toml:57 CONFIRMED
+- dep lance-graph-planner dev — crates/lance-graph/Cargo.toml:181 CONFIRMED
+- dep lance-graph-planner normal optional — crates/lance-graph/Cargo.toml:93 CONFIRMED
+- dep lance-graph-quack normal — crates/lance-graph/Cargo.toml:58 CONFIRMED
+- dep lance-graph-r2il normal — crates/lance-graph/Cargo.toml:59 CONFIRMED
+- dep arrow normal — crates/lance-graph/Cargo.toml:30 CONFIRMED
+- dep arrow-array normal — crates/lance-graph/Cargo.toml:31 CONFIRMED
+- dep arrow-schema normal — crates/lance-graph/Cargo.toml:32 CONFIRMED
+- dep async-trait normal — crates/lance-graph/Cargo.toml:34 CONFIRMED
+- dep bytes normal — crates/lance-graph/Cargo.toml:85 CONFIRMED
+- dep chrono normal — crates/lance-graph/Cargo.toml:33 CONFIRMED
+- dep datafusion normal — crates/lance-graph/Cargo.toml:35 CONFIRMED
+- dep datafusion-common normal — crates/lance-graph/Cargo.toml:45 CONFIRMED
+- dep datafusion-expr normal — crates/lance-graph/Cargo.toml:46 CONFIRMED
+- dep datafusion-functions-aggregate normal — crates/lance-graph/Cargo.toml:48 CONFIRMED
+- dep datafusion-sql normal — crates/lance-graph/Cargo.toml:47 CONFIRMED
+- dep futures dev — crates/lance-graph/Cargo.toml:170 CONFIRMED
+- dep futures normal — crates/lance-graph/Cargo.toml:49 CONFIRMED
+- dep lance normal — crates/lance-graph/Cargo.toml:60 CONFIRMED
+- dep lance-arrow dev — crates/lance-graph/Cargo.toml:171 CONFIRMED
+- dep lance-index dev — crates/lance-graph/Cargo.toml:172 CONFIRMED
+- dep lance-linalg normal — crates/lance-graph/Cargo.toml:61 CONFIRMED
+- dep lance-namespace normal — crates/lance-graph/Cargo.toml:62 CONFIRMED
+- dep lancedb normal optional — crates/lance-graph/Cargo.toml:75 CONFIRMED
+- dep ndarray normal optional — crates/lance-graph/Cargo.toml:90 CONFIRMED
+- dep nom normal — crates/lance-graph/Cargo.toml:76 CONFIRMED
+- dep object_store dev — crates/lance-graph/Cargo.toml:202 CONFIRMED
+- dep object_store normal — crates/lance-graph/Cargo.toml:27 CONFIRMED
+- dep serde normal — crates/lance-graph/Cargo.toml:77 CONFIRMED
+- dep serde_json normal — crates/lance-graph/Cargo.toml:78 CONFIRMED
+- dep serde_yaml normal — crates/lance-graph/Cargo.toml:84 CONFIRMED
+- dep snafu normal — crates/lance-graph/Cargo.toml:86 CONFIRMED
+- dep tempfile dev — crates/lance-graph/Cargo.toml:173 CONFIRMED
+- dep tokio dev — crates/lance-graph/Cargo.toml:179 CONFIRMED
+- dep uuid dev — crates/lance-graph/Cargo.toml:178 CONFIRMED
 
 ## Depended on by
 
-- rdep cognitive-stack normal — crates/cognitive-stack/Cargo.toml:47 CONFIRMED
-- rdep lance-graph-benches normal — crates/lance-graph-benches/Cargo.toml:9 CONFIRMED
-- rdep lance-graph-cypher-quack normal — crates/lance-graph-cypher-quack/Cargo.toml:15 CONFIRMED
-- rdep lance-graph-dt64-lance normal — crates/lance-graph-dt64-lance/Cargo.toml:32 CONFIRMED
-- rdep lance-graph-python normal — crates/lance-graph-python/Cargo.toml:20 CONFIRMED
-- rdep symbiont normal — crates/symbiont/Cargo.toml:37 CONFIRMED
+- rdep cognitive-stack normal — crates/cognitive-stack/Cargo.toml:48 CONFIRMED
+- rdep lance-graph-benches normal — crates/lance-graph-benches/Cargo.toml:10 CONFIRMED
+- rdep lance-graph-cypher-quack normal — crates/lance-graph-cypher-quack/Cargo.toml:16 CONFIRMED
+- rdep lance-graph-dir-sim dev — crates/lance-graph-dir-sim/Cargo.toml:64 CONFIRMED
+- rdep lance-graph-dt64-lance normal — crates/lance-graph-dt64-lance/Cargo.toml:33 CONFIRMED
+- rdep lance-graph-python normal — crates/lance-graph-python/Cargo.toml:21 CONFIRMED
+- rdep lance-graph-thought-git dev — crates/lance-graph-thought-git/Cargo.toml:43 CONFIRMED
+- rdep symbiont normal — crates/symbiont/Cargo.toml:38 CONFIRMED
 
 ## Public items
 
@@ -334,6 +336,8 @@ Generated; the code is the truth. See ../index.md.
 - use lance_graph_contract::kanban::KanbanMove cfg=feature="planner" — crates/lance-graph/src/graph/cycle_sink.rs:94 CONFIRMED
 - use lance_graph_contract::scheduler::DatasetVersion cfg=feature="planner" — crates/lance-graph/src/graph/cycle_sink.rs:95 CONFIRMED
 - use lance_graph_contract::temporal_pov::VersionClock cfg=feature="planner" — crates/lance-graph/src/graph/cycle_sink.rs:96 CONFIRMED
+- use lance_graph_contract::soa_view::MailboxSoaOwner cfg=all(feature="planner", test) — crates/lance-graph/src/graph/cycle_sink/exo511_probe.rs:28 CONFIRMED
+- use lance_graph_contract::soa_view::MailboxSoaView cfg=all(feature="planner", test) — crates/lance-graph/src/graph/cycle_sink/exo511_probe.rs:28 CONFIRMED
 - use lance_graph_contract::canonical_node::EdgeCodecFlavor — crates/lance-graph/src/graph/mailbox_scan.rs:46 CONFIRMED
 - use lance_graph_contract::hhtl::NiblePath — crates/lance-graph/src/graph/mailbox_scan.rs:47 CONFIRMED
 - use lance_graph_contract::soa_view::IdentityPlane — crates/lance-graph/src/graph/mailbox_scan.rs:48 CONFIRMED
@@ -372,9 +376,7 @@ Generated; the code is the truth. See ../index.md.
 - use lance_graph_mask_risc::Scratch — crates/lance-graph/src/fold/set_lower.rs:40 CONFIRMED
 - use lance_graph_mask_risc::Terminal — crates/lance-graph/src/fold/set_lower.rs:40 CONFIRMED
 - use lance_graph_mask_risc::Value — crates/lance-graph/src/fold/set_lower.rs:40 CONFIRMED
-- use lance_graph_mask_risc::LaneRef cfg=test — crates/lance-graph/src/fold/set_lower.rs:522 CONFIRMED
 ### lance-graph-planner
-- use lance_graph_planner::persist_sink::CommitError cfg=feature="planner" — crates/lance-graph/src/graph/cycle_sink.rs:98 CONFIRMED
 ### lance-graph-quack
 ### lance-graph-r2il
 - truncated at 100, see imports.tsv
@@ -402,27 +404,27 @@ flowchart LR
   n45["lance-graph-contract"]
   n46["lance-graph-cypher-quack"]
   n49["lance-graph-dt64-lance"]
-  n51["lance-graph-hydrate"]
-  n54["lance-graph-mask-risc"]
-  n62["lance-graph-planner"]
-  n63["lance-graph-python"]
-  n64["lance-graph-quack"]
-  n65["lance-graph-r2il"]
-  n92["symbiont"]
+  n52["lance-graph-hydrate"]
+  n56["lance-graph-mask-risc"]
+  n65["lance-graph-planner"]
+  n66["lance-graph-python"]
+  n67["lance-graph-quack"]
+  n68["lance-graph-r2il"]
+  n101["symbiont"]
   n8 --> n34
   n34 --> n1
   n34 --> n2
   n34 --> n40
   n34 --> n43
   n34 --> n45
-  n34 --> n51
-  n34 --> n54
-  n34 --> n62
-  n34 --> n64
+  n34 --> n52
+  n34 --> n56
   n34 --> n65
+  n34 --> n67
+  n34 --> n68
   n38 --> n34
   n46 --> n34
   n49 --> n34
-  n63 --> n34
-  n92 --> n34
+  n66 --> n34
+  n101 --> n34
 ```

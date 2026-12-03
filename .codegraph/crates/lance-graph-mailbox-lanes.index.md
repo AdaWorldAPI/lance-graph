@@ -3,25 +3,25 @@
 crate: lance-graph-mailbox-lanes
 path: crates/lance-graph-mailbox-lanes
 workspace: member
-digest: ab3ef2834d016497
+digest: 8d3f74e9f7042e56
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep causal-edge dev — crates/lance-graph-mailbox-lanes/Cargo.toml:19 CONFIRMED
-- dep cognitive-shader-driver normal — crates/lance-graph-mailbox-lanes/Cargo.toml:9 CONFIRMED
-- dep lance-graph-contract normal — crates/lance-graph-mailbox-lanes/Cargo.toml:10 CONFIRMED
-- dep lance-graph-dt64 normal — crates/lance-graph-mailbox-lanes/Cargo.toml:11 CONFIRMED
-- dep lance-graph-mask-risc normal — crates/lance-graph-mailbox-lanes/Cargo.toml:12 CONFIRMED
-- dep lance-graph-quack normal — crates/lance-graph-mailbox-lanes/Cargo.toml:14 CONFIRMED
-- dep lance-graph-r2il normal — crates/lance-graph-mailbox-lanes/Cargo.toml:16 CONFIRMED
-- dep lance-graph-report dev — crates/lance-graph-mailbox-lanes/Cargo.toml:21 CONFIRMED
+- dep causal-edge dev — crates/lance-graph-mailbox-lanes/Cargo.toml:20 CONFIRMED
+- dep cognitive-shader-driver normal — crates/lance-graph-mailbox-lanes/Cargo.toml:10 CONFIRMED
+- dep lance-graph-contract normal — crates/lance-graph-mailbox-lanes/Cargo.toml:11 CONFIRMED
+- dep lance-graph-dt64 normal — crates/lance-graph-mailbox-lanes/Cargo.toml:12 CONFIRMED
+- dep lance-graph-mask-risc normal — crates/lance-graph-mailbox-lanes/Cargo.toml:13 CONFIRMED
+- dep lance-graph-quack normal — crates/lance-graph-mailbox-lanes/Cargo.toml:15 CONFIRMED
+- dep lance-graph-r2il normal — crates/lance-graph-mailbox-lanes/Cargo.toml:17 CONFIRMED
+- dep lance-graph-report dev — crates/lance-graph-mailbox-lanes/Cargo.toml:22 CONFIRMED
 
 ## Depended on by
 
-- rdep virtual-address-lab dev — crates/virtual-address-lab/Cargo.toml:24 CONFIRMED
+- rdep virtual-address-lab dev — crates/virtual-address-lab/Cargo.toml:25 CONFIRMED
 
 ## Public items
 
@@ -182,14 +182,14 @@ flowchart LR
   n7["cognitive-shader-driver"]
   n45["lance-graph-contract"]
   n48["lance-graph-dt64"]
-  n53["lance-graph-mailbox-lanes"]
-  n54["lance-graph-mask-risc"]
-  n64["lance-graph-quack"]
-  n65["lance-graph-r2il"]
-  n53 --> n7
-  n53 --> n45
-  n53 --> n48
-  n53 --> n54
-  n53 --> n64
-  n53 --> n65
+  n55["lance-graph-mailbox-lanes"]
+  n56["lance-graph-mask-risc"]
+  n67["lance-graph-quack"]
+  n68["lance-graph-r2il"]
+  n55 --> n7
+  n55 --> n45
+  n55 --> n48
+  n55 --> n56
+  n55 --> n67
+  n55 --> n68
 ```

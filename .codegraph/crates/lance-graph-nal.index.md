@@ -3,17 +3,17 @@
 crate: lance-graph-nal
 path: crates/lance-graph-nal
 workspace: excluded
-digest: 5e50d1539858fc39
+digest: c2888bc58fc74f4b
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep lance-graph-contract normal — crates/lance-graph-nal/Cargo.toml:15 CONFIRMED
-- dep lance-graph-mask-risc normal — crates/lance-graph-nal/Cargo.toml:17 CONFIRMED
-- dep lance-graph-r2il normal — crates/lance-graph-nal/Cargo.toml:19 CONFIRMED
-- dep ogar-loco normal — crates/lance-graph-nal/Cargo.toml:21 CONFIRMED
+- dep lance-graph-contract normal — crates/lance-graph-nal/Cargo.toml:16 CONFIRMED
+- dep lance-graph-mask-risc normal — crates/lance-graph-nal/Cargo.toml:18 CONFIRMED
+- dep lance-graph-r2il normal — crates/lance-graph-nal/Cargo.toml:20 CONFIRMED
+- dep ogar-loco normal — crates/lance-graph-nal/Cargo.toml:22 CONFIRMED
 
 ## Depended on by
 
@@ -132,10 +132,10 @@ Generated from Cargo manifests — extracted relationships only.
 ```mermaid
 flowchart LR
   n45["lance-graph-contract"]
-  n54["lance-graph-mask-risc"]
-  n56["lance-graph-nal"]
-  n65["lance-graph-r2il"]
-  n56 --> n45
-  n56 --> n54
-  n56 --> n65
+  n56["lance-graph-mask-risc"]
+  n58["lance-graph-nal"]
+  n68["lance-graph-r2il"]
+  n58 --> n45
+  n58 --> n56
+  n58 --> n68
 ```

@@ -3,79 +3,85 @@
 crate: lance-graph-r2il
 path: crates/lance-graph-r2il
 workspace: member
-digest: 5c6290f674a80fe0
+digest: 71465a19bb596f1d
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep lance-graph-contract normal — crates/lance-graph-r2il/Cargo.toml:30 CONFIRMED
-- dep lance-graph-dt64 normal — crates/lance-graph-r2il/Cargo.toml:29 CONFIRMED
-- dep lance-graph-mask-risc normal — crates/lance-graph-r2il/Cargo.toml:19 CONFIRMED
-- dep lance-graph-quack dev — crates/lance-graph-r2il/Cargo.toml:36 CONFIRMED
-- dep pg-parity-harness dev — crates/lance-graph-r2il/Cargo.toml:39 CONFIRMED
-- dep ogar-loco normal — crates/lance-graph-r2il/Cargo.toml:25 CONFIRMED
-- dep ogar-r2il normal — crates/lance-graph-r2il/Cargo.toml:26 CONFIRMED
+- dep lance-graph-contract normal — crates/lance-graph-r2il/Cargo.toml:31 CONFIRMED
+- dep lance-graph-dt64 normal — crates/lance-graph-r2il/Cargo.toml:30 CONFIRMED
+- dep lance-graph-mask-risc normal — crates/lance-graph-r2il/Cargo.toml:20 CONFIRMED
+- dep lance-graph-quack dev — crates/lance-graph-r2il/Cargo.toml:37 CONFIRMED
+- dep pg-parity-harness dev — crates/lance-graph-r2il/Cargo.toml:40 CONFIRMED
+- dep ogar-loco normal — crates/lance-graph-r2il/Cargo.toml:26 CONFIRMED
+- dep ogar-r2il normal — crates/lance-graph-r2il/Cargo.toml:27 CONFIRMED
 
 ## Depended on by
 
-- rdep cg-beh-probe normal — crates/cg-beh-probe/Cargo.toml:24 CONFIRMED
-- rdep holo-h14d-probe normal — crates/holo-h14d-probe/Cargo.toml:18 CONFIRMED
-- rdep lance-graph normal — crates/lance-graph/Cargo.toml:58 CONFIRMED
-- rdep lance-graph-mailbox-lanes normal — crates/lance-graph-mailbox-lanes/Cargo.toml:16 CONFIRMED
-- rdep lance-graph-nal normal — crates/lance-graph-nal/Cargo.toml:19 CONFIRMED
-- rdep lance-graph-onnx dev — crates/lance-graph-onnx/Cargo.toml:18 CONFIRMED
-- rdep lance-graph-relalg normal — crates/lance-graph-relalg/Cargo.toml:17 CONFIRMED
-- rdep r2il-mask-abi-probe dev — crates/r2il-mask-abi-probe/Cargo.toml:24 CONFIRMED
-- rdep virtual-address-lab dev — crates/virtual-address-lab/Cargo.toml:25 CONFIRMED
+- rdep cg-beh-probe normal — crates/cg-beh-probe/Cargo.toml:25 CONFIRMED
+- rdep holo-h14d-probe normal — crates/holo-h14d-probe/Cargo.toml:19 CONFIRMED
+- rdep lance-graph normal — crates/lance-graph/Cargo.toml:59 CONFIRMED
+- rdep lance-graph-mailbox-lanes normal — crates/lance-graph-mailbox-lanes/Cargo.toml:17 CONFIRMED
+- rdep lance-graph-nal normal — crates/lance-graph-nal/Cargo.toml:20 CONFIRMED
+- rdep lance-graph-onnx dev — crates/lance-graph-onnx/Cargo.toml:19 CONFIRMED
+- rdep lance-graph-relalg normal — crates/lance-graph-relalg/Cargo.toml:18 CONFIRMED
+- rdep lance-graph-vrl dev — crates/lance-graph-vrl/Cargo.toml:40 CONFIRMED
+- rdep lance-graph-xlog dev — crates/lance-graph-xlog/Cargo.toml:25 CONFIRMED
+- rdep r2il-mask-abi-probe dev — crates/r2il-mask-abi-probe/Cargo.toml:25 CONFIRMED
+- rdep virtual-address-lab dev — crates/virtual-address-lab/Cargo.toml:26 CONFIRMED
 
 ## Public items
 
-- const EXECUTABLE [pub] — crates/lance-graph-r2il/src/binding.rs:101 CONFIRMED
-- const LANE_COMPARES [pub(crate)] — crates/lance-graph-r2il/src/binding.rs:107 CONFIRMED
-- struct FieldLanes [pub] — crates/lance-graph-r2il/src/binding.rs:114 CONFIRMED
-- struct R2ilLens [pub] — crates/lance-graph-r2il/src/binding.rs:120 CONFIRMED
-- struct ExecPermit [pub] — crates/lance-graph-r2il/src/binding.rs:129 CONFIRMED
-- struct Resolution [pub] — crates/lance-graph-r2il/src/binding.rs:136 CONFIRMED
-- struct Step [pub] — crates/lance-graph-r2il/src/binding.rs:146 CONFIRMED
-- struct Prepared [pub] — crates/lance-graph-r2il/src/binding.rs:166 CONFIRMED
-- fn Prepared::method [pub] — crates/lance-graph-r2il/src/binding.rs:182 CONFIRMED
-- fn Prepared::lens [pub] — crates/lance-graph-r2il/src/binding.rs:187 CONFIRMED
-- fn Prepared::route [pub] — crates/lance-graph-r2il/src/binding.rs:192 CONFIRMED
-- fn Prepared::guards [pub] — crates/lance-graph-r2il/src/binding.rs:197 CONFIRMED
-- fn Prepared::steps [pub] — crates/lance-graph-r2il/src/binding.rs:202 CONFIRMED
-- fn Prepared::plan_id [pub] — crates/lance-graph-r2il/src/binding.rs:207 CONFIRMED
-- fn Prepared::is_gated [pub] — crates/lance-graph-r2il/src/binding.rs:213 CONFIRMED
-- struct Executed [pub] — crates/lance-graph-r2il/src/binding.rs:223 CONFIRMED
-- struct Receipt [pub] — crates/lance-graph-r2il/src/binding.rs:232 CONFIRMED
-- enum ExecRefusal [pub] — crates/lance-graph-r2il/src/binding.rs:245 CONFIRMED
-- fn prepare [pub] — crates/lance-graph-r2il/src/binding.rs:339 CONFIRMED
-- struct Gate [pub] — crates/lance-graph-r2il/src/binding.rs:407 CONFIRMED
-- fn prepare_gated [pub] — crates/lance-graph-r2il/src/binding.rs:431 CONFIRMED
-- fn run_gated [pub] — crates/lance-graph-r2il/src/binding.rs:462 CONFIRMED
-- fn run_bag [pub] — crates/lance-graph-r2il/src/binding.rs:513 CONFIRMED
-- fn run [pub] — crates/lance-graph-r2il/src/binding.rs:564 CONFIRMED
-- fn call_step [pub(crate)] — crates/lance-graph-r2il/src/binding.rs:703 CONFIRMED
-- fn check_route [pub(crate)] — crates/lance-graph-r2il/src/binding.rs:724 CONFIRMED
-- fn lane [pub(crate)] — crates/lance-graph-r2il/src/binding.rs:874 CONFIRMED
-- fn check_compare [pub(crate)] — crates/lance-graph-r2il/src/binding.rs:903 CONFIRMED
-- const MAX_NATIVE_OUTPUTS [pub] — crates/lance-graph-r2il/src/binding_native.rs:61 CONFIRMED
-- struct NativePlan [pub] — crates/lance-graph-r2il/src/binding_native.rs:102 CONFIRMED
-- fn NativePlan::plan_id [pub] — crates/lance-graph-r2il/src/binding_native.rs:117 CONFIRMED
-- fn NativePlan::method [pub] — crates/lance-graph-r2il/src/binding_native.rs:122 CONFIRMED
-- fn NativePlan::route [pub] — crates/lance-graph-r2il/src/binding_native.rs:127 CONFIRMED
-- fn NativePlan::program_count [pub] — crates/lance-graph-r2il/src/binding_native.rs:132 CONFIRMED
-- fn NativePlan::program_effects [pub] — crates/lance-graph-r2il/src/binding_native.rs:138 CONFIRMED
-- fn NativePlan::outputs [pub] — crates/lance-graph-r2il/src/binding_native.rs:143 CONFIRMED
-- fn NativePlan::intermediates [pub] — crates/lance-graph-r2il/src/binding_native.rs:149 CONFIRMED
-- fn NativePlan::scratch_words [pub] — crates/lance-graph-r2il/src/binding_native.rs:154 CONFIRMED
-- struct NativeScratch [pub] — crates/lance-graph-r2il/src/binding_native.rs:162 CONFIRMED
-- fn NativeScratch::for_plan [pub] — crates/lance-graph-r2il/src/binding_native.rs:168 CONFIRMED
-- struct NativeReceipt [pub] — crates/lance-graph-r2il/src/binding_native.rs:178 CONFIRMED
-- fn NativeReceipt::values [pub] — crates/lance-graph-r2il/src/binding_native.rs:191 CONFIRMED
-- fn prepare_native [pub] — crates/lance-graph-r2il/src/binding_native.rs:203 CONFIRMED
-- fn run_native [pub] — crates/lance-graph-r2il/src/binding_native.rs:356 CONFIRMED
+- const EXECUTABLE [pub] — crates/lance-graph-r2il/src/binding.rs:102 CONFIRMED
+- const LANE_COMPARES [pub(crate)] — crates/lance-graph-r2il/src/binding.rs:108 CONFIRMED
+- struct FieldLanes [pub] — crates/lance-graph-r2il/src/binding.rs:115 CONFIRMED
+- struct FieldPresence [pub] — crates/lance-graph-r2il/src/binding.rs:124 CONFIRMED
+- const FieldPresence<'_>::NONE [pub] — crates/lance-graph-r2il/src/binding.rs:130 CONFIRMED
+- struct R2ilLens [pub] — crates/lance-graph-r2il/src/binding.rs:135 CONFIRMED
+- struct ExecPermit [pub] — crates/lance-graph-r2il/src/binding.rs:144 CONFIRMED
+- struct Resolution [pub] — crates/lance-graph-r2il/src/binding.rs:151 CONFIRMED
+- struct Step [pub] — crates/lance-graph-r2il/src/binding.rs:161 CONFIRMED
+- struct Prepared [pub] — crates/lance-graph-r2il/src/binding.rs:181 CONFIRMED
+- fn Prepared::method [pub] — crates/lance-graph-r2il/src/binding.rs:197 CONFIRMED
+- fn Prepared::lens [pub] — crates/lance-graph-r2il/src/binding.rs:202 CONFIRMED
+- fn Prepared::route [pub] — crates/lance-graph-r2il/src/binding.rs:207 CONFIRMED
+- fn Prepared::guards [pub] — crates/lance-graph-r2il/src/binding.rs:212 CONFIRMED
+- fn Prepared::steps [pub] — crates/lance-graph-r2il/src/binding.rs:217 CONFIRMED
+- fn Prepared::plan_id [pub] — crates/lance-graph-r2il/src/binding.rs:222 CONFIRMED
+- fn Prepared::is_gated [pub] — crates/lance-graph-r2il/src/binding.rs:228 CONFIRMED
+- struct Executed [pub] — crates/lance-graph-r2il/src/binding.rs:238 CONFIRMED
+- struct Receipt [pub] — crates/lance-graph-r2il/src/binding.rs:247 CONFIRMED
+- enum ExecRefusal [pub] — crates/lance-graph-r2il/src/binding.rs:260 CONFIRMED
+- fn prepare [pub] — crates/lance-graph-r2il/src/binding.rs:376 CONFIRMED
+- struct Gate [pub] — crates/lance-graph-r2il/src/binding.rs:454 CONFIRMED
+- fn prepare_gated [pub] — crates/lance-graph-r2il/src/binding.rs:489 CONFIRMED
+- fn run_gated [pub] — crates/lance-graph-r2il/src/binding.rs:520 CONFIRMED
+- fn run_bag [pub] — crates/lance-graph-r2il/src/binding.rs:571 CONFIRMED
+- fn run [pub] — crates/lance-graph-r2il/src/binding.rs:622 CONFIRMED
+- fn call_step [pub(crate)] — crates/lance-graph-r2il/src/binding.rs:766 CONFIRMED
+- fn check_route [pub(crate)] — crates/lance-graph-r2il/src/binding.rs:787 CONFIRMED
+- fn lane [pub(crate)] — crates/lance-graph-r2il/src/binding.rs:938 CONFIRMED
+- fn presence [pub(crate)] — crates/lance-graph-r2il/src/binding.rs:965 CONFIRMED
+- fn check_compare [pub(crate)] — crates/lance-graph-r2il/src/binding.rs:990 CONFIRMED
+- const MAX_NATIVE_OUTPUTS [pub] — crates/lance-graph-r2il/src/binding_native.rs:62 CONFIRMED
+- struct NativePlan [pub] — crates/lance-graph-r2il/src/binding_native.rs:103 CONFIRMED
+- fn NativePlan::plan_id [pub] — crates/lance-graph-r2il/src/binding_native.rs:118 CONFIRMED
+- fn NativePlan::method [pub] — crates/lance-graph-r2il/src/binding_native.rs:123 CONFIRMED
+- fn NativePlan::route [pub] — crates/lance-graph-r2il/src/binding_native.rs:128 CONFIRMED
+- fn NativePlan::program_count [pub] — crates/lance-graph-r2il/src/binding_native.rs:133 CONFIRMED
+- fn NativePlan::program_effects [pub] — crates/lance-graph-r2il/src/binding_native.rs:139 CONFIRMED
+- fn NativePlan::outputs [pub] — crates/lance-graph-r2il/src/binding_native.rs:144 CONFIRMED
+- fn NativePlan::intermediates [pub] — crates/lance-graph-r2il/src/binding_native.rs:150 CONFIRMED
+- fn NativePlan::scratch_words [pub] — crates/lance-graph-r2il/src/binding_native.rs:155 CONFIRMED
+- struct NativeScratch [pub] — crates/lance-graph-r2il/src/binding_native.rs:163 CONFIRMED
+- fn NativeScratch::for_plan [pub] — crates/lance-graph-r2il/src/binding_native.rs:169 CONFIRMED
+- struct NativeReceipt [pub] — crates/lance-graph-r2il/src/binding_native.rs:179 CONFIRMED
+- fn NativeReceipt::values [pub] — crates/lance-graph-r2il/src/binding_native.rs:192 CONFIRMED
+- fn prepare_native [pub] — crates/lance-graph-r2il/src/binding_native.rs:204 CONFIRMED
+- fn prepare_native_present [pub] — crates/lance-graph-r2il/src/binding_native.rs:232 CONFIRMED
+- fn run_native [pub] — crates/lance-graph-r2il/src/binding_native.rs:387 CONFIRMED
 - mod binding [pub] — crates/lance-graph-r2il/src/lib.rs:111 CONFIRMED
 - mod binding_native [pub] — crates/lance-graph-r2il/src/lib.rs:112 CONFIRMED
 - mod polyfill [pub] — crates/lance-graph-r2il/src/lib.rs:113 CONFIRMED
@@ -169,8 +175,8 @@ Generated; the code is the truth. See ../index.md.
 
 ### lance-graph-contract
 - use lance_graph_contract::class_view::ClassView — crates/lance-graph-r2il/src/binding.rs:77 CONFIRMED
-- use lance_graph_contract::ogar_codebook::classid_concept — crates/lance-graph-r2il/src/binding.rs:78 CONFIRMED
-- use lance_graph_contract::set_algebra::Logic — crates/lance-graph-r2il/src/binding.rs:79 CONFIRMED
+- use lance_graph_contract::lane_codec::LaneWidth — crates/lance-graph-r2il/src/binding.rs:78 CONFIRMED
+- use lance_graph_contract::ogar_codebook::classid_concept — crates/lance-graph-r2il/src/binding.rs:79 CONFIRMED
 - use lance_graph_contract::set_rules::Truth — crates/lance-graph-r2il/src/binding.rs:80 CONFIRMED
 - use lance_graph_contract::class_view::ClassId — crates/lance-graph-r2il/src/polyfill.rs:29 CONFIRMED
 - use lance_graph_contract::class_view::ClassView — crates/lance-graph-r2il/src/polyfill.rs:29 CONFIRMED
@@ -193,7 +199,8 @@ Generated; the code is the truth. See ../index.md.
 - use lance_graph_dt64::MethodRef — crates/lance-graph-r2il/src/binding.rs:83 CONFIRMED
 - use lance_graph_dt64::Refusal — crates/lance-graph-r2il/src/binding.rs:83 CONFIRMED
 - use lance_graph_dt64::RouteVersion — crates/lance-graph-r2il/src/binding.rs:83 CONFIRMED
-- use lance_graph_dt64::SchemaRev — crates/lance-graph-r2il/src/binding.rs:83 CONFIRMED
+- use lance_graph_dt64::view_class — crates/lance-graph-r2il/src/binding.rs:83 CONFIRMED
+- use lance_graph_dt64::SchemaRev — crates/lance-graph-r2il/src/binding.rs:84 CONFIRMED
 - use lance_graph_dt64::dr::Focus — crates/lance-graph-r2il/src/binding_native.rs:46 CONFIRMED
 - use lance_graph_dt64::dr::FrameRevisions — crates/lance-graph-r2il/src/binding_native.rs:46 CONFIRMED
 - use lance_graph_dt64::dr::FrameStore — crates/lance-graph-r2il/src/binding_native.rs:46 CONFIRMED
@@ -203,9 +210,9 @@ Generated; the code is the truth. See ../index.md.
 - use lance_graph_dt64::MethodRef — crates/lance-graph-r2il/src/binding_native.rs:47 CONFIRMED
 - use lance_graph_dt64::RouteVersion — crates/lance-graph-r2il/src/binding_native.rs:47 CONFIRMED
 ### lance-graph-mask-risc
-- use lance_graph_mask_risc::LaneKind — crates/lance-graph-r2il/src/binding.rs:85 CONFIRMED
-- use lance_graph_mask_risc::LaneRef — crates/lance-graph-r2il/src/binding.rs:85 CONFIRMED
-- use lance_graph_mask_risc::Planes — crates/lance-graph-r2il/src/binding.rs:85 CONFIRMED
+- use lance_graph_mask_risc::LaneKind — crates/lance-graph-r2il/src/binding.rs:86 CONFIRMED
+- use lance_graph_mask_risc::LaneRef — crates/lance-graph-r2il/src/binding.rs:86 CONFIRMED
+- use lance_graph_mask_risc::Planes — crates/lance-graph-r2il/src/binding.rs:86 CONFIRMED
 - use lance_graph_mask_risc::CompiledProgram — crates/lance-graph-r2il/src/binding_native.rs:49 CONFIRMED
 - use lance_graph_mask_risc::Foreign — crates/lance-graph-r2il/src/binding_native.rs:49 CONFIRMED
 - use lance_graph_mask_risc::Out — crates/lance-graph-r2il/src/binding_native.rs:49 CONFIRMED
@@ -256,18 +263,18 @@ flowchart LR
   n34["lance-graph"]
   n45["lance-graph-contract"]
   n48["lance-graph-dt64"]
-  n53["lance-graph-mailbox-lanes"]
-  n54["lance-graph-mask-risc"]
-  n56["lance-graph-nal"]
-  n65["lance-graph-r2il"]
-  n67["lance-graph-relalg"]
-  n4 --> n65
-  n29 --> n65
-  n34 --> n65
-  n53 --> n65
-  n56 --> n65
-  n65 --> n45
-  n65 --> n48
-  n65 --> n54
-  n67 --> n65
+  n55["lance-graph-mailbox-lanes"]
+  n56["lance-graph-mask-risc"]
+  n58["lance-graph-nal"]
+  n68["lance-graph-r2il"]
+  n70["lance-graph-relalg"]
+  n4 --> n68
+  n29 --> n68
+  n34 --> n68
+  n55 --> n68
+  n58 --> n68
+  n68 --> n45
+  n68 --> n48
+  n68 --> n56
+  n70 --> n68
 ```

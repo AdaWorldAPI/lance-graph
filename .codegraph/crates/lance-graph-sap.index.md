@@ -3,22 +3,22 @@
 crate: lance-graph-sap
 path: crates/lance-graph-sap
 workspace: excluded
-digest: 0c4512de6747d3d7
+digest: ad67c12f3eece523
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep lance-graph-contract normal — crates/lance-graph-sap/Cargo.toml:11 CONFIRMED
-- dep lance-graph-mask-risc normal — crates/lance-graph-sap/Cargo.toml:12 CONFIRMED
-- dep lance-graph-quack normal — crates/lance-graph-sap/Cargo.toml:13 CONFIRMED
-- dep hmac normal — crates/lance-graph-sap/Cargo.toml:14 CONFIRMED
-- dep sha2 normal — crates/lance-graph-sap/Cargo.toml:15 CONFIRMED
+- dep lance-graph-contract normal — crates/lance-graph-sap/Cargo.toml:12 CONFIRMED
+- dep lance-graph-mask-risc normal — crates/lance-graph-sap/Cargo.toml:13 CONFIRMED
+- dep lance-graph-quack normal — crates/lance-graph-sap/Cargo.toml:14 CONFIRMED
+- dep hmac normal — crates/lance-graph-sap/Cargo.toml:15 CONFIRMED
+- dep sha2 normal — crates/lance-graph-sap/Cargo.toml:16 CONFIRMED
 
 ## Depended on by
 
-- rdep lance-graph-glove-parity dev — crates/lance-graph-glove-parity/Cargo.toml:23 CONFIRMED
+- rdep lance-graph-glove-parity dev — crates/lance-graph-glove-parity/Cargo.toml:24 CONFIRMED
 
 ## Public items
 
@@ -138,10 +138,10 @@ Generated from Cargo manifests — extracted relationships only.
 ```mermaid
 flowchart LR
   n45["lance-graph-contract"]
-  n54["lance-graph-mask-risc"]
-  n64["lance-graph-quack"]
-  n70["lance-graph-sap"]
-  n70 --> n45
-  n70 --> n54
-  n70 --> n64
+  n56["lance-graph-mask-risc"]
+  n67["lance-graph-quack"]
+  n73["lance-graph-sap"]
+  n73 --> n45
+  n73 --> n56
+  n73 --> n67
 ```

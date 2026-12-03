@@ -3,25 +3,25 @@
 crate: lance-graph-cypher-quack
 path: crates/lance-graph-cypher-quack
 workspace: member
-digest: 003e14de37585ab8
+digest: 88909532522e8fb4
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep lance-graph normal — crates/lance-graph-cypher-quack/Cargo.toml:15 CONFIRMED
-- dep lance-graph-mask-risc normal — crates/lance-graph-cypher-quack/Cargo.toml:17 CONFIRMED
-- dep lance-graph-quack normal — crates/lance-graph-cypher-quack/Cargo.toml:16 CONFIRMED
-- dep arrow-array dev — crates/lance-graph-cypher-quack/Cargo.toml:22 CONFIRMED
-- dep arrow-schema dev — crates/lance-graph-cypher-quack/Cargo.toml:23 CONFIRMED
-- dep serde dev — crates/lance-graph-cypher-quack/Cargo.toml:24 CONFIRMED
-- dep serde_json normal — crates/lance-graph-cypher-quack/Cargo.toml:18 CONFIRMED
-- dep tokio dev — crates/lance-graph-cypher-quack/Cargo.toml:25 CONFIRMED
+- dep lance-graph normal — crates/lance-graph-cypher-quack/Cargo.toml:16 CONFIRMED
+- dep lance-graph-mask-risc normal — crates/lance-graph-cypher-quack/Cargo.toml:18 CONFIRMED
+- dep lance-graph-quack normal — crates/lance-graph-cypher-quack/Cargo.toml:17 CONFIRMED
+- dep arrow-array dev — crates/lance-graph-cypher-quack/Cargo.toml:23 CONFIRMED
+- dep arrow-schema dev — crates/lance-graph-cypher-quack/Cargo.toml:24 CONFIRMED
+- dep serde dev — crates/lance-graph-cypher-quack/Cargo.toml:25 CONFIRMED
+- dep serde_json normal — crates/lance-graph-cypher-quack/Cargo.toml:19 CONFIRMED
+- dep tokio dev — crates/lance-graph-cypher-quack/Cargo.toml:26 CONFIRMED
 
 ## Depended on by
 
-- rdep lance-graph-benches normal — crates/lance-graph-benches/Cargo.toml:27 CONFIRMED
+- rdep lance-graph-benches normal — crates/lance-graph-benches/Cargo.toml:28 CONFIRMED
 
 ## Public items
 
@@ -101,10 +101,10 @@ flowchart LR
   n34["lance-graph"]
   n38["lance-graph-benches"]
   n46["lance-graph-cypher-quack"]
-  n54["lance-graph-mask-risc"]
-  n64["lance-graph-quack"]
+  n56["lance-graph-mask-risc"]
+  n67["lance-graph-quack"]
   n38 --> n46
   n46 --> n34
-  n46 --> n54
-  n46 --> n64
+  n46 --> n56
+  n46 --> n67
 ```

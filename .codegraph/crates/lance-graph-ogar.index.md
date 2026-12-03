@@ -3,30 +3,30 @@
 crate: lance-graph-ogar
 path: crates/lance-graph-ogar
 workspace: excluded
-digest: aee6f615e1087d0b
+digest: 57ff33d88fd45955
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep lance-graph-contract normal — crates/lance-graph-ogar/Cargo.toml:89 CONFIRMED
-- dep lance-graph-ontology normal — crates/lance-graph-ogar/Cargo.toml:95 CONFIRMED
-- dep ogar-adapter-surrealql normal optional — crates/lance-graph-ogar/Cargo.toml:153 CONFIRMED
-- dep ogar-class-view normal — crates/lance-graph-ogar/Cargo.toml:135 CONFIRMED
-- dep ogar-dismech normal — crates/lance-graph-ogar/Cargo.toml:148 CONFIRMED
-- dep ogar-loco normal — crates/lance-graph-ogar/Cargo.toml:140 CONFIRMED
-- dep ogar-ontology normal — crates/lance-graph-ogar/Cargo.toml:136 CONFIRMED
-- dep ogar-vocab normal — crates/lance-graph-ogar/Cargo.toml:134 CONFIRMED
-- dep tempfile dev — crates/lance-graph-ogar/Cargo.toml:167 CONFIRMED
+- dep lance-graph-contract normal — crates/lance-graph-ogar/Cargo.toml:90 CONFIRMED
+- dep lance-graph-ontology normal — crates/lance-graph-ogar/Cargo.toml:96 CONFIRMED
+- dep ogar-adapter-surrealql normal optional — crates/lance-graph-ogar/Cargo.toml:154 CONFIRMED
+- dep ogar-class-view normal — crates/lance-graph-ogar/Cargo.toml:136 CONFIRMED
+- dep ogar-dismech normal — crates/lance-graph-ogar/Cargo.toml:149 CONFIRMED
+- dep ogar-loco normal — crates/lance-graph-ogar/Cargo.toml:141 CONFIRMED
+- dep ogar-ontology normal — crates/lance-graph-ogar/Cargo.toml:137 CONFIRMED
+- dep ogar-vocab normal — crates/lance-graph-ogar/Cargo.toml:135 CONFIRMED
+- dep tempfile dev — crates/lance-graph-ogar/Cargo.toml:168 CONFIRMED
 
 ## Depended on by
 
-- rdep cognitive-stack normal — crates/cognitive-stack/Cargo.toml:98 CONFIRMED
-- rdep dt64-hotplug-probe normal — crates/dt64-hotplug-probe/Cargo.toml:22 CONFIRMED
-- rdep lance-graph-consumer-conformance normal — crates/lance-graph-consumer-conformance/Cargo.toml:19 CONFIRMED
-- rdep lance-graph-glove-parity normal — crates/lance-graph-glove-parity/Cargo.toml:19 CONFIRMED
-- rdep symbiont normal — crates/symbiont/Cargo.toml:65 CONFIRMED
+- rdep cognitive-stack normal — crates/cognitive-stack/Cargo.toml:99 CONFIRMED
+- rdep dt64-hotplug-probe normal — crates/dt64-hotplug-probe/Cargo.toml:23 CONFIRMED
+- rdep lance-graph-consumer-conformance normal — crates/lance-graph-consumer-conformance/Cargo.toml:20 CONFIRMED
+- rdep lance-graph-glove-parity normal — crates/lance-graph-glove-parity/Cargo.toml:20 CONFIRMED
+- rdep symbiont normal — crates/symbiont/Cargo.toml:66 CONFIRMED
 
 ## Public items
 
@@ -176,15 +176,15 @@ flowchart LR
   n19["dt64-hotplug-probe"]
   n44["lance-graph-consumer-conformance"]
   n45["lance-graph-contract"]
-  n50["lance-graph-glove-parity"]
-  n58["lance-graph-ogar"]
-  n60["lance-graph-ontology"]
-  n92["symbiont"]
-  n8 --> n58
-  n19 --> n58
-  n44 --> n58
-  n50 --> n58
-  n58 --> n45
-  n58 --> n60
-  n92 --> n58
+  n51["lance-graph-glove-parity"]
+  n60["lance-graph-ogar"]
+  n62["lance-graph-ontology"]
+  n101["symbiont"]
+  n8 --> n60
+  n19 --> n60
+  n44 --> n60
+  n51 --> n60
+  n60 --> n45
+  n60 --> n62
+  n101 --> n60
 ```

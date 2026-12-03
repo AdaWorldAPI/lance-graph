@@ -3,21 +3,22 @@
 crate: lance-graph-codegraph
 path: crates/lance-graph-codegraph
 workspace: excluded
-digest: 8314ca9d65242c9c
+digest: 33e2ce12d0dd1de2
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep lance-graph-contract normal — crates/lance-graph-codegraph/Cargo.toml:16 CONFIRMED
-- dep lance-graph-dt64 normal — crates/lance-graph-codegraph/Cargo.toml:13 CONFIRMED
-- dep lance-graph-mask-risc normal — crates/lance-graph-codegraph/Cargo.toml:15 CONFIRMED
-- dep lance-graph-planner dev — crates/lance-graph-codegraph/Cargo.toml:23 CONFIRMED
-- dep lance-graph-quack normal — crates/lance-graph-codegraph/Cargo.toml:14 CONFIRMED
-- dep lance-graph-xlog normal — crates/lance-graph-codegraph/Cargo.toml:12 CONFIRMED
-- dep ndarray normal — crates/lance-graph-codegraph/Cargo.toml:17 CONFIRMED
-- dep tokio dev — crates/lance-graph-codegraph/Cargo.toml:24 CONFIRMED
+- dep causal-edge normal — crates/lance-graph-codegraph/Cargo.toml:19 CONFIRMED
+- dep lance-graph-contract normal — crates/lance-graph-codegraph/Cargo.toml:17 CONFIRMED
+- dep lance-graph-dt64 normal — crates/lance-graph-codegraph/Cargo.toml:14 CONFIRMED
+- dep lance-graph-mask-risc normal — crates/lance-graph-codegraph/Cargo.toml:16 CONFIRMED
+- dep lance-graph-planner dev — crates/lance-graph-codegraph/Cargo.toml:26 CONFIRMED
+- dep lance-graph-quack normal — crates/lance-graph-codegraph/Cargo.toml:15 CONFIRMED
+- dep lance-graph-xlog normal — crates/lance-graph-codegraph/Cargo.toml:13 CONFIRMED
+- dep ndarray normal — crates/lance-graph-codegraph/Cargo.toml:20 CONFIRMED
+- dep tokio dev — crates/lance-graph-codegraph/Cargo.toml:27 CONFIRMED
 
 ## Depended on by
 
@@ -55,36 +56,41 @@ Generated; the code is the truth. See ../index.md.
 - fn SymbolStage<'a>::added [pub] — crates/lance-graph-codegraph/src/artifact.rs:261 CONFIRMED
 - fn SymbolStage<'a>::into_names [pub] — crates/lance-graph-codegraph/src/artifact.rs:266 CONFIRMED
 - struct Lanes [pub] — crates/lance-graph-codegraph/src/artifact.rs:303 CONFIRMED
-- fn Lanes::len [pub] — crates/lance-graph-codegraph/src/artifact.rs:335 CONFIRMED
-- fn Lanes::is_empty [pub] — crates/lance-graph-codegraph/src/artifact.rs:340 CONFIRMED
-- fn Lanes::predicate_name [pub] — crates/lance-graph-codegraph/src/artifact.rs:345 CONFIRMED
-- fn Lanes::digest_of [pub] — crates/lance-graph-codegraph/src/artifact.rs:357 CONFIRMED
-- fn Lanes::residuals_of [pub] — crates/lance-graph-codegraph/src/artifact.rs:370 CONFIRMED
-- fn Lanes::set_residuals [pub] — crates/lance-graph-codegraph/src/artifact.rs:375 CONFIRMED
-- fn Lanes::crates [pub] — crates/lance-graph-codegraph/src/artifact.rs:383 CONFIRMED
-- fn Lanes::drop_crate [pub] — crates/lance-graph-codegraph/src/artifact.rs:389 CONFIRMED
-- fn Lanes::append [pub] — crates/lance-graph-codegraph/src/artifact.rs:434 CONFIRMED
-- enum ResidualKind [pub] — crates/lance-graph-codegraph/src/artifact.rs:460 CONFIRMED
-- const ResidualKind::ALL [pub] — crates/lance-graph-codegraph/src/artifact.rs:477 CONFIRMED
-- fn ResidualKind::name [pub] — crates/lance-graph-codegraph/src/artifact.rs:486 CONFIRMED
-- struct ResidualCounts [pub] — crates/lance-graph-codegraph/src/artifact.rs:508 CONFIRMED
-- fn ResidualCounts::of [pub] — crates/lance-graph-codegraph/src/artifact.rs:512 CONFIRMED
-- fn ResidualCounts::total [pub] — crates/lance-graph-codegraph/src/artifact.rs:517 CONFIRMED
-- fn ResidualCounts::add [pub] — crates/lance-graph-codegraph/src/artifact.rs:522 CONFIRMED
-- enum ResidualRefusal [pub] — crates/lance-graph-codegraph/src/artifact.rs:531 CONFIRMED
-- fn refuse_placeholders [pub] — crates/lance-graph-codegraph/src/artifact.rs:563 CONFIRMED
-- const RESIDUAL_SUFFIX [pub] — crates/lance-graph-codegraph/src/artifact.rs:591 CONFIRMED
-- fn read_residuals [pub] — crates/lance-graph-codegraph/src/artifact.rs:595 CONFIRMED
-- const BIN_SUFFIX [pub] — crates/lance-graph-codegraph/src/artifact.rs:640 CONFIRMED
-- enum CrateSource [pub] — crates/lance-graph-codegraph/src/artifact.rs:644 CONFIRMED
-- fn crate_source [pub] — crates/lance-graph-codegraph/src/artifact.rs:653 CONFIRMED
-- fn read_crate_text [pub] — crates/lance-graph-codegraph/src/artifact.rs:663 CONFIRMED
-- fn read_crate [pub] — crates/lance-graph-codegraph/src/artifact.rs:668 CONFIRMED
-- fn read_dir [pub] — crates/lance-graph-codegraph/src/artifact.rs:678 CONFIRMED
-- fn read_bin_as [pub] — crates/lance-graph-codegraph/src/artifact.rs:727 CONFIRMED
-- fn dispatch_target [pub] — crates/lance-graph-codegraph/src/artifact.rs:819 CONFIRMED
-- fn read_text [pub] — crates/lance-graph-codegraph/src/artifact.rs:857 CONFIRMED
-- fn read_text_as [pub] — crates/lance-graph-codegraph/src/artifact.rs:867 CONFIRMED
+- fn Lanes::len [pub] — crates/lance-graph-codegraph/src/artifact.rs:339 CONFIRMED
+- fn Lanes::is_empty [pub] — crates/lance-graph-codegraph/src/artifact.rs:344 CONFIRMED
+- fn Lanes::predicate_name [pub] — crates/lance-graph-codegraph/src/artifact.rs:349 CONFIRMED
+- fn Lanes::digest_of [pub] — crates/lance-graph-codegraph/src/artifact.rs:361 CONFIRMED
+- fn Lanes::residuals_of [pub] — crates/lance-graph-codegraph/src/artifact.rs:374 CONFIRMED
+- fn Lanes::set_residuals [pub] — crates/lance-graph-codegraph/src/artifact.rs:379 CONFIRMED
+- fn Lanes::unread_bodies_of [pub] — crates/lance-graph-codegraph/src/artifact.rs:388 CONFIRMED
+- fn Lanes::set_unread_bodies [pub] — crates/lance-graph-codegraph/src/artifact.rs:396 CONFIRMED
+- fn Lanes::all_unread_bodies [pub] — crates/lance-graph-codegraph/src/artifact.rs:404 CONFIRMED
+- fn Lanes::crates [pub] — crates/lance-graph-codegraph/src/artifact.rs:409 CONFIRMED
+- fn Lanes::drop_crate [pub] — crates/lance-graph-codegraph/src/artifact.rs:415 CONFIRMED
+- fn Lanes::append [pub] — crates/lance-graph-codegraph/src/artifact.rs:460 CONFIRMED
+- enum ResidualKind [pub] — crates/lance-graph-codegraph/src/artifact.rs:489 CONFIRMED
+- const ResidualKind::ALL [pub] — crates/lance-graph-codegraph/src/artifact.rs:506 CONFIRMED
+- fn ResidualKind::name [pub] — crates/lance-graph-codegraph/src/artifact.rs:515 CONFIRMED
+- struct ResidualCounts [pub] — crates/lance-graph-codegraph/src/artifact.rs:537 CONFIRMED
+- fn ResidualCounts::of [pub] — crates/lance-graph-codegraph/src/artifact.rs:541 CONFIRMED
+- fn ResidualCounts::total [pub] — crates/lance-graph-codegraph/src/artifact.rs:546 CONFIRMED
+- fn ResidualCounts::add [pub] — crates/lance-graph-codegraph/src/artifact.rs:551 CONFIRMED
+- enum ResidualRefusal [pub] — crates/lance-graph-codegraph/src/artifact.rs:560 CONFIRMED
+- fn refuse_placeholders [pub] — crates/lance-graph-codegraph/src/artifact.rs:592 CONFIRMED
+- const RESIDUAL_SUFFIX [pub] — crates/lance-graph-codegraph/src/artifact.rs:620 CONFIRMED
+- fn read_residuals [pub] — crates/lance-graph-codegraph/src/artifact.rs:624 CONFIRMED
+- struct ResidualFile [pub] — crates/lance-graph-codegraph/src/artifact.rs:630 CONFIRMED
+- fn read_residual_file [pub] — crates/lance-graph-codegraph/src/artifact.rs:641 CONFIRMED
+- const BIN_SUFFIX [pub] — crates/lance-graph-codegraph/src/artifact.rs:689 CONFIRMED
+- enum CrateSource [pub] — crates/lance-graph-codegraph/src/artifact.rs:693 CONFIRMED
+- fn crate_source [pub] — crates/lance-graph-codegraph/src/artifact.rs:702 CONFIRMED
+- fn read_crate_text [pub] — crates/lance-graph-codegraph/src/artifact.rs:712 CONFIRMED
+- fn read_crate [pub] — crates/lance-graph-codegraph/src/artifact.rs:717 CONFIRMED
+- fn read_dir [pub] — crates/lance-graph-codegraph/src/artifact.rs:727 CONFIRMED
+- fn read_bin_as [pub] — crates/lance-graph-codegraph/src/artifact.rs:782 CONFIRMED
+- fn dispatch_target [pub] — crates/lance-graph-codegraph/src/artifact.rs:874 CONFIRMED
+- fn read_text [pub] — crates/lance-graph-codegraph/src/artifact.rs:912 CONFIRMED
+- fn read_text_as [pub] — crates/lance-graph-codegraph/src/artifact.rs:922 CONFIRMED
 - const HEADER_LEN [pub] — crates/lance-graph-codegraph/src/artifact_bin.rs:32 CONFIRMED
 - const NO_ID [pub] — crates/lance-graph-codegraph/src/artifact_bin.rs:34 CONFIRMED
 - mod tag [pub] — crates/lance-graph-codegraph/src/artifact_bin.rs:51 CONFIRMED
@@ -136,6 +142,28 @@ Generated; the code is the truth. See ../index.md.
 - fn CrateFile::fundecl [pub] — crates/lance-graph-codegraph/src/artifact_bin.rs:952 CONFIRMED
 - fn CrateFile::obj_kind [pub] — crates/lance-graph-codegraph/src/artifact_bin.rs:960 CONFIRMED
 - fn CrateFile::prov [pub] — crates/lance-graph-codegraph/src/artifact_bin.rs:965 CONFIRMED
+- const CENSUS_SUFFIX [pub] — crates/lance-graph-codegraph/src/certificate.rs:68 CONFIRMED
+- const RUNS_SUFFIX [pub] — crates/lance-graph-codegraph/src/certificate.rs:70 CONFIRMED
+- const MAX_LANE [pub] — crates/lance-graph-codegraph/src/certificate.rs:79 CONFIRMED
+- enum Route [pub] — crates/lance-graph-codegraph/src/certificate.rs:83 CONFIRMED
+- fn Route::topology [pub] — crates/lance-graph-codegraph/src/certificate.rs:106 CONFIRMED
+- struct Evidence [pub] — crates/lance-graph-codegraph/src/certificate.rs:118 CONFIRMED
+- fn Evidence::certification [pub] — crates/lance-graph-codegraph/src/certificate.rs:134 CONFIRMED
+- fn Evidence::state [pub] — crates/lance-graph-codegraph/src/certificate.rs:147 CONFIRMED
+- fn Evidence::verus [pub] — crates/lance-graph-codegraph/src/certificate.rs:153 CONFIRMED
+- enum CertificateRefusal [pub] — crates/lance-graph-codegraph/src/certificate.rs:166 CONFIRMED
+- fn certify [pub] — crates/lance-graph-codegraph/src/certificate.rs:196 CONFIRMED
+- fn read [pub] — crates/lance-graph-codegraph/src/certificate.rs:208 CONFIRMED
+- struct Run [pub] — crates/lance-graph-codegraph/src/certificate.rs:226 CONFIRMED
+- struct Certificate [pub] — crates/lance-graph-codegraph/src/certificate.rs:243 CONFIRMED
+- fn open [pub] — crates/lance-graph-codegraph/src/certificate.rs:353 CONFIRMED
+- struct Attached [pub] — crates/lance-graph-codegraph/src/certificate_store.rs:30 CONFIRMED
+- enum AttachRefusal [pub] — crates/lance-graph-codegraph/src/certificate_store.rs:41 CONFIRMED
+- struct Revision [pub] — crates/lance-graph-codegraph/src/certificate_store.rs:64 CONFIRMED
+- fn Revision::read [pub] — crates/lance-graph-codegraph/src/certificate_store.rs:73 CONFIRMED
+- fn Codegraph::attach_certificates [pub] — crates/lance-graph-codegraph/src/certificate_store.rs:116 CONFIRMED
+- fn Codegraph::certificates_at [pub] — crates/lance-graph-codegraph/src/certificate_store.rs:160 CONFIRMED
+- fn Codegraph::certified [pub] — crates/lance-graph-codegraph/src/certificate_store.rs:170 CONFIRMED
 - struct Coverage [pub] — crates/lance-graph-codegraph/src/diag.rs:20 CONFIRMED
 - fn Coverage::no_known_gap [pub] — crates/lance-graph-codegraph/src/diag.rs:35 CONFIRMED
 - enum Kind [pub] — crates/lance-graph-codegraph/src/diag.rs:42 CONFIRMED
@@ -179,56 +207,45 @@ Generated; the code is the truth. See ../index.md.
 - const IMPL [pub] — crates/lance-graph-codegraph/src/graph.rs:77 CONFIRMED
 - const RCONF [pub] — crates/lance-graph-codegraph/src/graph.rs:79 CONFIRMED
 - const RPOSS [pub] — crates/lance-graph-codegraph/src/graph.rs:81 CONFIRMED
-- struct Codegraph [pub] — crates/lance-graph-codegraph/src/graph.rs:248 CONFIRMED
-- struct RefreshStats [pub] — crates/lance-graph-codegraph/src/graph.rs:489 CONFIRMED
-- enum RefreshRefusal [pub] — crates/lance-graph-codegraph/src/graph.rs:502 CONFIRMED
-- struct PreparedRefresh [pub(crate)] — crates/lance-graph-codegraph/src/graph.rs:527 CONFIRMED
-- fn Codegraph::open [pub] — crates/lance-graph-codegraph/src/graph.rs:542 CONFIRMED
-- fn Codegraph::refresh_crate [pub] — crates/lance-graph-codegraph/src/graph.rs:664 CONFIRMED
-- fn Codegraph::prepare_refresh [pub(crate)] — crates/lance-graph-codegraph/src/graph.rs:679 CONFIRMED
-- fn Codegraph::commit_refresh [pub(crate)] — crates/lance-graph-codegraph/src/graph.rs:866 CONFIRMED
-- fn Codegraph::refold [pub] — crates/lance-graph-codegraph/src/graph.rs:964 CONFIRMED
-- fn Codegraph::pos [pub] — crates/lance-graph-codegraph/src/graph.rs:976 CONFIRMED
-- fn Codegraph::symbol [pub] — crates/lance-graph-codegraph/src/graph.rs:981 CONFIRMED
-- fn Codegraph::id_of [pub(crate)] — crates/lance-graph-codegraph/src/graph.rs:986 CONFIRMED
-- fn Codegraph::pos_of_id [pub(crate)] — crates/lance-graph-codegraph/src/graph.rs:991 CONFIRMED
-- fn Codegraph::lanes [pub(crate)] — crates/lance-graph-codegraph/src/graph.rs:996 CONFIRMED
-- fn Codegraph::partial_crates [pub(crate)] — crates/lance-graph-codegraph/src/graph.rs:1001 CONFIRMED
-- fn Codegraph::any_partial [pub(crate)] — crates/lance-graph-codegraph/src/graph.rs:1009 CONFIRMED
-- fn Codegraph::words [pub] — crates/lance-graph-codegraph/src/graph.rs:1014 CONFIRMED
-- fn Codegraph::mask_of [pub] — crates/lance-graph-codegraph/src/graph.rs:1019 CONFIRMED
-- fn Codegraph::crate_list [pub] — crates/lance-graph-codegraph/src/graph.rs:1031 CONFIRMED
-- fn Codegraph::has_rows [pub(crate)] — crates/lance-graph-codegraph/src/graph.rs:1052 CONFIRMED
-- fn Codegraph::crate_residuals [pub] — crates/lance-graph-codegraph/src/graph.rs:1062 CONFIRMED
-- fn Codegraph::crate_status [pub] — crates/lance-graph-codegraph/src/graph.rs:1067 CONFIRMED
-- fn Codegraph::rows [pub] — crates/lance-graph-codegraph/src/graph.rs:1073 CONFIRMED
-- fn Codegraph::row_predicate [pub] — crates/lance-graph-codegraph/src/graph.rs:1078 CONFIRMED
-- fn Codegraph::row_subject [pub] — crates/lance-graph-codegraph/src/graph.rs:1083 CONFIRMED
-- fn Codegraph::row_object [pub] — crates/lance-graph-codegraph/src/graph.rs:1088 CONFIRMED
-- fn Codegraph::site [pub] — crates/lance-graph-codegraph/src/graph.rs:1093 CONFIRMED
-- fn Codegraph::cube [pub] — crates/lance-graph-codegraph/src/graph.rs:1107 CONFIRMED
-- fn Codegraph::cube_mut [pub] — crates/lance-graph-codegraph/src/graph.rs:1112 CONFIRMED
-- fn Codegraph::cube_and_table_mut [pub(crate)] — crates/lance-graph-codegraph/src/graph.rs:1118 CONFIRMED
-- fn Codegraph::table [pub] — crates/lance-graph-codegraph/src/graph.rs:1123 CONFIRMED
-- fn Codegraph::fns [pub] — crates/lance-graph-codegraph/src/graph.rs:1128 CONFIRMED
-- fn Codegraph::public [pub] — crates/lance-graph-codegraph/src/graph.rs:1132 CONFIRMED
-- fn Codegraph::impl_subjects [pub] — crates/lance-graph-codegraph/src/graph.rs:1136 CONFIRMED
-- fn Codegraph::synthetic [pub] — crates/lance-graph-codegraph/src/graph.rs:1140 CONFIRMED
-- fn Codegraph::referenced [pub] — crates/lance-graph-codegraph/src/graph.rs:1144 CONFIRMED
-- fn Codegraph::called [pub] — crates/lance-graph-codegraph/src/graph.rs:1148 CONFIRMED
-- fn Codegraph::may_targets [pub] — crates/lance-graph-codegraph/src/graph.rs:1152 CONFIRMED
-- fn Codegraph::dynamic_callers [pub] — crates/lance-graph-codegraph/src/graph.rs:1156 CONFIRMED
-- fn Codegraph::stored_owner [pub] — crates/lance-graph-codegraph/src/graph.rs:1160 CONFIRMED
-- fn Codegraph::closure [pub] — crates/lance-graph-codegraph/src/graph.rs:1166 CONFIRMED
-- struct Targets [pub] — crates/lance-graph-codegraph/src/impact_report.rs:31 CONFIRMED
-- const Targets::LIB_ONLY [pub] — crates/lance-graph-codegraph/src/impact_report.rs:44 CONFIRMED
-- const Targets::ALL [pub] — crates/lance-graph-codegraph/src/impact_report.rs:52 CONFIRMED
-- enum Consumers [pub] — crates/lance-graph-codegraph/src/impact_report.rs:75 CONFIRMED
-- truncated (228 total), see symbols.tsv
+- struct Codegraph [pub] — crates/lance-graph-codegraph/src/graph.rs:251 CONFIRMED
+- struct RefreshStats [pub] — crates/lance-graph-codegraph/src/graph.rs:530 CONFIRMED
+- enum RefreshRefusal [pub] — crates/lance-graph-codegraph/src/graph.rs:543 CONFIRMED
+- struct PreparedRefresh [pub(crate)] — crates/lance-graph-codegraph/src/graph.rs:568 CONFIRMED
+- fn Codegraph::open [pub] — crates/lance-graph-codegraph/src/graph.rs:585 CONFIRMED
+- fn Codegraph::refresh_crate [pub] — crates/lance-graph-codegraph/src/graph.rs:719 CONFIRMED
+- fn Codegraph::prepare_refresh [pub(crate)] — crates/lance-graph-codegraph/src/graph.rs:734 CONFIRMED
+- fn Codegraph::commit_refresh [pub(crate)] — crates/lance-graph-codegraph/src/graph.rs:955 CONFIRMED
+- fn Codegraph::refold [pub] — crates/lance-graph-codegraph/src/graph.rs:1073 CONFIRMED
+- fn Codegraph::pos [pub] — crates/lance-graph-codegraph/src/graph.rs:1085 CONFIRMED
+- fn Codegraph::symbol [pub] — crates/lance-graph-codegraph/src/graph.rs:1090 CONFIRMED
+- fn Codegraph::id_of [pub(crate)] — crates/lance-graph-codegraph/src/graph.rs:1095 CONFIRMED
+- fn Codegraph::pos_of_id [pub(crate)] — crates/lance-graph-codegraph/src/graph.rs:1100 CONFIRMED
+- fn Codegraph::lanes [pub(crate)] — crates/lance-graph-codegraph/src/graph.rs:1105 CONFIRMED
+- fn Codegraph::partial_crates [pub(crate)] — crates/lance-graph-codegraph/src/graph.rs:1110 CONFIRMED
+- fn Codegraph::any_partial [pub(crate)] — crates/lance-graph-codegraph/src/graph.rs:1118 CONFIRMED
+- fn Codegraph::words [pub] — crates/lance-graph-codegraph/src/graph.rs:1123 CONFIRMED
+- fn Codegraph::mask_of [pub] — crates/lance-graph-codegraph/src/graph.rs:1128 CONFIRMED
+- truncated (278 total), see symbols.tsv
 
 ## Imports from in-scope crates
 
+### causal-edge
+- use causal_edge::edge::CausalEdge64 — crates/lance-graph-codegraph/src/certificate.rs:57 CONFIRMED
 ### lance-graph-contract
+- use lance_graph_contract::band_reading::EdgeProvenance — crates/lance-graph-codegraph/src/certificate.rs:58 CONFIRMED
+- use lance_graph_contract::class_view::ClassId — crates/lance-graph-codegraph/src/certificate.rs:59 CONFIRMED
+- use lance_graph_contract::epistemic_state5::Certification3 — crates/lance-graph-codegraph/src/certificate.rs:61 CONFIRMED
+- use lance_graph_contract::epistemic_state5::Epi5Declarations — crates/lance-graph-codegraph/src/certificate.rs:61 CONFIRMED
+- use lance_graph_contract::epistemic_state5::Epi5Gen — crates/lance-graph-codegraph/src/certificate.rs:61 CONFIRMED
+- use lance_graph_contract::epistemic_state5::Epi5ReadError — crates/lance-graph-codegraph/src/certificate.rs:61 CONFIRMED
+- use lance_graph_contract::epistemic_state5::EpistemicState5 — crates/lance-graph-codegraph/src/certificate.rs:61 CONFIRMED
+- use lance_graph_contract::epistemic_state5::Topology2 — crates/lance-graph-codegraph/src/certificate.rs:61 CONFIRMED
+- use lance_graph_contract::rail_geometry::RailAxis — crates/lance-graph-codegraph/src/certificate.rs:63 CONFIRMED
+- use lance_graph_contract::class_view::ClassId — crates/lance-graph-codegraph/src/certificate_store.rs:21 CONFIRMED
+- use lance_graph_contract::epistemic_state5::Certification3 — crates/lance-graph-codegraph/src/certificate_store.rs:22 CONFIRMED
+- use lance_graph_contract::epistemic_state5::Epi5Declarations — crates/lance-graph-codegraph/src/certificate_store.rs:22 CONFIRMED
+- use lance_graph_contract::epistemic_state5::Epi5ReadError — crates/lance-graph-codegraph/src/certificate_store.rs:22 CONFIRMED
+- use lance_graph_contract::rail_geometry::RailAxis — crates/lance-graph-codegraph/src/certificate_store.rs:23 CONFIRMED
 - use lance_graph_contract::hash::fnv1a — crates/lance-graph-codegraph/src/effects.rs:21 CONFIRMED
 - use lance_graph_contract::class_view::ClassId cfg=test — crates/lance-graph-codegraph/src/graph/publication.rs:13 CONFIRMED
 - use lance_graph_contract::class_view::ClassView cfg=test — crates/lance-graph-codegraph/src/graph/publication.rs:13 CONFIRMED
@@ -268,6 +285,7 @@ Generated; the code is the truth. See ../index.md.
 - use lance_graph_planner::persist_sink::WriteFailed cfg=test — crates/lance-graph-codegraph/src/lab_wal.rs:14 CONFIRMED
 - use lance_graph_planner::persist_sink::CycleFrame cfg=test — crates/lance-graph-codegraph/src/lab_wal.rs:171 CONFIRMED
 ### lance-graph-xlog
+- use lance_graph_xlog::cube::BaseClosure — crates/lance-graph-codegraph/src/graph.rs:10 CONFIRMED
 - use lance_graph_xlog::cube::Cube — crates/lance-graph-codegraph/src/graph.rs:10 CONFIRMED
 - use lance_graph_xlog::cube::CubeRefusal — crates/lance-graph-codegraph/src/graph.rs:10 CONFIRMED
 - use lance_graph_xlog::cube::EdgeOp — crates/lance-graph-codegraph/src/graph.rs:10 CONFIRMED
@@ -275,9 +293,9 @@ Generated; the code is the truth. See ../index.md.
 - use lance_graph_xlog::cube::StagedEdges — crates/lance-graph-codegraph/src/graph.rs:10 CONFIRMED
 - use lance_graph_xlog::wide::WideRows — crates/lance-graph-codegraph/src/graph.rs:11 CONFIRMED
 - use lance_graph_xlog::wide::WideStats — crates/lance-graph-codegraph/src/graph.rs:11 CONFIRMED
-- use lance_graph_xlog::cube::CubeRefusal — crates/lance-graph-codegraph/src/query.rs:10 CONFIRMED
-- use lance_graph_xlog::cube::RelId — crates/lance-graph-codegraph/src/query.rs:10 CONFIRMED
-- use lance_graph_xlog::wide::WideRows — crates/lance-graph-codegraph/src/query.rs:11 CONFIRMED
+- use lance_graph_xlog::cube::CubeRefusal — crates/lance-graph-codegraph/src/query.rs:17 CONFIRMED
+- use lance_graph_xlog::cube::RelId — crates/lance-graph-codegraph/src/query.rs:17 CONFIRMED
+- use lance_graph_xlog::wide::WideRows — crates/lance-graph-codegraph/src/query.rs:18 CONFIRMED
 
 ## Calls
 
@@ -286,21 +304,23 @@ CALL_GRAPH=ARTIFACT_MISSING
 
 ## Architecture
 
-- none
+- arch Quack lance-selective-read allow/block prefilter + attested range read [LAB] validation=OK — crates/crepe-plan-probe/examples/where_lance_arm.rs:45 LAB
 
 Generated from Cargo manifests — extracted relationships only.
 
 ```mermaid
 flowchart LR
+  n3["causal-edge"]
   n42["lance-graph-codegraph"]
   n45["lance-graph-contract"]
   n48["lance-graph-dt64"]
-  n54["lance-graph-mask-risc"]
-  n64["lance-graph-quack"]
-  n73["lance-graph-xlog"]
+  n56["lance-graph-mask-risc"]
+  n67["lance-graph-quack"]
+  n80["lance-graph-xlog"]
+  n42 --> n3
   n42 --> n45
   n42 --> n48
-  n42 --> n54
-  n42 --> n64
-  n42 --> n73
+  n42 --> n56
+  n42 --> n67
+  n42 --> n80
 ```

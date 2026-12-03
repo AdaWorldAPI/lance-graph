@@ -3,20 +3,20 @@
 crate: weather-poc
 path: crates/weather-poc
 workspace: excluded
-digest: 680af06c0dcf2f95
+digest: 7c86a196dad9fd6a
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep jc dev — crates/weather-poc/Cargo.toml:34 CONFIRMED
-- dep lance-graph-contract normal optional — crates/weather-poc/Cargo.toml:28 CONFIRMED
+- dep jc dev — crates/weather-poc/Cargo.toml:35 CONFIRMED
+- dep lance-graph-contract normal optional — crates/weather-poc/Cargo.toml:29 CONFIRMED
 
 ## Depended on by
 
-- rdep dr256-ternlog-lab dev — crates/dr256-ternlog-lab/Cargo.toml:16 CONFIRMED
-- rdep quack-boundary-lab dev — crates/quack-boundary-lab/Cargo.toml:22 CONFIRMED
+- rdep dr256-ternlog-lab dev — crates/dr256-ternlog-lab/Cargo.toml:17 CONFIRMED
+- rdep quack-boundary-lab dev — crates/quack-boundary-lab/Cargo.toml:23 CONFIRMED
 
 ## Public items
 
@@ -107,6 +107,6 @@ Generated from Cargo manifests — extracted relationships only.
 ```mermaid
 flowchart LR
   n45["lance-graph-contract"]
-  n99["weather-poc"]
-  n99 --> n45
+  n107["weather-poc"]
+  n107 --> n45
 ```

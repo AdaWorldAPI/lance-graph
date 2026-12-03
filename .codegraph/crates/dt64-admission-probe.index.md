@@ -3,15 +3,15 @@
 crate: dt64-admission-probe
 path: crates/dt64-admission-probe
 workspace: excluded
-digest: 87cddaa68532925e
+digest: ccbaa26d50c1d6bf
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep lance-graph-contract normal — crates/dt64-admission-probe/Cargo.toml:19 CONFIRMED
-- dep lance-graph-dt64 normal — crates/dt64-admission-probe/Cargo.toml:18 CONFIRMED
+- dep lance-graph-contract normal — crates/dt64-admission-probe/Cargo.toml:20 CONFIRMED
+- dep lance-graph-dt64 normal — crates/dt64-admission-probe/Cargo.toml:19 CONFIRMED
 
 ## Depended on by
 

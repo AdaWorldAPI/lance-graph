@@ -3,15 +3,15 @@
 crate: lance-graph-codec-research
 path: crates/lance-graph-codec-research
 workspace: excluded
-digest: 8b8afbd9a6d0f359
+digest: f12a4327dbf5e7b2
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep rustfft normal — crates/lance-graph-codec-research/Cargo.toml:10 CONFIRMED
-- dep tempfile dev — crates/lance-graph-codec-research/Cargo.toml:13 CONFIRMED
+- dep rustfft normal — crates/lance-graph-codec-research/Cargo.toml:11 CONFIRMED
+- dep tempfile dev — crates/lance-graph-codec-research/Cargo.toml:14 CONFIRMED
 
 ## Depended on by
 

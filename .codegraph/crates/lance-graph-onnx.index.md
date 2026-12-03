@@ -3,23 +3,23 @@
 crate: lance-graph-onnx
 path: crates/lance-graph-onnx
 workspace: member
-digest: 9dee13814165c2ea
+digest: 8135b68bfb4ba86b
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep lance-graph-mask-risc dev — crates/lance-graph-onnx/Cargo.toml:17 CONFIRMED
-- dep lance-graph-r2il dev — crates/lance-graph-onnx/Cargo.toml:18 CONFIRMED
-- dep lance-graph-relalg dev — crates/lance-graph-onnx/Cargo.toml:19 CONFIRMED
-- dep ndarray normal — crates/lance-graph-onnx/Cargo.toml:12 CONFIRMED
-- dep ogar-loco dev — crates/lance-graph-onnx/Cargo.toml:21 CONFIRMED
+- dep lance-graph-mask-risc dev — crates/lance-graph-onnx/Cargo.toml:18 CONFIRMED
+- dep lance-graph-r2il dev — crates/lance-graph-onnx/Cargo.toml:19 CONFIRMED
+- dep lance-graph-relalg dev — crates/lance-graph-onnx/Cargo.toml:20 CONFIRMED
+- dep ndarray normal — crates/lance-graph-onnx/Cargo.toml:13 CONFIRMED
+- dep ogar-loco dev — crates/lance-graph-onnx/Cargo.toml:22 CONFIRMED
 
 ## Depended on by
 
-- rdep lance-graph-xlog dev — crates/lance-graph-xlog/Cargo.toml:21 CONFIRMED
-- rdep tract-harvest-probe normal — crates/tract-harvest-probe/Cargo.toml:22 CONFIRMED
+- rdep lance-graph-xlog dev — crates/lance-graph-xlog/Cargo.toml:22 CONFIRMED
+- rdep tract-harvest-probe normal — crates/tract-harvest-probe/Cargo.toml:23 CONFIRMED
 
 ## Public items
 
@@ -53,7 +53,7 @@ Generated from Cargo manifests — extracted relationships only.
 
 ```mermaid
 flowchart LR
-  n59["lance-graph-onnx"]
-  n97["tract-harvest-probe"]
-  n97 --> n59
+  n61["lance-graph-onnx"]
+  n105["tract-harvest-probe"]
+  n105 --> n61
 ```

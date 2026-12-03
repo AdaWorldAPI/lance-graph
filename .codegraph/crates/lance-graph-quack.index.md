@@ -3,74 +3,93 @@
 crate: lance-graph-quack
 path: crates/lance-graph-quack
 workspace: member
-digest: a4d3ab92813e924f
+digest: ce8a2c58a791f330
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep causal-edge dev — crates/lance-graph-quack/Cargo.toml:27 CONFIRMED
-- dep deepnsm-v2 dev — crates/lance-graph-quack/Cargo.toml:30 CONFIRMED
-- dep lance-graph-arm-discovery dev — crates/lance-graph-quack/Cargo.toml:23 CONFIRMED
-- dep lance-graph-contract normal — crates/lance-graph-quack/Cargo.toml:18 CONFIRMED
-- dep lance-graph-mask-risc normal — crates/lance-graph-quack/Cargo.toml:13 CONFIRMED
+- dep causal-edge dev — crates/lance-graph-quack/Cargo.toml:28 CONFIRMED
+- dep deepnsm-v2 dev — crates/lance-graph-quack/Cargo.toml:31 CONFIRMED
+- dep lance-graph-arm-discovery dev — crates/lance-graph-quack/Cargo.toml:24 CONFIRMED
+- dep lance-graph-contract normal — crates/lance-graph-quack/Cargo.toml:19 CONFIRMED
+- dep lance-graph-mask-risc normal — crates/lance-graph-quack/Cargo.toml:14 CONFIRMED
 
 ## Depended on by
 
-- rdep d-diamond-1-probe normal — crates/d-diamond-1-probe/Cargo.toml:17 CONFIRMED
-- rdep drf-focus-probe dev — crates/drf-focus-probe/Cargo.toml:31 CONFIRMED
-- rdep grammar-constraints-probe normal — crates/grammar-constraints-probe/Cargo.toml:20 CONFIRMED
-- rdep hidden-state-twins-probe normal — crates/hidden-state-twins-probe/Cargo.toml:20 CONFIRMED
-- rdep jc dev — crates/jc/Cargo.toml:43 CONFIRMED
-- rdep lance-graph normal — crates/lance-graph/Cargo.toml:57 CONFIRMED
-- rdep lance-graph-benches normal — crates/lance-graph-benches/Cargo.toml:25 CONFIRMED
-- rdep lance-graph-codegraph normal — crates/lance-graph-codegraph/Cargo.toml:14 CONFIRMED
-- rdep lance-graph-cypher-quack normal — crates/lance-graph-cypher-quack/Cargo.toml:16 CONFIRMED
-- rdep lance-graph-dir-sim normal — crates/lance-graph-dir-sim/Cargo.toml:32 CONFIRMED
-- rdep lance-graph-glove-parity normal — crates/lance-graph-glove-parity/Cargo.toml:16 CONFIRMED
-- rdep lance-graph-mailbox-lanes normal — crates/lance-graph-mailbox-lanes/Cargo.toml:14 CONFIRMED
-- rdep lance-graph-metta normal — crates/lance-graph-metta/Cargo.toml:16 CONFIRMED
-- rdep lance-graph-r2il dev — crates/lance-graph-r2il/Cargo.toml:36 CONFIRMED
-- rdep lance-graph-report normal — crates/lance-graph-report/Cargo.toml:14 CONFIRMED
-- rdep lance-graph-sap normal — crates/lance-graph-sap/Cargo.toml:13 CONFIRMED
-- rdep lance-graph-xlog normal — crates/lance-graph-xlog/Cargo.toml:10 CONFIRMED
-- rdep quack-boundary-lab normal — crates/quack-boundary-lab/Cargo.toml:12 CONFIRMED
-- rdep r2il-mask-abi-probe dev — crates/r2il-mask-abi-probe/Cargo.toml:21 CONFIRMED
-- rdep virtual-address-lab normal — crates/virtual-address-lab/Cargo.toml:12 CONFIRMED
+- rdep d-diamond-1-probe normal — crates/d-diamond-1-probe/Cargo.toml:18 CONFIRMED
+- rdep drf-focus-probe dev — crates/drf-focus-probe/Cargo.toml:32 CONFIRMED
+- rdep grammar-constraints-probe normal — crates/grammar-constraints-probe/Cargo.toml:21 CONFIRMED
+- rdep hidden-state-twins-probe normal — crates/hidden-state-twins-probe/Cargo.toml:21 CONFIRMED
+- rdep jc dev — crates/jc/Cargo.toml:44 CONFIRMED
+- rdep lance-graph normal — crates/lance-graph/Cargo.toml:58 CONFIRMED
+- rdep lance-graph-benches normal — crates/lance-graph-benches/Cargo.toml:26 CONFIRMED
+- rdep lance-graph-codegraph normal — crates/lance-graph-codegraph/Cargo.toml:15 CONFIRMED
+- rdep lance-graph-cypher-quack normal — crates/lance-graph-cypher-quack/Cargo.toml:17 CONFIRMED
+- rdep lance-graph-dir-sim normal — crates/lance-graph-dir-sim/Cargo.toml:33 CONFIRMED
+- rdep lance-graph-enrichment normal — crates/lance-graph-enrichment/Cargo.toml:15 CONFIRMED
+- rdep lance-graph-glove-parity normal — crates/lance-graph-glove-parity/Cargo.toml:17 CONFIRMED
+- rdep lance-graph-intake normal — crates/lance-graph-intake/Cargo.toml:13 CONFIRMED
+- rdep lance-graph-mailbox-lanes normal — crates/lance-graph-mailbox-lanes/Cargo.toml:15 CONFIRMED
+- rdep lance-graph-metta normal — crates/lance-graph-metta/Cargo.toml:17 CONFIRMED
+- rdep lance-graph-pg-row normal — crates/lance-graph-pg-row/Cargo.toml:13 CONFIRMED
+- rdep lance-graph-r2il dev — crates/lance-graph-r2il/Cargo.toml:37 CONFIRMED
+- rdep lance-graph-report normal — crates/lance-graph-report/Cargo.toml:15 CONFIRMED
+- rdep lance-graph-sap normal — crates/lance-graph-sap/Cargo.toml:14 CONFIRMED
+- rdep lance-graph-spacy dev — crates/lance-graph-spacy/Cargo.toml:19 CONFIRMED
+- rdep lance-graph-vector dev — crates/lance-graph-vector/Cargo.toml:21 CONFIRMED
+- rdep lance-graph-vrl dev — crates/lance-graph-vrl/Cargo.toml:36 CONFIRMED
+- rdep lance-graph-xlog normal — crates/lance-graph-xlog/Cargo.toml:11 CONFIRMED
+- rdep quack-boundary-lab normal — crates/quack-boundary-lab/Cargo.toml:13 CONFIRMED
+- rdep r2il-mask-abi-probe dev — crates/r2il-mask-abi-probe/Cargo.toml:22 CONFIRMED
+- rdep virtual-address-lab normal — crates/virtual-address-lab/Cargo.toml:13 CONFIRMED
 
 ## Public items
 
 - struct TableId [pub] — crates/lance-graph-quack/src/bind.rs:63 CONFIRMED
 - enum FieldKind [pub] — crates/lance-graph-quack/src/bind.rs:67 CONFIRMED
-- struct BoundField [pub] — crates/lance-graph-quack/src/bind.rs:77 CONFIRMED
-- trait Binder [pub] — crates/lance-graph-quack/src/bind.rs:92 CONFIRMED
-- enum Literal [pub] — crates/lance-graph-quack/src/bind.rs:107 CONFIRMED
-- enum Op [pub] — crates/lance-graph-quack/src/bind.rs:137 CONFIRMED
-- struct Predicate [pub] — crates/lance-graph-quack/src/bind.rs:146 CONFIRMED
-- struct FieldRef [pub] — crates/lance-graph-quack/src/bind.rs:157 CONFIRMED
-- fn FieldRef::new [pub] — crates/lance-graph-quack/src/bind.rs:164 CONFIRMED
-- fn FieldRef::eq [pub] — crates/lance-graph-quack/src/bind.rs:168 CONFIRMED
-- fn FieldRef::ne [pub] — crates/lance-graph-quack/src/bind.rs:172 CONFIRMED
-- struct Draft [pub] — crates/lance-graph-quack/src/bind.rs:195 CONFIRMED
-- fn table [pub] — crates/lance-graph-quack/src/bind.rs:202 CONFIRMED
-- enum BindError [pub] — crates/lance-graph-quack/src/bind.rs:213 CONFIRMED
-- fn Draft::where_eq [pub] — crates/lance-graph-quack/src/bind.rs:261 CONFIRMED
-- fn Draft::where_ [pub] — crates/lance-graph-quack/src/bind.rs:270 CONFIRMED
-- fn Draft::count [pub] — crates/lance-graph-quack/src/bind.rs:275 CONFIRMED
-- fn Draft::rows [pub] — crates/lance-graph-quack/src/bind.rs:280 CONFIRMED
-- fn Draft::bind [pub] — crates/lance-graph-quack/src/bind.rs:298 CONFIRMED
-- trait CodeWitness [pub] — crates/lance-graph-quack/src/bind.rs:391 CONFIRMED
-- struct TypedQuery [pub] — crates/lance-graph-quack/src/bind.rs:409 CONFIRMED
-- fn Draft::bind_typed [pub] — crates/lance-graph-quack/src/bind.rs:426 CONFIRMED
-- fn TypedQuery<W>::admit [pub] — crates/lance-graph-quack/src/bind.rs:454 CONFIRMED
-- struct TableDeclaration [pub] — crates/lance-graph-quack/src/bind.rs:467 CONFIRMED
-- fn create_table [pub] — crates/lance-graph-quack/src/bind.rs:473 CONFIRMED
-- struct ResolvedTable [pub] — crates/lance-graph-quack/src/bind.rs:483 CONFIRMED
-- enum RegisterError [pub] — crates/lance-graph-quack/src/bind.rs:492 CONFIRMED
-- trait Registrar [pub] — crates/lance-graph-quack/src/bind.rs:508 CONFIRMED
-- fn TableDeclaration::width [pub] — crates/lance-graph-quack/src/bind.rs:519 CONFIRMED
-- fn TableDeclaration::register [pub] — crates/lance-graph-quack/src/bind.rs:528 CONFIRMED
+- struct BoundField [pub] — crates/lance-graph-quack/src/bind.rs:81 CONFIRMED
+- trait Binder [pub] — crates/lance-graph-quack/src/bind.rs:96 CONFIRMED
+- struct Pattern [pub] — crates/lance-graph-quack/src/bind.rs:142 CONFIRMED
+- fn Pattern::like [pub] — crates/lance-graph-quack/src/bind.rs:150 CONFIRMED
+- fn Pattern::matches [pub] — crates/lance-graph-quack/src/bind.rs:165 CONFIRMED
+- enum Literal [pub] — crates/lance-graph-quack/src/bind.rs:197 CONFIRMED
+- enum Op [pub] — crates/lance-graph-quack/src/bind.rs:235 CONFIRMED
+- struct Predicate [pub] — crates/lance-graph-quack/src/bind.rs:254 CONFIRMED
+- struct FieldRef [pub] — crates/lance-graph-quack/src/bind.rs:265 CONFIRMED
+- fn FieldRef::new [pub] — crates/lance-graph-quack/src/bind.rs:272 CONFIRMED
+- fn FieldRef::eq [pub] — crates/lance-graph-quack/src/bind.rs:276 CONFIRMED
+- fn FieldRef::ne [pub] — crates/lance-graph-quack/src/bind.rs:280 CONFIRMED
+- fn FieldRef::lt [pub] — crates/lance-graph-quack/src/bind.rs:284 CONFIRMED
+- fn FieldRef::le [pub] — crates/lance-graph-quack/src/bind.rs:288 CONFIRMED
+- fn FieldRef::gt [pub] — crates/lance-graph-quack/src/bind.rs:292 CONFIRMED
+- fn FieldRef::ge [pub] — crates/lance-graph-quack/src/bind.rs:296 CONFIRMED
+- fn FieldRef::like [pub] — crates/lance-graph-quack/src/bind.rs:300 CONFIRMED
+- fn FieldRef::between [pub] — crates/lance-graph-quack/src/bind.rs:304 CONFIRMED
+- struct Draft [pub] — crates/lance-graph-quack/src/bind.rs:329 CONFIRMED
+- fn table [pub] — crates/lance-graph-quack/src/bind.rs:336 CONFIRMED
+- enum BindError [pub] — crates/lance-graph-quack/src/bind.rs:347 CONFIRMED
+- fn Draft::where_eq [pub] — crates/lance-graph-quack/src/bind.rs:419 CONFIRMED
+- fn Draft::where_cmp [pub] — crates/lance-graph-quack/src/bind.rs:428 CONFIRMED
+- fn Draft::where_like [pub] — crates/lance-graph-quack/src/bind.rs:437 CONFIRMED
+- fn Draft::where_between [pub] — crates/lance-graph-quack/src/bind.rs:441 CONFIRMED
+- fn Draft::where_ [pub] — crates/lance-graph-quack/src/bind.rs:451 CONFIRMED
+- fn Draft::count [pub] — crates/lance-graph-quack/src/bind.rs:456 CONFIRMED
+- fn Draft::count_by [pub] — crates/lance-graph-quack/src/bind.rs:466 CONFIRMED
+- fn Draft::rows [pub] — crates/lance-graph-quack/src/bind.rs:471 CONFIRMED
+- fn Draft::bind [pub] — crates/lance-graph-quack/src/bind.rs:489 CONFIRMED
+- trait CodeWitness [pub] — crates/lance-graph-quack/src/bind.rs:639 CONFIRMED
+- struct TypedQuery [pub] — crates/lance-graph-quack/src/bind.rs:657 CONFIRMED
+- fn Draft::bind_typed [pub] — crates/lance-graph-quack/src/bind.rs:674 CONFIRMED
+- fn TypedQuery<W>::admit [pub] — crates/lance-graph-quack/src/bind.rs:702 CONFIRMED
+- struct TableDeclaration [pub] — crates/lance-graph-quack/src/bind.rs:715 CONFIRMED
+- fn create_table [pub] — crates/lance-graph-quack/src/bind.rs:721 CONFIRMED
+- struct ResolvedTable [pub] — crates/lance-graph-quack/src/bind.rs:731 CONFIRMED
+- enum RegisterError [pub] — crates/lance-graph-quack/src/bind.rs:740 CONFIRMED
+- trait Registrar [pub] — crates/lance-graph-quack/src/bind.rs:756 CONFIRMED
+- fn TableDeclaration::width [pub] — crates/lance-graph-quack/src/bind.rs:767 CONFIRMED
+- fn TableDeclaration::register [pub] — crates/lance-graph-quack/src/bind.rs:776 CONFIRMED
 - mod bind [pub] — crates/lance-graph-quack/src/lib.rs:169 CONFIRMED
 - mod set [pub] — crates/lance-graph-quack/src/lib.rs:170 CONFIRMED
 - struct Col [pub] — crates/lance-graph-quack/src/lib.rs:186 CONFIRMED
@@ -157,15 +176,15 @@ Generated; the code is the truth. See ../index.md.
 - use lance_graph_contract::set_algebra::normalize — crates/lance-graph-quack/src/set.rs:41 CONFIRMED
 - use lance_graph_contract::set_algebra::normalize_kleene — crates/lance-graph-quack/src/set.rs:41 CONFIRMED
 ### lance-graph-mask-risc
-- use lance_graph_mask_risc::Foreign cfg=test — crates/lance-graph-quack/src/bind.rs:544 CONFIRMED
-- use lance_graph_mask_risc::LaneRef cfg=test — crates/lance-graph-quack/src/bind.rs:544 CONFIRMED
-- use lance_graph_mask_risc::Out cfg=test — crates/lance-graph-quack/src/bind.rs:544 CONFIRMED
-- use lance_graph_mask_risc::Planes cfg=test — crates/lance-graph-quack/src/bind.rs:544 CONFIRMED
-- use lance_graph_mask_risc::Scratch cfg=test — crates/lance-graph-quack/src/bind.rs:544 CONFIRMED
-- use lance_graph_mask_risc::Value cfg=test — crates/lance-graph-quack/src/bind.rs:544 CONFIRMED
-- use lance_graph_mask_risc::execute_into cfg=test — crates/lance-graph-quack/src/bind.rs:544 CONFIRMED
-- use lance_graph_mask_risc::materialize_rows cfg=test — crates/lance-graph-quack/src/bind.rs:544 CONFIRMED
-- use lance_graph_mask_risc::words_for cfg=test — crates/lance-graph-quack/src/bind.rs:544 CONFIRMED
+- use lance_graph_mask_risc::Foreign cfg=test — crates/lance-graph-quack/src/bind.rs:792 CONFIRMED
+- use lance_graph_mask_risc::LaneRef cfg=test — crates/lance-graph-quack/src/bind.rs:792 CONFIRMED
+- use lance_graph_mask_risc::Out cfg=test — crates/lance-graph-quack/src/bind.rs:792 CONFIRMED
+- use lance_graph_mask_risc::Planes cfg=test — crates/lance-graph-quack/src/bind.rs:792 CONFIRMED
+- use lance_graph_mask_risc::Scratch cfg=test — crates/lance-graph-quack/src/bind.rs:792 CONFIRMED
+- use lance_graph_mask_risc::Value cfg=test — crates/lance-graph-quack/src/bind.rs:792 CONFIRMED
+- use lance_graph_mask_risc::execute_into cfg=test — crates/lance-graph-quack/src/bind.rs:792 CONFIRMED
+- use lance_graph_mask_risc::materialize_rows cfg=test — crates/lance-graph-quack/src/bind.rs:792 CONFIRMED
+- use lance_graph_mask_risc::words_for cfg=test — crates/lance-graph-quack/src/bind.rs:792 CONFIRMED
 - use lance_graph_mask_risc::BoolExpr — crates/lance-graph-quack/src/lib.rs:177 CONFIRMED
 - use lance_graph_mask_risc::FuseError — crates/lance-graph-quack/src/lib.rs:177 CONFIRMED
 - use lance_graph_mask_risc::GroupFold — crates/lance-graph-quack/src/lib.rs:177 CONFIRMED
@@ -234,7 +253,7 @@ CALL_GRAPH=ARTIFACT_MISSING
 ## Architecture
 
 - arch Quack filter-needs-admission Filter::Semijoin [CONFIRMED] validation=OK — crates/lance-graph-quack/src/lib.rs:388 CONFIRMED
-- arch Quack reads-population-via Binder::live [CONFIRMED] validation=OK — crates/lance-graph-quack/src/bind.rs:96 CONFIRMED
+- arch Quack reads-population-via Binder::live [CONFIRMED] validation=OK — crates/lance-graph-quack/src/bind.rs:100 CONFIRMED
 
 Generated from Cargo manifests — extracted relationships only.
 
@@ -249,32 +268,38 @@ flowchart LR
   n45["lance-graph-contract"]
   n46["lance-graph-cypher-quack"]
   n47["lance-graph-dir-sim"]
-  n50["lance-graph-glove-parity"]
-  n53["lance-graph-mailbox-lanes"]
-  n54["lance-graph-mask-risc"]
-  n55["lance-graph-metta"]
-  n64["lance-graph-quack"]
-  n68["lance-graph-report"]
-  n70["lance-graph-sap"]
-  n73["lance-graph-xlog"]
-  n82["quack-boundary-lab"]
-  n98["virtual-address-lab"]
-  n10 --> n64
-  n25 --> n64
-  n27 --> n64
-  n34 --> n64
-  n38 --> n64
-  n42 --> n64
-  n46 --> n64
-  n47 --> n64
-  n50 --> n64
-  n53 --> n64
-  n55 --> n64
-  n64 --> n45
-  n64 --> n54
-  n68 --> n64
-  n70 --> n64
-  n73 --> n64
-  n82 --> n64
-  n98 --> n64
+  n50["lance-graph-enrichment"]
+  n51["lance-graph-glove-parity"]
+  n53["lance-graph-intake"]
+  n55["lance-graph-mailbox-lanes"]
+  n56["lance-graph-mask-risc"]
+  n57["lance-graph-metta"]
+  n64["lance-graph-pg-row"]
+  n67["lance-graph-quack"]
+  n71["lance-graph-report"]
+  n73["lance-graph-sap"]
+  n80["lance-graph-xlog"]
+  n91["quack-boundary-lab"]
+  n106["virtual-address-lab"]
+  n10 --> n67
+  n25 --> n67
+  n27 --> n67
+  n34 --> n67
+  n38 --> n67
+  n42 --> n67
+  n46 --> n67
+  n47 --> n67
+  n50 --> n67
+  n51 --> n67
+  n53 --> n67
+  n55 --> n67
+  n57 --> n67
+  n64 --> n67
+  n67 --> n45
+  n67 --> n56
+  n71 --> n67
+  n73 --> n67
+  n80 --> n67
+  n91 --> n67
+  n106 --> n67
 ```

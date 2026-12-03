@@ -3,29 +3,29 @@
 crate: crepe-plan-probe
 path: crates/crepe-plan-probe
 workspace: excluded
-digest: 1a96c1672d5828ec
+digest: 353ed45287bb68e4
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep lance-graph-contract normal — crates/crepe-plan-probe/Cargo.toml:27 CONFIRMED
-- dep lance-graph-mask-risc normal — crates/crepe-plan-probe/Cargo.toml:21 CONFIRMED
-- dep lance-graph-relalg normal — crates/crepe-plan-probe/Cargo.toml:20 CONFIRMED
-- dep mork-pathmap-probe normal — crates/crepe-plan-probe/Cargo.toml:24 CONFIRMED
-- dep arrow-array normal — crates/crepe-plan-probe/Cargo.toml:33 CONFIRMED
-- dep arrow-buffer normal — crates/crepe-plan-probe/Cargo.toml:34 CONFIRMED
-- dep arrow-schema normal — crates/crepe-plan-probe/Cargo.toml:35 CONFIRMED
-- dep ascent dev — crates/crepe-plan-probe/Cargo.toml:47 CONFIRMED
-- dep crepe normal — crates/crepe-plan-probe/Cargo.toml:19 CONFIRMED
-- dep datafrog dev — crates/crepe-plan-probe/Cargo.toml:45 CONFIRMED
-- dep futures normal — crates/crepe-plan-probe/Cargo.toml:36 CONFIRMED
-- dep lance normal — crates/crepe-plan-probe/Cargo.toml:31 CONFIRMED
-- dep lancedb normal — crates/crepe-plan-probe/Cargo.toml:32 CONFIRMED
-- dep ndarray normal — crates/crepe-plan-probe/Cargo.toml:40 CONFIRMED
-- dep tempfile dev — crates/crepe-plan-probe/Cargo.toml:44 CONFIRMED
-- dep tokio normal — crates/crepe-plan-probe/Cargo.toml:41 CONFIRMED
+- dep lance-graph-contract normal — crates/crepe-plan-probe/Cargo.toml:28 CONFIRMED
+- dep lance-graph-mask-risc normal — crates/crepe-plan-probe/Cargo.toml:22 CONFIRMED
+- dep lance-graph-relalg normal — crates/crepe-plan-probe/Cargo.toml:21 CONFIRMED
+- dep mork-pathmap-probe normal — crates/crepe-plan-probe/Cargo.toml:25 CONFIRMED
+- dep arrow-array normal — crates/crepe-plan-probe/Cargo.toml:34 CONFIRMED
+- dep arrow-buffer normal — crates/crepe-plan-probe/Cargo.toml:35 CONFIRMED
+- dep arrow-schema normal — crates/crepe-plan-probe/Cargo.toml:36 CONFIRMED
+- dep ascent dev — crates/crepe-plan-probe/Cargo.toml:48 CONFIRMED
+- dep crepe normal — crates/crepe-plan-probe/Cargo.toml:20 CONFIRMED
+- dep datafrog dev — crates/crepe-plan-probe/Cargo.toml:46 CONFIRMED
+- dep futures normal — crates/crepe-plan-probe/Cargo.toml:37 CONFIRMED
+- dep lance normal — crates/crepe-plan-probe/Cargo.toml:32 CONFIRMED
+- dep lancedb normal — crates/crepe-plan-probe/Cargo.toml:33 CONFIRMED
+- dep ndarray normal — crates/crepe-plan-probe/Cargo.toml:41 CONFIRMED
+- dep tempfile dev — crates/crepe-plan-probe/Cargo.toml:45 CONFIRMED
+- dep tokio normal — crates/crepe-plan-probe/Cargo.toml:42 CONFIRMED
 
 ## Depended on by
 
@@ -320,11 +320,11 @@ Generated from Cargo manifests — extracted relationships only.
 flowchart LR
   n9["crepe-plan-probe"]
   n45["lance-graph-contract"]
-  n54["lance-graph-mask-risc"]
-  n67["lance-graph-relalg"]
-  n75["mork-pathmap-probe"]
+  n56["lance-graph-mask-risc"]
+  n70["lance-graph-relalg"]
+  n82["mork-pathmap-probe"]
   n9 --> n45
-  n9 --> n54
-  n9 --> n67
-  n9 --> n75
+  n9 --> n56
+  n9 --> n70
+  n9 --> n82
 ```

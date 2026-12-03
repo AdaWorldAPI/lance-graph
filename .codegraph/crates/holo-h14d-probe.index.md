@@ -3,22 +3,22 @@
 crate: holo-h14d-probe
 path: crates/holo-h14d-probe
 workspace: excluded
-digest: d007b7293a906e04
+digest: e1b5b9d23273a94d
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep lance-graph-mask-risc normal — crates/holo-h14d-probe/Cargo.toml:17 CONFIRMED
-- dep lance-graph-r2il normal — crates/holo-h14d-probe/Cargo.toml:18 CONFIRMED
-- dep lance-graph-relalg normal — crates/holo-h14d-probe/Cargo.toml:16 CONFIRMED
-- dep arrow-array normal — crates/holo-h14d-probe/Cargo.toml:20 CONFIRMED
-- dep arrow-schema normal — crates/holo-h14d-probe/Cargo.toml:21 CONFIRMED
-- dep futures normal — crates/holo-h14d-probe/Cargo.toml:22 CONFIRMED
-- dep lance normal — crates/holo-h14d-probe/Cargo.toml:19 CONFIRMED
-- dep tempfile normal — crates/holo-h14d-probe/Cargo.toml:24 CONFIRMED
-- dep tokio normal — crates/holo-h14d-probe/Cargo.toml:23 CONFIRMED
+- dep lance-graph-mask-risc normal — crates/holo-h14d-probe/Cargo.toml:18 CONFIRMED
+- dep lance-graph-r2il normal — crates/holo-h14d-probe/Cargo.toml:19 CONFIRMED
+- dep lance-graph-relalg normal — crates/holo-h14d-probe/Cargo.toml:17 CONFIRMED
+- dep arrow-array normal — crates/holo-h14d-probe/Cargo.toml:21 CONFIRMED
+- dep arrow-schema normal — crates/holo-h14d-probe/Cargo.toml:22 CONFIRMED
+- dep futures normal — crates/holo-h14d-probe/Cargo.toml:23 CONFIRMED
+- dep lance normal — crates/holo-h14d-probe/Cargo.toml:20 CONFIRMED
+- dep tempfile normal — crates/holo-h14d-probe/Cargo.toml:25 CONFIRMED
+- dep tokio normal — crates/holo-h14d-probe/Cargo.toml:24 CONFIRMED
 
 ## Depended on by
 
@@ -60,10 +60,10 @@ Generated from Cargo manifests — extracted relationships only.
 ```mermaid
 flowchart LR
   n29["holo-h14d-probe"]
-  n54["lance-graph-mask-risc"]
-  n65["lance-graph-r2il"]
-  n67["lance-graph-relalg"]
-  n29 --> n54
-  n29 --> n65
-  n29 --> n67
+  n56["lance-graph-mask-risc"]
+  n68["lance-graph-r2il"]
+  n70["lance-graph-relalg"]
+  n29 --> n56
+  n29 --> n68
+  n29 --> n70
 ```

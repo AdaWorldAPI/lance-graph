@@ -3,15 +3,15 @@
 crate: soa64-u64-lab
 path: crates/soa64-u64-lab
 workspace: excluded
-digest: ead76d38fed4517f
+digest: 16ae99e98ac8a815
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep lance-graph-contract normal — crates/soa64-u64-lab/Cargo.toml:17 CONFIRMED
-- dep lance-graph-dt64 normal — crates/soa64-u64-lab/Cargo.toml:16 CONFIRMED
+- dep lance-graph-contract normal — crates/soa64-u64-lab/Cargo.toml:18 CONFIRMED
+- dep lance-graph-dt64 normal — crates/soa64-u64-lab/Cargo.toml:17 CONFIRMED
 
 ## Depended on by
 
@@ -121,7 +121,7 @@ Generated from Cargo manifests — extracted relationships only.
 flowchart LR
   n45["lance-graph-contract"]
   n48["lance-graph-dt64"]
-  n90["soa64-u64-lab"]
-  n90 --> n45
-  n90 --> n48
+  n99["soa64-u64-lab"]
+  n99 --> n45
+  n99 --> n48
 ```

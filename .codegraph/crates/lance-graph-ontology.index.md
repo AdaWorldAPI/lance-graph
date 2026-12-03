@@ -3,37 +3,37 @@
 crate: lance-graph-ontology
 path: crates/lance-graph-ontology
 workspace: member
-digest: e1fe3d499d649e1f
+digest: f4c41806118ab558
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep lance-graph-contract normal — crates/lance-graph-ontology/Cargo.toml:12 CONFIRMED
-- dep arrow normal optional — crates/lance-graph-ontology/Cargo.toml:49 CONFIRMED
-- dep arrow-array normal optional — crates/lance-graph-ontology/Cargo.toml:50 CONFIRMED
-- dep arrow-schema normal optional — crates/lance-graph-ontology/Cargo.toml:51 CONFIRMED
-- dep futures normal optional — crates/lance-graph-ontology/Cargo.toml:53 CONFIRMED
-- dep lance normal optional — crates/lance-graph-ontology/Cargo.toml:46 CONFIRMED
-- dep once_cell normal — crates/lance-graph-ontology/Cargo.toml:34 CONFIRMED
-- dep oxrdf normal — crates/lance-graph-ontology/Cargo.toml:19 CONFIRMED
-- dep oxrdfxml normal — crates/lance-graph-ontology/Cargo.toml:23 CONFIRMED
-- dep oxttl normal — crates/lance-graph-ontology/Cargo.toml:18 CONFIRMED
-- dep quick-xml normal — crates/lance-graph-ontology/Cargo.toml:28 CONFIRMED
-- dep sha2 normal — crates/lance-graph-ontology/Cargo.toml:41 CONFIRMED
-- dep tempfile dev — crates/lance-graph-ontology/Cargo.toml:63 CONFIRMED
-- dep thiserror normal — crates/lance-graph-ontology/Cargo.toml:31 CONFIRMED
-- dep tokio normal optional — crates/lance-graph-ontology/Cargo.toml:52 CONFIRMED
-- dep toml normal — crates/lance-graph-ontology/Cargo.toml:38 CONFIRMED
+- dep lance-graph-contract normal — crates/lance-graph-ontology/Cargo.toml:13 CONFIRMED
+- dep arrow normal optional — crates/lance-graph-ontology/Cargo.toml:50 CONFIRMED
+- dep arrow-array normal optional — crates/lance-graph-ontology/Cargo.toml:51 CONFIRMED
+- dep arrow-schema normal optional — crates/lance-graph-ontology/Cargo.toml:52 CONFIRMED
+- dep futures normal optional — crates/lance-graph-ontology/Cargo.toml:54 CONFIRMED
+- dep lance normal optional — crates/lance-graph-ontology/Cargo.toml:47 CONFIRMED
+- dep once_cell normal — crates/lance-graph-ontology/Cargo.toml:35 CONFIRMED
+- dep oxrdf normal — crates/lance-graph-ontology/Cargo.toml:20 CONFIRMED
+- dep oxrdfxml normal — crates/lance-graph-ontology/Cargo.toml:24 CONFIRMED
+- dep oxttl normal — crates/lance-graph-ontology/Cargo.toml:19 CONFIRMED
+- dep quick-xml normal — crates/lance-graph-ontology/Cargo.toml:29 CONFIRMED
+- dep sha2 normal — crates/lance-graph-ontology/Cargo.toml:42 CONFIRMED
+- dep tempfile dev — crates/lance-graph-ontology/Cargo.toml:64 CONFIRMED
+- dep thiserror normal — crates/lance-graph-ontology/Cargo.toml:32 CONFIRMED
+- dep tokio normal optional — crates/lance-graph-ontology/Cargo.toml:53 CONFIRMED
+- dep toml normal — crates/lance-graph-ontology/Cargo.toml:39 CONFIRMED
 
 ## Depended on by
 
 - rdep cognitive-shader-driver normal — crates/cognitive-shader-driver/Cargo.toml:234 CONFIRMED
-- rdep lance-graph-callcenter normal — crates/lance-graph-callcenter/Cargo.toml:18 CONFIRMED
-- rdep lance-graph-consumer-conformance normal — crates/lance-graph-consumer-conformance/Cargo.toml:16 CONFIRMED
-- rdep lance-graph-glove-parity normal — crates/lance-graph-glove-parity/Cargo.toml:15 CONFIRMED
-- rdep lance-graph-ogar normal — crates/lance-graph-ogar/Cargo.toml:95 CONFIRMED
+- rdep lance-graph-callcenter normal — crates/lance-graph-callcenter/Cargo.toml:19 CONFIRMED
+- rdep lance-graph-consumer-conformance normal — crates/lance-graph-consumer-conformance/Cargo.toml:17 CONFIRMED
+- rdep lance-graph-glove-parity normal — crates/lance-graph-glove-parity/Cargo.toml:16 CONFIRMED
+- rdep lance-graph-ogar normal — crates/lance-graph-ogar/Cargo.toml:96 CONFIRMED
 
 ## Public items
 
@@ -317,13 +317,13 @@ flowchart LR
   n39["lance-graph-callcenter"]
   n44["lance-graph-consumer-conformance"]
   n45["lance-graph-contract"]
-  n50["lance-graph-glove-parity"]
-  n58["lance-graph-ogar"]
-  n60["lance-graph-ontology"]
-  n7 --> n60
-  n39 --> n60
-  n44 --> n60
-  n50 --> n60
-  n58 --> n60
-  n60 --> n45
+  n51["lance-graph-glove-parity"]
+  n60["lance-graph-ogar"]
+  n62["lance-graph-ontology"]
+  n7 --> n62
+  n39 --> n62
+  n44 --> n62
+  n51 --> n62
+  n60 --> n62
+  n62 --> n45
 ```

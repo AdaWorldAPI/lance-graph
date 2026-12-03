@@ -3,21 +3,22 @@
 crate: lance-graph-arm-discovery
 path: crates/lance-graph-arm-discovery
 workspace: excluded
-digest: 7ae7fe00d549f9e4
+digest: 8acafe61372b5fb7
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep lance-graph-contract normal optional — crates/lance-graph-arm-discovery/Cargo.toml:52 CONFIRMED
-- dep ndarray normal optional — crates/lance-graph-arm-discovery/Cargo.toml:45 CONFIRMED
+- dep lance-graph-contract normal optional — crates/lance-graph-arm-discovery/Cargo.toml:53 CONFIRMED
+- dep ndarray normal optional — crates/lance-graph-arm-discovery/Cargo.toml:46 CONFIRMED
 
 ## Depended on by
 
-- rdep deepnsm-v2 normal — crates/deepnsm-v2/Cargo.toml:35 CONFIRMED
+- rdep deepnsm-v2 normal — crates/deepnsm-v2/Cargo.toml:36 CONFIRMED
 - rdep lance-graph-osint dev — crates/lance-graph-osint/Cargo.toml:46 CONFIRMED
-- rdep lance-graph-quack dev — crates/lance-graph-quack/Cargo.toml:23 CONFIRMED
+- rdep lance-graph-quack dev — crates/lance-graph-quack/Cargo.toml:24 CONFIRMED
+- rdep nnue-dr64-probe normal — crates/nnue-dr64-probe/Cargo.toml:23 CONFIRMED
 
 ## Public items
 
@@ -120,6 +121,8 @@ flowchart LR
   n12["deepnsm-v2"]
   n37["lance-graph-arm-discovery"]
   n45["lance-graph-contract"]
+  n84["nnue-dr64-probe"]
   n12 --> n37
   n37 --> n45
+  n84 --> n37
 ```

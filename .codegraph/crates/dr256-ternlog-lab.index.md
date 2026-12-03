@@ -3,23 +3,23 @@
 crate: dr256-ternlog-lab
 path: crates/dr256-ternlog-lab
 workspace: member
-digest: dd9b26d2dd3f1c8f
+digest: 7cbc6b8957687e05
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep lance-graph-contract normal — crates/dr256-ternlog-lab/Cargo.toml:9 CONFIRMED
-- dep lance-graph-dt64 normal — crates/dr256-ternlog-lab/Cargo.toml:10 CONFIRMED
-- dep lance-graph-mask-risc normal — crates/dr256-ternlog-lab/Cargo.toml:11 CONFIRMED
-- dep weather-poc dev — crates/dr256-ternlog-lab/Cargo.toml:16 CONFIRMED
+- dep lance-graph-contract normal — crates/dr256-ternlog-lab/Cargo.toml:10 CONFIRMED
+- dep lance-graph-dt64 normal — crates/dr256-ternlog-lab/Cargo.toml:11 CONFIRMED
+- dep lance-graph-mask-risc normal — crates/dr256-ternlog-lab/Cargo.toml:12 CONFIRMED
+- dep weather-poc dev — crates/dr256-ternlog-lab/Cargo.toml:17 CONFIRMED
 
 ## Depended on by
 
-- rdep lance-graph-benches normal — crates/lance-graph-benches/Cargo.toml:29 CONFIRMED
-- rdep quack-boundary-lab dev — crates/quack-boundary-lab/Cargo.toml:20 CONFIRMED
-- rdep virtual-address-lab normal — crates/virtual-address-lab/Cargo.toml:17 CONFIRMED
+- rdep lance-graph-benches normal — crates/lance-graph-benches/Cargo.toml:30 CONFIRMED
+- rdep quack-boundary-lab dev — crates/quack-boundary-lab/Cargo.toml:21 CONFIRMED
+- rdep virtual-address-lab normal — crates/virtual-address-lab/Cargo.toml:18 CONFIRMED
 
 ## Public items
 
@@ -108,32 +108,32 @@ Generated; the code is the truth. See ../index.md.
 - fn prepare_nodes [pub] — crates/dr256-ternlog-lab/src/lib.rs:668 CONFIRMED
 - fn prepare_edges [pub] — crates/dr256-ternlog-lab/src/lib.rs:707 CONFIRMED
 - enum Agg [pub] — crates/dr256-ternlog-lab/src/lib.rs:765 CONFIRMED
-- enum Answer [pub] — crates/dr256-ternlog-lab/src/lib.rs:774 CONFIRMED
-- struct Fold [pub] — crates/dr256-ternlog-lab/src/lib.rs:784 CONFIRMED
-- fn scratch_bytes_of [pub] — crates/dr256-ternlog-lab/src/lib.rs:795 CONFIRMED
-- fn Fold::count_gt [pub] — crates/dr256-ternlog-lab/src/lib.rs:825 CONFIRMED
-- fn Fold::and3 [pub] — crates/dr256-ternlog-lab/src/lib.rs:852 CONFIRMED
-- fn Fold::between [pub] — crates/dr256-ternlog-lab/src/lib.rs:870 CONFIRMED
-- fn Fold::count_and3 [pub] — crates/dr256-ternlog-lab/src/lib.rs:905 CONFIRMED
-- fn Fold::scratch_bytes [pub] — crates/dr256-ternlog-lab/src/lib.rs:933 CONFIRMED
-- fn Fold::count [pub] — crates/dr256-ternlog-lab/src/lib.rs:938 CONFIRMED
-- fn Fold::answer [pub] — crates/dr256-ternlog-lab/src/lib.rs:953 CONFIRMED
-- fn mean_round_half_up [pub] — crates/dr256-ternlog-lab/src/lib.rs:1035 CONFIRMED
-- fn display_row [pub] — crates/dr256-ternlog-lab/src/lib.rs:1044 CONFIRMED
-- struct OrderIndex [pub] — crates/dr256-ternlog-lab/src/lib.rs:1077 CONFIRMED
-- fn OrderIndex::by_i32 [pub] — crates/dr256-ternlog-lab/src/lib.rs:1110 CONFIRMED
-- fn OrderIndex::by_key [pub] — crates/dr256-ternlog-lab/src/lib.rs:1136 CONFIRMED
-- fn OrderIndex::positions [pub] — crates/dr256-ternlog-lab/src/lib.rs:1158 CONFIRMED
-- fn OrderIndex::len [pub] — crates/dr256-ternlog-lab/src/lib.rs:1166 CONFIRMED
-- fn OrderIndex::is_empty [pub] — crates/dr256-ternlog-lab/src/lib.rs:1170 CONFIRMED
-- fn OrderIndex::row [pub] — crates/dr256-ternlog-lab/src/lib.rs:1175 CONFIRMED
-- fn OrderIndex::gt [pub] — crates/dr256-ternlog-lab/src/lib.rs:1180 CONFIRMED
-- fn OrderIndex::between [pub] — crates/dr256-ternlog-lab/src/lib.rs:1185 CONFIRMED
-- struct PreparedOrder [pub] — crates/dr256-ternlog-lab/src/lib.rs:1208 CONFIRMED
-- fn prepare_order [pub] — crates/dr256-ternlog-lab/src/lib.rs:1217 CONFIRMED
-- fn PreparedOrder::plane [pub] — crates/dr256-ternlog-lab/src/lib.rs:1266 CONFIRMED
-- fn PreparedOrder::set_plane [pub] — crates/dr256-ternlog-lab/src/lib.rs:1270 CONFIRMED
-- fn PreparedOrder::count [pub] — crates/dr256-ternlog-lab/src/lib.rs:1276 CONFIRMED
+- enum Answer [pub] — crates/dr256-ternlog-lab/src/lib.rs:779 CONFIRMED
+- struct Fold [pub] — crates/dr256-ternlog-lab/src/lib.rs:794 CONFIRMED
+- fn scratch_bytes_of [pub] — crates/dr256-ternlog-lab/src/lib.rs:805 CONFIRMED
+- fn Fold::count_gt [pub] — crates/dr256-ternlog-lab/src/lib.rs:843 CONFIRMED
+- fn Fold::and3 [pub] — crates/dr256-ternlog-lab/src/lib.rs:870 CONFIRMED
+- fn Fold::between [pub] — crates/dr256-ternlog-lab/src/lib.rs:888 CONFIRMED
+- fn Fold::count_and3 [pub] — crates/dr256-ternlog-lab/src/lib.rs:923 CONFIRMED
+- fn Fold::scratch_bytes [pub] — crates/dr256-ternlog-lab/src/lib.rs:951 CONFIRMED
+- fn Fold::count [pub] — crates/dr256-ternlog-lab/src/lib.rs:956 CONFIRMED
+- fn Fold::answer [pub] — crates/dr256-ternlog-lab/src/lib.rs:971 CONFIRMED
+- fn mean_round_half_up [pub] — crates/dr256-ternlog-lab/src/lib.rs:1067 CONFIRMED
+- fn display_row [pub] — crates/dr256-ternlog-lab/src/lib.rs:1076 CONFIRMED
+- struct OrderIndex [pub] — crates/dr256-ternlog-lab/src/lib.rs:1109 CONFIRMED
+- fn OrderIndex::by_i32 [pub] — crates/dr256-ternlog-lab/src/lib.rs:1142 CONFIRMED
+- fn OrderIndex::by_key [pub] — crates/dr256-ternlog-lab/src/lib.rs:1168 CONFIRMED
+- fn OrderIndex::positions [pub] — crates/dr256-ternlog-lab/src/lib.rs:1190 CONFIRMED
+- fn OrderIndex::len [pub] — crates/dr256-ternlog-lab/src/lib.rs:1198 CONFIRMED
+- fn OrderIndex::is_empty [pub] — crates/dr256-ternlog-lab/src/lib.rs:1202 CONFIRMED
+- fn OrderIndex::row [pub] — crates/dr256-ternlog-lab/src/lib.rs:1207 CONFIRMED
+- fn OrderIndex::gt [pub] — crates/dr256-ternlog-lab/src/lib.rs:1212 CONFIRMED
+- fn OrderIndex::between [pub] — crates/dr256-ternlog-lab/src/lib.rs:1217 CONFIRMED
+- struct PreparedOrder [pub] — crates/dr256-ternlog-lab/src/lib.rs:1240 CONFIRMED
+- fn prepare_order [pub] — crates/dr256-ternlog-lab/src/lib.rs:1249 CONFIRMED
+- fn PreparedOrder::plane [pub] — crates/dr256-ternlog-lab/src/lib.rs:1298 CONFIRMED
+- fn PreparedOrder::set_plane [pub] — crates/dr256-ternlog-lab/src/lib.rs:1302 CONFIRMED
+- fn PreparedOrder::count [pub] — crates/dr256-ternlog-lab/src/lib.rs:1308 CONFIRMED
 - const TIE_KEY_THEN_FRAME_POSITION [pub] — crates/dr256-ternlog-lab/src/order_store.rs:44 CONFIRMED
 - mod layout [pub] — crates/dr256-ternlog-lab/src/order_store.rs:47 CONFIRMED
 - const MAGIC [pub] — crates/dr256-ternlog-lab/src/order_store.rs:48 CONFIRMED
@@ -255,11 +255,11 @@ flowchart LR
   n38["lance-graph-benches"]
   n45["lance-graph-contract"]
   n48["lance-graph-dt64"]
-  n54["lance-graph-mask-risc"]
-  n98["virtual-address-lab"]
+  n56["lance-graph-mask-risc"]
+  n106["virtual-address-lab"]
   n15 --> n45
   n15 --> n48
-  n15 --> n54
+  n15 --> n56
   n38 --> n15
-  n98 --> n15
+  n106 --> n15
 ```
