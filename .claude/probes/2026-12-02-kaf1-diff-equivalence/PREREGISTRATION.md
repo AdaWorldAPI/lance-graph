@@ -72,3 +72,45 @@ time for the oracle.
 
 The base-cancellation law and the mutant with two different addresses (`mutant_differs_at`): KAF-1
 F5, F6, F9 (`.claude/probes/2026-11-29-kaf1-discovery/REPORT.md`).
+
+## Addendum 2026-12-03: `main` after #2268 (paged deltas)
+
+Written before the census was run on any `main` LLBC.
+
+**What changed.** #2268 replaced the `HashMap` in `Table.deltas` with `spaces::paged::PagedDeltas`:
+a two-level, rank-packed tree built on a generic `Level<T>`. The A0–M4 results hold for
+`18cdd8c70` only. On `main` the first census would read every writer as an unanalysed call into
+`PagedDeltas`.
+
+**Census extension.**
+
+- Outer layer: `PagedDeltas::{insert, remove, retain}` are classified as the map's
+  `insert`/`remove`/`retain` were. `PagedDeltas::get` on a shared borrow of `deltas` counts as a
+  stored read.
+- Inner layer: a container summary over `spaces::paged`, PATTERN-CHECKED and not proved. It holds
+  if all three of these hold:
+  - **K1:** `Level<T>`'s methods never name `RowDelta`. Being generic over an unbounded `T`, they
+    can only move values they were given.
+  - **K2:** the only write of a whole `RowDelta` in the non-generic paged code is `insert` storing
+    its own value parameter, with no write to a `RowDelta` field and no mutable borrow of `kids`
+    outside `Level`.
+  - **K3:** every `RowDelta` the paged code constructs has no words (`words` from `Vec::new`).
+    `same_delta` treats an empty delta as absent, so such a placeholder cannot break `diff`.
+- New disable: `container-summary` (skip K1–K3).
+
+**Arms on `main` and expected verdicts.**
+
+| arm | change | census | oracle |
+|---|---|---|---|
+| B0 | none | PROVED | no divergence |
+| B2 | M2's `set_delta_for_probe` | UNKNOWN (outer: parameter) | divergence (injected zero word) |
+| B4 | M4's `set_restricted_for_probe` | UNKNOWN (outer: `restrict` receiver) | divergence |
+| B5 | `PagedDeltas::remove` leaves a tombstone `RowDelta { slots: 1 << 5, words: vec![[0; 16]] }` instead of releasing | UNKNOWN (inner: K2 write in `remove`, K3 word) | divergence in the random-writes test |
+
+**Disable.** `container-summary` on B5 → PROVED.
+
+**Falsifiers.**
+
+- **F6:** B0 not PROVED. The extension is too weak, and the reasons are reported as found.
+- **F7:** B5 PROVED, or B5 shows no divergence.
+- **F8:** any census verdict contradicted by the oracle.
