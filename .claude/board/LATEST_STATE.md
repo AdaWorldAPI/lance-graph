@@ -1,3 +1,9 @@
+## 2026-12-02 — KAF-1: thought-git `diff` equivalence proved from compiler facts (merged #2266)
+
+### Current Contract Inventory — net delta
+
+- None. Lab probe only (`.claude/probes/2026-12-02-kaf1-diff-equivalence/`). Entry `entries/2026-12-02-kaf1-diff-equivalence.md`.
+
 ## 2026-12-02 — Codegraph reads Verus verdicts and MODELS links (merged #2260)
 
 ### Current Contract Inventory — net delta
