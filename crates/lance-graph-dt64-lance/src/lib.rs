@@ -204,6 +204,22 @@ pub enum AdvanceError {
     },
 }
 
+/// What [`MapLog::land_if_agreed`] did with a closed day.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Nightly {
+    /// Every closed window agreed; the day's changes were submitted as one
+    /// cycle at this version (applied once [`MapLog::settle`] sees it sealed).
+    Landed(RouteVersion),
+    /// Every closed window agreed and nothing changed: no cycle was submitted.
+    Unchanged,
+    /// Closed window `window` differs from the oracle. Nothing was claimed or
+    /// submitted; the previous landing stays.
+    Disagrees { window: usize },
+    /// The live tier and the oracle closed a different number of windows.
+    /// Nothing was claimed or submitted.
+    WindowCount { ours: usize, oracle: usize },
+}
+
 /// What happened to one submitted advance once its seal resolved.
 #[derive(Debug)]
 pub enum Settled {
@@ -432,6 +448,56 @@ impl MapLog {
             lanes.push((addr.lane, tile, values, presence));
         }
         self.advance_inner(source, relation_map, changes, lanes)
+    }
+
+    /// The nightly landing (census S9): land the closed day's changes only if
+    /// every closed window agrees with the oracle.
+    ///
+    /// `ours[i]` is the live tier's fold of closed window `i` over W0 plus the
+    /// replayed day; `oracle[i]` is OpenObserve's answer for the same window.
+    /// The two are compared position by position, in place. On the first
+    /// window that differs, or when the two sides closed a different number
+    /// of windows, nothing is claimed or submitted, and the store and
+    /// [`MapLog::table`] stay on the previous landing. When every window
+    /// agrees and nothing changed, nothing is submitted either, so an
+    /// unchanged day writes no Lance version. Otherwise the map changes and
+    /// lane tiles land in one cycle, as [`MapLog::advance_lanes`].
+    ///
+    /// As with [`MapLog::advance_lanes`], pass only tiles that changed: the
+    /// log does not hold landed lane values, so the caller's fold decides what
+    /// changed.
+    ///
+    /// # Errors
+    ///
+    /// As [`MapLog::advance_lanes`], only after the windows agreed.
+    #[allow(clippy::too_many_arguments)]
+    pub fn land_if_agreed(
+        &mut self,
+        ours: &[u64],
+        oracle: &[u64],
+        source: u64,
+        relation_map: u64,
+        changes: Vec<(TileId, Option<LocalMap>)>,
+        binding: &LaneBinding,
+        tiles: &[LaneTile<'_>],
+    ) -> Result<Nightly, AdvanceError> {
+        // Ablation only: `disable-nightly-compare` lands without comparing.
+        if !cfg!(feature = "disable-nightly-compare") {
+            if ours.len() != oracle.len() {
+                return Ok(Nightly::WindowCount {
+                    ours: ours.len(),
+                    oracle: oracle.len(),
+                });
+            }
+            if let Some(window) = ours.iter().zip(oracle).position(|(a, b)| a != b) {
+                return Ok(Nightly::Disagrees { window });
+            }
+        }
+        if changes.is_empty() && tiles.is_empty() {
+            return Ok(Nightly::Unchanged);
+        }
+        self.advance_lanes(source, relation_map, changes, binding, tiles)
+            .map(Nightly::Landed)
     }
 
     fn advance_inner(
