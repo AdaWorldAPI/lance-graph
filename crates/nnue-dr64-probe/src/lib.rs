@@ -5,13 +5,23 @@
 //! - **Field.** 64 cells on an 8 × 8 grid (one DR64 word of positions). Each
 //!   cell holds one Codec9 lane ([`EpiLane9`]); `-0` means never touched.
 //! - **Neighbours.** A cell's peers are its Moore slots, derived from the
-//!   address (`NW, N, NE, W, E, SW, S, SE`). No edge list is stored.
+//!   address (`NW, N, NE, W, E, SW, S, SE`), then the sixteen ring-2 slots at
+//!   Chebyshev distance 2. No edge list is stored: every edge's S and O are
+//!   stamped from its own slot by [`Field::new`].
 //! - **Edges.** One [`CausalEdge64`] per (cell, slot). Frequency and
 //!   confidence come from `arm_to_truth_u8` over the slot's co-occurrence
 //!   counts. Bits 50..52 are read in the plasticity vocabulary: the O plane
 //!   hot means the neighbour may move the cell's value. Bits 59..63 are the
 //!   Epi5 code; its certification half (`raw5 >> 2`) must reach
-//!   [`MIN_CERTIFICATION`] before the edge may pull.
+//!   [`MIN_CERTIFICATION`] before the edge may pull, and its topology half
+//!   (`raw5 & 3`) must be `Direct` or `IndirectKnown`.
+//! - **Hydration (`pearl::hydrate`).** A ring-2 edge is indirect: it starts
+//!   `IndirectUnknown` and pulls nothing. [`Field::hydrate_ring2`] seals the
+//!   admitted ring-1 edges as the chain and asks the planner's Pearl-ladder
+//!   gate, for each ring-2 edge `c → y`, whether some shared Moore neighbour
+//!   `b` has both bindings `c → b` and `b → y` in it. Only then does the
+//!   topology become `IndirectKnown`; certification, F and C never move. The
+//!   candidate `b` comes from the address and is a proposal, not evidence.
 //! - **Accumulator (the NNUE shape).** Per cell, `num = Σ w·v` and
 //!   `den = Σ w` over the admitted, touched neighbours, `w = f·c`. A change
 //!   to one cell updates only the accumulators of the cells that see it,
@@ -26,20 +36,29 @@
 //! - **TFLite.** [`tflite::Verdicts`] turns int8 softmax outputs into an
 //!   edge's F and C by summing their evidence; see that module.
 //!
-//! Not wired yet: the Aerial+ proposer itself (only its translator is used
+//! Not wired yet: hydration of rings beyond 2, the Aerial+ proposer itself (only its translator is used
 //! here), a declared Epi5 reading for a class, `lance-graph-nsl` (every type
 //! in it is float or string-keyed, so only its semantics are reproduced).
 
 use causal_edge::{CausalEdge64, PlasticityState};
 use lance_graph_arm_discovery::{CandidateRule, NARS_PERSONALITY_K, arm_to_truth_u8};
+use lance_graph_contract::epistemic_state5::Epi5ReadError;
+use lance_graph_planner::chain_replay::ChainStep;
+use lance_graph_planner::pearl::{self, Hydration, Reading};
 use ndarray::hpc::codec9::EpiLane9;
 
 /// Grid side.
 pub const SIDE: usize = 8;
 /// Cells in the field.
 pub const CELLS: usize = SIDE * SIDE;
-/// Moore slots in canonical order `NW, N, NE, W, E, SW, S, SE`.
-pub const SLOTS: [(i8, i8); 8] = [
+/// Moore (ring-1) slots.
+pub const RING1: usize = 8;
+/// Ring-1 plus ring-2 slots.
+pub const RING: usize = 24;
+/// Slot offsets: the Moore slots `NW, N, NE, W, E, SW, S, SE` (0..8), then the
+/// sixteen ring-2 offsets in raster order (8..24). Both runs are point
+/// symmetric in raster order, so reversing a run negates its offsets.
+pub const SLOTS: [(i8, i8); RING] = [
     (-1, -1),
     (0, -1),
     (1, -1),
@@ -48,16 +67,40 @@ pub const SLOTS: [(i8, i8); 8] = [
     (-1, 1),
     (0, 1),
     (1, 1),
+    (-2, -2),
+    (-1, -2),
+    (0, -2),
+    (1, -2),
+    (2, -2),
+    (-2, -1),
+    (2, -1),
+    (-2, 0),
+    (2, 0),
+    (-2, 1),
+    (2, 1),
+    (-2, 2),
+    (-1, 2),
+    (0, 2),
+    (1, 2),
+    (2, 2),
 ];
+/// The predicate every neighbour edge carries: "is a neighbour of".
+pub const NEIGHBOUR: u8 = 1;
+/// The step code sealed ring-1 edges are recorded under.
+const SEALED_STEP: u8 = 0;
 /// Certification (Epi5 bits 61..63) an edge needs before it may pull:
 /// `3` = Supports.
 pub const MIN_CERTIFICATION: u8 = 3;
 /// Largest Codec9 magnitude.
 const MAX_MAG: i64 = 255;
 
-/// The slot opposite `s` (`NW` ↔ `SE`, `N` ↔ `S`, ...).
+/// The slot opposite `s` (`NW` ↔ `SE`, `N` ↔ `S`, ...), in the same ring.
 pub const fn opposite(s: usize) -> usize {
-    7 - s
+    if s < RING1 {
+        RING1 - 1 - s
+    } else {
+        RING1 + RING - 1 - s
+    }
 }
 
 /// The cell in slot `s` of `cell`, or `None` past the grid edge.
@@ -107,9 +150,13 @@ pub fn edge_from_counts(
     e.with_epistemic_raw5(epi5)
 }
 
-/// The weight an edge pulls with: `f·c`, or 0 when it may not pull.
+/// The weight an edge pulls with: `f·c`, or 0 when it may not pull. An edge
+/// may pull when its O plane is hot, its certification reaches
+/// [`MIN_CERTIFICATION`], and its topology is `Direct` (0) or `IndirectKnown`
+/// (1): an indirect edge whose intermediates are unknown pulls nothing.
 pub fn weight(e: CausalEdge64) -> i64 {
-    if !e.plasticity().o_hot() || (e.epistemic_raw5() >> 2) < MIN_CERTIFICATION {
+    let raw5 = e.epistemic_raw5();
+    if !e.plasticity().o_hot() || (raw5 >> 2) < MIN_CERTIFICATION || (raw5 & 3) > 1 {
         return 0;
     }
     i64::from(e.frequency_u8()) * i64::from(e.confidence_u8())
@@ -128,18 +175,78 @@ pub struct Acc {
 #[derive(Clone)]
 pub struct Field {
     lanes: [EpiLane9; CELLS],
-    edges: [[CausalEdge64; 8]; CELLS],
+    edges: [[CausalEdge64; RING]; CELLS],
     acc: [Acc; CELLS],
 }
 
 impl Field {
-    /// A field of untouched cells over `edges`.
-    pub fn new(edges: [[CausalEdge64; 8]; CELLS]) -> Self {
+    /// A field of untouched cells over `edges`. Each edge's S, P and O are
+    /// stamped from its slot: S = the cell, P = [`NEIGHBOUR`], O = the cell in
+    /// that slot (S itself past the grid edge, where the edge reads nothing).
+    pub fn new(mut edges: [[CausalEdge64; RING]; CELLS]) -> Self {
+        for (cell, row) in edges.iter_mut().enumerate() {
+            for (s, e) in row.iter_mut().enumerate() {
+                e.set_s_idx(cell as u8);
+                e.set_p_idx(NEIGHBOUR);
+                e.set_o_idx(neighbor(cell, s).unwrap_or(cell) as u8);
+            }
+        }
         Self {
             lanes: [EpiLane9::NEVER_TOUCHED; CELLS],
             edges,
             acc: [Acc::default(); CELLS],
         }
+    }
+
+    /// The edge in slot `s` of `cell`.
+    pub fn edge(&self, cell: usize, s: usize) -> CausalEdge64 {
+        self.edges[cell][s]
+    }
+
+    /// The sealed chain: every ring-1 edge that may pull. An edge that may
+    /// not pull (frozen, uncertified) is not a recorded fact.
+    pub fn sealed(&self) -> Vec<ChainStep> {
+        let mut out = Vec::new();
+        for (cell, row) in self.edges.iter().enumerate() {
+            for (s, &e) in row.iter().enumerate().take(RING1) {
+                if neighbor(cell, s).is_some() && weight(e) > 0 {
+                    out.push((SEALED_STEP, e));
+                }
+            }
+        }
+        out
+    }
+
+    /// Run `pearl::hydrate` on every ring-2 edge, with each shared Moore
+    /// neighbour as the candidate intermediate, against [`Field::sealed`].
+    /// Returns how many edges became `IndirectKnown`, then recomputes the
+    /// accumulators, since those edges now pull.
+    ///
+    /// # Errors
+    ///
+    /// An edge's bits 59..63 do not project under `reading`.
+    pub fn hydrate_ring2(&mut self, reading: Reading<'_>) -> Result<usize, Epi5ReadError> {
+        let sealed = self.sealed();
+        let mut promoted = 0;
+        for (cell, row) in self.edges.iter_mut().enumerate() {
+            for (s, slot) in row.iter_mut().enumerate().skip(RING1) {
+                let Some(y) = neighbor(cell, s) else { continue };
+                for b in shared_moore(cell, y) {
+                    let edge = *slot;
+                    let (next, found) =
+                        pearl::hydrate(edge, (cell as u8, b as u8, y as u8), &sealed, reading)?;
+                    if next != edge {
+                        *slot = next;
+                        promoted += 1;
+                    }
+                    if found == Hydration::Hydrated {
+                        break;
+                    }
+                }
+            }
+        }
+        self.acc = self.refresh();
+        Ok(promoted)
     }
 
     /// A cell's lane.
@@ -170,7 +277,7 @@ impl Field {
     pub fn set(&mut self, cell: usize, lane: EpiLane9) {
         let old = self.lanes[cell];
         self.lanes[cell] = lane;
-        for s in 0..8 {
+        for s in 0..RING {
             // `cell` is in slot `s` of the cell on its opposite side.
             if let Some(viewer) = neighbor(cell, opposite(s)) {
                 let o = self.contribution(viewer, s, old);
@@ -187,7 +294,7 @@ impl Field {
     pub fn refresh(&self) -> [Acc; CELLS] {
         let mut out = [Acc::default(); CELLS];
         for (cell, a) in out.iter_mut().enumerate() {
-            for s in 0..8 {
+            for s in 0..RING {
                 if let Some(n) = neighbor(cell, s) {
                     let c = self.contribution(cell, s, self.lanes[n]);
                     a.num += c.num;
@@ -219,6 +326,15 @@ impl Field {
             })
             .sum()
     }
+}
+
+/// The cells in the Moore neighbourhood of both `a` and `b`: the candidate
+/// intermediates of a ring-2 path `a → b`.
+pub fn shared_moore(a: usize, b: usize) -> impl Iterator<Item = usize> {
+    (0..RING1).filter_map(move |s| {
+        let m = neighbor(a, s)?;
+        (0..RING1).any(|t| neighbor(m, t) == Some(b)).then_some(m)
+    })
 }
 
 pub mod tflite;
