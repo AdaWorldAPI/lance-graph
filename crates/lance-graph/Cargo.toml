@@ -123,18 +123,23 @@ unity-catalog = ["lance-graph-catalog/unity-catalog"]
 # lancedb: high-level table/connection API (Python/JS SDK equivalent in Rust).
 # Enables LanceDB-compatible connection strings, table management, and the
 # vector search API surface that third-party tooling (DuckDB ext, Polars) expects.
-# The AWS-NATIVE SDK path (IMDS / SSO / STS assume-role), OFF by default.
+# Lance's `s3://` dataset URIs (and the AWS-native SDK: IMDS / SSO / STS
+# assume-role). OFF by default.
 #
-# Not a capability judgement -- it is off because `aws-smithy-json 0.63.0` does
-# not compile against `aws-smithy-types 1.7.0` (full reasoning at the `lance`
-# entry in the workspace `Cargo.toml`). S3-COMPATIBLE storage is NOT behind
-# this flag: `object_store/aws` is declared directly below and stays on, so
-# Tigris/Railway-style endpoints and `lance-graph-hydrate` are unaffected.
+# `lance-io` registers the `s3` / `s3+ddb` object-store provider ONLY under
+# its `aws` feature (lance-io 14.0.2 and 15.0.0, `providers.rs`). Without this
+# flag `Dataset::write` / `Dataset::open` on an `s3://` URI fail with "No
+# object store provider found for scheme: 's3'". Code that drives
+# `object_store` directly (`lance-graph-hydrate`'s slab hydration, the
+# `ObjectStore::from_uri_and_params` reads) does not go through that registry:
+# `object_store/aws` is declared directly below and stays on.
 #
-# Turning this on today re-introduces the broken build. It exists so the
-# capability stays addressable by name instead of being silently deleted:
-# when upstream fixes the pair -- or when someone forks `aws-smithy-json`
-# against 1.7 -- this is the one switch to flip.
+# Tigris is reached through this flag with the standard `AWS_*` variables
+# (`dev_s3_env::s3_options`: endpoint, region `auto`, path-style). The
+# original reason for keeping it off -- `aws-smithy-json 0.63.0` against
+# `aws-smithy-types 1.7.0` -- no longer reproduces: with lance 15 the graph
+# resolves `aws-smithy-json 0.65.1` / `aws-smithy-types 1.9.5` and compiles
+# (2026-12-03). It stays off by default by choice, not because it breaks.
 aws-sdk = ["lance/aws"]
 lancedb-sdk = ["dep:lancedb"]
 # ndarray-hpc: use AdaWorldAPI/ndarray for Fingerprint<256>, CAM-PQ, CLAM, BLAS, ZeckF64.
