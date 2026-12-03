@@ -71,7 +71,9 @@ use arrow::array::{Array, FixedSizeBinaryArray, RecordBatchIterator};
 use arrow::datatypes::{DataType, Field, Schema};
 use arrow::record_batch::RecordBatch;
 use lance::dataset::{Dataset, WriteMode, WriteParams};
+#[cfg(feature = "aws-sdk")]
 use lance::io::{ObjectStore, ObjectStoreParams, StorageOptionsAccessor};
+#[cfg(feature = "aws-sdk")]
 use lance_graph::dev_s3_env::{env, s3_options};
 use lance_graph_contract::canonical_node::NODE_ROW_STRIDE;
 use lance_graph_contract::soa_envelope::ENVELOPE_LAYOUT_VERSION;
@@ -363,6 +365,12 @@ async fn the_round_trip_is_lossless_but_proves_less() {
 ///
 /// The dataset is written under `TEST_PREFIX` with a unique suffix and removed
 /// afterwards, so repeated and concurrent runs neither collide nor accumulate.
+///
+/// Built only with `--features aws-sdk`: Lance registers its `s3` provider
+/// only under lance-io's `aws` feature, which is off by default (see
+/// `crates/lance-graph/Cargo.toml`). The default build runs
+/// [`without_aws_sdk_lance_refuses_s3_uris`] instead.
+#[cfg(feature = "aws-sdk")]
 #[tokio::test]
 async fn a_slab_is_written_verbatim_to_s3_too() {
     /// Scratch space, kept out of any data prefix so a failed run can never be
@@ -591,5 +599,37 @@ async fn the_soa_contract_survives_in_the_table_header() {
         meta.get("soa:row_carving").map(String::as_str),
         Some(row_carving(NODE_ROW_STRIDE).as_str()),
         "a reader that requires soa:row_carving had no regression coverage before this"
+    );
+}
+
+/// The default build's half of the S3 arm. With `aws-sdk` off, Lance has no
+/// `s3` provider, so writing a dataset to an `s3://` URI must fail before any
+/// network call, with Lance's own "no provider" error. Fails if the flag is
+/// turned on by default (the write then reaches the network and fails
+/// differently, or succeeds) or if lance starts registering `s3` without it.
+#[cfg(not(feature = "aws-sdk"))]
+#[tokio::test]
+async fn without_aws_sdk_lance_refuses_s3_uris() {
+    let schema = schema_for(NODE_ROW_STRIDE, "none");
+    let array = FixedSizeBinaryArray::new(
+        NODE_ROW_STRIDE as i32,
+        arrow::buffer::Buffer::from_vec(slab_bytes(1)),
+        None,
+    );
+    let batch = RecordBatch::try_new(schema.clone(), vec![Arc::new(array)]).expect("batch");
+    let err = Dataset::write(
+        RecordBatchIterator::new(vec![Ok(batch)].into_iter(), schema),
+        "s3://no-such-bucket/_tests/soa-verbatim-refusal.lance",
+        Some(WriteParams {
+            mode: WriteMode::Create,
+            ..Default::default()
+        }),
+    )
+    .await
+    .expect_err("without aws-sdk an s3:// write cannot succeed");
+    let msg = err.to_string();
+    assert!(
+        msg.contains("No object store provider found for scheme: 's3'"),
+        "without aws-sdk the s3:// write must fail at provider lookup, got: {msg}"
     );
 }
