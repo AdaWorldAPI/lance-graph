@@ -1,0 +1,259 @@
+//! Certificates placed on a real codegraph store: `lance-graph-thought-git` imported by
+//! `ruff_charon` from the KAF-1 LLBC of the base arms (`tests/data/certificate_store`), and
+//! the KAF-1 census certificates of every arm (`tests/data/certificate`).
+//!
+//! Every variant is derived at test time from a fixture with an edit whose anchor must occur
+//! exactly once, so a variant that no longer applies fails instead of testing the fixture.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use lance_graph_codegraph::certificate::{self, Certificate, Route};
+use lance_graph_codegraph::certificate_store::AttachRefusal;
+use lance_graph_codegraph::Codegraph;
+use lance_graph_contract::epistemic_state5::{
+    Certification3 as C, Epi5Declarations, Epi5ReadError, Epi5Reading,
+};
+use lance_graph_contract::rail_geometry::RailAxis;
+
+/// A class for the tests only; minting one is OGAR's job.
+const CLASS: u16 = 0x0F0F;
+const RAIL: RailAxis = RailAxis::Taxonomy;
+const KRATE: &str = "lance_graph_thought_git";
+
+fn data(sub: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/data")
+        .join(sub)
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    let _ = fs::remove_dir_all(to);
+    fs::create_dir_all(to).expect("dir");
+    for e in fs::read_dir(from).expect("read_dir") {
+        let e = e.expect("entry");
+        fs::copy(e.path(), to.join(e.file_name())).expect("copy");
+    }
+}
+
+/// A copy of `sub` with one anchored replacement in `file`.
+fn variant(name: &str, sub: &str, file: &str, old: &str, new: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("cg-cstore-{}-{name}", std::process::id()));
+    copy_dir(&data(sub), &dir);
+    let target = dir.join(file);
+    let text = fs::read_to_string(&target).expect("read");
+    assert_eq!(text.matches(old).count(), 1, "anchor moved: {old}");
+    fs::write(&target, text.replacen(old, new, 1)).expect("write");
+    dir
+}
+
+fn decls() -> Epi5Declarations {
+    let mut d = Epi5Declarations::new();
+    d.declare(CLASS, RAIL, Epi5Reading::default());
+    d
+}
+
+fn names(g: &Codegraph, mask: &[u64]) -> Vec<String> {
+    let mut out = Vec::new();
+    for (w, &bits) in mask.iter().enumerate() {
+        for b in 0..64 {
+            if bits >> b & 1 == 1 {
+                out.push(g.symbol((w * 64 + b) as u32).expect("symbol").to_string());
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+fn certified(g: &Codegraph, lane: u8, required: C) -> Vec<String> {
+    names(
+        g,
+        &g.certified(&decls(), CLASS, RAIL, lane, required)
+            .expect("declared"),
+    )
+}
+
+fn certs(census_dir: &Path, name: &str) -> Vec<Certificate> {
+    certificate::open(census_dir, name).expect("census")
+}
+
+const SPACES: &str = "lance_graph_thought_git::spaces::{ThoughtTables<'a>}";
+
+#[test]
+fn main_places_its_own_writers_and_hands_back_every_mutant() {
+    let store = data("certificate_store/main");
+    let mut g = Codegraph::open(&store).expect("store");
+    let all = certs(&data("certificate"), "kaf1_main");
+    let a = g.attach_certificates(&store, all).expect("attach");
+    // B0 is the store's revision; B2, B4, B5 and B6 each changed the crate.
+    assert_eq!(a.placed, 6);
+    assert!(a.file_not_read.is_empty());
+    let mut back: Vec<&str> = a.other_revision.iter().map(|c| c.arm.as_str()).collect();
+    back.dedup();
+    assert_eq!(back, ["B2", "B4", "B5", "B6"]);
+    assert_eq!(
+        certified(&g, 0, C::Causes),
+        [
+            format!("{SPACES}::discard"),
+            format!("{SPACES}::open_table"),
+            format!("{SPACES}::write"),
+            format!(
+                "{SPACES}::write_parallel::{{closure#2}}::{{impl FnOnce<()> for {SPACES}::write_parallel::{{closure#2}}::{{closure}}<'a, '_1, '_2, '_3, '_4, '_5, '_6>}}::call_once"
+            ),
+        ]
+    );
+    for lane in 1..=4 {
+        assert!(certified(&g, lane, C::Open).is_empty(), "lane {lane}");
+    }
+    let write = g.pos(&format!("{SPACES}::write")).expect("write");
+    let mut callees: Vec<&str> = g
+        .certificates_at(write)
+        .map(|c| c.callee.as_str())
+        .collect();
+    callees.sort_unstable();
+    assert_eq!(callees, ["insert", "remove"]);
+}
+
+#[test]
+fn b5_and_b6_change_only_paged_rs_and_are_still_another_revision() {
+    // Their writer file, spaces.rs, is byte-identical to the base: only the crate revision
+    // tells them apart, so a per-file digest would have placed them.
+    let all = certs(&data("certificate"), "kaf1_main");
+    let b0 = all.iter().find(|c| c.arm == "B0").expect("B0");
+    for arm in ["B5", "B6"] {
+        for c in all.iter().filter(|c| c.arm == arm) {
+            assert_ne!(c.revision, b0.revision, "{arm}");
+            assert!(
+                all.iter().any(
+                    |b| b.arm == "B0" && (&b.file, b.start, b.end) == (&c.file, c.start, c.end)
+                ),
+                "{arm} {}: the same span exists in B0",
+                c.site
+            );
+        }
+    }
+}
+
+#[test]
+fn the_hashmap_base_places_a0_and_reads_direct_and_lemma_apart() {
+    let store = data("certificate_store/18cdd8c");
+    let mut g = Codegraph::open(&store).expect("store");
+    let a = g
+        .attach_certificates(&store, certs(&data("certificate"), "kaf1_18cdd8c"))
+        .expect("attach");
+    assert_eq!((a.placed, a.other_revision.len()), (6, 28));
+    let placed = certified(&g, 0, C::Causes);
+    assert_eq!(placed.len(), 4, "{placed:?}");
+    let mut direct = Vec::new();
+    for name in &placed {
+        for c in g.certificates_at(g.pos(name).expect("pos")) {
+            if c.evidence.route == Route::Direct {
+                direct.push(c.callee.as_str());
+            }
+        }
+    }
+    direct.sort_unstable();
+    assert_eq!(direct, ["<construct Table>", "remove", "remove"]);
+    // M3 held on its own source; on this store it is a hypothesis about other code.
+    assert!(a
+        .other_revision
+        .iter()
+        .any(|c| c.arm == "M3" && c.evidence.certification() == C::Causes));
+    assert!(certified(&g, 3, C::Open).is_empty());
+}
+
+#[test]
+fn the_mask_follows_the_rung_it_is_asked_for() {
+    // Without the intervention B0 reads CausalCandidate: its writers leave the Causes mask and
+    // stay in the CausalCandidate one.
+    let census = variant(
+        "nointerv",
+        "certificate",
+        "kaf1_main.runs.tsv",
+        "B0\tbase\t0\ttrue\ttrue\ttrue",
+        "B0\tbase\t0\ttrue\ttrue\tfalse",
+    );
+    let store = data("certificate_store/main");
+    let mut g = Codegraph::open(&store).expect("store");
+    g.attach_certificates(&store, certs(&census, "kaf1_main"))
+        .expect("attach");
+    assert!(certified(&g, 0, C::Causes).is_empty());
+    assert_eq!(certified(&g, 0, C::CausalCandidate).len(), 4);
+    assert_eq!(certified(&g, 0, C::Supports).len(), 4);
+}
+
+#[test]
+fn a_certificate_of_the_store_revision_with_no_matching_definition_refuses_all() {
+    let store = data("certificate_store/main");
+    let census = variant(
+        "unplaced",
+        "certificate",
+        "kaf1_main.census.tsv",
+        "spaces.rs\t12803\t13212\nB0",
+        "spaces.rs\t12804\t13212\nB0",
+    );
+    let mut g = Codegraph::open(&store).expect("store");
+    let r = g.attach_certificates(&store, certs(&census, "kaf1_main"));
+    assert!(matches!(
+        r,
+        Err(AttachRefusal::Unplaced { ref arm, .. }) if arm == "B0"
+    ));
+    assert!(certified(&g, 0, C::Open).is_empty(), "nothing placed");
+}
+
+#[test]
+fn a_store_whose_files_differ_places_nothing() {
+    let store = variant(
+        "otherrev",
+        "certificate_store/main",
+        "lance_graph_thought_git.files.tsv",
+        "164aaf78949888ae",
+        "164aaf78949888af",
+    );
+    let mut g = Codegraph::open(&store).expect("store");
+    let a = g
+        .attach_certificates(&store, certs(&data("certificate"), "kaf1_main"))
+        .expect("attach");
+    assert_eq!((a.placed, a.other_revision.len()), (0, 32));
+    let none = variant(
+        "nofiles",
+        "certificate_store/main",
+        "lance_graph_thought_git.files.tsv",
+        "crates/lance-graph-thought-git/src/spaces.rs\t",
+        "crates/lance-graph-thought-git/src/elsewhere.rs\t",
+    );
+    let mut g = Codegraph::open(&none).expect("store");
+    let a = g
+        .attach_certificates(&none, certs(&data("certificate"), "kaf1_main"))
+        .expect("attach");
+    assert_eq!((a.placed, a.file_not_read.len()), (0, 32));
+}
+
+#[test]
+fn a_refresh_removes_what_was_placed() {
+    let dir = std::env::temp_dir().join(format!("cg-cstore-{}-refresh", std::process::id()));
+    copy_dir(&data("certificate_store/main"), &dir);
+    let mut g = Codegraph::open(&dir).expect("store");
+    g.attach_certificates(&dir, certs(&data("certificate"), "kaf1_main"))
+        .expect("attach");
+    assert_eq!(certified(&g, 0, C::Causes).len(), 4);
+    // The crate's file becomes the hashmap revision: the placed certificates are about
+    // source the store no longer holds.
+    copy_dir(&data("certificate_store/18cdd8c"), &dir);
+    let stats = g.refresh_crate(&dir, KRATE).expect("refresh");
+    assert!(stats.edges_added + stats.edges_retired > 0, "{stats:?}");
+    assert!(certified(&g, 0, C::Open).is_empty());
+}
+
+#[test]
+fn reading_the_store_goes_through_a_declaration() {
+    let store = data("certificate_store/main");
+    let mut g = Codegraph::open(&store).expect("store");
+    g.attach_certificates(&store, certs(&data("certificate"), "kaf1_main"))
+        .expect("attach");
+    assert_eq!(
+        g.certified(&Epi5Declarations::new(), CLASS, RAIL, 0, C::Open),
+        Err(Epi5ReadError::UndeclaredClass(CLASS))
+    );
+}

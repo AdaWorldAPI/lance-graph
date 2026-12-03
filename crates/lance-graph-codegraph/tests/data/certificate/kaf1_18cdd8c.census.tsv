@@ -1,36 +1,36 @@
-#version 1
-#schema arm	writer	callee	site	holds	route
-A0	lance_graph_thought_git::spaces::ThoughtTables::open_table	<construct Table>	crates/lance-graph-thought-git/src/spaces.rs:363	true	DIRECT
-A0	lance_graph_thought_git::spaces::ThoughtTables::write	remove	crates/lance-graph-thought-git/src/spaces.rs:491	true	DIRECT
-A0	lance_graph_thought_git::spaces::ThoughtTables::write	insert	crates/lance-graph-thought-git/src/spaces.rs:494	true	LEMMA
-A0	lance_graph_thought_git::spaces::ThoughtTables::discard	retain	crates/lance-graph-thought-git/src/spaces.rs:676	true	LEMMA
-A0	lance_graph_thought_git::spaces::ThoughtTables::write_parallel::{closure}	insert	crates/lance-graph-thought-git/src/spaces.rs:857	true	LEMMA
-A0	lance_graph_thought_git::spaces::ThoughtTables::write_parallel::{closure}	remove	crates/lance-graph-thought-git/src/spaces.rs:860	true	DIRECT
-M1	lance_graph_thought_git::spaces::ThoughtTables::open_table	<construct Table>	crates/lance-graph-thought-git/src/spaces.rs:363	false	UNKNOWN
-M1	lance_graph_thought_git::spaces::ThoughtTables::write	remove	crates/lance-graph-thought-git/src/spaces.rs:491	false	UNKNOWN
-M1	lance_graph_thought_git::spaces::ThoughtTables::write	insert	crates/lance-graph-thought-git/src/spaces.rs:494	false	UNKNOWN
-M1	lance_graph_thought_git::spaces::ThoughtTables::discard	retain	crates/lance-graph-thought-git/src/spaces.rs:676	false	UNKNOWN
-M1	lance_graph_thought_git::spaces::ThoughtTables::write_parallel::{closure}	insert	crates/lance-graph-thought-git/src/spaces.rs:857	false	UNKNOWN
-M1	lance_graph_thought_git::spaces::ThoughtTables::write_parallel::{closure}	remove	crates/lance-graph-thought-git/src/spaces.rs:860	false	UNKNOWN
-M2	lance_graph_thought_git::spaces::ThoughtTables::open_table	<construct Table>	crates/lance-graph-thought-git/src/spaces.rs:363	false	UNKNOWN
-M2	lance_graph_thought_git::spaces::ThoughtTables::write	remove	crates/lance-graph-thought-git/src/spaces.rs:491	false	UNKNOWN
-M2	lance_graph_thought_git::spaces::ThoughtTables::write	insert	crates/lance-graph-thought-git/src/spaces.rs:494	false	UNKNOWN
-M2	lance_graph_thought_git::spaces::ThoughtTables::discard	retain	crates/lance-graph-thought-git/src/spaces.rs:676	false	UNKNOWN
-M2	lance_graph_thought_git::spaces::ThoughtTables::set_delta_for_probe	insert	crates/lance-graph-thought-git/src/spaces.rs:828	false	UNKNOWN
-M2	lance_graph_thought_git::spaces::ThoughtTables::write_parallel::{closure}	insert	crates/lance-graph-thought-git/src/spaces.rs:869	false	UNKNOWN
-M2	lance_graph_thought_git::spaces::ThoughtTables::write_parallel::{closure}	remove	crates/lance-graph-thought-git/src/spaces.rs:872	false	UNKNOWN
-M3	lance_graph_thought_git::spaces::ThoughtTables::open_table	<construct Table>	crates/lance-graph-thought-git/src/spaces.rs:363	true	DIRECT
-M3	lance_graph_thought_git::spaces::ThoughtTables::write	remove	crates/lance-graph-thought-git/src/spaces.rs:491	true	DIRECT
-M3	lance_graph_thought_git::spaces::ThoughtTables::write	insert	crates/lance-graph-thought-git/src/spaces.rs:494	true	LEMMA
-M3	lance_graph_thought_git::spaces::ThoughtTables::discard	retain	crates/lance-graph-thought-git/src/spaces.rs:676	true	LEMMA
-M3	lance_graph_thought_git::spaces::ThoughtTables::keep_slots_for_probe	remove	crates/lance-graph-thought-git/src/spaces.rs:834	true	DIRECT
-M3	lance_graph_thought_git::spaces::ThoughtTables::keep_slots_for_probe	insert	crates/lance-graph-thought-git/src/spaces.rs:831	true	LEMMA
-M3	lance_graph_thought_git::spaces::ThoughtTables::write_parallel::{closure}	insert	crates/lance-graph-thought-git/src/spaces.rs:877	true	LEMMA
-M3	lance_graph_thought_git::spaces::ThoughtTables::write_parallel::{closure}	remove	crates/lance-graph-thought-git/src/spaces.rs:880	true	DIRECT
-M4	lance_graph_thought_git::spaces::ThoughtTables::open_table	<construct Table>	crates/lance-graph-thought-git/src/spaces.rs:363	false	UNKNOWN
-M4	lance_graph_thought_git::spaces::ThoughtTables::write	remove	crates/lance-graph-thought-git/src/spaces.rs:491	false	UNKNOWN
-M4	lance_graph_thought_git::spaces::ThoughtTables::write	insert	crates/lance-graph-thought-git/src/spaces.rs:494	false	UNKNOWN
-M4	lance_graph_thought_git::spaces::ThoughtTables::discard	retain	crates/lance-graph-thought-git/src/spaces.rs:676	false	UNKNOWN
-M4	lance_graph_thought_git::spaces::ThoughtTables::set_restricted_for_probe	insert	crates/lance-graph-thought-git/src/spaces.rs:829	false	UNKNOWN
-M4	lance_graph_thought_git::spaces::ThoughtTables::write_parallel::{closure}	insert	crates/lance-graph-thought-git/src/spaces.rs:871	false	UNKNOWN
-M4	lance_graph_thought_git::spaces::ThoughtTables::write_parallel::{closure}	remove	crates/lance-graph-thought-git/src/spaces.rs:874	false	UNKNOWN
+#version 2
+#schema arm	writer	callee	site	holds	route	revision	file	start	end
+A0	lance_graph_thought_git::spaces::ThoughtTables::open_table	<construct Table>	crates/lance-graph-thought-git/src/spaces.rs:363	true	DIRECT	5c2b48f78c98fe81	crates/lance-graph-thought-git/src/spaces.rs	12440	12841
+A0	lance_graph_thought_git::spaces::ThoughtTables::write	remove	crates/lance-graph-thought-git/src/spaces.rs:491	true	DIRECT	5c2b48f78c98fe81	crates/lance-graph-thought-git/src/spaces.rs	15736	17590
+A0	lance_graph_thought_git::spaces::ThoughtTables::write	insert	crates/lance-graph-thought-git/src/spaces.rs:494	true	LEMMA	5c2b48f78c98fe81	crates/lance-graph-thought-git/src/spaces.rs	15736	17590
+A0	lance_graph_thought_git::spaces::ThoughtTables::discard	retain	crates/lance-graph-thought-git/src/spaces.rs:676	true	LEMMA	5c2b48f78c98fe81	crates/lance-graph-thought-git/src/spaces.rs	23679	24462
+A0	lance_graph_thought_git::spaces::ThoughtTables::write_parallel::{closure}	insert	crates/lance-graph-thought-git/src/spaces.rs:857	true	LEMMA	5c2b48f78c98fe81	crates/lance-graph-thought-git/src/spaces.rs	31468	32252
+A0	lance_graph_thought_git::spaces::ThoughtTables::write_parallel::{closure}	remove	crates/lance-graph-thought-git/src/spaces.rs:860	true	DIRECT	5c2b48f78c98fe81	crates/lance-graph-thought-git/src/spaces.rs	31468	32252
+M1	lance_graph_thought_git::spaces::ThoughtTables::open_table	<construct Table>	crates/lance-graph-thought-git/src/spaces.rs:363	false	UNKNOWN	7f2297bc78a13661	crates/lance-graph-thought-git/src/spaces.rs	12450	12851
+M1	lance_graph_thought_git::spaces::ThoughtTables::write	remove	crates/lance-graph-thought-git/src/spaces.rs:491	false	UNKNOWN	7f2297bc78a13661	crates/lance-graph-thought-git/src/spaces.rs	15746	17600
+M1	lance_graph_thought_git::spaces::ThoughtTables::write	insert	crates/lance-graph-thought-git/src/spaces.rs:494	false	UNKNOWN	7f2297bc78a13661	crates/lance-graph-thought-git/src/spaces.rs	15746	17600
+M1	lance_graph_thought_git::spaces::ThoughtTables::discard	retain	crates/lance-graph-thought-git/src/spaces.rs:676	false	UNKNOWN	7f2297bc78a13661	crates/lance-graph-thought-git/src/spaces.rs	23689	24472
+M1	lance_graph_thought_git::spaces::ThoughtTables::write_parallel::{closure}	insert	crates/lance-graph-thought-git/src/spaces.rs:857	false	UNKNOWN	7f2297bc78a13661	crates/lance-graph-thought-git/src/spaces.rs	31478	32262
+M1	lance_graph_thought_git::spaces::ThoughtTables::write_parallel::{closure}	remove	crates/lance-graph-thought-git/src/spaces.rs:860	false	UNKNOWN	7f2297bc78a13661	crates/lance-graph-thought-git/src/spaces.rs	31478	32262
+M2	lance_graph_thought_git::spaces::ThoughtTables::open_table	<construct Table>	crates/lance-graph-thought-git/src/spaces.rs:363	false	UNKNOWN	0986775a602cab52	crates/lance-graph-thought-git/src/spaces.rs	12440	12841
+M2	lance_graph_thought_git::spaces::ThoughtTables::write	remove	crates/lance-graph-thought-git/src/spaces.rs:491	false	UNKNOWN	0986775a602cab52	crates/lance-graph-thought-git/src/spaces.rs	15736	17590
+M2	lance_graph_thought_git::spaces::ThoughtTables::write	insert	crates/lance-graph-thought-git/src/spaces.rs:494	false	UNKNOWN	0986775a602cab52	crates/lance-graph-thought-git/src/spaces.rs	15736	17590
+M2	lance_graph_thought_git::spaces::ThoughtTables::discard	retain	crates/lance-graph-thought-git/src/spaces.rs:676	false	UNKNOWN	0986775a602cab52	crates/lance-graph-thought-git/src/spaces.rs	23679	24462
+M2	lance_graph_thought_git::spaces::ThoughtTables::set_delta_for_probe	insert	crates/lance-graph-thought-git/src/spaces.rs:828	false	UNKNOWN	0986775a602cab52	crates/lance-graph-thought-git/src/spaces.rs	30387	30655
+M2	lance_graph_thought_git::spaces::ThoughtTables::write_parallel::{closure}	insert	crates/lance-graph-thought-git/src/spaces.rs:869	false	UNKNOWN	0986775a602cab52	crates/lance-graph-thought-git/src/spaces.rs	31834	32618
+M2	lance_graph_thought_git::spaces::ThoughtTables::write_parallel::{closure}	remove	crates/lance-graph-thought-git/src/spaces.rs:872	false	UNKNOWN	0986775a602cab52	crates/lance-graph-thought-git/src/spaces.rs	31834	32618
+M3	lance_graph_thought_git::spaces::ThoughtTables::open_table	<construct Table>	crates/lance-graph-thought-git/src/spaces.rs:363	true	DIRECT	5e6d7ad193a9def8	crates/lance-graph-thought-git/src/spaces.rs	12440	12841
+M3	lance_graph_thought_git::spaces::ThoughtTables::write	remove	crates/lance-graph-thought-git/src/spaces.rs:491	true	DIRECT	5e6d7ad193a9def8	crates/lance-graph-thought-git/src/spaces.rs	15736	17590
+M3	lance_graph_thought_git::spaces::ThoughtTables::write	insert	crates/lance-graph-thought-git/src/spaces.rs:494	true	LEMMA	5e6d7ad193a9def8	crates/lance-graph-thought-git/src/spaces.rs	15736	17590
+M3	lance_graph_thought_git::spaces::ThoughtTables::discard	retain	crates/lance-graph-thought-git/src/spaces.rs:676	true	LEMMA	5e6d7ad193a9def8	crates/lance-graph-thought-git/src/spaces.rs	23679	24462
+M3	lance_graph_thought_git::spaces::ThoughtTables::keep_slots_for_probe	remove	crates/lance-graph-thought-git/src/spaces.rs:834	true	DIRECT	5e6d7ad193a9def8	crates/lance-graph-thought-git/src/spaces.rs	30385	30874
+M3	lance_graph_thought_git::spaces::ThoughtTables::keep_slots_for_probe	insert	crates/lance-graph-thought-git/src/spaces.rs:831	true	LEMMA	5e6d7ad193a9def8	crates/lance-graph-thought-git/src/spaces.rs	30385	30874
+M3	lance_graph_thought_git::spaces::ThoughtTables::write_parallel::{closure}	insert	crates/lance-graph-thought-git/src/spaces.rs:877	true	LEMMA	5e6d7ad193a9def8	crates/lance-graph-thought-git/src/spaces.rs	32053	32837
+M3	lance_graph_thought_git::spaces::ThoughtTables::write_parallel::{closure}	remove	crates/lance-graph-thought-git/src/spaces.rs:880	true	DIRECT	5e6d7ad193a9def8	crates/lance-graph-thought-git/src/spaces.rs	32053	32837
+M4	lance_graph_thought_git::spaces::ThoughtTables::open_table	<construct Table>	crates/lance-graph-thought-git/src/spaces.rs:363	false	UNKNOWN	61364de644ef9c6d	crates/lance-graph-thought-git/src/spaces.rs	12440	12841
+M4	lance_graph_thought_git::spaces::ThoughtTables::write	remove	crates/lance-graph-thought-git/src/spaces.rs:491	false	UNKNOWN	61364de644ef9c6d	crates/lance-graph-thought-git/src/spaces.rs	15736	17590
+M4	lance_graph_thought_git::spaces::ThoughtTables::write	insert	crates/lance-graph-thought-git/src/spaces.rs:494	false	UNKNOWN	61364de644ef9c6d	crates/lance-graph-thought-git/src/spaces.rs	15736	17590
+M4	lance_graph_thought_git::spaces::ThoughtTables::discard	retain	crates/lance-graph-thought-git/src/spaces.rs:676	false	UNKNOWN	61364de644ef9c6d	crates/lance-graph-thought-git/src/spaces.rs	23679	24462
+M4	lance_graph_thought_git::spaces::ThoughtTables::set_restricted_for_probe	insert	crates/lance-graph-thought-git/src/spaces.rs:829	false	UNKNOWN	61364de644ef9c6d	crates/lance-graph-thought-git/src/spaces.rs	30390	30726
+M4	lance_graph_thought_git::spaces::ThoughtTables::write_parallel::{closure}	insert	crates/lance-graph-thought-git/src/spaces.rs:871	false	UNKNOWN	61364de644ef9c6d	crates/lance-graph-thought-git/src/spaces.rs	31905	32689
+M4	lance_graph_thought_git::spaces::ThoughtTables::write_parallel::{closure}	remove	crates/lance-graph-thought-git/src/spaces.rs:874	false	UNKNOWN	61364de644ef9c6d	crates/lance-graph-thought-git/src/spaces.rs	31905	32689

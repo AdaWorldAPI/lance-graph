@@ -265,6 +265,9 @@ pub struct Codegraph {
     /// [`PreparedRefresh`] is checked against. Local and in memory only; not
     /// an identity, a version or a persisted counter.
     generation: u64,
+    /// Certificates placed on positions, sorted by position
+    /// ([`Codegraph::attach_certificates`]); emptied by every committed refresh.
+    pub(crate) certificates: Vec<(Pos, crate::certificate::Certificate)>,
     /// Test-only: make the next refresh's validation refuse at a chosen
     /// point, so the falsifiers can show a refusal changes nothing.
     #[cfg(test)]
@@ -634,6 +637,7 @@ impl Codegraph {
             rconf: OnceCell::new(),
             rposs: OnceCell::new(),
             generation: 0,
+            certificates: Vec::new(),
             #[cfg(test)]
             inject: None,
         })
@@ -951,6 +955,8 @@ impl Codegraph {
 
         // ---- commit: no error path below ----
         self.generation += 1;
+        // A placed certificate was computed on the source this refresh replaces.
+        self.certificates.clear();
         self.symbols.absorb(names);
         self.pos.absorb(positions);
         let frame = match grown {

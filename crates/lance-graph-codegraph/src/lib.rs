@@ -6,6 +6,7 @@
 pub mod artifact;
 pub mod artifact_bin;
 pub mod certificate;
+pub mod certificate_store;
 pub mod diag;
 pub mod effects;
 pub mod graph;

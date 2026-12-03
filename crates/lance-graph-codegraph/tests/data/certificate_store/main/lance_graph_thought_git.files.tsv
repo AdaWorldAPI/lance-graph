@@ -1,0 +1,8 @@
+#version 1
+#schema path	fnv64
+crates/lance-graph-thought-git/src/lib.rs	f6d959c5e71f2183
+crates/lance-graph-thought-git/src/slots.rs	034300e4b31306d0
+crates/lance-graph-thought-git/src/spaces.rs	164aaf78949888ae
+crates/lance-graph-thought-git/src/spaces/branch.rs	ce0993d42d330c99
+crates/lance-graph-thought-git/src/spaces/paged.rs	5908e9cb0e1ad83d
+crates/lance-graph-thought-git/src/spaces/reads.rs	07b05e7d5dee677d

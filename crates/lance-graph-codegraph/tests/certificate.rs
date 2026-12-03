@@ -287,23 +287,20 @@ fn lanes_and_files_outside_the_format_are_refused() {
         "spaces.rs:367\ttrue\tLEMMA",
         "spaces.rs:367\ttrue\tMAYBE",
     );
+    // The B0 row at spaces.rs:367 repeated right after itself with a flipped verdict.
+    let row = fs::read_to_string(data("certificate").join("kaf1_main.census.tsv"))
+        .expect("read")
+        .lines()
+        .find(|l| l.contains("spaces.rs:367\ttrue\tLEMMA"))
+        .expect("row")
+        .to_string();
+    let flipped = row.replace("\ttrue\tLEMMA", "\tfalse\tUNKNOWN");
     let dup = variant(
         "dup",
         "kaf1_main.census.tsv",
-        "spaces.rs:367\ttrue\tLEMMA\n",
-        "spaces.rs:367\ttrue\tLEMMA\nPLACEHOLDER",
+        &format!("{row}\n"),
+        &format!("{row}\n{flipped}\n"),
     );
-    let text = fs::read_to_string(dup.join("kaf1_main.census.tsv")).expect("read");
-    let row = text
-        .lines()
-        .find(|l| l.contains("spaces.rs:367\ttrue\tLEMMA"))
-        .expect("row");
-    let flipped = row.replace("\ttrue\tLEMMA", "\tfalse\tUNKNOWN");
-    fs::write(
-        dup.join("kaf1_main.census.tsv"),
-        text.replacen("PLACEHOLDER", &format!("{flipped}\n"), 1),
-    )
-    .expect("write");
     let open = |d: &Path| certificate::open(d, "kaf1_main").map(|_| ()).unwrap_err();
     assert!(matches!(
         open(&lane_zero_mutant),
