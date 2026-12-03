@@ -564,7 +564,7 @@ Sequencing. S1 is next. It is the only slice that should start before the operat
 
 Sequencing as of 2026-12-03: S1, S2, S3 and Q1 shipped; Q3 decided. Next: the `advance_lanes` width change, then S9 and S4.
 
-Sequencing update 2026-12-03 (later): the `advance_lanes` width change shipped (#2283); S9's landing half shipped (#2284, `MapLog::land_if_agreed`); its comparison half (replay and per-window SQL) is open. S10 is ready.
+Sequencing update 2026-12-03 (later): the `advance_lanes` width change shipped (#2283); S9's landing half shipped (#2284, `MapLog::land_if_agreed`); its comparison half (replay and per-window SQL) is open. S10's lookup half is in review (`NO_ROW` + `Table::live_positions_or`).
 
 ### S10: Dimension lookup in `lance-graph-vrl` (added 2026-12-03)
 
@@ -574,6 +574,8 @@ Sequencing update 2026-12-03 (later): the `advance_lanes` width change shipped (
 - Owner: lance-graph (`lance-graph-vrl`; coordinates from intake's `live_positions_for_keys`, or the cube's coordinate map within one tile).
 - Acceptance: a reference reads the dimension's fields; a reference with no identity reads them as absent; a dimension frame that moved is refused; many fact rows sharing one key read the same coordinate; dimension lanes are borrowed only for output columns that ask for them.
 - Not in scope: `find_enrichment_table_records!` (many rows), date conditions, case-insensitive match.
+- Status 2026-12-03: lookup half built. `Table::live_positions_or(keys, NO_ROW)` answers every reference (an unknown key gets `NO_ROW`, a deleted one is still refused), and `Recipe::rows_at` keeps a `NO_ROW` position in its table and reads every column absent there (presence 0, value 0). `crates/lance-graph-vrl/tests/dimension.rs`: a message bag (receive and deliver kept) resolving its actors, shared keys reading one coordinate, an unknown reference reading absent without shifting the others, a moved dimension frame refused. Disable run: without the `NO_ROW` admit in `rows_at`, the two lookup tests go red.
+- OPEN: the dimension key must be an integer lane. Intake derives keys only from integer encodings (`key_of`), so a text identity key (`objectGUID`, `userPrincipalName`) has no key yet, and its codes are per table, so a fact's text code cannot be used as the dimension's key directly. Needs a decided key mapping before an identity table keyed by text can be looked up.
 
 ## 12a. The model: medallion over the register contract (added 2026-12-03)
 

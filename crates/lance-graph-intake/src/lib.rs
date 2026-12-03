@@ -1065,6 +1065,12 @@ impl Table {
     /// unknown key is refused. A deleted key's position is returned: the
     /// reader refuses it ([`PgRowRefusal::DeadPosition`]).
     fn positions_for_keys(&self, keys: &[u64]) -> Result<Vec<u32>, IntakeRefusal> {
+        self.positions_or(keys, None)
+    }
+
+    /// [`Table::positions_for_keys`], with an unknown key either refused
+    /// (`missing` is `None`) or answered by the `missing` position.
+    fn positions_or(&self, keys: &[u64], missing: Option<u32>) -> Result<Vec<u32>, IntakeRefusal> {
         // Each distinct key is located once per call and reused for its
         // repeats. A sorted Vec of this call's keys is local to the call, so it
         // is not a second key registry (D-REGC-7): the key map stays the DR tiles.
@@ -1073,7 +1079,12 @@ impl Table {
         distinct.dedup();
         let mut resolved: Vec<(u64, u32)> = Vec::with_capacity(distinct.len());
         for key in distinct {
-            resolved.push((key, self.position_of(key)?));
+            let at = match (self.locate(key)?, missing) {
+                (Some(at), _) => at,
+                (None, Some(missing)) => missing,
+                (None, None) => return Err(IntakeRefusal::UnknownKey(key)),
+            };
+            resolved.push((key, at));
         }
         let mut positions = Vec::with_capacity(keys.len());
         for &key in keys {
@@ -1092,6 +1103,23 @@ impl Table {
     pub fn live_positions_for_keys(&self, keys: &[u64]) -> Result<Vec<u32>, IntakeRefusal> {
         let positions = self.positions_for_keys(keys)?;
         if let Some(&at) = positions.iter().find(|&&p| !self.is_live(p)) {
+            return Err(IntakeRefusal::PgRow(PgRowRefusal::DeadPosition { at }));
+        }
+        Ok(positions)
+    }
+
+    /// [`Table::live_positions_for_keys`] for a lookup that answers every
+    /// reference: a key no row holds gets the `missing` position instead of a
+    /// refusal, so a reader that treats `missing` as "no row" (for
+    /// `lance-graph-vrl`, `NO_ROW`) reads that reference as absent. A deleted
+    /// key is still refused, as there. `missing` must not be a position the
+    /// table can hold.
+    pub fn live_positions_or(&self, keys: &[u64], missing: u32) -> Result<Vec<u32>, IntakeRefusal> {
+        let positions = self.positions_or(keys, Some(missing))?;
+        if let Some(&at) = positions
+            .iter()
+            .find(|&&p| p != missing && !self.is_live(p))
+        {
             return Err(IntakeRefusal::PgRow(PgRowRefusal::DeadPosition { at }));
         }
         Ok(positions)

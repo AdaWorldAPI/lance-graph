@@ -141,7 +141,8 @@ pub enum Refusal {
     /// A lane read by [`Recipe::rows_at`] does not hold as many rows as the
     /// first read lane.
     LaneLength { field: u8, len: usize, need: usize },
-    /// A position passed to [`Recipe::rows_at`] lies past the lanes.
+    /// A position passed to [`Recipe::rows_at`] lies past the lanes and is
+    /// not [`NO_ROW`].
     PositionOutOfRange { at: u32, n_rows: usize },
     /// Upstream VRL refused the program against the declared schema
     /// ([`Recipe::admit`]): its diagnostic codes, e.g. `[100]` (E100, an
@@ -1194,6 +1195,11 @@ impl Recipe {
     /// A projection: a recipe with a drop term is refused
     /// ([`Refusal::FiltersAtPositions`]), because dropping a looked-up row
     /// would shift every later key's answer. No mask is built.
+    ///
+    /// A position of [`NO_ROW`] is a reference no row answers (for intake,
+    /// `Table::live_positions_or(keys, NO_ROW)`): it stays in the list, and
+    /// every column reads absent there (presence 0, value 0), so one unknown
+    /// reference neither refuses the call nor shifts the others.
     pub fn rows_at<'a, V, S>(
         &self,
         w: &Witness<'a, V, S>,
@@ -1232,7 +1238,10 @@ impl Recipe {
                 });
             }
         }
-        if let Some(&at) = positions.iter().find(|&&p| p as usize >= n_rows) {
+        if let Some(&at) = positions
+            .iter()
+            .find(|&&p| p != NO_ROW && p as usize >= n_rows)
+        {
             return Err(Refusal::PositionOutOfRange { at, n_rows });
         }
         // No drop term, so no row is undecided.
@@ -1422,8 +1431,15 @@ const ABSENT: u16 = 3;
 const UNKNOWN: u16 = 4;
 const SLOTS: u16 = 5;
 
+/// The position of a reference no row answers: [`Recipe::rows_at`] keeps it
+/// in the position table and [`Rows`] reads every column absent there
+/// (presence 0, value 0). It is never a lane position, since a lane is
+/// indexed by `u32` and this is its last value.
+pub const NO_ROW: u32 = u32::MAX;
+
 /// Positional rows: `names[c]` labels column `c`, and row `r` of column `c`
-/// is `lanes[c][positions[r]]`, read in place from the borrowed lane.
+/// is `lanes[c][positions[r]]`, read in place from the borrowed lane, or
+/// absent when `positions[r]` is [`NO_ROW`].
 #[derive(Debug)]
 pub struct Rows<'a> {
     /// The seal the positions were taken under. Positions held past this
@@ -1472,10 +1488,12 @@ impl<'a> Rows<'a> {
     /// Row `r`, column `c`, read from the lane: a signed value, or a text
     /// column's code (decoded through its code table by the consumer).
     pub fn get(&self, r: usize, c: usize) -> Datum {
-        let p = self.positions[r] as usize;
+        let at = self.positions[r];
         match self.lanes[c] {
-            LaneRef::I32(l) => Datum::I32(l[p]),
-            LaneRef::U32(l) => Datum::U32(l[p]),
+            LaneRef::I32(_) if at == NO_ROW => Datum::I32(0),
+            LaneRef::U32(_) if at == NO_ROW => Datum::U32(0),
+            LaneRef::I32(l) => Datum::I32(l[at as usize]),
+            LaneRef::U32(l) => Datum::U32(l[at as usize]),
             _ => unreachable!("lanes() admits i32 and u32 lanes only"),
         }
     }
@@ -1484,6 +1502,9 @@ impl<'a> Rows<'a> {
     /// (presence 0 and value 0, EXO-294). An absent cell reads 0 in
     /// [`Rows::get`].
     pub fn present(&self, r: usize, c: usize) -> bool {
+        if self.positions[r] == NO_ROW {
+            return false;
+        }
         let p = self.positions[r] as usize;
         bit(self.presence[c], p) || !matches!(self.get(r, c), Datum::I32(0) | Datum::U32(0))
     }
