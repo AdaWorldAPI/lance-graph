@@ -372,3 +372,188 @@ mod pearl_hydrate {
         }
     }
 }
+
+mod ring2_verdicts {
+    use super::*;
+    use crate::VerdictRefusal;
+    use crate::tflite::Verdicts;
+    use lance_graph_contract::band_reading::EdgeProvenance;
+    use lance_graph_contract::class_view::ClassId;
+    use lance_graph_contract::epistemic_state5::{Epi5Declarations, Epi5Gen, Epi5Reading};
+    use lance_graph_contract::rail_geometry::RailAxis;
+    use lance_graph_planner::pearl::Reading;
+
+    const CLASS: ClassId = 0x0902;
+    const CENTRE: usize = 3 * SIDE + 3;
+    /// Offsets `(2, 2)` and `(-2, -2)` from the centre.
+    const SE2: usize = RING - 1;
+    const NW2: usize = RING1;
+
+    fn declarations() -> Epi5Declarations {
+        let mut d = Epi5Declarations::new();
+        d.declare(
+            CLASS,
+            RailAxis::Taxonomy,
+            Epi5Reading {
+                generation: Epi5Gen::V1,
+            },
+        );
+        d
+    }
+
+    fn reading(d: &Epi5Declarations) -> Reading<'_> {
+        Reading {
+            declarations: d,
+            class: CLASS,
+            rail: RailAxis::Taxonomy,
+            provenance: EdgeProvenance::V2Stamped,
+        }
+    }
+
+    fn hydrated(d: &Epi5Declarations) -> Field {
+        let mut f = Field::new(uniform());
+        f.hydrate_ring2(reading(d)).unwrap();
+        f
+    }
+
+    /// FAILS IF: a verdict is accepted on a ring-1 slot or past the grid.
+    #[test]
+    fn only_in_grid_ring2_edges_take_verdicts() {
+        let mut f = Field::new(uniform());
+        assert_eq!(f.observe(CENTRE, 1, 100), Err(VerdictRefusal::NotRing2(1)));
+        assert_eq!(
+            f.observe(0, NW2, 100),
+            Err(VerdictRefusal::OffGrid { cell: 0, slot: NW2 })
+        );
+        assert_eq!(
+            f.verdicts(0, NW2).unwrap().count,
+            0,
+            "a refusal records nothing"
+        );
+        assert!(f.observe(CENTRE, SE2, 100).is_ok());
+    }
+
+    /// FAILS IF: the edge's F and C are not the verdict sums' truth, or a
+    /// verdict moves anything but F and C.
+    #[test]
+    fn verdicts_set_f_and_c_only() {
+        let d = declarations();
+        let mut f = hydrated(&d);
+        let before = f.edge(CENTRE, SE2);
+        for q in [127, 100, -20] {
+            f.observe(CENTRE, SE2, q).unwrap();
+        }
+        let mut expect = Verdicts::default();
+        for q in [127, 100, -20] {
+            expect.observe(q);
+        }
+        let e = f.edge(CENTRE, SE2);
+        assert_eq!(Some((e.frequency_u8(), e.confidence_u8())), expect.truth());
+        assert_ne!(
+            e.frequency_u8(),
+            before.frequency_u8(),
+            "the fixture moves F"
+        );
+        let fc = (0xFFu64 << 24) | (0xFFu64 << 32);
+        assert_eq!(e.0 & !fc, before.0 & !fc);
+    }
+
+    /// FAILS IF: the field's result depends on the order verdicts arrive in.
+    #[test]
+    fn verdict_order_does_not_matter_in_the_field() {
+        let d = declarations();
+        let (mut a, mut b) = (hydrated(&d), hydrated(&d));
+        let qs = [100i8, -50, 20, -128, 127, 3];
+        for &q in &qs {
+            a.observe(CENTRE, SE2, q).unwrap();
+        }
+        for &q in qs.iter().rev() {
+            b.observe(CENTRE, SE2, q).unwrap();
+        }
+        assert_eq!(a.edge(CENTRE, SE2), b.edge(CENTRE, SE2));
+        assert_eq!(a.acc(CENTRE), b.acc(CENTRE));
+    }
+
+    /// FAILS IF: verdicts make an unhydrated edge pull, or a hydrated edge
+    /// with verdicts does not pull with their weight.
+    #[test]
+    fn verdicts_do_not_bypass_hydration() {
+        let d = declarations();
+        let far = neighbor(CENTRE, SE2).unwrap();
+        let near = neighbor(CENTRE, 0).unwrap();
+        let mut f = Field::new(uniform());
+        f.set(far, lane_of(200));
+        for _ in 0..9 {
+            f.observe(CENTRE, SE2, 127).unwrap();
+        }
+        assert!(f.predict(CENTRE).never_touched(), "unhydrated: no pull");
+
+        f.hydrate_ring2(reading(&d)).unwrap();
+        assert_eq!(f.predict(CENTRE).value(), Some(200), "hydrated: pulls");
+
+        // Two fields that differ only in the ring-2 edge's verdicts: the
+        // high-probability edge pulls the prediction further toward 200.
+        let mut strong = hydrated(&d);
+        let mut weak = hydrated(&d);
+        for g in [&mut strong, &mut weak] {
+            g.set(far, lane_of(200));
+            g.set(near, lane_of(0));
+        }
+        for _ in 0..9 {
+            strong.observe(CENTRE, SE2, 127).unwrap();
+            weak.observe(CENTRE, SE2, -100).unwrap();
+        }
+        let (ps, pw) = (
+            strong.predict(CENTRE).value().unwrap(),
+            weak.predict(CENTRE).value().unwrap(),
+        );
+        assert!(
+            ps > pw,
+            "high-probability verdicts pull harder: {ps} vs {pw}"
+        );
+    }
+
+    /// FAILS IF: hydrating then observing differs from observing then
+    /// hydrating.
+    #[test]
+    fn verdicts_and_hydration_commute() {
+        let d = declarations();
+        let mut a = Field::new(uniform());
+        let mut b = Field::new(uniform());
+        a.hydrate_ring2(reading(&d)).unwrap();
+        for q in [90i8, -10, 127] {
+            a.observe(CENTRE, SE2, q).unwrap();
+            b.observe(CENTRE, SE2, q).unwrap();
+        }
+        b.hydrate_ring2(reading(&d)).unwrap();
+        for c in 0..CELLS {
+            for s in 0..RING {
+                assert_eq!(a.edge(c, s), b.edge(c, s), "cell {c} slot {s}");
+            }
+        }
+        assert_eq!(a.refresh(), b.refresh());
+    }
+
+    /// FAILS IF: the incremental accumulators drift from a full refresh when
+    /// verdicts arrive between value updates.
+    #[test]
+    fn incremental_update_equals_refresh_with_verdicts() {
+        let d = declarations();
+        let mut f = hydrated(&d);
+        let mut r = Lcg(23);
+        let mut observed = 0;
+        for i in 0..3_000 {
+            let cell = (r.next() % CELLS as u64) as usize;
+            if i % 3 == 0 {
+                let s = RING1 + (r.next() % (RING - RING1) as u64) as usize;
+                if f.observe(cell, s, (r.next() % 256) as u8 as i8).is_ok() {
+                    observed += 1;
+                }
+            } else {
+                f.set(cell, lane_of(r.next() as i64 % 511 - 255));
+            }
+            assert_eq!(f.acc, f.refresh());
+        }
+        assert!(observed > 500, "the sequence observes verdicts: {observed}");
+    }
+}

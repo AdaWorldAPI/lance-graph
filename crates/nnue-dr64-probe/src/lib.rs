@@ -34,7 +34,13 @@
 //!   integer form: `Σ |own − predicted|` over cells where both are touched.
 //!
 //! - **TFLite.** [`tflite::Verdicts`] turns int8 softmax outputs into an
-//!   edge's F and C by summing their evidence; see that module.
+//!   edge's F and C by summing their evidence; see that module. The field
+//!   keeps one `Verdicts` per ring-2 edge; [`Field::observe`] adds a verdict
+//!   and rewrites that edge's F and C from the sums, so the result does not
+//!   depend on arrival order. Once an edge has a verdict, its F and C come
+//!   from verdicts only, not from co-occurrence counts. Verdicts move F and C;
+//!   hydration moves topology; neither moves the other's bits, so the two
+//!   commute. A verdict never makes an unhydrated edge pull.
 //!
 //! Not wired yet: hydration of rings beyond 2, the Aerial+ proposer itself (only its translator is used
 //! here), a declared Epi5 reading for a class, `lance-graph-nsl` (every type
@@ -46,6 +52,7 @@ use lance_graph_contract::epistemic_state5::Epi5ReadError;
 use lance_graph_planner::chain_replay::ChainStep;
 use lance_graph_planner::pearl::{self, Hydration, Reading};
 use ndarray::hpc::codec9::EpiLane9;
+use tflite::Verdicts;
 
 /// Grid side.
 pub const SIDE: usize = 8;
@@ -176,7 +183,17 @@ pub struct Acc {
 pub struct Field {
     lanes: [EpiLane9; CELLS],
     edges: [[CausalEdge64; RING]; CELLS],
+    verdicts: [[Verdicts; RING - RING1]; CELLS],
     acc: [Acc; CELLS],
+}
+
+/// Why [`Field::observe`] refused a verdict.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VerdictRefusal {
+    /// The slot is not a ring-2 slot.
+    NotRing2(usize),
+    /// The slot points past the grid edge: there is no edge to evidence.
+    OffGrid { cell: usize, slot: usize },
 }
 
 impl Field {
@@ -194,6 +211,7 @@ impl Field {
         Self {
             lanes: [EpiLane9::NEVER_TOUCHED; CELLS],
             edges,
+            verdicts: [[Verdicts::default(); RING - RING1]; CELLS],
             acc: [Acc::default(); CELLS],
         }
     }
@@ -271,6 +289,39 @@ impl Field {
                 }
             }
         }
+    }
+
+    /// The verdicts collected for the ring-2 edge in slot `s` of `cell`.
+    pub fn verdicts(&self, cell: usize, s: usize) -> Option<Verdicts> {
+        s.checked_sub(RING1)
+            .and_then(|i| self.verdicts[cell].get(i).copied())
+    }
+
+    /// Add one TFLite int8 softmax verdict to the ring-2 edge in slot `s` of
+    /// `cell`, rewrite that edge's F and C from the summed verdicts, and
+    /// update only `cell`'s accumulator: the edge is seen by `cell` alone.
+    ///
+    /// # Errors
+    ///
+    /// `s` is not a ring-2 slot, or points past the grid edge.
+    pub fn observe(&mut self, cell: usize, s: usize, q: i8) -> Result<(), VerdictRefusal> {
+        if !(RING1..RING).contains(&s) {
+            return Err(VerdictRefusal::NotRing2(s));
+        }
+        let Some(y) = neighbor(cell, s) else {
+            return Err(VerdictRefusal::OffGrid { cell, slot: s });
+        };
+        let v = &mut self.verdicts[cell][s - RING1];
+        v.observe(q);
+        let next = v.apply(self.edges[cell][s]);
+        let lane = self.lanes[y];
+        let o = self.contribution(cell, s, lane);
+        self.edges[cell][s] = next;
+        let n = self.contribution(cell, s, lane);
+        let a = &mut self.acc[cell];
+        a.num += n.num - o.num;
+        a.den += n.den - o.den;
+        Ok(())
     }
 
     /// Set `cell` to `lane`, updating only the accumulators that see it.
