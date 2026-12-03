@@ -4,13 +4,21 @@ use super::*;
 const SUPPORTS: u8 = 3 << 2;
 /// Associated, Direct: below [`MIN_CERTIFICATION`].
 const ASSOCIATED: u8 = 1 << 2;
+/// Supports, IndirectUnknown (`topology 2`): certified, intermediates unknown.
+const UNHYDRATED: u8 = 2 | 3 << 2;
 
 fn hot(cooccur: u32) -> CausalEdge64 {
     edge_from_counts(cooccur, 100, PlasticityState::ALL_HOT, SUPPORTS)
 }
 
-fn uniform() -> [[CausalEdge64; 8]; CELLS] {
-    [[hot(90); 8]; CELLS]
+/// Every ring-1 edge hot and certified; every ring-2 edge certified but not
+/// yet hydrated, so it pulls nothing.
+fn uniform() -> [[CausalEdge64; RING]; CELLS] {
+    let mut row = [hot(90); RING];
+    for e in &mut row[RING1..] {
+        *e = edge_from_counts(90, 100, PlasticityState::ALL_HOT, UNHYDRATED);
+    }
+    [row; CELLS]
 }
 
 /// Deterministic LCG, so the sequence replays.
@@ -202,5 +210,165 @@ mod tflite_verdicts {
         f.set(neighbor(centre, 6).unwrap(), lane_of(200));
         let p = f.predict(centre).value().unwrap();
         assert!(p < 100, "the high-probability neighbour dominates: {p}");
+    }
+}
+
+mod pearl_hydrate {
+    use super::*;
+    use lance_graph_contract::band_reading::EdgeProvenance;
+    use lance_graph_contract::class_view::ClassId;
+    use lance_graph_contract::epistemic_state5::{Epi5Declarations, Epi5Gen, Epi5Reading};
+    use lance_graph_contract::rail_geometry::RailAxis;
+    use lance_graph_planner::pearl::Reading;
+
+    const CLASS: ClassId = 0x0902;
+    const RAIL: RailAxis = RailAxis::Taxonomy;
+    const CENTRE: usize = 3 * SIDE + 3;
+    /// Slot of offset `(2, 2)`: one shared Moore neighbour, `(1, 1)`.
+    const SE2: usize = RING - 1;
+
+    fn declarations() -> Epi5Declarations {
+        let mut d = Epi5Declarations::new();
+        d.declare(
+            CLASS,
+            RAIL,
+            Epi5Reading {
+                generation: Epi5Gen::V1,
+            },
+        );
+        d
+    }
+
+    fn reading(d: &Epi5Declarations) -> Reading<'_> {
+        Reading {
+            declarations: d,
+            class: CLASS,
+            rail: RAIL,
+            provenance: EdgeProvenance::V2Stamped,
+        }
+    }
+
+    /// Ring-2 edges per offset `(dx, dy)` fit `(8 - |dx|)(8 - |dy|)` times.
+    fn ring2_edges_in_grid() -> usize {
+        SLOTS[RING1..]
+            .iter()
+            .map(|&(dx, dy)| {
+                (SIDE - dx.unsigned_abs() as usize) * (SIDE - dy.unsigned_abs() as usize)
+            })
+            .sum()
+    }
+
+    /// FAILS IF: the slot tables are not point symmetric, so `opposite` would
+    /// pair a cell with the wrong viewer.
+    #[test]
+    fn opposite_negates_every_offset() {
+        for s in 0..RING {
+            let (dx, dy) = SLOTS[s];
+            assert_eq!(SLOTS[opposite(s)], (-dx, -dy), "slot {s}");
+        }
+        assert_eq!(SE2, RING - 1);
+        assert_eq!(SLOTS[SE2], (2, 2));
+    }
+
+    /// FAILS IF: an unhydrated ring-2 edge pulls (two-sided: the same field,
+    /// once hydrated, does pull).
+    #[test]
+    fn an_unhydrated_indirect_edge_does_not_pull() {
+        let d = declarations();
+        let mut f = Field::new(uniform());
+        let far = neighbor(CENTRE, SE2).unwrap();
+        f.set(far, lane_of(120));
+        assert!(
+            f.predict(CENTRE).never_touched(),
+            "IndirectUnknown pulls nothing"
+        );
+
+        f.hydrate_ring2(reading(&d)).unwrap();
+        assert_eq!(f.predict(CENTRE).value(), Some(120), "IndirectKnown pulls");
+    }
+
+    /// FAILS IF: hydration promotes an edge whose path has a missing binding,
+    /// or fails to promote one whose bindings are both sealed.
+    #[test]
+    fn a_missing_binding_leaves_the_edge_unknown() {
+        let d = declarations();
+        let mid = neighbor(CENTRE, 7).unwrap(); // (1, 1): the only intermediate.
+        let mut edges = uniform();
+        // Freeze `mid -> far`: it is no longer a sealed fact.
+        edges[mid][7] = edge_from_counts(90, 100, PlasticityState::ALL_FROZEN, SUPPORTS);
+        let mut f = Field::new(edges);
+        f.hydrate_ring2(reading(&d)).unwrap();
+        assert_eq!(
+            f.edge(CENTRE, SE2).epistemic_raw5() & 3,
+            2,
+            "still IndirectUnknown"
+        );
+
+        let mut g = Field::new(uniform());
+        g.hydrate_ring2(reading(&d)).unwrap();
+        assert_eq!(g.edge(CENTRE, SE2).epistemic_raw5() & 3, 1, "IndirectKnown");
+    }
+
+    /// FAILS IF: an uncertified binding counts as sealed.
+    #[test]
+    fn an_uncertified_binding_is_not_sealed() {
+        let d = declarations();
+        let mut edges = uniform();
+        edges[CENTRE][7] = edge_from_counts(90, 100, PlasticityState::ALL_HOT, ASSOCIATED);
+        let mut f = Field::new(edges);
+        f.hydrate_ring2(reading(&d)).unwrap();
+        assert_eq!(f.edge(CENTRE, SE2).epistemic_raw5() & 3, 2);
+    }
+
+    /// FAILS IF: hydration moves anything but the topology bits, or is not
+    /// idempotent, or skips an in-grid ring-2 edge.
+    #[test]
+    fn hydration_moves_only_topology_and_settles() {
+        let d = declarations();
+        let mut f = Field::new(uniform());
+        let before = f.clone();
+        assert_eq!(f.hydrate_ring2(reading(&d)).unwrap(), ring2_edges_in_grid());
+        assert_eq!(ring2_edges_in_grid(), 672);
+        for c in 0..CELLS {
+            for s in 0..RING {
+                let (a, b) = (before.edge(c, s).0, f.edge(c, s).0);
+                let topology = 0b11u64 << 59;
+                assert_eq!(a & !topology, b & !topology, "cell {c} slot {s}");
+            }
+        }
+        assert_eq!(
+            f.hydrate_ring2(reading(&d)).unwrap(),
+            0,
+            "second pass changes nothing"
+        );
+    }
+
+    /// FAILS IF: an edge whose bits do not project under the reading is
+    /// silently treated as unknown.
+    #[test]
+    fn an_undeclared_class_is_an_error() {
+        let d = Epi5Declarations::new();
+        let mut f = Field::new(uniform());
+        assert!(f.hydrate_ring2(reading(&d)).is_err());
+    }
+
+    /// FAILS IF: the incremental accumulators diverge from a full refresh once
+    /// ring-2 edges pull.
+    #[test]
+    fn incremental_update_equals_refresh_after_hydration() {
+        let d = declarations();
+        let mut f = Field::new(uniform());
+        f.hydrate_ring2(reading(&d)).unwrap();
+        let mut r = Lcg(11);
+        for _ in 0..2_000 {
+            let cell = (r.next() % CELLS as u64) as usize;
+            let lane = if r.next().is_multiple_of(5) {
+                EpiLane9::NEVER_TOUCHED
+            } else {
+                lane_of(r.next() as i64 % 511 - 255)
+            };
+            f.set(cell, lane);
+            assert_eq!(f.acc, f.refresh());
+        }
     }
 }

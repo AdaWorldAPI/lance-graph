@@ -21,6 +21,10 @@ ndarray = { git = "https://github.com/AdaWorldAPI/ndarray", branch = "master", d
 causal-edge = { path = "../causal-edge" }
 # Edge frequency/confidence from co-occurrence counts.
 lance-graph-arm-discovery = { path = "../lance-graph-arm-discovery" }
+# The Pearl ladder: `pearl::hydrate` is the ring-2 topology gate.
+lance-graph-planner = { path = "../lance-graph-planner" }
+# `Epi5Declarations` / `EdgeProvenance` for the reading `hydrate` projects under.
+lance-graph-contract = { path = "../lance-graph-contract" }
 
 [patch."https://github.com/AdaWorldAPI/ndarray"]
 ndarray = { path = "../../../ndarray" }
