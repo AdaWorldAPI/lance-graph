@@ -202,9 +202,9 @@ impl Qr {
     /// Effective security groups as slots: a membership row times `reach`.
     pub fn effective(&self, member: &Row) -> Row {
         let mut out = [0u64; 4];
-        for k in 0..self.ids.len() {
+        for (k, reach) in self.reach.iter().enumerate().take(self.ids.len()) {
             if row_bit(member, k) {
-                or(&mut out, &self.reach[k]);
+                or(&mut out, reach);
             }
         }
         out

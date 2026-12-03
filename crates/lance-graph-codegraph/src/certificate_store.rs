@@ -7,7 +7,9 @@
 //! handed back, never placed on code it was not computed on.
 //!
 //! The revision is FNV-1a 64 over the sorted `path\tfnv64\n` lines of the crate's
-//! `<crate>.files.tsv` in the store directory, the same lines the census hashes from the LLBC.
+//! `<crate>.files.tsv`, the same lines the census hashes from the LLBC. It is read with the
+//! crate's rows, at [`Codegraph::open`] and at a committed refresh, so a certificate is checked
+//! against the source of the resident rows, never against the directory as it is later.
 //!
 //! A committed [`Codegraph::refresh_crate`] removes every placed certificate: the store's
 //! source changed, so the caller attaches again from certificates of the new revision.
@@ -37,8 +39,6 @@ pub struct Attached {
 /// Why nothing was attached.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AttachRefusal {
-    /// The store directory could not be listed or a `files.tsv` read.
-    Io(String),
     /// The store holds the certificate's crate revision but no definition with its span: the
     /// census and the store disagree about the same source.
     Unplaced {
@@ -58,22 +58,27 @@ fn fnv1a(bytes: &[u8]) -> u64 {
     })
 }
 
-/// `path -> crate revision` over every `<crate>.files.tsv` in `dir`.
-fn revisions(dir: &Path) -> Result<BTreeMap<String, u64>, AttachRefusal> {
-    let io = |e: std::io::Error| AttachRefusal::Io(format!("{}: {e}", dir.display()));
-    let mut out = BTreeMap::new();
-    for entry in fs::read_dir(dir).map_err(io)? {
-        let path = entry.map_err(io)?.path();
-        if !path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .is_some_and(|n| n.ends_with(".files.tsv"))
-        {
-            continue;
-        }
-        let text = fs::read_to_string(&path).map_err(io)?;
+/// A crate's source revision as its `<crate>.files.tsv` records it: the digest the census
+/// writes, and the paths it covers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Revision {
+    /// FNV-1a 64 over the sorted `path\tfnv64\n` lines.
+    pub digest: u64,
+    /// The files listed.
+    pub paths: Vec<String>,
+}
+
+impl Revision {
+    /// Read `<krate>.files.tsv` in `dir`; `None` when there is none or it lists no file.
+    pub fn read(dir: &Path, krate: &str) -> std::io::Result<Option<Revision>> {
+        let text = match fs::read_to_string(dir.join(format!("{krate}.files.tsv"))) {
+            Ok(t) => t,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e),
+        };
         let mut cols = None;
         let mut lines = Vec::new();
+        let mut paths = Vec::new();
         for l in text.lines() {
             if let Some(s) = l.strip_prefix("#schema ") {
                 let names: Vec<&str> = s.split('\t').collect();
@@ -89,29 +94,35 @@ fn revisions(dir: &Path) -> Result<BTreeMap<String, u64>, AttachRefusal> {
             let f: Vec<&str> = l.split('\t').collect();
             if let Some((p, h)) = cols {
                 if let (Some(path), Some(fnv)) = (f.get(p), f.get(h)) {
-                    lines.push((path.to_string(), format!("{path}\t{fnv}\n")));
+                    lines.push(format!("{path}\t{fnv}\n"));
+                    paths.push((*path).to_owned());
                 }
             }
         }
-        let mut sorted: Vec<&str> = lines.iter().map(|(_, l)| l.as_str()).collect();
-        sorted.sort_unstable();
-        let revision = fnv1a(sorted.concat().as_bytes());
-        for (path, _) in lines {
-            out.insert(path, revision);
+        if paths.is_empty() {
+            return Ok(None);
         }
+        lines.sort_unstable();
+        Ok(Some(Revision {
+            digest: fnv1a(lines.concat().as_bytes()),
+            paths,
+        }))
     }
-    Ok(out)
 }
 
 impl Codegraph {
-    /// Place `certificates` on the store read from `dir`. All or nothing: a certificate of the
+    /// Place `certificates` on the resident store. All or nothing: a certificate of the
     /// store's own revision whose span no definition has refuses the call and places none.
     pub fn attach_certificates(
         &mut self,
-        dir: &Path,
         certificates: Vec<Certificate>,
     ) -> Result<Attached, AttachRefusal> {
-        let revisions = revisions(dir)?;
+        let revision_of = |file: &str| {
+            self.revisions
+                .values()
+                .find(|r| r.paths.iter().any(|p| p == file))
+                .map(|r| r.digest)
+        };
         let mut defines: BTreeMap<(&str, u32, u32), Vec<Pos>> = BTreeMap::new();
         for row in 0..self.rows() {
             if self.row_predicate(row) != "DEFINES" {
@@ -124,9 +135,9 @@ impl Codegraph {
         let mut attached = Attached::default();
         let mut staged = Vec::new();
         for c in certificates {
-            match revisions.get(&c.file) {
+            match revision_of(&c.file) {
                 None => attached.file_not_read.push(c),
-                Some(r) if *r != c.revision => attached.other_revision.push(c),
+                Some(r) if r != c.revision => attached.other_revision.push(c),
                 Some(_) => {
                     let Some(ps) = defines.get(&(c.file.as_str(), c.start, c.end)) else {
                         return Err(AttachRefusal::Unplaced {

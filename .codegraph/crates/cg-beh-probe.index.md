@@ -3,19 +3,19 @@
 crate: cg-beh-probe
 path: crates/cg-beh-probe
 workspace: excluded
-digest: 419a2e4c6456dda0
+digest: eae30078bb57b824
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep foundry-parity-lab normal — crates/cg-beh-probe/Cargo.toml:29 CONFIRMED
-- dep lance-graph-contract normal — crates/cg-beh-probe/Cargo.toml:22 CONFIRMED
-- dep lance-graph-dt64 normal — crates/cg-beh-probe/Cargo.toml:21 CONFIRMED
-- dep lance-graph-r2il normal — crates/cg-beh-probe/Cargo.toml:24 CONFIRMED
-- dep ogar-loco normal — crates/cg-beh-probe/Cargo.toml:27 CONFIRMED
-- dep ogar-r2il normal — crates/cg-beh-probe/Cargo.toml:26 CONFIRMED
+- dep foundry-parity-lab normal — crates/cg-beh-probe/Cargo.toml:30 CONFIRMED
+- dep lance-graph-contract normal — crates/cg-beh-probe/Cargo.toml:23 CONFIRMED
+- dep lance-graph-dt64 normal — crates/cg-beh-probe/Cargo.toml:22 CONFIRMED
+- dep lance-graph-r2il normal — crates/cg-beh-probe/Cargo.toml:25 CONFIRMED
+- dep ogar-loco normal — crates/cg-beh-probe/Cargo.toml:28 CONFIRMED
+- dep ogar-r2il normal — crates/cg-beh-probe/Cargo.toml:27 CONFIRMED
 
 ## Depended on by
 
@@ -40,20 +40,20 @@ Generated; the code is the truth. See ../index.md.
 - struct Dep [pub] — crates/cg-beh-probe/src/facts.rs:42 CONFIRMED
 - struct WhenFacts [pub] — crates/cg-beh-probe/src/facts.rs:51 CONFIRMED
 - enum ArgFact [pub] — crates/cg-beh-probe/src/facts.rs:59 CONFIRMED
-- struct DoStep [pub] — crates/cg-beh-probe/src/facts.rs:66 CONFIRMED
-- struct MethodFacts [pub] — crates/cg-beh-probe/src/facts.rs:80 CONFIRMED
-- struct ClassFacts [pub] — crates/cg-beh-probe/src/facts.rs:99 CONFIRMED
-- enum Missing [pub] — crates/cg-beh-probe/src/facts.rs:109 CONFIRMED
-- struct Read [pub] — crates/cg-beh-probe/src/facts.rs:132 CONFIRMED
-- fn positions [pub(crate)] — crates/cg-beh-probe/src/facts.rs:140 CONFIRMED
-- fn class_facts [pub] — crates/cg-beh-probe/src/facts.rs:157 CONFIRMED
-- fn extract [pub] — crates/cg-beh-probe/src/facts.rs:190 CONFIRMED
-- struct Snapshot [pub] — crates/cg-beh-probe/src/facts.rs:307 CONFIRMED
-- fn Snapshot::new [pub] — crates/cg-beh-probe/src/facts.rs:317 CONFIRMED
-- fn Snapshot::add_class [pub] — crates/cg-beh-probe/src/facts.rs:332 CONFIRMED
-- fn Snapshot::method [pub] — crates/cg-beh-probe/src/facts.rs:353 CONFIRMED
-- fn Snapshot::class [pub] — crates/cg-beh-probe/src/facts.rs:359 CONFIRMED
-- fn Snapshot::to_tsv [pub] — crates/cg-beh-probe/src/facts.rs:365 CONFIRMED
+- struct DoStep [pub] — crates/cg-beh-probe/src/facts.rs:68 CONFIRMED
+- struct MethodFacts [pub] — crates/cg-beh-probe/src/facts.rs:82 CONFIRMED
+- struct ClassFacts [pub] — crates/cg-beh-probe/src/facts.rs:101 CONFIRMED
+- enum Missing [pub] — crates/cg-beh-probe/src/facts.rs:111 CONFIRMED
+- struct Read [pub] — crates/cg-beh-probe/src/facts.rs:134 CONFIRMED
+- fn positions [pub(crate)] — crates/cg-beh-probe/src/facts.rs:142 CONFIRMED
+- fn class_facts [pub] — crates/cg-beh-probe/src/facts.rs:159 CONFIRMED
+- fn extract [pub] — crates/cg-beh-probe/src/facts.rs:192 CONFIRMED
+- struct Snapshot [pub] — crates/cg-beh-probe/src/facts.rs:310 CONFIRMED
+- fn Snapshot::new [pub] — crates/cg-beh-probe/src/facts.rs:320 CONFIRMED
+- fn Snapshot::add_class [pub] — crates/cg-beh-probe/src/facts.rs:335 CONFIRMED
+- fn Snapshot::method [pub] — crates/cg-beh-probe/src/facts.rs:356 CONFIRMED
+- fn Snapshot::class [pub] — crates/cg-beh-probe/src/facts.rs:362 CONFIRMED
+- fn Snapshot::to_tsv [pub] — crates/cg-beh-probe/src/facts.rs:368 CONFIRMED
 - const CLASS [pub] — crates/cg-beh-probe/src/fixture.rs:30 CONFIRMED
 - const VIEW_CLASS [pub] — crates/cg-beh-probe/src/fixture.rs:31 CONFIRMED
 - const REV [pub] — crates/cg-beh-probe/src/fixture.rs:32 CONFIRMED
@@ -99,12 +99,12 @@ Generated; the code is the truth. See ../index.md.
 - fn MethodDelta::has [pub] — crates/cg-beh-probe/src/query.rs:95 CONFIRMED
 - fn MethodDelta::old_ref [pub] — crates/cg-beh-probe/src/query.rs:100 CONFIRMED
 - enum DiffRefusal [pub] — crates/cg-beh-probe/src/query.rs:118 CONFIRMED
-- fn diff [pub] — crates/cg-beh-probe/src/query.rs:300 CONFIRMED
-- struct WordUse [pub] — crates/cg-beh-probe/src/query.rs:334 CONFIRMED
-- struct ImplImpact [pub] — crates/cg-beh-probe/src/query.rs:346 CONFIRMED
-- enum ImplRefusal [pub] — crates/cg-beh-probe/src/query.rs:353 CONFIRMED
-- fn impl_change [pub] — crates/cg-beh-probe/src/query.rs:406 CONFIRMED
-- fn word_impact [pub] — crates/cg-beh-probe/src/query.rs:452 CONFIRMED
+- fn diff [pub] — crates/cg-beh-probe/src/query.rs:301 CONFIRMED
+- struct WordUse [pub] — crates/cg-beh-probe/src/query.rs:335 CONFIRMED
+- struct ImplImpact [pub] — crates/cg-beh-probe/src/query.rs:347 CONFIRMED
+- enum ImplRefusal [pub] — crates/cg-beh-probe/src/query.rs:354 CONFIRMED
+- fn impl_change [pub] — crates/cg-beh-probe/src/query.rs:407 CONFIRMED
+- fn word_impact [pub] — crates/cg-beh-probe/src/query.rs:453 CONFIRMED
 
 ## Imports from in-scope crates
 
@@ -188,9 +188,9 @@ flowchart LR
   n23["foundry-parity-lab"]
   n45["lance-graph-contract"]
   n48["lance-graph-dt64"]
-  n65["lance-graph-r2il"]
+  n68["lance-graph-r2il"]
   n4 --> n23
   n4 --> n45
   n4 --> n48
-  n4 --> n65
+  n4 --> n68
 ```

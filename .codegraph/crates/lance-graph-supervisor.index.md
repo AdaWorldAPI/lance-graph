@@ -3,30 +3,30 @@
 crate: lance-graph-supervisor
 path: crates/lance-graph-supervisor
 workspace: member
-digest: 80a9ee7418964943
+digest: 1be0eb74f7557e58
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep cognitive-shader-driver dev — crates/lance-graph-supervisor/Cargo.toml:61 CONFIRMED
-- dep jc dev — crates/lance-graph-supervisor/Cargo.toml:65 CONFIRMED
-- dep lance-graph-callcenter normal — crates/lance-graph-supervisor/Cargo.toml:13 CONFIRMED
-- dep lance-graph-contract normal — crates/lance-graph-supervisor/Cargo.toml:14 CONFIRMED
-- dep lance-graph-planner normal optional — crates/lance-graph-supervisor/Cargo.toml:17 CONFIRMED
-- dep ractor normal optional — crates/lance-graph-supervisor/Cargo.toml:33 CONFIRMED
-- dep static_assertions dev — crates/lance-graph-supervisor/Cargo.toml:55 CONFIRMED
-- dep static_assertions normal optional — crates/lance-graph-supervisor/Cargo.toml:34 CONFIRMED
-- dep thiserror normal — crates/lance-graph-supervisor/Cargo.toml:18 CONFIRMED
-- dep tokio dev — crates/lance-graph-supervisor/Cargo.toml:54 CONFIRMED
-- dep tokio normal optional — crates/lance-graph-supervisor/Cargo.toml:39 CONFIRMED
-- dep tracing normal — crates/lance-graph-supervisor/Cargo.toml:19 CONFIRMED
+- dep cognitive-shader-driver dev — crates/lance-graph-supervisor/Cargo.toml:62 CONFIRMED
+- dep jc dev — crates/lance-graph-supervisor/Cargo.toml:66 CONFIRMED
+- dep lance-graph-callcenter normal — crates/lance-graph-supervisor/Cargo.toml:14 CONFIRMED
+- dep lance-graph-contract normal — crates/lance-graph-supervisor/Cargo.toml:15 CONFIRMED
+- dep lance-graph-planner normal optional — crates/lance-graph-supervisor/Cargo.toml:18 CONFIRMED
+- dep ractor normal optional — crates/lance-graph-supervisor/Cargo.toml:34 CONFIRMED
+- dep static_assertions dev — crates/lance-graph-supervisor/Cargo.toml:56 CONFIRMED
+- dep static_assertions normal optional — crates/lance-graph-supervisor/Cargo.toml:35 CONFIRMED
+- dep thiserror normal — crates/lance-graph-supervisor/Cargo.toml:19 CONFIRMED
+- dep tokio dev — crates/lance-graph-supervisor/Cargo.toml:55 CONFIRMED
+- dep tokio normal optional — crates/lance-graph-supervisor/Cargo.toml:40 CONFIRMED
+- dep tracing normal — crates/lance-graph-supervisor/Cargo.toml:20 CONFIRMED
 
 ## Depended on by
 
-- rdep drf-focus-probe dev — crates/drf-focus-probe/Cargo.toml:25 CONFIRMED
-- rdep lance-graph-dt64-lance normal — crates/lance-graph-dt64-lance/Cargo.toml:29 CONFIRMED
+- rdep drf-focus-probe dev — crates/drf-focus-probe/Cargo.toml:26 CONFIRMED
+- rdep lance-graph-dt64-lance normal — crates/lance-graph-dt64-lance/Cargo.toml:30 CONFIRMED
 
 ## Public items
 
@@ -202,10 +202,10 @@ flowchart LR
   n39["lance-graph-callcenter"]
   n45["lance-graph-contract"]
   n49["lance-graph-dt64-lance"]
-  n62["lance-graph-planner"]
-  n71["lance-graph-supervisor"]
-  n49 --> n71
-  n71 --> n39
-  n71 --> n45
-  n71 --> n62
+  n65["lance-graph-planner"]
+  n75["lance-graph-supervisor"]
+  n49 --> n75
+  n75 --> n39
+  n75 --> n45
+  n75 --> n65
 ```

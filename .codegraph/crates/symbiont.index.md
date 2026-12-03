@@ -3,23 +3,23 @@
 crate: symbiont
 path: crates/symbiont
 workspace: excluded
-digest: 7220560f807186d1
+digest: db6caca550164d6c
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep lance-graph normal — crates/symbiont/Cargo.toml:37 CONFIRMED
-- dep lance-graph-contract normal — crates/symbiont/Cargo.toml:41 CONFIRMED
-- dep lance-graph-ogar normal — crates/symbiont/Cargo.toml:65 CONFIRMED
-- dep perturbation-sim normal — crates/symbiont/Cargo.toml:38 CONFIRMED
-- dep ndarray normal — crates/symbiont/Cargo.toml:44 CONFIRMED
-- dep ogar-adapter-surrealql normal — crates/symbiont/Cargo.toml:57 CONFIRMED
-- dep ogar-ontology normal — crates/symbiont/Cargo.toml:56 CONFIRMED
-- dep ogar-vocab normal — crates/symbiont/Cargo.toml:55 CONFIRMED
-- dep ractor normal — crates/symbiont/Cargo.toml:51 CONFIRMED
-- dep surrealdb-core normal — crates/symbiont/Cargo.toml:52 CONFIRMED
+- dep lance-graph normal — crates/symbiont/Cargo.toml:38 CONFIRMED
+- dep lance-graph-contract normal — crates/symbiont/Cargo.toml:42 CONFIRMED
+- dep lance-graph-ogar normal — crates/symbiont/Cargo.toml:66 CONFIRMED
+- dep perturbation-sim normal — crates/symbiont/Cargo.toml:39 CONFIRMED
+- dep ndarray normal — crates/symbiont/Cargo.toml:45 CONFIRMED
+- dep ogar-adapter-surrealql normal — crates/symbiont/Cargo.toml:58 CONFIRMED
+- dep ogar-ontology normal — crates/symbiont/Cargo.toml:57 CONFIRMED
+- dep ogar-vocab normal — crates/symbiont/Cargo.toml:56 CONFIRMED
+- dep ractor normal — crates/symbiont/Cargo.toml:52 CONFIRMED
+- dep surrealdb-core normal — crates/symbiont/Cargo.toml:53 CONFIRMED
 
 ## Depended on by
 
@@ -97,11 +97,11 @@ Generated from Cargo manifests — extracted relationships only.
 flowchart LR
   n34["lance-graph"]
   n45["lance-graph-contract"]
-  n58["lance-graph-ogar"]
-  n80["perturbation-sim"]
-  n92["symbiont"]
-  n92 --> n34
-  n92 --> n45
-  n92 --> n58
-  n92 --> n80
+  n60["lance-graph-ogar"]
+  n88["perturbation-sim"]
+  n101["symbiont"]
+  n101 --> n34
+  n101 --> n45
+  n101 --> n60
+  n101 --> n88
 ```

@@ -3,7 +3,7 @@
 crate: bgz17
 path: crates/bgz17
 workspace: excluded
-digest: 8bec2499622cf1d7
+digest: 1ab1e21344fe1517
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
@@ -14,9 +14,9 @@ Generated; the code is the truth. See ../index.md.
 ## Depended on by
 
 - rdep cognitive-shader-driver normal — crates/cognitive-shader-driver/Cargo.toml:236 CONFIRMED
-- rdep lance-graph normal optional — crates/lance-graph/Cargo.toml:101 CONFIRMED
+- rdep lance-graph normal optional — crates/lance-graph/Cargo.toml:102 CONFIRMED
 - rdep lance-graph-osint normal — crates/lance-graph-osint/Cargo.toml:15 CONFIRMED
-- rdep lance-graph-planner normal — crates/lance-graph-planner/Cargo.toml:36 CONFIRMED
+- rdep lance-graph-planner normal — crates/lance-graph-planner/Cargo.toml:37 CONFIRMED
 - rdep p64-bridge normal — crates/p64-bridge/Cargo.toml:11 CONFIRMED
 - rdep thinking-engine dev — crates/thinking-engine/Cargo.toml:50 CONFIRMED
 
@@ -244,12 +244,12 @@ flowchart LR
   n2["bgz17"]
   n7["cognitive-shader-driver"]
   n34["lance-graph"]
-  n61["lance-graph-osint"]
-  n62["lance-graph-planner"]
-  n79["p64-bridge"]
+  n63["lance-graph-osint"]
+  n65["lance-graph-planner"]
+  n87["p64-bridge"]
   n7 --> n2
   n34 --> n2
-  n61 --> n2
-  n62 --> n2
-  n79 --> n2
+  n63 --> n2
+  n65 --> n2
+  n87 --> n2
 ```

@@ -43,10 +43,9 @@ fn w0_stable_row_id_is_its_position() {
         .duration_since(std::time::UNIX_EPOCH)
         .expect("clock")
         .as_nanos();
-    let dir = Scratch(std::env::temp_dir().join(format!(
-        "stable_row_id_law_{}_{nanos}",
-        std::process::id()
-    )));
+    let dir = Scratch(
+        std::env::temp_dir().join(format!("stable_row_id_law_{}_{nanos}", std::process::id())),
+    );
     let path = dir.0.to_string_lossy().into_owned();
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()

@@ -3,22 +3,22 @@
 crate: lance-graph-cognitive
 path: crates/lance-graph-cognitive
 workspace: excluded
-digest: 93f956ac0d69ca66
+digest: 12a79fb0e572340b
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep holograph normal — crates/lance-graph-cognitive/Cargo.toml:18 CONFIRMED
-- dep lance-graph-contract normal — crates/lance-graph-cognitive/Cargo.toml:19 CONFIRMED
-- dep ndarray normal — crates/lance-graph-cognitive/Cargo.toml:17 CONFIRMED
-- dep serde normal optional — crates/lance-graph-cognitive/Cargo.toml:22 CONFIRMED
+- dep holograph normal — crates/lance-graph-cognitive/Cargo.toml:19 CONFIRMED
+- dep lance-graph-contract normal — crates/lance-graph-cognitive/Cargo.toml:20 CONFIRMED
+- dep ndarray normal — crates/lance-graph-cognitive/Cargo.toml:18 CONFIRMED
+- dep serde normal optional — crates/lance-graph-cognitive/Cargo.toml:23 CONFIRMED
 
 ## Depended on by
 
-- rdep deepnsm normal optional — crates/deepnsm/Cargo.toml:40 CONFIRMED
-- rdep lance-graph normal optional — crates/lance-graph/Cargo.toml:98 CONFIRMED
+- rdep deepnsm normal optional — crates/deepnsm/Cargo.toml:41 CONFIRMED
+- rdep lance-graph normal optional — crates/lance-graph/Cargo.toml:99 CONFIRMED
 
 ## Public items
 

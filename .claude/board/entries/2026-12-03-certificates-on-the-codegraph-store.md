@@ -10,7 +10,9 @@ writer function. Both inputs come from the same LLBC, so no name matching is nee
 - it also writes the crate revision, FNV-1a 64 over the crate's sorted `path\tfnv64` lines. The store
   computes the same value from `<crate>.files.tsv`.
 
-A certificate is placed only when the store holds the same crate revision. Certificates of another
+The store reads each crate's revision together with its rows, when it opens and at every committed
+refresh. Certificates are checked against that recorded revision, not against the directory as it is
+later (Codex P1). A certificate is placed only when the store holds the same crate revision. Certificates of another
 revision, and certificates whose file no `files.tsv` lists, are handed back. A certificate of the
 store's own revision whose span no definition has refuses the whole call. Read it per position with
 `certificates_at`, or as a mask per W lane and required certification with `certified`, which reads
@@ -24,8 +26,8 @@ every edge through `Epi5Declarations`. A committed refresh removes every placed 
 - B5 and B6 change only `paged.rs`. Their writer file `spaces.rs` is byte-identical to the base, so
   a per-file digest would have placed them; the crate revision does not.
 - The regenerated census files keep their first six columns byte-identical to the format 1 files.
-- 8 tests; 5 disable runs (revision check, refresh clear, lane filter, rung, unplaced refusal) each
-  go red.
+- 9 tests; 6 disable runs (revision check, refresh clear, refresh revision update, lane filter, rung,
+  unplaced refusal) each go red.
 
 OPEN:
 - the edges still carry no S/P/O, and the class is a test constant;

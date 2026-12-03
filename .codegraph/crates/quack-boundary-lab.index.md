@@ -3,20 +3,20 @@
 crate: quack-boundary-lab
 path: crates/quack-boundary-lab
 workspace: member
-digest: f53addc65dcf11e8
+digest: 2b5142969a4ed7bd
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep dr256-ternlog-lab dev — crates/quack-boundary-lab/Cargo.toml:20 CONFIRMED
-- dep hidden-state-twins-probe dev — crates/quack-boundary-lab/Cargo.toml:17 CONFIRMED
-- dep lance-graph-contract normal — crates/quack-boundary-lab/Cargo.toml:9 CONFIRMED
-- dep lance-graph-dt64 normal — crates/quack-boundary-lab/Cargo.toml:10 CONFIRMED
-- dep lance-graph-mask-risc normal — crates/quack-boundary-lab/Cargo.toml:11 CONFIRMED
-- dep lance-graph-quack normal — crates/quack-boundary-lab/Cargo.toml:12 CONFIRMED
-- dep weather-poc dev — crates/quack-boundary-lab/Cargo.toml:22 CONFIRMED
+- dep dr256-ternlog-lab dev — crates/quack-boundary-lab/Cargo.toml:21 CONFIRMED
+- dep hidden-state-twins-probe dev — crates/quack-boundary-lab/Cargo.toml:18 CONFIRMED
+- dep lance-graph-contract normal — crates/quack-boundary-lab/Cargo.toml:10 CONFIRMED
+- dep lance-graph-dt64 normal — crates/quack-boundary-lab/Cargo.toml:11 CONFIRMED
+- dep lance-graph-mask-risc normal — crates/quack-boundary-lab/Cargo.toml:12 CONFIRMED
+- dep lance-graph-quack normal — crates/quack-boundary-lab/Cargo.toml:13 CONFIRMED
+- dep weather-poc dev — crates/quack-boundary-lab/Cargo.toml:23 CONFIRMED
 
 ## Depended on by
 
@@ -175,11 +175,11 @@ Generated from Cargo manifests — extracted relationships only.
 flowchart LR
   n45["lance-graph-contract"]
   n48["lance-graph-dt64"]
-  n54["lance-graph-mask-risc"]
-  n64["lance-graph-quack"]
-  n82["quack-boundary-lab"]
-  n82 --> n45
-  n82 --> n48
-  n82 --> n54
-  n82 --> n64
+  n56["lance-graph-mask-risc"]
+  n67["lance-graph-quack"]
+  n91["quack-boundary-lab"]
+  n91 --> n45
+  n91 --> n48
+  n91 --> n56
+  n91 --> n67
 ```

@@ -17,7 +17,7 @@ Generated; the code is the truth. See ../index.md.
 
 - rdep cognitive-shader-driver normal — crates/cognitive-shader-driver/Cargo.toml:235 CONFIRMED
 - rdep lance-graph-osint normal — crates/lance-graph-osint/Cargo.toml:16 CONFIRMED
-- rdep lance-graph-planner normal — crates/lance-graph-planner/Cargo.toml:33 CONFIRMED
+- rdep lance-graph-planner normal — crates/lance-graph-planner/Cargo.toml:34 CONFIRMED
 
 ## Public items
 
@@ -89,12 +89,12 @@ flowchart LR
   n2["bgz17"]
   n3["causal-edge"]
   n7["cognitive-shader-driver"]
-  n61["lance-graph-osint"]
-  n62["lance-graph-planner"]
-  n79["p64-bridge"]
-  n7 --> n79
-  n61 --> n79
-  n62 --> n79
-  n79 --> n2
-  n79 --> n3
+  n63["lance-graph-osint"]
+  n65["lance-graph-planner"]
+  n87["p64-bridge"]
+  n7 --> n87
+  n63 --> n87
+  n65 --> n87
+  n87 --> n2
+  n87 --> n3
 ```

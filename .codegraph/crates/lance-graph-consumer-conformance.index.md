@@ -3,18 +3,18 @@
 crate: lance-graph-consumer-conformance
 path: crates/lance-graph-consumer-conformance
 workspace: member
-digest: 82e980465d770990
+digest: 388bd6520cec18c9
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep lance-graph-callcenter normal — crates/lance-graph-consumer-conformance/Cargo.toml:14 CONFIRMED
-- dep lance-graph-contract normal — crates/lance-graph-consumer-conformance/Cargo.toml:21 CONFIRMED
-- dep lance-graph-ogar normal — crates/lance-graph-consumer-conformance/Cargo.toml:19 CONFIRMED
-- dep lance-graph-ontology normal — crates/lance-graph-consumer-conformance/Cargo.toml:16 CONFIRMED
-- dep lance-graph-rbac normal — crates/lance-graph-consumer-conformance/Cargo.toml:23 CONFIRMED
+- dep lance-graph-callcenter normal — crates/lance-graph-consumer-conformance/Cargo.toml:15 CONFIRMED
+- dep lance-graph-contract normal — crates/lance-graph-consumer-conformance/Cargo.toml:22 CONFIRMED
+- dep lance-graph-ogar normal — crates/lance-graph-consumer-conformance/Cargo.toml:20 CONFIRMED
+- dep lance-graph-ontology normal — crates/lance-graph-consumer-conformance/Cargo.toml:17 CONFIRMED
+- dep lance-graph-rbac normal — crates/lance-graph-consumer-conformance/Cargo.toml:24 CONFIRMED
 
 ## Depended on by
 
@@ -78,12 +78,12 @@ flowchart LR
   n39["lance-graph-callcenter"]
   n44["lance-graph-consumer-conformance"]
   n45["lance-graph-contract"]
-  n58["lance-graph-ogar"]
-  n60["lance-graph-ontology"]
-  n66["lance-graph-rbac"]
+  n60["lance-graph-ogar"]
+  n62["lance-graph-ontology"]
+  n69["lance-graph-rbac"]
   n44 --> n39
   n44 --> n45
-  n44 --> n58
   n44 --> n60
-  n44 --> n66
+  n44 --> n62
+  n44 --> n69
 ```

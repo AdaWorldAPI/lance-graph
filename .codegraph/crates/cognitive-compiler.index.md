@@ -3,7 +3,7 @@
 crate: cognitive-compiler
 path: crates/cognitive-compiler
 workspace: excluded
-digest: d1353bc629a93ad2
+digest: dcea8da5666b9706
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
@@ -13,7 +13,7 @@ Generated; the code is the truth. See ../index.md.
 
 ## Depended on by
 
-- rdep cognitive-stack normal — crates/cognitive-stack/Cargo.toml:41 CONFIRMED
+- rdep cognitive-stack normal — crates/cognitive-stack/Cargo.toml:42 CONFIRMED
 
 ## Public items
 

@@ -3,18 +3,18 @@
 crate: sigker
 path: crates/sigker
 workspace: excluded
-digest: 89300faf088069db
+digest: 5f4983b8710e8811
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep ndarray normal — crates/sigker/Cargo.toml:17 CONFIRMED
+- dep ndarray normal — crates/sigker/Cargo.toml:18 CONFIRMED
 
 ## Depended on by
 
-- rdep jc normal optional — crates/jc/Cargo.toml:22 CONFIRMED
+- rdep jc normal optional — crates/jc/Cargo.toml:23 CONFIRMED
 
 ## Public items
 
@@ -68,7 +68,7 @@ Generated; the code is the truth. See ../index.md.
 - fn Signature::is_empty [pub] — crates/sigker/src/signature.rs:64 CONFIRMED
 - fn signature_truncated [pub] — crates/sigker/src/signature.rs:96 CONFIRMED
 - fn tensor_multiply [pub(crate)] — crates/sigker/src/signature.rs:153 CONFIRMED
-- fn pow_usize [pub(crate)] — crates/sigker/src/signature.rs:199 CONFIRMED
+- fn pow_usize [pub(crate)] — crates/sigker/src/signature.rs:197 CONFIRMED
 
 ## Imports from in-scope crates
 
@@ -88,6 +88,6 @@ Generated from Cargo manifests — extracted relationships only.
 ```mermaid
 flowchart LR
   n32["jc"]
-  n88["sigker"]
-  n32 --> n88
+  n97["sigker"]
+  n32 --> n97
 ```

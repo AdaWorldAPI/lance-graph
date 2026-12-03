@@ -107,8 +107,10 @@ rg -n 'ARTIFACT_MISSING' .codegraph/gaps.tsv                                # cr
 | [lance-graph-dir-sim](crates/lance-graph-dir-sim.index.md) | excluded | crates/lance-graph-dir-sim |
 | [lance-graph-dt64](crates/lance-graph-dt64.index.md) | member | crates/lance-graph-dt64 |
 | [lance-graph-dt64-lance](crates/lance-graph-dt64-lance.index.md) | excluded | crates/lance-graph-dt64-lance |
+| [lance-graph-enrichment](crates/lance-graph-enrichment.index.md) | member | crates/lance-graph-enrichment |
 | [lance-graph-glove-parity](crates/lance-graph-glove-parity.index.md) | excluded | crates/lance-graph-glove-parity |
 | [lance-graph-hydrate](crates/lance-graph-hydrate.index.md) | member | crates/lance-graph-hydrate |
+| [lance-graph-intake](crates/lance-graph-intake.index.md) | member | crates/lance-graph-intake |
 | [lance-graph-lane-fold](crates/lance-graph-lane-fold.index.md) | member | crates/lance-graph-lane-fold |
 | [lance-graph-mailbox-lanes](crates/lance-graph-mailbox-lanes.index.md) | member | crates/lance-graph-mailbox-lanes |
 | [lance-graph-mask-risc](crates/lance-graph-mask-risc.index.md) | member | crates/lance-graph-mask-risc |
@@ -119,6 +121,7 @@ rg -n 'ARTIFACT_MISSING' .codegraph/gaps.tsv                                # cr
 | [lance-graph-onnx](crates/lance-graph-onnx.index.md) | member | crates/lance-graph-onnx |
 | [lance-graph-ontology](crates/lance-graph-ontology.index.md) | member | crates/lance-graph-ontology |
 | [lance-graph-osint](crates/lance-graph-osint.index.md) | excluded | crates/lance-graph-osint |
+| [lance-graph-pg-row](crates/lance-graph-pg-row.index.md) | member | crates/lance-graph-pg-row |
 | [lance-graph-planner](crates/lance-graph-planner.index.md) | member | crates/lance-graph-planner |
 | [lance-graph-python](crates/lance-graph-python.index.md) | excluded | crates/lance-graph-python |
 | [lance-graph-quack](crates/lance-graph-quack.index.md) | member | crates/lance-graph-quack |
@@ -128,17 +131,23 @@ rg -n 'ARTIFACT_MISSING' .codegraph/gaps.tsv                                # cr
 | [lance-graph-report](crates/lance-graph-report.index.md) | member | crates/lance-graph-report |
 | [lance-graph-report-ogar](crates/lance-graph-report-ogar.index.md) | excluded | crates/lance-graph-report-ogar |
 | [lance-graph-sap](crates/lance-graph-sap.index.md) | excluded | crates/lance-graph-sap |
+| [lance-graph-spacy](crates/lance-graph-spacy.index.md) | excluded | crates/lance-graph-spacy |
 | [lance-graph-supervisor](crates/lance-graph-supervisor.index.md) | member | crates/lance-graph-supervisor |
+| [lance-graph-thought-git](crates/lance-graph-thought-git.index.md) | member | crates/lance-graph-thought-git |
 | [lance-graph-turbovec](crates/lance-graph-turbovec.index.md) | excluded | crates/lance-graph-turbovec |
+| [lance-graph-vector](crates/lance-graph-vector.index.md) | member | crates/lance-graph-vector |
+| [lance-graph-vrl](crates/lance-graph-vrl.index.md) | member | crates/lance-graph-vrl |
 | [lance-graph-xlog](crates/lance-graph-xlog.index.md) | member | crates/lance-graph-xlog |
 | [learning](crates/learning.index.md) | excluded | crates/learning |
 | [mork-pathmap-probe](crates/mork-pathmap-probe.index.md) | excluded | crates/mork-pathmap-probe |
 | [neural-debug](crates/neural-debug.index.md) | member | crates/neural-debug |
+| [nnue-dr64-probe](crates/nnue-dr64-probe.index.md) | excluded | crates/nnue-dr64-probe |
 | [ogar-behavior-probe](crates/ogar-behavior-probe.index.md) | excluded | crates/ogar-behavior-probe |
 | [onebrc-probe](crates/onebrc-probe.index.md) | excluded | crates/onebrc-probe |
 | [p64-bridge](crates/p64-bridge.index.md) | excluded | crates/p64-bridge |
 | [perturbation-sim](crates/perturbation-sim.index.md) | excluded | crates/perturbation-sim |
 | [pg-parity-harness](crates/pg-parity-harness.index.md) | member | crates/pg-parity-harness |
+| [pm-tile-fold-probe](crates/pm-tile-fold-probe.index.md) | excluded | crates/pm-tile-fold-probe |
 | [quack-boundary-lab](crates/quack-boundary-lab.index.md) | member | crates/quack-boundary-lab |
 | [quasicryth-research](crates/quasicryth-research.index.md) | excluded | crates/quasicryth-research |
 | [r2il-mask-abi-probe](crates/r2il-mask-abi-probe.index.md) | excluded | crates/r2il-mask-abi-probe |
@@ -153,14 +162,13 @@ rg -n 'ARTIFACT_MISSING' .codegraph/gaps.tsv                                # cr
 | [template-equivalence](crates/template-equivalence.index.md) | excluded | crates/template-equivalence |
 | [template-runtime](crates/template-runtime.index.md) | excluded | crates/template-runtime |
 | [thinking-engine](crates/thinking-engine.index.md) | excluded | crates/thinking-engine |
-| [thought-git-probe](crates/thought-git-probe.index.md) | excluded | crates/thought-git-probe |
 | [tract-harvest-probe](crates/tract-harvest-probe.index.md) | excluded | crates/tract-harvest-probe |
 | [virtual-address-lab](crates/virtual-address-lab.index.md) | member | crates/virtual-address-lab |
 | [weather-poc](crates/weather-poc.index.md) | excluded | crates/weather-poc |
 
 ## Crate dependency diagram
 
-Generated from Cargo manifests — extracted relationships only. Internal `normal` dependencies; only crates with at least one internal edge are drawn (85 of 100).
+Generated from Cargo manifests — extracted relationships only. Internal `normal` dependencies; only crates with at least one internal edge are drawn (92 of 108).
 
 ```mermaid
 flowchart LR
@@ -207,79 +215,86 @@ flowchart LR
   n47["lance-graph-dir-sim"]
   n48["lance-graph-dt64"]
   n49["lance-graph-dt64-lance"]
-  n50["lance-graph-glove-parity"]
-  n51["lance-graph-hydrate"]
-  n52["lance-graph-lane-fold"]
-  n53["lance-graph-mailbox-lanes"]
-  n54["lance-graph-mask-risc"]
-  n55["lance-graph-metta"]
-  n56["lance-graph-nal"]
-  n58["lance-graph-ogar"]
-  n59["lance-graph-onnx"]
-  n60["lance-graph-ontology"]
-  n61["lance-graph-osint"]
-  n62["lance-graph-planner"]
-  n63["lance-graph-python"]
-  n64["lance-graph-quack"]
-  n65["lance-graph-r2il"]
-  n66["lance-graph-rbac"]
-  n67["lance-graph-relalg"]
-  n68["lance-graph-report"]
-  n69["lance-graph-report-ogar"]
-  n70["lance-graph-sap"]
-  n71["lance-graph-supervisor"]
-  n73["lance-graph-xlog"]
-  n74["learning"]
-  n75["mork-pathmap-probe"]
-  n77["ogar-behavior-probe"]
-  n78["onebrc-probe"]
-  n79["p64-bridge"]
-  n80["perturbation-sim"]
-  n82["quack-boundary-lab"]
-  n85["reader-lm"]
-  n88["sigker"]
-  n89["sigma-tier-router"]
-  n90["soa64-u64-lab"]
-  n91["surreal_container"]
-  n92["symbiont"]
-  n93["template-equivalence"]
-  n94["template-runtime"]
-  n95["thinking-engine"]
-  n96["thought-git-probe"]
-  n97["tract-harvest-probe"]
-  n98["virtual-address-lab"]
-  n99["weather-poc"]
+  n50["lance-graph-enrichment"]
+  n51["lance-graph-glove-parity"]
+  n52["lance-graph-hydrate"]
+  n53["lance-graph-intake"]
+  n54["lance-graph-lane-fold"]
+  n55["lance-graph-mailbox-lanes"]
+  n56["lance-graph-mask-risc"]
+  n57["lance-graph-metta"]
+  n58["lance-graph-nal"]
+  n60["lance-graph-ogar"]
+  n61["lance-graph-onnx"]
+  n62["lance-graph-ontology"]
+  n63["lance-graph-osint"]
+  n64["lance-graph-pg-row"]
+  n65["lance-graph-planner"]
+  n66["lance-graph-python"]
+  n67["lance-graph-quack"]
+  n68["lance-graph-r2il"]
+  n69["lance-graph-rbac"]
+  n70["lance-graph-relalg"]
+  n71["lance-graph-report"]
+  n72["lance-graph-report-ogar"]
+  n73["lance-graph-sap"]
+  n75["lance-graph-supervisor"]
+  n76["lance-graph-thought-git"]
+  n78["lance-graph-vector"]
+  n79["lance-graph-vrl"]
+  n80["lance-graph-xlog"]
+  n81["learning"]
+  n82["mork-pathmap-probe"]
+  n84["nnue-dr64-probe"]
+  n85["ogar-behavior-probe"]
+  n86["onebrc-probe"]
+  n87["p64-bridge"]
+  n88["perturbation-sim"]
+  n90["pm-tile-fold-probe"]
+  n91["quack-boundary-lab"]
+  n94["reader-lm"]
+  n97["sigker"]
+  n98["sigma-tier-router"]
+  n99["soa64-u64-lab"]
+  n100["surreal_container"]
+  n101["symbiont"]
+  n102["template-equivalence"]
+  n103["template-runtime"]
+  n104["thinking-engine"]
+  n105["tract-harvest-probe"]
+  n106["virtual-address-lab"]
+  n107["weather-poc"]
   n0 --> n1
   n1 --> n31
   n1 --> n45
   n4 --> n23
   n4 --> n45
   n4 --> n48
-  n4 --> n65
+  n4 --> n68
   n6 --> n48
-  n6 --> n54
+  n6 --> n56
   n7 --> n2
   n7 --> n3
   n7 --> n11
   n7 --> n45
-  n7 --> n60
   n7 --> n62
-  n7 --> n79
-  n7 --> n95
+  n7 --> n65
+  n7 --> n87
+  n7 --> n104
   n8 --> n5
   n8 --> n22
   n8 --> n34
   n8 --> n45
-  n8 --> n58
-  n8 --> n93
-  n8 --> n94
+  n8 --> n60
+  n8 --> n102
+  n8 --> n103
   n9 --> n45
-  n9 --> n54
-  n9 --> n67
-  n9 --> n75
+  n9 --> n56
+  n9 --> n70
+  n9 --> n82
   n10 --> n45
-  n10 --> n54
-  n10 --> n64
+  n10 --> n56
+  n10 --> n67
   n11 --> n43
   n11 --> n45
   n12 --> n3
@@ -287,49 +302,49 @@ flowchart LR
   n12 --> n45
   n13 --> n45
   n13 --> n48
-  n14 --> n54
+  n14 --> n56
   n15 --> n45
   n15 --> n48
-  n15 --> n54
-  n16 --> n62
+  n15 --> n56
+  n16 --> n65
   n17 --> n45
   n17 --> n48
-  n17 --> n54
+  n17 --> n56
   n18 --> n45
   n18 --> n48
   n19 --> n45
   n19 --> n48
-  n19 --> n58
+  n19 --> n60
   n23 --> n45
   n23 --> n48
-  n23 --> n54
-  n23 --> n67
+  n23 --> n56
+  n23 --> n70
   n25 --> n45
   n25 --> n48
-  n25 --> n54
-  n25 --> n64
+  n25 --> n56
+  n25 --> n67
   n27 --> n45
   n27 --> n48
-  n27 --> n54
-  n27 --> n64
+  n27 --> n56
+  n27 --> n67
   n28 --> n1
-  n29 --> n54
-  n29 --> n65
-  n29 --> n67
-  n32 --> n88
+  n29 --> n56
+  n29 --> n68
+  n29 --> n70
+  n32 --> n97
   n33 --> n32
-  n33 --> n54
-  n33 --> n67
+  n33 --> n56
+  n33 --> n70
   n34 --> n1
   n34 --> n2
   n34 --> n40
   n34 --> n43
   n34 --> n45
-  n34 --> n51
-  n34 --> n54
-  n34 --> n62
-  n34 --> n64
+  n34 --> n52
+  n34 --> n56
   n34 --> n65
+  n34 --> n67
+  n34 --> n68
   n36 --> n45
   n37 --> n45
   n38 --> n15
@@ -337,130 +352,161 @@ flowchart LR
   n38 --> n45
   n38 --> n46
   n38 --> n48
-  n38 --> n54
-  n38 --> n64
+  n38 --> n56
+  n38 --> n67
   n39 --> n45
-  n39 --> n60
-  n39 --> n66
+  n39 --> n62
+  n39 --> n69
+  n42 --> n3
   n42 --> n45
   n42 --> n48
-  n42 --> n54
-  n42 --> n64
-  n42 --> n73
+  n42 --> n56
+  n42 --> n67
+  n42 --> n80
   n43 --> n31
   n43 --> n45
   n44 --> n39
   n44 --> n45
-  n44 --> n58
   n44 --> n60
-  n44 --> n66
+  n44 --> n62
+  n44 --> n69
   n46 --> n34
-  n46 --> n54
-  n46 --> n64
+  n46 --> n56
+  n46 --> n67
   n47 --> n45
-  n47 --> n54
-  n47 --> n64
+  n47 --> n48
+  n47 --> n56
+  n47 --> n65
+  n47 --> n67
+  n47 --> n76
   n48 --> n45
   n49 --> n34
   n49 --> n45
   n49 --> n48
-  n49 --> n62
-  n49 --> n71
+  n49 --> n65
+  n49 --> n75
   n50 --> n45
-  n50 --> n58
-  n50 --> n60
-  n50 --> n64
-  n52 --> n45
-  n53 --> n7
+  n50 --> n48
+  n50 --> n53
+  n50 --> n67
+  n50 --> n79
+  n51 --> n45
+  n51 --> n60
+  n51 --> n62
+  n51 --> n67
   n53 --> n45
   n53 --> n48
-  n53 --> n54
+  n53 --> n56
   n53 --> n64
-  n53 --> n65
-  n55 --> n54
-  n55 --> n64
-  n56 --> n45
-  n56 --> n54
-  n56 --> n65
+  n53 --> n67
+  n54 --> n45
+  n55 --> n7
+  n55 --> n45
+  n55 --> n48
+  n55 --> n56
+  n55 --> n67
+  n55 --> n68
+  n57 --> n56
+  n57 --> n67
   n58 --> n45
-  n58 --> n60
+  n58 --> n56
+  n58 --> n68
   n60 --> n45
-  n61 --> n2
-  n61 --> n3
-  n61 --> n11
-  n61 --> n62
-  n61 --> n79
-  n62 --> n2
-  n62 --> n3
+  n60 --> n62
   n62 --> n45
-  n62 --> n79
-  n63 --> n34
+  n63 --> n2
+  n63 --> n3
+  n63 --> n11
+  n63 --> n65
+  n63 --> n87
   n64 --> n45
-  n64 --> n54
+  n64 --> n48
+  n64 --> n56
+  n64 --> n67
+  n65 --> n2
+  n65 --> n3
   n65 --> n45
-  n65 --> n48
-  n65 --> n54
-  n66 --> n45
+  n65 --> n87
+  n66 --> n34
   n67 --> n45
-  n67 --> n54
-  n67 --> n65
+  n67 --> n56
   n68 --> n45
   n68 --> n48
-  n68 --> n54
-  n68 --> n64
+  n68 --> n56
   n69 --> n45
-  n69 --> n68
   n70 --> n45
-  n70 --> n54
-  n70 --> n64
-  n71 --> n39
+  n70 --> n56
+  n70 --> n68
   n71 --> n45
-  n71 --> n62
+  n71 --> n48
+  n71 --> n56
+  n71 --> n67
+  n72 --> n45
+  n72 --> n71
   n73 --> n45
-  n73 --> n48
-  n73 --> n54
-  n73 --> n64
-  n74 --> n45
-  n75 --> n54
-  n77 --> n45
-  n77 --> n48
+  n73 --> n56
+  n73 --> n67
+  n75 --> n39
+  n75 --> n45
+  n75 --> n65
+  n76 --> n45
+  n76 --> n65
   n78 --> n45
-  n79 --> n2
-  n79 --> n3
+  n78 --> n53
+  n78 --> n79
+  n79 --> n45
+  n79 --> n48
+  n79 --> n56
   n80 --> n45
-  n82 --> n45
-  n82 --> n48
-  n82 --> n54
-  n82 --> n64
-  n85 --> n1
-  n89 --> n3
-  n89 --> n45
+  n80 --> n48
+  n80 --> n56
+  n80 --> n67
+  n81 --> n45
+  n82 --> n56
+  n84 --> n3
+  n84 --> n37
+  n84 --> n45
+  n84 --> n65
+  n85 --> n45
+  n85 --> n48
+  n86 --> n45
+  n87 --> n2
+  n87 --> n3
+  n88 --> n45
   n90 --> n45
   n90 --> n48
   n91 --> n45
-  n92 --> n34
-  n92 --> n45
-  n92 --> n58
-  n92 --> n80
-  n95 --> n1
-  n95 --> n3
-  n95 --> n28
-  n95 --> n32
-  n95 --> n45
-  n96 --> n45
-  n97 --> n45
-  n97 --> n59
-  n98 --> n15
+  n91 --> n48
+  n91 --> n56
+  n91 --> n67
+  n94 --> n1
+  n98 --> n3
   n98 --> n45
-  n98 --> n48
-  n98 --> n54
-  n98 --> n64
-  n98 --> n68
   n99 --> n45
+  n99 --> n48
+  n100 --> n45
+  n101 --> n34
+  n101 --> n45
+  n101 --> n60
+  n101 --> n88
+  n104 --> n1
+  n104 --> n3
+  n104 --> n28
+  n104 --> n32
+  n104 --> n45
+  n105 --> n45
+  n105 --> n61
+  n106 --> n15
+  n106 --> n45
+  n106 --> n48
+  n106 --> n56
+  n106 --> n67
+  n106 --> n71
+  n107 --> n45
   classDef shipped fill:#d8f0d8,stroke:#2e7d32,color:#111
   classDef lab fill:#fff3cd,stroke:#a67c00,color:#111
   classDef open fill:#d6e6fa,stroke:#1565c0,color:#111
   classDef gap fill:#fadadd,stroke:#c62828,stroke-dasharray:5 3,color:#111
-  class n1,n7,n15,n34,n36,n38,n39,n40,n44,n45,n46,n48,n51,n52,n53,n54,n59,n60,n62,n64,n65,n66,n68,n71,n73,n82,n89,n91,n98 shipped
-  class n0,n2,n3,n4,n5,n6,n8,n9,n10,n11,n12,n13,n14,n16,n17,n18,n19,n22,n23,n25,n27,n28,n29,n31,n32,n33,n37,n42,n43,n47,n49,n50,n55,n56,n58,n61,n63,n67,n69,n70,n74,n75,n77,n78,n79,n80,n85,n88,n90,n92,n93,n94,n95,n96,n97,n99 lab
+  class n1,n7,n15,n34,n36,n38,n39,n40,n44,n45,n46,n48,n50,n52,n53,n54,n55,n56,n61,n62,n64,n65,n67,n68,n69,n71,n75,n76,n78,n79,n80,n91,n98,n100,n106 shipped
+  class n0,n2,n3,n4,n5,n6,n8,n9,n10,n11,n12,n13,n14,n16,n17,n18,n19,n22,n23,n25,n27,n28,n29,n31,n32,n33,n37,n42,n43,n47,n49,n51,n57,n58,n60,n63,n66,n70,n72,n73,n81,n82,n84,n85,n86,n87,n88,n90,n94,n97,n99,n101,n102,n103,n104,n105,n107 lab
 ```

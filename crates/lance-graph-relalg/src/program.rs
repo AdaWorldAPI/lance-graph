@@ -147,7 +147,7 @@ pub fn run_program(
     let words = words_for(planes.n_rows);
     let mut cost = ProgramCost::default();
     let mut scratch: Vec<Vec<u64>> = vec![vec![0; words]; p.lets.len()];
-    for k in 0..p.lets.len() {
+    for (k, set) in p.lets.iter().enumerate() {
         let (done, rest) = scratch.split_at_mut(k);
         let masks: Vec<&[u64]> = planes
             .masks
@@ -161,7 +161,7 @@ pub fn run_program(
             lanes: planes.lanes,
         };
         let q = Query {
-            rel: from_set(&p.lets[k]),
+            rel: from_set(set),
             measure: Measure::Keep,
         };
         fold(&q, &view, Some(&mut rest[0]), &mut cost)?;

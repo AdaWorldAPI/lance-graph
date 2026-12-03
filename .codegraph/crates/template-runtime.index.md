@@ -3,7 +3,7 @@
 crate: template-runtime
 path: crates/template-runtime
 workspace: excluded
-digest: bbcc57c5bfe7d616
+digest: 19f93d6478f7e3be
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
@@ -13,7 +13,7 @@ Generated; the code is the truth. See ../index.md.
 
 ## Depended on by
 
-- rdep cognitive-stack normal — crates/cognitive-stack/Cargo.toml:39 CONFIRMED
+- rdep cognitive-stack normal — crates/cognitive-stack/Cargo.toml:40 CONFIRMED
 
 ## Public items
 
@@ -52,6 +52,6 @@ Generated from Cargo manifests — extracted relationships only.
 ```mermaid
 flowchart LR
   n8["cognitive-stack"]
-  n94["template-runtime"]
-  n8 --> n94
+  n103["template-runtime"]
+  n8 --> n103
 ```

@@ -3,18 +3,18 @@
 crate: grammar-constraints-probe
 path: crates/grammar-constraints-probe
 workspace: excluded
-digest: 47b89c801f54c93a
+digest: da9f24c8be30e7e1
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep causal-edge dev — crates/grammar-constraints-probe/Cargo.toml:24 CONFIRMED
-- dep lance-graph-contract normal — crates/grammar-constraints-probe/Cargo.toml:18 CONFIRMED
-- dep lance-graph-dt64 normal — crates/grammar-constraints-probe/Cargo.toml:14 CONFIRMED
-- dep lance-graph-mask-risc normal — crates/grammar-constraints-probe/Cargo.toml:16 CONFIRMED
-- dep lance-graph-quack normal — crates/grammar-constraints-probe/Cargo.toml:20 CONFIRMED
+- dep causal-edge dev — crates/grammar-constraints-probe/Cargo.toml:25 CONFIRMED
+- dep lance-graph-contract normal — crates/grammar-constraints-probe/Cargo.toml:19 CONFIRMED
+- dep lance-graph-dt64 normal — crates/grammar-constraints-probe/Cargo.toml:15 CONFIRMED
+- dep lance-graph-mask-risc normal — crates/grammar-constraints-probe/Cargo.toml:17 CONFIRMED
+- dep lance-graph-quack normal — crates/grammar-constraints-probe/Cargo.toml:21 CONFIRMED
 
 ## Depended on by
 
@@ -181,10 +181,10 @@ flowchart LR
   n25["grammar-constraints-probe"]
   n45["lance-graph-contract"]
   n48["lance-graph-dt64"]
-  n54["lance-graph-mask-risc"]
-  n64["lance-graph-quack"]
+  n56["lance-graph-mask-risc"]
+  n67["lance-graph-quack"]
   n25 --> n45
   n25 --> n48
-  n25 --> n54
-  n25 --> n64
+  n25 --> n56
+  n25 --> n67
 ```

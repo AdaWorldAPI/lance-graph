@@ -161,22 +161,20 @@ pub(crate) fn tensor_multiply(a: &Signature, b: &Signature) -> Signature {
     // S^0 * T^0 = 1 * 1 = 1.
     out.levels[0][0] = a.levels[0][0] * b.levels[0][0];
 
-    for k in 1..=depth {
+    for (k, out_level) in out.levels.iter_mut().enumerate().take(depth + 1).skip(1) {
         let len_k = pow_usize(dim, k);
         let mut level_k = vec![0.0; len_k];
         // Sum over splits i + j = k.
-        for i in 0..=k {
+        for (i, a_level) in a.levels.iter().enumerate().take(k + 1) {
             let j = k - i;
             let len_i = pow_usize(dim, i);
             let len_j = pow_usize(dim, j);
             // Outer product a.levels[i] ⊗ b.levels[j] → flat index space of size d^k.
-            for ai in 0..len_i {
-                let av = a.levels[i][ai];
+            for (ai, &av) in a_level.iter().enumerate().take(len_i) {
                 if av == 0.0 {
                     continue;
                 }
-                for bj in 0..len_j {
-                    let bv = b.levels[j][bj];
+                for (bj, &bv) in b.levels[j].iter().enumerate().take(len_j) {
                     if bv == 0.0 {
                         continue;
                     }
@@ -187,7 +185,7 @@ pub(crate) fn tensor_multiply(a: &Signature, b: &Signature) -> Signature {
                 }
             }
         }
-        out.levels[k] = level_k;
+        *out_level = level_k;
     }
     out
 }

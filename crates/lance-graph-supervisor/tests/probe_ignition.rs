@@ -490,8 +490,8 @@ mod probe_ignition {
         }
         owner.set_populated(verses.len());
         owner.tick(); // cycle 0 -> 1, mirrors blw_fusion.rs:728.
-        for r in 0..firing_rows {
-            owner.energy[r] = FIRE_ENERGY;
+        for e in owner.energy.iter_mut().take(firing_rows) {
+            *e = FIRE_ENERGY;
         }
         owner
     }

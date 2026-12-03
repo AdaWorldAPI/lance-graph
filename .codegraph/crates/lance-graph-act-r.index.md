@@ -3,7 +3,7 @@
 crate: lance-graph-act-r
 path: crates/lance-graph-act-r
 workspace: excluded
-digest: 0c2f32f659748109
+digest: 8c1df0732ed33ddc
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
@@ -16,12 +16,14 @@ Generated; the code is the truth. See ../index.md.
 
 ## Public items
 
-- struct Snapshot [pub] — crates/lance-graph-act-r/src/lib.rs:17 CONFIRMED
-- struct Candidate [pub] — crates/lance-graph-act-r/src/lib.rs:24 CONFIRMED
-- struct Decision [pub] — crates/lance-graph-act-r/src/lib.rs:38 CONFIRMED
-- enum Refusal [pub] — crates/lance-graph-act-r/src/lib.rs:46 CONFIRMED
-- fn arbitrate [pub] — crates/lance-graph-act-r/src/lib.rs:66 CONFIRMED
-- fn witness_matches [pub] — crates/lance-graph-act-r/src/lib.rs:103 CONFIRMED
+- const LANES [pub] — crates/lance-graph-act-r/src/lib.rs:23 CONFIRMED
+- const W0 [pub] — crates/lance-graph-act-r/src/lib.rs:26 CONFIRMED
+- struct Snapshot [pub] — crates/lance-graph-act-r/src/lib.rs:34 CONFIRMED
+- struct Lanes [pub] — crates/lance-graph-act-r/src/lib.rs:43 CONFIRMED
+- struct Decision [pub] — crates/lance-graph-act-r/src/lib.rs:63 CONFIRMED
+- enum Refusal [pub] — crates/lance-graph-act-r/src/lib.rs:72 CONFIRMED
+- fn arbitrate [pub] — crates/lance-graph-act-r/src/lib.rs:119 CONFIRMED
+- fn witness_matches [pub] — crates/lance-graph-act-r/src/lib.rs:169 CONFIRMED
 
 ## Imports from in-scope crates
 

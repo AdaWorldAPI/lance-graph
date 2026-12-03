@@ -3,15 +3,15 @@
 crate: dto-class-check
 path: tools/dto-class-check
 workspace: member
-digest: 2767f7b327d59326
+digest: ecf06ae16fc6afaa
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep syn normal — tools/dto-class-check/Cargo.toml:13 CONFIRMED
-- dep walkdir normal — tools/dto-class-check/Cargo.toml:14 CONFIRMED
+- dep syn normal — tools/dto-class-check/Cargo.toml:14 CONFIRMED
+- dep walkdir normal — tools/dto-class-check/Cargo.toml:15 CONFIRMED
 
 ## Depended on by
 

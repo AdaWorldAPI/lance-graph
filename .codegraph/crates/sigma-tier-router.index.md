@@ -3,15 +3,15 @@
 crate: sigma-tier-router
 path: crates/sigma-tier-router
 workspace: member
-digest: 70d2c505687cfc4c
+digest: 40944f8f04bc8ff6
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep causal-edge normal — crates/sigma-tier-router/Cargo.toml:8 CONFIRMED
-- dep lance-graph-contract normal — crates/sigma-tier-router/Cargo.toml:9 CONFIRMED
+- dep causal-edge normal — crates/sigma-tier-router/Cargo.toml:9 CONFIRMED
+- dep lance-graph-contract normal — crates/sigma-tier-router/Cargo.toml:10 CONFIRMED
 
 ## Depended on by
 
@@ -58,7 +58,7 @@ Generated from Cargo manifests — extracted relationships only.
 flowchart LR
   n3["causal-edge"]
   n45["lance-graph-contract"]
-  n89["sigma-tier-router"]
-  n89 --> n3
-  n89 --> n45
+  n98["sigma-tier-router"]
+  n98 --> n3
+  n98 --> n45
 ```

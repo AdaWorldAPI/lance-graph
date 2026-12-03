@@ -3,23 +3,23 @@
 crate: virtual-address-lab
 path: crates/virtual-address-lab
 workspace: member
-digest: 62cdee8010a1cdf1
+digest: fe4053abf758f272
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep causal-edge dev — crates/virtual-address-lab/Cargo.toml:22 CONFIRMED
-- dep cognitive-shader-driver dev — crates/virtual-address-lab/Cargo.toml:21 CONFIRMED
-- dep dr256-ternlog-lab normal — crates/virtual-address-lab/Cargo.toml:17 CONFIRMED
-- dep lance-graph-contract normal — crates/virtual-address-lab/Cargo.toml:9 CONFIRMED
-- dep lance-graph-dt64 normal — crates/virtual-address-lab/Cargo.toml:10 CONFIRMED
-- dep lance-graph-mailbox-lanes dev — crates/virtual-address-lab/Cargo.toml:24 CONFIRMED
-- dep lance-graph-mask-risc normal — crates/virtual-address-lab/Cargo.toml:11 CONFIRMED
-- dep lance-graph-quack normal — crates/virtual-address-lab/Cargo.toml:12 CONFIRMED
-- dep lance-graph-r2il dev — crates/virtual-address-lab/Cargo.toml:25 CONFIRMED
-- dep lance-graph-report normal — crates/virtual-address-lab/Cargo.toml:14 CONFIRMED
+- dep causal-edge dev — crates/virtual-address-lab/Cargo.toml:23 CONFIRMED
+- dep cognitive-shader-driver dev — crates/virtual-address-lab/Cargo.toml:22 CONFIRMED
+- dep dr256-ternlog-lab normal — crates/virtual-address-lab/Cargo.toml:18 CONFIRMED
+- dep lance-graph-contract normal — crates/virtual-address-lab/Cargo.toml:10 CONFIRMED
+- dep lance-graph-dt64 normal — crates/virtual-address-lab/Cargo.toml:11 CONFIRMED
+- dep lance-graph-mailbox-lanes dev — crates/virtual-address-lab/Cargo.toml:25 CONFIRMED
+- dep lance-graph-mask-risc normal — crates/virtual-address-lab/Cargo.toml:12 CONFIRMED
+- dep lance-graph-quack normal — crates/virtual-address-lab/Cargo.toml:13 CONFIRMED
+- dep lance-graph-r2il dev — crates/virtual-address-lab/Cargo.toml:26 CONFIRMED
+- dep lance-graph-report normal — crates/virtual-address-lab/Cargo.toml:15 CONFIRMED
 
 ## Depended on by
 
@@ -244,14 +244,14 @@ flowchart LR
   n15["dr256-ternlog-lab"]
   n45["lance-graph-contract"]
   n48["lance-graph-dt64"]
-  n54["lance-graph-mask-risc"]
-  n64["lance-graph-quack"]
-  n68["lance-graph-report"]
-  n98["virtual-address-lab"]
-  n98 --> n15
-  n98 --> n45
-  n98 --> n48
-  n98 --> n54
-  n98 --> n64
-  n98 --> n68
+  n56["lance-graph-mask-risc"]
+  n67["lance-graph-quack"]
+  n71["lance-graph-report"]
+  n106["virtual-address-lab"]
+  n106 --> n15
+  n106 --> n45
+  n106 --> n48
+  n106 --> n56
+  n106 --> n67
+  n106 --> n71
 ```

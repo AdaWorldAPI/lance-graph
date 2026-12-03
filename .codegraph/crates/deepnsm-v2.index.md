@@ -3,23 +3,23 @@
 crate: deepnsm-v2
 path: crates/deepnsm-v2
 workspace: excluded
-digest: 18622ced3a73a5b2
+digest: 88c568f8989e75d2
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep causal-edge normal — crates/deepnsm-v2/Cargo.toml:32 CONFIRMED
-- dep lance-graph-arm-discovery normal — crates/deepnsm-v2/Cargo.toml:35 CONFIRMED
-- dep lance-graph-contract normal — crates/deepnsm-v2/Cargo.toml:29 CONFIRMED
-- dep frostem dev — crates/deepnsm-v2/Cargo.toml:50 CONFIRMED
-- dep serde_json dev — crates/deepnsm-v2/Cargo.toml:47 CONFIRMED
+- dep causal-edge normal — crates/deepnsm-v2/Cargo.toml:33 CONFIRMED
+- dep lance-graph-arm-discovery normal — crates/deepnsm-v2/Cargo.toml:36 CONFIRMED
+- dep lance-graph-contract normal — crates/deepnsm-v2/Cargo.toml:30 CONFIRMED
+- dep frostem dev — crates/deepnsm-v2/Cargo.toml:51 CONFIRMED
+- dep serde_json dev — crates/deepnsm-v2/Cargo.toml:48 CONFIRMED
 
 ## Depended on by
 
-- rdep cognitive-shader-driver dev — crates/cognitive-shader-driver/Cargo.toml:301 CONFIRMED
-- rdep lance-graph-quack dev — crates/lance-graph-quack/Cargo.toml:30 CONFIRMED
+- rdep cognitive-shader-driver dev — crates/cognitive-shader-driver/Cargo.toml:304 CONFIRMED
+- rdep lance-graph-quack dev — crates/lance-graph-quack/Cargo.toml:31 CONFIRMED
 
 ## Public items
 

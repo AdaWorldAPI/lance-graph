@@ -3,21 +3,22 @@
 crate: cognitive-shader-driver
 path: crates/cognitive-shader-driver
 workspace: member
-digest: e8ca32e1654c0483
+digest: bf588eb890240ea3
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep bgz-tensor dev — crates/cognitive-shader-driver/Cargo.toml:298 CONFIRMED
+- dep bgz-tensor dev — crates/cognitive-shader-driver/Cargo.toml:301 CONFIRMED
 - dep bgz17 normal — crates/cognitive-shader-driver/Cargo.toml:236 CONFIRMED
 - dep causal-edge normal — crates/cognitive-shader-driver/Cargo.toml:237 CONFIRMED
 - dep deepnsm normal optional — crates/cognitive-shader-driver/Cargo.toml:262 CONFIRMED
-- dep deepnsm-v2 dev — crates/cognitive-shader-driver/Cargo.toml:301 CONFIRMED
+- dep deepnsm-v2 dev — crates/cognitive-shader-driver/Cargo.toml:304 CONFIRMED
 - dep lance-graph-contract normal — crates/cognitive-shader-driver/Cargo.toml:230 CONFIRMED
 - dep lance-graph-ontology normal — crates/cognitive-shader-driver/Cargo.toml:234 CONFIRMED
 - dep lance-graph-planner normal optional — crates/cognitive-shader-driver/Cargo.toml:248 CONFIRMED
+- dep lance-graph-thought-git dev — crates/cognitive-shader-driver/Cargo.toml:298 CONFIRMED
 - dep p64-bridge normal — crates/cognitive-shader-driver/Cargo.toml:235 CONFIRMED
 - dep thinking-engine normal optional — crates/cognitive-shader-driver/Cargo.toml:242 CONFIRMED
 - dep axum normal optional — crates/cognitive-shader-driver/Cargo.toml:253 CONFIRMED
@@ -33,10 +34,10 @@ Generated; the code is the truth. See ../index.md.
 
 ## Depended on by
 
-- rdep lance-graph-mailbox-lanes normal — crates/lance-graph-mailbox-lanes/Cargo.toml:9 CONFIRMED
-- rdep lance-graph-planner dev — crates/lance-graph-planner/Cargo.toml:78 CONFIRMED
-- rdep lance-graph-supervisor dev — crates/lance-graph-supervisor/Cargo.toml:61 CONFIRMED
-- rdep virtual-address-lab dev — crates/virtual-address-lab/Cargo.toml:21 CONFIRMED
+- rdep lance-graph-mailbox-lanes normal — crates/lance-graph-mailbox-lanes/Cargo.toml:10 CONFIRMED
+- rdep lance-graph-planner dev — crates/lance-graph-planner/Cargo.toml:79 CONFIRMED
+- rdep lance-graph-supervisor dev — crates/lance-graph-supervisor/Cargo.toml:62 CONFIRMED
+- rdep virtual-address-lab dev — crates/virtual-address-lab/Cargo.toml:22 CONFIRMED
 
 ## Public items
 
@@ -371,18 +372,18 @@ flowchart LR
   n7["cognitive-shader-driver"]
   n11["deepnsm"]
   n45["lance-graph-contract"]
-  n53["lance-graph-mailbox-lanes"]
-  n60["lance-graph-ontology"]
-  n62["lance-graph-planner"]
-  n79["p64-bridge"]
-  n95["thinking-engine"]
+  n55["lance-graph-mailbox-lanes"]
+  n62["lance-graph-ontology"]
+  n65["lance-graph-planner"]
+  n87["p64-bridge"]
+  n104["thinking-engine"]
   n7 --> n2
   n7 --> n3
   n7 --> n11
   n7 --> n45
-  n7 --> n60
   n7 --> n62
-  n7 --> n79
-  n7 --> n95
-  n53 --> n7
+  n7 --> n65
+  n7 --> n87
+  n7 --> n104
+  n55 --> n7
 ```

@@ -3,19 +3,19 @@
 crate: perturbation-sim
 path: crates/perturbation-sim
 workspace: excluded
-digest: b98b8bb21938438d
+digest: 769eefeedc6f9871
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep lance-graph-contract normal optional — crates/perturbation-sim/Cargo.toml:30 CONFIRMED
-- dep ndarray normal optional — crates/perturbation-sim/Cargo.toml:37 CONFIRMED
+- dep lance-graph-contract normal optional — crates/perturbation-sim/Cargo.toml:31 CONFIRMED
+- dep ndarray normal optional — crates/perturbation-sim/Cargo.toml:38 CONFIRMED
 
 ## Depended on by
 
-- rdep symbiont normal — crates/symbiont/Cargo.toml:38 CONFIRMED
+- rdep symbiont normal — crates/symbiont/Cargo.toml:39 CONFIRMED
 
 ## Public items
 
@@ -239,8 +239,8 @@ Generated from Cargo manifests — extracted relationships only.
 ```mermaid
 flowchart LR
   n45["lance-graph-contract"]
-  n80["perturbation-sim"]
-  n92["symbiont"]
-  n80 --> n45
-  n92 --> n80
+  n88["perturbation-sim"]
+  n101["symbiont"]
+  n88 --> n45
+  n101 --> n88
 ```

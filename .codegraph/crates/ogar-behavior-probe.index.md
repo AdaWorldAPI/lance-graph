@@ -3,19 +3,19 @@
 crate: ogar-behavior-probe
 path: crates/ogar-behavior-probe
 workspace: excluded
-digest: 5639497d40da38ef
+digest: 9c3d3532f8c16e86
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep lance-graph-contract normal — crates/ogar-behavior-probe/Cargo.toml:22 CONFIRMED
-- dep lance-graph-dt64 normal — crates/ogar-behavior-probe/Cargo.toml:21 CONFIRMED
-- dep ogar-from-ruff normal — crates/ogar-behavior-probe/Cargo.toml:20 CONFIRMED
-- dep ogar-loco normal — crates/ogar-behavior-probe/Cargo.toml:19 CONFIRMED
-- dep ogar-vocab normal — crates/ogar-behavior-probe/Cargo.toml:18 CONFIRMED
-- dep ruff_python_spo normal — crates/ogar-behavior-probe/Cargo.toml:25 CONFIRMED
+- dep lance-graph-contract normal — crates/ogar-behavior-probe/Cargo.toml:23 CONFIRMED
+- dep lance-graph-dt64 normal — crates/ogar-behavior-probe/Cargo.toml:22 CONFIRMED
+- dep ogar-from-ruff normal — crates/ogar-behavior-probe/Cargo.toml:21 CONFIRMED
+- dep ogar-loco normal — crates/ogar-behavior-probe/Cargo.toml:20 CONFIRMED
+- dep ogar-vocab normal — crates/ogar-behavior-probe/Cargo.toml:19 CONFIRMED
+- dep ruff_python_spo normal — crates/ogar-behavior-probe/Cargo.toml:26 CONFIRMED
 
 ## Depended on by
 
@@ -71,7 +71,7 @@ Generated from Cargo manifests — extracted relationships only.
 flowchart LR
   n45["lance-graph-contract"]
   n48["lance-graph-dt64"]
-  n77["ogar-behavior-probe"]
-  n77 --> n45
-  n77 --> n48
+  n85["ogar-behavior-probe"]
+  n85 --> n45
+  n85 --> n48
 ```

@@ -1,0 +1,7 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# CodeRabbit reviews and comments, but it never gates a pull request: it posts no
+# commit status or check, so a review that is skipped (draft), rate-limited or
+# unfinished cannot mark a PR as failing. The test workflows are the gate.
+reviews:
+  commit_status: false
+  fail_commit_status: false

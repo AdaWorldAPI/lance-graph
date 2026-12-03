@@ -3,27 +3,27 @@
 crate: lance-graph-relalg
 path: crates/lance-graph-relalg
 workspace: excluded
-digest: 7534be0bf7b60fda
+digest: 6d360aef63cddc8d
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep lance-graph-contract normal — crates/lance-graph-relalg/Cargo.toml:23 CONFIRMED
-- dep lance-graph-mask-risc normal — crates/lance-graph-relalg/Cargo.toml:15 CONFIRMED
-- dep lance-graph-r2il normal — crates/lance-graph-relalg/Cargo.toml:17 CONFIRMED
-- dep ogar-loco normal — crates/lance-graph-relalg/Cargo.toml:19 CONFIRMED
-- dep ogar-r2il normal — crates/lance-graph-relalg/Cargo.toml:20 CONFIRMED
+- dep lance-graph-contract normal — crates/lance-graph-relalg/Cargo.toml:24 CONFIRMED
+- dep lance-graph-mask-risc normal — crates/lance-graph-relalg/Cargo.toml:16 CONFIRMED
+- dep lance-graph-r2il normal — crates/lance-graph-relalg/Cargo.toml:18 CONFIRMED
+- dep ogar-loco normal — crates/lance-graph-relalg/Cargo.toml:20 CONFIRMED
+- dep ogar-r2il normal — crates/lance-graph-relalg/Cargo.toml:21 CONFIRMED
 
 ## Depended on by
 
-- rdep crepe-plan-probe normal — crates/crepe-plan-probe/Cargo.toml:20 CONFIRMED
-- rdep drf-focus-probe dev — crates/drf-focus-probe/Cargo.toml:33 CONFIRMED
-- rdep foundry-parity-lab normal — crates/foundry-parity-lab/Cargo.toml:26 CONFIRMED
-- rdep holo-h14d-probe normal — crates/holo-h14d-probe/Cargo.toml:16 CONFIRMED
-- rdep jc-batch-probe normal — crates/jc-batch-probe/Cargo.toml:14 CONFIRMED
-- rdep lance-graph-onnx dev — crates/lance-graph-onnx/Cargo.toml:19 CONFIRMED
+- rdep crepe-plan-probe normal — crates/crepe-plan-probe/Cargo.toml:21 CONFIRMED
+- rdep drf-focus-probe dev — crates/drf-focus-probe/Cargo.toml:34 CONFIRMED
+- rdep foundry-parity-lab normal — crates/foundry-parity-lab/Cargo.toml:27 CONFIRMED
+- rdep holo-h14d-probe normal — crates/holo-h14d-probe/Cargo.toml:17 CONFIRMED
+- rdep jc-batch-probe normal — crates/jc-batch-probe/Cargo.toml:15 CONFIRMED
+- rdep lance-graph-onnx dev — crates/lance-graph-onnx/Cargo.toml:20 CONFIRMED
 
 ## Public items
 
@@ -107,14 +107,14 @@ flowchart LR
   n29["holo-h14d-probe"]
   n33["jc-batch-probe"]
   n45["lance-graph-contract"]
-  n54["lance-graph-mask-risc"]
-  n65["lance-graph-r2il"]
-  n67["lance-graph-relalg"]
-  n9 --> n67
-  n23 --> n67
-  n29 --> n67
-  n33 --> n67
-  n67 --> n45
-  n67 --> n54
-  n67 --> n65
+  n56["lance-graph-mask-risc"]
+  n68["lance-graph-r2il"]
+  n70["lance-graph-relalg"]
+  n9 --> n70
+  n23 --> n70
+  n29 --> n70
+  n33 --> n70
+  n70 --> n45
+  n70 --> n56
+  n70 --> n68
 ```

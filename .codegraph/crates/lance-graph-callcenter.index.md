@@ -3,41 +3,41 @@
 crate: lance-graph-callcenter
 path: crates/lance-graph-callcenter
 workspace: member
-digest: 41a65d38ac70bc87
+digest: 7e92b917735526ed
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep lance-graph-contract normal — crates/lance-graph-callcenter/Cargo.toml:12 CONFIRMED
-- dep lance-graph-ontology normal — crates/lance-graph-callcenter/Cargo.toml:18 CONFIRMED
-- dep lance-graph-rbac normal — crates/lance-graph-callcenter/Cargo.toml:21 CONFIRMED
-- dep arrow normal optional — crates/lance-graph-callcenter/Cargo.toml:27 CONFIRMED
-- dep arrow-array normal optional — crates/lance-graph-callcenter/Cargo.toml:50 CONFIRMED
-- dep arrow-schema normal optional — crates/lance-graph-callcenter/Cargo.toml:51 CONFIRMED
-- dep async-trait normal — crates/lance-graph-callcenter/Cargo.toml:66 CONFIRMED
-- dep axum normal optional — crates/lance-graph-callcenter/Cargo.toml:60 CONFIRMED
-- dep chrono normal optional — crates/lance-graph-callcenter/Cargo.toml:45 CONFIRMED
-- dep clap normal optional — crates/lance-graph-callcenter/Cargo.toml:54 CONFIRMED
-- dep datafusion normal optional — crates/lance-graph-callcenter/Cargo.toml:35 CONFIRMED
-- dep flate2 normal optional — crates/lance-graph-callcenter/Cargo.toml:46 CONFIRMED
-- dep futures normal optional — crates/lance-graph-callcenter/Cargo.toml:57 CONFIRMED
-- dep lance normal optional — crates/lance-graph-callcenter/Cargo.toml:28 CONFIRMED
-- dep log normal — crates/lance-graph-callcenter/Cargo.toml:14 CONFIRMED
-- dep serde normal optional — crates/lance-graph-callcenter/Cargo.toml:40 CONFIRMED
-- dep serde_json normal optional — crates/lance-graph-callcenter/Cargo.toml:41 CONFIRMED
-- dep syn build — crates/lance-graph-callcenter/Cargo.toml:127 CONFIRMED
-- dep thiserror normal — crates/lance-graph-callcenter/Cargo.toml:22 CONFIRMED
-- dep tokio dev — crates/lance-graph-callcenter/Cargo.toml:130 CONFIRMED
-- dep tokio normal optional — crates/lance-graph-callcenter/Cargo.toml:38 CONFIRMED
-- dep tokio-tungstenite normal optional — crates/lance-graph-callcenter/Cargo.toml:39 CONFIRMED
-- dep tower-http normal optional — crates/lance-graph-callcenter/Cargo.toml:61 CONFIRMED
+- dep lance-graph-contract normal — crates/lance-graph-callcenter/Cargo.toml:13 CONFIRMED
+- dep lance-graph-ontology normal — crates/lance-graph-callcenter/Cargo.toml:19 CONFIRMED
+- dep lance-graph-rbac normal — crates/lance-graph-callcenter/Cargo.toml:22 CONFIRMED
+- dep arrow normal optional — crates/lance-graph-callcenter/Cargo.toml:28 CONFIRMED
+- dep arrow-array normal optional — crates/lance-graph-callcenter/Cargo.toml:51 CONFIRMED
+- dep arrow-schema normal optional — crates/lance-graph-callcenter/Cargo.toml:52 CONFIRMED
+- dep async-trait normal — crates/lance-graph-callcenter/Cargo.toml:67 CONFIRMED
+- dep axum normal optional — crates/lance-graph-callcenter/Cargo.toml:61 CONFIRMED
+- dep chrono normal optional — crates/lance-graph-callcenter/Cargo.toml:46 CONFIRMED
+- dep clap normal optional — crates/lance-graph-callcenter/Cargo.toml:55 CONFIRMED
+- dep datafusion normal optional — crates/lance-graph-callcenter/Cargo.toml:36 CONFIRMED
+- dep flate2 normal optional — crates/lance-graph-callcenter/Cargo.toml:47 CONFIRMED
+- dep futures normal optional — crates/lance-graph-callcenter/Cargo.toml:58 CONFIRMED
+- dep lance normal optional — crates/lance-graph-callcenter/Cargo.toml:29 CONFIRMED
+- dep log normal — crates/lance-graph-callcenter/Cargo.toml:15 CONFIRMED
+- dep serde normal optional — crates/lance-graph-callcenter/Cargo.toml:41 CONFIRMED
+- dep serde_json normal optional — crates/lance-graph-callcenter/Cargo.toml:42 CONFIRMED
+- dep syn build — crates/lance-graph-callcenter/Cargo.toml:128 CONFIRMED
+- dep thiserror normal — crates/lance-graph-callcenter/Cargo.toml:23 CONFIRMED
+- dep tokio dev — crates/lance-graph-callcenter/Cargo.toml:131 CONFIRMED
+- dep tokio normal optional — crates/lance-graph-callcenter/Cargo.toml:39 CONFIRMED
+- dep tokio-tungstenite normal optional — crates/lance-graph-callcenter/Cargo.toml:40 CONFIRMED
+- dep tower-http normal optional — crates/lance-graph-callcenter/Cargo.toml:62 CONFIRMED
 
 ## Depended on by
 
-- rdep lance-graph-consumer-conformance normal — crates/lance-graph-consumer-conformance/Cargo.toml:14 CONFIRMED
-- rdep lance-graph-supervisor normal — crates/lance-graph-supervisor/Cargo.toml:13 CONFIRMED
+- rdep lance-graph-consumer-conformance normal — crates/lance-graph-consumer-conformance/Cargo.toml:15 CONFIRMED
+- rdep lance-graph-supervisor normal — crates/lance-graph-supervisor/Cargo.toml:14 CONFIRMED
 
 ## Public items
 
@@ -366,12 +366,12 @@ flowchart LR
   n39["lance-graph-callcenter"]
   n44["lance-graph-consumer-conformance"]
   n45["lance-graph-contract"]
-  n60["lance-graph-ontology"]
-  n66["lance-graph-rbac"]
-  n71["lance-graph-supervisor"]
+  n62["lance-graph-ontology"]
+  n69["lance-graph-rbac"]
+  n75["lance-graph-supervisor"]
   n39 --> n45
-  n39 --> n60
-  n39 --> n66
+  n39 --> n62
+  n39 --> n69
   n44 --> n39
-  n71 --> n39
+  n75 --> n39
 ```

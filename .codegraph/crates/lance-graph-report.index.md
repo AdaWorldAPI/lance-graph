@@ -3,24 +3,24 @@
 crate: lance-graph-report
 path: crates/lance-graph-report
 workspace: member
-digest: c6ca9fc0a8f30162
+digest: 3f183f03b1e5137f
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep lance-graph-contract normal — crates/lance-graph-report/Cargo.toml:17 CONFIRMED
-- dep lance-graph-dt64 normal — crates/lance-graph-report/Cargo.toml:20 CONFIRMED
-- dep lance-graph-mask-risc normal — crates/lance-graph-report/Cargo.toml:15 CONFIRMED
-- dep lance-graph-quack normal — crates/lance-graph-report/Cargo.toml:14 CONFIRMED
+- dep lance-graph-contract normal — crates/lance-graph-report/Cargo.toml:18 CONFIRMED
+- dep lance-graph-dt64 normal — crates/lance-graph-report/Cargo.toml:21 CONFIRMED
+- dep lance-graph-mask-risc normal — crates/lance-graph-report/Cargo.toml:16 CONFIRMED
+- dep lance-graph-quack normal — crates/lance-graph-report/Cargo.toml:15 CONFIRMED
 
 ## Depended on by
 
-- rdep lance-graph-lane-fold dev — crates/lance-graph-lane-fold/Cargo.toml:11 CONFIRMED
-- rdep lance-graph-mailbox-lanes dev — crates/lance-graph-mailbox-lanes/Cargo.toml:21 CONFIRMED
-- rdep lance-graph-report-ogar normal — crates/lance-graph-report-ogar/Cargo.toml:30 CONFIRMED
-- rdep virtual-address-lab normal — crates/virtual-address-lab/Cargo.toml:14 CONFIRMED
+- rdep lance-graph-lane-fold dev — crates/lance-graph-lane-fold/Cargo.toml:12 CONFIRMED
+- rdep lance-graph-mailbox-lanes dev — crates/lance-graph-mailbox-lanes/Cargo.toml:22 CONFIRMED
+- rdep lance-graph-report-ogar normal — crates/lance-graph-report-ogar/Cargo.toml:31 CONFIRMED
+- rdep virtual-address-lab normal — crates/virtual-address-lab/Cargo.toml:15 CONFIRMED
 
 ## Public items
 
@@ -312,15 +312,15 @@ Generated from Cargo manifests — extracted relationships only.
 flowchart LR
   n45["lance-graph-contract"]
   n48["lance-graph-dt64"]
-  n54["lance-graph-mask-risc"]
-  n64["lance-graph-quack"]
-  n68["lance-graph-report"]
-  n69["lance-graph-report-ogar"]
-  n98["virtual-address-lab"]
-  n68 --> n45
-  n68 --> n48
-  n68 --> n54
-  n68 --> n64
-  n69 --> n68
-  n98 --> n68
+  n56["lance-graph-mask-risc"]
+  n67["lance-graph-quack"]
+  n71["lance-graph-report"]
+  n72["lance-graph-report-ogar"]
+  n106["virtual-address-lab"]
+  n71 --> n45
+  n71 --> n48
+  n71 --> n56
+  n71 --> n67
+  n72 --> n71
+  n106 --> n71
 ```

@@ -3,17 +3,17 @@
 crate: d-diamond-1-probe
 path: crates/d-diamond-1-probe
 workspace: excluded
-digest: 98a7cd6d39e6f983
+digest: f6ca1e9bd111737f
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep lance-graph-contract normal — crates/d-diamond-1-probe/Cargo.toml:16 CONFIRMED
-- dep lance-graph-mask-risc normal — crates/d-diamond-1-probe/Cargo.toml:18 CONFIRMED
-- dep lance-graph-quack normal — crates/d-diamond-1-probe/Cargo.toml:17 CONFIRMED
-- dep ndarray normal — crates/d-diamond-1-probe/Cargo.toml:19 CONFIRMED
+- dep lance-graph-contract normal — crates/d-diamond-1-probe/Cargo.toml:17 CONFIRMED
+- dep lance-graph-mask-risc normal — crates/d-diamond-1-probe/Cargo.toml:19 CONFIRMED
+- dep lance-graph-quack normal — crates/d-diamond-1-probe/Cargo.toml:18 CONFIRMED
+- dep ndarray normal — crates/d-diamond-1-probe/Cargo.toml:20 CONFIRMED
 
 ## Depended on by
 
@@ -103,9 +103,9 @@ Generated from Cargo manifests — extracted relationships only.
 flowchart LR
   n10["d-diamond-1-probe"]
   n45["lance-graph-contract"]
-  n54["lance-graph-mask-risc"]
-  n64["lance-graph-quack"]
+  n56["lance-graph-mask-risc"]
+  n67["lance-graph-quack"]
   n10 --> n45
-  n10 --> n54
-  n10 --> n64
+  n10 --> n56
+  n10 --> n67
 ```

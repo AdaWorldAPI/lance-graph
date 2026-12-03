@@ -3,23 +3,23 @@
 crate: mork-pathmap-probe
 path: crates/mork-pathmap-probe
 workspace: excluded
-digest: 131fa9e0639e7027
+digest: 3f398c1df14735cc
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep lance-graph-mask-risc normal — crates/mork-pathmap-probe/Cargo.toml:37 CONFIRMED
-- dep arrow-buffer normal — crates/mork-pathmap-probe/Cargo.toml:44 CONFIRMED
-- dep mork normal — crates/mork-pathmap-probe/Cargo.toml:32 CONFIRMED
-- dep mork-expr normal — crates/mork-pathmap-probe/Cargo.toml:33 CONFIRMED
-- dep ndarray normal — crates/mork-pathmap-probe/Cargo.toml:41 CONFIRMED
-- dep pathmap normal — crates/mork-pathmap-probe/Cargo.toml:34 CONFIRMED
+- dep lance-graph-mask-risc normal — crates/mork-pathmap-probe/Cargo.toml:38 CONFIRMED
+- dep arrow-buffer normal — crates/mork-pathmap-probe/Cargo.toml:45 CONFIRMED
+- dep mork normal — crates/mork-pathmap-probe/Cargo.toml:33 CONFIRMED
+- dep mork-expr normal — crates/mork-pathmap-probe/Cargo.toml:34 CONFIRMED
+- dep ndarray normal — crates/mork-pathmap-probe/Cargo.toml:42 CONFIRMED
+- dep pathmap normal — crates/mork-pathmap-probe/Cargo.toml:35 CONFIRMED
 
 ## Depended on by
 
-- rdep crepe-plan-probe normal — crates/crepe-plan-probe/Cargo.toml:24 CONFIRMED
+- rdep crepe-plan-probe normal — crates/crepe-plan-probe/Cargo.toml:25 CONFIRMED
 
 ## Public items
 
@@ -202,27 +202,27 @@ Generated; the code is the truth. See ../index.md.
 - fn FocusLanes::load [pub] — crates/mork-pathmap-probe/src/rmap.rs:935 CONFIRMED
 - fn FocusLanes::bytes [pub] — crates/mork-pathmap-probe/src/rmap.rs:945 CONFIRMED
 - fn FocusLanes::count [pub] — crates/mork-pathmap-probe/src/rmap.rs:951 CONFIRMED
-- fn rebind [pub] — crates/mork-pathmap-probe/src/rmap.rs:994 CONFIRMED
-- fn Csr::edge_set [pub] — crates/mork-pathmap-probe/src/rmap.rs:1092 CONFIRMED
-- fn Csr::escape_set [pub] — crates/mork-pathmap-probe/src/rmap.rs:1104 CONFIRMED
-- enum Ordering [pub] — crates/mork-pathmap-probe/src/rmap.rs:1118 CONFIRMED
-- struct FocusMask [pub] — crates/mork-pathmap-probe/src/rmap.rs:1127 CONFIRMED
-- fn FocusMask::over [pub] — crates/mork-pathmap-probe/src/rmap.rs:1134 CONFIRMED
-- struct Places [pub] — crates/mork-pathmap-probe/src/rmap.rs:1148 CONFIRMED
-- struct BoxQuery [pub] — crates/mork-pathmap-probe/src/rmap.rs:1156 CONFIRMED
-- fn box_program [pub] — crates/mork-pathmap-probe/src/rmap.rs:1163 CONFIRMED
-- fn box_count [pub] — crates/mork-pathmap-probe/src/rmap.rs:1216 CONFIRMED
-- fn box_count_by_id [pub] — crates/mork-pathmap-probe/src/rmap.rs:1243 CONFIRMED
-- fn morton_order [pub] — crates/mork-pathmap-probe/src/rmap.rs:1256 CONFIRMED
-- fn membership_planes [pub] — crates/mork-pathmap-probe/src/rmap.rs:1277 CONFIRMED
-- fn intersect_planes [pub] — crates/mork-pathmap-probe/src/rmap.rs:1286 CONFIRMED
-- fn intersect_count [pub] — crates/mork-pathmap-probe/src/rmap.rs:1316 CONFIRMED
-- fn intersect_sorted [pub] — crates/mork-pathmap-probe/src/rmap.rs:1340 CONFIRMED
-- struct Rng [pub] — crates/mork-pathmap-probe/src/rmap.rs:1359 CONFIRMED
-- fn Rng::next_u64 [pub] — crates/mork-pathmap-probe/src/rmap.rs:1362 CONFIRMED
-- fn Rng::below [pub] — crates/mork-pathmap-probe/src/rmap.rs:1370 CONFIRMED
-- fn graph [pub] — crates/mork-pathmap-probe/src/rmap.rs:1379 CONFIRMED
-- fn places [pub] — crates/mork-pathmap-probe/src/rmap.rs:1419 CONFIRMED
+- fn rebind [pub] — crates/mork-pathmap-probe/src/rmap.rs:992 CONFIRMED
+- fn Csr::edge_set [pub] — crates/mork-pathmap-probe/src/rmap.rs:1090 CONFIRMED
+- fn Csr::escape_set [pub] — crates/mork-pathmap-probe/src/rmap.rs:1102 CONFIRMED
+- enum Ordering [pub] — crates/mork-pathmap-probe/src/rmap.rs:1116 CONFIRMED
+- struct FocusMask [pub] — crates/mork-pathmap-probe/src/rmap.rs:1125 CONFIRMED
+- fn FocusMask::over [pub] — crates/mork-pathmap-probe/src/rmap.rs:1132 CONFIRMED
+- struct Places [pub] — crates/mork-pathmap-probe/src/rmap.rs:1146 CONFIRMED
+- struct BoxQuery [pub] — crates/mork-pathmap-probe/src/rmap.rs:1154 CONFIRMED
+- fn box_program [pub] — crates/mork-pathmap-probe/src/rmap.rs:1161 CONFIRMED
+- fn box_count [pub] — crates/mork-pathmap-probe/src/rmap.rs:1214 CONFIRMED
+- fn box_count_by_id [pub] — crates/mork-pathmap-probe/src/rmap.rs:1241 CONFIRMED
+- fn morton_order [pub] — crates/mork-pathmap-probe/src/rmap.rs:1254 CONFIRMED
+- fn membership_planes [pub] — crates/mork-pathmap-probe/src/rmap.rs:1275 CONFIRMED
+- fn intersect_planes [pub] — crates/mork-pathmap-probe/src/rmap.rs:1284 CONFIRMED
+- fn intersect_count [pub] — crates/mork-pathmap-probe/src/rmap.rs:1314 CONFIRMED
+- fn intersect_sorted [pub] — crates/mork-pathmap-probe/src/rmap.rs:1338 CONFIRMED
+- struct Rng [pub] — crates/mork-pathmap-probe/src/rmap.rs:1357 CONFIRMED
+- fn Rng::next_u64 [pub] — crates/mork-pathmap-probe/src/rmap.rs:1360 CONFIRMED
+- fn Rng::below [pub] — crates/mork-pathmap-probe/src/rmap.rs:1368 CONFIRMED
+- fn graph [pub] — crates/mork-pathmap-probe/src/rmap.rs:1377 CONFIRMED
+- fn places [pub] — crates/mork-pathmap-probe/src/rmap.rs:1417 CONFIRMED
 - truncated (223 total), see symbols.tsv
 
 ## Imports from in-scope crates
@@ -267,8 +267,8 @@ Generated from Cargo manifests — extracted relationships only.
 ```mermaid
 flowchart LR
   n9["crepe-plan-probe"]
-  n54["lance-graph-mask-risc"]
-  n75["mork-pathmap-probe"]
-  n9 --> n75
-  n75 --> n54
+  n56["lance-graph-mask-risc"]
+  n82["mork-pathmap-probe"]
+  n9 --> n82
+  n82 --> n56
 ```

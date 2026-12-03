@@ -3,16 +3,16 @@
 crate: lance-graph-archetype
 path: crates/lance-graph-archetype
 workspace: member
-digest: f21fb8dd5714c444
+digest: c1c923593b1de4a6
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep lance-graph-contract normal — crates/lance-graph-archetype/Cargo.toml:10 CONFIRMED
-- dep arrow normal — crates/lance-graph-archetype/Cargo.toml:15 CONFIRMED
-- dep thiserror normal — crates/lance-graph-archetype/Cargo.toml:16 CONFIRMED
+- dep lance-graph-contract normal — crates/lance-graph-archetype/Cargo.toml:11 CONFIRMED
+- dep arrow normal — crates/lance-graph-archetype/Cargo.toml:16 CONFIRMED
+- dep thiserror normal — crates/lance-graph-archetype/Cargo.toml:17 CONFIRMED
 
 ## Depended on by
 

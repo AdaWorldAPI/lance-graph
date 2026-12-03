@@ -3,14 +3,14 @@
 crate: helix
 path: crates/helix
 workspace: excluded
-digest: 7730532a31173773
+digest: 6442f2b6e40b905f
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep ndarray normal — crates/helix/Cargo.toml:22 CONFIRMED
+- dep ndarray normal — crates/helix/Cargo.toml:23 CONFIRMED
 
 ## Depended on by
 

@@ -1764,8 +1764,8 @@ mod measure {
         }
         chunk.set_populated(CHUNK_ROWS);
         chunk.tick();
-        for lane in 0..CHUNK_ROWS {
-            chunk.energy[lane] = 2.0;
+        for e in chunk.energy.iter_mut().take(CHUNK_ROWS) {
+            *e = 2.0;
         }
         chunk
     }

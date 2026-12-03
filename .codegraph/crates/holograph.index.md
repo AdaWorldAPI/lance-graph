@@ -3,7 +3,7 @@
 crate: holograph
 path: crates/holograph
 workspace: excluded
-digest: 33e6c4d74778729e
+digest: 37e0a52b9e031980
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
@@ -30,8 +30,8 @@ Generated; the code is the truth. See ../index.md.
 
 ## Depended on by
 
-- rdep bgz-tensor normal — crates/bgz-tensor/Cargo.toml:26 CONFIRMED
-- rdep lance-graph-cognitive normal — crates/lance-graph-cognitive/Cargo.toml:18 CONFIRMED
+- rdep bgz-tensor normal — crates/bgz-tensor/Cargo.toml:27 CONFIRMED
+- rdep lance-graph-cognitive normal — crates/lance-graph-cognitive/Cargo.toml:19 CONFIRMED
 
 ## Public items
 

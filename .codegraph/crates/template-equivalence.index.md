@@ -3,7 +3,7 @@
 crate: template-equivalence
 path: crates/template-equivalence
 workspace: excluded
-digest: f23f53a543753885
+digest: bb1c7e4d5729464f
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
@@ -13,7 +13,7 @@ Generated; the code is the truth. See ../index.md.
 
 ## Depended on by
 
-- rdep cognitive-stack normal — crates/cognitive-stack/Cargo.toml:40 CONFIRMED
+- rdep cognitive-stack normal — crates/cognitive-stack/Cargo.toml:41 CONFIRMED
 
 ## Public items
 
@@ -43,6 +43,6 @@ Generated from Cargo manifests — extracted relationships only.
 ```mermaid
 flowchart LR
   n8["cognitive-stack"]
-  n93["template-equivalence"]
-  n8 --> n93
+  n102["template-equivalence"]
+  n8 --> n102
 ```

@@ -5,11 +5,16 @@ Generated; the code is the truth. Same-name symbols stay separate per file.
 ## Definitions
 
 ### lance-graph-dt64 crates/lance-graph-dt64/src/lane.rs
-- struct LaneBinding [pub] — crates/lance-graph-dt64/src/lane.rs:212 CONFIRMED
+- struct LaneBinding [pub] — crates/lance-graph-dt64/src/lane.rs:259 CONFIRMED
+### lance-graph-thought-git crates/lance-graph-thought-git/src/spaces.rs
+- struct LaneBinding [pub] — crates/lance-graph-thought-git/src/spaces.rs:304 CONFIRMED
 
 ## Impls mentioning it
 
-- impl LaneBinding — crates/lance-graph-dt64/src/lane.rs:331 POSSIBLE
+- impl LaneBinding — crates/lance-graph-dt64/src/lane.rs:382 POSSIBLE
+- impl LaneBinding — crates/lance-graph-dt64/src/lane.rs:670 POSSIBLE
+- impl LaneBinding — crates/lance-graph-dt64/src/lane.rs:716 POSSIBLE
+- impl LaneBinding<L> — crates/lance-graph-thought-git/src/spaces.rs:309 POSSIBLE
 
 ## Imports (not resolved to a definition)
 
@@ -22,10 +27,15 @@ Generated; the code is the truth. Same-name symbols stay separate per file.
 - use lance_graph_dt64::LaneBinding — crates/foundry-parity-lab/src/arm_b.rs:21 POSSIBLE
 - use lance_graph_dt64::LaneBinding — crates/foundry-parity-lab/src/arm_c.rs:28 POSSIBLE
 - use lance_graph_dt64::LaneBinding — crates/foundry-parity-lab/src/bind.rs:8 POSSIBLE
-- pub-use lane::LaneBinding — crates/lance-graph-dt64/src/lib.rs:108 POSSIBLE
+- pub-use lane::LaneBinding — crates/lance-graph-dt64/src/lib.rs:114 POSSIBLE
+- use lance_graph_dt64::lane::LaneBinding — crates/lance-graph-dt64-lance/src/lib.rs:63 POSSIBLE
+- use lance_graph_dt64::LaneBinding — crates/lance-graph-intake/src/lib.rs:61 POSSIBLE
 - use lance_graph_dt64::LaneBinding — crates/lance-graph-mailbox-lanes/src/when.rs:38 POSSIBLE
+- use lance_graph_dt64::LaneBinding — crates/lance-graph-pg-row/src/lib.rs:68 POSSIBLE
 - use lance_graph_dt64::LaneBinding — crates/lance-graph-report/src/bound_sel.rs:29 POSSIBLE
 - use lance_graph_dt64::LaneBinding cfg=test — crates/lance-graph-report/src/lane_source/tests.rs:16 POSSIBLE
+- use lance_graph_dt64::LaneBinding — crates/lance-graph-vrl/src/lib.rs:85 POSSIBLE
+- use lance_graph_dt64::LaneBinding — crates/pm-tile-fold-probe/src/lib.rs:22 POSSIBLE
 - use lance_graph_dt64::LaneBinding — crates/quack-boundary-lab/src/derived.rs:14 POSSIBLE
 - use lance_graph_dt64::LaneBinding — crates/quack-boundary-lab/src/lib.rs:36 POSSIBLE
 - use lance_graph_dt64::LaneBinding — crates/soa64-u64-lab/src/socket.rs:14 POSSIBLE
@@ -34,7 +44,7 @@ Generated; the code is the truth. Same-name symbols stay separate per file.
 - use lance_graph_dt64::LaneBinding — crates/virtual-address-lab/src/method.rs:12 POSSIBLE
 - use lance_graph_dt64::LaneBinding — crates/virtual-address-lab/src/view.rs:7 POSSIBLE
 
-## Textual occurrences (98 total)
+## Textual occurrences (159 total)
 
 - crates/dr-isa-stream-lab/src/bind.rs:7 POSSIBLE
 - crates/dr-isa-stream-lab/src/bind.rs:108 POSSIBLE
@@ -58,7 +68,7 @@ Generated; the code is the truth. Same-name symbols stay separate per file.
 - crates/dr256-ternlog-lab/src/lib.rs:37 POSSIBLE
 - crates/dr256-ternlog-lab/src/lib.rs:595 POSSIBLE
 - crates/dr256-ternlog-lab/src/lib.rs:639 POSSIBLE
-- crates/dr256-ternlog-lab/src/lib.rs:1209 POSSIBLE
+- crates/dr256-ternlog-lab/src/lib.rs:1241 POSSIBLE
 - crates/duckdb-selvec-compat/src/lib.rs:48 POSSIBLE
 - crates/foundry-parity-lab/src/arm_b.rs:3 POSSIBLE
 - crates/foundry-parity-lab/src/arm_b.rs:21 POSSIBLE
@@ -67,24 +77,67 @@ Generated; the code is the truth. Same-name symbols stay separate per file.
 - crates/foundry-parity-lab/src/arm_c.rs:154 POSSIBLE
 - crates/foundry-parity-lab/src/bind.rs:8 POSSIBLE
 - crates/foundry-parity-lab/src/bind.rs:168 POSSIBLE
+- crates/lance-graph-dir-sim/src/dt64.rs:8 POSSIBLE
+- crates/lance-graph-dir-sim/src/dt64.rs:173 POSSIBLE
+- crates/lance-graph-dt64-lance/src/lib.rs:41 POSSIBLE
+- crates/lance-graph-dt64-lance/src/lib.rs:63 POSSIBLE
+- crates/lance-graph-dt64-lance/src/lib.rs:333 POSSIBLE
+- crates/lance-graph-dt64-lance/src/lib.rs:346 POSSIBLE
+- crates/lance-graph-dt64/src/dr.rs:1120 POSSIBLE
+- crates/lance-graph-dt64/src/dr.rs:1133 POSSIBLE
 - crates/lance-graph-dt64/src/lane.rs:8 POSSIBLE
-- crates/lance-graph-dt64/src/lane.rs:72 POSSIBLE
-- crates/lance-graph-dt64/src/lane.rs:97 POSSIBLE
-- crates/lance-graph-dt64/src/lane.rs:212 POSSIBLE
-- crates/lance-graph-dt64/src/lane.rs:240 POSSIBLE
-- crates/lance-graph-dt64/src/lane.rs:270 POSSIBLE
-- crates/lance-graph-dt64/src/lane.rs:331 POSSIBLE
-- crates/lance-graph-dt64/src/lane.rs:423 POSSIBLE
-- crates/lance-graph-dt64/src/lane.rs:437 POSSIBLE
-- crates/lance-graph-dt64/src/lane.rs:460 POSSIBLE
-- crates/lance-graph-dt64/src/lane.rs:498 POSSIBLE
-- crates/lance-graph-dt64/src/lane.rs:501 POSSIBLE
-- crates/lance-graph-dt64/src/lane.rs:527 POSSIBLE
-- crates/lance-graph-dt64/src/lane.rs:528 POSSIBLE
-- crates/lance-graph-dt64/src/lib.rs:108 POSSIBLE
-- crates/lance-graph-dt64/src/lib.rs:1111 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:75 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:100 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:259 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:290 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:320 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:382 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:398 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:483 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:497 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:520 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:542 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:570 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:573 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:579 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:583 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:608 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:609 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:610 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:641 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:644 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:670 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:671 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:713 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:716 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:717 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:750 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:751 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:788 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:830 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:840 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:847 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:850 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:876 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:877 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:904 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:906 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:937 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:938 POSSIBLE
+- crates/lance-graph-dt64/src/lib.rs:114 POSSIBLE
+- crates/lance-graph-dt64/src/lib.rs:1129 POSSIBLE
+- crates/lance-graph-intake/src/lib.rs:61 POSSIBLE
+- crates/lance-graph-intake/src/lib.rs:537 POSSIBLE
+- crates/lance-graph-intake/src/lib.rs:567 POSSIBLE
 - crates/lance-graph-mailbox-lanes/src/when.rs:38 POSSIBLE
 - crates/lance-graph-mailbox-lanes/src/when.rs:88 POSSIBLE
+- crates/lance-graph-pg-row/src/lib.rs:9 POSSIBLE
+- crates/lance-graph-pg-row/src/lib.rs:68 POSSIBLE
+- crates/lance-graph-pg-row/src/lib.rs:181 POSSIBLE
+- crates/lance-graph-pg-row/src/lib.rs:206 POSSIBLE
+- crates/lance-graph-pg-row/src/lib.rs:234 POSSIBLE
+- crates/lance-graph-pg-row/src/lib.rs:258 POSSIBLE
+- crates/lance-graph-r2il/src/binding.rs:476 POSSIBLE
 - crates/lance-graph-report/src/bound_sel.rs:6 POSSIBLE
 - crates/lance-graph-report/src/bound_sel.rs:9 POSSIBLE
 - crates/lance-graph-report/src/bound_sel.rs:29 POSSIBLE
@@ -93,6 +146,24 @@ Generated; the code is the truth. Same-name symbols stay separate per file.
 - crates/lance-graph-report/src/lane_source.rs:86 POSSIBLE
 - crates/lance-graph-report/src/lane_source/tests.rs:16 POSSIBLE
 - crates/lance-graph-report/src/lane_source/tests.rs:206 POSSIBLE
+- crates/lance-graph-thought-git/src/spaces.rs:304 POSSIBLE
+- crates/lance-graph-thought-git/src/spaces.rs:309 POSSIBLE
+- crates/lance-graph-thought-git/src/spaces.rs:530 POSSIBLE
+- crates/lance-graph-thought-git/src/spaces.rs:534 POSSIBLE
+- crates/lance-graph-thought-git/src/spaces.rs:551 POSSIBLE
+- crates/lance-graph-thought-git/src/spaces.rs:1334 POSSIBLE
+- crates/lance-graph-vrl/src/lib.rs:14 POSSIBLE
+- crates/lance-graph-vrl/src/lib.rs:85 POSSIBLE
+- crates/lance-graph-vrl/src/lib.rs:245 POSSIBLE
+- crates/lance-graph-vrl/src/lib.rs:1051 POSSIBLE
+- crates/lance-graph-vrl/src/lib.rs:1188 POSSIBLE
+- crates/lance-graph-vrl/src/lib.rs:1210 POSSIBLE
+- crates/lance-graph-vrl/src/lib.rs:1212 POSSIBLE
+- crates/lance-graph-vrl/src/lib.rs:1430 POSSIBLE
+- crates/lance-graph-xlog/src/cube/lend.rs:6 POSSIBLE
+- crates/pm-tile-fold-probe/src/lib.rs:22 POSSIBLE
+- crates/pm-tile-fold-probe/src/lib.rs:141 POSSIBLE
+- crates/pm-tile-fold-probe/src/lib.rs:202 POSSIBLE
 - crates/quack-boundary-lab/src/derived.rs:1 POSSIBLE
 - crates/quack-boundary-lab/src/derived.rs:14 POSSIBLE
 - crates/quack-boundary-lab/src/derived.rs:93 POSSIBLE
@@ -137,5 +208,5 @@ Generated; the code is the truth. Same-name symbols stay separate per file.
 
 ## Architecture
 
-- arch LaneBinding borrowed-by LaneBinding::borrow_all [CONFIRMED] validation=OK — crates/lance-graph-dt64/src/lane.rs:512 CONFIRMED
-- arch LaneBinding checked-by LaneBinding::check [CONFIRMED] validation=OK — crates/lance-graph-dt64/src/lane.rs:374 CONFIRMED
+- arch LaneBinding borrowed-by LaneBinding::borrow_all [CONFIRMED] validation=OK — crates/lance-graph-dt64/src/lane.rs:655 CONFIRMED
+- arch LaneBinding checked-by LaneBinding::check [CONFIRMED] validation=OK — crates/lance-graph-dt64/src/lane.rs:434 CONFIRMED

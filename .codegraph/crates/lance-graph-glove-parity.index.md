@@ -3,19 +3,19 @@
 crate: lance-graph-glove-parity
 path: crates/lance-graph-glove-parity
 workspace: excluded
-digest: 6c47a0e14dd892f9
+digest: e08ec6f1a6cc2fdd
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep lance-graph-contract normal — crates/lance-graph-glove-parity/Cargo.toml:14 CONFIRMED
-- dep lance-graph-mask-risc dev — crates/lance-graph-glove-parity/Cargo.toml:22 CONFIRMED
-- dep lance-graph-ogar normal — crates/lance-graph-glove-parity/Cargo.toml:19 CONFIRMED
-- dep lance-graph-ontology normal — crates/lance-graph-glove-parity/Cargo.toml:15 CONFIRMED
-- dep lance-graph-quack normal — crates/lance-graph-glove-parity/Cargo.toml:16 CONFIRMED
-- dep lance-graph-sap dev — crates/lance-graph-glove-parity/Cargo.toml:23 CONFIRMED
+- dep lance-graph-contract normal — crates/lance-graph-glove-parity/Cargo.toml:15 CONFIRMED
+- dep lance-graph-mask-risc dev — crates/lance-graph-glove-parity/Cargo.toml:23 CONFIRMED
+- dep lance-graph-ogar normal — crates/lance-graph-glove-parity/Cargo.toml:20 CONFIRMED
+- dep lance-graph-ontology normal — crates/lance-graph-glove-parity/Cargo.toml:16 CONFIRMED
+- dep lance-graph-quack normal — crates/lance-graph-glove-parity/Cargo.toml:17 CONFIRMED
+- dep lance-graph-sap dev — crates/lance-graph-glove-parity/Cargo.toml:24 CONFIRMED
 
 ## Depended on by
 
@@ -71,12 +71,12 @@ Generated from Cargo manifests — extracted relationships only.
 ```mermaid
 flowchart LR
   n45["lance-graph-contract"]
-  n50["lance-graph-glove-parity"]
-  n58["lance-graph-ogar"]
-  n60["lance-graph-ontology"]
-  n64["lance-graph-quack"]
-  n50 --> n45
-  n50 --> n58
-  n50 --> n60
-  n50 --> n64
+  n51["lance-graph-glove-parity"]
+  n60["lance-graph-ogar"]
+  n62["lance-graph-ontology"]
+  n67["lance-graph-quack"]
+  n51 --> n45
+  n51 --> n60
+  n51 --> n62
+  n51 --> n67
 ```

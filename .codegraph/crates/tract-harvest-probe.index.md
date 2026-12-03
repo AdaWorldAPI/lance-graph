@@ -3,21 +3,21 @@
 crate: tract-harvest-probe
 path: crates/tract-harvest-probe
 workspace: excluded
-digest: 3acc861cc398ea8e
+digest: 2d38917f929498fd
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep lance-graph-contract normal — crates/tract-harvest-probe/Cargo.toml:25 CONFIRMED
-- dep lance-graph-onnx normal — crates/tract-harvest-probe/Cargo.toml:22 CONFIRMED
-- dep dr-math-binding-probe normal — crates/tract-harvest-probe/Cargo.toml:24 CONFIRMED
-- dep ndarray normal — crates/tract-harvest-probe/Cargo.toml:26 CONFIRMED
-- dep prost normal — crates/tract-harvest-probe/Cargo.toml:29 CONFIRMED
-- dep serde_json normal — crates/tract-harvest-probe/Cargo.toml:30 CONFIRMED
-- dep sha2 normal — crates/tract-harvest-probe/Cargo.toml:27 CONFIRMED
-- dep tract-onnx normal — crates/tract-harvest-probe/Cargo.toml:21 CONFIRMED
+- dep lance-graph-contract normal — crates/tract-harvest-probe/Cargo.toml:26 CONFIRMED
+- dep lance-graph-onnx normal — crates/tract-harvest-probe/Cargo.toml:23 CONFIRMED
+- dep dr-math-binding-probe normal — crates/tract-harvest-probe/Cargo.toml:25 CONFIRMED
+- dep ndarray normal — crates/tract-harvest-probe/Cargo.toml:27 CONFIRMED
+- dep prost normal — crates/tract-harvest-probe/Cargo.toml:30 CONFIRMED
+- dep serde_json normal — crates/tract-harvest-probe/Cargo.toml:31 CONFIRMED
+- dep sha2 normal — crates/tract-harvest-probe/Cargo.toml:28 CONFIRMED
+- dep tract-onnx normal — crates/tract-harvest-probe/Cargo.toml:22 CONFIRMED
 
 ## Depended on by
 
@@ -181,15 +181,15 @@ CALL_GRAPH=ARTIFACT_MISSING
 
 ## Architecture
 
-- arch mask-risc quarantines graph_hop gather [CONFIRMED] validation=OK — crates/lance-graph-mask-risc/Cargo.toml:30 CONFIRMED
+- arch mask-risc quarantines graph_hop gather [CONFIRMED] validation=OK — crates/lance-graph-mask-risc/Cargo.toml:31 CONFIRMED
 
 Generated from Cargo manifests — extracted relationships only.
 
 ```mermaid
 flowchart LR
   n45["lance-graph-contract"]
-  n59["lance-graph-onnx"]
-  n97["tract-harvest-probe"]
-  n97 --> n45
-  n97 --> n59
+  n61["lance-graph-onnx"]
+  n105["tract-harvest-probe"]
+  n105 --> n45
+  n105 --> n61
 ```

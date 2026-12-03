@@ -188,7 +188,7 @@ fn a_class_that_does_not_declare_the_behavior_computes_nothing() {
     let compiled = Compiled::compile(w.prepare());
     let ord = Ordinals::of(&w.f, &w.view());
     let silent = IamUser::new(&[]);
-    for i in 0..w.f.users.len() {
-        assert_eq!(run(&silent, &compiled, ord.user[i]), None);
+    for &user in ord.user.iter().take(w.f.users.len()) {
+        assert_eq!(run(&silent, &compiled, user), None);
     }
 }

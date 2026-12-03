@@ -3,17 +3,17 @@
 crate: drisa-register-probe
 path: crates/drisa-register-probe
 workspace: excluded
-digest: 768c284303f15cf2
+digest: bcb668e43dbd394c
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep lance-graph-contract normal — crates/drisa-register-probe/Cargo.toml:21 CONFIRMED
-- dep lance-graph-dt64 normal — crates/drisa-register-probe/Cargo.toml:19 CONFIRMED
-- dep lance-graph-mask-risc normal — crates/drisa-register-probe/Cargo.toml:20 CONFIRMED
-- dep ndarray normal — crates/drisa-register-probe/Cargo.toml:24 CONFIRMED
+- dep lance-graph-contract normal — crates/drisa-register-probe/Cargo.toml:22 CONFIRMED
+- dep lance-graph-dt64 normal — crates/drisa-register-probe/Cargo.toml:20 CONFIRMED
+- dep lance-graph-mask-risc normal — crates/drisa-register-probe/Cargo.toml:21 CONFIRMED
+- dep ndarray normal — crates/drisa-register-probe/Cargo.toml:25 CONFIRMED
 
 ## Depended on by
 
@@ -112,8 +112,8 @@ flowchart LR
   n17["drisa-register-probe"]
   n45["lance-graph-contract"]
   n48["lance-graph-dt64"]
-  n54["lance-graph-mask-risc"]
+  n56["lance-graph-mask-risc"]
   n17 --> n45
   n17 --> n48
-  n17 --> n54
+  n17 --> n56
 ```

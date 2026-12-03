@@ -3,7 +3,7 @@
 crate: quasicryth-research
 path: crates/quasicryth-research
 workspace: excluded
-digest: 0b33aba384794485
+digest: c4d665f2fce16712
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
@@ -147,5 +147,5 @@ Generated from Cargo manifests — extracted relationships only.
 
 ```mermaid
 flowchart LR
-  n83["quasicryth-research"]
+  n92["quasicryth-research"]
 ```

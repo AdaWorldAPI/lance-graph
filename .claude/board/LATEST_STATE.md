@@ -1,3 +1,14 @@
+## 2026-12-03 — Verdict certificates placed on the codegraph store (merged #2279)
+
+### Current Contract Inventory — net delta
+
+- `lance-graph-codegraph::certificate_store` (lab):
+  - `Codegraph::attach_certificates(Vec<Certificate>) -> Result<Attached, AttachRefusal>`, with `Attached { placed, other_revision, file_not_read }` and `AttachRefusal::Unplaced`;
+  - `certificates_at(Pos)`;
+  - `certified(decls, class, rail, lane, required) -> Result<Vec<u64>, Epi5ReadError>`;
+  - `Revision::read(dir, krate)`.
+- `certificate::Certificate` gains `revision`, `file`, `start` and `end`, and the census format goes to 2. Entry `entries/2026-12-03-certificates-on-the-codegraph-store.md`.
+
 ## 2026-12-03 — Verdicts as CausalEdge64 certificates (merged #2275)
 
 ### Current Contract Inventory — net delta

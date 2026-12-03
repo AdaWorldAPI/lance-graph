@@ -85,7 +85,7 @@ fn main_places_its_own_writers_and_hands_back_every_mutant() {
     let store = data("certificate_store/main");
     let mut g = Codegraph::open(&store).expect("store");
     let all = certs(&data("certificate"), "kaf1_main");
-    let a = g.attach_certificates(&store, all).expect("attach");
+    let a = g.attach_certificates(all).expect("attach");
     // B0 is the store's revision; B2, B4, B5 and B6 each changed the crate.
     assert_eq!(a.placed, 6);
     assert!(a.file_not_read.is_empty());
@@ -140,7 +140,7 @@ fn the_hashmap_base_places_a0_and_reads_direct_and_lemma_apart() {
     let store = data("certificate_store/18cdd8c");
     let mut g = Codegraph::open(&store).expect("store");
     let a = g
-        .attach_certificates(&store, certs(&data("certificate"), "kaf1_18cdd8c"))
+        .attach_certificates(certs(&data("certificate"), "kaf1_18cdd8c"))
         .expect("attach");
     assert_eq!((a.placed, a.other_revision.len()), (6, 28));
     let placed = certified(&g, 0, C::Causes);
@@ -176,7 +176,7 @@ fn the_mask_follows_the_rung_it_is_asked_for() {
     );
     let store = data("certificate_store/main");
     let mut g = Codegraph::open(&store).expect("store");
-    g.attach_certificates(&store, certs(&census, "kaf1_main"))
+    g.attach_certificates(certs(&census, "kaf1_main"))
         .expect("attach");
     assert!(certified(&g, 0, C::Causes).is_empty());
     assert_eq!(certified(&g, 0, C::CausalCandidate).len(), 4);
@@ -194,7 +194,7 @@ fn a_certificate_of_the_store_revision_with_no_matching_definition_refuses_all()
         "spaces.rs\t12804\t13212\nB0",
     );
     let mut g = Codegraph::open(&store).expect("store");
-    let r = g.attach_certificates(&store, certs(&census, "kaf1_main"));
+    let r = g.attach_certificates(certs(&census, "kaf1_main"));
     assert!(matches!(
         r,
         Err(AttachRefusal::Unplaced { ref arm, .. }) if arm == "B0"
@@ -213,7 +213,7 @@ fn a_store_whose_files_differ_places_nothing() {
     );
     let mut g = Codegraph::open(&store).expect("store");
     let a = g
-        .attach_certificates(&store, certs(&data("certificate"), "kaf1_main"))
+        .attach_certificates(certs(&data("certificate"), "kaf1_main"))
         .expect("attach");
     assert_eq!((a.placed, a.other_revision.len()), (0, 32));
     let none = variant(
@@ -225,7 +225,7 @@ fn a_store_whose_files_differ_places_nothing() {
     );
     let mut g = Codegraph::open(&none).expect("store");
     let a = g
-        .attach_certificates(&none, certs(&data("certificate"), "kaf1_main"))
+        .attach_certificates(certs(&data("certificate"), "kaf1_main"))
         .expect("attach");
     assert_eq!((a.placed, a.file_not_read.len()), (0, 32));
 }
@@ -235,7 +235,7 @@ fn a_refresh_removes_what_was_placed() {
     let dir = std::env::temp_dir().join(format!("cg-cstore-{}-refresh", std::process::id()));
     copy_dir(&data("certificate_store/main"), &dir);
     let mut g = Codegraph::open(&dir).expect("store");
-    g.attach_certificates(&dir, certs(&data("certificate"), "kaf1_main"))
+    g.attach_certificates(certs(&data("certificate"), "kaf1_main"))
         .expect("attach");
     assert_eq!(certified(&g, 0, C::Causes).len(), 4);
     // The crate's file becomes the hashmap revision: the placed certificates are about
@@ -244,13 +244,36 @@ fn a_refresh_removes_what_was_placed() {
     let stats = g.refresh_crate(&dir, KRATE).expect("refresh");
     assert!(stats.edges_added + stats.edges_retired > 0, "{stats:?}");
     assert!(certified(&g, 0, C::Open).is_empty());
+    // The refresh adopted the new revision: its own certificates now place.
+    let a = g
+        .attach_certificates(certs(&data("certificate"), "kaf1_18cdd8c"))
+        .expect("attach");
+    assert_eq!(a.placed, 6);
+    assert_eq!(certified(&g, 0, C::Causes).len(), 4);
+}
+
+#[test]
+fn the_revision_checked_is_the_resident_one_not_the_directory_now() {
+    let dir = std::env::temp_dir().join(format!("cg-cstore-{}-resident", std::process::id()));
+    copy_dir(&data("certificate_store/main"), &dir);
+    let mut g = Codegraph::open(&dir).expect("store");
+    // The directory moves to another revision, and nothing refreshes the graph.
+    copy_dir(&data("certificate_store/18cdd8c"), &dir);
+    let a = g
+        .attach_certificates(certs(&data("certificate"), "kaf1_18cdd8c"))
+        .expect("attach");
+    assert_eq!((a.placed, a.other_revision.len()), (0, 34));
+    let a = g
+        .attach_certificates(certs(&data("certificate"), "kaf1_main"))
+        .expect("attach");
+    assert_eq!(a.placed, 6);
 }
 
 #[test]
 fn reading_the_store_goes_through_a_declaration() {
     let store = data("certificate_store/main");
     let mut g = Codegraph::open(&store).expect("store");
-    g.attach_certificates(&store, certs(&data("certificate"), "kaf1_main"))
+    g.attach_certificates(certs(&data("certificate"), "kaf1_main"))
         .expect("attach");
     assert_eq!(
         g.certified(&Epi5Declarations::new(), CLASS, RAIL, 0, C::Open),

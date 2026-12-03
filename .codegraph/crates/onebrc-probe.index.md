@@ -3,17 +3,17 @@
 crate: onebrc-probe
 path: crates/onebrc-probe
 workspace: excluded
-digest: f1c0ac8eb010404b
+digest: 78be08b6c155bdec
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep lance-graph-contract normal optional — crates/onebrc-probe/Cargo.toml:71 CONFIRMED
-- dep ndarray normal optional — crates/onebrc-probe/Cargo.toml:62 CONFIRMED
-- dep ractor normal optional — crates/onebrc-probe/Cargo.toml:65 CONFIRMED
-- dep tokio normal optional — crates/onebrc-probe/Cargo.toml:66 CONFIRMED
+- dep lance-graph-contract normal optional — crates/onebrc-probe/Cargo.toml:74 CONFIRMED
+- dep ndarray normal optional — crates/onebrc-probe/Cargo.toml:65 CONFIRMED
+- dep ractor normal optional — crates/onebrc-probe/Cargo.toml:68 CONFIRMED
+- dep tokio normal optional — crates/onebrc-probe/Cargo.toml:69 CONFIRMED
 
 ## Depended on by
 
@@ -22,8 +22,9 @@ Generated; the code is the truth. See ../index.md.
 
 - const STATION_COUNT [pub] — crates/onebrc-probe/src/gen.rs:17 CONFIRMED
 - struct GenResult [pub] — crates/onebrc-probe/src/gen.rs:22 CONFIRMED
-- fn station_names [pub] — crates/onebrc-probe/src/gen.rs:61 CONFIRMED
-- fn gen [pub] — crates/onebrc-probe/src/gen.rs:106 CONFIRMED
+- fn station_names [pub] — crates/onebrc-probe/src/gen.rs:63 CONFIRMED
+- fn gen [pub] — crates/onebrc-probe/src/gen.rs:108 CONFIRMED
+- fn gen_with_stations [pub] — crates/onebrc-probe/src/gen.rs:115 CONFIRMED
 - const SIMD_LANES [pub(crate)] cfg=all(feature="lane-b", test) — crates/onebrc-probe/src/lane_b.rs:73 CONFIRMED
 - fn lane_b_simd [pub] cfg=feature="lane-b" — crates/onebrc-probe/src/lane_b.rs:80 CONFIRMED
 - enum ChunkMsg [pub] cfg=feature="lane-d" — crates/onebrc-probe/src/lane_d.rs:42 CONFIRMED
@@ -63,6 +64,57 @@ Generated; the code is the truth. See ../index.md.
 - fn GridBatch::as_gridlake_columns [pub] cfg=feature="lane-j" — crates/onebrc-probe/src/lane_j.rs:246 CONFIRMED
 - fn lane_j_grid_pipeline_with [pub] cfg=feature="lane-j" — crates/onebrc-probe/src/lane_j.rs:501 CONFIRMED
 - fn lane_j_grid_pipeline [pub] cfg=feature="lane-j" — crates/onebrc-probe/src/lane_j.rs:683 CONFIRMED
+- const TEMP_OFFSET [pub] — crates/onebrc-probe/src/lane_k.rs:64 CONFIRMED
+- enum TempPath [pub] — crates/onebrc-probe/src/lane_k.rs:110 CONFIRMED
+- enum Agg [pub] — crates/onebrc-probe/src/lane_k.rs:121 CONFIRMED
+- const WINDOW [pub] — crates/onebrc-probe/src/lane_k.rs:152 CONFIRMED
+- struct Tenth [pub] cfg=feature="codec9" — crates/onebrc-probe/src/lane_k.rs:165 CONFIRMED
+- const WORDS [pub] cfg=feature="codec9" — crates/onebrc-probe/src/lane_k.rs:173 CONFIRMED
+- const REACH [pub] cfg=feature="codec9" — crates/onebrc-probe/src/lane_k.rs:175 CONFIRMED
+- fn word [pub] cfg=feature="codec9" — crates/onebrc-probe/src/lane_k.rs:180 CONFIRMED
+- fn value [pub] cfg=feature="codec9" — crates/onebrc-probe/src/lane_k.rs:188 CONFIRMED
+- const CODES [pub] — crates/onebrc-probe/src/lane_k.rs:196 CONFIRMED
+- enum NameHash [pub] — crates/onebrc-probe/src/lane_k.rs:200 CONFIRMED
+- fn swar_temp [pub] — crates/onebrc-probe/src/lane_k.rs:220 CONFIRMED
+- fn word_hash [pub] — crates/onebrc-probe/src/lane_k.rs:244 CONFIRMED
+- struct TempTable [pub] — crates/onebrc-probe/src/lane_k.rs:267 CONFIRMED
+- fn TempTable::build [pub] — crates/onebrc-probe/src/lane_k.rs:288 CONFIRMED
+- fn TempTable::get [pub] — crates/onebrc-probe/src/lane_k.rs:318 CONFIRMED
+- struct Codebook [pub] — crates/onebrc-probe/src/lane_k.rs:356 CONFIRMED
+- fn Codebook<'a>::new [pub] — crates/onebrc-probe/src/lane_k.rs:384 CONFIRMED
+- fn Codebook<'a>::with_agg [pub] — crates/onebrc-probe/src/lane_k.rs:388 CONFIRMED
+- fn Codebook<'a>::id [pub] — crates/onebrc-probe/src/lane_k.rs:413 CONFIRMED
+- fn Codebook<'a>::id_hashed [pub] — crates/onebrc-probe/src/lane_k.rs:420 CONFIRMED
+- fn Codebook<'a>::window_diagnostics [pub] — crates/onebrc-probe/src/lane_k.rs:535 CONFIRMED
+- fn Codebook<'a>::absolute_row [pub] — crates/onebrc-probe/src/lane_k.rs:545 CONFIRMED
+- fn Codebook<'a>::finish [pub] — crates/onebrc-probe/src/lane_k.rs:583 CONFIRMED
+- fn accumulate [pub] — crates/onebrc-probe/src/lane_k.rs:625 CONFIRMED
+- fn accumulate_with [pub] — crates/onebrc-probe/src/lane_k.rs:630 CONFIRMED
+- fn accumulate_agg [pub] — crates/onebrc-probe/src/lane_k.rs:641 CONFIRMED
+- fn merge [pub] — crates/onebrc-probe/src/lane_k.rs:699 CONFIRMED
+- fn merge_ordered [pub] — crates/onebrc-probe/src/lane_k.rs:705 CONFIRMED
+- fn lane_k_codebook [pub] — crates/onebrc-probe/src/lane_k.rs:741 CONFIRMED
+- fn lane_k_codebook_with [pub] — crates/onebrc-probe/src/lane_k.rs:746 CONFIRMED
+- fn lane_k_codebook_agg [pub] — crates/onebrc-probe/src/lane_k.rs:756 CONFIRMED
+- struct WindowDiagnostics [pub] — crates/onebrc-probe/src/lane_k.rs:785 CONFIRMED
+- fn lane_k_window_diagnostics [pub] — crates/onebrc-probe/src/lane_k.rs:795 CONFIRMED
+- struct Distribution [pub] — crates/onebrc-probe/src/lane_k.rs:836 CONFIRMED
+- fn Distribution::counts [pub] — crates/onebrc-probe/src/lane_k.rs:848 CONFIRMED
+- fn Distribution::count [pub] — crates/onebrc-probe/src/lane_k.rs:853 CONFIRMED
+- fn Distribution::stats [pub] — crates/onebrc-probe/src/lane_k.rs:858 CONFIRMED
+- fn Distribution::nth [pub] — crates/onebrc-probe/src/lane_k.rs:879 CONFIRMED
+- fn Distribution::percentile [pub] — crates/onebrc-probe/src/lane_k.rs:897 CONFIRMED
+- fn Distribution::median [pub] — crates/onebrc-probe/src/lane_k.rs:908 CONFIRMED
+- fn merge_distributions [pub] — crates/onebrc-probe/src/lane_k.rs:916 CONFIRMED
+- fn lane_k_distributions [pub] — crates/onebrc-probe/src/lane_k.rs:939 CONFIRMED
+- fn lane_k_distributions_agg [pub] — crates/onebrc-probe/src/lane_k.rs:950 CONFIRMED
+- struct Mapped [pub] cfg=unix — crates/onebrc-probe/src/lane_k.rs:982 CONFIRMED
+- const PROT_READ [pub] cfg=unix — crates/onebrc-probe/src/lane_k.rs:990 CONFIRMED
+- const MAP_PRIVATE [pub] cfg=unix — crates/onebrc-probe/src/lane_k.rs:991 CONFIRMED
+- fn mmap [pub] cfg=unix — crates/onebrc-probe/src/lane_k.rs:993 CONFIRMED
+- fn munmap [pub] cfg=unix — crates/onebrc-probe/src/lane_k.rs:1001 CONFIRMED
+- fn Mapped::open [pub] cfg=unix — crates/onebrc-probe/src/lane_k.rs:1008 CONFIRMED
+- fn Mapped::as_slice [pub] cfg=unix — crates/onebrc-probe/src/lane_k.rs:1040 CONFIRMED
 - fn lane_s_swar [pub] — crates/onebrc-probe/src/lane_s.rs:107 CONFIRMED
 - fn lane_t_trie [pub] — crates/onebrc-probe/src/lane_t.rs:196 CONFIRMED
 - fn lane_t_byte [pub] — crates/onebrc-probe/src/lane_t.rs:202 CONFIRMED
@@ -75,18 +127,19 @@ Generated; the code is the truth. See ../index.md.
 - mod lane_h [pub] cfg=feature="lane-h" — crates/onebrc-probe/src/lib.rs:63 CONFIRMED
 - mod lane_i [pub] cfg=feature="lane-i" — crates/onebrc-probe/src/lib.rs:65 CONFIRMED
 - mod lane_j [pub] cfg=feature="lane-j" — crates/onebrc-probe/src/lib.rs:67 CONFIRMED
-- mod lane_s [pub] — crates/onebrc-probe/src/lib.rs:68 CONFIRMED
-- mod lane_t [pub] — crates/onebrc-probe/src/lib.rs:69 CONFIRMED
-- mod presets [pub] cfg=feature="presets" — crates/onebrc-probe/src/lib.rs:71 CONFIRMED
-- mod sha256 [pub] — crates/onebrc-probe/src/lib.rs:72 CONFIRMED
-- struct Stats [pub] — crates/onebrc-probe/src/lib.rs:104 CONFIRMED
-- fn Stats::single [pub] — crates/onebrc-probe/src/lib.rs:113 CONFIRMED
-- fn Stats::observe [pub] — crates/onebrc-probe/src/lib.rs:123 CONFIRMED
-- fn Stats::merge [pub] — crates/onebrc-probe/src/lib.rs:137 CONFIRMED
-- fn Stats::mean_tenths [pub] — crates/onebrc-probe/src/lib.rs:149 CONFIRMED
-- fn lane_a_scalar [pub] — crates/onebrc-probe/src/lib.rs:186 CONFIRMED
-- fn chunk_bounds [pub] — crates/onebrc-probe/src/lib.rs:219 CONFIRMED
-- fn lane_c_threads [pub] — crates/onebrc-probe/src/lib.rs:269 CONFIRMED
+- mod lane_k [pub] — crates/onebrc-probe/src/lib.rs:68 CONFIRMED
+- mod lane_s [pub] — crates/onebrc-probe/src/lib.rs:69 CONFIRMED
+- mod lane_t [pub] — crates/onebrc-probe/src/lib.rs:70 CONFIRMED
+- mod presets [pub] cfg=feature="presets" — crates/onebrc-probe/src/lib.rs:72 CONFIRMED
+- mod sha256 [pub] — crates/onebrc-probe/src/lib.rs:73 CONFIRMED
+- struct Stats [pub] — crates/onebrc-probe/src/lib.rs:110 CONFIRMED
+- fn Stats::single [pub] — crates/onebrc-probe/src/lib.rs:119 CONFIRMED
+- fn Stats::observe [pub] — crates/onebrc-probe/src/lib.rs:129 CONFIRMED
+- fn Stats::merge [pub] — crates/onebrc-probe/src/lib.rs:143 CONFIRMED
+- fn Stats::mean_tenths [pub] — crates/onebrc-probe/src/lib.rs:155 CONFIRMED
+- fn lane_a_scalar [pub] — crates/onebrc-probe/src/lib.rs:192 CONFIRMED
+- fn chunk_bounds [pub] — crates/onebrc-probe/src/lib.rs:225 CONFIRMED
+- fn lane_c_threads [pub] — crates/onebrc-probe/src/lib.rs:275 CONFIRMED
 - struct Preset [pub] cfg=feature="presets" — crates/onebrc-probe/src/presets.rs:18 CONFIRMED
 - const PRESETS [pub] cfg=feature="presets" — crates/onebrc-probe/src/presets.rs:29 CONFIRMED
 - fn run_preset [pub] cfg=feature="presets" — crates/onebrc-probe/src/presets.rs:101 CONFIRMED
@@ -133,6 +186,6 @@ Generated from Cargo manifests — extracted relationships only.
 ```mermaid
 flowchart LR
   n45["lance-graph-contract"]
-  n78["onebrc-probe"]
-  n78 --> n45
+  n86["onebrc-probe"]
+  n86 --> n45
 ```

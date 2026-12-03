@@ -3,15 +3,15 @@
 crate: lance-graph-lane-fold
 path: crates/lance-graph-lane-fold
 workspace: member
-digest: 6806a00a4e9aad08
+digest: 521097b51e16fa1d
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep lance-graph-contract normal — crates/lance-graph-lane-fold/Cargo.toml:15 CONFIRMED
-- dep lance-graph-report dev — crates/lance-graph-lane-fold/Cargo.toml:11 CONFIRMED
+- dep lance-graph-contract normal — crates/lance-graph-lane-fold/Cargo.toml:16 CONFIRMED
+- dep lance-graph-report dev — crates/lance-graph-lane-fold/Cargo.toml:12 CONFIRMED
 
 ## Depended on by
 
@@ -77,6 +77,6 @@ Generated from Cargo manifests — extracted relationships only.
 ```mermaid
 flowchart LR
   n45["lance-graph-contract"]
-  n52["lance-graph-lane-fold"]
-  n52 --> n45
+  n54["lance-graph-lane-fold"]
+  n54 --> n45
 ```

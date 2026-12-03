@@ -3,28 +3,28 @@
 crate: jc
 path: crates/jc
 workspace: excluded
-digest: ce5dd130a37bd11c
+digest: d5bcf39dc583cb97
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep lance-graph-contract dev — crates/jc/Cargo.toml:34 CONFIRMED
-- dep lance-graph-mask-risc dev — crates/jc/Cargo.toml:44 CONFIRMED
-- dep lance-graph-quack dev — crates/jc/Cargo.toml:43 CONFIRMED
-- dep neural-debug dev — crates/jc/Cargo.toml:39 CONFIRMED
-- dep sigker normal optional — crates/jc/Cargo.toml:22 CONFIRMED
-- dep ndarray normal — crates/jc/Cargo.toml:21 CONFIRMED
-- dep p64 dev — crates/jc/Cargo.toml:38 CONFIRMED
+- dep lance-graph-contract dev — crates/jc/Cargo.toml:35 CONFIRMED
+- dep lance-graph-mask-risc dev — crates/jc/Cargo.toml:45 CONFIRMED
+- dep lance-graph-quack dev — crates/jc/Cargo.toml:44 CONFIRMED
+- dep neural-debug dev — crates/jc/Cargo.toml:40 CONFIRMED
+- dep sigker normal optional — crates/jc/Cargo.toml:23 CONFIRMED
+- dep ndarray normal — crates/jc/Cargo.toml:22 CONFIRMED
+- dep p64 dev — crates/jc/Cargo.toml:39 CONFIRMED
 
 ## Depended on by
 
-- rdep jc-batch-probe normal — crates/jc-batch-probe/Cargo.toml:18 CONFIRMED
-- rdep lance-graph-planner dev — crates/lance-graph-planner/Cargo.toml:96 CONFIRMED
-- rdep lance-graph-supervisor dev — crates/lance-graph-supervisor/Cargo.toml:65 CONFIRMED
+- rdep jc-batch-probe normal — crates/jc-batch-probe/Cargo.toml:19 CONFIRMED
+- rdep lance-graph-planner dev — crates/lance-graph-planner/Cargo.toml:97 CONFIRMED
+- rdep lance-graph-supervisor dev — crates/lance-graph-supervisor/Cargo.toml:66 CONFIRMED
 - rdep thinking-engine normal — crates/thinking-engine/Cargo.toml:23 CONFIRMED
-- rdep weather-poc dev — crates/weather-poc/Cargo.toml:34 CONFIRMED
+- rdep weather-poc dev — crates/weather-poc/Cargo.toml:35 CONFIRMED
 
 ## Public items
 
@@ -122,9 +122,12 @@ Generated; the code is the truth. See ../index.md.
 - struct SimpleRegression [pub] — crates/jc/src/stats.rs:1361 CONFIRMED
 - fn simple_regression_from_cross_power_sums [pub] — crates/jc/src/stats.rs:1380 CONFIRMED
 - fn r_squared_from_cross_power_sums [pub] — crates/jc/src/stats.rs:1398 CONFIRMED
-- const FISHER_CLAMP_EPS [pub] — crates/jc/src/stats.rs:1424 CONFIRMED
-- fn fisher_2z [pub] — crates/jc/src/stats.rs:1434 CONFIRMED
-- fn fisher_2z_inv [pub] — crates/jc/src/stats.rs:1443 CONFIRMED
+- fn range_from_extrema [pub] — crates/jc/src/stats.rs:1443 CONFIRMED
+- struct ExtremeDeviation [pub] — crates/jc/src/stats.rs:1452 CONFIRMED
+- fn extreme_deviation_from_power_sums [pub] — crates/jc/src/stats.rs:1501 CONFIRMED
+- const FISHER_CLAMP_EPS [pub] — crates/jc/src/stats.rs:1557 CONFIRMED
+- fn fisher_2z [pub] — crates/jc/src/stats.rs:1567 CONFIRMED
+- fn fisher_2z_inv [pub] — crates/jc/src/stats.rs:1576 CONFIRMED
 - fn prove [pub] — crates/jc/src/substrate.rs:50 CONFIRMED
 - fn prove [pub] — crates/jc/src/weyl.rs:35 CONFIRMED
 
@@ -153,9 +156,9 @@ Generated from Cargo manifests — extracted relationships only.
 flowchart LR
   n32["jc"]
   n33["jc-batch-probe"]
-  n88["sigker"]
-  n95["thinking-engine"]
-  n32 --> n88
+  n97["sigker"]
+  n104["thinking-engine"]
+  n32 --> n97
   n33 --> n32
-  n95 --> n32
+  n104 --> n32
 ```
