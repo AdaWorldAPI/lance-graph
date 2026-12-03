@@ -82,7 +82,7 @@ lance-graph-vector	crates/lance-graph-vector	member	b214c692b3c1cc32
 lance-graph-vrl	crates/lance-graph-vrl	member	6601bc9e663c65f9
 lance-graph-xlog	crates/lance-graph-xlog	member	581feea830650ea7
 learning	crates/learning	excluded	445e86f794a90112
-mork-pathmap-probe	crates/mork-pathmap-probe	excluded	fef9ad6d4dbeae6e
+mork-pathmap-probe	crates/mork-pathmap-probe	excluded	3f398c1df14735cc
 neural-debug	crates/neural-debug	member	8aad8e6c009fb9fe
 nnue-dr64-probe	crates/nnue-dr64-probe	excluded	241e05d93e52be31
 ogar-behavior-probe	crates/ogar-behavior-probe	excluded	9c3d3532f8c16e86
