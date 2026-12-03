@@ -35,6 +35,16 @@ const AUTHORIZED: &[(&str, &str, &str)] = &[
         "wire",
         "text reading: Associated or Related from independent verse support; never CausalCandidate or Causes",
     ),
+    (
+        "lance-graph-codegraph/src/certificate.rs",
+        "certify",
+        "lab: a census or Verus verdict by the evidence ladder (decided 2026-12-03): Open when it does not hold, Supports when it holds statically, CausalCandidate with preregistration and an agreeing oracle, Causes with an observed intervention; read back only through Epi5Declarations",
+    ),
+    (
+        "nnue-dr64-probe/src/lib.rs",
+        "edge_from_counts",
+        "lab probe (publish = false): stores the code its caller passes, minting none; only the crate's own tests call it",
+    ),
 ];
 
 /// `(file relative to crates/, enclosing fn)` of test-only calls.
