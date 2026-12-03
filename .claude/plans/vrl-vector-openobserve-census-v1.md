@@ -1,6 +1,6 @@
 # lance-graph-vrl × Vector × OpenObserve: reuse census and integration plan (v1)
 
-**Status:** PROPOSED / DOCS ONLY (2026-11-25). Census and plan; nothing built. One measurement: the upstream-VRL probe in Appendix A.
+**Status:** PROPOSED / DOCS ONLY (2026-11-25). Census and plan; nothing built. One measurement: the upstream-VRL probe in Appendix A. S1, S2, S3 and Q1 shipped since (`STATUS_BOARD.md` D-VRL-S1/S2/S3/Q1). **Amended 2026-12-03:** section 0a (ownership and the two tiers) supersedes the parts of sections 5, 6, 7 and 12 it names; Q3 decided in section 13.
 **Neighbours:** `.claude/plans/registered-source-profiles-v1.md` (D-RSP-5, the field seam this plan builds on); `.claude/plans/adaptive-exact-decimal-binding-v1.md` (D-AED, VRL decimal literals at ingestion).
 
 Scope note. The subject is `lance-graph-vrl`: whether upstream VRL can validate and lower into it, and how a Vector-fed telemetry stream reaches it. First published as `docs/VECTOR-VRL-OPENOBSERVE-CENSUS.md` in AdaWorldAPI/paperless-rs (PR #11); this copy is the maintained one. The census covers lance-graph and its siblings at pinned commits; lance-graph links point at f5e625f. Every factual claim below is tied to a source link at those commits. Where a fact could not be verified, the text says UNVERIFIED or NOT FOUND.
@@ -18,6 +18,43 @@ Headline findings:
 - (e) No time windows, watermarks or incremental aggregate maintenance exist in lance-graph. The reuse path is to recompute the affected window over resident lanes.
 - (f) `sentinel-o2` is read-only ([sentinel-rs crates/sentinel-o2/src/lib.rs:6-7](https://github.com/AdaWorldAPI/sentinel-rs/blob/24807d29619023d3ce5b623413401376988719e9/crates/sentinel-o2/src/lib.rs#L6-L7)). No loop-prevention marker exists anywhere.
 - (g) Datadog trace redirection to Vector is UNVERIFIED on the agent side. The keys exist; no consumer was found in the sparse checkout.
+
+## 0a. Ownership and the two tiers (amended 2026-12-03)
+
+DECISION. OpenObserve is the certified record: retention, historical evidence, and everything an auditor is shown. It is ISO-certified; lance-graph takes on no compliance obligation and makes no compliance claim. lance-graph keeps a gold copy, as a working copy, and is offered as a cache that serves real-time gold in front of OpenObserve.
+SCOPE. Every flow in this plan.
+BASIS. Certifying a second store means an information security management system, audits and re-audits. One person cannot carry that next to building lance-graph, and OpenObserve has already paid it.
+REVISIT WHEN. A customer requires a compliance artifact that OpenObserve cannot produce.
+
+| concern | owner |
+|---|---|
+| bronze: every event, retention, evidence, compliance | OpenObserve |
+| gold copy: curated typed lanes that reports and evaluation read | lance-graph |
+| whether the gold copy is right | the nightly comparison with OpenObserve. On disagreement OpenObserve wins and the gold copy is rebuilt from it, never patched |
+| findings lance-graph derives | written back to OpenObserve as derived (S7); never evidence, never read back as input |
+
+Two tiers:
+
+| | real time and reasoning | overnight validated |
+|---|---|---|
+| source | the live Vector stream | OpenObserve's bronze for the closed day |
+| lives in | resident memory only: thought-git branches W1..63 over the validated W0 | W0, persisted through the one canonical writer (`LanceCycleWriter`) |
+| writes | none during the day | one landing per night, per customer table |
+| an answer is labelled | live as of stream position X (provisional) | validated through night N |
+| check | none required; it is a working view | replay from OpenObserve, compare with OpenObserve's SQL on closed windows (S5's acceptance), land only if equal |
+| when wrong | discarded; the next night rebuilds | the landing is refused and the previous W0 stays |
+
+The live tier holds delta events, not the dataset. A live answer is validated W0 plus a fold over today's deltas, read in stream order: sparse write and merge on read over an immutable borrowed base, as in `lance-graph-thought-git`. The stream order is the existing deinterlace key of `lance-graph-planner/src/temporal.rs` (`(server_id, lance_version, hlc_tick)`, `QueryReference::at`, `deinterlace_indices`, which returns positions and copies no row). A version-range question ("what changed between 10:00 and 11:00") is a read over that range. Resident state grows with the deltas since the last validation, not with the dataset, and resets when the night lands them in W0.
+
+Customers are never mixed. Each customer has its own table, its own scope (`LaneAddr.scope`, the customer's Zitadel scope) and its own `MapLog`; the nightly landing is one per customer table. A report across customers is one fold per table the reader's grants allow, never a merged table. Whether cross-customer readers are granted by internal RBAC or customers get their own Zitadel tenant is open and does not change storage.
+
+What this supersedes:
+
+- Section 5 (intake) and S4: the receiver feeds the resident live tier only. It needs no write path, no exactly-once delivery and no recovery of its own: a restart rebuilds the view from W0 plus a replay from OpenObserve. Event-id dedup and the schema-revision check stay.
+- Section 6 (incremental evaluation), finding (e): no incremental runtime is needed. A live aggregate is W0's validated value plus a mask-risc fold over the day's deltas; the "recompute the affected window" rule holds within the day. Cumulative counters: proposal, a delta against the last value seen at intake, with a counter reset refused rather than folded; not built. Histograms, distributions and sketches stay unsupported, in Vector and OpenObserve.
+- Section 7 (OpenObserve interoperability): the replay flow becomes the nightly validation and the restart path, not an occasional recovery. Loop prevention (S7) matters more, because the nightly replay must never read lance-graph's findings back as bronze.
+
+The arrow major does not have to match. lance-graph is on lance 15, lancedb 0.42, arrow 59 and datafusion 55 (#2268), the same arrow and datafusion majors as OpenObserve at the pinned commit (761446c: arrow 59.3.0, datafusion 55.1.0). OpenObserve `main` has since moved to arrow 60.1.0 and datafusion 56.0.0, which lance 15 cannot follow (it requires arrow ^59.2). Nothing in this plan links OpenObserve crates: every flow is Vector's HTTP sink or OpenObserve's HTTP search, and Arrow IPC is stable across arrow-rs majors.
 
 ## 1. Pinned sources
 
@@ -480,6 +517,7 @@ Second fixture: `ogar-flow-m365` and `ogar-az` observations (for example `accoun
 - Acceptance: a real Vector `http` sink config; send a batch twice and counts stay unchanged; kill the receiver mid-batch, Vector retries, exactly-once effect; wrong `schema_rev` returns 400 and nothing is appended.
 - Ablation: disable dedup; count doubles, which must turn red.
 - Not in scope: windows, aggregates.
+- Amended 2026-12-03 (section 0a): the receiver feeds the resident live tier only. Replace the mid-batch kill acceptance with: after a receiver restart, the live view equals W0 plus a replay from OpenObserve. Lives in `lance-graph-intake` (Q3).
 
 ### S5: Windowed GroupReduce aggregate and read-only GET API
 
@@ -513,7 +551,18 @@ Second fixture: `ogar-flow-m365` and `ogar-az` observations (for example `accoun
 - Ablation: treat absent `accountEnabled` as false; the row-type test must turn red.
 - Not in scope: live Graph calls (`ogar-az` has no HTTP).
 
+### S9: Nightly validation and landing (added 2026-12-03)
+
+- Goal: per customer table, replay the closed day from OpenObserve, fold it over W0, compare every closed window with OpenObserve's SQL, and land the day's changed tiles through `MapLog::advance_lanes` and the one `LanceCycleWriter` only when all windows agree.
+- Owner: lance-graph.
+- Acceptance: a day that agrees lands once, and an unchanged day writes nothing; one corrupted event makes the comparison fail and nothing lands; the previous W0 stays readable throughout.
+- Ablation: skip the comparison, so the corrupted day lands, which must turn red.
+- Not in scope: the live tier, cross-customer reports.
+- Depends on: `advance_lanes` accepting u32 and i32 tiles at their own width (today it takes one u64 per position).
+
 Sequencing. S1 is next. It is the only slice that should start before the operator answers Q1 to Q3. Do not begin S4 or later until S1 and S2 establish which constructs lower.
+
+Sequencing as of 2026-12-03: S1, S2, S3 and Q1 shipped; Q3 decided. Next: the `advance_lanes` width change, then S9 and S4.
 
 ## 13. Open decisions
 
@@ -521,7 +570,7 @@ Sequencing. S1 is next. It is the only slice that should start before the operat
 |---|---|---|
 | Q1 | VRL-compat for `==`/`!=` over optional fields: refuse, or adopt VRL null semantics in a separate `VrlCompat` mode | refuse by default (preserves D-RSP-5); admit only `exists(.f) && .f != N` once `&&` lands |
 | Q2 | Which VRL version is normative: Vector's 7738f74 or OpenObserve's 0.31.0 | Vector's; test both; report drift |
-| Q3 | Where the intake adapter crate lives: an extension of `lance-graph-intake`, or a new crate in lance-graph (`paperless-rs` owns only Dockerfile and settings) | operator decision; the census does not favour one, but the receiver must sit behind the D-RSP-5 seam owned by intake |
+| Q3 | Where the intake adapter crate lives: an extension of `lance-graph-intake`, or a new crate in lance-graph (`paperless-rs` owns only Dockerfile and settings) | DECIDED 2026-12-03: extend `lance-graph-intake`, which owns the field bindings (D-RSP-5); a new crate would be a second owner |
 | Q4 | Datadog trace redirection is unverified on the agent side | keep traces out of slice 1; verify with a real Agent in S6 before claiming support |
 
 ## Appendix A: the probe program
