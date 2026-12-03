@@ -38,13 +38,13 @@
 
 use crate::store::{SimError, VersionStore};
 use crate::view::View;
+use lance_graph_contract::alpha::AlphaAllocation;
 use lance_graph_contract::canonical_node::{EdgeBlock, NodeGuid, NodeRow, TailVariant};
 use lance_graph_contract::collapse_gate::MailboxId;
 use lance_graph_contract::ogar_codebook::{canonical_concept_id, compose_classid};
 use lance_graph_planner::persist_sink::{CycleId, SweepSlot};
 use lance_graph_thought_git::slots::Slot;
 use lance_graph_thought_git::spaces::{row_bytes, Placement, Refusal, ThoughtTables};
-use lance_graph_contract::alpha::AlphaAllocation;
 use ogar_dir_core::Guid128;
 use ogar_dir_sim::{Change, NodeKind, NodeState, VersionId};
 
@@ -194,13 +194,17 @@ impl ObservedRows {
         let mut rows = Vec::with_capacity(users + groups);
         for i in 0..users {
             let o = i as u16;
-            let g = view.user_guid(UserOrdinal(o)).ok_or(LandRefusal::TooManyNodes(i))?;
+            let g = view
+                .user_guid(UserOrdinal(o))
+                .ok_or(LandRefusal::TooManyNodes(i))?;
             let s = view.node_state(&g).ok_or(LandRefusal::NotObserved(g))?;
             rows.push(row(NodeKind::User, o, &s)?);
         }
         for i in 0..groups {
             let o = i as u16;
-            let g = view.group_guid(GroupOrdinal(o)).ok_or(LandRefusal::TooManyNodes(i))?;
+            let g = view
+                .group_guid(GroupOrdinal(o))
+                .ok_or(LandRefusal::TooManyNodes(i))?;
             let s = view.node_state(&g).ok_or(LandRefusal::NotObserved(g))?;
             rows.push(row(NodeKind::Group, o, &s)?);
         }
