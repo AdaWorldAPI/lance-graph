@@ -51,7 +51,7 @@ fn incremental_update_equals_a_full_refresh() {
     let mut touched = 0;
     for _ in 0..2_000 {
         let cell = (r.next() % CELLS as u64) as usize;
-        let lane = if r.next() % 5 == 0 {
+        let lane = if r.next().is_multiple_of(5) {
             EpiLane9::NEVER_TOUCHED
         } else {
             lane_of(r.next() as i64 % 511 - 255)
