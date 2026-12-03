@@ -52,6 +52,9 @@ pub const LANES: usize = 64;
 pub const SLOT: usize = 16;
 /// Slots per 512-byte row.
 pub const SLOTS: usize = 512 / SLOT;
+/// Rows per table: one 64k identity space (256 tiles of 256, DR's
+/// `DR256_GLOBAL_X64`). A W0 position at or past it has no place in a table.
+pub const TABLE_ROWS: u32 = 1 << 16;
 /// The key occupies slot 0. It is the address and never changes.
 const KEY_SLOT: u32 = 1 << 0;
 
@@ -430,7 +433,10 @@ impl<'a> ThoughtTables<'a> {
     }
 
     fn ordinal(&self, addr: AlphaAddr) -> Result<u32, Refusal> {
-        self.alloc.ordinal(addr).ok_or(Refusal::Unallocated)
+        self.alloc
+            .ordinal(addr)
+            .filter(|&o| o < TABLE_ROWS)
+            .ok_or(Refusal::Unallocated)
     }
 
     fn base_row(&self, ord: u32) -> [u8; 512] {
@@ -856,7 +862,7 @@ impl<'a> ThoughtTables<'a> {
                     };
                     s.spawn(move || {
                         for (addr, row) in rows {
-                            let Some(ord) = alloc.ordinal(*addr) else {
+                            let Some(ord) = alloc.ordinal(*addr).filter(|&o| o < TABLE_ROWS) else {
                                 continue;
                             };
                             let base = row_bytes(&alloc.base()[ord as usize]);
@@ -995,6 +1001,41 @@ mod tests {
             tt.looked(thought(1)).unwrap().contains(3),
             "the look is recorded"
         );
+    }
+
+    /// FAILS IF: a table takes a W0 position outside its 64k identity space,
+    /// or refuses the last one inside it. The law maps `0xFFFF` to tile
+    /// `0xFF`, row `0xFF`; `0x1_0000` has no tile.
+    #[test]
+    fn a_table_is_one_64k_space() {
+        // A V3 identity is 16 bits: one family names exactly 64k rows, so the
+        // row past the table is minted in the next family.
+        let mut rows = base(TABLE_ROWS - 1);
+        for (family, identity) in [(0x22, 0xFFFF), (0x23, 0)] {
+            rows.push(NodeRow {
+                key: NodeGuid::mint_for(TailVariant::V3, 0x0C0C_0000, 1, 2, 3, 4, family, identity),
+                edges: EdgeBlock::default(),
+                value: [7; 480],
+            });
+        }
+        let alloc = AlphaAllocation::over(&rows);
+        let mut tt = ThoughtTables::over(&alloc, 1);
+        let t = tt.open_table().unwrap();
+        tt.place(thought(1), Placement::Table(t)).unwrap();
+        let last = (TABLE_ROWS - 1) as usize;
+        let new = changed(&rows[last], 7, 0x5A);
+        assert_eq!(
+            tt.write(thought(1), rows[last].key, 1, &new),
+            Ok(Written::Stored { slots: 1 << 7 })
+        );
+        assert_eq!(tt.read(thought(1), rows[last].key).unwrap(), new);
+        let past = TABLE_ROWS as usize;
+        let new = changed(&rows[past], 7, 0x5A);
+        assert_eq!(
+            tt.write(thought(1), rows[past].key, 1, &new),
+            Err(Refusal::Unallocated)
+        );
+        assert_eq!(tt.stored_bytes(), SLOT, "only the row inside the table");
     }
 
     /// Positive control: one changed slot stores exactly that slot, and the

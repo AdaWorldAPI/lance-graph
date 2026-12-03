@@ -1,24 +1,22 @@
 //! A thought table's deltas, addressed by W0 position: reserve, don't claim.
 //!
-//! The ordinal is the address. Its four bytes, read high to low, select a
-//! shelf, a page, a tile and a row (`256 × 256 × 256 × 256`, the whole `u32`
-//! space: 2^32 rows of 512 bytes, 2 TiB of address). A page is one 64k table
-//! (`256 × 256` rows, a rail's `u8:u8` address); a tile is 256 rows.
+//! A table is one 64k identity space, 256 tiles of 256 rows (DR's
+//! `DR256_GLOBAL_X64`). The address is a law, not a walk: position
+//! `tile × 256 + row`, so the tile is the high byte and the row the low byte.
 //!
-//! Every level is the same [`Level`]: a 256-bit presence plane and the
+//! Each of the two levels is a [`Level`]: a 256-bit presence plane and the
 //! children whose bit is set, packed in position order and found by rank
 //! (the popcount below the position), as a [`RowDelta`] packs its slot
-//! words. The plane RESERVES all 256 positions for 32 bytes; a child is
-//! CLAIMED only when a write reaches it, and released when its last delta
-//! goes. A row slot is claimed only for a row that holds a delta, so a tile
-//! costs what its written rows cost, never 256 rows.
+//! words. The plane RESERVES all 256 positions for 32 bytes; a tile or a row
+//! is CLAIMED only when a write reaches it, and released when its last delta
+//! goes.
 //!
 //! Writes are sparse (only rows that differ from W0 are held) and reads
-//! merge on read (`base XOR delta`, in `spaces.rs`). Order is the position
-//! order: iteration walks set bits ascending at every level, so ordinals
-//! come out ascending without a sort. Nothing here hashes.
+//! merge on read (`base XOR delta`, in `spaces.rs`). Iteration walks set
+//! bits ascending, so positions come out ascending without a sort. Nothing
+//! here hashes.
 
-use super::RowDelta;
+use super::{RowDelta, TABLE_ROWS};
 
 const WORDS: usize = 4;
 
@@ -122,20 +120,26 @@ impl<T> Level<T> {
 }
 
 type Tile = Level<RowDelta>;
-type Page = Level<Tile>;
-type Shelf = Level<Page>;
 
-/// The deltas of one thought table, by W0 ordinal.
+/// The law: a table position is `tile × 256 + row` (DR's tile view), so the
+/// tile is the high byte and the row the low byte. Nothing is walked.
+fn law(ord: u32) -> (u8, u8) {
+    debug_assert!(ord < TABLE_ROWS, "a table is one 64k identity space");
+    let [_, _, tile, row] = ord.to_be_bytes();
+    (tile, row)
+}
+
+/// The deltas of one thought table, by W0 position.
 #[derive(Default)]
 pub(crate) struct PagedDeltas {
-    shelves: Level<Shelf>,
+    tiles: Level<Tile>,
 }
 
 impl PagedDeltas {
     /// The delta at `ord`.
     pub(crate) fn get(&self, ord: u32) -> Option<&RowDelta> {
-        let [s, p, t, r] = ord.to_be_bytes();
-        self.shelves.get(s)?.get(p)?.get(t)?.get(r)
+        let (t, r) = law(ord);
+        self.tiles.get(t)?.get(r)
     }
 
     /// Whether `ord` holds a delta.
@@ -143,86 +147,52 @@ impl PagedDeltas {
         self.get(ord).is_some()
     }
 
-    /// Store `d` at `ord`, claiming the path to it where only reserved.
+    /// Store `d` at `ord`, claiming its tile where only reserved.
     pub(crate) fn insert(&mut self, ord: u32, d: RowDelta) {
-        let [s, p, t, r] = ord.to_be_bytes();
-        let tile = self
-            .shelves
-            .claim(s, Shelf::default)
-            .claim(p, Page::default)
-            .claim(t, Tile::default);
-        *tile.claim(r, || RowDelta {
+        let (t, r) = law(ord);
+        *self.tiles.claim(t, Tile::default).claim(r, || RowDelta {
             slots: 0,
             words: Vec::new(),
         }) = d;
     }
 
-    /// Drop the delta at `ord`, releasing each level that empties.
+    /// Drop the delta at `ord`, releasing its tile if it empties.
     pub(crate) fn remove(&mut self, ord: u32) {
-        let [s, p, t, r] = ord.to_be_bytes();
-        let Some(shelf) = self.shelves.get_mut(s) else {
-            return;
-        };
-        let Some(page) = shelf.get_mut(p) else {
-            return;
-        };
-        let Some(tile) = page.get_mut(t) else {
+        let (t, r) = law(ord);
+        let Some(tile) = self.tiles.get_mut(t) else {
             return;
         };
         tile.release(r);
         if tile.is_empty() {
-            page.release(t);
-            if page.is_empty() {
-                shelf.release(p);
-                if shelf.is_empty() {
-                    self.shelves.release(s);
-                }
-            }
+            self.tiles.release(t);
         }
     }
 
-    /// Every delta with its ordinal, in ascending position order.
+    /// Every delta with its position, ascending.
     pub(crate) fn iter(&self) -> impl Iterator<Item = (u32, &RowDelta)> + '_ {
-        self.shelves.iter().flat_map(|(s, shelf)| {
-            shelf.iter().flat_map(move |(p, page)| {
-                page.iter().flat_map(move |(t, tile)| {
-                    tile.iter()
-                        .map(move |(r, d)| (u32::from_be_bytes([s, p, t, r]), d))
-                })
-            })
+        self.tiles.iter().flat_map(|(t, tile)| {
+            tile.iter()
+                .map(move |(r, d)| (u32::from(t) << 8 | u32::from(r), d))
         })
     }
 
-    /// Every delta, in ascending position order.
+    /// Every delta, ascending by position.
     pub(crate) fn values(&self) -> impl Iterator<Item = &RowDelta> + '_ {
         self.iter().map(|(_, d)| d)
     }
 
     /// Keep only the deltas `f` keeps; `f` may rewrite a kept delta.
     pub(crate) fn retain(&mut self, mut f: impl FnMut(&mut RowDelta) -> bool) {
-        self.shelves.retain(|shelf| {
-            shelf.retain(|page| {
-                page.retain(|tile| {
-                    tile.retain(&mut f);
-                    !tile.is_empty()
-                });
-                !page.is_empty()
-            });
-            !shelf.is_empty()
+        self.tiles.retain(|tile| {
+            tile.retain(&mut f);
+            !tile.is_empty()
         });
     }
 
     /// Claimed tiles and claimed rows: what the writes actually cost.
     #[cfg(test)]
     pub(crate) fn claimed(&self) -> (usize, usize) {
-        let tiles = self
-            .shelves
-            .kids
-            .iter()
-            .flat_map(|s| &s.kids)
-            .map(|p| p.kids.len())
-            .sum();
-        (tiles, self.iter().count())
+        (self.tiles.kids.len(), self.iter().count())
     }
 }
 
@@ -238,25 +208,18 @@ mod tests {
     }
 
     /// FAILS IF: iteration is not ascending by position, a write claims more
-    /// than its path and its row, or an emptied level stays claimed.
+    /// than its tile and its row, an emptied tile stays claimed, or a
+    /// position does not land at `tile × 256 + row`.
     #[test]
     fn position_order_reserve_dont_claim() {
         let mut m = PagedDeltas::default();
         assert_eq!(
             m.claimed(),
             (0, 0),
-            "the whole space is reserved, nothing claimed"
+            "the whole table is reserved, nothing claimed"
         );
-        // Out of order, across tiles, pages and shelves.
-        let ords = [
-            0x0300_0001,
-            0x0000_FF00,
-            5,
-            0x0001_0000,
-            0x0000_0101,
-            4,
-            0xFFFF_FFFF,
-        ];
+        // Out of order, across tiles 0, 1, 3 and 0xFF.
+        let ords = [0x0301, 0xFF00, 5, 0x0100, 0x0101, 4, 0xFFFF];
         for (i, &o) in ords.iter().enumerate() {
             m.insert(o, d(i as u8 + 1));
         }
@@ -269,36 +232,36 @@ mod tests {
             assert!(m.contains(o));
         }
         assert!(!m.contains(6) && m.get(6).is_none());
-        // 4 and 5 share tile 0; 0x0101 is tile 1; 0xFF00 tile 0xFF; then one
-        // tile each in page 1, shelf 3 and shelf 0xFF. Seven rows claimed,
-        // not 6 × 256.
-        assert_eq!(m.claimed(), (6, 7));
+        assert_eq!(m.tiles.kids.len(), 4);
+        assert!([0, 1, 3, 0xFF].iter().all(|&t| m.tiles.has(t)));
+        assert_eq!(m.claimed(), (4, 7), "seven rows, not 4 × 256");
 
         // Overwriting a row claims nothing new.
         m.insert(5, d(99));
-        assert_eq!(m.claimed(), (6, 7));
+        assert_eq!(m.claimed(), (4, 7));
         assert_eq!(m.get(5), Some(&d(99)));
 
-        m.remove(0xFFFF_FFFF);
+        m.remove(0xFFFF);
+        assert_eq!(m.claimed(), (4, 6), "tile 0xFF still holds 0xFF00");
         m.remove(4);
-        assert_eq!(m.claimed(), (5, 5), "tile 0 still holds row 5");
+        assert_eq!(m.claimed(), (4, 5), "tile 0 still holds row 5");
         m.remove(5);
-        assert_eq!(m.claimed(), (4, 4));
+        assert_eq!(m.claimed(), (3, 4));
         // Removing something only reserved changes nothing.
-        m.remove(0x0200_0000);
+        m.remove(0x0200);
         m.remove(7);
-        assert_eq!(m.claimed(), (4, 4));
+        assert_eq!(m.claimed(), (3, 4));
 
         m.retain(|_| false);
         assert_eq!(m.claimed(), (0, 0));
-        assert!(m.shelves.is_empty());
+        assert!(m.tiles.is_empty());
     }
 
     /// FAILS IF: `retain` keeps what it should drop, or loses a rewrite.
     #[test]
     fn retain_rewrites_and_releases() {
         let mut m = PagedDeltas::default();
-        for o in [1u32, 2, 300, 70_000] {
+        for o in [1u32, 2, 300, 60_000] {
             m.insert(o, d(o as u8));
         }
         m.retain(|x| {
@@ -309,7 +272,7 @@ mod tests {
             true
         });
         let got: Vec<(u32, u8)> = m.iter().map(|(o, x)| (o, x.words[0][0])).collect();
-        assert_eq!(got, [(1, 9), (300, 9), (70_000, 9)]);
+        assert_eq!(got, [(1, 9), (300, 9), (60_000, 9)]);
     }
 
     /// FAILS IF: rank-packed children drift from their positions when a

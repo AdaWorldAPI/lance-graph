@@ -9,9 +9,11 @@
 - Consistent with EXO-511 ("stable row ids stay off") on Lance 15.
 
 **Paged deltas.** `Table.deltas` was `HashMap<u32, RowDelta>`. It is now `spaces/paged.rs` `PagedDeltas`:
-- Addressing: the W0 position's four bytes select shelf → page (one 64k table, 256 × 256) → tile (256 rows) → row.
-- Reserve, don't claim: every level is a 256-bit presence plane (reserves 256 positions for 32 bytes) plus only the present children, packed by rank, as `RowDelta` packs slot words. A shelf, page, tile or row slot is claimed only when a write reaches it, and released when it empties. The address space covers 2³² rows (2 TiB of 512-byte rows).
+- A table is one 64k identity space (`TABLE_ROWS = 1 << 16`, 256 tiles of 256, DR's `DR256_GLOBAL_X64`). The address is a law, not a trie: position `tile × 256 + row`, so the tile is the high byte and the row the low byte. A V3 NodeGuid states the same bound, since its `identity` is 16 bits per family.
+- Reserve, don't claim: each of the two levels is a 256-bit presence plane (reserves 256 positions for 32 bytes) plus only the present children, packed by rank, as `RowDelta` packs slot words. A tile or row is claimed only when a write reaches it, and released when it empties.
+- A W0 position at or past `TABLE_ROWS` is refused (`Refusal::Unallocated`); `write_parallel` skips it. `a_table_is_one_64k_space` pins both sides; removing the bound turns it red.
 - Iteration is in position order, so `land` no longer sorts.
+- Corrected 2026-12-03: the first version added shelf and page levels to cover the whole `u32` space, which made it a trie. Removed.
 
 Saccades, the `write_parallel` scratch maps and the `rebase_onto` dedup are now indexed by W lane, table index or a W0-position bit plane. No hash map remains in the crate. All crate tests pass; clippy and fmt are clean.
 
