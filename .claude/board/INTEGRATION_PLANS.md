@@ -1,3 +1,8 @@
+## 2026-12-04 — OCR lanes as registered behaviour, voted and labelled by folds → `.claude/plans/ocr-lanes-registered-behaviour-v1.md`
+
+**Status:** PROPOSED / DOCS ONLY. Owner correction: OCR lanes are not hand-called from paperless; they are registered ON × WHEN × DO behaviour (operator lenses at `0xFFFF :: 0xF###`, recognizers as composites, paperless `second_reading[lane]` under its own app id), lent lanes by `borrow_all`, run by mask-RISC / Quack. The three-lane vote, the agreement labels (to NSL) and EasyOCR's full-stop cover are folds over interned result lanes. Gaps found: TFLite has no lens, `ONNX_LENS = 0x0F00` is not a behaviour lens, Paddle needs Python per-width pinning. D-OCRL-0..6, open Q1..Q6 (incl. the no-ms rule vs a ~100 ms model forward).
+**Confidence:** registry, BindStore, method.rs, score_lanes.py and the NSL crate read first-hand at `c55eb6967`; nothing built or measured.
+
 ## 2026-12-02 — EXO-511 middle ground: cycle receipt, read order, compaction above a ceiling → `.claude/plans/exo511-compaction-middle-ground-v1.md`
 
 **Status:** RATIFIED SPEC (v3) / DOCS ONLY, after `/coresearch` and `/5plus3`. No new column: the existing `cycle` column is the cycle id. Receipt `pub(N) = base_version(N) + 1`, derived and checkable against Lance's own transaction record (`receipt_holds`). A topology break stops the sole writer with an `Ok` reply (no `CommitError` change). Compaction sits behind an optional `WalMaintain` trait, runs inside the sole writer between cycles, and is triggered by a pure manifest-metadata ceiling (default 15×, 7-day age). Only a contiguous prefix of an unindexed dataset is compacted. No read-time sort, no stable row ids, no cleanup. D-LNC-5d probes gate D-LNC-5e.
