@@ -53,6 +53,7 @@
 use causal_edge::{CausalEdge64, PlasticityState};
 use lance_graph_arm_discovery::{CandidateRule, NARS_PERSONALITY_K, arm_to_truth_u8};
 use lance_graph_contract::epistemic_state5::Epi5ReadError;
+use lance_graph_contract::thought_lane::ThoughtLane;
 use lance_graph_planner::chain_replay::ChainStep;
 use lance_graph_planner::pearl::{self, Hydration, Reading};
 use ndarray::hpc::codec9::EpiLane9;
@@ -284,11 +285,13 @@ pub enum VerdictRefusal {
 }
 
 impl Field {
-    /// A field of untouched cells over `links`. Each edge's S, P, O and W are
+    /// A field of untouched cells over `links`. Each edge's S, P and O are
     /// stamped from its slot: S = the cell, P = [`NEIGHBOUR`], O = the cell in
-    /// that slot (S itself past the grid edge, where the edge reads nothing),
-    /// W (bits 53..58) = the slot index, so each of a cell's 24 edges is the
-    /// u64 for its own W slot.
+    /// that slot (S itself past the grid edge, where the edge reads nothing).
+    /// The slot itself is the edge's index in the field, never in the edge.
+    /// W (bits 53..58) is the thought-git lane
+    /// (`lance_graph_contract::thought_lane`): these edges are observed links
+    /// and the givens `pearl::hydrate` fills in, so they sit in main, W0.
     /// Each link's counts become the base of that edge's [`Evidence`].
     pub fn new(links: [[Link; RING]; CELLS]) -> Self {
         let mut edges = [[CausalEdge64::from_le_bytes([0; 8]); RING]; CELLS];
@@ -300,7 +303,7 @@ impl Field {
                 e.set_s_idx(cell as u8);
                 e.set_p_idx(NEIGHBOUR);
                 e.set_o_idx(neighbor(cell, s).unwrap_or(cell) as u8);
-                e.set_w_slot(s as u8);
+                e.set_w_slot(ThoughtLane::MAIN.index());
                 evidence[cell][s] = Evidence::of(link);
             }
         }

@@ -157,3 +157,99 @@ fn a_freed_slot_is_reused_without_pressure() {
     assert_eq!(s.index, h[30].index);
     assert_eq!(p.thought(h[30]), Err(Stale(h[30])));
 }
+
+// ── The belief state: one CausalEdge64 per thought, W = its lane ────────────
+
+use causal_edge::CausalEdge64;
+use lance_graph_contract::thought_lane::ThoughtLane;
+
+/// A branched thought starts with an edge whose W bits are its own lane.
+#[test]
+fn every_thought_owns_an_edge_glued_to_its_lane() {
+    let (p, h) = full(Eviction::Fifo, &[]);
+    for s in &h {
+        let e = p.edge(*s).unwrap();
+        assert_eq!(e.w_slot(), s.index, "lane {}", s.index);
+        assert_eq!(s.lane().index(), s.index);
+    }
+    let lanes: std::collections::BTreeSet<u8> =
+        h.iter().map(|s| p.edge(*s).unwrap().w_slot()).collect();
+    assert_eq!(lanes.len(), LIVE_SLOTS, "63 thoughts, 63 distinct W");
+    assert!(!lanes.contains(&0), "no live thought sits in main's lane");
+}
+
+/// W belongs to the pool: whatever W a caller writes is replaced by the lane,
+/// and the rest of the edge is kept.
+#[test]
+fn set_edge_keeps_the_belief_and_reglues_w() {
+    let mut p = SlotPool::new(Eviction::Fifo);
+    let (s, _) = p.branch(7, None).unwrap();
+    let mut e = CausalEdge64::ZERO.with_w_slot(63);
+    e.set_frequency_u8(200);
+    e.set_confidence_u8(150);
+    p.set_edge(s, e).unwrap();
+    let got = p.edge(s).unwrap();
+    assert_eq!(got.w_slot(), s.index);
+    assert_ne!(
+        s.index, 63,
+        "fixture: the caller's W must differ from the lane"
+    );
+    assert_eq!((got.frequency_u8(), got.confidence_u8()), (200, 150));
+}
+
+/// A stale handle reads and writes no edge.
+#[test]
+fn a_stale_handle_has_no_edge() {
+    let mut p = SlotPool::new(Eviction::Fifo);
+    let (s, _) = p.branch(1, None).unwrap();
+    p.free(s).unwrap();
+    assert_eq!(p.edge(s), Err(Stale(s)));
+    assert_eq!(p.set_edge(s, CausalEdge64::ZERO), Err(Stale(s)));
+}
+
+/// The W1 -> W2 -> W3 breadcrumb comes from the pool, back to main.
+#[test]
+fn lineage_walks_back_to_main() {
+    let mut p = SlotPool::new(Eviction::Fifo);
+    let (w1, _) = p.branch(1, None).unwrap();
+    let (w2, _) = p.branch(2, Some(w1)).unwrap();
+    let (w3, _) = p.branch(3, Some(w2)).unwrap();
+    let lane = |s: Slot| s.lane();
+    assert_eq!(
+        p.lineage(w3).unwrap(),
+        vec![lane(w3), lane(w2), lane(w1), ThoughtLane::MAIN]
+    );
+    assert_eq!(p.lineage(w1).unwrap(), vec![lane(w1), ThoughtLane::MAIN]);
+    // Freeing the middle hands W3 to W1.
+    p.free(w2).unwrap();
+    assert_eq!(
+        p.lineage(w3).unwrap(),
+        vec![lane(w3), lane(w1), ThoughtLane::MAIN]
+    );
+}
+
+/// A squash keeps the absorbing lane; the younger thought's belief wins, as
+/// its writes do.
+#[test]
+fn a_squash_keeps_the_absorbing_lane_and_the_younger_belief() {
+    let (mut p, h) = full(Eviction::LeastUsed, &[(20, 5)]);
+    let mut younger = CausalEdge64::ZERO;
+    younger.set_frequency_u8(222);
+    p.set_edge(h[20], younger).unwrap();
+    let mut older = CausalEdge64::ZERO;
+    older.set_frequency_u8(11);
+    p.set_edge(h[5], older).unwrap();
+    for (t, s) in h.iter().enumerate() {
+        if t != 20 {
+            p.touch(*s).unwrap();
+        }
+    }
+    let (_, e) = p.branch(100, None).unwrap();
+    assert!(
+        matches!(e, Some(Pressure::Squashed { .. })),
+        "fixture squashes 20 into 5"
+    );
+    let got = p.edge(h[5]).unwrap();
+    assert_eq!(got.w_slot(), h[5].index, "W stays the absorbing lane");
+    assert_eq!(got.frequency_u8(), 222, "the younger belief wins");
+}

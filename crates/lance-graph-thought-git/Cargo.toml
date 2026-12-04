@@ -9,6 +9,9 @@ description = "D-TGB-7: the shared thought-git capability. W0 is the canonical r
 [dependencies]
 # The resident spaces read through the contract's alpha channel and node row.
 lance-graph-contract = { path = "../lance-graph-contract" }
+# Each live thought owns one causal edge whose W bits are its lane
+# (`lance_graph_contract::thought_lane`). Zero dependencies.
+causal-edge = { path = "../causal-edge" }
 # The canonical DR512 codec decides whether a 9-bit lane was never touched
 # (`spaces::never_touched`). The canonical git coordinate, not a relative path
 # (CARGO-COMPUTE-SUBSTRATE rule 5): a path leaves the checkout, so a git

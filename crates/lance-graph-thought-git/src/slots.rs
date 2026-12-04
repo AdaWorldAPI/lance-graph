@@ -23,9 +23,20 @@
 //! A [`Slot`] handle carries the generation it was issued under. After its
 //! slot is freed, squashed away or evicted, the old handle is refused, so a
 //! recycled slot is never read as the thought that used to live in it.
+//!
+//! Every live thought owns one [`CausalEdge64`], its belief state. Its W bits
+//! (53..58) are the thought's lane ([`ThoughtLane`]) and nothing else: the
+//! pool writes them when the thought branches and again on every
+//! [`SlotPool::set_edge`], so no caller can put anything else there. The
+//! W1 -> W2 -> W3 breadcrumb is [`SlotPool::lineage`], read from the pool,
+//! never from the edge.
 
-/// Live slots: 1..=63 (slot 0 is the givens).
-pub const LIVE_SLOTS: usize = 63;
+use causal_edge::CausalEdge64;
+use lance_graph_contract::thought_lane::{self, ThoughtLane};
+
+/// Live slots: 1..=63 (slot 0 is the givens). The contract's
+/// [`thought_lane::LIVE`], so W and the pool can never disagree on width.
+pub const LIVE_SLOTS: usize = thought_lane::LIVE;
 
 /// Which live thought is the candidate when the pool is full.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,6 +53,19 @@ pub struct Slot {
     /// 1..=63.
     pub index: u8,
     pub generation: u32,
+}
+
+impl Slot {
+    /// The lane this slot's thought writes into its edge's W bits.
+    #[must_use]
+    pub fn lane(self) -> ThoughtLane {
+        ThoughtLane::new(self.index).expect("a slot index is 1..=63")
+    }
+}
+
+/// `edge` with its W bits set to `lane`, whatever they held.
+fn glued(edge: CausalEdge64, lane: ThoughtLane) -> CausalEdge64 {
+    edge.with_w_slot(lane.index())
 }
 
 /// How a full pool made room for a new branch.
@@ -73,6 +97,8 @@ struct Live {
     uses: u64,
     /// Index of the live parent this thought branched from.
     parent: Option<usize>,
+    /// The thought's belief state; W is always its own lane.
+    edge: CausalEdge64,
 }
 
 /// The 63 live slots and their eviction policy.
@@ -124,14 +150,16 @@ impl SlotPool {
             parent = Some(usize::from(into.index) - 1);
         }
         let generation = self.generations[i];
+        let handle = self.handle(i, generation);
         self.live[i] = Some(Live {
             thought,
             generation,
             born: self.clock,
             uses: 0,
             parent,
+            edge: glued(CausalEdge64::ZERO, handle.lane()),
         });
-        Ok((self.handle(i, generation), pressure))
+        Ok((handle, pressure))
     }
 
     /// Record one use of the slot's lane (a write or a read).
@@ -153,6 +181,45 @@ impl SlotPool {
     pub fn thought(&self, slot: Slot) -> Result<u32, Stale> {
         let i = self.live_index(slot)?;
         Ok(self.live[i].expect("checked live").thought)
+    }
+
+    /// The thought's belief state. Its W bits are `slot`'s lane.
+    ///
+    /// # Errors
+    /// [`Stale`] as for [`touch`](Self::touch).
+    pub fn edge(&self, slot: Slot) -> Result<CausalEdge64, Stale> {
+        let i = self.live_index(slot)?;
+        Ok(self.live[i].expect("checked live").edge)
+    }
+
+    /// Replace the thought's belief state. The W bits are set to `slot`'s lane
+    /// whatever `edge` carried: W belongs to the pool, not the caller.
+    ///
+    /// # Errors
+    /// [`Stale`] as for [`touch`](Self::touch).
+    pub fn set_edge(&mut self, slot: Slot, edge: CausalEdge64) -> Result<(), Stale> {
+        let i = self.live_index(slot)?;
+        if let Some(l) = self.live[i].as_mut() {
+            l.edge = glued(edge, slot.lane());
+        }
+        Ok(())
+    }
+
+    /// The thought's lanes from itself back to main: `[W3, W2, W1, W0]` for a
+    /// thought branched from W2, which branched from W1, which branched from
+    /// main. This is the breadcrumb history the edge does not store.
+    ///
+    /// # Errors
+    /// [`Stale`] as for [`touch`](Self::touch).
+    pub fn lineage(&self, slot: Slot) -> Result<Vec<ThoughtLane>, Stale> {
+        let mut i = self.live_index(slot)?;
+        let mut out = vec![slot.lane()];
+        while let Some(p) = self.live[i].expect("live").parent {
+            out.push(self.handle(p, 0).lane());
+            i = p;
+        }
+        out.push(ThoughtLane::MAIN);
+        Ok(out)
     }
 
     /// Free the slot: the thought was squashed, discarded or landed. Its
@@ -204,8 +271,14 @@ impl SlotPool {
             into: self.handle(into, t.generation),
             from_is_older: f.born < t.born,
         };
+        let into_lane = self.handle(into, 0).lane();
         if let Some(target) = self.live[into].as_mut() {
             target.uses += f.uses;
+            // The younger thought's belief wins, as its writes do; the edge
+            // keeps the absorbing lane.
+            if f.born > target.born {
+                target.edge = glued(f.edge, into_lane);
+            }
         }
         self.reparent(from, Some(into));
         // A child absorbing its parent takes the parent's place in the tree.
