@@ -135,6 +135,27 @@ So a thought's view is a checkout of the W dimension over the fact bag. A conclu
 | EXO-496, EXO-507 | Rosetta Stone · Agent2Agent Board | S6: the cube as a `LaneSource`; O5: the registered bag path admits PopCount only (BagFold) |
 | EXO-44, EXO-98, EXO-379 | CC Blackboard / A2A | D-TGB-0..6 lifecycle probes; D-TGB-7 API; report-rs consumer request for thought-git |
 
+## 2b. Syllogism synthesis over thought-git (the main idea; operator 2026-12-04)
+
+Capture the chain of thought (deduction, induction, abduction, revision) and run syllogism synthesis over thought-git. Mapped onto what exists:
+
+| part of one captured step | where it lives | exists? |
+|---|---|---|
+| premises, e.g. `S→M`, `M→P` | DR planes in the virtual tuple bag over the register (#2160), read through the thought's W with W0 fallback (§2a) | yes |
+| figure (deduction / induction / abduction / revision / analogy) | the CE64 inference mantissa, bits 46..49, written by the fold that ran, never by a recipe id | field yes; meaning ruling open (D5) |
+| structural conclusion `S→P` | Boolean composition over 64 × 64 tiles: deduction A∘B, induction Aᵀ∘B, abduction B∘Aᵀ (`relcomp::compose`, `dr-math-binding-probe/src/relcomp.rs:212`, one OR per set bit) | lab only |
+| truth of the conclusion | an integer NAL truth function per figure, conventions as planner `nars/truth.rs:75-98` (deduction f=f1·f2, c=f1·f2·c1·c2; induction f=f2, c=w/(w+1), w=f1·c1·c2; abduction f=f1, w=f2·c1·c2) | **missing**: `lance-graph-nal` lists per-row truth laws (W4) and syllogisms (W5) as "Not here yet" (`lib.rs:64-67`); the planner's are f32 |
+| the conclusion | one CE64 word (S, P, O, F, C, mantissa) at the thought's W, certification Open | register yes; write path missing |
+| which figure next, on which lanes | the 34 recipes as order-2 selectors (their inference tags name the figure); ACT-R `arbitrate` over W masks picks what runs | `arbitrate` yes; recipe→figure map missing |
+| promotion to certified | verification or measurement only (CodeGraph certificate ladder, executed intervention) | yes in CodeGraph; thought-git transition open |
+
+- **A chain** is the sequence of words its lanes wrote. Lineage is thought-git's (`ThoughtRef{slot,generation}`, `SlotPool::lineage`). Replay is re-running the same folds on the same sealed W0 version; nothing about the chain is stored.
+- **Predictive branching** is one step under several W values at once, each lane trying a different figure or premise pair.
+- **Synthesis** is a conclusion in W1 becoming a premise in W2 (`rebase_onto(W2, W1)`: W2 reads W1's conclusion over W0), so chains compose across lanes and two chains can meet in a new premise pair. Only a certified conclusion pays the durable write.
+- **Guards:** corroboration counts new independent roots, never lanes; a premise inherited from W1 earns W2 no new root; a recipe's learned preference never touches truth or certification; a conclusion cell with two or more middle terms is two derivations, revised only over disjoint roots (never silently picked).
+
+**P0 (built with this entry, lab): `crates/syllogism-synthesis-probe`.** One 64 × 64 planted fixture; W0 holds the premises; W1 deduction, W2 induction, W3 abduction; W4 synthesizes W1's conclusion with a second W0 premise. It checks: every conclusion tile equals a decoded reference; every single-middle cell's integer truth is the figure's function, correctly rounded; roots are the premises' union; multi-middle cells are reported, not revised; a cloned lane adds no evidence; the step is deterministic. Disables that must go red: drop the W0 fallback (`w0_fallback`), swap a figure's truth function (`truth_swap`), let an inherited premise add a root (`root_inherit`). Results are recorded in §2c once run.
+
 ## 3. Answer: where the hypothesis holds, where it fails
 
 **HOLDS for order 1 along the existing f32 tactic path. The #2245 model puts order 1 in a fold over DR planes at W (§2a); that fold is lab-only today.**
