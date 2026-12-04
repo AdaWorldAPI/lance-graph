@@ -1014,27 +1014,26 @@ impl Cube {
     fn run(&self, side: Side, query: &Query, out: Out<'_>) -> Result<(), CubeRefusal> {
         let r = self.lanes(side.rel)?;
         let lanes = [LaneRef::U32(&r.cols[0]), LaneRef::U32(&r.cols[1])];
-        // The restricting sets, in the order `filter` numbers them. A set is
-        // stored at the width the cube had when it was added; a grown cube
-        // reads it widened, as `eval` does.
-        let words = self.n.div_ceil(64);
-        let widened: Vec<Vec<u64>> = self
-            .restricting(side)?
-            .map(|set| {
-                let mut m = vec![0u64; words];
-                m[..set.len()].copy_from_slice(set);
-                m
-            })
-            .collect();
-        let planes: Vec<ResidentPlane<'_>> = widened
-            .iter()
-            .map(|w| ResidentPlane {
-                words: w,
-                rows: self.n,
-            })
-            .collect();
+        // The restricting sets, lent in place as resident planes, in the
+        // order `filter` numbers them (column 0 first). A set spans the words
+        // it was stored with; a coordinate past them (the cube grew since)
+        // reads as 0 through `Gather`'s out-of-range rule, which is the set's
+        // own meaning. No copy and no heap: at most two planes.
+        let only = self.only_masks(side)?;
+        fn lend(m: &[u64]) -> ResidentPlane<'_> {
+            ResidentPlane {
+                words: m,
+                rows: m.len() * 64,
+            }
+        }
+        let mut planes = [lend(&[]), lend(&[])];
+        let mut k = 0;
+        for m in only.into_iter().flatten() {
+            planes[k] = lend(m);
+            k += 1;
+        }
         let foreign = Foreign {
-            planes: &planes,
+            planes: &planes[..k],
             lanes: &[],
         };
         let mut s = self.stats.get();
@@ -1043,23 +1042,7 @@ impl Cube {
         run_lanes_foreign(r.n, &r.live, &lanes, query, &foreign, out).map_err(CubeRefusal::Native)
     }
 
-    /// The stored sets a side is restricted by, column 0 first.
-    fn restricting(&self, side: Side) -> Result<impl Iterator<Item = &[u64]> + '_, CubeRefusal> {
-        let sets = side
-            .only
-            .iter()
-            .flatten()
-            .map(|&id| {
-                self.sets
-                    .get(id as usize)
-                    .map(Vec::as_slice)
-                    .ok_or(CubeRefusal::UnknownSet(id))
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(sets.into_iter())
-    }
-
-    /// A side's restricting sets by column, for a read outside a program.
+    /// A side's restricting sets by column, lent in place.
     fn only_masks(&self, side: Side) -> Result<[Option<&[u64]>; 2], CubeRefusal> {
         let mut out = [None, None];
         for (c, only) in side.only.iter().enumerate() {
@@ -1077,7 +1060,7 @@ impl Cube {
     /// The filter of a side, or `None` when it is bound to an unmapped id and
     /// no row can match (nothing runs). Each restricted column adds one
     /// semijoin leaf over the side's `k`-th resident plane, in the order
-    /// [`Cube::restricting`] lists them.
+    /// `run` lends them (column 0 first).
     fn filter(side: Side) -> Option<Filter> {
         let mut leaves = match side.bound {
             None => vec![Filter::plane(Mask(0))],
