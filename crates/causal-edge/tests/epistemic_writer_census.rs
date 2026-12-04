@@ -74,6 +74,7 @@ const TEST_FIXTURES: &[(&str, &str)] = &[
         "the_role_reports_the_cut_edges_own_coordinate_not_a_bare_boolean",
     ),
     ("lance-graph-planner/src/nars/scent_learn.rs", "edge"),
+    ("lance-graph-thought-git/src/resolve.rs", "belief"),
     ("lance-graph-planner/src/nars/scent.rs", "edge"),
     ("lance-graph-planner/src/nars/mediator.rs", "edge"),
     (
