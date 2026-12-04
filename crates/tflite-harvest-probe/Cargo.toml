@@ -1,0 +1,26 @@
+# tflite-harvest-probe — D-TFLP lab probe, lab only.
+# A TFLite FlatBuffer (the EasyOCR recognizer) decoded by a cold, zero-dep
+# reader with pinned schema slots and run on native kernels: every int8
+# requantization goes through ndarray's gemmlowp/TFLM fixed-point port, and
+# every operator is certified against the LiteRT reference kernels
+# (BUILTIN_REF) as a CausalEdge64 register over the 64 W thought lanes.
+# No native crate depends on this one, and nothing here is a production path.
+# Own [workspace] root, excluded from the lance-graph workspace. Run from here:
+#   cargo test
+#   python3 -I tools/oracle.py <recognizer.tflite> <line.pgm> fixtures/<name>
+#   cargo test --release -- --ignored     (needs fixtures/, see tools/README)
+[package]
+name = "tflite-harvest-probe"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.99.0"
+publish = false
+description = "Lab probe D-TFLP: the EasyOCR TFLite recognizer on native kernels, certified per operator against LiteRT reference kernels as CausalEdge64 registers over W lanes. Results only; no production path."
+
+[workspace]
+
+[dependencies]
+ndarray = { git = "https://github.com/AdaWorldAPI/ndarray", branch = "master", default-features = false, features = ["std"] }
+causal-edge = { path = "../causal-edge" }
+lance-graph-contract = { path = "../lance-graph-contract" }
+serde_json = "1"
