@@ -51,6 +51,8 @@
 pub mod fixtures;
 #[cfg(feature = "oracle")]
 pub mod oracle;
+/// Decide between thoughts that offered different values, before landing.
+pub mod resolve;
 pub mod slots;
 pub mod spaces;
 #[cfg(feature = "oracle")]

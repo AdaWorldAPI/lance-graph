@@ -1,9 +1,10 @@
-## 2026-12-04 — W is the thought-git lane, one edge per thought (PR pending)
+## 2026-12-04 — W is the thought-git lane, one edge per thought; divergence resolver (PR #2289)
 
 ### Current Contract Inventory — net delta
 
 - `lance_graph_contract::thought_lane`: `ThoughtLane` (0..=63, `MAIN`, `new`, `index`, `is_main`), `LANES` = 64, `LIVE` = 63. The one meaning of CE64 bits 53..58.
 - `lance-graph-thought-git::slots`: `Slot::lane()`, `SlotPool::{edge, set_edge, lineage}`; `LIVE_SLOTS` is `thought_lane::LIVE`. Every live thought owns one `CausalEdge64` whose W the pool sets to its lane. Entry `entries/2026-12-04-w-is-the-thought-git-lane.md`.
+- `lance-graph-thought-git::resolve`: `decide(offers) -> Decision<V, K>` over `(value, lane, Option<CausalEdge64>)` offers; `certification_rank`, `expectation_key`, `Standing`. With feature `oracle`: `resolve_divergence`, `resolve(&Version, &beliefs) -> (Version, Vec<Settled>)`. Order: certification (by facts, `Certification3::entails`), then integer expectation `c·(2f − 255)`, then corroboration by distinct lanes; the leader lands only if strictly ahead and its expectation key is above 0, otherwise the divergence stays open. First consumer: tesseract-paperless `consistency.rs`.
 
 ## 2026-12-03 — Certificates checked against the resident revision; PR CI on again (merged #2280)
 
