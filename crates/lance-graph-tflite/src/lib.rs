@@ -7,6 +7,10 @@
 //! [`exec`] runs it on [`kernels`] (ndarray fixed-point for every int8
 //! requantization); [`certify`] records the comparisons. Nothing here is a
 //! production path and no native crate depends on it.
+//!
+//! Renamed from `tflite-harvest-probe` (2026-12-04). No TFLite op signature
+//! is registered as a behaviour-lens item yet; that is D-OCRL-1 in
+//! `.claude/plans/ocr-lanes-registered-behaviour-v1.md`.
 
 #![forbid(unsafe_code)]
 

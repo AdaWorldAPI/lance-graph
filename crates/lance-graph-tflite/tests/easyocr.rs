@@ -5,14 +5,14 @@
 use std::path::Path;
 
 use lance_graph_contract::epistemic_state5::Certification3;
-use tflite_harvest_probe::certify::{
+use lance_graph_tflite::certify::{
     certify_sites, compare, graph_output, intervene, plan, run_plan,
 };
-use tflite_harvest_probe::exec::Prepared;
-use tflite_harvest_probe::fixtures::{load_stratum, strata_dirs};
-use tflite_harvest_probe::kernels::{Config, Rounding};
-use tflite_harvest_probe::lanes::Lane;
-use tflite_harvest_probe::model::{decode, Builtin};
+use lance_graph_tflite::exec::Prepared;
+use lance_graph_tflite::fixtures::{load_stratum, strata_dirs};
+use lance_graph_tflite::kernels::{Config, Rounding};
+use lance_graph_tflite::lanes::Lane;
+use lance_graph_tflite::model::{decode, Builtin};
 
 #[test]
 #[ignore = "needs fixtures/easyocr (tools/oracle.py)"]

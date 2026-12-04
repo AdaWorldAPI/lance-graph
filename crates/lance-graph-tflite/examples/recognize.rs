@@ -11,17 +11,17 @@
 
 use std::path::Path;
 
-use tflite_harvest_probe::easyocr::{preprocess, read_pgm, recognize_line};
-use tflite_harvest_probe::exec::Prepared;
-use tflite_harvest_probe::kernels::{Config, Rounding};
-use tflite_harvest_probe::model::decode;
+use lance_graph_tflite::easyocr::{preprocess, read_pgm, recognize_line};
+use lance_graph_tflite::exec::Prepared;
+use lance_graph_tflite::kernels::{Config, Rounding};
+use lance_graph_tflite::model::decode;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("--check-preprocess") {
         let root = Path::new(&args[1]);
         let mut checked = 0;
-        for dir in tflite_harvest_probe::fixtures::strata_dirs(root) {
+        for dir in lance_graph_tflite::fixtures::strata_dirs(root) {
             let Ok(src) = std::fs::read_to_string(dir.join("source.txt")) else {
                 continue;
             };

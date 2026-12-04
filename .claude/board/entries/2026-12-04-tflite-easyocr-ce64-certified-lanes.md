@@ -1,6 +1,6 @@
 # 2026-12-04 — EasyOCR TFLite recognizer on native kernels, certified per operator as CE64 registers over W lanes
 
-**Status:** MEASURED (lab). **Crate:** `crates/tflite-harvest-probe` (own workspace, excluded). **D-id:** D-TFLP-LAB-1. Specializes D-TFLP-5a/7 and D-NAM-2 in lab scope.
+**Status:** MEASURED (lab). **Crate:** `crates/lance-graph-tflite` (own workspace, excluded). **D-id:** D-TFLP-LAB-1. Specializes D-TFLP-5a/7 and D-NAM-2 in lab scope.
 
 ## What exists
 
