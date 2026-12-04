@@ -11,6 +11,7 @@
 #![forbid(unsafe_code)]
 
 pub mod certify;
+pub mod easyocr;
 pub mod exec;
 pub mod fb;
 pub mod fixtures;
