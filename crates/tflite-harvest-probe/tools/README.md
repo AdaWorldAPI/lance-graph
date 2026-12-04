@@ -60,7 +60,7 @@ page's `gt.txt`, kept only where the band count equals the line count) and
   `crates/tesseract-core` by path. It calls `LstmRecognizer::recognize_image_file`,
   the path that produced tesseract-rs `corpus/golden/lines/*.txt`, or
   `recognize_image_file_with_dict` with `--dict`. Usage:
-  `tess-runner <corpus/model> [--dict] <lines...>`, one text line per image.
+  `tess-runner <corpus/model> [--dict] <lines...>`, one `stem<TAB>text` line per image.
 - **Score:** `python3 -I tools/score_lanes.py GT.tsv PADDLE_OUT tesseract=T.tsv easyocr=E.tsv ...`.
   It reports CER per lane, error overlap, the polyfill vs ORT comparison, and
   a two-of-three line vote.

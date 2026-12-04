@@ -25,6 +25,7 @@ def main():
     out = os.path.abspath(sys.argv[1])
     lines = sys.argv[2:]
     os.makedirs(out, exist_ok=True)
+    os.makedirs(F.OUT, exist_ok=True)  # the model/dictionary cache fetch_paddle_rec.py also creates
     model_bytes = F.fetch_model()
     dictionary = F.fetch_dict()
     sessions = {}
