@@ -10,7 +10,7 @@
 - **Certification register** (`certify.rs`): one register per main-graph operator site, in the lance-context `Verdicts` shape. Lane `w` is a candidate realization, the word at `w` is one CausalEdge64, and a lane that does not apply is absent from the presence mask. Declared reading:
   - **Payload:** S = site, P = BuiltinOperator code, O = first output tensor index.
   - **Truth:** f = equal/compared cells; c = w/(w+1) over compared cells.
-  - **Pooling:** strata are pooled with the CE64 `revision` instruction, and the mantissa is stamped Revision.
+  - **Pooling:** strata are pooled by NARS revision over the exact cell counts (f = Σequal/Σcells, c = w/(w+1)), re-encoded once, and the mantissa is stamped Revision. Revising two already-encoded words with `CausalEdge64::revision` would lose the evidence (see Open).
   - **Topology2:** Direct for an operator run on the reference's own inputs; IndirectKnown for WHILE, whose body the reference does not expose.
   - **Certification3:** Supports = bit-identical in every stratum; Related = within one code / 1e-4; Associated = some cells equal; Causes = Supports, and a do() on the site (swapping in a lane that is not exact there) changes the end-to-end output.
 - **Lanes** (`lanes.rs`):
@@ -58,4 +58,5 @@ Findings:
 - Topology for WHILE stays IndirectKnown: the reference exposes no tensors inside a loop body.
 - The `lines/img_*` strata are glyph images, not text lines. Only four strata are real text lines.
 - The register is a probe type. Whether a certification word enters a contract type, and who owns the reading declaration (`Epi5Declarations` needs a classid), is not decided.
+- `CausalEdge64::revision` on two words whose confidence is encoded as 255 returns f = 0, c = 0: the evidence weight `c/(1−c)` is infinite and the result is NaN, which packs to 0. Found by review on #2299 and reproduced (two 1,000/1,000 strata). This probe now pools exact counts instead; the instruction in `causal-edge` is unchanged.
 - I could not find a recorded "TFLite 512 reached 99%" measurement in lance-graph or ndarray.

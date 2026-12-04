@@ -194,24 +194,30 @@ impl SiteRegister {
         EpistemicState5::new(Epi5Gen::V1, self.topology, c).raw()
     }
 
-    /// Record one stratum's comparison for `lane`. A first stratum writes the
-    /// word; a later one is pooled with the CE64 `revision` instruction.
+    /// Record one stratum's comparison for `lane`. The cell counts are
+    /// pooled exactly and the word's truth is re-encoded from the pooled
+    /// tally: NARS revision on unquantized evidence (`f = Σequal / Σcells`,
+    /// `c = w / (w + 1)`, `w = Σcells`). Revising two already-encoded words
+    /// instead would lose evidence: at confidence 255 the evidence weight is
+    /// infinite and `CausalEdge64::revision` yields 0. A pooled word carries
+    /// the Revision mantissa.
     pub fn record(&mut self, lane: Lane, t: Tally) {
         let w = usize::from(lane.w());
         let bit = 1u64 << w;
-        let mut fresh = self.edges[w].with_w_slot(lane.w());
-        fresh.set_frequency(t.equal as f32 / t.total.max(1) as f32);
-        fresh.set_confidence(confidence(t.total));
         if self.judged & bit == 0 {
-            self.edges[w] = fresh.with_epistemic_raw5(self.state(Certification3::Open));
             self.tallies[w] = t;
+            self.edges[w] = self.edges[w]
+                .with_w_slot(lane.w())
+                .with_epistemic_raw5(self.state(Certification3::Open));
             self.judged |= bit;
         } else {
-            self.edges[w] = self.edges[w]
-                .revision(fresh)
-                .with_inference_mantissa(InferenceType::Revision.to_mantissa());
             self.tallies[w].add(t);
+            self.edges[w] =
+                self.edges[w].with_inference_mantissa(InferenceType::Revision.to_mantissa());
         }
+        let pooled = self.tallies[w];
+        self.edges[w].set_frequency(pooled.equal as f32 / pooled.total.max(1) as f32);
+        self.edges[w].set_confidence(confidence(pooled.total));
     }
 
     /// Set lane `lane`'s certification. Only bits 61..63 change.
@@ -500,5 +506,28 @@ mod tests {
         let f = w.frequency();
         assert!((f - 0.5).abs() < 0.01, "pooled frequency {f}");
         assert_eq!(r.tally(Lane::Double).unwrap().total, 200);
+    }
+
+    #[test]
+    fn saturated_strata_keep_their_evidence() {
+        // Each stratum alone encodes confidence 255; pooling must not lose it.
+        let mut r = SiteRegister::new(3, Builtin::Conv2d, 30);
+        let t = tally(1000, 1000, 0.0, false);
+        r.record(Lane::Double, t);
+        r.record(Lane::Double, t);
+        let w = r.word(1).unwrap();
+        assert_eq!((w.frequency_u8(), w.confidence_u8()), (255, 255));
+        // Order and parity do not matter: a disagreeing stratum lowers f the same way either side.
+        let mut a = SiteRegister::new(3, Builtin::Conv2d, 30);
+        a.record(Lane::Double, tally(1000, 1000, 0.0, false));
+        a.record(Lane::Double, tally(0, 1000, 3.0, false));
+        let mut b = SiteRegister::new(3, Builtin::Conv2d, 30);
+        b.record(Lane::Double, tally(0, 1000, 3.0, false));
+        b.record(Lane::Double, tally(1000, 1000, 0.0, false));
+        assert_eq!(
+            a.word(1).unwrap().frequency_u8(),
+            b.word(1).unwrap().frequency_u8()
+        );
+        assert_eq!(a.word(1).unwrap().frequency_u8(), 128);
     }
 }
