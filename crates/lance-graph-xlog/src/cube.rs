@@ -27,7 +27,9 @@
 //!
 //! Scope: one tile (at most 256 ids across all relations), binary relations,
 //! a join of two sides, at most one bound per side and only on the side's
-//! free column. Union and difference are not here as views.
+//! free column, and at most one [`Cube::restrict`] per column of a side (a
+//! bag semijoin with a stored set, EXO-327). Union and difference are not
+//! here as views.
 //!
 //! [`Cube::closure`] is the one recursive terminal: `edge⁺` of one binary
 //! relation, computed semi-naively over row masks built from the relation's
@@ -47,12 +49,12 @@ use lance_graph_dt64::dr::{
     TileId, TileMap, Width,
 };
 use lance_graph_dt64::{relation_reach, ReachBuf, ReachRefusal, RelNo, RelationSource};
-use lance_graph_mask_risc::{LaneRef, Out};
-use lance_graph_quack::{Agg, Cmp, Col, Filter, GroupAddr, GroupAgg, Mask, Query};
+use lance_graph_mask_risc::{Foreign, ForeignPlane as ResidentPlane, LaneRef, Out};
+use lance_graph_quack::{Agg, Cmp, Col, Filter, ForeignPlane, GroupAddr, GroupAgg, Mask, Query};
 use ndarray::simd::{checked_binary_i64, mask_and, mask_andnot, mask_any, mask_or_assign, I64Op};
 
 use crate::wide::{self, DeltaLog, WideRefusal, WideRows, WideStats, BLOCK_POSITIONS};
-use crate::{all_live, run_lanes, NativeRefusal};
+use crate::{all_live, run_lanes_foreign, NativeRefusal};
 
 /// A relation's index in the order given to [`Cube::new`].
 pub type RelId = u32;
@@ -244,6 +246,13 @@ enum Node {
         value: Option<u32>,
         global: u32,
     },
+    /// The rows of a side whose column `col` is in stored set `set`: the
+    /// semijoin with a one-column relation, counted with multiplicity.
+    Restrict {
+        of: View,
+        col: u8,
+        set: SetId,
+    },
     /// `left.lcol == right.rcol`.
     Join {
         left: View,
@@ -270,6 +279,9 @@ pub enum CubeRefusal {
     NotAJoin,
     /// A bound on the join column (not a free column).
     BoundOnJoinColumn,
+    /// [`Cube::restrict`] on a column the side already restricts. Store the
+    /// intersection with [`Cube::add_set`] and restrict once.
+    RestrictedTwice(u8),
     /// An id in a relation outside the shared map.
     Domain(MapRefusal),
     /// The map is not readable under the cube's frame.
@@ -388,6 +400,8 @@ struct Side {
     rel: RelId,
     /// `(free column, value)`; `Some(None)`: bound to an unmapped id.
     bound: Option<(u8, Option<u32>)>,
+    /// Per column, the stored set its values must be in ([`Cube::restrict`]).
+    only: [Option<SetId>; 2],
 }
 
 /// A side with the column it joins on.
@@ -580,6 +594,7 @@ impl Cube {
                 let side = Side {
                     rel: *rel,
                     bound: None,
+                    only: [None; 2],
                 };
                 let mut m = self.reached(side, *col)?;
                 m.resize(words, 0);
@@ -741,7 +756,38 @@ impl Cube {
         }))
     }
 
-    /// `left.lcol == right.rcol`, where each side is a scan or a bind.
+    /// The rows of `side` whose column `col` holds a member of stored set
+    /// `set` (EXO-327): `EXISTS (SELECT 1 FROM set s WHERE s.id = side.col)`,
+    /// the semijoin with a one-column relation. `side` is a scan, a bind, or
+    /// an earlier restriction on the other column. Either column may be
+    /// restricted, the join column included: there it masks the product
+    /// `left(p) · right(p)` at the coordinates outside the set.
+    ///
+    /// Unlike a body's [`Restrict`] (which answers distinct witnesses), this
+    /// keeps multiplicity: a pair held twice is counted twice by
+    /// [`Cube::bag_count`] and [`Cube::join_size`], as `count(*)` counts it.
+    /// The set is read as a resident plane by Quack's `Filter::Semijoin`,
+    /// one `Gather` per row inside the side's own count program, so no
+    /// relation is copied or rebuilt and no computed mask crosses a
+    /// terminal. Only a stored set may restrict, never a set expression,
+    /// because a semijoin's plane must be resident state.
+    ///
+    /// Composing a restriction runs nothing. A column restricted twice is
+    /// [`CubeRefusal::RestrictedTwice`]; store the intersection instead.
+    pub fn restrict(&mut self, side: View, col: u8, set: SetId) -> Result<View, CubeRefusal> {
+        check_col(col)?;
+        if set as usize >= self.sets.len() {
+            return Err(CubeRefusal::UnknownSet(set));
+        }
+        let resolved = self.side_of(side)?;
+        if resolved.only[col as usize].is_some() {
+            return Err(CubeRefusal::RestrictedTwice(col));
+        }
+        Ok(self.push(Node::Restrict { of: side, col, set }))
+    }
+
+    /// `left.lcol == right.rcol`, where each side is a scan, a bind, or a
+    /// restriction of either.
     pub fn join(
         &mut self,
         left: View,
@@ -762,15 +808,33 @@ impl Cube {
     }
 
     fn side(&self, v: View, join_col: u8) -> Result<Side, CubeRefusal> {
+        let side = self.side_of(v)?;
+        match side.bound {
+            Some((col, _)) if col == join_col => Err(CubeRefusal::BoundOnJoinColumn),
+            _ => Ok(side),
+        }
+    }
+
+    /// A view resolved as a side, before the join column is known.
+    fn side_of(&self, v: View) -> Result<Side, CubeRefusal> {
         match self.node(v)? {
-            Node::Scan(rel) => Ok(Side { rel, bound: None }),
+            Node::Scan(rel) => Ok(Side {
+                rel,
+                bound: None,
+                only: [None; 2],
+            }),
             Node::Bind {
                 rel, col, value, ..
-            } if col != join_col => Ok(Side {
+            } => Ok(Side {
                 rel,
                 bound: Some((col, value)),
+                only: [None; 2],
             }),
-            Node::Bind { .. } => Err(CubeRefusal::BoundOnJoinColumn),
+            Node::Restrict { of, col, set } => {
+                let mut side = self.side_of(of)?;
+                side.only[col as usize] = Some(set);
+                Ok(side)
+            }
             Node::Join { .. } => Err(CubeRefusal::NotASide),
         }
     }
@@ -950,20 +1014,88 @@ impl Cube {
     fn run(&self, side: Side, query: &Query, out: Out<'_>) -> Result<(), CubeRefusal> {
         let r = self.lanes(side.rel)?;
         let lanes = [LaneRef::U32(&r.cols[0]), LaneRef::U32(&r.cols[1])];
+        // The restricting sets, in the order `filter` numbers them. A set is
+        // stored at the width the cube had when it was added; a grown cube
+        // reads it widened, as `eval` does.
+        let words = self.n.div_ceil(64);
+        let widened: Vec<Vec<u64>> = self
+            .restricting(side)?
+            .map(|set| {
+                let mut m = vec![0u64; words];
+                m[..set.len()].copy_from_slice(set);
+                m
+            })
+            .collect();
+        let planes: Vec<ResidentPlane<'_>> = widened
+            .iter()
+            .map(|w| ResidentPlane {
+                words: w,
+                rows: self.n,
+            })
+            .collect();
+        let foreign = Foreign {
+            planes: &planes,
+            lanes: &[],
+        };
         let mut s = self.stats.get();
         s.programs += 1;
         self.stats.set(s);
-        run_lanes(r.n, &r.live, &lanes, query, out).map_err(CubeRefusal::Native)
+        run_lanes_foreign(r.n, &r.live, &lanes, query, &foreign, out).map_err(CubeRefusal::Native)
+    }
+
+    /// The stored sets a side is restricted by, column 0 first.
+    fn restricting(&self, side: Side) -> Result<impl Iterator<Item = &[u64]> + '_, CubeRefusal> {
+        let sets = side
+            .only
+            .iter()
+            .flatten()
+            .map(|&id| {
+                self.sets
+                    .get(id as usize)
+                    .map(Vec::as_slice)
+                    .ok_or(CubeRefusal::UnknownSet(id))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(sets.into_iter())
+    }
+
+    /// A side's restricting sets by column, for a read outside a program.
+    fn only_masks(&self, side: Side) -> Result<[Option<&[u64]>; 2], CubeRefusal> {
+        let mut out = [None, None];
+        for (c, only) in side.only.iter().enumerate() {
+            if let Some(id) = only {
+                let set = self
+                    .sets
+                    .get(*id as usize)
+                    .ok_or(CubeRefusal::UnknownSet(*id))?;
+                out[c] = Some(set.as_slice());
+            }
+        }
+        Ok(out)
     }
 
     /// The filter of a side, or `None` when it is bound to an unmapped id and
-    /// no row can match (nothing runs).
+    /// no row can match (nothing runs). Each restricted column adds one
+    /// semijoin leaf over the side's `k`-th resident plane, in the order
+    /// [`Cube::restricting`] lists them.
     fn filter(side: Side) -> Option<Filter> {
-        match side.bound {
-            None => Some(Filter::plane(Mask(0))),
-            Some((_, None)) => None,
-            Some((col, Some(v))) => Some(Filter::cmp(Col(u16::from(col)), Cmp::EqU32(v))),
+        let mut leaves = match side.bound {
+            None => vec![Filter::plane(Mask(0))],
+            Some((_, None)) => return None,
+            Some((col, Some(v))) => vec![Filter::cmp(Col(u16::from(col)), Cmp::EqU32(v))],
+        };
+        let mut k = 0u16;
+        for (col, only) in side.only.iter().enumerate() {
+            if only.is_some() {
+                leaves.push(Filter::semijoin(Col(col as u16), ForeignPlane(k)));
+                k += 1;
+            }
         }
+        Some(if leaves.len() == 1 {
+            leaves.remove(0)
+        } else {
+            Filter::And(leaves)
+        })
     }
 
     fn reached(&self, side: Side, join_col: u8) -> Result<Vec<u64>, CubeRefusal> {
@@ -1628,7 +1760,8 @@ impl Cube {
         let (rel_l, rel_r) = (self.lanes(l.rel)?, self.lanes(r.rel)?);
         // Right positions by join coordinate: `start[j]..start[j + 1]` of
         // `at` (a pointer table over the right relation's rows).
-        let right: Vec<usize> = side_positions(keep, r, rel_r, rc).collect();
+        let (only_l, only_r) = (self.only_masks(l)?, self.only_masks(r)?);
+        let right: Vec<usize> = side_positions(keep, r, rel_r, rc, only_r).collect();
         let jr = &rel_r.cols[rc as usize];
         let fr = &rel_r.cols[1 - rc as usize];
         let mut start = vec![0u32; self.n + 1];
@@ -1653,7 +1786,7 @@ impl Cube {
         };
         let (jl, fl) = (&rel_l.cols[lc as usize], &rel_l.cols[1 - lc as usize]);
         let mut out = Vec::new();
-        for i in side_positions(keep, l, rel_l, lc) {
+        for i in side_positions(keep, l, rel_l, lc, only_l) {
             let j = jl[i] as usize;
             for &ir in &at[start[j] as usize..start[j + 1] as usize] {
                 out.push((key(fl[i]), key(jl[i]), key(fr[ir as usize])));
@@ -1676,13 +1809,19 @@ fn side_positions<'a>(
     side: Side,
     rel: &'a Rel,
     jc: u8,
+    only: [Option<&'a [u64]>; 2],
 ) -> impl Iterator<Item = usize> + 'a {
     let fc = 1 - jc as usize;
     let (j, f) = (&rel.cols[jc as usize], &rel.cols[fc]);
     let bound = side.bound.map(|(_, v)| v);
+    let has = |m: &[u64], x: u32| {
+        m.get(x as usize / 64)
+            .is_some_and(|w| w >> (x % 64) & 1 == 1)
+    };
     (0..j.len())
-        .filter(move |&i| keep[j[i] as usize / 64] >> (j[i] % 64) & 1 == 1)
+        .filter(move |&i| has(keep, j[i]))
         .filter(move |&i| bound.is_none_or(|v| v == Some(f[i])))
+        .filter(move |&i| (0..2).all(|c| only[c].is_none_or(|m| has(m, rel.cols[c][i]))))
 }
 
 fn empty_planes(n: usize) -> Vec<OnceCell<PairPlane>> {

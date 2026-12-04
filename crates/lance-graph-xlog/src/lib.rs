@@ -209,6 +209,20 @@ pub(crate) fn run_lanes(
     query: &Query,
     out: Out<'_>,
 ) -> Result<(), NativeRefusal> {
+    run_lanes_foreign(n, live, lanes, query, &Foreign::NONE, out)
+}
+
+/// [`run_lanes`] with foreign planes a [`Filter::Semijoin`] may address.
+/// Each must be RESIDENT state the caller owns (a stored set, a class mask),
+/// never a mask another program produced.
+pub(crate) fn run_lanes_foreign(
+    n: usize,
+    live: &[u64],
+    lanes: &[LaneRef<'_>],
+    query: &Query,
+    foreign: &Foreign<'_>,
+    out: Out<'_>,
+) -> Result<(), NativeRefusal> {
     let masks: [&[u64]; 1] = [live];
     let planes = Planes {
         n_rows: n,
@@ -217,8 +231,7 @@ pub(crate) fn run_lanes(
     };
     let program = lower(query).map_err(NativeRefusal::Lower)?;
     let mut scratch = Scratch::for_program(&program, n).map_err(NativeRefusal::Exec)?;
-    execute_into(&program, &planes, &Foreign::NONE, &mut scratch, out)
-        .map_err(NativeRefusal::Exec)?;
+    execute_into(&program, &planes, foreign, &mut scratch, out).map_err(NativeRefusal::Exec)?;
     Ok(())
 }
 
