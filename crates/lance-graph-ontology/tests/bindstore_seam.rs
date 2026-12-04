@@ -77,7 +77,7 @@ impl Source {
     fn new(amount: Vec<i32>) -> Source {
         let n = amount.len();
         let mut presence = vec![u64::MAX; n.div_ceil(64)];
-        if n % 64 != 0 {
+        if !n.is_multiple_of(64) {
             *presence.last_mut().unwrap() = (1u64 << (n % 64)) - 1;
         }
         Source {
