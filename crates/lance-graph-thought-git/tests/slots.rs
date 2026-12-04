@@ -253,3 +253,45 @@ fn a_squash_keeps_the_absorbing_lane_and_the_younger_belief() {
     assert_eq!(got.w_slot(), h[5].index, "W stays the absorbing lane");
     assert_eq!(got.frequency_u8(), 222, "the younger belief wins");
 }
+
+/// The younger belief wins across repeated squashes, not only within one: an
+/// older child squashed after a younger one never overwrites the younger
+/// belief the absorber already holds.
+#[test]
+fn a_later_squash_of_an_older_child_keeps_the_younger_belief() {
+    let (mut p, h) = full(Eviction::LeastUsed, &[(10, 5), (20, 5)]);
+    let mut older = CausalEdge64::ZERO;
+    older.set_frequency_u8(100);
+    p.set_edge(h[10], older).unwrap();
+    let mut younger = CausalEdge64::ZERO;
+    younger.set_frequency_u8(222);
+    p.set_edge(h[20], younger).unwrap();
+
+    for (t, s) in h.iter().enumerate() {
+        if t != 20 {
+            p.touch(*s).unwrap();
+        }
+    }
+    let (n1, e) = p.branch(100, None).unwrap();
+    assert!(
+        matches!(e, Some(Pressure::Squashed { thought: 20, .. })),
+        "first squash folds 20 into 5: {e:?}"
+    );
+    assert_eq!(p.edge(h[5]).unwrap().frequency_u8(), 222);
+
+    for (t, s) in h.iter().enumerate() {
+        if t != 10 && t != 20 {
+            p.touch(*s).unwrap();
+        }
+    }
+    p.touch(n1).unwrap();
+    p.touch(n1).unwrap();
+    let (_, e) = p.branch(101, None).unwrap();
+    assert!(
+        matches!(e, Some(Pressure::Squashed { thought: 10, .. })),
+        "second squash folds 10 into 5: {e:?}"
+    );
+    let got = p.edge(h[5]).unwrap();
+    assert_eq!(got.w_slot(), h[5].index);
+    assert_eq!(got.frequency_u8(), 222, "the older child must not win");
+}

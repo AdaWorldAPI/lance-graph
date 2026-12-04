@@ -261,6 +261,25 @@ mod pearl_hydrate {
         }
     }
 
+    /// FAILS IF: hydration moves any edge's W off main. Two-sided: the
+    /// hydration must have moved some edge, so the check is not vacuous.
+    #[test]
+    fn hydration_keeps_every_edge_in_main() {
+        let d = declarations();
+        let before = Field::new(uniform());
+        let mut f = before.clone();
+        let moved = f.hydrate_ring2(reading(&d)).unwrap();
+        assert!(moved > 0, "hydration moved nothing");
+        let mut changed = 0;
+        for c in 0..CELLS {
+            for s in 0..RING {
+                assert_eq!(f.edge(c, s).w_slot(), 0, "cell {c} slot {s}");
+                changed += usize::from(f.edge(c, s) != before.edge(c, s));
+            }
+        }
+        assert!(changed > 0, "no edge differs after hydration");
+    }
+
     /// Ring-2 edges per offset `(dx, dy)` fit `(8 - |dx|)(8 - |dy|)` times.
     fn ring2_edges_in_grid() -> usize {
         SLOTS[RING1..]
@@ -725,9 +744,9 @@ mod revision {
 }
 
 /// FAILS IF: an edge carries anything but main's lane in W (a slot, a
-/// rank), or F/C/Epi5 moved when W was written, or a revision or hydration
+/// rank), or F/C/Epi5 moved when W was written, or a revision
 /// moves W off main. W is the thought-git lane, never a position. Hydration
-/// moves topology only (`pearl_hydrate::only_topology_moves`).
+/// is checked in `pearl_hydrate::hydration_keeps_every_edge_in_main`.
 #[test]
 fn every_edge_sits_in_main() {
     let mut f = Field::new(uniform());

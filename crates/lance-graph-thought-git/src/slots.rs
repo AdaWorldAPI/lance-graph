@@ -99,6 +99,10 @@ struct Live {
     parent: Option<usize>,
     /// The thought's belief state; W is always its own lane.
     edge: CausalEdge64,
+    /// `born` of the thought whose belief `edge` holds. Equal to `born` until a
+    /// squash hands this thought a younger thought's belief; kept apart from
+    /// `born` because `born` also orders FIFO eviction and LeastUsed ties.
+    belief_born: u64,
 }
 
 /// The 63 live slots and their eviction policy.
@@ -158,6 +162,7 @@ impl SlotPool {
             uses: 0,
             parent,
             edge: glued(CausalEdge64::ZERO, handle.lane()),
+            belief_born: self.clock,
         });
         Ok((handle, pressure))
     }
@@ -274,10 +279,12 @@ impl SlotPool {
         let into_lane = self.handle(into, 0).lane();
         if let Some(target) = self.live[into].as_mut() {
             target.uses += f.uses;
-            // The younger thought's belief wins, as its writes do; the edge
-            // keeps the absorbing lane.
-            if f.born > target.born {
+            // The younger belief wins, as its writes do, across repeated
+            // squashes: compare the beliefs' own births, not the absorber's.
+            // The edge keeps the absorbing lane.
+            if f.belief_born > target.belief_born {
                 target.edge = glued(f.edge, into_lane);
+                target.belief_born = f.belief_born;
             }
         }
         self.reparent(from, Some(into));
