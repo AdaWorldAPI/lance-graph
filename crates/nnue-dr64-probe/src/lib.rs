@@ -33,13 +33,17 @@
 //! - **Graph term.** [`Field::graph_term`] is the NSL neighbour regularizer in
 //!   integer form: `Σ |own − predicted|` over cells where both are touched.
 //!
-//! - **TFLite.** [`tflite::Verdicts`] turns int8 softmax outputs into an
-//!   edge's F and C by summing their evidence; see that module. The field
-//!   keeps one `Verdicts` per ring-2 edge; [`Field::observe`] adds a verdict
-//!   and rewrites that edge's F and C from the sums, so the result does not
-//!   depend on arrival order. Once an edge has a verdict, its F and C come
-//!   from verdicts only, not from co-occurrence counts. Verdicts move F and C;
-//!   hydration moves topology; neither moves the other's bits, so the two
+//! - **TFLite, revised with the counts.** [`tflite::Verdicts`] sums int8
+//!   softmax outputs. The field keeps one [`Evidence`] per edge, ring 1 and
+//!   ring 2: the arm-discovery counts the edge was built from plus every
+//!   verdict [`Field::observe`] has added. F and C are read out of the summed
+//!   evidence, so the result does not depend on arrival order, and each
+//!   source keeps its own convention: arm-discovery reads frequency over
+//!   `antecedent_count` and confidence mass from `cooccur`; a verdict adds
+//!   `(q + 128)/256` positive and one unit to both. With no verdicts the
+//!   truth is `arm_to_truth_u8`; with no counts it is `Verdicts::truth`.
+//!   Verdicts move F and C; hydration moves topology; sealing reads only the
+//!   admission gates ([`admitted`]), never F or C, so verdicts and hydration
 //!   commute. A verdict never makes an unhydrated edge pull.
 //!
 //! Not wired yet: hydration of rings beyond 2, the Aerial+ proposer itself (only its translator is used
@@ -60,8 +64,10 @@ pub const SIDE: usize = 8;
 pub const CELLS: usize = SIDE * SIDE;
 /// Moore (ring-1) slots.
 pub const RING1: usize = 8;
-/// Ring-1 plus ring-2 slots.
+/// Ring-1 plus ring-2 slots. Each slot's edge names itself in W (bits
+/// 53..58, 64 slots), so RING must stay within 64.
 pub const RING: usize = 24;
+const _: () = assert!(RING <= 64);
 /// Slot offsets: the Moore slots `NW, N, NE, W, E, SW, S, SE` (0..8), then the
 /// sixteen ring-2 offsets in raster order (8..24). Both runs are point
 /// symmetric in raster order, so reversing a run negates its offsets.
@@ -134,6 +140,82 @@ pub fn lane_of(v: i64) -> EpiLane9 {
     EpiLane9::from_codeword(code).expect("a clamped value is a codeword")
 }
 
+/// One (cell, slot) as built: its arm-discovery counts, plasticity and Epi5
+/// code. [`Field::new`] turns each into an edge and keeps the counts as the
+/// base of that edge's [`Evidence`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Link {
+    /// Rows where the neighbour co-occurs.
+    pub cooccur: u32,
+    /// Rows where the antecedent holds.
+    pub antecedent_count: u32,
+    /// Bits 50..52.
+    pub plasticity: PlasticityState,
+    /// Bits 59..63.
+    pub epi5: u8,
+}
+
+impl Link {
+    /// The edge this link builds.
+    pub fn edge(self) -> CausalEdge64 {
+        edge_from_counts(
+            self.cooccur,
+            self.antecedent_count,
+            self.plasticity,
+            self.epi5,
+        )
+    }
+}
+
+/// An edge's evidence: arm-discovery counts plus TFLite verdicts, summed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Evidence {
+    /// `cooccur` from the counts.
+    pub cooccur: u64,
+    /// `antecedent_count` from the counts.
+    pub antecedent_count: u64,
+    /// The verdicts observed.
+    pub verdicts: Verdicts,
+}
+
+impl Evidence {
+    /// The evidence a link's counts contribute.
+    pub fn of(link: Link) -> Self {
+        Self {
+            cooccur: u64::from(link.cooccur),
+            antecedent_count: u64::from(link.antecedent_count),
+            verdicts: Verdicts::default(),
+        }
+    }
+
+    /// The revised frequency and confidence bytes.
+    ///
+    /// - `f = (cooccur·256 + Σ(q+128))·255 / (256·(antecedent_count + N))`,
+    ///   clamped to 255; 128 when there is no evidence at all (arm-discovery's
+    ///   "unknown").
+    /// - `c = m·255 / (m + k)` with `m = cooccur + N`.
+    pub fn truth(&self) -> (u8, u8) {
+        let n = self.verdicts.count;
+        let total = self.antecedent_count + n;
+        let f = if total == 0 {
+            128
+        } else {
+            ((self.cooccur * 256 + self.verdicts.positive) * 255 / (256 * total)).min(255) as u8
+        };
+        let m = self.cooccur + n;
+        let k = u64::from(NARS_PERSONALITY_K);
+        (f, (m * 255 / (m + k)) as u8)
+    }
+
+    /// `edge` with F and C set from [`Evidence::truth`].
+    pub fn apply(&self, mut edge: CausalEdge64) -> CausalEdge64 {
+        let (f, c) = self.truth();
+        edge.set_frequency_u8(f);
+        edge.set_confidence_u8(c);
+        edge
+    }
+}
+
 /// The edge for one (cell, slot): truth from the slot's co-occurrence
 /// counts, then plasticity and the Epi5 code.
 pub fn edge_from_counts(
@@ -157,13 +239,18 @@ pub fn edge_from_counts(
     e.with_epistemic_raw5(epi5)
 }
 
-/// The weight an edge pulls with: `f·c`, or 0 when it may not pull. An edge
-/// may pull when its O plane is hot, its certification reaches
-/// [`MIN_CERTIFICATION`], and its topology is `Direct` (0) or `IndirectKnown`
-/// (1): an indirect edge whose intermediates are unknown pulls nothing.
-pub fn weight(e: CausalEdge64) -> i64 {
+/// Whether an edge passes the admission gates: its O plane is hot, its
+/// certification reaches [`MIN_CERTIFICATION`], and its topology is `Direct`
+/// (0) or `IndirectKnown` (1). Reads no F or C.
+pub fn admitted(e: CausalEdge64) -> bool {
     let raw5 = e.epistemic_raw5();
-    if !e.plasticity().o_hot() || (raw5 >> 2) < MIN_CERTIFICATION || (raw5 & 3) > 1 {
+    e.plasticity().o_hot() && (raw5 >> 2) >= MIN_CERTIFICATION && (raw5 & 3) <= 1
+}
+
+/// The weight an edge pulls with: `f·c` when [`admitted`], else 0. An
+/// indirect edge whose intermediates are unknown pulls nothing.
+pub fn weight(e: CausalEdge64) -> i64 {
+    if !admitted(e) {
         return 0;
     }
     i64::from(e.frequency_u8()) * i64::from(e.confidence_u8())
@@ -183,35 +270,44 @@ pub struct Acc {
 pub struct Field {
     lanes: [EpiLane9; CELLS],
     edges: [[CausalEdge64; RING]; CELLS],
-    verdicts: [[Verdicts; RING - RING1]; CELLS],
+    evidence: [[Evidence; RING]; CELLS],
     acc: [Acc; CELLS],
 }
 
 /// Why [`Field::observe`] refused a verdict.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VerdictRefusal {
-    /// The slot is not a ring-2 slot.
-    NotRing2(usize),
+    /// No such slot.
+    NoSuchSlot(usize),
     /// The slot points past the grid edge: there is no edge to evidence.
     OffGrid { cell: usize, slot: usize },
 }
 
 impl Field {
-    /// A field of untouched cells over `edges`. Each edge's S, P and O are
+    /// A field of untouched cells over `links`. Each edge's S, P, O and W are
     /// stamped from its slot: S = the cell, P = [`NEIGHBOUR`], O = the cell in
-    /// that slot (S itself past the grid edge, where the edge reads nothing).
-    pub fn new(mut edges: [[CausalEdge64; RING]; CELLS]) -> Self {
-        for (cell, row) in edges.iter_mut().enumerate() {
-            for (s, e) in row.iter_mut().enumerate() {
+    /// that slot (S itself past the grid edge, where the edge reads nothing),
+    /// W (bits 53..58) = the slot index, so each of a cell's 24 edges is the
+    /// u64 for its own W slot.
+    /// Each link's counts become the base of that edge's [`Evidence`].
+    pub fn new(links: [[Link; RING]; CELLS]) -> Self {
+        let mut edges = [[CausalEdge64::from_le_bytes([0; 8]); RING]; CELLS];
+        let mut evidence = [[Evidence::default(); RING]; CELLS];
+        for (cell, row) in links.iter().enumerate() {
+            for (s, &link) in row.iter().enumerate() {
+                let e = &mut edges[cell][s];
+                *e = link.edge();
                 e.set_s_idx(cell as u8);
                 e.set_p_idx(NEIGHBOUR);
                 e.set_o_idx(neighbor(cell, s).unwrap_or(cell) as u8);
+                e.set_w_slot(s as u8);
+                evidence[cell][s] = Evidence::of(link);
             }
         }
         Self {
             lanes: [EpiLane9::NEVER_TOUCHED; CELLS],
             edges,
-            verdicts: [[Verdicts::default(); RING - RING1]; CELLS],
+            evidence,
             acc: [Acc::default(); CELLS],
         }
     }
@@ -221,13 +317,14 @@ impl Field {
         self.edges[cell][s]
     }
 
-    /// The sealed chain: every ring-1 edge that may pull. An edge that may
-    /// not pull (frozen, uncertified) is not a recorded fact.
+    /// The sealed chain: every in-grid ring-1 edge that passes the admission
+    /// gates. A frozen or uncertified edge is not a recorded fact. F and C are
+    /// not read, so a verdict cannot change what is sealed.
     pub fn sealed(&self) -> Vec<ChainStep> {
         let mut out = Vec::new();
         for (cell, row) in self.edges.iter().enumerate() {
             for (s, &e) in row.iter().enumerate().take(RING1) {
-                if neighbor(cell, s).is_some() && weight(e) > 0 {
+                if neighbor(cell, s).is_some() && admitted(e) {
                     out.push((SEALED_STEP, e));
                 }
             }
@@ -291,29 +388,29 @@ impl Field {
         }
     }
 
-    /// The verdicts collected for the ring-2 edge in slot `s` of `cell`.
-    pub fn verdicts(&self, cell: usize, s: usize) -> Option<Verdicts> {
-        s.checked_sub(RING1)
-            .and_then(|i| self.verdicts[cell].get(i).copied())
+    /// The evidence behind the edge in slot `s` of `cell`.
+    pub fn evidence(&self, cell: usize, s: usize) -> Option<Evidence> {
+        self.evidence.get(cell)?.get(s).copied()
     }
 
-    /// Add one TFLite int8 softmax verdict to the ring-2 edge in slot `s` of
-    /// `cell`, rewrite that edge's F and C from the summed verdicts, and
-    /// update only `cell`'s accumulator: the edge is seen by `cell` alone.
+    /// Add one TFLite int8 softmax verdict to the edge in slot `s` of `cell`
+    /// (ring 1 or ring 2), revise that edge's F and C from its counts and
+    /// verdicts together, and update only `cell`'s accumulator: the edge is
+    /// seen by `cell` alone.
     ///
     /// # Errors
     ///
-    /// `s` is not a ring-2 slot, or points past the grid edge.
+    /// `s` is not a slot, or points past the grid edge.
     pub fn observe(&mut self, cell: usize, s: usize, q: i8) -> Result<(), VerdictRefusal> {
-        if !(RING1..RING).contains(&s) {
-            return Err(VerdictRefusal::NotRing2(s));
+        if s >= RING {
+            return Err(VerdictRefusal::NoSuchSlot(s));
         }
         let Some(y) = neighbor(cell, s) else {
             return Err(VerdictRefusal::OffGrid { cell, slot: s });
         };
-        let v = &mut self.verdicts[cell][s - RING1];
-        v.observe(q);
-        let next = v.apply(self.edges[cell][s]);
+        let ev = &mut self.evidence[cell][s];
+        ev.verdicts.observe(q);
+        let next = ev.apply(self.edges[cell][s]);
         let lane = self.lanes[y];
         let o = self.contribution(cell, s, lane);
         self.edges[cell][s] = next;
