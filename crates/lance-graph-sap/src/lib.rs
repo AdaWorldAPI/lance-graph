@@ -3,5 +3,6 @@
 pub mod bind;
 pub mod binder;
 pub mod edge;
+pub mod hotplug;
 pub mod query;
 pub mod schema;
