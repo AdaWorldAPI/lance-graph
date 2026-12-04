@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-04 · **Status:** OPEN — exploration map, ratifies nothing, nothing built · **Council:** premise gate; 6 fact maps + 3 harvests; a drafted crosswalk; 3 co-architects; revision lance-graph `62e2481e4` (every claim is read at that revision unless a row says otherwise).
 
-Builds on the consolidated map `2026-12-04-coresearch-predictive-branching.md` (merged #2293). That entry is not repeated here. This entry asks the next question and corrects it in four places (§15).
+Builds on the consolidated map `2026-12-04-coresearch-predictive-branching.md` (merged #2293). That entry is not repeated here. This entry asks the next question and corrects it in six places (§15). The first draft of this map ignored the virtual tuple bag prior art over the register contract (#2160 / #2245); §2a adds it, and where §3, §7, §11 or §14 conflict with §2a, §2a wins.
 
 Labels: SOURCE = read in code or text; INFERENCE = architectural reading, not implemented; SPECULATION = no source. Vocabulary: "register row / lane value / bit-plane" for the 64 x u64 tile. CausalEdge64 (CE64) is only a type name.
 
@@ -49,7 +49,7 @@ Names used here: "NAL tactic chains" for the existing path; "the 34 recipes" for
 - 64 x u64 = 512 B = one tile (one NodeRow in size).
 - **Row read:** lane w's CE64 word (what `SlotPool` hands out for rows 1..63).
 - **Bit-plane read:** bit k across all 64 lanes = one u64 lane mask (bit w = lane w). F (bits 24..31) is 8 planes, C (32..39) 8 planes, certification (61..63) 3 planes, topology (59..60) 2 planes, W (53..58) 6 planes.
-- A cell's competing lanes = `changed_lanes(cell)` (the u64 W word) AND a mask-risc fold over bit-planes. Order = bit-serial max, MSB to LSB. Counts = popcount. No per-offer record, no sort (A11).
+- A cell's competing lanes = `changed_lanes(cell)` (the u64 W word) AND a mask-risc fold over bit-planes. Order = bit-serial max, MSB to LSB. Counts = popcount. No per-offer record, no sort (A11). (Under §2a this order is the pre-certification try-first order only; the decided read is an ABI filter on certification.)
 - Chains, derivations and recipes join to lanes only through W. W never encodes them (A1).
 
 ### What exists, what does not (SOURCE unless marked)
@@ -67,24 +67,67 @@ Names used here: "NAL tactic chains" for the existing path; "the 34 recipes" for
 
 So "W0 has no holder" becomes: row 0 is an address; whether it is written, and by whom, is open (D4).
 
+## 2a. Thoughts over the virtual tuple bag (prior art, #2245 reconciliation §0)
+
+Added after the first draft. The map above did not read this. Sources, all read in this revision: the reconciliation plan `.claude/plans/2026-11-30-cognitive-polyfill-reconciliation.md` lines 1-140 ("plan"); `docs/plans/d-bag-holographic-foundation-v1.md` ("bag doc"); the C6 section of `.claude/knowledge/register-contract-reconciliation.md:301-336`; `crates/dr-math-binding-probe/src/relcomp.rs:211-223`. The plan's 2026-12-01 amendment is a WORKING-MODEL (plan `:50`), recorded before code. Lines cited from other files (dt64 `lane.rs`, mask-risc `ir.rs:157`, causal-edge `layout.rs`) come through the plan and were not re-read here.
+
+**The space and the register (SOURCE).**
+- The space is DR3: Identity x Property x Predicate, read in place as 64-row bit-planes. The 64 thoughts are one more 64-wide dimension of it. The address (cell, W) is read, never built (plan `:52`).
+- W is the register in scope, not a stored lane. The 6 W bits of the CE64 word (bits 53-58) say which of W0..63 a thought is. Where a W slice holds nothing, the read falls back to W0. A thought's identity is its register value, never a spelled id (plan `:53`; the earlier W-coordinate amendment, plan `:48`).
+- CE64 is the instruction word (plan `:54-67`). Any query is an ABI filter, `(word & care) == pattern`, which is mask-risc `MatchU64` over the word lane as stored. No field is decoded into an object (plan `:68`).
+
+**A thought step is a fold (SOURCE, plan `:69-73`).**
+- Deduction is `relcomp::compose` of two DR planes: `out[i] = OR over j in a[i] of b[j]`, one OR per set bit of the left operand (`relcomp.rs:211-223`).
+- Induction and abduction compose against a transpose. Revision merges two truths for one cell.
+- The inference mantissa (bits 46-49) selects the NARS rule. The result truth comes from the NARS truth function of the inputs. The result is written in scope at the register's W. D5 stands: the mantissa carries a NARS rule, never a recipe tag.
+- Intervention is a new W' plus one set row, then a closure over W'. Predictive branching is the same step under up to 63 W values, each a slice of the same planes.
+- The coordinate algebra is implicit law (#2160): `bind_law` declares a law lane, stacked laws fold into one `LawProgram`, and reads cost one multiply-add per position or nothing for the identity (plan `:74`). Relational compose and truth combination stay explicit folds.
+
+**Certification replaces argmax (SOURCE, plan `:75-80`).**
+- Two candidates never compete in one cell. Each conclusion is its own CE64 word (S, P, O) at its own W, with its own truth and epistemic state.
+- Deciding means verification promotes certification bits 61-63 of the word it confirmed.
+- Downstream selection is an ABI filter, `certification == certified`, never a maximum. Unconfirmed words stay hypotheses at their W.
+- ACT-R `arbitrate` remains only where no certification exists yet and something must be tried first. The plan marks M1 (an ACT-R argmax over masks) as superseded and not pursued (plan `:80`).
+
+**Lance-context repurposed (SOURCE, plan `:81-90`).**
+- Chunks are rows of the register (#2160: aligned lanes at one ordinal, never objects). A context (a session, a question, a thought's view) is a virtual tuple bag over that register (register contract C6).
+- Git verbs: `branch` puts a new W register in scope; `add` writes in scope; `checkout` reads the W slice with W0 fallback; `diff` folds two W values; `merge` / `rebase` is `refold` / `rebase`; `log` / `blame` reads versions; `commit` is the only durable write.
+- EXO-351 boundary: lance-context becomes the git-verb surface; execution stays in lance-graph's substrate (plan `:101`). This replaces the earlier reading of lance-context as "a receipt store beside execution" (plan `:128`).
+
+**The bag (SOURCE).**
+- The Bag is the holographic representation/interpretation of DR tiles, not the definition of DR (bag doc `:32`; coordinates in bag doc `:7-15`).
+- A join is an aligned pass over classes on shared coordinates. Its rows are a virtual tuple bag: one selection per side, aligned by index, read through one pointer table, never built. Its count is a fold (register contract C6, `:321-324`).
+- xlog Cube is a bag source: `CubeLanes` lends a relation as lanes (§8 of this entry, `lend.rs:22,82,125`; register contract `:344`).
+- Thoughts over the bag (INFERENCE): a thought's view is a bag over the register at its W; a fold step reads positions in place and writes a CE64 word at W.
+
+**Cost asymmetry (relayed, unreproduced; plan `:91`, `:112`).** A durable write is about 150 ms, a resident row 1.5-150 ns, a bag about 15 µs. These are quoted, not measured by this map. The write figure is a cold storage cost outside the fold, reported and not a gate. The point is the ratio: only a certified conclusion pays the write.
+
+**What exists and what does not.**
+- `relcomp::compose` is LAB ONLY (`dr-math-binding-probe`). No production fold step over CE64 words at W exists.
+- The lance-context refactor is OPEN (plan `:101`).
+- OPEN (plan `:99-100`): the 6 W bits carry no generation, so a recycled W must not inherit the old thought's words; and which component performs the certification transition, under which verification.
+- A bit-plane read over CE64 words is ABSENT (§2).
+
+**Consequence (INFERENCE).** Items in this map that assume ledger-driven landing or ranking-to-decide are corrected in §3, §11, §13, §14 and §15.
+
 ## 3. Answer: where the hypothesis holds, where it fails
 
-**HOLDS for order 1, along an existing path.**
+**HOLDS for order 1 along the existing f32 tactic path. The #2245 model puts order 1 in a fold over DR planes at W (§2a); that fold is lab-only today.**
 
 - NAL tactic chains (planner `warrant::fire` -> `DerivationLedger::admit`, keyed by `ThoughtRef`) over one givens set already pool replays of one root once (63 replays of one root count once, `support.rs:882`; `replaying_a_step_in_many_thoughts_adds_no_evidence`, `warrant.rs:650`).
 - `lance-graph-nal` NalOps (Revision, Choice, Question, TruthAtLeast) are integer programs lowered over mask-risc. This is the only admissible corroboration site (`nal.rs:240-257`).
-- One join is missing: land a pooled ledger result into a register row. Quantize to u8 F/C codes, W = slot, generation fence, certification planes untouched (only measurement moves them).
+- The `land_proof` / DerivationLedger direction is REPLACED. Per the #2245 model (plan `:69-73`), the order-1 path is a fold over DR planes in scope at W, relcomp-shaped (`relcomp.rs:211-223`, lab today), with results written as CE64 words at W. The planner `warrant::fire` -> `DerivationLedger` path is an existing f32 tactic path in its own crate. Joining it to register rows would be a second derivation store unless it is lowered to the fold (A6). Certification planes stay untouched by landing (only measurement moves them).
 
 **FAILS as stated for "the 34 recipes as reasoning".**
 
 - They are 31 operational + 3 demonstration f32 control kernels over `ThoughtCtx`. "Operational" means an effect on a local f32 context (`recipe_kernels.rs:268-280`).
 - Recipe -> FnIndex is a label. No recipe is an executable program.
 - Only 5 (4 RCR, 6 TR, 7 ASC, 8 CAS, 11 CR) have a proposition-level counterpart. None has an integer one.
-- Honest reading (INFERENCE): the 34 are **order-2 selectors** — which NAL tactic or NalOp runs next on which lanes. Eligibility is a lane mask (`RecipeRule` over state planes). Utility sits in a scent_learn-shaped carrier: order only; never truth, Epi5, register rows or W; it reorders only inside the `RecipeRule`-eligible set; the outcome is a label for the recipe's candidate, trains once, and is never read back as certification evidence; never trained by the resolver's own verdict (circular). Selection bias is a known risk: recipes are chosen by the utility being learned.
+- Honest reading (INFERENCE): the 34 are **order-2 selectors** — which NAL tactic or NalOp runs next on which lanes. Eligibility is a lane mask (`RecipeRule` over state planes). Utility sits in a scent_learn-shaped carrier: order only; never truth, Epi5, register rows or W; it reorders only inside the `RecipeRule`-eligible set; the outcome is a label for the recipe's candidate, trains once, and is never read back as certification evidence; never trained by the resolver's own verdict (circular). Selection bias is a known risk: recipes are chosen by the utility being learned. The existing selection owner is ACT-R `arbitrate` over `Lanes` (present / eligible / evaluated u64 masks over W plus two 64-wide score lanes; plan `:48`). M4 (the ScentLearner split) is the deferred learning owner and the utility carrier, not a new one (plan `:44`, `:114`).
 
 **ORDER 3** (which strategy to learn or abandon): no carrier. PROBE at best. Abandonment is a reorder, never removal of a lane (A10).
 
-**The register is the proposed resolution substrate** (INFERENCE: admissible lanes = W word AND a bit-plane fold over the F, C, certification and topology planes). The planes carry belief, not evidence: evidence roots stay in the ledger, joined by `ThoughtRef`. It is not yet a type: `SlotPool` holds rows 1..63, thought-git writes no row 0, and no bit-plane read exists.
+**Resolution is certification promotion plus an ABI filter (INFERENCE from plan `:75-80`; supersedes the first draft's "ranking resolves" reading).** Two candidates never compete in one cell: each conclusion is its own CE64 word (S, P, O) at its own W. Deciding = verification promotes certification bits 61-63 of the word it confirmed. Downstream selection = the ABI filter `certification == certified` (mask-risc `MatchU64`), never a maximum. Ranking by F and C survives only as the pre-certification try-first order, owned by ACT-R `arbitrate` (§11). The planes carry belief, not evidence: evidence roots stay in the ledger, joined by `ThoughtRef`. The register is not yet a type: `SlotPool` holds rows 1..63, thought-git writes no row 0, and no bit-plane read exists.
 
 ## 4. The 34-recipe capability matrix
 
@@ -165,6 +208,7 @@ Sources: id, name, tag, writes, test from the harvest of `recipe_kernels.rs` / `
 | r2il binding (`prepare`, `run`, `run_native`) | merged | resolves a `MethodRef` once; 17 `EXECUTABLE` opcodes | integer |
 | xlog cube (closure, join, delta log, `commit`, `rebase`) | merged | resident u64 planes; its "derivation" means a binding count | integer |
 | xlog-relcomp-probe `tests/provenance.rs` | lab | FNV root, ATMS-label helpers test-local | integer |
+| `dr-math-binding-probe` `relcomp::compose` (`relcomp.rs:211-223`) | lab | Boolean composition of two 64-row planes, one OR per set bit; counts `Work.row_ors` | integer |
 | codegraph certificates | merged | verdict -> CE64 with W = arm lane; all-or-nothing attach | integer |
 | codegraph publication lab | lab | branch over one W0, fenced commit, replay | integer |
 | thought-git `SlotPool`, `ThoughtTables`, `squash`, `resolve::decide` | merged (resolver #2292 has defects) | lane values are CE64 words | integer |
@@ -226,6 +270,8 @@ Correction to premise (c): a slot+generation join DOES exist at the judgment lev
 | squash | `squash.rs`; younger belief wins (`slots.rs:280-288`) | recency vs belief order (D2) | squash = row folds of deltas; revision is a separate fold | younger-wins is a TRAP on open competing offers (A10) |
 | replay | `scent_learn` `seen` set; ledger replay counts once; codegraph L6; dismech proposed | no replay for recipe chains | refold rows from the ordered op log; any (lane, address) mismatch fails | PROBE |
 
+**Withdrawn items stay withdrawn** (SOURCE: plan `:92-97`). These were withdrawn in reaching the #2245 model: a `SlotPool`<->`ThoughtTables` join; a per-row witness lane (W is the register in scope); thought-git as a `LaneSource`; a `w` lane on xlog `DeltaLog`; a per-table presence map. Any idea in this map that implies one of them is SKIP. Two rows read close to it (INFERENCE): §13 item 3 (a generation-qualified per-lane root mask) reads as a per-row witness lane, and §11 P1 reads `SlotPool` words as a lane source. Both are SKIP as stated; the witness is W in scope, and P1 reads the words as a borrowed lane.
+
 ## 8. Responsibility crosswalk
 
 | row | claim under test | verdict | evidence |
@@ -280,13 +326,13 @@ New this round: nothing read describes duplicate-evidence detection in ONA, Hype
 - A2 Corroboration = count of NEW independent roots, read from the ledger, never lanes. Replaces the `duplicate_lanes_corroborate_once` semantics in `resolve.rs`. Falsifier: 63 lanes on one root vs 1 lane on a new root decides by roots.
 - A3 `Stamp(u64)` (id%64, lossy) may refuse an overlap, never admit independence. `SourceId` u32 is the exact identity. No sixth root representation.
 - A4 Any stored reference to a thought carries the generation (`ThoughtRef`). A bare W in a record is a TRAP.
-- A5 XLOG "derivation" (binding counts) is not provenance. `DerivationLedger` is the one derivation store. `lance-graph-nal` is a stateless operator.
+- A5 XLOG "derivation" (binding counts) is not provenance. `DerivationLedger` is the one derivation store. `lance-graph-nal` is a stateless operator. (True of the f32 tactic path today. The #2245 fold path writes CE64 words at W and is not a ledger record unless lowered to the fold, §3.)
 
 **PROBE:**
 
-- P1 (smallest next experiment, standalone) F17: bit-plane resolution over the 63 live `SlotPool` words equals a decoded reference on a planted 256-cell fixture (ties, certification gaps, F/C disagreement of at least 20 percent each). Disables: drop the W-word AND, scan LSB to MSB, drop the cert AND. Runs both D1 keys and reports disagreeing cells.
-- P2 The `land_proof` seam: three ThoughtRefs (A runs RCR 4, B runs CAS 8, C replays A's root) -> each lands its own `Judgment.truth` (F/C, W = slot, generation) into its own row; the ledger counts 2 roots and the resolver reads corroboration 2 not 3 from the ledger, never from the rows. Disable pooling -> 3. Pooled truth is never written into rows (it would put other lanes' evidence in each row's C, which reads as voting, A7). A stale ThoughtRef after slot reuse lands nothing.
-- P3 The 34 as order-2 selectors: F13 eligibility (34 ids x 32 Epi5 states = 1088 pairs through `RecipeRule::admits`, as a lane mask) + F14 utility separation.
+- P1 (smallest next experiment, standalone) F17: bit-plane resolution over the 63 live `SlotPool` words equals a decoded reference on a planted 256-cell fixture (ties, certification gaps, F/C disagreement of at least 20 percent each). Disables: drop the W-word AND, scan LSB to MSB, drop the cert AND. Runs both D1 keys and reports disagreeing cells. Under §2a the certification-AND read is the decided path; the D1 key runs test only the try-first order (§14 D1).
+- P2 REPLACED: probe the relcomp fold step under W instead (deduction P1 o P2 at W1, W2 with W0 fallback; equality vs a decoded reference; disable: drop the W0 fallback). SOURCE for the step: plan `:69-73`, `relcomp.rs:211-223`. The earlier `land_proof` seam probe (ThoughtRefs landing `Judgment.truth` into rows) is withdrawn with the DerivationLedger direction (§3).
+- P3 The 34 as order-2 selectors: F13 eligibility (34 ids x 32 Epi5 states = 1088 pairs through `RecipeRule::admits`, as a lane mask) + F14 utility separation. Recipes as order-2 selectors stands. The existing selection owner is ACT-R `arbitrate` over `Lanes` (present / eligible / evaluated u64 masks over W plus two 64-wide score lanes, plan `:48`), used only where no certification exists yet (try-first). M4 (ScentLearner split) is the deferred learning owner; the utility carrier is M4, not new (plan `:44`, `:114`).
 - P4 F15 multi-chain advantage; budget = `fire` calls (or kernel invocations), yield = new independent roots (admits are output, not cost; the domain-algorithm arm has none); six arms A-F; kills K1-K4 (K2: a single adaptive chain at 2B matching multi-chain at B means compute, not structure).
 - P5 Invalidation: dependents derived from the ledger's `Proof.uses` closure and mapped to lanes by `ThoughtRef` (F6). Invalidate is a view, not removal.
 - P6 Chain admission: F16, four policies (last-step, all-or-nothing, longest verified prefix, dependency-closed).
@@ -322,7 +368,7 @@ Coverage comes from existing test names; none re-run this round. Common fixture 
 
 ## 13. Missing machinery
 
-Corrected by the verdicts. Items 1, 2 and 8 are the ones P1 and P2 need.
+Corrected by the verdicts. Items 1 and 2 are the ones P1 needs; item 8 is replaced (§3); the replaced P2 needs the W0-fallback read of §2a.
 
 1. A holder for the 64 x u64 register as one value, with presence per row. Who writes row 0, and when (D4).
 2. A bit-plane read over CE64 words: plane extraction for F, C, certification, topology, W. ABSENT.
@@ -331,10 +377,10 @@ Corrected by the verdicts. Items 1, 2 and 8 are the ones P1 and P2 need.
 5. A typed integer interface from a control kernel's context to a slot's belief word: none. Firewall ruling: no recipe tag is ever written there (D5).
 6. A recipe-bound executable program: SKIP for the 31 f32 kernels. Order-2 selection needs only a lane mask over `RecipeRule`.
 7. Retract / invalidate / dependents in the ledger, though `Proof.uses` records dependency; no lane-level nogood (PARK).
-8. The `land_proof` seam: a thought's own `Judgment.truth` into its register row (quantize to u8 F/C, W = slot, generation fence). Belief only; pooled truth and root counts stay in the ledger.
+8. REPLACED (was the `land_proof` seam). Order 1 per #2245 is a fold over DR planes in scope at W, relcomp-shaped and lab-only today, with results written as CE64 words at W (plan `:69-73`). A seam that lands planner `Judgment.truth` into rows would join the f32 ledger path to the register, a second derivation store unless it is lowered to the fold (A6). Ledger roots and counts stay in the ledger.
 8b. Separately, a measurement-side evidence writer for bits 59..63 (ISS-NO-EVIDENCE-WRITER-FOR-EPISTEMIC-STATE); never bundled with landing. Judgment state is the constant Unknown x Open.
 9. A `ChainId <-> ThoughtRef` map; the "chain" name split.
-10. A carrier for recipe utility with scent_learn's signature, plus a training outcome and replay guard. ABSENT. Order 3, PARK.
+10. A carrier for recipe utility with scent_learn's signature, plus a training outcome and replay guard. ABSENT. Order 3, PARK. The carrier is M4 (ScentLearner split, deferred learning owner; plan `:44`, `:114`), not new.
 11. A cross-chain reuse admission rule and a chain-landing rule (F10, F16).
 12. One authority between pool recency and belief order on squash (D2).
 13. The shared integer expectation key and its placement (D1, D3).
@@ -345,7 +391,7 @@ Corrected by the verdicts. Items 1, 2 and 8 are the ones P1 and P2 need.
 
 ## 14. Decisions needed
 
-- **D1 Ordering key on the register.** `C*(2F-255)` is a product of two fields, so it is NOT a plain bit-serial max over the F and C planes. Options: (a) compute a transient 64-lane integer key inside the fold (a fold-local lane, not a tuple), then bit-serial max over its planes; this keeps the prior map's key. (b) Declare a lexicographic order (C, then F); plane-separable, but it changes the ordering's meaning from most-expected to most-evidenced (C=255, F=0 would outrank C=254, F=255: a confident-false offer wins). Plane cost alone must not decide it. F17 runs both references and reports disagreeing cells.
+- **D1 Ordering key on the register: SUPERSEDED-BY-PRIOR-ART.** The 2026-12-01 amendment (plan `:75-80`) makes ranking a try-first order only: conclusions never compete in one cell, certification promotion decides, selection is an ABI filter. The key question survives only for ACT-R `arbitrate`'s order, where no certification exists yet. OPEN TENSION for the operator, not a ruling: the resolver merged in #2292 ranks offers into a landing, which is in tension with the amendment. Earlier text, kept for history: `C*(2F-255)` is a product of two fields, so it is NOT a plain bit-serial max over the F and C planes. Options: (a) compute a transient 64-lane integer key inside the fold (a fold-local lane, not a tuple), then bit-serial max over its planes; this keeps the prior map's key. (b) Declare a lexicographic order (C, then F); plane-separable, but it changes the ordering's meaning from most-expected to most-evidenced (C=255, F=0 would outrank C=254, F=255: a confident-false offer wins). Plane cost alone must not decide it. F17 runs both references and reports disagreeing cells.
 - **D2 (carried) Squash.** Belief-neutral (refuse, or keep the loser as a preserved divergence) vs younger-wins. Firewall: younger-wins is a TRAP on open competing offers (A10).
 - **D3 (carried) Placement** of the shared integer expectation key.
 - **D4 Row 0 (W0) writer.** Only canonical admission may write it; who and when is open.
@@ -357,9 +403,11 @@ Corrected by the verdicts. Items 1, 2 and 8 are the ones P1 and P2 need.
 2. "Per-offer evidence record" is superseded for belief (F, C, certification): those are the register read (A13, 8b, 8c). Per-offer evidence roots stay in the ledger, joined by `ThoughtRef`; no new store.
 3. Historical thought identity exists: `ThoughtRef{slot, generation}` (`warrant.rs:71-79`).
 4. Codegraph writes lane-0 certificate words (`certificate.rs:196-205`) and reads them via `project_state5` (`:207-222`). They are certificates, not register rows.
+5. The prior consolidated map and resolver #2292 rank offers to land one; the #2245 12-01 amendment says certification promotion decides and selection is an ABI filter (plan `:75-80`; §2a, §3, §14 D1). Not a ruling; the tension is OPEN for the operator.
+6. The map did not read the virtual tuple bag over the register contract (#2160 / #2245), the Lance-context refactoring, xlog Cube as a bag, or thoughts over the bag. §2a adds them. The `land_proof` / DerivationLedger direction is replaced by the fold over DR planes at W (§3, §11 P2, §13 item 8).
 
 ## 16. Not searched
 
-Flow (`lance-graph-flow`), MUL/CARE, Rubicon admission internals, DT64 `MethodRef` internals, OpenObserve / Vector-VRL beyond names, MedCare-rs (not local), Linear. Thought-git sources were not re-read in full this round (V7 verified only). Literature read in full: Du et al. only. ONA paper, DRed and Pearl twin networks are SECONDHAND; Lieder & Griffiths is ABSTRACT-ONLY. The fact maps are navigation; every cite above that is not a verified fact (V1-V11) is the map's own line number.
+Flow (`lance-graph-flow`), MUL/CARE, Rubicon admission internals, DT64 `MethodRef` internals, OpenObserve / Vector-VRL beyond names, MedCare-rs (not local), Linear. Thought-git sources were not re-read in full this round (V7 verified only). For §2a, the reconciliation plan lines 1-140, the bag doc, the register contract C6 section and `relcomp.rs:190-249` were read; dt64 `lane.rs`, mask-risc `ir.rs:157` and causal-edge `layout.rs` are cited through the plan and not re-read. Literature read in full: Du et al. only. ONA paper, DRed and Pearl twin networks are SECONDHAND; Lieder & Griffiths is ABSTRACT-ONLY. The fact maps are navigation; every cite above that is not a verified fact (V1-V11) is the map's own line number.
 
-STATUS: open | OUTCOME: map of recipes x NAL tactic chains x the 64 x u64 register; order 1 holds along the tactic path with one missing join (land a pooled ledger result into a register row), the 34 recipes read as order-2 selectors, order 3 has no carrier; 5 ADOPT-NOW, 7 PROBE, nothing built or ratified | OPEN: D1 ordering key, D2 squash policy, D3 key placement, D4 row-0 writer, D5 bits 46..49; row-0 presence (the #2160 register contract, `lane_law.rs` and `register-contract-reconciliation.md` §0, was read earlier in the session; who writes row 0 is open); F17 unrun
+STATUS: open | OUTCOME: map of recipes x NAL tactic chains x the 64 x u64 register; order 1 per #2245 is a fold over DR planes at W (relcomp-shaped, lab only), the planner tactic -> ledger path is a separate f32 path, resolution is certification promotion plus an ABI filter (ranking is try-first only), the 34 recipes read as order-2 selectors owned by ACT-R `arbitrate` over `Lanes` with M4 as the deferred utility carrier, order 3 has no new carrier; 5 ADOPT-NOW, 7 PROBE (P2 replaced by the relcomp fold step under W), nothing built or ratified | OPEN: D1 SUPERSEDED-BY-PRIOR-ART with an OPEN tension (resolver #2292 ranks into a landing vs the 12-01 amendment), which component promotes certification and under which verification, the lance-context refactor (EXO-351 boundary), generation on the 6 W bits, D2 squash policy, D3 key placement, D4 row-0 writer, D5 bits 46..49; row-0 presence (the #2160 register contract, `lane_law.rs` and `register-contract-reconciliation.md` §0, was read earlier in the session; who writes row 0 is open); F17 unrun
