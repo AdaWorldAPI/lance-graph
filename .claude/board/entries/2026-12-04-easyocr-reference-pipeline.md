@@ -37,7 +37,7 @@ The 21 lines whose EasyOCR width is at most 800 (E3 is only valid there; the oth
 
 - **The full-stop error comes from EasyOCR's English recognizer.** EasyOCR's own code reads the final full stop as `:` on 30 of 70 lines, float or quantized. It is not caused by our TFLite port, the Qualcomm w8a8 export, or our preprocessing.
 - **On lines that fit 800 px, our native path is not worse than EasyOCR's own:** 8 exact against 5 (E2) and 1 (E1).
-- **The remaining gap is the 800 px squeeze.** EasyOCR's own pipeline keeps the aspect ratio at height 64, so 49 of 70 lines come out wider than 800 px. The TFLite model has a fixed `[1, 64, 800, 1]` input, so we squeeze those lines to 800. On those 49 lines E2 has 27 exact lines and we have 16.
+- ⊘ **SUPERSEDED by `2026-12-04-easyocr-overlap-windows.md`:** removing the squeeze recovers only 2 of these lines; most of the gap is not the squeeze. Original claim: **The remaining gap is the 800 px squeeze.** EasyOCR's own pipeline keeps the aspect ratio at height 64, so 49 of 70 lines come out wider than 800 px. The TFLite model has a fixed `[1, 64, 800, 1]` input, so we squeeze those lines to 800. On those 49 lines E2 has 27 exact lines and we have 16.
 - **EasyOCR's detector hurts on single-line crops.** E1 is worse than E2 because detection splits or trims the crop and adds characters such as a trailing `_`.
 
 ## Open

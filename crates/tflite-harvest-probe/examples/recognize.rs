@@ -1,21 +1,20 @@
 //! Recognize grey PGM lines with the EasyOCR recognizer on native kernels.
 //!
-//!   cargo run --release --example recognize -- <recognizer.tflite> <a.pgm> [<b.pgm> ...]
+//!   cargo run --release --example recognize -- [--overlap N] <recognizer.tflite> <a.pgm> [<b.pgm> ...]
 //!   cargo run --release --example recognize -- --check-preprocess <fixtures/easyocr>
 //!
-//! Prints `<file stem>\t<text>` per line. `--check-preprocess` compares the
+//! Prints `<file stem>\t<text>` per line. Without `--overlap`, a line wider
+//! than 800 px at height 64 is squeezed into one input; with `--overlap N` it
+//! keeps its aspect ratio and is read in 800-wide windows overlapping by N. `--check-preprocess` compares the
 //! Rust preprocessing with every oracle `input.u8` whose source PGM is named
 //! in the stratum's `source.txt`.
 
 use std::path::Path;
 
-use tflite_harvest_probe::easyocr::{
-    ctc_decode, preprocess, read_pgm, CertifiedPlan, HEIGHT, WIDTH,
-};
+use tflite_harvest_probe::easyocr::{preprocess, read_pgm, recognize_line};
 use tflite_harvest_probe::exec::Prepared;
 use tflite_harvest_probe::kernels::{Config, Rounding};
 use tflite_harvest_probe::model::decode;
-use tflite_harvest_probe::value::{Data, Value};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -41,6 +40,13 @@ fn main() {
         assert!(checked > 0, "no stratum has a source.txt");
         return;
     }
+    let (overlap, args) = match args.first().map(String::as_str) {
+        Some("--overlap") => (
+            Some(args[1].parse::<usize>().expect("overlap")),
+            args[2..].to_vec(),
+        ),
+        _ => (None, args),
+    };
     let bytes = std::fs::read(&args[0]).expect("model");
     let model = decode(&bytes).expect("decode");
     let p = Prepared::new(
@@ -52,14 +58,8 @@ fn main() {
     .expect("prepare");
     for path in &args[1..] {
         let (w, h, img) = read_pgm(&std::fs::read(path).expect("pgm")).expect("parse");
-        let x = Value {
-            shape: vec![1, HEIGHT, WIDTH, 1],
-            data: Data::U8(preprocess(w, h, &img)),
-        };
-        let (outs, _) = p.run(vec![x], &mut CertifiedPlan).expect("run");
-        let codes = outs[0].u8().expect("uint8 output");
-        let classes = *outs[0].shape.last().expect("rank");
+        let text = recognize_line(&p, w, h, &img, overlap).expect("run");
         let stem = Path::new(path).file_stem().unwrap().to_string_lossy();
-        println!("{stem}\t{}", ctc_decode(codes, classes));
+        println!("{stem}\t{text}");
     }
 }

@@ -45,6 +45,11 @@ const AUTHORIZED: &[(&str, &str, &str)] = &[
         "edge_from_counts",
         "lab probe (publish = false): stores the code its caller passes, minting none; only the crate's own tests call it",
     ),
+    (
+        "tflite-harvest-probe/src/certify.rs",
+        "record",
+        "lab probe (publish = false): opens a W lane's word as Open on its first tally; Supports needs bit-identical cells on every stratum, Causes an observed intervention (certify::intervene)",
+    ),
 ];
 
 /// `(file relative to crates/, enclosing fn)` of test-only calls.
