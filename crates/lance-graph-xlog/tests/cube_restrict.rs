@@ -269,3 +269,34 @@ fn refusals() {
         Err(CubeRefusal::BoundOnJoinColumn)
     );
 }
+
+#[test]
+fn a_free_column_restriction_needs_one_tile() {
+    // The free-column fold reads n² multiplicities, so a tiled cube refuses
+    // it by name; a join-column restriction still runs there.
+    let ids_a: Vec<u64> = (1..=4).collect();
+    let ids_b: Vec<u64> = (101..=104).collect();
+    let mut t = MapTable::new(1, 1);
+    t.advance(
+        1,
+        1,
+        vec![
+            (1, Some(LocalMap::prepare(Width::W256, &ids_a).unwrap())),
+            (2, Some(LocalMap::prepare(Width::W256, &ids_b).unwrap())),
+        ],
+    );
+    let edges = [(1, 101), (1, 101), (2, 102), (3, 104)];
+    let mut cube = Cube::new_tiled(&t, &t.seal(), &[1, 2], &[&edges, &edges]).unwrap();
+    let only = cube.add_set(&t, &[101, 102]).unwrap();
+    let r = cube.scan(0).unwrap();
+    let free = cube.restrict(r, 1, only).unwrap();
+    let s = cube.scan(1).unwrap();
+    let join = cube.join(free, 0, s, 0).unwrap();
+    assert_eq!(cube.join_size(&t, join), Err(CubeRefusal::Tiled));
+    let r = cube.scan(0).unwrap();
+    let on_join = cube.restrict(r, 1, only).unwrap();
+    let s = cube.scan(1).unwrap();
+    let join = cube.join(on_join, 1, s, 1).unwrap();
+    // (1,101) twice on each side: 2·2; (2,102): 1·1; 104 is outside the set.
+    assert_eq!(cube.join_size(&t, join), Ok(5));
+}

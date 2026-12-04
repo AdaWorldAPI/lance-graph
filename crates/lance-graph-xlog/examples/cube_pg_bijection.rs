@@ -29,7 +29,8 @@
 //! 5. **The filtered join** (`roles.active AND permissions.active`, EXO-327):
 //!    the active roles and permissions are stored sets, the left side is
 //!    restricted on the role and the right side on the permission
-//!    (`Cube::restrict`, a semijoin over the set's resident plane), and
+//!    (`Cube::restrict`, folded co-addressed over the relation's resident
+//!    multiplicities, with no lane value used as a read address), and
 //!    `join_size` per user must equal PostgreSQL's `count(*)`, duplicates
 //!    included. The relations enter the cube once, unfiltered.
 //!

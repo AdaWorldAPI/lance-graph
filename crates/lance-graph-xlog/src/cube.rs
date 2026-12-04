@@ -28,7 +28,7 @@
 //! Scope: one tile (at most 256 ids across all relations), binary relations,
 //! a join of two sides, at most one bound per side and only on the side's
 //! free column, and at most one [`Cube::restrict`] per column of a side (a
-//! bag semijoin with a stored set, EXO-327). Union and difference are not
+//! bag restriction by a stored set, co-addressed, EXO-327). Union and difference are not
 //! here as views.
 //!
 //! [`Cube::closure`] is the one recursive terminal: `edge⁺` of one binary
@@ -49,12 +49,12 @@ use lance_graph_dt64::dr::{
     TileId, TileMap, Width,
 };
 use lance_graph_dt64::{relation_reach, ReachBuf, ReachRefusal, RelNo, RelationSource};
-use lance_graph_mask_risc::{Foreign, ForeignPlane as ResidentPlane, LaneRef, Out};
-use lance_graph_quack::{Agg, Cmp, Col, Filter, ForeignPlane, GroupAddr, GroupAgg, Mask, Query};
+use lance_graph_mask_risc::{LaneRef, Out};
+use lance_graph_quack::{Agg, Cmp, Col, Filter, GroupAddr, GroupAgg, Mask, Query};
 use ndarray::simd::{checked_binary_i64, mask_and, mask_andnot, mask_any, mask_or_assign, I64Op};
 
 use crate::wide::{self, DeltaLog, WideRefusal, WideRows, WideStats, BLOCK_POSITIONS};
-use crate::{all_live, run_lanes_foreign, NativeRefusal};
+use crate::{all_live, run_lanes, NativeRefusal};
 
 /// A relation's index in the order given to [`Cube::new`].
 pub type RelId = u32;
@@ -247,7 +247,7 @@ enum Node {
         global: u32,
     },
     /// The rows of a side whose column `col` is in stored set `set`: the
-    /// semijoin with a one-column relation, counted with multiplicity.
+    /// restriction by a one-column relation, counted with multiplicity.
     Restrict {
         of: View,
         col: u8,
@@ -443,6 +443,12 @@ pub struct Cube {
     /// map, a rebase), so it is never read past the state it was built from.
     /// Lent through [`RelationSource`]. Parallel to `rels`.
     planes: Vec<OnceCell<PairPlane>>,
+    /// Per relation, how often each effective pair occurs, at the law
+    /// address `x · n + y` (the bag beside the presence plane: a pair held
+    /// twice counts 2 here and 1 bit in `planes`). Built from
+    /// [`Cube::lanes`] on the first restricted read and dropped with
+    /// `planes`. `n²` counts, so only a single-tile cube builds one.
+    mults: Vec<OnceCell<Vec<i64>>>,
     nodes: Vec<Node>,
     /// One-column sets ([`Cube::add_set`]): one bit per local position of
     /// the shared map, placed under the cube's frame like a relation's lanes.
@@ -477,6 +483,7 @@ impl Cube {
             base_gen: vec![0; rels.len()],
             effective: empty_effective(rels.len()),
             planes: empty_planes(rels.len()),
+            mults: empty_mults(rels.len()),
             rels,
             nodes: Vec::new(),
             sets: Vec::new(),
@@ -528,6 +535,7 @@ impl Cube {
             base_gen: vec![0; rels.len()],
             effective: empty_effective(rels.len()),
             planes: empty_planes(rels.len()),
+            mults: empty_mults(rels.len()),
             rels,
             nodes: Vec::new(),
             sets: Vec::new(),
@@ -554,6 +562,7 @@ impl Cube {
         self.base_gen.push(0);
         self.effective.push(OnceCell::new());
         self.planes.push(OnceCell::new());
+        self.mults.push(OnceCell::new());
         let mut s = self.stats.get();
         s.relations_added += 1;
         self.stats.set(s);
@@ -757,20 +766,23 @@ impl Cube {
     }
 
     /// The rows of `side` whose column `col` holds a member of stored set
-    /// `set` (EXO-327): `EXISTS (SELECT 1 FROM set s WHERE s.id = side.col)`,
-    /// the semijoin with a one-column relation. `side` is a scan, a bind, or
-    /// an earlier restriction on the other column. Either column may be
-    /// restricted, the join column included: there it masks the product
-    /// `left(p) · right(p)` at the coordinates outside the set.
+    /// `set` (EXO-327): the restriction by a one-column relation. `side` is a
+    /// scan, a bind, or an earlier restriction on the other column. Either
+    /// column may be restricted, the join column included.
     ///
     /// Unlike a body's [`Restrict`] (which answers distinct witnesses), this
     /// keeps multiplicity: a pair held twice is counted twice by
     /// [`Cube::bag_count`] and [`Cube::join_size`], as `count(*)` counts it.
-    /// The set is read as a resident plane by Quack's `Filter::Semijoin`,
-    /// one `Gather` per row inside the side's own count program, so no
-    /// relation is copied or rebuilt and no computed mask crosses a
-    /// terminal. Only a stored set may restrict, never a set expression,
-    /// because a semijoin's plane must be resident state.
+    ///
+    /// Execution stays co-addressed (ADMISSION B): no lane value is used as a
+    /// read address. On the join column the side's counts are masked at their
+    /// own coordinate `p`. On the free column the counts are folded over the
+    /// relation's resident multiplicities at the law address `x · n + y`
+    /// against the set at the loop's own coordinate:
+    /// `c(p) = [p ∈ S_join] · Σ_f M(p, f) · [f ∈ S_free]`. A free-column
+    /// restriction therefore needs a single-tile cube (`n²` counts) and is
+    /// [`CubeRefusal::Tiled`] on a tiled one. Only a stored set may restrict,
+    /// never a set expression.
     ///
     /// Composing a restriction runs nothing. A column restricted twice is
     /// [`CubeRefusal::RestrictedTwice`]; store the intersection instead.
@@ -987,6 +999,9 @@ impl Cube {
         if let Some(c) = self.planes.get_mut(rel as usize) {
             c.take();
         }
+        if let Some(c) = self.mults.get_mut(rel as usize) {
+            c.take();
+        }
     }
 
     /// Relation `rel`'s pair plane: one bit per effective pair, both
@@ -1014,32 +1029,10 @@ impl Cube {
     fn run(&self, side: Side, query: &Query, out: Out<'_>) -> Result<(), CubeRefusal> {
         let r = self.lanes(side.rel)?;
         let lanes = [LaneRef::U32(&r.cols[0]), LaneRef::U32(&r.cols[1])];
-        // The restricting sets, lent in place as resident planes, in the
-        // order `filter` numbers them (column 0 first). A set spans the words
-        // it was stored with; a coordinate past them (the cube grew since)
-        // reads as 0 through `Gather`'s out-of-range rule, which is the set's
-        // own meaning. No copy and no heap: at most two planes.
-        let only = self.only_masks(side)?;
-        fn lend(m: &[u64]) -> ResidentPlane<'_> {
-            ResidentPlane {
-                words: m,
-                rows: m.len() * 64,
-            }
-        }
-        let mut planes = [lend(&[]), lend(&[])];
-        let mut k = 0;
-        for m in only.into_iter().flatten() {
-            planes[k] = lend(m);
-            k += 1;
-        }
-        let foreign = Foreign {
-            planes: &planes[..k],
-            lanes: &[],
-        };
         let mut s = self.stats.get();
         s.programs += 1;
         self.stats.set(s);
-        run_lanes_foreign(r.n, &r.live, &lanes, query, &foreign, out).map_err(CubeRefusal::Native)
+        run_lanes(r.n, &r.live, &lanes, query, out).map_err(CubeRefusal::Native)
     }
 
     /// A side's restricting sets by column, lent in place.
@@ -1057,31 +1050,34 @@ impl Cube {
         Ok(out)
     }
 
-    /// The filter of a side, or `None` when it is bound to an unmapped id and
-    /// no row can match (nothing runs). Each restricted column adds one
-    /// semijoin leaf over the side's `k`-th resident plane, in the order
-    /// `run` lends them (column 0 first).
+    /// The filter of a side's own rows, or `None` when it is bound to an
+    /// unmapped id and no row can match (nothing runs). A restriction is not a
+    /// row filter: it is applied over coordinates (`restricted_degrees`).
     fn filter(side: Side) -> Option<Filter> {
-        let mut leaves = match side.bound {
-            None => vec![Filter::plane(Mask(0))],
-            Some((_, None)) => return None,
-            Some((col, Some(v))) => vec![Filter::cmp(Col(u16::from(col)), Cmp::EqU32(v))],
-        };
-        let mut k = 0u16;
-        for (col, only) in side.only.iter().enumerate() {
-            if only.is_some() {
-                leaves.push(Filter::semijoin(Col(col as u16), ForeignPlane(k)));
-                k += 1;
-            }
+        match side.bound {
+            None => Some(Filter::plane(Mask(0))),
+            Some((_, None)) => None,
+            Some((col, Some(v))) => Some(Filter::cmp(Col(u16::from(col)), Cmp::EqU32(v))),
         }
-        Some(if leaves.len() == 1 {
-            leaves.remove(0)
-        } else {
-            Filter::And(leaves)
-        })
     }
 
+    /// The join coordinates a side reaches. Unrestricted: one `ScatterOrU32`
+    /// program. Restricted: the coordinates whose restricted count is not 0.
     fn reached(&self, side: Side, join_col: u8) -> Result<Vec<u64>, CubeRefusal> {
+        if side.only == [None, None] {
+            return self.program_reached(side, join_col);
+        }
+        let counts = self.degrees(side, join_col)?;
+        let mut words = vec![0u64; self.n.div_ceil(64)];
+        for (p, &c) in counts.iter().enumerate() {
+            if c != 0 {
+                words[p / 64] |= 1 << (p % 64);
+            }
+        }
+        Ok(words)
+    }
+
+    fn program_reached(&self, side: Side, join_col: u8) -> Result<Vec<u64>, CubeRefusal> {
         let mut words = vec![0u64; self.n.div_ceil(64)];
         // An empty domain has nothing to reach; mask-risc refuses an empty sink.
         if self.n == 0 {
@@ -1100,7 +1096,98 @@ impl Cube {
         Ok(words)
     }
 
+    /// Rows per join coordinate of one side.
+    ///
+    /// Unrestricted: one `GroupReduce Count` program. Restricted, every read
+    /// is addressed by a coordinate of the loop, never by a value read from a
+    /// lane (ADMISSION B: execution stays co-addressed; no gather):
+    /// - join column only: the program's counts, masked at their own
+    ///   coordinate `p`;
+    /// - free column: `c(p) = [p ∈ S_join] · Σ_f M(p, f) · [f ∈ S_free]`
+    ///   over the relation's multiplicities `M` at the law address, so a
+    ///   pair held twice counts twice.
     fn degrees(&self, side: Side, join_col: u8) -> Result<Vec<i64>, CubeRefusal> {
+        let free = 1 - join_col as usize;
+        let masks = self.only_masks(side)?;
+        let s_join = masks[join_col as usize];
+        if masks[free].is_none() {
+            let mut counts = self.program_degrees(side, join_col)?;
+            if let Some(m) = s_join {
+                for (p, c) in counts.iter_mut().enumerate() {
+                    if !has_bit(m, p) {
+                        *c = 0;
+                    }
+                }
+            }
+            return Ok(counts);
+        }
+        self.restricted_degrees(side, join_col, s_join, masks[free])
+    }
+
+    /// The free-column form of [`Cube::degrees`].
+    fn restricted_degrees(
+        &self,
+        side: Side,
+        join_col: u8,
+        s_join: Option<&[u64]>,
+        s_free: Option<&[u64]>,
+    ) -> Result<Vec<i64>, CubeRefusal> {
+        let n = self.n;
+        let mut counts = vec![0i64; n];
+        let free_values: std::ops::Range<usize> = match side.bound {
+            Some((_, None)) => return Ok(counts),
+            Some((_, Some(v))) => v as usize..v as usize + 1,
+            None => 0..n,
+        };
+        let m = self.mults(side.rel)?;
+        let at = |p: usize, f: usize| {
+            if join_col == 0 {
+                p * n + f
+            } else {
+                f * n + p
+            }
+        };
+        let admitted = |mask: Option<&[u64]>, x: usize| mask.is_none_or(|m| has_bit(m, x));
+        for (p, c) in counts.iter_mut().enumerate() {
+            if !admitted(s_join, p) {
+                continue;
+            }
+            *c = free_values
+                .clone()
+                .filter(|&f| admitted(s_free, f))
+                .map(|f| m[at(p, f)])
+                .sum();
+        }
+        Ok(counts)
+    }
+
+    /// Relation `rel`'s multiplicities at the law address `x · n + y`; see
+    /// the `mults` field. One counting pass over the effective lanes, where
+    /// the address is the row's own two coordinates (a write, as
+    /// `GroupReduce` keys by its column), never a read through one.
+    fn mults(&self, rel: RelId) -> Result<&[i64], CubeRefusal> {
+        if self.tiled {
+            return Err(CubeRefusal::Tiled);
+        }
+        let lanes = self.lanes(rel)?;
+        let cell = self
+            .mults
+            .get(rel as usize)
+            .ok_or(CubeRefusal::UnknownRel(rel))?;
+        let n = self.n;
+        Ok(cell.get_or_init(|| {
+            let mut m = vec![0i64; n * n];
+            for i in 0..lanes.n {
+                if has_bit(&lanes.live, i) {
+                    let (x, y) = (lanes.cols[0][i] as usize, lanes.cols[1][i] as usize);
+                    m[x * n + y] += 1;
+                }
+            }
+            m
+        }))
+    }
+
+    fn program_degrees(&self, side: Side, join_col: u8) -> Result<Vec<i64>, CubeRefusal> {
         let mut counts = vec![0i64; self.n];
         // An empty domain has nothing to count; mask-risc refuses an empty sink.
         if self.n == 0 {
@@ -1669,6 +1756,9 @@ impl Cube {
             for c in &mut self.planes {
                 c.take();
             }
+            for c in &mut self.mults {
+                c.take();
+            }
         }
         for &(rel, op, s, d) in &staged.ops {
             if let Some(l) = self.logs.get_mut(rel as usize) {
@@ -1716,6 +1806,9 @@ impl Cube {
             c.take();
         }
         for c in &mut self.planes {
+            c.take();
+        }
+        for c in &mut self.mults {
             c.take();
         }
         Ok(())
@@ -1804,7 +1897,16 @@ fn side_positions<'a>(
     (0..j.len())
         .filter(move |&i| has(keep, j[i]))
         .filter(move |&i| bound.is_none_or(|v| v == Some(f[i])))
-        .filter(move |&i| (0..2).all(|c| only[c].is_none_or(|m| has(m, rel.cols[c][i]))))
+        .filter(move |&i| only[fc].is_none_or(|m| has(m, f[i])))
+}
+
+/// Bit `x` of a mask; a position past its words reads as 0.
+fn has_bit(m: &[u64], x: usize) -> bool {
+    m.get(x / 64).is_some_and(|w| w >> (x % 64) & 1 == 1)
+}
+
+fn empty_mults(n: usize) -> Vec<OnceCell<Vec<i64>>> {
+    (0..n).map(|_| OnceCell::new()).collect()
 }
 
 fn empty_planes(n: usize) -> Vec<OnceCell<PairPlane>> {
