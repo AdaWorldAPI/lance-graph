@@ -25,11 +25,12 @@ index row, (3) no duplicate entry id. Checks 1 and 2 are deliberately
 opposite directions; the stranding this convention prevents shows up in
 exactly one of them, never both.
 
-738 entries, 2026-08-06 .. 2026-12-04.
+739 entries, 2026-08-06 .. 2026-12-04.
 
 | date | entry id | finding | file |
 |---|---|---|---|
 | 2026-12-04 | `w-is-the-thought-git-lane` |  | [2026-12-04-w-is-the-thought-git-lane.md](2026-12-04-w-is-the-thought-git-lane.md) |
+| 2026-12-04 | `coresearch-thought-git-predictive-branching` |  | [2026-12-04-coresearch-thought-git-predictive-branching.md](2026-12-04-coresearch-thought-git-predictive-branching.md) |
 | 2026-12-03 | `stable-row-id-follows-position-law` |  | [2026-12-03-stable-row-id-follows-position-law.md](2026-12-03-stable-row-id-follows-position-law.md) |
 | 2026-12-03 | `lance-s3-needs-aws-sdk` |  | [2026-12-03-lance-s3-needs-aws-sdk.md](2026-12-03-lance-s3-needs-aws-sdk.md) |
 | 2026-12-03 | `kaf1-paged-deltas` |  | [2026-12-03-kaf1-paged-deltas.md](2026-12-03-kaf1-paged-deltas.md) |
