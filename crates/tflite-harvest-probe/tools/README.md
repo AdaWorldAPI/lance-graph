@@ -38,3 +38,29 @@ To rebuild them:
 
 Then `cargo test --release -- --include-ignored` and
 `cargo run --release --example certify`.
+
+## Three-lane comparison (Tesseract LSTM, PaddleOCR ONNX, EasyOCR TFLite)
+
+Ground truth: tesseract-rs `corpus/pages/page_01..10` (70 text lines; cut
+with `crop_lines.py PAGE.pgm OUT/page_NN_ 100`, paired in order with the
+page's `gt.txt`, kept only where the band count equals the line count) and
+`corpus/lab/lab_table_ruled` (28 cells; `crop_cells.py`).
+
+- **EasyOCR TFLite:** `cargo run --release --example recognize -- fixtures/easyocr/recognizer.tflite <lines...>`.
+  This uses the certified plan (W1 everywhere, W2 for int8 FULLY_CONNECTED).
+  `--check-preprocess fixtures/easyocr` checks the Rust preprocessing against
+  every oracle `input.u8`.
+- **PaddleOCR ONNX polyfill:** in `crates/tract-harvest-probe`, run
+  `python3 -I tools/paddle_lines.py OUT <lines...>`, then
+  `cargo run --release --example paddle_recognize -- OUT/jobs.tsv`.
+  The first step pins one model per natural width and writes the ONNX Runtime
+  logits beside our own.
+- **Tesseract LSTM:** `tools/tess_runner.rs` is a `main.rs` for a stand-alone
+  cargo project depending on tesseract-rs `crates/tesseract-ocr` and
+  `crates/tesseract-core` by path. It calls `LstmRecognizer::recognize_image_file`,
+  the path that produced tesseract-rs `corpus/golden/lines/*.txt`, or
+  `recognize_image_file_with_dict` with `--dict`. Usage:
+  `tess-runner <corpus/model> [--dict] <lines...>`, one text line per image.
+- **Score:** `python3 -I tools/score_lanes.py GT.tsv PADDLE_OUT tesseract=T.tsv easyocr=E.tsv ...`.
+  It reports CER per lane, error overlap, the polyfill vs ORT comparison, and
+  a two-of-three line vote.
