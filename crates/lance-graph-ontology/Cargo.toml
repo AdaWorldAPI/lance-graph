@@ -62,6 +62,12 @@ lance-cache = ["dep:lance", "dep:arrow", "dep:arrow-array", "dep:arrow-schema", 
 
 [dev-dependencies]
 tempfile = "3"
+# The bind seam (tests/bindstore_seam.rs): the ontology's ClassView read by a
+# DT64 BindStore, bound lanes, and a VRL recipe folded by mask-risc. Dev-only:
+# the runtime dependency graph of this crate does not change.
+lance-graph-dt64 = { path = "../lance-graph-dt64" }
+lance-graph-vrl = { path = "../lance-graph-vrl" }
+lance-graph-mask-risc = { path = "../lance-graph-mask-risc" }
 
 # D-CASCADE-V1-11 — O(1) probe bench. Instant-based (no criterion) to keep
 # dev-deps minimal; criterion is a workspace dep elsewhere but adds compile
