@@ -6,6 +6,9 @@ on:
       - 'crates/lance-graph-quack/**'
       - 'crates/lance-graph-mask-risc/**'
       - 'crates/lance-graph-contract/**'
+      # The HOT_PLUG activation test runs against this authority (OGAR comes
+      # in over git through it, so an OGAR-side change shows here on next run).
+      - 'crates/lance-graph-ogar/**'
       - '.github/workflows/sap-cats-abi.yml'
   workflow_dispatch:
 permissions:

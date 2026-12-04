@@ -15,6 +15,19 @@ lance-graph-quack = { path = "../lance-graph-quack" }
 hmac = "0.12"
 sha2 = "0.10"
 
+# The authority the HOT_PLUG activation test runs against (`OgarAuthority`).
+# Dev-only: the crate itself depends on the zero-dep socket alone, so any
+# authority can activate its plugs.
+[dev-dependencies]
+lance-graph-ogar = { path = "../lance-graph-ogar" }
+
+# OGAR's crates name the contract by its git coordinate. Point that at the
+# path copy so there is ONE contract, and `OgarAuthority` implements the same
+# `CapabilityAuthority` this crate's `HOT_PLUG` is declared against
+# (lance-graph-ogar's own `[patch]` is ignored when it is not the root).
+[patch."https://github.com/AdaWorldAPI/lance-graph"]
+lance-graph-contract = { path = "../lance-graph-contract" }
+
 # mask-risc names ndarray by its canonical git coordinate; point it at the
 # sibling checkout so this workspace has one ndarray identity and needs no
 # network for it (same patch as the lance-graph root).
