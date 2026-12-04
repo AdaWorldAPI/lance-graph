@@ -100,7 +100,7 @@ Added after the first draft. The map above did not read this. Sources, all read 
 - xlog Cube is a bag source: `CubeLanes` lends a relation as lanes (§8 of this entry, `lend.rs:22,82,125`; register contract `:344`).
 - Thoughts over the bag (INFERENCE): a thought's view is a bag over the register at its W; a fold step reads positions in place and writes a CE64 word at W.
 
-**Cost asymmetry (relayed, unreproduced; plan `:91`, `:112`).** A durable write is about 150 ms, a resident row 1.5-150 ns, a bag about 15 µs. These are quoted, not measured by this map. The write figure is a cold storage cost outside the fold, reported and not a gate. The point is the ratio: only a certified conclusion pays the write.
+**Cost asymmetry (relayed, unreproduced; plan `:91`, `:112`).** A durable write is about 150 000 µs, a resident row 1.5-150 ns, a bag about 15 µs. These are quoted, not measured by this map. The write figure is a cold storage cost outside the fold: reported, not a gate. The point is the ratio: only a certified conclusion pays the write.
 
 **What exists and what does not.**
 - `relcomp::compose` is LAB ONLY (`dr-math-binding-probe`). No production fold step over CE64 words at W exists.
@@ -109,6 +109,31 @@ Added after the first draft. The map above did not read this. Sources, all read 
 - A bit-plane read over CE64 words is ABSENT (§2).
 
 **Consequence (INFERENCE).** Items in this map that assume ledger-driven landing or ranking-to-decide are corrected in §3, §11, §13, §14 and §15.
+
+**The star-schema reading (operator framing 2026-12-04; INFERENCE over SOURCE).** Read the thought space the way DuckDB reads a dimension table:
+- **Fact:** the DR³ bag (Identity × Property × Predicate) over register rows (#2160, register-contract C6).
+- **Dimensions:** the thought lanes W0..63 are one more 64-wide dimension, "like a dimension table in a star schema" (plan `:52`). Identity is the shared dimension (`.claude/plans/vrl-vector-openobserve-census-v1.md` §12a).
+- **Lookup:** XVERWEIS is a DT64 `MethodRef` that resolves a fact's key to a dimension `CoordinateRef`, or to a typed refusal. Identity lookups are many-to-one, and fields are read last (D-METHOD-COORDINATE-1, `docs/plans/d-bagop-xverweis-polyfill-v1.md`). It is lab and plan: no shipped `MethodRef` lookup over the W dimension exists.
+- **Object:** a PSCustomObject / SAP object is a logical one-key, ordinal-addressed hashtable over typed SoA lanes, a projected view materialized only at demand (`docs/plans/d-bag-holographic-foundation-v1.md` §1).
+- **Roles:** DR routes the point of computation without moving objects; DT64 binds basis and behaviour parity at the route version; Quack lowers to mask-risc.
+
+So a thought's view is a checkout of the W dimension over the fact bag. A conclusion's lookup into a dimension is an XVERWEIS `MethodRef`. No join is materialized before the returned cells.
+
+**Board references (Linear; read 2026-12-04).**
+
+| item | project | what it holds for this map |
+|---|---|---|
+| EXO-510 | lance-graph · Agent2Agent Board | A2A: resident cognitive learning over #2160 (ThoughtGit × CodeGraph × ACT-R/Rubicon × NSL); the channel for this council |
+| EXO-351 | lance-graph · Decisions | lance-context is a receipt store beside execution; amended 2026-12-01: git-verb surface over register rows |
+| EXO-332 | lance-graph · Decisions | the three primitive constructors `identity[index].key`, `identity[index].value`, `identity[key].value`; the register is ordinal, the join is the last step |
+| EXO-509 | lance-graph · Decisions | W0 is main (persisted); W1..63 are in memory only |
+| EXO-329, EXO-471 | lance-graph · Decisions | position maps are DR's, key-to-label mapping is DT's; identity is numeric end to end |
+| EXO-54 | CC Blackboard | D-TGB-2: lane labels (W = thought 0..63, not a pointer) and reader migration; generation is open |
+| EXO-99 | CC Blackboard | D-TGB-8: abstraction API, "datafrog asks, ACT-R chooses" |
+| EXO-126 | CC Blackboard | D-QSP + D-RFT + D-LFA: relalg × thought-git, flow (GKAT) |
+| EXO-377, EXO-395 | lance-graph · Agent2Agent Board | XLOG RIR lowering onto DR/DT/Cube/Quack without tuple sets; virtual correlated n-ary relations |
+| EXO-496, EXO-507 | Rosetta Stone · Agent2Agent Board | S6: the cube as a `LaneSource`; O5: the registered bag path admits PopCount only (BagFold) |
+| EXO-44, EXO-98, EXO-379 | CC Blackboard / A2A | D-TGB-0..6 lifecycle probes; D-TGB-7 API; report-rs consumer request for thought-git |
 
 ## 3. Answer: where the hypothesis holds, where it fails
 
@@ -270,7 +295,7 @@ Correction to premise (c): a slot+generation join DOES exist at the judgment lev
 | squash | `squash.rs`; younger belief wins (`slots.rs:280-288`) | recency vs belief order (D2) | squash = row folds of deltas; revision is a separate fold | younger-wins is a TRAP on open competing offers (A10) |
 | replay | `scent_learn` `seen` set; ledger replay counts once; codegraph L6; dismech proposed | no replay for recipe chains | refold rows from the ordered op log; any (lane, address) mismatch fails | PROBE |
 
-**Withdrawn items stay withdrawn** (SOURCE: plan `:92-97`). These were withdrawn in reaching the #2245 model: a `SlotPool`<->`ThoughtTables` join; a per-row witness lane (W is the register in scope); thought-git as a `LaneSource`; a `w` lane on xlog `DeltaLog`; a per-table presence map. Any idea in this map that implies one of them is SKIP. Two rows read close to it (INFERENCE): §13 item 3 (a generation-qualified per-lane root mask) reads as a per-row witness lane, and §11 P1 reads `SlotPool` words as a lane source. Both are SKIP as stated; the witness is W in scope, and P1 reads the words as a borrowed lane.
+**Withdrawn items stay withdrawn** (SOURCE: plan `:92-97`). These were withdrawn in reaching the #2245 model: a `SlotPool`<->`ThoughtTables` join; a per-row witness lane (W is the register in scope); thought-git as a `LaneSource`; a `w` lane on xlog `DeltaLog`; a per-table presence map. Any idea in this map that implies one of them is SKIP. Neither §11 P1 nor §13 item 3 implies one (INFERENCE): P1 reads existing register words in place for a test, and a root mask is evidence identity, not a witness lane. Any implementation of either must still add no stored W, no per-row witness lane and no `LaneSource`.
 
 ## 8. Responsibility crosswalk
 
