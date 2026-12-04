@@ -375,7 +375,8 @@ pub(crate) fn attrs_match(node: &SourceNode, rules: &[AttrRule]) -> bool {
             || rules.iter().any(|r| {
                 r.name == n
                     && (matches!(a, Attr::Int(v) if r.value.is_none_or(|w| *v == w))
-                        || (r.value.is_none() && matches!(a, Attr::Ints(_))))
+                        || (r.value.is_none()
+                            && matches!(a, Attr::Ints(_) | Attr::Float(_) | Attr::Floats(_))))
             })
     });
     let defaults = rules.iter().all(|r| {
@@ -2149,6 +2150,589 @@ fn do_gather_elements_f32(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Re
     Ok(vec![Value::F32(out)])
 }
 
+// ── operators of the PaddleOCR line recognizer ─────────────────────────────
+
+/// A float attribute, or `default` when absent or not a float.
+fn float_attr(n: &SourceNode, name: &str, default: f32) -> f32 {
+    match n.attr(name) {
+        Some(Attr::Float(v)) => *v,
+        _ => default,
+    }
+}
+
+/// An optional float attribute is absent, or a finite float.
+fn float_attr_finite_or_absent(n: &SourceNode, name: &str) -> bool {
+    match n.attr(name) {
+        None => true,
+        Some(Attr::Float(v)) => v.is_finite(),
+        Some(_) => false,
+    }
+}
+
+/// An optional integer-list attribute as exactly `N` non-negative values,
+/// or `default` when absent. Any other form is `None`.
+fn ints_attr<const N: usize>(
+    n: &SourceNode,
+    name: &str,
+    default: [usize; N],
+) -> Option<[usize; N]> {
+    match n.attr(name) {
+        None => Some(default),
+        Some(Attr::Ints(v)) if v.len() == N => {
+            let mut out = [0usize; N];
+            for (o, &x) in out.iter_mut().zip(v) {
+                *o = usize::try_from(x).ok()?;
+            }
+            Some(out)
+        }
+        Some(_) => None,
+    }
+}
+
+/// Windows over `len` padded by `pad_total`, each `span` wide, `stride`
+/// apart. `None` if the padded length is shorter than one window.
+fn window_count(len: usize, pad_total: usize, span: usize, stride: usize) -> Option<usize> {
+    let padded = len.checked_add(pad_total)?;
+    (stride >= 1 && span >= 1 && padded >= span).then(|| (padded - span) / stride + 1)
+}
+
+/// `ReduceMean` with `axes` as an attribute (opset 13): exactly one axis,
+/// and no second input.
+fn guard_axes_attr_single(v: &NodeView) -> K3 {
+    if v.node.inputs.get(1).is_some_and(|s| !s.is_empty()) {
+        return K3::False;
+    }
+    match v.node.attr("axes") {
+        Some(Attr::Ints(a)) if a.len() == 1 => K3::True,
+        _ => K3::False,
+    }
+}
+
+/// `ReduceMean` over the one axis named by the `axes` attribute, keepdims 1.
+fn do_reduce_mean_attr(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
+    let x = f32_arg(a, 0, n)?;
+    let axis = match n.attr("axes") {
+        Some(Attr::Ints(v)) if v.len() == 1 => v[0],
+        _ => return Err(runtime(n, "axes is not a single integer")),
+    };
+    let ax = Axis(
+        norm_axis(axis, x.ndim())
+            .ok_or_else(|| runtime(n, format!("axis {axis} out of rank {}", x.ndim())))?,
+    );
+    let m = x.mean_axis(ax).ok_or_else(|| runtime(n, "empty axis"))?;
+    Ok(vec![Value::F32(m.insert_axis(ax))])
+}
+
+/// `Relu`: `max(x, 0)` with NaN kept and `-0.0` read as `0.0`.
+fn do_relu(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
+    let x = f32_arg(a, 0, n)?;
+    Ok(vec![Value::F32(x.mapv(|v| {
+        if v.is_nan() || v > 0.0 {
+            v
+        } else {
+            0.0
+        }
+    }))])
+}
+
+/// `HardSigmoid`: `alpha` and `beta`, when present, are finite floats.
+fn guard_hard_sigmoid(v: &NodeView) -> K3 {
+    if float_attr_finite_or_absent(v.node, "alpha") && float_attr_finite_or_absent(v.node, "beta") {
+        K3::True
+    } else {
+        K3::False
+    }
+}
+
+/// `HardSigmoid`: `clamp(alpha * x + beta, 0, 1)`. The multiply and the add
+/// are two f32 operations, never fused. NaN stays NaN.
+fn do_hard_sigmoid(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
+    let x = f32_arg(a, 0, n)?;
+    let alpha = float_attr(n, "alpha", 0.2);
+    let beta = float_attr(n, "beta", 0.5);
+    Ok(vec![Value::F32(x.mapv(|v| {
+        let scaled = alpha * v;
+        let y = scaled + beta;
+        // f32::clamp keeps NaN as NaN.
+        y.clamp(0.0, 1.0)
+    }))])
+}
+
+/// `BatchNormalization` in inference mode: X of known rank >= 2, constant
+/// f32 scale, B, mean and var of shape `[C]`, one output, finite epsilon.
+fn guard_batchnorm(v: &NodeView) -> K3 {
+    if v.node.outputs.iter().filter(|s| !s.is_empty()).count() != 1 || v.node.inputs.len() != 5 {
+        return K3::False;
+    }
+    if !float_attr_finite_or_absent(v.node, "epsilon") {
+        return K3::False;
+    }
+    let Some(xs) = arg_shape(v, 0) else {
+        return K3::Unknown;
+    };
+    if xs.len() < 2 {
+        return K3::False;
+    }
+    let Dim::Known(c) = xs[1] else {
+        return K3::Unknown;
+    };
+    let mut unknown = false;
+    for i in 1..=4 {
+        match v.consts.get(i).copied().flatten() {
+            Some(Value::F32(t)) if t.shape() == [c] => {}
+            Some(_) => return K3::False,
+            None => unknown = true,
+        }
+    }
+    if unknown {
+        K3::Unknown
+    } else {
+        K3::True
+    }
+}
+
+/// `BatchNormalization`, inference: per channel `c`,
+/// `y = (x - mean[c]) * (1 / sqrt(var[c] + eps)) * scale[c] + b[c]`, in f32,
+/// left to right.
+fn do_batchnorm(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
+    let x = f32_arg(a, 0, n)?;
+    if x.ndim() < 2 {
+        return Err(runtime(n, "input rank below 2"));
+    }
+    let c = x.shape()[1];
+    let mut params: Vec<Vec<f32>> = Vec::with_capacity(4);
+    for i in 1..=4 {
+        let t = f32_arg(a, i, n)?;
+        if t.shape() != [c] {
+            return Err(runtime(
+                n,
+                format!("arg {i}: shape {:?}, expected [{c}]", t.shape()),
+            ));
+        }
+        params.push(t.iter().copied().collect());
+    }
+    let (scale, bias, mean, var) = (&params[0], &params[1], &params[2], &params[3]);
+    let eps = float_attr(n, "epsilon", 1e-5);
+    let inv: Vec<f32> = var.iter().map(|&s| 1.0 / (s + eps).sqrt()).collect();
+    let mut out = x.to_owned();
+    for (ch, mut plane) in out.axis_iter_mut(Axis(1)).enumerate() {
+        plane.mapv_inplace(|v| (v - mean[ch]) * inv[ch] * scale[ch] + bias[ch]);
+    }
+    Ok(vec![Value::F32(out)])
+}
+
+/// `GlobalAveragePool`: X of known rank >= 3.
+fn guard_global_avg_pool(v: &NodeView) -> K3 {
+    match arg_shape(v, 0) {
+        Some(s) if s.len() >= 3 => K3::True,
+        Some(_) => K3::False,
+        None => K3::Unknown,
+    }
+}
+
+/// `GlobalAveragePool`: the mean over every spatial axis, summed in f32 in
+/// row-major order, giving `[N, C, 1, ..]`.
+fn do_global_avg_pool(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
+    let x = f32_arg(a, 0, n)?;
+    let shape = x.shape().to_vec();
+    if shape.len() < 3 {
+        return Err(runtime(n, "input rank below 3"));
+    }
+    let spatial: usize = shape[2..].iter().product();
+    if spatial == 0 {
+        return Err(runtime(n, "empty spatial extent"));
+    }
+    let xs = x.as_standard_layout();
+    let flat = xs
+        .as_slice()
+        .ok_or_else(|| runtime(n, "input is not contiguous"))?;
+    let out: Vec<f32> = flat
+        .chunks_exact(spatial)
+        .map(|row| {
+            let mut acc = 0.0f32;
+            for &v in row {
+                acc += v;
+            }
+            acc / spatial as f32
+        })
+        .collect();
+    let mut oshape = vec![shape[0], shape[1]];
+    oshape.extend(std::iter::repeat_n(1, shape.len() - 2));
+    let out = ArrayD::from_shape_vec(IxDyn(&oshape), out).map_err(|e| runtime(n, e.to_string()))?;
+    Ok(vec![Value::F32(out)])
+}
+
+/// The 2-D pooling parameters: kernel, strides, pads `[top, left, bottom,
+/// right]` and `count_include_pad`. `None` if any is malformed.
+type PoolParams = ([usize; 2], [usize; 2], [usize; 4], bool);
+
+fn pool_params(n: &SourceNode) -> Option<PoolParams> {
+    let kernel = ints_attr(n, "kernel_shape", [0usize; 2])?;
+    let strides = ints_attr(n, "strides", [1usize; 2])?;
+    let pads = ints_attr(n, "pads", [0usize; 4])?;
+    if n.attr("kernel_shape").is_none() || kernel.contains(&0) || strides.contains(&0) {
+        return None;
+    }
+    let cip = match n.attr("count_include_pad") {
+        None | Some(Attr::Int(0)) => false,
+        Some(Attr::Int(1)) => true,
+        Some(_) => return None,
+    };
+    Some((kernel, strides, pads, cip))
+}
+
+/// 2-D `AveragePool`: X of known rank 4, well-formed parameters and at least
+/// one window in each spatial direction.
+fn guard_avg_pool2d(v: &NodeView) -> K3 {
+    let Some(xs) = arg_shape(v, 0) else {
+        return K3::Unknown;
+    };
+    if xs.len() != 4 {
+        return K3::False;
+    }
+    let Some((k, s, p, _)) = pool_params(v.node) else {
+        return K3::False;
+    };
+    let (Dim::Known(h), Dim::Known(w)) = (&xs[2], &xs[3]) else {
+        return K3::Unknown;
+    };
+    if window_count(*h, p[0] + p[2], k[0], s[0]).is_some()
+        && window_count(*w, p[1] + p[3], k[1], s[1]).is_some()
+    {
+        K3::True
+    } else {
+        K3::False
+    }
+}
+
+/// 2-D `AveragePool`, `ceil_mode` 0: each window sums its in-bounds
+/// elements in row-major order. The divisor is `kH * kW` with
+/// `count_include_pad` 1, else the in-bounds count.
+fn do_avg_pool2d(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
+    let x = f32_arg(a, 0, n)?;
+    if x.ndim() != 4 {
+        return Err(runtime(n, "input is not rank 4"));
+    }
+    let (k, s, p, cip) =
+        pool_params(n).ok_or_else(|| runtime(n, "malformed pooling attributes"))?;
+    let (nb, c, h, w) = (x.shape()[0], x.shape()[1], x.shape()[2], x.shape()[3]);
+    let oh =
+        window_count(h, p[0] + p[2], k[0], s[0]).ok_or_else(|| runtime(n, "no window in H"))?;
+    let ow =
+        window_count(w, p[1] + p[3], k[1], s[1]).ok_or_else(|| runtime(n, "no window in W"))?;
+    let xs = x.as_standard_layout();
+    let flat = xs
+        .as_slice()
+        .ok_or_else(|| runtime(n, "input is not contiguous"))?;
+    let mut out = Vec::with_capacity(nb * c * oh * ow);
+    for plane in flat.chunks_exact((h * w).max(1)).take(nb * c) {
+        for oy in 0..oh {
+            for ox in 0..ow {
+                let mut sum = 0.0f32;
+                let mut count = 0usize;
+                for ky in 0..k[0] {
+                    let iy = (oy * s[0] + ky) as isize - p[0] as isize;
+                    if !(0..h as isize).contains(&iy) {
+                        continue;
+                    }
+                    for kx in 0..k[1] {
+                        let ix = (ox * s[1] + kx) as isize - p[1] as isize;
+                        if !(0..w as isize).contains(&ix) {
+                            continue;
+                        }
+                        sum += plane[iy as usize * w + ix as usize];
+                        count += 1;
+                    }
+                }
+                let divisor = if cip { k[0] * k[1] } else { count };
+                if divisor == 0 {
+                    return Err(runtime(n, "window with no in-bounds element"));
+                }
+                out.push(sum / divisor as f32);
+            }
+        }
+    }
+    let out = ArrayD::from_shape_vec(IxDyn(&[nb, c, oh, ow]), out)
+        .map_err(|e| runtime(n, e.to_string()))?;
+    Ok(vec![Value::F32(out)])
+}
+
+/// 2-D `Conv`: X of known rank 4 `[N, C, H, W]`, a constant weight
+/// `[M, C/group, kH, kW]`, an optional constant bias `[M]`, positive strides
+/// and dilations, non-negative pads, and at least one output position.
+fn guard_conv2d(v: &NodeView) -> K3 {
+    if !(2..=3).contains(&v.node.inputs.len()) {
+        return K3::False;
+    }
+    let Some(xs) = arg_shape(v, 0) else {
+        return K3::Unknown;
+    };
+    if xs.len() != 4 {
+        return K3::False;
+    }
+    let Some(wt) = v.consts.get(1).copied().flatten() else {
+        return K3::Unknown;
+    };
+    let Value::F32(wt) = wt else {
+        return K3::False;
+    };
+    let ws = wt.shape();
+    if ws.len() != 4 {
+        return K3::False;
+    }
+    let group = int_attr(v.node, "group", 1);
+    let Ok(group) = usize::try_from(group) else {
+        return K3::False;
+    };
+    if group == 0 || ws[0] % group != 0 {
+        return K3::False;
+    }
+    let (Some(strides), Some(dil), Some(pads)) = (
+        ints_attr(v.node, "strides", [1usize; 2]),
+        ints_attr(v.node, "dilations", [1usize; 2]),
+        ints_attr(v.node, "pads", [0usize; 4]),
+    ) else {
+        return K3::False;
+    };
+    if strides.contains(&0) || dil.contains(&0) || ws[2] == 0 || ws[3] == 0 {
+        return K3::False;
+    }
+    match ints_attr(v.node, "kernel_shape", [ws[2], ws[3]]) {
+        Some(k) if k == [ws[2], ws[3]] => {}
+        _ => return K3::False,
+    }
+    if v.node.inputs.get(2).is_some_and(|s| !s.is_empty()) {
+        match v.consts.get(2).copied().flatten() {
+            Some(Value::F32(b)) if b.shape() == [ws[0]] => {}
+            Some(_) => return K3::False,
+            None => return K3::Unknown,
+        }
+    }
+    let (Dim::Known(c), Dim::Known(h), Dim::Known(w)) = (&xs[1], &xs[2], &xs[3]) else {
+        return K3::Unknown;
+    };
+    if c % group != 0 || c / group != ws[1] {
+        return K3::False;
+    }
+    let span = |k: usize, d: usize| d * (k - 1) + 1;
+    if window_count(*h, pads[0] + pads[2], span(ws[2], dil[0]), strides[0]).is_some()
+        && window_count(*w, pads[1] + pads[3], span(ws[3], dil[1]), strides[1]).is_some()
+    {
+        K3::True
+    } else {
+        K3::False
+    }
+}
+
+/// 2-D `Conv` by im2col and GEMM, per image and per group: the columns
+/// `[C/group * kH * kW, OH * OW]` hold zero for padding, the group's weight
+/// rows `[M/group, C/group * kH * kW]` multiply them with
+/// `simd::matmul_f32_batched`, and the bias is added after the product.
+/// Depthwise is the same path with one weight row per group.
+fn do_conv2d_f32(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
+    let x = f32_arg(a, 0, n)?;
+    let wt = f32_arg(a, 1, n)?;
+    let bias = if a.len() > 2 {
+        Some(f32_arg(a, 2, n)?)
+    } else {
+        None
+    };
+    if x.ndim() != 4 || wt.ndim() != 4 {
+        return Err(runtime(n, "Conv needs rank 4 input and weight"));
+    }
+    let (nb, c, h, w) = (x.shape()[0], x.shape()[1], x.shape()[2], x.shape()[3]);
+    let (m, cg, kh, kw) = (wt.shape()[0], wt.shape()[1], wt.shape()[2], wt.shape()[3]);
+    let group = usize::try_from(int_attr(n, "group", 1))
+        .ok()
+        .filter(|&g| g >= 1)
+        .ok_or_else(|| runtime(n, "group below 1"))?;
+    if c % group != 0 || m % group != 0 || cg * group != c || kh == 0 || kw == 0 {
+        return Err(runtime(n, "channels, group and weight do not agree"));
+    }
+    let strides =
+        ints_attr(n, "strides", [1usize; 2]).ok_or_else(|| runtime(n, "malformed strides"))?;
+    let dil =
+        ints_attr(n, "dilations", [1usize; 2]).ok_or_else(|| runtime(n, "malformed dilations"))?;
+    let pads = ints_attr(n, "pads", [0usize; 4]).ok_or_else(|| runtime(n, "malformed pads"))?;
+    if strides.contains(&0) || dil.contains(&0) {
+        return Err(runtime(n, "zero stride or dilation"));
+    }
+    match ints_attr(n, "kernel_shape", [kh, kw]) {
+        Some(k) if k == [kh, kw] => {}
+        _ => return Err(runtime(n, "kernel_shape differs from the weight")),
+    }
+    if let Some(b) = bias {
+        if b.shape() != [m] {
+            return Err(runtime(n, "bias shape differs from [M]"));
+        }
+    }
+    let oh = window_count(h, pads[0] + pads[2], dil[0] * (kh - 1) + 1, strides[0])
+        .ok_or_else(|| runtime(n, "no output row"))?;
+    let ow = window_count(w, pads[1] + pads[3], dil[1] * (kw - 1) + 1, strides[1])
+        .ok_or_else(|| runtime(n, "no output column"))?;
+    let (mg, kk, ohow) = (m / group, cg * kh * kw, oh * ow);
+    let xs = x.as_standard_layout();
+    let xf = xs
+        .as_slice()
+        .ok_or_else(|| runtime(n, "input is not contiguous"))?;
+    let ws = wt.as_standard_layout();
+    let wf = ws
+        .as_slice()
+        .ok_or_else(|| runtime(n, "weight is not contiguous"))?;
+    let mut out = vec![0.0f32; nb * m * ohow];
+    let mut cols = vec![0.0f32; kk * ohow];
+    for b in 0..nb {
+        for g in 0..group {
+            cols.fill(0.0);
+            for ci in 0..cg {
+                let plane = &xf[((b * c + g * cg + ci) * h) * w..][..h * w];
+                for ky in 0..kh {
+                    for kx in 0..kw {
+                        let row = &mut cols[((ci * kh + ky) * kw + kx) * ohow..][..ohow];
+                        for oy in 0..oh {
+                            let iy = (oy * strides[0] + ky * dil[0]) as isize - pads[0] as isize;
+                            if !(0..h as isize).contains(&iy) {
+                                continue;
+                            }
+                            for ox in 0..ow {
+                                let ix =
+                                    (ox * strides[1] + kx * dil[1]) as isize - pads[1] as isize;
+                                if (0..w as isize).contains(&ix) {
+                                    row[oy * ow + ox] = plane[iy as usize * w + ix as usize];
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            let lhs = ndarray::ArrayView3::from_shape((1, mg, kk), &wf[g * mg * kk..][..mg * kk])
+                .map_err(|e| runtime(n, e.to_string()))?;
+            let rhs = ndarray::ArrayView3::from_shape((1, kk, ohow), &cols[..])
+                .map_err(|e| runtime(n, e.to_string()))?;
+            let mut prod = ndarray::Array3::<f32>::zeros((1, mg, ohow));
+            ndarray::simd::matmul_f32_batched(lhs, rhs, prod.view_mut())
+                .map_err(|e| runtime(n, format!("{e:?}")))?;
+            let dst = &mut out[(b * m + g * mg) * ohow..][..mg * ohow];
+            for (d, s) in dst.iter_mut().zip(prod.iter()) {
+                *d = *s;
+            }
+        }
+    }
+    if let Some(bv) = bias {
+        let bv: Vec<f32> = bv.iter().copied().collect();
+        for (i, plane) in out.chunks_exact_mut(ohow.max(1)).enumerate() {
+            let add = bv[i % m];
+            for v in plane {
+                *v += add;
+            }
+        }
+    }
+    let out = ArrayD::from_shape_vec(IxDyn(&[nb, m, oh, ow]), out)
+        .map_err(|e| runtime(n, e.to_string()))?;
+    Ok(vec![Value::F32(out)])
+}
+
+const REDUCE_MEAN_AXES_ATTR: &[AttrRule] = &[
+    AttrRule {
+        name: "keepdims",
+        value: Some(1),
+        default: Some(1),
+    },
+    AttrRule {
+        name: "axes",
+        value: None,
+        default: None,
+    },
+];
+const HARD_SIGMOID_ATTRS: &[AttrRule] = &[
+    AttrRule {
+        name: "alpha",
+        value: None,
+        default: Some(0),
+    },
+    AttrRule {
+        name: "beta",
+        value: None,
+        default: Some(0),
+    },
+];
+const BATCHNORM_ATTRS: &[AttrRule] = &[
+    AttrRule {
+        name: "epsilon",
+        value: None,
+        default: Some(0),
+    },
+    AttrRule {
+        name: "momentum",
+        value: None,
+        default: Some(0),
+    },
+    AttrRule {
+        name: "training_mode",
+        value: Some(0),
+        default: Some(0),
+    },
+    AttrRule {
+        name: "spatial",
+        value: None,
+        default: Some(0),
+    },
+];
+const AVG_POOL_ATTRS: &[AttrRule] = &[
+    AttrRule {
+        name: "kernel_shape",
+        value: None,
+        default: None,
+    },
+    AttrRule {
+        name: "strides",
+        value: None,
+        default: Some(0),
+    },
+    AttrRule {
+        name: "pads",
+        value: None,
+        default: Some(0),
+    },
+    AttrRule {
+        name: "count_include_pad",
+        value: None,
+        default: Some(0),
+    },
+    AttrRule {
+        name: "ceil_mode",
+        value: Some(0),
+        default: Some(0),
+    },
+];
+const CONV_ATTRS: &[AttrRule] = &[
+    AttrRule {
+        name: "kernel_shape",
+        value: None,
+        default: Some(0),
+    },
+    AttrRule {
+        name: "strides",
+        value: None,
+        default: Some(0),
+    },
+    AttrRule {
+        name: "pads",
+        value: None,
+        default: Some(0),
+    },
+    AttrRule {
+        name: "dilations",
+        value: None,
+        default: Some(0),
+    },
+    AttrRule {
+        name: "group",
+        value: None,
+        default: Some(1),
+    },
+];
+
 pub(crate) const OPSETS: RangeInclusive<i64> = 13..=18;
 pub(crate) const NO_ATTRS: &[AttrRule] = &[];
 const CAST_TO_F32: &[AttrRule] = &[AttrRule {
@@ -2734,6 +3318,26 @@ pub fn registry() -> Registry {
         reg!("checked_i64(Add) folded per lane, keepdims 1", "ReduceSum", Some(0), I64, KEEPDIMS_1, guard_reduce_sum_i64, do_reduce_sum_i64, Exact),
         reg!("Cast i64 -> bool: nonzero", "Cast", Some(0), I64, CAST_TO_BOOL, guard_true, do_cast_i64_bool, Exact),
         reg!("index walk: data at indices along axis", "GatherElements", Some(0), F32, GATHER_AXIS, guard_gather_elements, do_gather_elements_f32, Exact),
+        // PaddleOCR line recognizer: appended last so earlier ordinals keep their place.
+        reg!("identity: the input value", "Identity", Some(0), F32, NO_ATTRS, guard_true, do_identity, Exact),
+        reg!("identity: the input value", "Identity", Some(0), I64, NO_ATTRS, guard_true, do_identity, Exact),
+        reg!("identity: the input value", "Identity", Some(0), Bool, NO_ATTRS, guard_true, do_identity, Exact),
+        reg!("ndarray mean_axis over the axes attribute, keepdims 1", "ReduceMean", Some(0), F32, REDUCE_MEAN_AXES_ATTR, guard_axes_attr_single, do_reduce_mean_attr,
+            Bounded("float sum over the reduced axis; order is the implementation's")),
+        reg!("ndarray slice_each_axis, positive steps", "Slice", Some(0), I64, NO_ATTRS, guard_slice, do_slice, Exact),
+        reg!("ndarray reshape: drop size-1 axes", "Squeeze", Some(0), I64, NO_ATTRS, guard_squeeze, do_squeeze, Exact),
+        reg!("ndarray reshape to [prod(..axis), prod(axis..)]", "Flatten", Some(0), F32, FLATTEN_AXIS, guard_flatten, do_flatten, Exact),
+        reg!("max(x, 0), NaN kept", "Relu", Some(0), F32, NO_ATTRS, guard_true, do_relu, Exact),
+        reg!("clamp(alpha * x + beta, 0, 1), multiply then add", "HardSigmoid", Some(0), F32, HARD_SIGMOID_ATTRS, guard_hard_sigmoid, do_hard_sigmoid,
+            Bounded("mul then add; a fused multiply-add in the reference may differ by 1 ulp before the clamp")),
+        reg!("per-channel affine, inference mode", "BatchNormalization", Some(0), F32, BATCHNORM_ATTRS, guard_batchnorm, do_batchnorm,
+            Bounded("per-channel affine; the reference may fold the constants differently")),
+        reg!("mean over the spatial axes, row-major f32 sum", "GlobalAveragePool", Some(0), F32, NO_ATTRS, guard_global_avg_pool, do_global_avg_pool,
+            Bounded("float sum order")),
+        reg!("2-D average pooling, ceil_mode 0", "AveragePool", Some(0), F32, AVG_POOL_ATTRS, guard_avg_pool2d, do_avg_pool2d,
+            Bounded("float sum order")),
+        reg!("2-D convolution: im2col and simd::matmul_f32_batched per group", "Conv", Some(0), F32, CONV_ATTRS, guard_conv2d, do_conv2d_f32,
+            Bounded("GEMM accumulation order")),
     ];
     drafts.extend(crate::generated::drafts());
     Registry::build(ONNX_LENS, 8, drafts)
@@ -3395,6 +3999,35 @@ mod tests {
         assert!(!k(vec![("keepdims".into(), Attr::Int(0))]));
     }
 
+    /// A float attribute is listed only under a `value: None` rule of its
+    /// name; its value is the guard's business, never the rule's.
+    #[test]
+    fn float_attrs_are_listed_only_under_a_rule() {
+        const R: &[AttrRule] = &[AttrRule {
+            name: "alpha",
+            value: None,
+            default: Some(0),
+        }];
+        let with = |attrs: Vec<(String, Attr)>, rules: &'static [AttrRule]| {
+            attrs_match(&node("HardSigmoid", 1, attrs), rules)
+        };
+        // can fire: listed under the rule, any value, and as a list
+        assert!(with(vec![("alpha".into(), Attr::Float(0.3))], R));
+        assert!(with(vec![("alpha".into(), Attr::Float(-7.0))], R));
+        assert!(with(vec![("alpha".into(), Attr::Floats(vec![0.3]))], R));
+        assert!(with(vec![], R), "absent takes the default");
+        // can stay silent: no rule, or a rule for another name
+        assert!(!with(vec![("alpha".into(), Attr::Float(0.3))], NO_ATTRS));
+        assert!(!with(vec![("beta".into(), Attr::Float(0.3))], R));
+        // a fixed-value rule never lists a float
+        const FIXED: &[AttrRule] = &[AttrRule {
+            name: "alpha",
+            value: Some(1),
+            default: Some(1),
+        }];
+        assert!(!with(vec![("alpha".into(), Attr::Float(1.0))], FIXED));
+    }
+
     #[test]
     fn pow2_requires_the_exponent_not_to_grow_the_base() {
         let node = SourceNode {
@@ -3473,5 +4106,264 @@ mod tests {
         let out = do_reduce_sum_i64(&[&x, &ax], &n).expect("reduce");
         assert_eq!(out[0].shape(), Vec::<usize>::new());
         assert_eq!(out[0].i64s().unwrap(), vec![3]);
+    }
+
+    fn pv(s: &[usize], v: Vec<f32>) -> Value {
+        Value::F32(ArrayD::from_shape_vec(IxDyn(s), v).unwrap())
+    }
+
+    fn fvals(v: &Value) -> Vec<f32> {
+        v.f32s().expect("an f32 value")
+    }
+
+    fn known_fact(d: &[usize]) -> Fact {
+        f(d.iter().map(|&x| Dim::Known(x)).collect())
+    }
+
+    #[test]
+    fn hard_sigmoid_clamps_and_keeps_nan() {
+        let n = node("HardSigmoid", 1, vec![]);
+        let x = pv(&[4], vec![-10.0, 0.0, 10.0, f32::NAN]);
+        let y = fvals(&do_hard_sigmoid(&[&x], &n).unwrap()[0]);
+        assert_eq!(&y[..3], &[0.0, 0.5, 1.0]);
+        assert!(y[3].is_nan());
+        // alpha and beta are read from the attributes: 0.25 * x + 0.5.
+        let n2 = node(
+            "HardSigmoid",
+            1,
+            vec![
+                ("alpha".into(), Attr::Float(0.25)),
+                ("beta".into(), Attr::Float(0.5)),
+            ],
+        );
+        let x2 = pv(&[2], vec![1.0, -1.0]);
+        assert_eq!(
+            fvals(&do_hard_sigmoid(&[&x2], &n2).unwrap()[0]),
+            [0.75, 0.25]
+        );
+        // The default alpha (0.2) gives a different value at x = 1.
+        let yd = fvals(&do_hard_sigmoid(&[&x2], &n).unwrap()[0]);
+        assert_eq!(yd[0], 0.2f32 * 1.0 + 0.5);
+        assert_ne!(yd[0], 0.75);
+        // Guard: finite or absent is TRUE, a non-finite value is FALSE.
+        let fx = known_fact(&[2]);
+        let g = |n: &SourceNode| {
+            guard_hard_sigmoid(&NodeView {
+                node: n,
+                args: vec![Some(&fx)],
+                consts: vec![None],
+            })
+        };
+        assert_eq!(g(&n), K3::True);
+        assert_eq!(g(&n2), K3::True);
+        let nan = node(
+            "HardSigmoid",
+            1,
+            vec![("alpha".into(), Attr::Float(f32::NAN))],
+        );
+        let inf = node(
+            "HardSigmoid",
+            1,
+            vec![("beta".into(), Attr::Float(f32::INFINITY))],
+        );
+        assert_eq!(g(&nan), K3::False);
+        assert_eq!(g(&inf), K3::False);
+    }
+
+    #[test]
+    fn relu_keeps_nan_and_zeroes_the_rest() {
+        let n = node("Relu", 1, vec![]);
+        let x = pv(&[5], vec![f32::NAN, -1.0, 2.0, -0.0, 0.0]);
+        let y = fvals(&do_relu(&[&x], &n).unwrap()[0]);
+        assert!(y[0].is_nan());
+        assert_eq!(y[1].to_bits(), 0.0f32.to_bits());
+        assert_eq!(y[2], 2.0);
+        assert_eq!(y[3].to_bits(), 0.0f32.to_bits(), "-0.0 reads as +0.0");
+        assert_eq!(y[4].to_bits(), 0.0f32.to_bits());
+    }
+
+    #[test]
+    fn batchnorm_hand_example_and_guard() {
+        // X [1, 2, 1, 2]: channel 0 = [1, 2], channel 1 = [3, 4].
+        let n = node(
+            "BatchNormalization",
+            5,
+            vec![("epsilon".into(), Attr::Float(0.0))],
+        );
+        let x = pv(&[1, 2, 1, 2], vec![1.0, 2.0, 3.0, 4.0]);
+        let (scale, b) = (pv(&[2], vec![2.0, 1.0]), pv(&[2], vec![0.5, 0.0]));
+        let (mean, var) = (pv(&[2], vec![1.0, 3.0]), pv(&[2], vec![4.0, 1.0]));
+        let y = fvals(&do_batchnorm(&[&x, &scale, &b, &mean, &var], &n).unwrap()[0]);
+        // ch 0: inv 0.5, (x - 1) * 0.5 * 2 + 0.5; ch 1: inv 1, (x - 3) * 1 * 1 + 0.
+        assert_eq!(y, [0.5, 1.5, 0.0, 1.0]);
+        // A wrong-length parameter refuses at run time.
+        let short = pv(&[1], vec![1.0]);
+        assert!(do_batchnorm(&[&x, &short, &b, &mean, &var], &n).is_err());
+        // Guard: TRUE on the good shape, FALSE for a training-mode output
+        // list and for a parameter of the wrong length.
+        let fx = known_fact(&[1, 2, 1, 2]);
+        let g = |n: &SourceNode, s: &Value| {
+            guard_batchnorm(&NodeView {
+                node: n,
+                args: vec![Some(&fx), None, None, None, None],
+                consts: vec![None, Some(s), Some(&b), Some(&mean), Some(&var)],
+            })
+        };
+        assert_eq!(g(&n, &scale), K3::True);
+        let mut training = n.clone();
+        training.outputs.push("running_mean".into());
+        assert_eq!(g(&training, &scale), K3::False);
+        assert_eq!(g(&n, &pv(&[3], vec![1.0; 3])), K3::False);
+    }
+
+    #[test]
+    fn avg_pool_count_include_pad_changes_the_corner_only() {
+        let x = pv(&[1, 1, 3, 3], (1..=9).map(|v| v as f32).collect());
+        let pool = |cip: i64| {
+            let n = node(
+                "AveragePool",
+                1,
+                vec![
+                    ("kernel_shape".into(), Attr::Ints(vec![2, 2])),
+                    ("pads".into(), Attr::Ints(vec![1, 1, 1, 1])),
+                    ("count_include_pad".into(), Attr::Int(cip)),
+                ],
+            );
+            let out = do_avg_pool2d(&[&x], &n).unwrap();
+            assert_eq!(out[0].shape(), vec![1, 1, 4, 4]);
+            fvals(&out[0])
+        };
+        let (excl, incl) = (pool(0), pool(1));
+        // Corner window holds only element 1.
+        assert_eq!(excl[0], 1.0);
+        assert_eq!(incl[0], 0.25);
+        // Interior window (1 + 2 + 4 + 5) / 4 is the same either way.
+        assert_eq!(excl[5], 3.0);
+        assert_eq!(incl[5], 3.0);
+        // Guard: a kernel of the wrong length is FALSE.
+        let fx = known_fact(&[1, 1, 3, 3]);
+        let g = |k: Vec<i64>| {
+            let n = node(
+                "AveragePool",
+                1,
+                vec![("kernel_shape".into(), Attr::Ints(k))],
+            );
+            guard_avg_pool2d(&NodeView {
+                node: &n,
+                args: vec![Some(&fx)],
+                consts: vec![None],
+            })
+        };
+        assert_eq!(g(vec![2, 2]), K3::True);
+        assert_eq!(g(vec![2, 2, 2]), K3::False);
+        assert_eq!(g(vec![4, 4]), K3::False, "no window fits");
+    }
+
+    #[test]
+    fn global_average_pool_means_each_plane() {
+        let n = node("GlobalAveragePool", 1, vec![]);
+        let x = pv(&[1, 2, 2, 2], (1..=8).map(|v| v as f32).collect());
+        let out = do_global_avg_pool(&[&x], &n).unwrap();
+        assert_eq!(out[0].shape(), vec![1, 2, 1, 1]);
+        assert_eq!(fvals(&out[0]), [2.5, 6.5]);
+        let g = |d: &[usize]| {
+            let fx = known_fact(d);
+            guard_global_avg_pool(&NodeView {
+                node: &n,
+                args: vec![Some(&fx)],
+                consts: vec![None],
+            })
+        };
+        assert_eq!(g(&[1, 2, 2, 2]), K3::True);
+        assert_eq!(g(&[1, 2]), K3::False);
+    }
+
+    /// Padding is part of the answer: with pads 1 the corner sums only the
+    /// four in-bounds elements (1 + 2 + 4 + 5), and without pads the output
+    /// is the single full window.
+    #[test]
+    fn conv_ignoring_padding_is_wrong() {
+        let x = pv(&[1, 1, 3, 3], (1..=9).map(|v| v as f32).collect());
+        let w = pv(&[1, 1, 3, 3], vec![1.0; 9]);
+        let padded = node(
+            "Conv",
+            2,
+            vec![("pads".into(), Attr::Ints(vec![1, 1, 1, 1]))],
+        );
+        let out = do_conv2d_f32(&[&x, &w], &padded).unwrap();
+        assert_eq!(out[0].shape(), vec![1, 1, 3, 3]);
+        let y = fvals(&out[0]);
+        assert_eq!(y[4], 45.0, "centre sees all nine");
+        assert_eq!(y[0], 12.0, "corner sees 1 + 2 + 4 + 5");
+        let bare = node("Conv", 2, vec![]);
+        let out = do_conv2d_f32(&[&x, &w], &bare).unwrap();
+        assert_eq!(out[0].shape(), vec![1, 1, 1, 1]);
+        assert_eq!(fvals(&out[0]), [45.0]);
+        // Guard: TRUE for the matching weight, FALSE when its channel count
+        // does not match the input's.
+        let fx = known_fact(&[1, 1, 3, 3]);
+        let g = |wt: &Value| {
+            guard_conv2d(&NodeView {
+                node: &padded,
+                args: vec![Some(&fx), None],
+                consts: vec![None, Some(wt)],
+            })
+        };
+        assert_eq!(g(&w), K3::True);
+        assert_eq!(g(&pv(&[1, 2, 3, 3], vec![1.0; 18])), K3::False);
+    }
+
+    #[test]
+    fn conv_depthwise_with_bias() {
+        // Two channels, one 1x1 filter each: out = w[c] * x + b[c].
+        let x = pv(&[1, 2, 2, 2], (1..=8).map(|v| v as f32).collect());
+        let w = pv(&[2, 1, 1, 1], vec![2.0, 3.0]);
+        let b = pv(&[2], vec![10.0, 20.0]);
+        let n = node("Conv", 3, vec![("group".into(), Attr::Int(2))]);
+        let out = do_conv2d_f32(&[&x, &w, &b], &n).unwrap();
+        assert_eq!(out[0].shape(), vec![1, 2, 2, 2]);
+        assert_eq!(
+            fvals(&out[0]),
+            [12.0, 14.0, 16.0, 18.0, 35.0, 38.0, 41.0, 44.0]
+        );
+        // Without `group` the same weight does not fit two input channels.
+        let fx = known_fact(&[1, 2, 2, 2]);
+        let g = |n: &SourceNode| {
+            guard_conv2d(&NodeView {
+                node: n,
+                args: vec![Some(&fx), None, None],
+                consts: vec![None, Some(&w), Some(&b)],
+            })
+        };
+        assert_eq!(g(&n), K3::True);
+        assert_eq!(g(&node("Conv", 3, vec![])), K3::False);
+    }
+
+    #[test]
+    fn reduce_mean_attr_reads_a_negative_axis() {
+        let n = node("ReduceMean", 1, vec![("axes".into(), Attr::Ints(vec![-1]))]);
+        let x = pv(&[1, 2, 2], vec![1.0, 3.0, 5.0, 9.0]);
+        let out = do_reduce_mean_attr(&[&x], &n).unwrap();
+        assert_eq!(out[0].shape(), vec![1, 2, 1]);
+        assert_eq!(fvals(&out[0]), [2.0, 7.0]);
+        let bad = node("ReduceMean", 1, vec![("axes".into(), Attr::Ints(vec![3]))]);
+        assert!(do_reduce_mean_attr(&[&x], &bad).is_err());
+        // Guard: one axis attribute is TRUE; two axes, or a second input, FALSE.
+        let g = |n: &SourceNode| {
+            guard_axes_attr_single(&NodeView {
+                node: n,
+                args: vec![None],
+                consts: vec![None],
+            })
+        };
+        assert_eq!(g(&n), K3::True);
+        let two = node(
+            "ReduceMean",
+            1,
+            vec![("axes".into(), Attr::Ints(vec![0, 1]))],
+        );
+        assert_eq!(g(&two), K3::False);
+        let with_input = node("ReduceMean", 2, vec![("axes".into(), Attr::Ints(vec![-1]))]);
+        assert_eq!(g(&with_input), K3::False);
     }
 }

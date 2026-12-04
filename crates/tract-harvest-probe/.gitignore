@@ -1,3 +1,5 @@
 target/
 # CC-BY-NC-4.0 model data: fetched by tools/fetch_jina_slice.py, never committed.
 fixtures/jina/
+# Apache-2.0 PaddleOCR recognizer and its ORT oracle: fetched by tools/fetch_paddle_rec.py, never committed.
+fixtures/paddle_rec/
