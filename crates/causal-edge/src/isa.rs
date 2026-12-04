@@ -338,6 +338,80 @@ pub mod truth {
         pub fn abduction(f1: u8, c1: u8, f2: u8, c2: u8) -> (u8, u8) {
             (f1, w2c(u64::from(f2) * u64::from(c1) * u64::from(c2)))
         }
+
+        /// A truth from an EVIDENCE COUNT: `f = w⁺/w`, `c = w/(w + 1)` with
+        /// `w = w⁺ + w⁻`, as codes. `None` when `w == 0` — no evidence is an
+        /// absent belief, never a fabricated weak one.
+        ///
+        /// The horizon is `k = 1`, the NARS default this module's laws already
+        /// assume: one unit of evidence buys `c ≈ 0.5`, three buy `0.75`, and
+        /// no finite count reaches certainty.
+        ///
+        /// Exact, with one rounding per output. This is the entry point for a
+        /// consumer whose evidence is literally counted (units for and against
+        /// a candidate, votes, observations), so it never has to pick a
+        /// float representation for a ratio of two small integers, and its
+        /// rounding matches the one [`revision`] will pool with.
+        #[inline]
+        pub fn from_evidence(positive: u32, negative: u32) -> Option<(u8, u8)> {
+            let w = u64::from(positive) + u64::from(negative);
+            if w == 0 {
+                return None;
+            }
+            Some((
+                round_div(K1 * u64::from(positive), w),
+                round_div(K1 * w, w + 1),
+            ))
+        }
+
+        /// Revision: pool the evidence of two beliefs about one statement.
+        /// `None` when neither side carries evidence (both `c == 0`), matching
+        /// [`super::revision`].
+        ///
+        /// Exact, with one rounding per output. Writing `w_i = c_i/(255 − c_i)`
+        /// over a common denominator `D = (255 − c1)(255 − c2)` gives
+        /// `w1 = A/D` and `w2 = B/D` with `A = c1(255 − c2)` and
+        /// `B = c2(255 − c1)`, so the denominator cancels out of the frequency
+        /// and never has to be divided:
+        ///
+        /// ```text
+        ///   f = (f1·A + f2·B) / (A + B)
+        ///   c = (A + B) / (A + B + D)
+        /// ```
+        ///
+        /// Both are integer ratios bounded by `255³`, so `u64` carries them
+        /// without loss.
+        ///
+        /// **Defined where the `f32` form is not.** `super::evidence_weight`
+        /// saturates at `f32::MAX`, so a revision of two fully confident
+        /// beliefs (`c1 == c2 == 255`) overflows to infinity there and yields
+        /// `NaN`, packing as `f = c = 0` — the defect pinned in
+        /// `tests/ce64_isa_golden.rs`. Here `A = B = D = 0` is recognised and
+        /// the limit taken directly: equal infinite weights, so `f` is the mean
+        /// of the two frequencies and `c` saturates at 255. One side alone at
+        /// `c == 255` needs no special case: `D` is then 0, which gives that
+        /// side's frequency and `c = 255` by the formula.
+        #[inline]
+        pub fn revision(f1: u8, c1: u8, f2: u8, c2: u8) -> Option<(u8, u8)> {
+            let (n1, n2) = (u64::from(255 - c1), u64::from(255 - c2));
+            let a = u64::from(c1) * n2;
+            let b = u64::from(c2) * n1;
+            let d = n1 * n2;
+            let w = a + b;
+            if w == 0 {
+                // `d == 0` here means both sides saturate; otherwise neither
+                // side carries evidence at all.
+                return if d == 0 {
+                    Some((round_div(u64::from(f1) + u64::from(f2), 2), 255))
+                } else {
+                    None
+                };
+            }
+            Some((
+                round_div(u64::from(f1) * a + u64::from(f2) * b, w),
+                round_div(K1 * w, w + d),
+            ))
+        }
     }
 }
 
