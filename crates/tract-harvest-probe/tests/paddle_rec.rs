@@ -165,6 +165,10 @@ fn paddle_rec_logits_against_ort() {
     assert_eq!(ours.len(), ort.len(), "output element count");
     assert_eq!(ort.len() % steps, 0, "output is [1, {steps}, C]");
     let classes = ort.len() / steps;
+    // `f32::max` and the `>` in argmax both skip NaN, so a NaN in a losing
+    // class would otherwise pass both gates.
+    assert_finite("ours", &ours);
+    assert_finite("ORT", &ort);
     let exact = ours
         .iter()
         .zip(&ort)
@@ -203,6 +207,21 @@ fn paddle_rec_logits_against_ort() {
     eprintln!("argmax equal at {same}/{steps} time steps");
     assert!(max_abs <= 1e-4, "max abs difference {max_abs:e}");
     assert_eq!(same, steps, "argmax differs at {} steps", steps - same);
+}
+
+fn assert_finite(name: &str, values: &[f32]) {
+    if let Some(i) = values.iter().position(|v| !v.is_finite()) {
+        panic!("{name} output[{i}] is {} (not finite)", values[i]);
+    }
+}
+
+#[test]
+fn assert_finite_rejects_a_nan_in_a_losing_class() {
+    assert_finite("ok", &[0.1, 0.2, 0.8]);
+    let caught = std::panic::catch_unwind(|| assert_finite("bad", &[0.1, f32::NAN, 0.8]));
+    assert!(caught.is_err(), "a NaN must fail the gate");
+    let caught = std::panic::catch_unwind(|| assert_finite("bad", &[0.1, f32::INFINITY]));
+    assert!(caught.is_err(), "an infinity must fail the gate");
 }
 
 /// Greedy CTC: argmax per step, collapse repeats, drop the blank (index 0).
