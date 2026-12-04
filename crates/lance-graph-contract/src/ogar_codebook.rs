@@ -644,6 +644,10 @@ pub const CODEBOOK: &[(&str, u16)] = &[
     // registers behaviour lenses as `0xF###` (low u16) under its own concept
     // (high u16); this is that left side for erp-rs (first lens 0x020C_F000).
     ("erp_polyfill", 0x020C),
+    // sap_polyfill (0x020D) — the SAP consumer's behaviour seat, same shape as
+    // erp_polyfill: the left side for lance-graph-sap (first lens 0x020D_F000).
+    // Not a business entity; SAP records are read under the shared concepts.
+    ("sap_polyfill", 0x020D),
     // ── 0x03XX — Ontology domain: ZERO vocabulary rows BY DESIGN ──
     // Mirrors OGAR `ogar_vocab::CODEBOOK`'s own posture exactly (OGAR commit
     // e9a2e45, 2026-08-01: "reserve 0x03 Ontology domain (plug-and-play, zero
@@ -1058,6 +1062,12 @@ mod tests {
             canonical_concept_domain(0x020C),
             ConceptDomain::Commerce,
             "erp_polyfill is a commerce-domain (0x02XX) concept"
+        );
+        assert_eq!(canonical_concept_id("sap_polyfill"), Some(0x020D));
+        assert_eq!(
+            canonical_concept_domain(0x020D),
+            ConceptDomain::Commerce,
+            "sap_polyfill is a commerce-domain (0x02XX) concept"
         );
         assert_eq!(canonical_concept_id("weather_cell"), Some(0x0401));
         assert_eq!(canonical_concept_id("weather_static_cell"), Some(0x0402));
