@@ -1,0 +1,13 @@
+# Lab probe: one chain-of-thought step as one fold over 64x64 relation tiles.
+[package]
+name = "syllogism-synthesis-probe"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.99.0"
+publish = false
+description = "Lab probe: a syllogism step is one relation-tile fold with an integer NAL truth function and root-union evidence."
+
+[workspace]
+
+[lints.rust]
+unsafe_code = "forbid"

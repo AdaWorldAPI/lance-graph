@@ -154,7 +154,19 @@ Capture the chain of thought (deduction, induction, abduction, revision) and run
 - **Synthesis** is a conclusion in W1 becoming a premise in W2 (`rebase_onto(W2, W1)`: W2 reads W1's conclusion over W0), so chains compose across lanes and two chains can meet in a new premise pair. Only a certified conclusion pays the durable write.
 - **Guards:** corroboration counts new independent roots, never lanes; a premise inherited from W1 earns W2 no new root; a recipe's learned preference never touches truth or certification; a conclusion cell with two or more middle terms is two derivations, revised only over disjoint roots (never silently picked).
 
-**P0 (built with this entry, lab): `crates/syllogism-synthesis-probe`.** One 64 × 64 planted fixture; W0 holds the premises; W1 deduction, W2 induction, W3 abduction; W4 synthesizes W1's conclusion with a second W0 premise. It checks: every conclusion tile equals a decoded reference; every single-middle cell's integer truth is the figure's function, correctly rounded; roots are the premises' union; multi-middle cells are reported, not revised; a cloned lane adds no evidence; the step is deterministic. Disables that must go red: drop the W0 fallback (`w0_fallback`), swap a figure's truth function (`truth_swap`), let an inherited premise add a root (`root_inherit`). Results are recorded in §2c once run.
+**P0 (built with this entry, lab): `crates/syllogism-synthesis-probe`.** One 64 × 64 planted fixture; W0 holds the premises; W1 deduction, W2 induction, W3 abduction; W4 synthesizes W1's conclusion with a second W0 premise. It checks: every conclusion tile equals a decoded reference; every single-middle cell's integer truth is the figure's function, correctly rounded; roots are the premises' union; multi-middle cells are reported, not revised; a cloned lane adds no evidence; the step is deterministic. Disables that must go red: drop the W0 fallback (`w0_fallback`), swap a figure's truth function (`truth_swap`), let an inherited premise add a root (`root_inherit`). Results: §2c.
+
+## 2c. P0 results (MEASURED, lab; `crates/syllogism-synthesis-probe`)
+
+Command: `cargo test` in `crates/syllogism-synthesis-probe` (standalone `[workspace]`, std only, no floats, `unsafe_code = "forbid"`). `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings` clean.
+
+- **10 / 10 pass.** Each conclusion tile equals a decoded triple-loop reference for deduction (A∘B), induction (Aᵀ∘B) and abduction (B∘Aᵀ). Each single-middle cell carries the figure's integer truth and the union of its premises' roots. Integer rounding is verified by a half-up window check over a 17-step grid plus {1, 254}, without recomputing the formula. W0 fallback holds. Synthesis (W4 composes W1's deduction with a W0 premise) equals the reference composition. A cloned lane adds no evidence. The step is deterministic. An empty premise concludes nothing.
+- **Fixture, non-vacuous:** deduction 1279 single-middle / 424 multi-middle cells; induction 1329 / 381; abduction 1314 / 390. Deduction truth differs from induction truth on 1279 of 1279 single cells.
+- **Disable runs (exit status and `test result:` read):**
+  - `PROBE_DISABLE=w0_fallback` turns 3 red: `a_lane_reads_w0_where_it_wrote_nothing`, `synthesis_composes_a_lane_conclusion_with_a_w0_premise`, `a_cloned_lane_adds_no_evidence`.
+  - `truth_swap` turns 2 red: `single_middle_cells_carry_the_figure_truth_and_union_roots`, `deduction_truth_is_not_induction_truth`.
+  - `root_inherit` turns 3 red: `single_middle_cells_carry_the_figure_truth_and_union_roots`, `synthesis_composes_a_lane_conclusion_with_a_w0_premise`, `a_cloned_lane_adds_no_evidence`.
+- **What it does not show:** multi-middle cells (two or more derivations of one conclusion) are reported, not revised; revision over disjoint roots is the next step. The figure is recorded beside the conclusion, not packed into CE64 bits 46..49 (D5 open). The lane model is a lab stand-in for "W in scope, W0 fallback", not thought-git. No timing is claimed.
 
 ## 3. Answer: where the hypothesis holds, where it fails
 
