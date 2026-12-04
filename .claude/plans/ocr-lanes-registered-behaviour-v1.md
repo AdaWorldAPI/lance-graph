@@ -30,7 +30,7 @@ EasyOCR's full stops) are all expressed in that shape.
 | ONNX op signatures as items of one lens, ON × WHEN × DO over `lance-graph-onnx` / ndarray | `crates/tract-harvest-probe/src/registry.rs` (`ONNX_LENS = 0x0F00`, a lab classid, not OGAR-minted) | VERIFIED-IN-CODE |
 | PaddleOCR line recognizer through that registry, equal to ORT argmax on 98 inputs | `tract-harvest-probe/examples/paddle_recognize.rs` | MEASURED (#2301) |
 | EasyOCR TFLite recognizer on native kernels, 38/38 sites certified as CE64 registers | `crates/tflite-harvest-probe` (`kernels.rs`, `certify.rs`) | MEASURED (#2299) |
-| `BindStore::register` / `register_derived`, `MethodBinding { on, when, reads, effects, .. }` | `crates/lance-graph-dt64/src/lib.rs:233, 849` | VERIFIED-IN-CODE |
+| `BindStore::register` / `register_derived`; `MethodBinding` carries `on`, `when`, `reads`, `effects` | `crates/lance-graph-dt64/src/lib.rs` (`pub struct MethodBinding`, `pub fn register`) | VERIFIED-IN-CODE |
 | Behaviour lens = right half `0xF000..=0xFFFF` | `is_behaviour_lens`, `lance-graph-contract/src/class_view.rs:1053` | VERIFIED-IN-CODE |
 | A registered method executed from its `MethodRef` over lent lanes, guard lowered once per binding | `crates/foundry-parity-lab/src/method.rs` | VERIFIED-IN-CODE (lab) |
 | NSL neighbour selection over interned ids and one feature table | `crates/lance-graph-nsl` (25 tests pass, 2026-12-04) | TEST-PINNED |
