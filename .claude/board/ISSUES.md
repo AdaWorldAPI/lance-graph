@@ -304,7 +304,7 @@ operator decision (raised on EXO-50 by session 01G22 /036).
 
 ## ISS-DURABLEREF-THOUGHTCOMMITID — the two identity types four plans depend on do not exist (2026-10-20)
 
-**Status:** OPEN. **Basis:** VERIFIED-IN-CODE (`DurableRef` and `ThoughtCommitId` appear in `crates/` only in doc comments, `mork-pathmap-probe/src/rmap.rs:70` and `:690`).
+**Status:** RESOLVED 2026-12-04 by the ratified EXO-511 spec, with no new types (`.claude/plans/exo511-compaction-middle-ground-v1.md` line 8, R1, R2): `DurableRef` ≡ `QueryReference::at(version)`, and `ThoughtCommitId` ≡ `(cycle, owner, stream_position)`, all already stored on every row. The publication version is derived as `base_version + 1` and checked by `receipt_holds`; it is never a field. A dedicated struct would reintroduce the removed D-TGB-4 receipt, so lance-graph#2302 was closed unmerged and EXO-534 was withdrawn. **Basis (historical, 2026-10-20):** VERIFIED-IN-CODE (`DurableRef` and `ThoughtCommitId` appear in `crates/` only in doc comments, `mork-pathmap-probe/src/rmap.rs:70` and `:690`).
 **Fruit:** High-signal
 
 - Owned by D-RST-1, coordinated with #1605's CPG-00 (no duplicate). Needed by:
