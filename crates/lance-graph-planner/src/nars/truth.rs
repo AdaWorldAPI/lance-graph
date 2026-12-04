@@ -4,6 +4,50 @@
 //! f = proportion of positive evidence (0..1)
 //! c = total evidence weight (0..1, where 1 = maximum certainty)
 //! t = when this truth was last updated
+//!
+//! # ⊘ SUPERSEDED AS THE CARRIER (2026-12-04) — truth lives in CausalEdge64 bytes
+//!
+//! VERIFIED-IN-CODE. The `f32` pair below is no longer where a new reasoning
+//! path stores truth. The carrier is `CausalEdge64`: frequency and confidence
+//! are two bytes at `causal_edge::layout::{FREQ_SHIFT, CONF_SHIFT}` (bits
+//! 24-31 and 32-39), read with `frequency_u8()` / `confidence_u8()`. One edge
+//! per live thought, its W naming the thought-git lane.
+//!
+//! Where the integer arithmetic is:
+//!
+//! - deduction / induction / abduction: `causal_edge::isa::truth::code` —
+//!   exact integer, measured over all 2^32 inputs
+//!   (`causal-edge/examples/truth_exact_probe.rs`).
+//! - revision (pooling): `causal_edge::isa::truth::code::revision` — exact
+//!   closed form, one rounding per output. `causal_edge::tables::NarsTables::revise`
+//!   is the table alternative, and quantizes confidence into `c_levels`
+//!   buckets at `(c_levels² + 1) × 128 KB` (32 MB at the 16-bucket maximum),
+//!   so the closed form is what a consumer pooling a handful of premises
+//!   wants.
+//! - expectation (ranking): `lance_graph_thought_git::resolve::expectation_key`
+//!   — `c·(2f − 255)`, which orders exactly as `c·(f − ½)` does.
+//! - selection among rivals: `lance_graph_thought_git::resolve::decide` —
+//!   certification, then expectation, then corroboration.
+//!
+//! One gap remains, and one was closed here:
+//!
+//! 1. CLOSED (2026-12-04). `isa::truth::code` carried deduction, induction and
+//!    abduction but no `revision`, so the only integer pooling was the
+//!    `NarsTables` lookup. `code::revision` now completes the set: exact,
+//!    `Option` like its `f32` counterpart, and DEFINED at double saturation
+//!    where the `f32` form returns `(0.0, NaN)` — a defect pinned for that
+//!    path in `tests/ce64_isa_golden.rs`. MEASURED on the every-5th grid of
+//!    `tests/ce64_truth_exact.rs`: the `f32` revision is off by a code on
+//!    **8,710** rows, against 12 for deduction and 17 each for induction and
+//!    abduction. Revision was by far the least accurate of the four in `f32`.
+//! 2. OPEN. `CausalEdge64::revision` still reaches its result through the
+//!    `f32` accessors at runtime (`edge.rs`), so the pooling method ON the
+//!    byte carrier is not yet integer arithmetic, while its `execute`-reached
+//!    siblings are. It can now route through `code::revision`; that is a
+//!    behaviour change on a shipped method and is its own measured step.
+//!
+//! This type stays for the paths already written against it and every function
+//! below is unchanged. New work takes the bytes.
 
 /// NARS truth value.
 #[derive(Debug, Clone, Copy, PartialEq)]

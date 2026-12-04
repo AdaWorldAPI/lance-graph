@@ -19,6 +19,32 @@
 //! `lance-graph-planner` directly — that breaks the BBB tiering every consumer
 //! repo in this workspace enforces.
 //!
+//! # The carrier: CausalEdge64 bytes, not the `f32` pair
+//!
+//! VERIFIED-IN-CODE (2026-12-04). The types re-exported below carry truth as
+//! an `f32` `TruthValue`. That is the ORIGINAL carrier, and it is superseded:
+//! a live thought's belief is one `CausalEdge64` whose F and C are single
+//! bytes (bits 24-31 / 32-39) and whose W names its thought-git lane. A
+//! consumer starting now should reach for
+//!
+//! - `causal_edge::CausalEdge64` — the belief, `frequency_u8()` /
+//!   `confidence_u8()` / `set_frequency_u8()` / `set_confidence_u8()`;
+//! - `lance_graph_thought_git::slots::SlotPool` — branch a lane per competing
+//!   thought; the pool owns the edge, so W stays glued to its slot;
+//! - `lance_graph_thought_git::resolve::decide` — select among rival offers by
+//!   certification, then the integer expectation `c·(2f − 255)`, then
+//!   corroboration;
+//! - `causal_edge::isa::truth::code::revision` — pool independent evidence for
+//!   one statement, exact integer closed form (`NarsTables::revise` is the
+//!   table alternative, but it quantizes confidence and costs up to 32 MB).
+//!
+//! Worked consumer: `tesseract-paperless`'s `consistency.rs`, which branches
+//! two lanes per conflict and lands one through `decide`.
+//!
+//! The float surface below is kept for the consumers already written against
+//! it (see `lance-graph-planner/src/nars/truth.rs` for the same note and the
+//! two integer-arithmetic gaps it names). It is not the shape to copy.
+//!
 //! # The shape of an inference here
 //!
 //! ```text
