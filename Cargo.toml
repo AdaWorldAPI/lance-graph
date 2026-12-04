@@ -190,6 +190,10 @@ exclude = [
     # D-TRACT-HARVEST-0 lab probe: Tract as a cold ONNX frontend. Own [workspace];
     # no native crate depends on it. `cargo test --manifest-path crates/tract-harvest-probe/Cargo.toml`.
     "crates/tract-harvest-probe",
+    # D-TFLP-LAB-1: the EasyOCR TFLite recognizer on native kernels, certified per
+    # operator as CausalEdge64 registers over W lanes. Own [workspace]; no native
+    # crate depends on it. `cargo test --manifest-path crates/tflite-harvest-probe/Cargo.toml`.
+    "crates/tflite-harvest-probe",
     # Mandatory-codegraph probes P2/P3/P9: what OGAR's existing structures can
     # express about behaviour. Own [workspace]; pulls OGAR and a ruff frontend.
     # `cargo test --manifest-path crates/ogar-behavior-probe/Cargo.toml`.

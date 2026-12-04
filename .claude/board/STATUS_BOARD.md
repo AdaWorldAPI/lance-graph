@@ -476,6 +476,7 @@ Plan: `.claude/plans/d-soc-fence-v1.md`. Plan only; nothing runs yet.
 | **D-TFLP-6** | op census on pinned real int8 models | Queued (NOT RUN) | per-model ops by verdict |
 | **D-TFLP-7** | one whole model end to end | Queued (NOT RUN) | output bit-identical to TFLM; load µs, memory, hot-path ns reported |
 | **D-TFLP-8** | domain-B Palette256:palette256 cosine tables (PZL-3) | Queued (NOT RUN) | PZL gates, EXO-132 k-hop closure |
+| **D-TFLP-LAB-1** | lab: EasyOCR TFLite recognizer on native kernels, per-site CE64 certification registers over W lanes (`crates/tflite-harvest-probe`) | In PR | 38/38 sites exact; output 19,303/19,303 vs LiteRT `BUILTIN_REF` on 9 strata; 2 disable runs red; [entry](entries/2026-12-04-tflite-easyocr-ce64-certified-lanes.md) |
 
 ## D-NAM — Native Algebra Methods × ONNX/TFLite/MLIR/SQL DTO crosswalk (2026-10-25)
 
