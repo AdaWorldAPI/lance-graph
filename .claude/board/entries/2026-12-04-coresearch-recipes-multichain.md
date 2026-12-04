@@ -80,11 +80,11 @@ So "W0 has no holder" becomes: row 0 is an address; whether it is written, and b
 - They are 31 operational + 3 demonstration f32 control kernels over `ThoughtCtx`. "Operational" means an effect on a local f32 context (`recipe_kernels.rs:268-280`).
 - Recipe -> FnIndex is a label. No recipe is an executable program.
 - Only 5 (4 RCR, 6 TR, 7 ASC, 8 CAS, 11 CR) have a proposition-level counterpart. None has an integer one.
-- Honest reading (INFERENCE): the 34 are **order-2 selectors** — which NAL tactic or NalOp runs next on which lanes. Eligibility is a lane mask (`RecipeRule` over state planes). Utility sits in a scent_learn-shaped carrier: order only; never truth, Epi5, register rows or W; trained once per outcome by a later independent measurement, never by the resolver's own verdict (that is circular).
+- Honest reading (INFERENCE): the 34 are **order-2 selectors** — which NAL tactic or NalOp runs next on which lanes. Eligibility is a lane mask (`RecipeRule` over state planes). Utility sits in a scent_learn-shaped carrier: order only; never truth, Epi5, register rows or W; it reorders only inside the `RecipeRule`-eligible set; the outcome is a label for the recipe's candidate, trains once, and is never read back as certification evidence; never trained by the resolver's own verdict (circular). Selection bias is a known risk: recipes are chosen by the utility being learned.
 
 **ORDER 3** (which strategy to learn or abandon): no carrier. PROBE at best. Abandonment is a reorder, never removal of a lane (A10).
 
-**The register is the right resolution substrate** (admissible lanes = W word AND a bit-plane fold). It is not yet a type: `SlotPool` holds rows 1..63, thought-git writes no row 0, and no bit-plane read exists.
+**The register is the proposed resolution substrate** (INFERENCE: admissible lanes = W word AND a bit-plane fold over the F, C, certification and topology planes). The planes carry belief, not evidence: evidence roots stay in the ledger, joined by `ThoughtRef`. It is not yet a type: `SlotPool` holds rows 1..63, thought-git writes no row 0, and no bit-plane read exists.
 
 ## 4. The 34-recipe capability matrix
 
@@ -216,9 +216,9 @@ Correction to premise (c): a slot+generation join DOES exist at the judgment lev
 | branch | `SlotPool`/`ThoughtTables`; OCR `recover()`; codegraph lab; certificate arms = lanes | no branch type carries a recipe or tactic chain | claim a free row: presence 0 -> 1; one hypothesis per lane | OK; no recipe tag in the row (A1, A2) |
 | compose | tactic -> `ledger.admit`; NalOps lower to programs | recipes do not compose over typed propositions | AND of lane masks; predicates as ternlog over bit-planes | OK as masks; never as a decoded tuple |
 | converge | `resolve::decide` per thought | per-thought lookup, `raw5>>2`, lane counting | admissible set = W word AND cert-plane predicate; bit-serial max; popcount | OK; ordering key is D1 |
-| corroborate | ledger pools independent proofs; `GadamerRevision`; nal classes | roots not joined to lanes | lane mask AND source mask; count NEW roots, never lanes | ADOPT A2 (R-CC2, A7) |
+| corroborate | ledger pools independent proofs; `GadamerRevision`; nal classes | roots not joined to lanes | read from the ledger (exact `SourceId` roots), joined to lanes by `ThoughtRef`; count NEW roots, never lanes; not a bit-plane read | ADOPT A2 (R-CC2, A7) |
 | challenge | `asc_challenge`; oracle Contradiction/Divergence; certificate arms | not wired to an offer's own evidence | another row whose cell plane differs, ANDed with an independent-source mask | OK; a challenge never moves 59..63 by count |
-| invalidate | ledger `Ablation` (evaluation only); `Proof.uses`; `DeltaLog` retire + refresh; test `w0_index_branch_probe` | no retract or dependents in the ledger | dependents = rows with (root mask AND retired) != 0; invalidate is a view | PROBE P5; never removal (A10) |
+| invalidate | ledger `Ablation` (evaluation only); `Proof.uses`; `DeltaLog` retire + refresh; test `w0_index_branch_probe` | no retract or dependents in the ledger | dependents from the ledger's `Proof.uses` closure, mapped to lanes by `ThoughtRef`; invalidate is a view | PROBE P5; never removal (A10) |
 | reuse | credit for shared premise (`support.rs:844`); `grounded_since`; R2IL plans prepared once | no admission rule for a reused conclusion (F10) | a reused conclusion = a row read by another lane's fold, admitted only if independent | PROBE |
 | recombine | `cr_synthesize`; joint ablation; GoT has no code | no k-offers -> new value operation | a new row written under a landed synthesis thought | PARK (GoT only as a landed synthesis) |
 | rebase | `rebase` / `rebase_onto`; codegraph "land recomputes against current W0" | replay through a recorded Divergence untested | recompute the row's cell plane against a new W0 row | OK |
@@ -277,7 +277,7 @@ New this round: nothing read describes duplicate-evidence detection in ONA, Hype
 **ADOPT-NOW** (recommendations, not authorization):
 
 - A1 Never stamp a recipe tag into a register row (`inference_of` unused for rows).
-- A2 Corroboration = popcount of NEW independent roots (mask AND source mask), never lanes. Replaces the `duplicate_lanes_corroborate_once` semantics in `resolve.rs`. Falsifier: 63 lanes on one root vs 1 lane on a new root decides by roots.
+- A2 Corroboration = count of NEW independent roots, read from the ledger, never lanes. Replaces the `duplicate_lanes_corroborate_once` semantics in `resolve.rs`. Falsifier: 63 lanes on one root vs 1 lane on a new root decides by roots.
 - A3 `Stamp(u64)` (id%64, lossy) may refuse an overlap, never admit independence. `SourceId` u32 is the exact identity. No sixth root representation.
 - A4 Any stored reference to a thought carries the generation (`ThoughtRef`). A bare W in a record is a TRAP.
 - A5 XLOG "derivation" (binding counts) is not provenance. `DerivationLedger` is the one derivation store. `lance-graph-nal` is a stateless operator.
@@ -285,10 +285,10 @@ New this round: nothing read describes duplicate-evidence detection in ONA, Hype
 **PROBE:**
 
 - P1 (smallest next experiment, standalone) F17: bit-plane resolution over the 63 live `SlotPool` words equals a decoded reference on a planted 256-cell fixture (ties, certification gaps, F/C disagreement of at least 20 percent each). Disables: drop the W-word AND, scan LSB to MSB, drop the cert AND. Runs both D1 keys and reports disagreeing cells.
-- P2 The `land_proof` seam: three ThoughtRefs (A runs RCR 4, B runs CAS 8, C replays A's root) -> ledger counts 2 roots, 3 rows land, resolver reads corroboration 2 not 3. Disable pooling -> 3. A stale ThoughtRef after slot reuse lands nothing.
+- P2 The `land_proof` seam: three ThoughtRefs (A runs RCR 4, B runs CAS 8, C replays A's root) -> each lands its own `Judgment.truth` (F/C, W = slot, generation) into its own row; the ledger counts 2 roots and the resolver reads corroboration 2 not 3 from the ledger, never from the rows. Disable pooling -> 3. Pooled truth is never written into rows (it would put other lanes' evidence in each row's C, which reads as voting, A7). A stale ThoughtRef after slot reuse lands nothing.
 - P3 The 34 as order-2 selectors: F13 eligibility (34 ids x 32 Epi5 states = 1088 pairs through `RecipeRule::admits`, as a lane mask) + F14 utility separation.
-- P4 F15 multi-chain advantage; budget = ledger admits; six arms A-F; kills K1-K4 (K2: a single adaptive chain at 2B matching multi-chain at B means compute, not structure).
-- P5 Invalidation: dependents = rows with (root mask AND retired) != 0 vs the `Proof.uses` closure (F6). Invalidate is a view, not removal.
+- P4 F15 multi-chain advantage; budget = `fire` calls (or kernel invocations), yield = new independent roots (admits are output, not cost; the domain-algorithm arm has none); six arms A-F; kills K1-K4 (K2: a single adaptive chain at 2B matching multi-chain at B means compute, not structure).
+- P5 Invalidation: dependents derived from the ledger's `Proof.uses` closure and mapped to lanes by `ThoughtRef` (F6). Invalidate is a view, not removal.
 - P6 Chain admission: F16, four policies (last-step, all-or-nothing, longest verified prefix, dependency-closed).
 - P7 Domains: see §9.
 
@@ -316,7 +316,7 @@ Coverage comes from existing test names; none re-run this round. Common fixture 
 | F12 | resource pressure | PARTIAL (recency only: `a_squash_keeps_the_absorbing_lane_and_the_younger_belief`) | pressure evicts an unresolved alternative | evict by rank |
 | F13 | recipe eligibility as a lane mask | PARTIAL | 1088 pairs: any pair differing from the reference | drop a required fact |
 | F14 | meta-learning separation: utility never moves truth | PARTIAL | utility write changes any 59..63 plane | write utility into the row |
-| F15 | multi-chain advantage (arms A-F, equal ledger-admit budget) | NONE | K1-K4 as in P4 | share evidence without reuse admission |
+| F15 | multi-chain advantage (arms A-F, equal `fire`-call budget; yield = new independent roots) | NONE | K1-K4 as in P4 | share evidence without reuse admission |
 | F16 | joint chain admission (four policies) | NONE | policy outputs disagree on a planted dependency chain | admit last step only |
 | F17 | bit-plane resolution equals decoded reference (new) | NONE | any of 256 cells differs, in either D1 key | P1 disables |
 
@@ -331,7 +331,8 @@ Corrected by the verdicts. Items 1, 2 and 8 are the ones P1 and P2 need.
 5. A typed integer interface from a control kernel's context to a slot's belief word: none. Firewall ruling: no recipe tag is ever written there (D5).
 6. A recipe-bound executable program: SKIP for the 31 f32 kernels. Order-2 selection needs only a lane mask over `RecipeRule`.
 7. Retract / invalidate / dependents in the ledger, though `Proof.uses` records dependency; no lane-level nogood (PARK).
-8. The `land_proof` seam: a pooled ledger result into a register row (quantize to u8 F/C, W = slot, generation fence); and an evidence writer for 59..63 (ISS-NO-EVIDENCE-WRITER-FOR-EPISTEMIC-STATE). Judgment state is the constant Unknown x Open.
+8. The `land_proof` seam: a thought's own `Judgment.truth` into its register row (quantize to u8 F/C, W = slot, generation fence). Belief only; pooled truth and root counts stay in the ledger.
+8b. Separately, a measurement-side evidence writer for bits 59..63 (ISS-NO-EVIDENCE-WRITER-FOR-EPISTEMIC-STATE); never bundled with landing. Judgment state is the constant Unknown x Open.
 9. A `ChainId <-> ThoughtRef` map; the "chain" name split.
 10. A carrier for recipe utility with scent_learn's signature, plus a training outcome and replay guard. ABSENT. Order 3, PARK.
 11. A cross-chain reuse admission rule and a chain-landing rule (F10, F16).
@@ -344,7 +345,7 @@ Corrected by the verdicts. Items 1, 2 and 8 are the ones P1 and P2 need.
 
 ## 14. Decisions needed
 
-- **D1 Ordering key on the register.** `C*(2F-255)` is a product of two fields, so it is NOT a plain bit-serial max over the F and C planes. Options: (a) compute a transient 64-lane integer key inside the fold (a fold-local lane, not a tuple), then bit-serial max over its planes; this keeps the prior map's key. (b) Declare a lexicographic order (C, then F); this is plane-separable but changes the key. F17 runs both references and reports disagreeing cells.
+- **D1 Ordering key on the register.** `C*(2F-255)` is a product of two fields, so it is NOT a plain bit-serial max over the F and C planes. Options: (a) compute a transient 64-lane integer key inside the fold (a fold-local lane, not a tuple), then bit-serial max over its planes; this keeps the prior map's key. (b) Declare a lexicographic order (C, then F); plane-separable, but it changes the ordering's meaning from most-expected to most-evidenced (C=255, F=0 would outrank C=254, F=255: a confident-false offer wins). Plane cost alone must not decide it. F17 runs both references and reports disagreeing cells.
 - **D2 (carried) Squash.** Belief-neutral (refuse, or keep the loser as a preserved divergence) vs younger-wins. Firewall: younger-wins is a TRAP on open competing offers (A10).
 - **D3 (carried) Placement** of the shared integer expectation key.
 - **D4 Row 0 (W0) writer.** Only canonical admission may write it; who and when is open.
@@ -353,7 +354,7 @@ Corrected by the verdicts. Items 1, 2 and 8 are the ones P1 and P2 need.
 ## 15. Corrections to the prior map (#2293)
 
 1. "No live OCR consumer of thought-git" is out of date: tesseract-rs #140 (46006e9), OGAR #425, a2ui-rs #85.
-2. "Per-offer evidence record" is superseded by the register reading (A13, 8b, 8c): a separate record would be a second store (A6).
+2. "Per-offer evidence record" is superseded for belief (F, C, certification): those are the register read (A13, 8b, 8c). Per-offer evidence roots stay in the ledger, joined by `ThoughtRef`; no new store.
 3. Historical thought identity exists: `ThoughtRef{slot, generation}` (`warrant.rs:71-79`).
 4. Codegraph writes lane-0 certificate words (`certificate.rs:196-205`) and reads them via `project_state5` (`:207-222`). They are certificates, not register rows.
 
