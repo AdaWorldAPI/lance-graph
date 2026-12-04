@@ -15,10 +15,14 @@
 //!   reseal), route, basis, mapping, scope and row order before a lane is
 //!   borrowed. A recipe run after the source's frame moved is refused there,
 //!   never read against new lanes.
-//! - **Fold.** The population and every terminal are one mask-risc
-//!   [`Program`]: `Range` for every row, one `i32` compare per `abort`
-//!   (`EqI32` `NeI32` `LtI32` `LeI32` `GtI32` `GeI32`), `AndNot` to drop it, then `Count`, `MaskedSumI32` or `Keep`. The computation is
-//!   mask-risc's, on `ndarray::simd`.
+//! - **Lowering.** The recipe is a Quack [`Query`]: the kept rows are the
+//!   `And` of `Not(comparison)` and `Not(absent)` over its `abort` terms (one
+//!   `i32` compare each: `EqI32` `NeI32` `LtI32` `LeI32` `GtI32` `GeI32`),
+//!   and each terminal is an aggregate over it (`Count`, `SumI32`, `Rows`,
+//!   and the unknown count as `Not(kept)` and `Not(dropped)`).
+//!   [`lance_graph_quack::lower`] turns it into the mask-risc [`Program`];
+//!   this crate lowers nothing itself. The computation is mask-risc's, on
+//!   `ndarray::simd`.
 //! - **Rows.** [`Recipe::materialize_rows`] is the only row producer, and it
 //!   is positional ([`Rows`]): the names once, the borrowed lanes, and a `u32`
 //!   position table. No string or event is built per row.
