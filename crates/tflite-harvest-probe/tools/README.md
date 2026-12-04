@@ -64,3 +64,14 @@ page's `gt.txt`, kept only where the band count equals the line count) and
 - **Score:** `python3 -I tools/score_lanes.py GT.tsv PADDLE_OUT tesseract=T.tsv easyocr=E.tsv ...`.
   It reports CER per lane, error overlap, the polyfill vs ORT comparison, and
   a two-of-three line vote.
+
+## EasyOCR's own pipeline as a reference
+
+`tools/easyocr_reference.py [--float] MODEL_DIR OUT_DIR <lines...>` needs
+`pip install easyocr` (CPU PyTorch is enough). It writes:
+
+- `e1_readtext.tsv`: the full EasyOCR pipeline, detector included.
+- `e2_recognize.tsv`: EasyOCR's recognizer on the whole crop.
+- One `<stem>.e3.pgm` per line: the exact tensor EasyOCR's recognizer receives, as an 800×64 image. `examples/recognize.rs` applies an identity resize to it, so EasyOCR's preprocessing can run on our native TFLite model.
+
+`--float` turns off EasyOCR's default CPU quantization of the recognizer.
