@@ -79,6 +79,11 @@ The folds (synergies #2 and #3) run over results, not text:
 - Agreement: `ab = eq(A,B)`, `ac = eq(A,C)`, `bc = eq(B,C)`. Vote mask
   `ab | ac | bc`; the picked lane per crop by mask select. Agreement count is
   a `Count` terminal.
+- **No fallback in the fold.** A crop where no pair agrees stays open; it
+  is not filled from one lane. The 70/70 and 28/28 exact figures in the
+  three-lane entry include `score_lanes.py`'s PaddleOCR fallback; agreement
+  alone is 67/70 lines and 27/28 cells. Whether a consumer resolves an open
+  crop is D-OCRL-5's resolver decision, not the vote's.
 - **#3 full stops:** EasyOCR's wrong full stops are crops where `ab` holds
   and `ac`, `bc` do not. The vote already replaces them; no special case.
 - **#2 labels:** `(ab & !ac) | (ac & !ab) | (bc & !ab)` marks crops where two
@@ -98,7 +103,7 @@ Tests first in every row; each gate is a falsifier with a disable run.
 | D-OCRL-0 | this plan, board rows | merged |
 | D-OCRL-1 | TFLite op signatures as items of a behaviour lens (the `registry.rs` shape), EasyOCR resolving every node through it | 38/38 sites resolve; output equal to the certified run on all 9 strata; an unregistered signature refused by name |
 | D-OCRL-2 | both lenses at `0xFFFF :: 0xF###` under one minted address (after Q1) | `is_behaviour_lens` true; old lab classid refused |
-| D-OCRL-3 | the vote and label folds as a mask-RISC program over three result lanes | answers equal to `score_lanes.py` on the 98 measured crops (70/70, 28/28 exact); disable: drop `ab` and the full-stop crops reappear |
+| D-OCRL-3 | the vote and label folds as a mask-RISC program over three result lanes | on the 98 measured crops the agreement mask holds on exactly the crops `score_lanes.py` counts as agreeing (67/70 lines, 27/28 cells), each picked reading equals its agreeing pair, and the 4 crops with no agreeing pair stay open (no fallback lane inside the fold); disable: drop `ab` and the full-stop crops reappear |
 | D-OCRL-4 | paperless `second_reading[lane]` registered and run over lent crop lanes | runs only on crops below the guard; UNKNOWN confidence never runs |
 | D-OCRL-5 | voted reading as a resolver offer in `consistency.rs` | an agreeing pair outranks a lone low-confidence reading; a three-way split stays open |
 | D-OCRL-6 | label mask to NSL neighbour selection | neighbours for a seed crop are crops of the same interned id |

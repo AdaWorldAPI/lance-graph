@@ -488,7 +488,7 @@ Plan: `.claude/plans/ocr-lanes-registered-behaviour-v1.md`.
 | **D-OCRL-0** | plan + board rows | In PR | merged |
 | **D-OCRL-1** | TFLite op signatures as items of a behaviour lens; EasyOCR resolves every node through it | Queued (NOT RUN) | 38/38 sites resolve; output equal to the certified run on 9 strata |
 | **D-OCRL-2** | ONNX and TFLite lenses at `0xFFFF :: 0xF###` (after Q1) | Queued (NOT RUN) | `is_behaviour_lens` true |
-| **D-OCRL-3** | vote + label folds as a mask-RISC program over three result lanes | Queued (NOT RUN) | equal to `score_lanes.py` on 98 crops; disable run red |
+| **D-OCRL-3** | vote + label folds as a mask-RISC program over three result lanes | Queued (NOT RUN) | agreement on 67/70 lines and 27/28 cells as in `score_lanes.py`; the 4 no-pair crops stay open, no fallback; disable run red |
 | **D-OCRL-4** | paperless `second_reading[lane]` registered, run over lent crop lanes | Queued (NOT RUN) | runs only below the guard; UNKNOWN never runs |
 | **D-OCRL-5** | voted reading as a resolver offer in `consistency.rs` | Queued (NOT RUN) | agreeing pair outranks a lone low-confidence reading |
 | **D-OCRL-6** | label mask to NSL neighbour selection | Queued (NOT RUN) | neighbours share the interned id |
