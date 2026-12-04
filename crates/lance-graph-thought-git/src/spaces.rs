@@ -30,7 +30,9 @@
 //! write it; that is a compile-time property and has no test (a test of it
 //! could not fail).
 
-use lance_graph_contract::alpha::{AlphaAddr, AlphaAllocation, AlphaMask, AlphaOverlay};
+use lance_graph_contract::alpha::{
+    AlphaAddr, AlphaAllocation, AlphaMask, AlphaOverlay, AlphaStamp, stamp_of,
+};
 use lance_graph_contract::canonical_node::NodeRow;
 use lance_graph_contract::class_view::{ClassId, ClassView};
 use lance_graph_contract::lane_codec::{EpiLaneClass, EpiLaneSpec, LaneWidth};
@@ -668,6 +670,25 @@ impl<'a> ThoughtTables<'a> {
             .collect())
     }
 
+    /// The saccade of `thought` with its stamps, in claim order: every address
+    /// it attended and that address's [`AlphaStamp`]. `visits` counts how often
+    /// attention returned there; `seq` is the claim order. Read in place from
+    /// the thought's overlay rows; nothing is built.
+    ///
+    /// # Errors
+    /// [`Refusal::Unplaced`].
+    pub fn stamps(
+        &self,
+        thought: ThoughtId,
+    ) -> Result<impl Iterator<Item = (AlphaAddr, AlphaStamp)> + '_, Refusal> {
+        Ok(self
+            .saccade(thought)
+            .ok_or(Refusal::Unplaced)?
+            .rows()
+            .iter()
+            .map(|r| (r.key, stamp_of(r))))
+    }
+
     /// Discard `thought`: its placement, its saccades and its deltas go, and
     /// its table or slot is free for the next thought. The base (W0) is
     /// borrowed and untouched, and other thoughts sharing the table keep their
@@ -1125,6 +1146,37 @@ mod tests {
             tt.write(thought(1), rows[0].key, 1, &changed(&rows[0], 23, 9)),
             Err(Refusal::OutsideSlot)
         );
+    }
+
+    /// FAILS IF: the stamps lose a return visit, reorder the claims, or survive
+    /// a discard. A look and a write both claim; a revisit raises `visits` and
+    /// keeps the first `seq`.
+    #[test]
+    fn stamps_read_the_saccade_with_its_visits_in_claim_order() {
+        let rows = base(6);
+        let alloc = AlphaAllocation::over(&rows);
+        let mut tt = ThoughtTables::over(&alloc, 1);
+        let t = tt.open_table().unwrap();
+        tt.place(thought(1), Placement::Slot(t, 4)).unwrap();
+        tt.look(thought(1), rows[3].key, 2).unwrap();
+        tt.write(thought(1), rows[1].key, 2, &changed(&rows[1], 4, 7))
+            .unwrap();
+        tt.look(thought(1), rows[3].key, 2).unwrap();
+        tt.look(thought(1), rows[3].key, 2).unwrap();
+        let got: Vec<_> = tt
+            .stamps(thought(1))
+            .unwrap()
+            .map(|(a, s)| (a, s.seq, s.visits, s.rung))
+            .collect();
+        assert_eq!(got, vec![(rows[3].key, 0, 3, 2), (rows[1].key, 1, 1, 2)]);
+        assert_eq!(
+            got.iter().map(|g| g.0).collect::<Vec<_>>(),
+            tt.scanpath(thought(1)).unwrap(),
+            "same order as the scanpath"
+        );
+        tt.discard(thought(1)).unwrap();
+        assert!(matches!(tt.stamps(thought(1)), Err(Refusal::Unplaced)));
+        assert!(matches!(tt.stamps(thought(2)), Err(Refusal::Unplaced)));
     }
 
     /// Saccades belong to the thought, not the table: two slot-placed thoughts
