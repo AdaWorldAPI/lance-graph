@@ -998,77 +998,62 @@ mod plug_and_play_reading {
         );
     }
 
-    /// The lance-graph-sap plug, the same two-plug shape as erp-ledger above:
+    /// The lance-graph-sap plug is a READING only. SAP behaviour is alias
+    /// tables over the ERP table's methods on the `erp_polyfill` seat
+    /// (`0x020C`), executed by `erp-ledger` (erp-rs
+    /// `docs/proposals/sap-adapters-as-dt64-polyfill.md` §P0 decisions 2 and
+    /// 3). The SAP fold targets read plug-and-play V3: `commercial_document`
+    /// `0x0202` (BKPF/VBRK), line items `0x0201` (BSEG/ACDOCA), GL accounts
+    /// `0x0208` (SKA1/SKB1), CATS time entries `0x0103` (CATSDB).
     ///
-    /// - capability plug: `commercial_document` (`0x0202`, reading-only canon
-    ///   storage — BKPF/VBRK heads) next to the `sap_polyfill` seat
-    ///   (`0x020D`), which carries the three SAP capabilities;
-    /// - reading plug (D-HPR-8, `covered: []`): the shared concepts SAP rows
-    ///   are folded under — line items `0x0201` (BSEG/ACDOCA), GL accounts
-    ///   `0x0208` (SKA1/SKB1), CATS time entries `0x0103` (CATSDB).
-    ///
-    /// Anti-vacuity: the seats do not cross (erp-ledger cannot activate the
-    /// SAP seat, and SAP does not inherit the ERP seat's capabilities though
-    /// three names are shared), and the reading ids still refuse the
-    /// capability plug.
+    /// Anti-vacuity: the dormant seat `sap_polyfill` (`0x020D`) carries no
+    /// capability, so claiming one there is refused by name, and the SAP
+    /// crate cannot take the ERP seat's capabilities.
     #[test]
-    fn the_sap_plug_reads_the_shared_concepts_and_resolves_its_own_seat() {
-        const COVERED: &[&str] = &["record_time_entry", "read_entry", "emit_row"];
-        let sap = HotPlug {
-            consumer: "lance-graph-sap",
-            classids: &[0x0202, 0x020D],
-            covered: COVERED,
-        };
-        let act = super::OgarAuthority
-            .activate(&sap)
-            .expect("the sap capability plug activates");
-        assert_eq!(act.read_mode_for(0x0202), Ok(ReadMode::PLUG_AND_PLAY_V3));
-        assert_eq!(act.read_mode_for(0x020D), Ok(ReadMode::PLUG_AND_PLAY_V3));
-        assert_eq!(act.capabilities.len(), COVERED.len());
-        assert!(act.concepts.iter().any(|(_, id)| *id == 0x020D));
-        assert!(act.concepts.iter().all(|(_, id)| *id != 0x0202));
-        assert!(act.concepts.iter().all(|(_, id)| *id != 0x020C));
-
-        // The seats stay their owners'.
-        let impostor = HotPlug {
-            consumer: "erp-ledger",
-            ..sap
-        };
-        assert!(super::OgarAuthority.activate(&impostor).is_err());
-        let erp_name = HotPlug {
-            covered: &["record_time_entry", "read_entry", "emit_row", "post_entry"],
-            ..sap
-        };
-        assert_eq!(
-            super::OgarAuthority.activate(&erp_name),
-            Err(ActivationDrift::Undeclared("post_entry".into()))
-        );
-
-        // The reading plug: every SAP fold target reads V3, no capability.
+    fn the_sap_plug_reads_the_shared_concepts_and_the_sap_seat_is_dormant() {
         let reading = HotPlug {
             consumer: "lance-graph-sap",
-            classids: &[0x0201, 0x0208, 0x0103],
+            classids: &[0x0202, 0x0201, 0x0208, 0x0103],
             covered: &[],
         };
         let r = super::OgarAuthority
             .activate(&reading)
             .expect("the sap reading plug activates");
-        for id in [0x0201, 0x0208, 0x0103] {
+        for id in [0x0202, 0x0201, 0x0208, 0x0103] {
             assert_eq!(r.read_mode_for(id), Ok(ReadMode::PLUG_AND_PLAY_V3));
         }
         assert!(r.capabilities.is_empty());
         // Not plugged, so no reading.
         assert!(r.read_mode_for(0x0204).is_err());
 
-        // A reading id inside the capability plug is refused by name.
-        let mixed = HotPlug {
-            classids: &[0x0202, 0x0103, 0x020D],
-            ..sap
+        // The dormant seat: no table, so a capability claim is refused.
+        let seat = HotPlug {
+            consumer: "lance-graph-sap",
+            classids: &[0x0202, 0x020D],
+            covered: &["record_time_entry", "read_entry", "emit_row"],
         };
         assert_eq!(
-            super::OgarAuthority.activate(&mixed),
-            Err(ActivationDrift::NoCapabilitiesFor(0x0103))
+            super::OgarAuthority.activate(&seat),
+            Err(ActivationDrift::NoCapabilitiesFor(0x020D))
         );
+        // …and the ERP seat's time-entry capabilities are erp-ledger's.
+        let borrowed = HotPlug {
+            consumer: "lance-graph-sap",
+            classids: &[0x020C],
+            covered: &[
+                "create_entry",
+                "post_entry",
+                "read_entry",
+                "set_const",
+                "mark_set",
+                "record_time_entry",
+                "emit_row",
+            ],
+        };
+        assert!(matches!(
+            super::OgarAuthority.activate(&borrowed),
+            Err(ActivationDrift::UnexpectedConsumer(_))
+        ));
     }
 
     /// THE MEDCARE CASE — the one this rewrite exists for.
