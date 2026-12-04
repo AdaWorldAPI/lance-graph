@@ -229,6 +229,8 @@ pub mod temporal_pov;
 pub mod tenant_counter;
 pub mod thinking;
 pub mod thought_atoms;
+/// Durable identity for thought git: `DurableRef` and `ThoughtCommitId` (EXO-148).
+pub mod thought_commit;
 /// The thought-git lane a CE64 W field names: 0 main, 1..=63 live thoughts.
 pub mod thought_lane;
 pub mod unichar;

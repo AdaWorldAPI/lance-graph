@@ -1,3 +1,9 @@
+## 2026-12-04 — DurableRef and ThoughtCommitId in the contract (EXO-148)
+
+### Current Contract Inventory — net delta
+
+- `lance_graph_contract::thought_commit`: `DurableRef` (dataset, branch, version; `main`, `on_branch`, `precedes`; `"main"` is the main line) and `ThoughtCommitId` (`landed_in: DurableRef`, `ordinal: u32`). No slot, lane or generation in either (D-TGL-G12). The never-reused rule is stated in the module docs. Not yet issued by any writer: `ThoughtTables::land` returns casts, and the version is assigned by `LanceCycleWriter` (D-TGB-3).
+
 ## 2026-12-04 — W is the thought-git lane, one edge per thought; divergence resolver (PR #2289)
 
 ### Current Contract Inventory — net delta

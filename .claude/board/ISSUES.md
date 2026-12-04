@@ -304,7 +304,7 @@ operator decision (raised on EXO-50 by session 01G22 /036).
 
 ## ISS-DURABLEREF-THOUGHTCOMMITID — the two identity types four plans depend on do not exist (2026-10-20)
 
-**Status:** OPEN. **Basis:** VERIFIED-IN-CODE (`DurableRef` and `ThoughtCommitId` appear in `crates/` only in doc comments, `mork-pathmap-probe/src/rmap.rs:70` and `:690`).
+**Status:** PARTLY RESOLVED (2026-12-04): both types exist in `lance_graph_contract::thought_commit`, with the never-reused rule in its module docs; OPEN: no writer issues a `ThoughtCommitId` yet (D-TGB-3). **Basis:** VERIFIED-IN-CODE (`DurableRef` and `ThoughtCommitId` appear in `crates/` only in doc comments, `mork-pathmap-probe/src/rmap.rs:70` and `:690`).
 **Fruit:** High-signal
 
 - Owned by D-RST-1, coordinated with #1605's CPG-00 (no duplicate). Needed by:
