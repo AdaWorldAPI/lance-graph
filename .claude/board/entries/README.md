@@ -25,12 +25,13 @@ index row, (3) no duplicate entry id. Checks 1 and 2 are deliberately
 opposite directions; the stranding this convention prevents shows up in
 exactly one of them, never both.
 
-742 entries, 2026-08-06 .. 2026-12-04.
+743 entries, 2026-08-06 .. 2026-12-04.
 
 | date | entry id | finding | file |
 |---|---|---|---|
 | 2026-12-04 | `w-is-the-thought-git-lane` |  | [2026-12-04-w-is-the-thought-git-lane.md](2026-12-04-w-is-the-thought-git-lane.md) |
 | 2026-12-04 | `onnx-ocr-recognizer-lane` |  | [2026-12-04-onnx-ocr-recognizer-lane.md](2026-12-04-onnx-ocr-recognizer-lane.md) |
+| 2026-12-04 | `float-truth-superseded-by-ce64-bytes` |  | [2026-12-04-float-truth-superseded-by-ce64-bytes.md](2026-12-04-float-truth-superseded-by-ce64-bytes.md) |
 | 2026-12-04 | `coresearch-thinking-strategies-on-lanes` |  | [2026-12-04-coresearch-thinking-strategies-on-lanes.md](2026-12-04-coresearch-thinking-strategies-on-lanes.md) |
 | 2026-12-04 | `coresearch-recipes-multichain` |  | [2026-12-04-coresearch-recipes-multichain.md](2026-12-04-coresearch-recipes-multichain.md) |
 | 2026-12-04 | `coresearch-predictive-branching` |  | [2026-12-04-coresearch-predictive-branching.md](2026-12-04-coresearch-predictive-branching.md) |
