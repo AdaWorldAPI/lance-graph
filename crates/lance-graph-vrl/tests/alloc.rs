@@ -88,9 +88,15 @@ fn terminals_allocate_tile_scratch_mask_and_positions_only() {
         let w = witness(&world, &source);
         let r = Recipe::compile(SRC, &common::View::new(), VIEW_CLASS).unwrap();
         let words = n.div_ceil(64);
-        // Five slots: kept, dropped, term, absent, unknown (three-valued
-        // program, EXO-294).
-        let scratch = 5 * 8 * words.min(256);
+        // Each slot is one tile; the slot count is the lowered program's own
+        // (Quack's in-place lowering), and materialize sizes one scratch for
+        // the wider of its two programs, keep and the unknown count.
+        let tile = 8 * words.min(256);
+        let slots = |p: lance_graph_vrl::Prepared| p.scratch_slots() as usize;
+        let scratch_count = slots(r.prepare_count(n).unwrap()) * tile;
+        let scratch_sum = slots(r.prepare_sum(n, "a").unwrap()) * tile;
+        let scratch_rows =
+            slots(r.prepare_keep(n).unwrap()).max(slots(r.prepare_unknown(n).unwrap())) * tile;
         let kept = n / 2;
         let (count, cb, cc) = measured(|| r.count(&w).unwrap());
         assert_eq!(count, kept as u64);
@@ -98,13 +104,13 @@ fn terminals_allocate_tile_scratch_mask_and_positions_only() {
         assert_eq!(sum, 7 * kept as i64);
         let (rows, mb, mc) = measured(|| r.materialize_rows(&w).unwrap());
         assert_eq!(rows.len(), kept);
-        let held = scratch + 8 * words + 4 * kept;
+        let held = scratch_rows + 8 * words + 4 * kept;
         assert!(
-            cb >= scratch && sb >= scratch && mb >= held,
+            cb >= scratch_count && sb >= scratch_sum && mb >= held,
             "n {n}: {cb} {sb} {mb}"
         );
         calls_at.push((cc, sc, mc));
-        fixed_at.push((cb - scratch, sb - scratch, mb - held));
+        fixed_at.push((cb - scratch_count, sb - scratch_sum, mb - held));
     }
     assert!(
         calls_at.windows(2).all(|p| p[0] == p[1]),
@@ -114,15 +120,17 @@ fn terminals_allocate_tile_scratch_mask_and_positions_only() {
         fixed_at.windows(2).all(|p| p[0] == p[1]),
         "bookkeeping bytes vary with n: {fixed_at:?}"
     );
-    // Measured 1573 bytes (count) and 3316 (materialize) for this one-term
-    // recipe: the prepared program's ops (12 for one term in the
-    // three-valued program) and the reads list. materialize prepares two
-    // programs, keep and the unknown count it reports in `Rows::unknown`,
-    // over one scratch. It grows with terms, never with rows; the equality
-    // above is what pins that.
+    // Measured 2729 bytes (count) and 7651 (materialize) for this one-term
+    // recipe since the recipe lowers through Quack (it was 1573 and 3316
+    // with the direct lowering): the query's filter tree, Quack's node tree
+    // and the program's ops, built once per prepare. materialize prepares two
+    // programs, keep and the unknown count it reports in `Rows::unknown`. It
+    // grows with terms, never with rows; the equality above is what pins
+    // that. A prepared program's accepting path allocates nothing (the test
+    // below).
     let (c, _, m) = fixed_at[0];
     assert!(
-        c < 2048 && m < 4096,
+        c < 4096 && m < 8192,
         "bookkeeping is not small: {fixed_at:?}"
     );
 }

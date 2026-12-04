@@ -14,6 +14,9 @@ lance-graph-contract = { path = "../lance-graph-contract" }
 # recipe lowering in front of them.
 lance-graph-dt64 = { path = "../lance-graph-dt64" }
 lance-graph-mask-risc = { path = "../lance-graph-mask-risc" }
+# The lowering: a recipe is a Quack query (filter + aggregate); Quack lowers
+# it to the mask-risc program. No second lowering lives here.
+lance-graph-quack = { path = "../lance-graph-quack" }
 
 # The S1 upstream differential only (tests/upstream.rs): the same programs run
 # by upstream VRL, one pin per consumer. Optional, so a default build never

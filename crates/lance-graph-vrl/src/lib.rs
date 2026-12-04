@@ -84,9 +84,11 @@ use lance_graph_contract::class_view::{ClassId, ClassView, WideFieldMask};
 use lance_graph_dt64::dr::{Frame, FrameStore};
 use lance_graph_dt64::{BindStore, LaneBinding, LaneRefusal, PresenceSource};
 use lance_graph_mask_risc::{
-    execute_into, words_for, ExecError, Foreign, LaneRef, MaskOp, Operand, Out, Planes, Pred,
-    Program, Scratch, Terminal, Value,
+    execute_into, words_for, ExecError, Foreign, LaneRef, Out, Planes, Program, Scratch, Value,
 };
+#[cfg(test)]
+use lance_graph_mask_risc::{MaskOp, Operand, Pred, Terminal};
+use lance_graph_quack::{Agg, Col, Filter, Mask, Query};
 
 /// Why a program or a terminal is refused.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -126,6 +128,8 @@ pub enum Refusal {
     },
     /// mask-risc refused the program or its operands.
     Exec(ExecError),
+    /// Quack refused to lower the recipe's query.
+    Lower(lance_graph_quack::LowerError),
     /// A recipe names a field it does not read. Not reachable through
     /// [`Recipe::compile`].
     NotARead { field: u8 },
@@ -235,6 +239,12 @@ impl Prepared {
         Scratch::over_for_program(buf, &self.program, self.n_rows).map_err(Refusal::Exec)
     }
 
+    /// The scratch slots this program needs: one tile of `⌈n/64⌉` words
+    /// (capped by mask-risc) per slot.
+    pub fn scratch_slots(&self) -> u32 {
+        self.program.scratch_slots
+    }
+
     /// The row count this program was prepared for.
     pub fn n_rows(&self) -> usize {
         self.n_rows
@@ -319,7 +329,21 @@ impl Cmp {
         }
     }
 
+    /// The one Quack comparison this is, against `t`.
+    fn quack(self, t: i32) -> lance_graph_quack::Cmp {
+        use lance_graph_quack::Cmp as Q;
+        match self {
+            Cmp::Eq => Q::EqI32(t),
+            Cmp::Ne => Q::NeI32(t),
+            Cmp::Lt => Q::LtI32(t),
+            Cmp::Le => Q::LeI32(t),
+            Cmp::Gt => Q::GtI32(t),
+            Cmp::Ge => Q::GeI32(t),
+        }
+    }
+
     /// The one mask-risc predicate this comparison is.
+    #[cfg(test)]
     fn pred(self, lane: u16, t: i32) -> Pred {
         match self {
             Cmp::Eq => Pred::EqI32 { lane, v: t },
@@ -928,14 +952,9 @@ impl Recipe {
     /// Lower the population and `terminal` for a frame of `n_rows` rows.
     /// The cold step: it builds the program once. Run it with
     /// [`Recipe::run_into`] as often as the frame stays `n_rows` rows.
-    fn prepare(
-        &self,
-        n_rows: usize,
-        terminal: Terminal,
-        sum: Option<u8>,
-    ) -> Result<Prepared, Refusal> {
+    fn prepare(&self, n_rows: usize, target: Target, sum: Option<u8>) -> Result<Prepared, Refusal> {
         Ok(Prepared {
-            program: self.program(n_rows, terminal)?,
+            program: self.program(n_rows, target)?,
             n_rows,
             recipe: RecipeKey {
                 class: self.class,
@@ -952,13 +971,7 @@ impl Recipe {
 
     /// Prepare `Count`: how many rows the recipe keeps.
     pub fn prepare_count(&self, n_rows: usize) -> Result<Prepared, Refusal> {
-        self.prepare(
-            n_rows,
-            Terminal::Count {
-                mask: Operand::Scratch(0),
-            },
-            None,
-        )
+        self.prepare(n_rows, Target::Count, None)
     }
 
     /// Prepare `MaskedSumI32` of `output` over the kept rows.
@@ -969,40 +982,21 @@ impl Recipe {
             .find(|(n, _)| n == output)
             .map(|(_, f)| *f)
             .ok_or_else(|| Refusal::UnknownPath(format!(".{output}")))?;
-        self.prepare(
-            n_rows,
-            Terminal::MaskedSumI32 {
-                mask: Operand::Scratch(0),
-                lane: self.lane(field)?,
-            },
-            Some(field),
-        )
+        self.prepare(n_rows, Target::Sum(self.lane(field)?), Some(field))
     }
 
     /// Prepare the count of UNKNOWN rows: rows no term drops but some term
     /// cannot decide, because a field it reads is absent (presence 0, value
     /// 0). Neither kept nor dropped (EXO-294).
     pub fn prepare_unknown(&self, n_rows: usize) -> Result<Prepared, Refusal> {
-        self.prepare(
-            n_rows,
-            Terminal::Count {
-                mask: Operand::Scratch(UNKNOWN),
-            },
-            None,
-        )
+        self.prepare(n_rows, Target::Unknown, None)
     }
 
     /// Prepare `Keep`: the kept rows' mask, written to the caller's
     /// [`Out::Mask`] of `⌈n/64⌉` words (mask-risc tiles its scratch, so a
     /// kept mask is never read back from a slot).
     pub fn prepare_keep(&self, n_rows: usize) -> Result<Prepared, Refusal> {
-        self.prepare(
-            n_rows,
-            Terminal::Keep {
-                mask: Operand::Scratch(0),
-            },
-            None,
-        )
+        self.prepare(n_rows, Target::Keep, None)
     }
 
     /// Run a prepared program over the witnessed lanes, into the caller's
@@ -1155,16 +1149,21 @@ impl Recipe {
         S: PresenceSource<Lane<'a> = LaneRef<'a>>,
     {
         let p = self.prepare_keep(self.n_rows(w)?)?;
-        let mut scratch = p.scratch()?;
+        // The rows a drop term could not decide are a second fold over the
+        // lanes already borrowed, so the caller learns of them without another
+        // witness check or a separate `count_unknown`. The two queries lower
+        // to programs with different slot counts (the unknown query nests one
+        // level deeper), so the one scratch is sized for the wider.
+        let u = self.prepare_unknown(p.n_rows)?;
+        let wide = if u.program.scratch_slots > p.program.scratch_slots {
+            &u
+        } else {
+            &p
+        };
+        let mut scratch = wide.scratch()?;
         // Exactly sized: `resize` on an empty Vec rounds up to 4 words.
         let mut mask = vec![0u64; words_for(p.n_rows)];
         let (_, lanes) = self.exec(&p, w, &mut scratch, Out::Mask(&mut mask))?;
-        // The rows a drop term could not decide: a second fold over the lanes
-        // already borrowed, so the caller learns of them without another
-        // witness check or a separate `count_unknown`.
-        // Both programs are the same population program with another
-        // terminal, so the keep program's scratch fits it.
-        let u = self.prepare_unknown(p.n_rows)?;
         let unknown = match self.run_on(&u, &lanes, &mut scratch, Out::None)? {
             Value::Count(c) => c as u64,
             other => unreachable!("Count returned {other:?}"),
@@ -1284,7 +1283,123 @@ impl Recipe {
     ///
     /// This is Kleene's AND of `NOT term` over the aborts. `terminal` reads
     /// one of the three slots.
-    fn program(&self, n_rows: usize, terminal: Terminal) -> Result<Program, Refusal> {
+    /// The recipe as one Quack [`Query`] per terminal, lowered by
+    /// [`lance_graph_quack::lower`]. Operand `i` (lane and presence plane) is
+    /// `reads[i]`, the order the lanes are borrowed in.
+    fn program(&self, n_rows: usize, target: Target) -> Result<Program, Refusal> {
+        u32::try_from(n_rows).map_err(|_| {
+            Refusal::Exec(ExecError::RangeOutOfBounds {
+                lo: 0,
+                hi: u32::MAX,
+                n_rows,
+            })
+        })?;
+        let (kept, dropped) = self.filters()?;
+        let not = |f: Filter| Filter::Not(Box::new(f));
+        let (filter, agg) = match target {
+            Target::Count => (kept, Agg::Count),
+            Target::Sum(lane) => (kept, Agg::SumI32(Col(lane))),
+            Target::Keep => (kept, Agg::Rows),
+            Target::Unknown => (Filter::And(vec![not(kept), not(dropped)]), Agg::Count),
+        };
+        lance_graph_quack::lower(&Query { filter, agg }).map_err(Refusal::Lower)
+    }
+
+    /// The recipe's population as two Quack filters: the rows it keeps and
+    /// the rows it drops. A term drops where its comparison holds and the
+    /// field is present; where a field it reads is absent (value 0,
+    /// presence 0) the row is neither kept nor dropped (EXO-294).
+    fn filters(&self) -> Result<(Filter, Filter), Refusal> {
+        use lance_graph_quack::Cmp as Q;
+        let not = |f: Filter| Filter::Not(Box::new(f));
+        let plane = |lane: u16| Filter::Plane(Mask(lane));
+        // Operand 0 always exists (`reads` is never empty); a plane or its
+        // complement covers every row, a plane and its complement none.
+        let every = || Filter::Or(vec![plane(0), not(plane(0))]);
+        let none = || Filter::And(vec![plane(0), not(plane(0))]);
+        let absent =
+            |lane: u16, zero: Q| Filter::And(vec![Filter::Cmp(Col(lane), zero), not(plane(lane))]);
+
+        let mut terms: Vec<(Filter, Option<Filter>)> = Vec::new();
+        for &(field, cmp, t) in &self.drop {
+            let lane = self.lane(field)?;
+            terms.push((
+                Filter::Cmp(Col(lane), cmp.quack(t)),
+                Some(absent(lane, Q::EqI32(0))),
+            ));
+        }
+        for &(field, value) in &self.truth {
+            let lane = self.lane(field)?;
+            terms.push((
+                Filter::Cmp(Col(lane), Q::EqU32(u32::from(value))),
+                Some(absent(lane, Q::EqU32(0))),
+            ));
+        }
+        if !self.text.is_empty() {
+            let codes = self.codes.as_ref().ok_or(Refusal::TextUnresolved)?;
+            for ((field, eq, _), code) in self.text.iter().zip(&codes.of) {
+                let lane = self.lane(*field)?;
+                // Code 0 is the row type's absence: comparing with it is a
+                // presence test, decided at every row.
+                if *code == Some(0) {
+                    terms.push((if *eq { not(plane(lane)) } else { plane(lane) }, None));
+                    continue;
+                }
+                let term = match (code, eq) {
+                    (Some(v), true) => Filter::Cmp(Col(lane), Q::EqU32(*v)),
+                    (Some(v), false) => Filter::Cmp(Col(lane), Q::NeU32(*v)),
+                    // No row holds a string the field never coded.
+                    (None, true) => none(),
+                    (None, false) => every(),
+                };
+                terms.push((term, Some(absent(lane, Q::EqU32(0)))));
+            }
+        }
+
+        let mut kept = Vec::new();
+        let mut dropped = Vec::new();
+        for (term, absent) in terms {
+            kept.push(not(term.clone()));
+            match absent {
+                Some(a) => {
+                    kept.push(not(a.clone()));
+                    dropped.push(Filter::And(vec![term, not(a)]));
+                }
+                None => dropped.push(term),
+            }
+        }
+        let kept = if kept.is_empty() {
+            every()
+        } else {
+            Filter::And(kept)
+        };
+        let dropped = if dropped.is_empty() {
+            none()
+        } else {
+            Filter::Or(dropped)
+        };
+        Ok((kept, dropped))
+    }
+
+    /// The direct mask-risc lowering this crate had before it lowered
+    /// through Quack, kept as the parity oracle for [`Self::program`].
+    #[cfg(test)]
+    fn program_direct(&self, n_rows: usize, target: Target) -> Result<Program, Refusal> {
+        let terminal = match target {
+            Target::Count => Terminal::Count {
+                mask: Operand::Scratch(KEPT),
+            },
+            Target::Sum(lane) => Terminal::MaskedSumI32 {
+                mask: Operand::Scratch(KEPT),
+                lane,
+            },
+            Target::Keep => Terminal::Keep {
+                mask: Operand::Scratch(KEPT),
+            },
+            Target::Unknown => Terminal::Count {
+                mask: Operand::Scratch(UNKNOWN),
+            },
+        };
         let hi = u32::try_from(n_rows).map_err(|_| {
             Refusal::Exec(ExecError::RangeOutOfBounds {
                 lo: 0,
@@ -1423,12 +1538,31 @@ impl Recipe {
     }
 }
 
-/// Scratch slots of the population program.
+/// What a prepared program answers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Target {
+    /// How many rows are kept.
+    Count,
+    /// The sum of program lane `.0` over the kept rows.
+    Sum(u16),
+    /// How many rows are neither kept nor dropped.
+    Unknown,
+    /// The kept rows' mask.
+    Keep,
+}
+
+/// Scratch slots of the direct (test oracle) population program.
+#[cfg(test)]
 const KEPT: u16 = 0;
+#[cfg(test)]
 const DROPPED: u16 = 1;
+#[cfg(test)]
 const TERM: u16 = 2;
+#[cfg(test)]
 const ABSENT: u16 = 3;
+#[cfg(test)]
 const UNKNOWN: u16 = 4;
+#[cfg(test)]
 const SLOTS: u16 = 5;
 
 /// The position of a reference no row answers: [`Recipe::rows_at`] keeps it
@@ -1595,6 +1729,177 @@ mod tests {
             Refusal::TooManyReads {
                 reads: MAX_READS + 1
             }
+        );
+    }
+
+    /// Fields: `key`, two `i32` fields compared by aborts (`f1`, `f2`), a text
+    /// code field (`f3`) and a boolean (`f4`), over 200 rows (not a multiple
+    /// of 64, so the tail word is partial). Absent rows hold value 0 and
+    /// presence 0.
+    struct Fixture {
+        lanes: Vec<Vec<i32>>,
+        codes: Vec<Vec<u32>>,
+        presence: Vec<Vec<u64>>,
+    }
+
+    const N: usize = 200;
+
+    fn fixture(seed: u64) -> Fixture {
+        let mut x = seed;
+        let mut next = |k: u64| {
+            x = x
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (x >> 33) % k
+        };
+        let mut presence = vec![vec![0u64; words_for(N)]; 5];
+        let mut lanes = vec![vec![0i32; N]; 3];
+        let mut codes = vec![vec![0u32; N]; 2];
+        for r in 0..N {
+            for (f, plane) in presence.iter_mut().enumerate() {
+                // key is always present; every other field is absent 1 row in 6.
+                let present = f == 0 || next(6) != 0;
+                if present {
+                    plane[r / 64] |= 1 << (r % 64);
+                    match f {
+                        0 => lanes[0][r] = r as i32,
+                        1 | 2 => lanes[f][r] = next(41) as i32 - 20,
+                        3 => codes[0][r] = 1 + next(3) as u32,
+                        _ => codes[1][r] = next(2) as u32,
+                    }
+                }
+            }
+        }
+        Fixture {
+            lanes,
+            codes,
+            presence,
+        }
+    }
+
+    /// Run `program` over the recipe's reads of `fx`: lane `i` and presence
+    /// plane `i` are `reads[i]`.
+    fn run(recipe: &Recipe, program: &Program, fx: &Fixture) -> (Value, Vec<u64>) {
+        let lanes: Vec<LaneRef<'_>> = recipe
+            .reads
+            .iter()
+            .map(|&f| match f {
+                0..=2 => LaneRef::I32(&fx.lanes[usize::from(f)]),
+                _ => LaneRef::U32(&fx.codes[usize::from(f) - 3]),
+            })
+            .collect();
+        let masks: Vec<&[u64]> = recipe
+            .reads
+            .iter()
+            .map(|&f| fx.presence[usize::from(f)].as_slice())
+            .collect();
+        let planes = Planes {
+            n_rows: N,
+            masks: &masks,
+            lanes: &lanes,
+        };
+        let mut scratch = Scratch::for_program(program, N).unwrap();
+        let mut kept = vec![0u64; words_for(N)];
+        let v = execute_into(
+            program,
+            &planes,
+            &Foreign::NONE,
+            &mut scratch,
+            Out::Mask(&mut kept),
+        )
+        .unwrap();
+        (v, kept)
+    }
+
+    /// FAILS IF the Quack lowering answers differently from the direct
+    /// lowering it replaced, for any terminal of any recipe below: count,
+    /// unknown count, sum and the kept mask, with absent fields, the partial
+    /// tail word and every text-code case (a code, no code, code 0).
+    #[test]
+    fn the_quack_lowering_answers_what_the_direct_lowering_answered() {
+        let v = view(5);
+        let frame = lance_graph_dt64::dr::FrameStore::new(lance_graph_dt64::dr::FrameRevisions {
+            source: 1,
+            relation_map: 1,
+            coordinates: 1,
+        })
+        .seal();
+        let recipes: &[(&str, Option<u32>)] = &[
+            (".id = .key", None),
+            (
+                ".a = .properties.f1.value\nif .properties.f1.value < 0 { abort }",
+                None,
+            ),
+            (
+                ".a = .properties.f1.value\nif .properties.f1.value < -5 { abort }\n\
+                 if .properties.f1.value >= 12 { abort }\nif .properties.f2.value == 3 { abort }",
+                None,
+            ),
+            (
+                ".a = .properties.f2.value\nif .properties.f2.value != 0 { abort }",
+                None,
+            ),
+            (
+                ".a = .properties.f1.value\nif .properties.f3.value == \"x\" { abort }",
+                Some(2),
+            ),
+            (
+                ".a = .properties.f1.value\nif .properties.f3.value != \"x\" { abort }",
+                Some(2),
+            ),
+            (
+                ".a = .properties.f1.value\nif .properties.f3.value == \"x\" { abort }",
+                None,
+            ),
+            (
+                ".a = .properties.f1.value\nif .properties.f3.value != \"x\" { abort }",
+                None,
+            ),
+            (
+                ".a = .properties.f1.value\nif .properties.f3.value == \"x\" { abort }",
+                Some(0),
+            ),
+            (
+                ".a = .properties.f1.value\nif .properties.f3.value != \"x\" { abort }",
+                Some(0),
+            ),
+            (
+                ".a = .properties.f1.value\nif .properties.f4.value { abort }",
+                None,
+            ),
+            (
+                ".a = .properties.f1.value\nif !.properties.f4.value { abort }",
+                None,
+            ),
+        ];
+        let mut differing_outcomes = std::collections::BTreeSet::new();
+        for seed in 1..=4 {
+            let fx = fixture(seed);
+            for &(src, code) in recipes {
+                let mut r = Recipe::compile(src, &v, 1).unwrap();
+                if !r.text.is_empty() {
+                    r = r.resolve_text(&frame, |_, _| code).unwrap();
+                }
+                let mut targets = vec![Target::Count, Target::Unknown, Target::Keep];
+                if let Some(a) = r.output_field("a") {
+                    targets.push(Target::Sum(r.lane(a).unwrap()));
+                }
+                for t in targets {
+                    let quack = run(&r, &r.program(N, t).unwrap(), &fx);
+                    let direct = run(&r, &r.program_direct(N, t).unwrap(), &fx);
+                    assert_eq!(quack.0, direct.0, "{src:?} code {code:?} {t:?} seed {seed}");
+                    if t == Target::Keep {
+                        assert_eq!(quack.1, direct.1, "{src:?} code {code:?} kept mask");
+                    }
+                    differing_outcomes.insert(format!("{:?}", quack.0));
+                }
+            }
+        }
+        // Anti-vacuity: the recipes produce many different answers, not one.
+        assert!(
+            differing_outcomes.len() > 20,
+            "{}",
+            differing_outcomes.len()
         );
     }
 
