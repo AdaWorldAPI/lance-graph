@@ -300,3 +300,30 @@ fn a_free_column_restriction_needs_one_tile() {
     // (1,101) twice on each side: 2·2; (2,102): 1·1; 104 is outside the set.
     assert_eq!(cube.join_size(&t, join), Ok(5));
 }
+
+#[test]
+fn a_restricted_read_follows_a_changed_relation() {
+    // The free-column fold reads a cached multiplicity lane; every change to
+    // the relation must drop it. Read, change, read again.
+    let mut f = fixture();
+    let join = filtered_join(&mut f, 1);
+    assert_eq!(f.cube.join_size(&f.t, join), Ok(68));
+    // (role 1, permission 1): user 1 holds role 1 once, both are active, the
+    // pair is not in the capture. One more row.
+    f.cube
+        .add_edge(&f.t, 1, global(ROLE, 1), global(PERMISSION, 1))
+        .unwrap();
+    assert_eq!(f.cube.join_size(&f.t, join), Ok(69));
+    // (role 1, permission 5): permission 5 is inactive, so no change.
+    f.cube
+        .add_edge(&f.t, 1, global(ROLE, 1), global(PERMISSION, 5))
+        .unwrap();
+    assert_eq!(f.cube.join_size(&f.t, join), Ok(69));
+    f.cube
+        .retire_edge(&f.t, 1, global(ROLE, 1), global(PERMISSION, 1))
+        .unwrap();
+    assert_eq!(f.cube.join_size(&f.t, join), Ok(68));
+    // A refold makes the logged state the base; the count stays.
+    f.cube.refold(1).unwrap();
+    assert_eq!(f.cube.join_size(&f.t, join), Ok(68));
+}

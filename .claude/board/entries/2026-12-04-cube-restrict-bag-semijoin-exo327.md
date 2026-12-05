@@ -1,7 +1,7 @@
 # EXO-327: a cube join side restricted by a stored set, counted as a bag, co-addressed
 
 **Date:** 2026-12-04 · **Status:** MEASURED (PostgreSQL 16.15, local socket) · **Linear:** EXO-327, EXO-140 · **D-id:** D-QSP-VROW (cube in and out)
-**Code:** `crates/lance-graph-xlog/src/cube.rs`, `Cube::restrict`. **Tests:** `crates/lance-graph-xlog/tests/cube_restrict.rs` (9). **Gate:** `crates/lance-graph-xlog/examples/cube_pg_bijection.rs`, case 5.
+**Code:** `crates/lance-graph-xlog/src/cube.rs`, `Cube::restrict`. **Tests:** `crates/lance-graph-xlog/tests/cube_restrict.rs` (10). **Gate:** `crates/lance-graph-xlog/examples/cube_pg_bijection.rs`, case 5.
 
 ## What changed
 
@@ -19,7 +19,7 @@ Other properties:
 
 The first version of #2307 lowered the restriction onto `Filter::Semijoin` (a `Gather` of the set at each row's column value). That read was withdrawn as inadmissible under ADMISSION B ("a position derived from another relational column … is not admissible as a read address"; EXO-140). The owner chose the co-addressed rework.
 
-**One value-addressed read remains,** in the pre-existing edge terminal `materialize_rows`. It checks a decoded row's free value against the set, next to the `keep[j[i]]` read that was already there. It runs only where rows are built for download.
+**One value-addressed read is new in this change,** in the edge terminal `materialize_rows`. The terminal and its `keep[j[i]]` read already existed. This change adds the free-set read `has(m, f[i])`, which checks a decoded row's free value against the set. It runs only in that terminal, where rows are built for download. Its classification under ADMISSION B is unresolved.
 
 ## Measured
 
@@ -38,7 +38,8 @@ The first version of #2307 lowered the restriction onto `Filter::Semijoin` (a `G
 - the join-column mask ignored;
 - multiplicity read as presence;
 - `materialize_rows` ignoring the free restriction;
-- a tiled cube admitted.
+- a tiled cube admitted;
+- the multiplicity lane not dropped when the relation changes (a restricted read after `add_edge` / `retire_edge` / `refold`).
 
 ## Answers to EXO-327's questions
 
@@ -48,4 +49,4 @@ The first version of #2307 lowered the restriction onto `Filter::Semijoin` (a `G
 **OPEN:**
 - The caller stores the active ids as a set (`add_set`). Deriving that set from the property lane inside the terminal is not done.
 - Free-column restriction on a tiled cube is refused.
-- The value-addressed read in `materialize_rows` predates this change and is not classified.
+- The free-set read `has(m, f[i])` that this change adds to `materialize_rows` is not classified (the terminal and its `keep[j[i]]` read predate it).
