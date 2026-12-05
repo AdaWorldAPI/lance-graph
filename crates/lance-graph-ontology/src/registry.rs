@@ -858,6 +858,45 @@ mod tests {
     use crate::proposal::MappingProposalKind;
     use lance_graph_contract::property::Schema;
 
+    /// FAILS IF a replayed record with a missing revision, two bases for one
+    /// revision, or a revision that moves a position is rebuilt instead of
+    /// refused.
+    #[test]
+    fn replay_refuses_an_inconsistent_basis_record() {
+        use lance_graph_contract::ontology::FieldRef;
+        let sem = SemanticTypeMap::defaults().clone();
+        let mut state = RegistryState::default();
+        for (fields, checksum) in [(vec!["a", "b"], "c1"), (vec!["a", "b", "c"], "c2")] {
+            let mut p = proposal("ogit.Test:Thing");
+            p.checksum = checksum.to_string();
+            p.kind = MappingProposalKind::Entity {
+                schema: Schema::builder("Thing").build(),
+                fields: fields.iter().map(|f| FieldRef::new(*f, *f)).collect(),
+            };
+            assert!(matches!(state.append(p, &sem), AppendOutcome::Inserted(_)));
+        }
+        let rows = state.rows.clone();
+        let replay = |rows: Vec<MappingRow>| {
+            let mut s = RegistryState::default();
+            for r in rows {
+                s.absorb_row(r);
+            }
+            s.rebuild_bases()
+        };
+        assert!(replay(rows.clone()).is_ok());
+        assert!(replay(rows[1..].to_vec()).unwrap_err().contains("missing"));
+        let mut moved = rows.clone();
+        moved[1].field_basis.swap(0, 1);
+        assert!(replay(moved).unwrap_err().contains("moves a position"));
+        let mut twice = rows.clone();
+        let mut dup = rows[1].clone();
+        dup.public_name = "other".to_string();
+        dup.field_basis[2].label = "x".to_string();
+        dup.field_basis[2].predicate_iri = "x".to_string();
+        twice.push(dup);
+        assert!(replay(twice).unwrap_err().contains("two bases"));
+    }
+
     fn proposal(uri: &str) -> MappingProposal {
         let parsed = OgitUri::parse(uri).unwrap();
         let ns = parsed.namespace().unwrap().to_string();
