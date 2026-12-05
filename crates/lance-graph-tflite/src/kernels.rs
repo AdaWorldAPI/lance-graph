@@ -9,7 +9,7 @@
 
 use ndarray::simd::{
     multiply_by_quantized_multiplier_i32, multiply_by_quantized_multiplier_single_rounding_i32,
-    quantize_multiplier, rounding_divide_by_pot_i32, srdhm_i32,
+    quantize_multiplier, rounding_divide_by_pot_i32, srdhm_i32, I32x16, I8x64, U8x64,
 };
 
 use crate::model::{Act, Builtin, Op, Options, Padding, Tensor};
@@ -370,8 +370,78 @@ fn bias_i32(bias: Option<&Operand>, channels: usize) -> KResult<Vec<i32>> {
     }
 }
 
+/// An int8 activation read as Codec9 against its zero point: `x - zp` lies in
+/// −255..=255, held as a `u8` magnitude and a positive plane (one bit per
+/// element). A zero difference has magnitude 0 and no plane bit, so every dot
+/// reads it as 0, the same as a tap the window never touched.
+pub struct Codec9 {
+    mag: Vec<u8>,
+    pos: Vec<u64>,
+}
+
+impl Codec9 {
+    /// Encode `x - zp` for every element.
+    #[must_use]
+    pub fn encode(x: &[i8], zp: i32) -> Self {
+        let mut mag = Vec::with_capacity(x.len());
+        let mut pos = vec![0u64; x.len().div_ceil(64)];
+        for (i, &v) in x.iter().enumerate() {
+            let d = i32::from(v) - zp;
+            mag.push(d.unsigned_abs() as u8);
+            if d > 0 {
+                pos[i / 64] |= 1 << (i % 64);
+            }
+        }
+        Self { mag, pos }
+    }
+
+    /// The 64 plane bits starting at element `at`.
+    fn plane(&self, at: usize) -> u64 {
+        let (w, b) = (at / 64, at % 64);
+        let lo = self.pos.get(w).copied().unwrap_or(0) >> b;
+        if b == 0 {
+            lo
+        } else {
+            lo | self.pos.get(w + 1).copied().unwrap_or(0) << (64 - b)
+        }
+    }
+
+    /// `Σ (x[at + i] - zp) · w[i]` over `i < w.len()`, exact in `i32`: two
+    /// masked `u8 × i8` dot products over the same magnitude bytes, one on the
+    /// positive plane and one on its complement.
+    #[must_use]
+    pub fn dot(&self, at: usize, w: &[i8]) -> i32 {
+        let mut pos = I32x16::splat(0);
+        let mut neg = I32x16::splat(0);
+        let mut i = 0;
+        while i < w.len() {
+            let n = (w.len() - i).min(64);
+            // Plane bits past the run need no mask: a tail chunk is copied into
+            // zeroed bytes, and a zero magnitude adds nothing to either sum.
+            let p = self.plane(at + i);
+            let (m, ww) = if n == 64 {
+                (
+                    U8x64::from_slice(&self.mag[at + i..at + i + 64]),
+                    I8x64::from_slice(&w[i..i + 64]),
+                )
+            } else {
+                let mut mb = [0u8; 64];
+                let mut wb = [0i8; 64];
+                mb[..n].copy_from_slice(&self.mag[at + i..at + i + n]);
+                wb[..n].copy_from_slice(&w[i..i + n]);
+                (U8x64::from_slice(&mb), I8x64::from_slice(&wb))
+            };
+            pos = pos.dot4_u8_i8_add_masked(m, p, ww);
+            neg = neg.dot4_u8_i8_add_masked(m, !p, ww);
+            i += 64;
+        }
+        pos.reduce_sum().wrapping_sub(neg.reduce_sum())
+    }
+}
+
 /// CONV_2D int8 per-channel (`reference_integer_ops::ConvPerChannel`):
-/// out-of-image taps are skipped, never zero-padded.
+/// out-of-image taps are skipped, never zero-padded. Each filter row's valid
+/// taps are contiguous in the NHWC input, so one row is one [`Codec9::dot`].
 pub fn conv2d_i8(
     x: &Operand,
     f: &Operand,
@@ -404,7 +474,7 @@ pub fn conv2d_i8(
     let mults = per_channel(x.tensor, f.tensor, out, co)?;
     let bias = bias_i32(bias, co)?;
     let (lo, hi) = act_range(*act, out, -128, 127)?;
-    let xi = x.value.i8()?;
+    let xc = Codec9::encode(x.value.i8()?, zi);
     let fv = f.value.i8()?;
     let mut o = vec![0i8; n * oh * ow * co];
     for b in 0..n {
@@ -412,24 +482,20 @@ pub fn conv2d_i8(
             for ox in 0..ow {
                 let y0 = (oy * stride.0 as usize) as isize - ph as isize;
                 let x0 = (ox * stride.1 as usize) as isize - pw as isize;
+                // The valid tap columns, kx0..kx1.
+                let kx0 = (-x0).clamp(0, fw as isize) as usize;
+                let kx1 = (w as isize - x0).clamp(0, fw as isize) as usize;
                 for c in 0..co {
                     let mut acc = 0i32;
                     for ky in 0..fh {
                         let iy = y0 + ky as isize;
-                        if iy < 0 || iy >= h as isize {
+                        if iy < 0 || iy >= h as isize || kx0 >= kx1 {
                             continue;
                         }
-                        for kx in 0..fw {
-                            let ix = x0 + kx as isize;
-                            if ix < 0 || ix >= w as isize {
-                                continue;
-                            }
-                            let ib = ((b * h + iy as usize) * w + ix as usize) * ci;
-                            let fb = ((c * fh + ky) * fw + kx) * ci;
-                            for k in 0..ci {
-                                acc += i32::from(fv[fb + k]) * (i32::from(xi[ib + k]) - zi);
-                            }
-                        }
+                        let ix = (x0 + kx0 as isize) as usize;
+                        let ib = ((b * h + iy as usize) * w + ix) * ci;
+                        let fb = ((c * fh + ky) * fw + kx0) * ci;
+                        acc += xc.dot(ib, &fv[fb..fb + (kx1 - kx0) * ci]);
                     }
                     acc += bias[c];
                     let (m, s) = mults[c];
@@ -554,15 +620,12 @@ pub fn fc_i8(
     let mults = per_channel(x.tensor, f.tensor, out, units)?;
     let bias = bias_i32(bias, units)?;
     let (lo, hi) = act_range(*act, out, -128, 127)?;
-    let xi = x.value.i8()?;
+    let xc = Codec9::encode(x.value.i8()?, zi);
     let fv = f.value.i8()?;
     let mut o = vec![0i8; batches * units];
     for b in 0..batches {
         for u in 0..units {
-            let mut acc = 0i32;
-            for d in 0..k {
-                acc += i32::from(fv[u * k + d]) * (i32::from(xi[b * k + d]) - zi);
-            }
+            let mut acc = xc.dot(b * k, &fv[u * k..(u + 1) * k]);
             acc += bias[u];
             let (m, s) = mults[u];
             o[b * units + u] = (r.mbqm(acc, m, s) + zo).clamp(lo, hi) as i8;
@@ -1100,5 +1163,59 @@ pub fn eval(
             one(gather(req(0)?.value, req(1)?.value, axis))
         }
         Builtin::While => err("WHILE is executed by the interpreter, not a kernel"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Codec9;
+
+    /// The scalar reference sum, `Σ w[i] · (x[at + i] - zp)`.
+    fn reference(x: &[i8], zp: i32, at: usize, w: &[i8]) -> i32 {
+        w.iter()
+            .enumerate()
+            .map(|(i, &wi)| i32::from(wi) * (i32::from(x[at + i]) - zp))
+            .sum()
+    }
+
+    /// Every (x, zp) pair: the difference spans −255..=255 and the extreme
+    /// weights (−128, 127) multiply every magnitude, at every lane position.
+    #[test]
+    fn codec9_dot_equals_the_reference_on_every_code_pair() {
+        let x: Vec<i8> = (-128..=127).map(|v| v as i8).collect();
+        for zp in -128..=127 {
+            let c = Codec9::encode(&x, zp);
+            for w in [-128i8, -1, 1, 127] {
+                let wv = vec![w; x.len()];
+                assert_eq!(c.dot(0, &wv), reference(&x, zp, 0, &wv), "zp {zp} w {w}");
+            }
+        }
+    }
+
+    /// Unaligned offsets and every run length up to three chunks plus a tail.
+    #[test]
+    fn codec9_dot_handles_offsets_and_tails() {
+        let mut s = 0x9E37_79B9_7F4A_7C15u64;
+        let mut next = || {
+            s ^= s << 13;
+            s ^= s >> 7;
+            s ^= s << 17;
+            s
+        };
+        let x: Vec<i8> = (0..512).map(|_| next() as i8).collect();
+        let w: Vec<i8> = (0..300).map(|_| next() as i8).collect();
+        let c = Codec9::encode(&x, -37);
+        let mut checked = 0;
+        for at in [0usize, 1, 7, 63, 64, 65, 100, 200] {
+            for len in 0..=(512 - at).min(300) {
+                assert_eq!(
+                    c.dot(at, &w[..len]),
+                    reference(&x, -37, at, &w[..len]),
+                    "at {at} len {len}"
+                );
+                checked += 1;
+            }
+        }
+        assert!(checked > 2000);
     }
 }
