@@ -759,6 +759,7 @@ mod tests {
             namespace: "WorkOrder".to_string(),
             kind: MappingProposalKind::Entity {
                 schema: Schema::builder("Order").required("id").build(),
+                fields: Vec::new(),
             },
             marking: Marking::Internal,
             confidence: 1.0,

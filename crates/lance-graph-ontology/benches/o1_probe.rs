@@ -34,6 +34,7 @@ fn make_registry(n: usize) -> (OntologyRegistry, Vec<String>) {
                 schema: Schema::builder(Box::leak(name.into_boxed_str()))
                     .required("id")
                     .build(),
+                fields: Vec::new(),
             },
             marking: Marking::Internal,
             confidence: 1.0,

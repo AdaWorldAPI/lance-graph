@@ -72,6 +72,10 @@ pub struct RegistryClassView<'a> {
     /// `class_id -> its ObjectView` (ordered fields + template). The field
     /// enumeration is the deferred D-CLS audit; supplied here as the bit-basis.
     views: HashMap<ClassId, ObjectView>,
+    /// `class_id -> every revision of its registered field basis`, revision
+    /// `n` at index `n - 1` (see [`crate::field_basis`]). Answers
+    /// [`ClassView::fields_at`]. Empty for a view built with [`Self::new`].
+    history: HashMap<ClassId, Vec<Vec<FieldRef>>>,
     /// Empty fallback so `fields()` can return a `&[FieldRef]` for unknown classes.
     empty: Vec<FieldRef>,
     /// Memo of `class_id -> resolved DOLCE id`. A class's DOLCE category is stable
@@ -88,6 +92,41 @@ impl<'a> RegistryClassView<'a> {
         Self {
             registry,
             views,
+            history: HashMap::new(),
+            empty: Vec::new(),
+            dolce_memo: RefCell::new(HashMap::new()),
+        }
+    }
+
+    /// Build over the live registry with each class's field basis as the
+    /// registry recorded it ([`OntologyRegistry::field_basis_histories`]):
+    /// [`ClassView::fields`] answers the latest revision and
+    /// [`ClassView::fields_at`] every earlier one. Nothing is supplied by the
+    /// caller and nothing is sorted: positions are the registered ones.
+    ///
+    /// A retired position keeps its field reference, so every position keeps
+    /// its meaning in every revision. Whether a slot is retired is answered by
+    /// the registry, not by this view.
+    pub fn from_registry(registry: &'a OntologyRegistry) -> Self {
+        let mut views = HashMap::new();
+        let mut history = HashMap::new();
+        for (class, revisions) in registry.field_basis_histories() {
+            let revisions: Vec<Vec<FieldRef>> = revisions
+                .iter()
+                .map(|basis| basis.iter().map(|s| s.field_ref()).collect())
+                .collect();
+            if let Some(latest) = revisions.last() {
+                views.insert(
+                    class,
+                    ObjectView::new(DisplayTemplate::Card, latest.clone()),
+                );
+            }
+            history.insert(class, revisions);
+        }
+        Self {
+            registry,
+            views,
+            history,
             empty: Vec::new(),
             dolce_memo: RefCell::new(HashMap::new()),
         }
@@ -107,6 +146,14 @@ impl ClassView for RegistryClassView<'_> {
             .get(&class)
             .map(|v| v.fields.as_slice())
             .unwrap_or(&self.empty)
+    }
+
+    fn fields_at(&self, class: ClassId, schema_rev: u32) -> Option<&[FieldRef]> {
+        let index = usize::try_from(schema_rev).ok()?.checked_sub(1)?;
+        self.history
+            .get(&class)
+            .and_then(|revisions| revisions.get(index))
+            .map(Vec::as_slice)
     }
 
     fn template(&self, class: ClassId) -> DisplayTemplate {
@@ -234,6 +281,7 @@ mod tests {
                 ogit_uri: parsed,
                 kind: MappingProposalKind::Entity {
                     schema: Schema::builder("account.move").build(),
+                    fields: Vec::new(),
                 },
                 marking: Marking::Internal,
                 confidence: 1.0,

@@ -288,6 +288,7 @@ fn only_attribute_rows_name_a_field() {
     let mut p = attr("sap", "activity_entity", ACTIVITY, 1.0);
     p.kind = MappingProposalKind::Entity {
         schema: lance_graph_contract::property::Schema::builder("Activity").build(),
+        fields: Vec::new(),
     };
     reg.append_mapping(p).unwrap();
     assert_eq!(native_field(&reg, "sap", ACTIVITY), None);

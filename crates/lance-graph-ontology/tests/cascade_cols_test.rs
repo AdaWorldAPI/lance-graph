@@ -30,6 +30,7 @@ fn proposal(uri: &str, kind: MappingProposalKind) -> MappingProposal {
 fn entity(name: &str) -> MappingProposalKind {
     MappingProposalKind::Entity {
         schema: Schema::builder(Box::leak(name.to_string().into_boxed_str())).build(),
+        fields: Vec::new(),
     }
 }
 

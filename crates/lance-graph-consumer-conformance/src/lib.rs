@@ -82,6 +82,7 @@ mod tests {
                 namespace: "Healthcare".to_string(),
                 kind: MappingProposalKind::Entity {
                     schema: Schema::builder("Patient").required("patient_id").build(),
+                    fields: Vec::new(),
                 },
                 marking: Marking::Pii, // closest to "Confidential" in the Marking enum
                 confidence: 1.0,
@@ -117,6 +118,7 @@ mod tests {
                 namespace: "Healthcare".to_string(),
                 kind: MappingProposalKind::Entity {
                     schema: Schema::builder("DummyForBlank").required("id").build(),
+                    fields: Vec::new(),
                 },
                 marking: Marking::Internal,
                 confidence: 1.0,
@@ -215,6 +217,7 @@ mod tests {
                 namespace: "SMB".to_string(),
                 kind: MappingProposalKind::Entity {
                     schema: Schema::builder("Invoice").required("invoice_id").build(),
+                    fields: Vec::new(),
                 },
                 marking: Marking::Internal,
                 confidence: 1.0,
@@ -244,6 +247,7 @@ mod tests {
                 namespace: "SMB".to_string(),
                 kind: MappingProposalKind::Entity {
                     schema: Schema::builder("DummyForBlank").required("id").build(),
+                    fields: Vec::new(),
                 },
                 marking: Marking::Internal,
                 confidence: 1.0,
@@ -324,6 +328,7 @@ mod tests {
                 namespace: "WorkOrder".to_string(),
                 kind: MappingProposalKind::Entity {
                     schema: Schema::builder("Order").required("order_id").build(),
+                    fields: Vec::new(),
                 },
                 marking: Marking::Internal,
                 confidence: 1.0,
@@ -354,6 +359,7 @@ mod tests {
                 namespace: "WorkOrder".to_string(),
                 kind: MappingProposalKind::Entity {
                     schema: Schema::builder("DummyForBlank").required("id").build(),
+                    fields: Vec::new(),
                 },
                 marking: Marking::Internal,
                 confidence: 1.0,
@@ -514,6 +520,7 @@ mod tests {
                     schema: Schema::builder(entity_canonical_name)
                         .required("id")
                         .build(),
+                    fields: Vec::new(),
                 },
                 marking: Marking::Internal,
                 confidence: 1.0,
@@ -540,6 +547,7 @@ mod tests {
                 namespace: namespace.to_string(),
                 kind: MappingProposalKind::Entity {
                     schema: Schema::builder("Dummy").required("id").build(),
+                    fields: Vec::new(),
                 },
                 marking: Marking::Internal,
                 confidence: 1.0,

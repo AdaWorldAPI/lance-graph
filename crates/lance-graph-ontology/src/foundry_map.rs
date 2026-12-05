@@ -29,7 +29,7 @@ impl OntologyAssembler {
         let mut builder: OntologyBuilder = Ontology::builder(self.name);
         for proposal in proposals {
             match &proposal.kind {
-                MappingProposalKind::Entity { schema } => {
+                MappingProposalKind::Entity { schema, .. } => {
                     builder = builder.schema(schema.clone());
                 }
                 MappingProposalKind::Edge { link } => {
@@ -62,6 +62,7 @@ mod tests {
             namespace: "Test".to_string(),
             kind: MappingProposalKind::Entity {
                 schema: Schema::builder("Widget").required("id").build(),
+                fields: Vec::new(),
             },
             marking: Marking::Internal,
             confidence: 1.0,

@@ -19,11 +19,12 @@ use crate::error::{Error, Result};
 use crate::namespace::{NamespaceId, OgitUri, SchemaKind, SchemaPtr};
 use crate::proposal::{AttributeProvenance, IdentityCodec, MappingRow, QualiaMeta};
 use arrow::array::{
-    Array, ArrayRef, BooleanArray, FixedSizeBinaryArray, FixedSizeBinaryBuilder,
-    FixedSizeListArray, FixedSizeListBuilder, Float32Array, Float32Builder, RecordBatch,
-    StringArray, TimestampMicrosecondArray, UInt32Array, UInt64Array, UInt8Array,
+    Array, ArrayRef, BooleanArray, BooleanBuilder, FixedSizeBinaryArray, FixedSizeBinaryBuilder,
+    FixedSizeListArray, FixedSizeListBuilder, Float32Array, Float32Builder, ListArray, ListBuilder,
+    RecordBatch, StringArray, StringBuilder, StructArray, StructBuilder, TimestampMicrosecondArray,
+    UInt32Array, UInt64Array, UInt8Array,
 };
-use arrow_schema::{DataType, Field, Schema as ArrowSchema, TimeUnit};
+use arrow_schema::{DataType, Field, Fields, Schema as ArrowSchema, TimeUnit};
 use lance::dataset::{Dataset, WriteMode, WriteParams};
 use lance_graph_contract::property::{Marking, SemanticType};
 use lance_graph_contract::thinking::ThinkingStyle;
@@ -59,7 +60,7 @@ const META_NAME: &str = "ontology_meta";
 // otherwise — that's the compile-adjacent guard. The runtime guard is
 // `LanceWriter::open_or_create`, which checks the on-disk version against
 // this constant and invalidates on any mismatch.
-pub const SCHEMA_VERSION: u32 = 2;
+pub const SCHEMA_VERSION: u32 = 3;
 
 pub struct LanceWriter {
     base: PathBuf,
@@ -305,7 +306,28 @@ fn dictionary_schema() -> Arc<ArrowSchema> {
         Field::new("subject_type", DataType::Utf8, false),
         Field::new("object_type", DataType::Utf8, false),
         Field::new("entity_type_ref", DataType::Utf8, false),
+        // v3: the class's ordered field basis (`crate::field_basis`) at
+        // `schema_rev`, one struct per register position, in position order.
+        // Typed Arrow columns; no string encoding.
+        Field::new("schema_rev", DataType::UInt32, false),
+        Field::new(
+            "field_basis",
+            DataType::List(Arc::new(Field::new_struct(
+                "item",
+                field_slot_fields(),
+                false,
+            ))),
+            false,
+        ),
     ]))
+}
+
+fn field_slot_fields() -> Fields {
+    Fields::from(vec![
+        Field::new("predicate_iri", DataType::Utf8, false),
+        Field::new("label", DataType::Utf8, false),
+        Field::new("retired", DataType::Boolean, false),
+    ])
 }
 
 fn rows_to_record_batch(rows: &[MappingRow]) -> Result<RecordBatch> {
@@ -369,6 +391,41 @@ fn rows_to_record_batch(rows: &[MappingRow]) -> Result<RecordBatch> {
 
     let qualia_arr = qualia_builder.finish();
 
+    // ── v3: field basis ─────────────────────────────────────────────────────
+    let schema_rev: Vec<u32> = rows.iter().map(|r| r.schema_rev).collect();
+    let slot_builder = StructBuilder::new(
+        field_slot_fields(),
+        vec![
+            Box::new(StringBuilder::new()),
+            Box::new(StringBuilder::new()),
+            Box::new(BooleanBuilder::new()),
+        ],
+    );
+    let mut basis_builder = ListBuilder::new(slot_builder).with_field(Arc::new(Field::new_struct(
+        "item",
+        field_slot_fields(),
+        false,
+    )));
+    for r in rows {
+        let slots = basis_builder.values();
+        for slot in &r.field_basis {
+            slots
+                .field_builder::<StringBuilder>(0)
+                .expect("predicate_iri builder")
+                .append_value(&slot.predicate_iri);
+            slots
+                .field_builder::<StringBuilder>(1)
+                .expect("label builder")
+                .append_value(&slot.label);
+            slots
+                .field_builder::<BooleanBuilder>(2)
+                .expect("retired builder")
+                .append_value(slot.retired);
+            slots.append(true);
+        }
+        basis_builder.append(true);
+    }
+
     let cols: Vec<ArrayRef> = vec![
         Arc::new(StringArray::from(bridge_id)),
         Arc::new(StringArray::from(public_name)),
@@ -397,6 +454,8 @@ fn rows_to_record_batch(rows: &[MappingRow]) -> Result<RecordBatch> {
         Arc::new(StringArray::from(subject_type)),
         Arc::new(StringArray::from(object_type)),
         Arc::new(StringArray::from(entity_type_ref)),
+        Arc::new(UInt32Array::from(schema_rev)),
+        Arc::new(basis_builder.finish()),
     ];
     RecordBatch::try_new(dictionary_schema(), cols).map_err(|e| Error::Arrow(format!("{e}")))
 }
@@ -434,6 +493,10 @@ fn record_batch_to_rows(batch: &RecordBatch) -> Result<Vec<MappingRow>> {
     let subject_type_arr = string_col_opt(batch, "subject_type");
     let object_type_arr = string_col_opt(batch, "object_type");
     let entity_type_ref_arr = string_col_opt(batch, "entity_type_ref");
+    let schema_rev_arr = u32_col_opt(batch, "schema_rev");
+    let field_basis_arr = batch
+        .column_by_name("field_basis")
+        .and_then(|c| c.as_any().downcast_ref::<ListArray>());
 
     let mut rows = Vec::with_capacity(bridge_id.len());
     for i in 0..bridge_id.len() {
@@ -485,6 +548,11 @@ fn record_batch_to_rows(batch: &RecordBatch) -> Result<Vec<MappingRow>> {
             .map(|a| a.value(i).to_string())
             .unwrap_or_default();
 
+        let field_basis = match field_basis_arr {
+            Some(a) => read_field_basis(&a.value(i))?,
+            None => Vec::new(),
+        };
+
         rows.push(MappingRow {
             bridge_id: bridge_id.value(i).to_string(),
             public_name: public_name.value(i).to_string(),
@@ -507,9 +575,35 @@ fn record_batch_to_rows(batch: &RecordBatch) -> Result<Vec<MappingRow>> {
             subject_type,
             object_type,
             entity_type_ref,
+            schema_rev: schema_rev_arr.map(|a| a.value(i)).unwrap_or(0),
+            field_basis,
         });
     }
     Ok(rows)
+}
+
+fn read_field_basis(slots: &ArrayRef) -> Result<Vec<crate::field_basis::FieldSlot>> {
+    let slots = slots
+        .as_any()
+        .downcast_ref::<StructArray>()
+        .ok_or_else(|| Error::Arrow("field_basis item is not a struct".to_string()))?;
+    let col = |i: usize| slots.column(i).as_any();
+    let (Some(iri), Some(label), Some(retired)) = (
+        col(0).downcast_ref::<StringArray>(),
+        col(1).downcast_ref::<StringArray>(),
+        col(2).downcast_ref::<BooleanArray>(),
+    ) else {
+        return Err(Error::Arrow(
+            "field_basis slot columns mistyped".to_string(),
+        ));
+    };
+    Ok((0..slots.len())
+        .map(|j| crate::field_basis::FieldSlot {
+            predicate_iri: iri.value(j).to_string(),
+            label: label.value(j).to_string(),
+            retired: retired.value(j),
+        })
+        .collect())
 }
 
 // ── required column accessors (error on missing) ───────────────────────────
@@ -836,6 +930,19 @@ mod tests {
             subject_type: "Employee".to_string(),
             object_type: "WorkOrder".to_string(),
             entity_type_ref: "Customer".to_string(),
+            schema_rev: 2,
+            field_basis: vec![
+                crate::field_basis::FieldSlot {
+                    predicate_iri: "http://example/a".to_string(),
+                    label: "a".to_string(),
+                    retired: false,
+                },
+                crate::field_basis::FieldSlot {
+                    predicate_iri: "http://example/b".to_string(),
+                    label: "B".to_string(),
+                    retired: true,
+                },
+            ],
         };
 
         let batch = rows_to_record_batch(std::slice::from_ref(&row))
@@ -900,6 +1007,8 @@ mod tests {
             r.entity_type_ref, row.entity_type_ref,
             "entity_type_ref mismatch"
         );
+        assert_eq!(r.schema_rev, row.schema_rev, "schema_rev mismatch");
+        assert_eq!(r.field_basis, row.field_basis, "field_basis mismatch");
     }
 
     /// Verify that `thinking_style = None` round-trips correctly (null column).
@@ -927,6 +1036,8 @@ mod tests {
             subject_type: String::new(),
             object_type: String::new(),
             entity_type_ref: String::new(),
+            schema_rev: 0,
+            field_basis: Vec::new(),
         };
         // Suppress unused-mut warning — field needed by struct initialiser pattern.
         let _ = &mut row;
@@ -964,7 +1075,7 @@ mod tests {
                 )
             })
             .collect();
-        // Pinned to SCHEMA_VERSION = 2.
+        // Pinned to SCHEMA_VERSION = 3.
         let expected: Vec<(&str, &str, bool)> = vec![
             ("bridge_id", "Utf8", false),
             ("public_name", "Utf8", false),
@@ -995,6 +1106,8 @@ mod tests {
             ("subject_type", "Utf8", false),
             ("object_type", "Utf8", false),
             ("entity_type_ref", "Utf8", false),
+            ("schema_rev", "UInt32", false),
+            ("field_basis", "__skip__", false),
         ];
         assert_eq!(
             actual.len(),

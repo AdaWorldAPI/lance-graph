@@ -371,6 +371,7 @@ mod tests {
             namespace: "Content".to_string(),
             kind: MappingProposalKind::Entity {
                 schema: Schema::builder("Doc").required("id").build(),
+                fields: Vec::new(),
             },
             marking: Marking::Internal,
             confidence: 1.0,

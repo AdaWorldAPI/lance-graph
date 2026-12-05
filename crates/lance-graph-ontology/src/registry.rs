@@ -16,6 +16,7 @@
 //! functions on registry state.
 
 use crate::error::{Error, Result};
+use crate::field_basis::{next_basis, FieldSlot};
 use crate::hydrators::owl::{ContextBundle, EntityId};
 use crate::namespace::{NamespaceId, SchemaPtr};
 use crate::namespace_registry::NamespaceRegistry;
@@ -29,7 +30,7 @@ use lance_graph_contract::canonical_node::NodeGuid;
 use lance_graph_contract::class_view::ClassId;
 use lance_graph_contract::hhtl::NiblePath;
 use lance_graph_contract::property::{Marking, SemanticType};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -71,6 +72,15 @@ struct RegistryState {
     /// (lance-cache persistence of the pair table is tracked in TECH_DEBT).
     path_by_type: HashMap<u16, NiblePath>,
     type_by_path: HashMap<NiblePath, u16>,
+    /// Each class's ordered field-basis history, by entity type: revision `n`
+    /// is element `n - 1`. Grown only by `append` under the register law of
+    /// [`crate::field_basis`]; rebuilt on replay from the rows' explicit
+    /// `(schema_rev, field_basis)`, never from the order rows are read in.
+    bases: HashMap<u16, Vec<Vec<FieldSlot>>>,
+    /// How many leading `rows` the Lance dictionary already holds, so a flush
+    /// appends only rows it does not.
+    #[cfg_attr(not(feature = "lance-cache"), allow(dead_code))]
+    persisted: usize,
 }
 
 impl OntologyRegistry {
@@ -103,6 +113,8 @@ impl OntologyRegistry {
         for row in writer.replay().await? {
             state.absorb_row(row);
         }
+        state.rebuild_bases().map_err(Error::other)?;
+        state.persisted = state.rows.len();
         state.last_root_checksum = writer.last_root_checksum().await?;
         Ok(Self {
             inner: RwLock::new(state),
@@ -197,8 +209,14 @@ impl OntologyRegistry {
         if let Some(lance_path) = &self.lance_path {
             use crate::lance_cache::LanceWriter;
             let writer = LanceWriter::open_or_create(lance_path).await?;
-            let rows: Vec<MappingRow> = self.inner.read().unwrap().rows.clone();
+            // Only the rows the dictionary does not hold yet: flushing the
+            // whole vector appended every replayed row a second time.
+            let (rows, len): (Vec<MappingRow>, usize) = {
+                let state = self.inner.read().unwrap();
+                (state.rows[state.persisted..].to_vec(), state.rows.len())
+            };
             writer.flush(&rows).await?;
+            self.inner.write().unwrap().persisted = len;
             // Clone the checksum out of the read guard before the await so
             // clippy::await_holding_lock stays green.
             let last_checksum = self.inner.read().unwrap().last_root_checksum.clone();
@@ -551,6 +569,20 @@ impl OntologyRegistry {
         let state = self.inner.read().unwrap();
         state.bundles.get(&g).and_then(|b| b.resolve_iri(iri))
     }
+
+    /// The ordered field-basis history of class `entity_type_id`: revision
+    /// `n` is element `n - 1`, every register position kept (retired ones
+    /// included). `None` when the class declared no basis.
+    pub fn field_basis_history(&self, entity_type_id: u16) -> Option<Vec<Vec<FieldSlot>>> {
+        let state = self.inner.read().unwrap();
+        state.bases.get(&entity_type_id).cloned()
+    }
+
+    /// Every class's field-basis history, by entity type.
+    pub fn field_basis_histories(&self) -> Vec<(u16, Vec<Vec<FieldSlot>>)> {
+        let state = self.inner.read().unwrap();
+        state.bases.iter().map(|(t, h)| (*t, h.clone())).collect()
+    }
 }
 
 enum AppendOutcome {
@@ -568,6 +600,32 @@ impl RegistryState {
                 return AppendOutcome::Idempotent;
             }
         }
+        // The class's ordered field basis (`field_basis`), checked before
+        // anything is allocated so a refused declaration leaves no trace.
+        // `None`: the proposal declares no basis; `Some(None)`: unchanged;
+        // `Some(Some(b))`: `b` is the class's next revision.
+        let existing_type = self
+            .by_uri
+            .get(proposal.ogit_uri.as_str())
+            .map(|idx| self.rows[*idx as usize].schema_ptr.entity_type_id());
+        let basis_step = match &proposal.kind {
+            MappingProposalKind::Entity { fields, .. } if !fields.is_empty() => {
+                let current = existing_type
+                    .and_then(|t| self.bases.get(&t))
+                    .and_then(|h| h.last())
+                    .map(Vec::as_slice);
+                match next_basis(current, fields) {
+                    Ok(step) => Some(step),
+                    Err(e) => {
+                        return AppendOutcome::Failed(format!(
+                            "field basis of {}: {e}",
+                            proposal.ogit_uri.as_str()
+                        ))
+                    }
+                }
+            }
+            _ => None,
+        };
         // Allocate or look up the namespace id.
         let namespace_id = if let Some(id) = self.by_namespace.get(&proposal.namespace) {
             *id
@@ -616,6 +674,19 @@ impl RegistryState {
         // MEDICAL/CALLCENTER for Healthcare / WorkOrder / Medical/* rows.
         let ctx_id = NamespaceRegistry::seed_context_id(&proposal.namespace).unwrap_or(0);
         let schema_ptr = SchemaPtr::new(namespace_id, entity_type_id, kind).with_context_id(ctx_id);
+        let (schema_rev, field_basis) = match basis_step {
+            None => (0, Vec::new()),
+            Some(step) => {
+                let history = self.bases.entry(entity_type_id).or_default();
+                if let Some(next) = step {
+                    history.push(next);
+                }
+                (
+                    history.len() as u32,
+                    history.last().cloned().unwrap_or_default(),
+                )
+            }
+        };
 
         let semantic_type = match &proposal.kind {
             MappingProposalKind::Attribute { semantic_type, .. } => semantic_type.clone(),
@@ -635,7 +706,7 @@ impl RegistryState {
                 String::new(),
             ),
             MappingProposalKind::Attribute { .. } => (String::new(), String::new(), entity_name),
-            MappingProposalKind::Entity { schema } => {
+            MappingProposalKind::Entity { schema, .. } => {
                 (String::new(), String::new(), schema.name.to_string())
             }
         };
@@ -661,6 +732,8 @@ impl RegistryState {
             subject_type,
             object_type,
             entity_type_ref,
+            schema_rev,
+            field_basis,
         };
         let idx = self.rows.len() as u32;
         self.rows.push(row);
@@ -671,6 +744,64 @@ impl RegistryState {
             schema_ptr,
             row_index: idx,
         })
+    }
+
+    /// Rebuild every class's field-basis history from the rows'
+    /// `(entity type, schema_rev, field_basis)`, so it does not depend on the
+    /// order the dictionary returns rows in. Refused when one revision was
+    /// recorded with two bases, a revision is missing, or a revision moves a
+    /// position of the one before it.
+    #[cfg_attr(not(feature = "lance-cache"), allow(dead_code))]
+    fn rebuild_bases(&mut self) -> std::result::Result<(), String> {
+        let mut by_type: HashMap<u16, BTreeMap<u32, &Vec<FieldSlot>>> = HashMap::new();
+        for row in &self.rows {
+            if row.schema_rev == 0 {
+                continue;
+            }
+            let t = row.schema_ptr.entity_type_id();
+            let revs = by_type.entry(t).or_default();
+            match revs.get(&row.schema_rev) {
+                Some(b) if *b != &row.field_basis => {
+                    return Err(format!(
+                        "entity type {t}: revision {} recorded with two bases",
+                        row.schema_rev
+                    ))
+                }
+                Some(_) => {}
+                None => {
+                    revs.insert(row.schema_rev, &row.field_basis);
+                }
+            }
+        }
+        let mut bases = HashMap::with_capacity(by_type.len());
+        for (t, revs) in by_type {
+            let mut history: Vec<Vec<FieldSlot>> = Vec::with_capacity(revs.len());
+            for (rev, basis) in revs {
+                if rev as usize != history.len() + 1 {
+                    return Err(format!(
+                        "entity type {t}: revision {} missing",
+                        history.len() + 1
+                    ));
+                }
+                if let Some(prev) = history.last() {
+                    let kept = prev.len() <= basis.len()
+                        && prev
+                            .iter()
+                            .zip(basis.iter())
+                            .all(|(a, b)| a.predicate_iri == b.predicate_iri);
+                    if !kept {
+                        return Err(format!(
+                            "entity type {t}: revision {rev} moves a position of revision {}",
+                            rev - 1
+                        ));
+                    }
+                }
+                history.push(basis.clone());
+            }
+            bases.insert(t, history);
+        }
+        self.bases = bases;
+        Ok(())
     }
 
     // Used by `lance_cache::LanceWriter::replay()` when reconstituting the
@@ -740,6 +871,7 @@ mod tests {
                 schema: Schema::builder(Box::leak(name.into_boxed_str()))
                     .required("id")
                     .build(),
+                fields: Vec::new(),
             },
             marking: Marking::Internal,
             confidence: 1.0,

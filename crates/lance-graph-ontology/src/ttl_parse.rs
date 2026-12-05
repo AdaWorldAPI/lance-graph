@@ -40,6 +40,7 @@ use crate::proposal::{
 };
 use crate::semantic_types::SemanticTypeMap;
 use lance_graph_contract::cam::CodecRoute;
+use lance_graph_contract::ontology::FieldRef;
 use lance_graph_contract::property::{Cardinality, LinkSpec, Marking, PropertySpec, Schema};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -142,9 +143,16 @@ impl TtlSource {
             }
         }
 
-        // Pass 2: index triples by subject; pre-resolve RDF lists.
+        // Pass 2: index triples by subject; pre-resolve RDF lists. Subjects
+        // are then visited in the order they first appear in the file, never
+        // in hash order, so a file always yields its proposals in the same
+        // order (and so mints the same entity types, see `walk_ttl_files`).
+        let mut subject_order: Vec<String> = Vec::new();
         let by_subject: HashMap<String, Vec<(String, RdfValue)>> =
             triples.into_iter().fold(HashMap::new(), |mut acc, t| {
+                if !acc.contains_key(&t.subject) {
+                    subject_order.push(t.subject.clone());
+                }
                 acc.entry(t.subject)
                     .or_default()
                     .push((t.predicate, t.object));
@@ -156,7 +164,8 @@ impl TtlSource {
         let checksum = self.checksum();
         let source_uri = format!("file:{}", self.path.display());
 
-        for (subject_uri, props) in &by_subject {
+        for subject_uri in &subject_order {
+            let props = &by_subject[subject_uri];
             // Skip non-OGIT subjects (blank nodes, anonymous list cells).
             if !subject_uri.starts_with(OGIT_BASE) {
                 continue;
@@ -172,12 +181,13 @@ impl TtlSource {
             match kind_class {
                 SubjectKind::Entity => {
                     let schema = build_entity_schema(&ogit_uri, props, &by_subject, sem);
+                    let fields = declared_fields(props, &by_subject);
                     proposals.push(MappingProposal {
                         public_name: canonical.clone(),
                         bridge_id: bridge_id.to_string(),
                         ogit_uri: ogit_uri.clone(),
                         namespace: namespace.clone(),
-                        kind: MappingProposalKind::Entity { schema },
+                        kind: MappingProposalKind::Entity { schema, fields },
                         marking: default_marking_for_namespace(&namespace),
                         confidence: 1.0,
                         source_uri: source_uri.clone(),
@@ -485,23 +495,33 @@ fn walk_ttl_files(root: &Path, visit: &mut dyn FnMut(&Path) -> Result<()>) -> Re
             path: dir.clone(),
             source,
         })?;
+        // Visit a directory's entries in path order, and its subdirectories
+        // in that order too (pushed reversed onto the stack), so hydration
+        // reads files in the same order on every machine and every run: the
+        // registry mints entity types in append order.
+        let mut entries = Vec::new();
         for entry in read {
             let entry = entry.map_err(|source| Error::Io {
                 path: dir.clone(),
                 source,
             })?;
-            let p = entry.path();
+            entries.push(entry.path());
+        }
+        entries.sort();
+        let mut subdirs = Vec::new();
+        for p in entries {
             if p.is_dir() {
                 // Skip hidden / version-control directories.
                 let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
                 if name.starts_with('.') {
                     continue;
                 }
-                stack.push(p);
+                subdirs.push(p);
             } else if p.extension().and_then(|s| s.to_str()) == Some("ttl") {
                 visit(&p)?;
             }
         }
+        stack.extend(subdirs.into_iter().rev());
     }
     Ok(())
 }
@@ -640,6 +660,37 @@ fn build_entity_schema(
     builder.build()
 }
 
+/// The entity's ordered field declaration: its `mandatory-attributes`, then
+/// its `optional-attributes`, then its `indexed-attributes` RDF lists, each in
+/// its own `rdf:first` / `rdf:rest` order, a predicate listed twice kept at
+/// its first place. The concatenation order is fixed by the list predicate,
+/// never by the order triples happen to be read in. Each field is identified
+/// by its full IRI and labelled with its local name.
+///
+/// This is the declaration the registry's field-basis law
+/// ([`crate::field_basis`]) checks; positions are given by it, never by
+/// sorting labels.
+fn declared_fields(
+    props: &[(String, RdfValue)],
+    by_subject: &HashMap<String, Vec<(String, RdfValue)>>,
+) -> Vec<FieldRef> {
+    let mut fields: Vec<FieldRef> = Vec::new();
+    for list in [OGIT_MANDATORY, OGIT_OPTIONAL, OGIT_INDEXED] {
+        for (p, o) in props {
+            if p != list {
+                continue;
+            }
+            for iri in walk_rdf_list(o, by_subject) {
+                if !fields.iter().any(|f| f.predicate_iri == iri) {
+                    let label = iri_local_name(&iri).to_string();
+                    fields.push(FieldRef::new(iri, label));
+                }
+            }
+        }
+    }
+    fields
+}
+
 fn walk_rdf_list(
     head: &RdfValue,
     by_subject: &HashMap<String, Vec<(String, RdfValue)>>,
@@ -682,6 +733,13 @@ fn walk_rdf_list(
         }
     }
     out
+}
+
+/// The last segment of a full IRI (after its last `/`, `#` or `:`): the
+/// label a declared field gets. Not `attr_local_name`, which splits a full
+/// `http://…` IRI at the scheme's colon.
+fn iri_local_name(iri: &str) -> &str {
+    iri.rsplit(['/', '#', ':']).next().unwrap_or(iri)
 }
 
 fn attr_local_name(uri: &str) -> &str {

@@ -40,6 +40,7 @@ pub mod bridge;
 pub mod bridges;
 pub mod class_resolver;
 pub mod error;
+pub mod field_basis;
 pub mod foundry_map;
 pub mod hydrators;
 pub mod namespace;

@@ -54,6 +54,11 @@ pub struct MappingProposal {
 pub enum MappingProposalKind {
     Entity {
         schema: Schema,
+        /// The class's ordered field declaration, as its source states it
+        /// (see [`crate::field_basis`]). Empty declares no basis: the row
+        /// stands at `schema_rev` 0 and the class's registered basis, if
+        /// any, is left unchanged.
+        fields: Vec<lance_graph_contract::ontology::FieldRef>,
     },
     Edge {
         link: LinkSpec,
@@ -107,6 +112,13 @@ pub struct MappingRow {
     pub object_type: String,
     /// Attribute-only: enclosing entity public name (META-NUDGE-1 unblock).
     pub entity_type_ref: String,
+    /// Entity-only: the revision of the class's ordered field basis this row
+    /// stands at ([`crate::field_basis`]); `0` when the row declares no basis.
+    pub schema_rev: u32,
+    /// Entity-only: the class's field basis at `schema_rev`, every register
+    /// position in order, retired positions included. Empty when `schema_rev`
+    /// is `0`.
+    pub field_basis: Vec<crate::field_basis::FieldSlot>,
 }
 
 /// Pillar-0 hot-path codec bundle (CAM-PQ + base17 head + palette + scent).

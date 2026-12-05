@@ -342,6 +342,7 @@ mod tests {
             namespace: ns,
             kind: MappingProposalKind::Entity {
                 schema: Schema::builder(Box::leak(name.into_boxed_str())).build(),
+                fields: Vec::new(),
             },
             marking: Marking::Internal,
             confidence: 1.0,
