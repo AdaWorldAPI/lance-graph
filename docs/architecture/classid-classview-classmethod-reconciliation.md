@@ -20,6 +20,25 @@ Every factual statement carries a grade and a source.
 
 Source references are repo-relative and prefixed by repo: `lance-graph:` or `OGAR:`.
 
+## Target architecture (OWNER, 2026-12-05)
+
+![ClassId describes scope, ClassView describes concrete meaning](img/classid-classview-classmethod-target.png)
+
+The owner's schematic. It is an additive API and naming clarification, not an address migration. Its principles: a concept is not a synonym for the full 32-bit address; ClassId is the class, permission and ON scope; Concept (`0000..EFFF`, what to show) and Method (`F000..FFFF`, what to do) are two meanings of the right half; global behaviour is an address property, not a separate registry; addresses stay immutable, and changed behaviour gets a new identity.
+
+How each part of the schematic stands in today's code:
+
+| Part of the schematic | Status today | Grade | Where |
+|---|---|---|---|
+| Left half = Domain:AppId = ClassId | Matches the flip plan; the code names it "canon concept" | DOC; VERIFIED-IN-CODE (name) | §1b, §1c item 4 |
+| Right half `F000..FFFF` = Method | Implemented: `is_behaviour_lens` | VERIFIED-IN-CODE | §1b |
+| Right half `0000..EFFF` = Concept | Not implemented as such: the half carries the APP render prefix and the `0x1000` V3 marker | VERIFIED-IN-CODE; DOC | §1c item 2 |
+| OGAR / HotPlug → ClassView (structural semantics, compile time) | Implemented: `OgarAuthority`, `HOT_PLUG` consts, `resolve_hotplug` | VERIFIED-IN-CODE | §3a |
+| ClassView → BindStore (semantic basis) | Implemented: `register` reads the basis through `ClassView::fields` / `lens_fields` | VERIFIED-IN-CODE | §2, §3b |
+| BindStore → Quack / R2IL (bound executable behaviour) | Not observed. Quack binds fields with its own Binder; only a lab executor runs a BindStore method (relalg → mask-RISC) | mapper-reported; VERIFIED-IN-CODE (lab) | §3c, gaps G-c, G-d |
+| Global behaviour is an address property, not a registry | Holds for `is_behaviour_lens` and O2. Contradicted by the `FAMILIES` table of lance-graph#2315 and the list in OGAR#432 | VERIFIED-IN-CODE; AGENT (the tables) | §7 |
+| Addresses immutable, changed behaviour = new identity | Implemented in DT64 (`BehaviourImmutable`, `AlgebraImmutable`, D5) | VERIFIED-IN-CODE | §3b |
+
 ## 0. Scope
 
 This document allocates nothing. It removes, renames and registers nothing. It changes no type and no PR.
