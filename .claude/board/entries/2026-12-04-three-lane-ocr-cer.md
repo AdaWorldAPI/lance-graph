@@ -8,7 +8,7 @@ Each lane runs through its own native path, never through an external runtime:
 
 - **Tesseract:** tesseract-rs `LstmRecognizer::recognize_image_file`, plain and with the dictionary. This is the path that produced its golden line files; the runner reproduces all 7 byte for byte.
 - **PaddleOCR:** latin PP-OCRv5 mobile rec through the `tract-harvest-probe` polyfill. Each line runs at its natural width (one pinned model per width). ONNX Runtime with optimization disabled runs on the same input as a check.
-- **EasyOCR:** the w8a8 recognizer through `tflite-harvest-probe`, with the certified plan (double rounding everywhere, single for int8 FULLY_CONNECTED). The Rust preprocessing equals the oracle's `input.u8` byte for byte on all 9 strata.
+- **EasyOCR:** the w8a8 recognizer through `lance-graph-tflite`, with the certified plan (double rounding everywhere, single for int8 FULLY_CONNECTED). The Rust preprocessing equals the oracle's `input.u8` byte for byte on all 9 strata.
 
 Ground truth:
 

@@ -1,4 +1,4 @@
-# Fixtures for tflite-harvest-probe
+# Fixtures for lance-graph-tflite
 
 The model and the oracle dumps are not committed (`fixtures/` is gitignored).
 To rebuild them:

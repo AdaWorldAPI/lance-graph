@@ -4,7 +4,7 @@
 
 ## Setup
 
-- **Package:** `easyocr` 1.7.2 on CPU PyTorch 2.15, English model (`english_g2.pth`, detector `craft_mlt_25k.pth`). Script: `crates/tflite-harvest-probe/tools/easyocr_reference.py`.
+- **Package:** `easyocr` 1.7.2 on CPU PyTorch 2.15, English model (`english_g2.pth`, detector `craft_mlt_25k.pth`). Script: `crates/lance-graph-tflite/tools/easyocr_reference.py`.
 - **Input:** the same 70 fixed line crops (tesseract-rs `corpus/pages/page_01..10`).
 - **Runs:**
   - **E1:** `readtext`, the full EasyOCR pipeline: detector, boxes expanded by 10% of their height, contrast handling, recognizer.

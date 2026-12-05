@@ -1,16 +1,18 @@
-# tflite-harvest-probe — D-TFLP lab probe, lab only.
+# lance-graph-tflite — D-TFLP lab probe, lab only.
 # A TFLite FlatBuffer (the EasyOCR recognizer) decoded by a cold, zero-dep
 # reader with pinned schema slots and run on native kernels: every int8
 # requantization goes through ndarray's gemmlowp/TFLM fixed-point port, and
 # every operator is certified against the LiteRT reference kernels
 # (BUILTIN_REF) as a CausalEdge64 register over the 64 W thought lanes.
 # No native crate depends on this one, and nothing here is a production path.
+# Renamed from tflite-harvest-probe (2026-12-04). TFLite op signatures are not
+# yet registered as behaviour-lens items; that is D-OCRL-1.
 # Own [workspace] root, excluded from the lance-graph workspace. Run from here:
 #   cargo test
 #   python3 -I tools/oracle.py <recognizer.tflite> <line.pgm> fixtures/<name>
 #   cargo test --release -- --ignored     (needs fixtures/, see tools/README)
 [package]
-name = "tflite-harvest-probe"
+name = "lance-graph-tflite"
 version = "0.0.0"
 edition = "2021"
 rust-version = "1.99.0"
