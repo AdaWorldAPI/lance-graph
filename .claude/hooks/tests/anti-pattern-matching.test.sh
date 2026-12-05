@@ -11,13 +11,23 @@
 # Disable-verified (2026-09-20): removing the DENY-1 branch turns all five
 # source-slice rows INJECT; removing DENY-2 turns all three capped-search rows
 # INJECT. Re-run those two disables after any edit to the regexes.
+# Disable-verified (2026-12-05): removing the DENY-3 branch turns the five
+# shell-reader rows INJECT/SILENT; removing `mark_pending` from the Grep case
+# turns the s1 Write/Edit/commit/Stop rows to allowed.
 set -uo pipefail
 cd "$(dirname "$0")/../../.." || exit 1
 HOOK=.claude/hooks/anti-pattern-matching.sh
+STOP=.claude/hooks/read-after-search-stop.sh
 fails=0
+# READ PENDING state is per session; every stateless row runs in its own
+# session id, so a search row cannot leave a mark behind for the next row.
+export CLAUDE_READ_GUARD_DIR="$(mktemp -d)"
+trap 'rm -rf "$CLAUDE_READ_GUARD_DIR"' EXIT
+n=0
 
 classify() {
-  printf '%s' "{\"tool_name\":\"$1\",\"tool_input\":{\"command\":$(python3 -c 'import json,sys;print(json.dumps(sys.argv[1]))' "$2")}}" \
+  n=$((n + 1))
+  printf '%s' "{\"session_id\":\"row$n\",\"tool_name\":\"$1\",\"tool_input\":{\"command\":$(python3 -c 'import json,sys;print(json.dumps(sys.argv[1]))' "$2")}}" \
     | bash "$HOOK" | python3 -c '
 import json,sys
 raw = sys.stdin.read().strip()
@@ -55,9 +65,22 @@ t INJECT "cargo test 2>&1 | tail -30"
 t INJECT "cargo build --release | head -5"
 t INJECT "head -1 /tmp/out.err"
 
-echo '### ALLOW -- ordinary search: navigation is legitimate, injection only'
+echo '### DENY -- reading a SOURCE file through the shell (SEARCH, THEN READ)'
+t DENY "cat crates/lance-graph-dt64/src/lib.rs"
+t DENY "cat crates/x/src/lib.rs | tail -40"
+t DENY "git show HEAD:crates/x/src/lib.rs | tail -40"
+t DENY "cat Cargo.toml | grep version"
+t DENY "cd crates/x && less src/lib.rs"
+
+echo '### ALLOW -- searching is allowed (it marks READ PENDING); filters of process output; scratch'
 t INJECT "grep -rn CallMask crates/"
 t INJECT "rg -l 'impl ClassView' crates/"
+t INJECT "git grep -n CallMask"
+t INJECT "cargo test 2>&1 | grep FAILED"
+t INJECT "grep -c error /tmp/claude-0/run.log"
+t SILENT "cat > /tmp/x.md <<EOF"
+t SILENT "cat /tmp/notes.md"
+t SILENT "git show --stat HEAD"
 
 echo '### SILENT -- nothing to say'
 t SILENT "ls crates/"
@@ -180,6 +203,44 @@ echo '### the Grep TOOL always carries the law'
 got="$(classify Grep '')"
 if [ "$got" = "INJECT" ]; then printf '  ok    %-7s %s\n' "$got" "(Grep tool)"; else
   printf '  FAIL  want=INJECT got=%s  (Grep tool)\n' "$got"; fails=$((fails + 1)); fi
+
+# ---- SEARCH, THEN READ: a sequence within one session ----
+# step SESSION TOOL JSON-INPUT -> DENY / INJECT / SILENT (or BLOCK / PASS for Stop)
+step() {
+  local want="$1" sid="$2" tool="$3" tin="$4" label="$5" got
+  if [ "$tool" = Stop ]; then
+    got="$(printf '{"session_id":"%s","stop_hook_active":false}' "$sid" | bash "$STOP" | python3 -c '
+import json,sys
+raw=sys.stdin.read().strip()
+print("BLOCK" if raw and json.loads(raw).get("decision")=="block" else "PASS")')"
+  else
+    got="$(printf '{"session_id":"%s","tool_name":"%s","tool_input":%s}' "$sid" "$tool" "$tin" | bash "$HOOK" | python3 -c '
+import json,sys
+raw=sys.stdin.read().strip()
+if not raw:
+    print("SILENT"); raise SystemExit
+o=json.loads(raw)["hookSpecificOutput"]
+print("DENY" if o.get("permissionDecision")=="deny" else "INJECT")')"
+  fi
+  if [ "$got" = "$want" ]; then printf '  ok    %-7s %s\n' "$got" "$label"
+  else printf '  FAIL  want=%s got=%s  %s\n' "$want" "$got" "$label"; fails=$((fails + 1)); fi
+}
+W='{"file_path":"notes.md","content":"conclusion"}'
+E='{"file_path":"x.md","old_string":"a","new_string":"b"}'
+echo '### SEARCH, THEN READ -- a search must be followed by a Read'
+step INJECT  s1 Grep  '{"pattern":"CallMask"}'                       "Grep tool search marks READ PENDING"
+step DENY    s1 Write "$W"                                           "Write while a read is pending"
+step DENY    s1 Edit  "$E"                                           "Edit while a read is pending"
+step DENY    s1 Bash  '{"command":"git commit -m x"}'                "git commit while a read is pending"
+step BLOCK   s1 Stop  '{}'                                           "Stop while a read is pending"
+step SILENT  s1 Read  '{"file_path":"crates/x/src/lib.rs"}'          "Read clears it"
+step SILENT  s1 Write "$W"                                           "Write after the Read"
+step PASS    s1 Stop  '{}'                                           "Stop after the Read"
+step INJECT  s2 Bash  '{"command":"grep -rn CallMask crates/"}'      "shell grep over files marks READ PENDING"
+step BLOCK   s2 Stop  '{}'                                           "Stop after shell grep without Read"
+step INJECT  s3 Bash  '{"command":"cargo test 2>&1 | grep FAILED"}'  "grep as a filter of process output"
+step PASS    s3 Stop  '{}'                                           "...does not mark READ PENDING"
+step SILENT  s3 Write "$W"                                           "...and does not block a Write"
 
 echo
 if [ "$fails" -eq 0 ]; then echo "ALL PASSED"; else echo "$fails FAILED"; fi

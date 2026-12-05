@@ -17,6 +17,9 @@
 # .claude/knowledge/FIRST-HAND-SOURCE-LAW.md):
 #   DENY    a slicer (sed/head/tail/awk) naming a source/config file
 #   DENY    a search (grep/rg/ugrep/find/fd/ls) piped into a slicer
+#   DENY    search over files through the shell (grep/rg/ag/ack/git grep at
+#           the head of a pipeline) and whole-file reading of source through
+#           the shell (cat/less/bat/git show), READ, DON'T GREP (2026-12-05)
 #   DENY    an edit that INTRODUCES an authority label (operator-ruled etc.)
 #   INJECT  the law summary + auto-deepen triggers, on search
 #
@@ -24,10 +27,9 @@
 # the paging judgement, shard-or-report, the ambiguity call, whether a state
 # label is the right one, and whether a diagnostic block was read to its root.
 #
-# KNOWN GAP (measured 2026-09-20, not closed): the slicer DENY keys on a file
-# ARGUMENT or on a search PRODUCER, so evidence-input slicing through any other
-# producer still passes -- `cat source.rs | tail`, `git show HEAD:source.rs |
-# tail`. Prohibited by the law, not yet by this hook.
+# KNOWN GAP (measured 2026-09-20) -- ⊘ CLOSED 2026-12-05: `cat source.rs | tail`
+# and `git show HEAD:source.rs | tail` now deny on their reader segment
+# (DENY 3). Still open: a reader the SHELL_READER list does not name.
 #
 # Tests: .claude/hooks/tests/anti-pattern-matching.test.sh (two-sided; every
 # DENY branch disable-verified).
@@ -123,11 +125,84 @@ count_authority_labels() {
 }
 SLICER='(sed|head|tail|awk)'
 
+# SEARCH, THEN READ (operator, 2026-12-05: "Wer lesen kann ist im Vorteil --
+# 99% grep syndrome"; "grep is acceptable for searching, but it needs to be
+# followed by read"). Measured the same day: a reconciliation document stated
+# "BindStore -> Quack/R2IL not observed" and "no production executor" from a
+# search of the wrong file and a call-site list capped at 60 hits; reading
+# lance-graph-mailbox-lanes/src/act.rs in full showed the whole path.
+#
+# So a search (the Grep tool, or grep/rg/ag/ack/git grep over files) is
+# allowed and leaves a READ PENDING mark for the session. Any Read clears it.
+# While it is pending, Edit / Write / MultiEdit and `git commit` are denied,
+# and the Stop hook (.claude/hooks/read-after-search-stop.sh) refuses to end
+# the turn. Reading a source file through the shell (cat / less / bat /
+# git show, alone or piped into a slicer or grep) is denied outright: that is
+# what Read is for. `cargo ... | tail` and `cargo ... | grep` stay allowed.
+#
+# Limit, stated: the mark is cleared by ANY Read, not by a Read of each file the
+# search named. It forces a Read between search and conclusion; it cannot
+# check that the Read was the right one.
+READ_DENY='VERBOTEN (SEARCH, THEN READ): eine Quelldatei ueber die Shell lesen (cat/less/bat/nl/git show/git cat-file einer Quelldatei, allein oder in grep/sed/head/tail/awk gepipet). Das ist die Aufgabe des Read-TOOLS: vollstaendig lesen, bei Teilausgabe am exakten Offset weiterlesen. Grosse Mengen: Haiku quote-harvester / substrate-mapper (lesen ganze Dateien), Entwerfen: Sonnet. Erlaubt bleibt: grep/rg zum SUCHEN (danach Read), tail/grep auf Kommandoausgabe (cargo test 2>&1 | tail -30). Gesetz: .claude/knowledge/FIRST-HAND-SOURCE-LAW.md'
+PENDING_DENY='VERBOTEN (SEARCH, THEN READ -- "99% grep syndrome"): seit der letzten Suche (Grep-Tool oder grep/rg ueber Dateien) wurde nichts mit dem Read-TOOL gelesen. Eine Suche liefert nur Kandidaten; bevor editiert, geschrieben, committet oder geschlossen wird, die Kandidaten mit Read lesen (vollstaendig), oder eine Haiku-Karte quote-harvester / substrate-mapper lesen lassen und deren Ergebnis selbst an der Quelle pruefen. Am 2026-12-05 entstanden genau so zwei falsche "nicht vorhanden"-Aussagen. Gesetz: .claude/knowledge/FIRST-HAND-SOURCE-LAW.md'
+SEARCH_NOTE='SEARCH, THEN READ: diese Suche liefert nur Kandidaten und setzt READ PENDING. Bis zum naechsten Read-Tool-Aufruf sind Edit/Write/MultiEdit und git commit gesperrt, und der Turn kann nicht enden. Lies die Kandidaten vollstaendig mit Read (oder ueber Haiku quote-harvester / substrate-mapper und pruefe deren Befund an der Quelle). || '"$RULE"
+
+# A search command at the HEAD of a pipeline segment reads files itself.
+SHELL_SEARCH='(grep|egrep|fgrep|rg|ugrep|ag|ack|git[[:space:]]+grep)'
+# A shell reader of a whole source file: the Read tool's job.
+SHELL_READER='(cat|less|more|bat|nl|git[[:space:]]+show|git[[:space:]]+cat-file)'
+
+# The READ PENDING mark: one file per session, outside the repository.
+session="$(printf '%s' "$input" | jq -r '.session_id // "nosession"' | tr -c 'A-Za-z0-9_-' '_')"
+PENDING_DIR="${CLAUDE_READ_GUARD_DIR:-${TMPDIR:-/tmp}/claude-read-guard}"
+PENDING_FILE="$PENDING_DIR/$session"
+mark_pending() { mkdir -p "$PENDING_DIR" && date +%s > "$PENDING_FILE"; }
+clear_pending() { rm -f "$PENDING_FILE"; }
+is_pending() { [ -f "$PENDING_FILE" ]; }
+
+emit_search() {
+  jq -n --arg c "$SEARCH_NOTE" \
+    '{hookSpecificOutput: {hookEventName: "PreToolUse", additionalContext: $c}}'
+}
+
+# Each command (split on ; && ||) is a pipeline; only its FIRST segment reads
+# files on its own, so `cargo test 2>&1 | grep FAILED` (grep behind a
+# non-search producer) is a filter of process output, not a search of source.
+# Scratch files under /tmp are not source. Prints SEARCH or READER for the
+# first offending segment, nothing otherwise.
+shell_source_access() {
+  local seg
+  while IFS= read -r seg || [ -n "$seg" ]; do
+    seg="${seg%%|*}"
+    seg="$(printf '%s' "$seg" | sed -E 's/^[[:space:]]+//; :a; s/^[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+//; ta')"
+    [ -z "$seg" ] && continue
+    # A write redirection makes it a writer (cat > f <<EOF), not a reader.
+    case "$seg" in *'>'*) continue ;; esac
+    if printf '%s' "$seg" | grep -Eq "^$SHELL_READER([[:space:]]|$)" \
+       && printf '%s' "$seg" | grep -Eq "$SRC_EXT([[:space:]]|$)" \
+       && ! printf '%s' "$seg" | grep -q '/tmp/'; then
+      echo READER; return
+    fi
+    if printf '%s' "$seg" | grep -Eq "^$SHELL_SEARCH([[:space:]]|$)"; then
+      if printf '%s' "$seg" | grep -q '/tmp/' \
+         && ! printf '%s' "$seg" | grep -Eq '(^|[[:space:]])(\./|crates|src|docs|\.claude|tests|examples|benches)'; then
+        continue
+      fi
+      echo SEARCH; return
+    fi
+  done < <(printf '%s' "$1" | sed -E 's/&&|\|\|/;/g' | tr ';' '\n')
+}
+
 case "$tool" in
   Grep)
-    emit
+    mark_pending
+    emit_search
+    ;;
+  Read)
+    clear_pending
     ;;
   Edit)
+    is_pending && emit_deny "$PENDING_DENY"
     # Only canonical prose/source carries these labels; skip anything else.
     path="$(printf '%s' "$input" | jq -r '.tool_input.file_path // ""')"
     if printf '%s' "$path" | grep -Eq '\.(md|rs)$'; then
@@ -143,6 +218,7 @@ case "$tool" in
     fi
     ;;
   MultiEdit)
+    is_pending && emit_deny "$PENDING_DENY"
     # Same guard as Edit, per edit in the batch: a MultiEdit that introduces a
     # label must not slip past because the matcher only named Edit/Write
     # (CodeRabbit on #1254). Compared per-edit so one edit cannot be excused by
@@ -163,6 +239,7 @@ case "$tool" in
     fi
     ;;
   Write)
+    is_pending && emit_deny "$PENDING_DENY"
     path="$(printf '%s' "$input" | jq -r '.tool_input.file_path // ""')"
     if printf '%s' "$path" | grep -Eq '\.(md|rs)$'; then
       content="$(printf '%s' "$input" | jq -r '.tool_input.content // ""')"
@@ -202,6 +279,18 @@ case "$tool" in
     elif printf '%s' "$scan" \
          | grep -Eq "(^|[|&;]|[[:space:]])$SEARCH_CMD([[:space:]]|$).*\\|[[:space:]]*$SLICER([[:space:]]|$)"; then
       emit_deny "$CAP_DENY"
+    # DENY 3 -- reading a source file through the shell (SEARCH, THEN READ).
+    # Also closes the KNOWN GAP above: `cat x.rs | tail` and
+    # `git show HEAD:x.rs | tail` deny on their reader segment.
+    elif [ "$(shell_source_access "$scan")" = READER ]; then
+      emit_deny "$READ_DENY"
+    # DENY 4 -- committing while a search has not been followed by a Read.
+    elif is_pending && printf '%s' "$scan" | grep -Eq '(^|[;&|[:space:]])git[[:space:]]+commit([[:space:]]|$)'; then
+      emit_deny "$PENDING_DENY"
+    # A search of source through the shell: allowed, marks READ PENDING.
+    elif [ "$(shell_source_access "$scan")" = SEARCH ]; then
+      mark_pending
+      emit_search
     # Otherwise: non-blocking injection, as before.
     elif printf '%s' "$scan" | grep -Eq '(^|[|&;]|[[:space:]])(grep|rg|ugrep|sed|tail|head|awk)([[:space:]]|$)'; then
       emit

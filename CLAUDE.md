@@ -1793,6 +1793,33 @@ No knowledge doc should contain unmarked conjectures. Label everything.
 
 ## In-Session Orchestration Discipline
 
+**P0 Rule: SEARCH, THEN READ — enforced by hooks (DECISION 2026-12-05:
+*"Wer lesen kann ist im Vorteil — 99% grep syndrome"*; *"tail is acceptable
+for error outputs of cargo etc, grep is acceptable for searching, but it needs
+to be followed by read"*).** BASIS: the same day a reconciliation document
+stated "BindStore → Quack/R2IL not observed" and "no production executor"
+from a search of the wrong file and a call-site list capped at 60 hits;
+reading `lance-graph-mailbox-lanes/src/act.rs` in full showed the whole path.
+
+| Action | Rule | Enforced by |
+|---|---|---|
+| Grep tool, or `grep`/`rg`/`git grep` over files | allowed; sets **READ PENDING** for the session | `.claude/hooks/anti-pattern-matching.sh` |
+| `Read` (any) | clears READ PENDING | same hook |
+| Edit / Write / MultiEdit / `git commit` while READ PENDING | **denied** | same hook |
+| ending the turn or a subagent while READ PENDING | **blocked** | `.claude/hooks/read-after-search-stop.sh` (Stop, SubagentStop) |
+| `cat`/`less`/`bat`/`nl`/`git show` of a source file, alone or piped | **denied**: reading is the Read tool's job | anti-pattern hook, DENY 3 |
+| `sed`/`head`/`tail`/`awk` on a source file; a search piped into a slicer | **denied** (unchanged, law rules 3 and 9) | anti-pattern hook, DENY 1/2 |
+| `cargo … \| tail -30`, `cargo … \| grep FAILED`, files under `/tmp` | allowed: process output and scratch, not source | — |
+
+Who reads: the main thread with Read, or a **Haiku** card that reads whole
+files (`quote-harvester`, `substrate-mapper`; `harvest-scout` only finds),
+whose result the orchestrator checks at the source. **Sonnet** drafts from a
+verified outline. A search result never becomes a claim without a Read in
+between. Hooks load only when the session's project root is this repository.
+Tests (two-sided, disable-verified): `bash .claude/hooks/tests/anti-pattern-matching.test.sh`.
+REVISIT WHEN: the "any Read clears it" limit lets a wrong-file Read pass
+often enough to matter; then track the searched paths.
+
 **P0 Rule: grep FINDS, reading DECIDES (operator, 2026-09-16: *"when you
 grep, only use it for finding and read after"*).** A grep result is a claim
 about a PATTERN, never about the tree. Use it to locate candidates, then open
