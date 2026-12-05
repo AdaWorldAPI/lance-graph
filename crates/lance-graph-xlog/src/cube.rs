@@ -342,6 +342,12 @@ pub enum CubeRefusal {
     },
     /// A [`BaseClosure`] computed under a frame the cube has since left.
     ClosureFrame,
+    /// [`Cube::materialize_rows`] over a side restricted on its free column
+    /// ([`Cube::restrict`]): filtering the rows would read each row's free
+    /// value as an address into the set, which ADMISSION B does not admit.
+    /// Counts over the same view ([`Cube::join_size`], [`Cube::bag_count`])
+    /// are answered.
+    RestrictedMaterialize,
 }
 
 /// What the cube has done since it was built.
@@ -782,7 +788,9 @@ impl Cube {
     /// `c(p) = [p ∈ S_join] · Σ_f M(p, f) · [f ∈ S_free]`. A free-column
     /// restriction therefore needs a single-tile cube (`n²` counts) and is
     /// [`CubeRefusal::Tiled`] on a tiled one. Only a stored set may restrict,
-    /// never a set expression.
+    /// never a set expression. [`Cube::materialize_rows`] over a free-column
+    /// restriction is [`CubeRefusal::RestrictedMaterialize`]: building those
+    /// rows would read a row's value as an address into the set.
     ///
     /// Composing a restriction runs nothing. A column restricted twice is
     /// [`CubeRefusal::RestrictedTwice`]; store the intersection instead.
@@ -1831,13 +1839,21 @@ impl Cube {
         join: View,
     ) -> Result<Vec<(u64, u64, u64)>, CubeRefusal> {
         let ((l, lc), (r, rc)) = self.sides(join)?;
+        // A free-column restriction would need each row's free value read as
+        // an address into the set, which ADMISSION B does not admit (EXO-140).
+        // A join-column restriction is already in `keep` (the restricted
+        // support), so it needs no new read.
+        for (side, jc) in [(l, lc), (r, rc)] {
+            if side.only[1 - jc as usize].is_some() {
+                return Err(CubeRefusal::RestrictedMaterialize);
+            }
+        }
         let keep = &self.support(table, join)?;
         let views = self.views_under(table, &self.frame)?;
         let (rel_l, rel_r) = (self.lanes(l.rel)?, self.lanes(r.rel)?);
         // Right positions by join coordinate: `start[j]..start[j + 1]` of
         // `at` (a pointer table over the right relation's rows).
-        let (only_l, only_r) = (self.only_masks(l)?, self.only_masks(r)?);
-        let right: Vec<usize> = side_positions(keep, r, rel_r, rc, only_r).collect();
+        let right: Vec<usize> = side_positions(keep, r, rel_r, rc).collect();
         let jr = &rel_r.cols[rc as usize];
         let fr = &rel_r.cols[1 - rc as usize];
         let mut start = vec![0u32; self.n + 1];
@@ -1862,7 +1878,7 @@ impl Cube {
         };
         let (jl, fl) = (&rel_l.cols[lc as usize], &rel_l.cols[1 - lc as usize]);
         let mut out = Vec::new();
-        for i in side_positions(keep, l, rel_l, lc, only_l) {
+        for i in side_positions(keep, l, rel_l, lc) {
             let j = jl[i] as usize;
             for &ir in &at[start[j] as usize..start[j + 1] as usize] {
                 out.push((key(fl[i]), key(jl[i]), key(fr[ir as usize])));
@@ -1885,19 +1901,13 @@ fn side_positions<'a>(
     side: Side,
     rel: &'a Rel,
     jc: u8,
-    only: [Option<&'a [u64]>; 2],
 ) -> impl Iterator<Item = usize> + 'a {
     let fc = 1 - jc as usize;
     let (j, f) = (&rel.cols[jc as usize], &rel.cols[fc]);
     let bound = side.bound.map(|(_, v)| v);
-    let has = |m: &[u64], x: u32| {
-        m.get(x as usize / 64)
-            .is_some_and(|w| w >> (x % 64) & 1 == 1)
-    };
     (0..j.len())
-        .filter(move |&i| has(keep, j[i]))
+        .filter(move |&i| keep[j[i] as usize / 64] >> (j[i] % 64) & 1 == 1)
         .filter(move |&i| bound.is_none_or(|v| v == Some(f[i])))
-        .filter(move |&i| only[fc].is_none_or(|m| has(m, f[i])))
 }
 
 /// Bit `x` of a mask; a position past its words reads as 0.

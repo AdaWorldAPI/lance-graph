@@ -15,11 +15,17 @@ Other properties:
 - A free-column restriction needs a single-tile cube, because `M` holds `n²` counts. A tiled cube refuses it as `Tiled`.
 - Multiplicity is kept. A body's `Restrict` (EXO-457), by contrast, answers distinct witnesses.
 - Composing a restriction runs nothing.
-- Refusals: `RestrictedTwice`, unknown set, a join as the side, a bind on the join column.
+- Refusals: `RestrictedTwice`, unknown set, a join as the side, a bind on the join column, and `RestrictedMaterialize` (below).
 
 The first version of #2307 lowered the restriction onto `Filter::Semijoin` (a `Gather` of the set at each row's column value). That read was withdrawn as inadmissible under ADMISSION B ("a position derived from another relational column … is not admissible as a read address"; EXO-140). The owner chose the co-addressed rework.
 
-**One value-addressed read is new in this change,** in the edge terminal `materialize_rows`. The terminal and its `keep[j[i]]` read already existed. This change adds the free-set read `has(m, f[i])`, which checks a decoded row's free value against the set. It runs only in that terminal, where rows are built for download. Its classification under ADMISSION B is unresolved.
+**`materialize_rows` over a free-column restriction is refused (`CubeRefusal::RestrictedMaterialize`).** DECISION under ADMISSION B (`entries/2026-10-20-six-decisions.md` §1):
+- To build those rows, the terminal would have to test each decoded row's free value against the set (`has(m, f[i])`). That uses a value from a relation column as a read address.
+- §1 does not admit "a position derived from another relational column or table … as a read address". Its only exception is frozen-codebook decoding as representation translation that "does not become a relational lookup mechanism". A set-membership test is a relational lookup.
+- No text exempts a materialization terminal, and EXO-140 leaves these call sites unclassified. So the lookup was removed rather than admitted.
+- The terminal and its `keep[j[i]]` read predate this change and are unchanged.
+- A join-column restriction still materializes. It is carried by the restricted support (`keep`), so it needs no new read.
+- Counts over a refused view (`join_size`, `bag_count`, `column_counts`) are still answered.
 
 ## Measured
 
@@ -37,7 +43,7 @@ The first version of #2307 lowered the restriction onto `Filter::Semijoin` (a `G
 - the free-column set ignored in the fold;
 - the join-column mask ignored;
 - multiplicity read as presence;
-- `materialize_rows` ignoring the free restriction;
+- the `materialize_rows` refusal removed;
 - a tiled cube admitted;
 - the multiplicity lane not dropped when the relation changes (a restricted read after `add_edge` / `retire_edge` / `refold`).
 
@@ -47,6 +53,6 @@ The first version of #2307 lowered the restriction onto `Filter::Semijoin` (a `G
 2. and 3. **Free-column filter, pairs and occurrences:** a fold over the resident multiplicity lane at the law address. That is the "second lane of multiplicities beside the plane" from question 3.
 
 **OPEN:**
-- The caller stores the active ids as a set (`add_set`). Deriving that set from the property lane inside the terminal is not done.
-- Free-column restriction on a tiled cube is refused.
-- The free-set read `has(m, f[i])` that this change adds to `materialize_rows` is not classified (the terminal and its `keep[j[i]]` read predate it).
+- Deriving a restriction set from a registered predicate/property lane is future query-lowering work; #2307 accepts an already stored set.
+- The resident multiplicity lane is currently the single-tile `n²` representation; a tiled representation is separate work.
+- Materializing rows over a free-column restriction is refused; building them needs an admitted co-addressed row path, which is separate work.

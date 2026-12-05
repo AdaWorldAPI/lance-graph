@@ -212,14 +212,30 @@ fn either_side_may_carry_the_join_column_filter() {
 }
 
 #[test]
-fn materialized_rows_honour_the_restriction() {
+fn materializing_a_free_column_restriction_is_refused() {
+    // Filtering rows by a free-column restriction would read each row's free
+    // value as an address into the set (ADMISSION B; EXO-140). The view is
+    // refused for rows and still answered for counts.
     let mut f = fixture();
     let join = filtered_join(&mut f, 1);
-    let rows = f.cube.materialize_rows(&f.t, join).unwrap();
-    assert_eq!(rows.len() as i128, f.cube.join_size(&f.t, join).unwrap());
-    assert!(rows.iter().all(|&(_, r, p)| {
-        role_active((r & 0xFF_FFFF) as u32) && permission_active((p & 0xFF_FFFF) as u32)
-    }));
+    assert_eq!(
+        f.cube.materialize_rows(&f.t, join),
+        Err(CubeRefusal::RestrictedMaterialize)
+    );
+    assert_eq!(f.cube.join_size(&f.t, join), Ok(68));
+    // A join-column restriction is carried by the restricted support, which
+    // the terminal already reads, so its rows are built and agree with the
+    // count.
+    let ru = f.cube.scan(0).unwrap();
+    let bound = f.cube.bind(&f.t, ru, 0, global(USER, 1)).unwrap();
+    let left = f.cube.restrict(bound, 1, f.active_roles).unwrap();
+    let pr = f.cube.scan(1).unwrap();
+    let on_role = f.cube.join(left, 1, pr, 0).unwrap();
+    let rows = f.cube.materialize_rows(&f.t, on_role).unwrap();
+    assert_eq!(rows.len() as i128, f.cube.join_size(&f.t, on_role).unwrap());
+    assert!(rows
+        .iter()
+        .all(|&(_, r, _)| role_active((r & 0xFF_FFFF) as u32)));
 }
 
 #[test]
