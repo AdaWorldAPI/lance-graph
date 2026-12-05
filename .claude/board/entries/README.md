@@ -25,15 +25,17 @@ index row, (3) no duplicate entry id. Checks 1 and 2 are deliberately
 opposite directions; the stranding this convention prevents shows up in
 exactly one of them, never both.
 
-746 entries, 2026-08-06 .. 2026-12-04.
+748 entries, 2026-08-06 .. 2026-12-04.
 
 | date | entry id | finding | file |
 |---|---|---|---|
 | 2026-12-04 | `w-is-the-thought-git-lane` |  | [2026-12-04-w-is-the-thought-git-lane.md](2026-12-04-w-is-the-thought-git-lane.md) |
 | 2026-12-04 | `three-lane-ocr-cer` |  | [2026-12-04-three-lane-ocr-cer.md](2026-12-04-three-lane-ocr-cer.md) |
 | 2026-12-04 | `tflite-easyocr-ce64-certified-lanes` |  | [2026-12-04-tflite-easyocr-ce64-certified-lanes.md](2026-12-04-tflite-easyocr-ce64-certified-lanes.md) |
+| 2026-12-04 | `ontology-classview-binds-in-dt64` |  | [2026-12-04-ontology-classview-binds-in-dt64.md](2026-12-04-ontology-classview-binds-in-dt64.md) |
 | 2026-12-04 | `onnx-ocr-recognizer-lane` |  | [2026-12-04-onnx-ocr-recognizer-lane.md](2026-12-04-onnx-ocr-recognizer-lane.md) |
 | 2026-12-04 | `easyocr-reference-pipeline` |  | [2026-12-04-easyocr-reference-pipeline.md](2026-12-04-easyocr-reference-pipeline.md) |
+| 2026-12-04 | `easyocr-overlap-windows` |  | [2026-12-04-easyocr-overlap-windows.md](2026-12-04-easyocr-overlap-windows.md) |
 | 2026-12-04 | `cube-restrict-bag-semijoin-exo327` |  | [2026-12-04-cube-restrict-bag-semijoin-exo327.md](2026-12-04-cube-restrict-bag-semijoin-exo327.md) |
 | 2026-12-04 | `coresearch-thinking-strategies-on-lanes` |  | [2026-12-04-coresearch-thinking-strategies-on-lanes.md](2026-12-04-coresearch-thinking-strategies-on-lanes.md) |
 | 2026-12-04 | `coresearch-recipes-multichain` |  | [2026-12-04-coresearch-recipes-multichain.md](2026-12-04-coresearch-recipes-multichain.md) |

@@ -476,8 +476,22 @@ Plan: `.claude/plans/d-soc-fence-v1.md`. Plan only; nothing runs yet.
 | **D-TFLP-6** | op census on pinned real int8 models | Queued (NOT RUN) | per-model ops by verdict |
 | **D-TFLP-7** | one whole model end to end | Queued (NOT RUN) | output bit-identical to TFLM; load µs, memory, hot-path ns reported |
 | **D-TFLP-8** | domain-B Palette256:palette256 cosine tables (PZL-3) | Queued (NOT RUN) | PZL gates, EXO-132 k-hop closure |
-| **D-TFLP-LAB-2** | lab: three OCR lanes on native code (Tesseract LSTM, PaddleOCR ONNX polyfill, EasyOCR TFLite), CER on 70 page lines + 28 table cells | Shipped (#2301, #2305) | lines CER 0.0014 / 0 / 0.0210, cells 0.0815 / 0 / 0.0054 (Tesseract / Paddle / EasyOCR); EasyOCR full-stop errors depend on the crop margin and come from EasyOCR's own recognizer (same `:` in EasyOCR's pipeline, float or quantized, [entry](entries/2026-12-04-easyocr-reference-pipeline.md)); Paddle polyfill = ORT on 98 inputs; [entry](entries/2026-12-04-three-lane-ocr-cer.md) |
+| **D-TFLP-LAB-2** | lab: three OCR lanes on native code (Tesseract LSTM, PaddleOCR ONNX polyfill, EasyOCR TFLite), CER on 70 page lines + 28 table cells | Shipped (#2301, #2305) | lines CER 0.0014 / 0 / 0.0210, cells 0.0815 / 0 / 0.0054 (Tesseract / Paddle / EasyOCR); EasyOCR full-stop errors depend on the crop margin and come from EasyOCR's own recognizer (same `:` in EasyOCR's pipeline, float or quantized, [entry](entries/2026-12-04-easyocr-reference-pipeline.md)); Paddle polyfill = ORT on 98 inputs; [entry](entries/2026-12-04-three-lane-ocr-cer.md); wide lines in overlapping windows: 16 → 18 exact of 49, [entry](entries/2026-12-04-easyocr-overlap-windows.md) |
 | **D-TFLP-LAB-1** | lab: EasyOCR TFLite recognizer on native kernels, per-site CE64 certification registers over W lanes (`crates/tflite-harvest-probe`) | Shipped (#2299) | 38/38 sites exact; output 19,303/19,303 vs LiteRT `BUILTIN_REF` on 9 strata; 2 disable runs red; [entry](entries/2026-12-04-tflite-easyocr-ce64-certified-lanes.md) |
+
+## D-OCRL — OCR lanes as registered behaviour (2026-12-04)
+
+Plan: `.claude/plans/ocr-lanes-registered-behaviour-v1.md`.
+
+| D-id | Deliverable | Status | Gate |
+|---|---|---|---|
+| **D-OCRL-0** | plan + board rows | In PR | merged |
+| **D-OCRL-1** | TFLite op signatures as items of a behaviour lens; EasyOCR resolves every node through it | Queued (NOT RUN) | 38/38 sites resolve; output equal to the certified run on 9 strata |
+| **D-OCRL-2** | ONNX and TFLite lenses at `0xFFFF :: 0xF###` (after Q1) | Queued (NOT RUN) | `is_behaviour_lens` true |
+| **D-OCRL-3** | vote + label folds as a mask-RISC program over three result lanes | Queued (NOT RUN) | equal to `score_lanes.py` on 98 crops; disable run red |
+| **D-OCRL-4** | paperless `second_reading[lane]` registered, run over lent crop lanes | Queued (NOT RUN) | runs only below the guard; UNKNOWN never runs |
+| **D-OCRL-5** | voted reading as a resolver offer in `consistency.rs` | Queued (NOT RUN) | agreeing pair outranks a lone low-confidence reading |
+| **D-OCRL-6** | label mask to NSL neighbour selection | Queued (NOT RUN) | neighbours share the interned id |
 
 ## D-NAM — Native Algebra Methods × ONNX/TFLite/MLIR/SQL DTO crosswalk (2026-10-25)
 
