@@ -951,6 +951,9 @@ mod tests {
         dup.field_basis[2].predicate_iri = "x".to_string();
         twice.push(dup);
         assert!(replay(twice).unwrap_err().contains("two bases"));
+        let mut doubled = rows[..1].to_vec();
+        doubled[0].field_basis[1] = doubled[0].field_basis[0].clone();
+        assert!(replay(doubled).unwrap_err().contains("twice"));
     }
 
     fn proposal(uri: &str) -> MappingProposal {
