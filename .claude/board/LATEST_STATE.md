@@ -1,3 +1,11 @@
+## 2026-12-05 — Revert of #2315: `polyfill_family` and the ONNX address move are withdrawn
+
+### Current Contract Inventory — net delta
+
+- `lance_graph_contract::polyfill_family` is REMOVED (reverted, owner request). The entry below described it; it assigned `0xFFFE` (ONNX) and `0xFFFD` (TFLite) without an owner assignment and kept a second listing beside the DT64 `BindStore`. See `docs/architecture/classid-classview-classmethod-reconciliation.md` §7.
+- `tract-harvest-probe::registry`: `ONNX_LENS` is the lab `0x0F00` again (`ClassId`); the `Lens` type and the family check in `Registry::build` are removed.
+- Plan `ocr-lanes-registered-behaviour-v1.md` Q1 and STATUS_BOARD D-OCRL-0 / D-OCRL-2 return to their pre-#2315 text.
+
 ## 2026-12-05 — Global polyfill families: a public ledger for the left half `0xF000..=0xFFFF` (D-OCRL-2)
 
 ### Current Contract Inventory — net delta

@@ -42,17 +42,13 @@
 //! unregistered signature is UNKNOWN (D-SAG-6 F06), never "no behaviour":
 //! resolution refuses it.
 //!
-//! [`ONNX_LENS`] is the ONNX family's own polyfill lens, `0xFFFE :: 0xF000`
-//! (`lance_graph_contract::polyfill_family`): ONNX operators are a global
-//! pattern, not a minted OGAR concept, so the family is listed in the
-//! contract's public ledger instead of being minted in `ogar-vocab`.
-//! [`Registry::build`] refuses a lens no family admits; the earlier lab
-//! classid `0x0F00` (the Geo concept domain's floor) is one of them.
+//! [`ONNX_LENS`] is a **lab** classid, not an OGAR-minted concept. A
+//! production lens would be minted in OGAR and activated through
+//! `lance-graph-contract::hotplug`, with the items as its capabilities.
 
 use std::ops::RangeInclusive;
 
-use lance_graph_contract::class_view::WideFieldMask;
-use lance_graph_contract::polyfill_family;
+use lance_graph_contract::class_view::{ClassId, WideFieldMask};
 use ndarray::{ArrayD, Axis, IxDyn};
 
 use crate::source::{Attr, SourceNode};
@@ -156,18 +152,13 @@ pub struct AttrRule {
 /// Field positions per exposure block: one `WideFieldMask`.
 pub const MASK_BLOCK: usize = 256;
 
-/// A full classid read as a codebook lens (`left :: right`).
-pub type Lens = u32;
-
-/// The ONNX operator codebook: one lens over every item, the ONNX family's
-/// own polyfill lens (`0xFFFE_F000`).
-pub const ONNX_LENS: Lens =
-    polyfill_family::compose(polyfill_family::ONNX, polyfill_family::FAMILY_LENS);
+/// The lab classid of the ONNX operator codebook: one lens over every item.
+pub const ONNX_LENS: ClassId = 0x0F00;
 
 /// One codebook item: the lens it is read through and its position there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct MethodKey {
-    pub lens: Lens,
+    pub lens: ClassId,
     pub ordinal: u16,
 }
 
@@ -206,7 +197,7 @@ pub struct Registration {
 /// `relation_map` revision: a different table is a different frame.
 pub struct Registry {
     /// The codebook lens every item is read through.
-    pub lens: Lens,
+    pub lens: ClassId,
     pub version: u64,
     /// The lens-agnostic algebra addresses, by position.
     pub methods: Vec<Method>,
@@ -265,13 +256,9 @@ impl Registry {
     /// (by name) are one position, and every field is exposed.
     ///
     /// # Panics
-    /// If no global polyfill family admits `lens`
-    /// (`polyfill_family::admit`), if two drafts name one address with
-    /// different bodies or numerics, or the table outgrows its address widths.
-    pub fn build(lens: Lens, version: u64, drafts: Vec<(Method, Registration)>) -> Self {
-        if let Err(refusal) = polyfill_family::admit(lens) {
-            panic!("lens {lens:#010x} is not a family lens: {refusal:?}");
-        }
+    /// If two drafts name one address with different bodies or numerics, or
+    /// the table outgrows its address widths.
+    pub fn build(lens: ClassId, version: u64, drafts: Vec<(Method, Registration)>) -> Self {
         let mut methods: Vec<Method> = Vec::new();
         let mut regs = Vec::with_capacity(drafts.len());
         for (m, mut r) in drafts {
@@ -3402,33 +3389,6 @@ mod tests {
         assert_ne!(big.revision(), before);
         big.expose(599, true);
         assert_eq!(big.revision(), before);
-    }
-
-    /// The registry is read through the ONNX family's lens, which the public
-    /// family ledger admits as `onnx`.
-    #[test]
-    fn the_lens_is_the_onnx_family() {
-        assert_eq!(ONNX_LENS, 0xFFFE_F000);
-        assert_eq!(registry().lens, ONNX_LENS);
-        assert_eq!(
-            polyfill_family::admit(ONNX_LENS).map(|f| f.name),
-            Ok("onnx")
-        );
-    }
-
-    /// The old lab classid is refused by name: it is the Geo concept domain's
-    /// floor, not a family lens.
-    #[test]
-    #[should_panic(expected = "NotGlobal")]
-    fn the_old_lab_lens_is_refused() {
-        let _ = Registry::build(0x0F00, 1, Vec::new());
-    }
-
-    /// A family-range lens no ledger entry assigns is refused too.
-    #[test]
-    #[should_panic(expected = "Unlisted")]
-    fn an_unlisted_family_is_refused() {
-        let _ = Registry::build(0xF123_F000, 1, Vec::new());
     }
 
     #[test]
