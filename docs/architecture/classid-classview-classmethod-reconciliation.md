@@ -35,7 +35,7 @@ How each part of the schematic stands in today's code:
 | Right half `0000..EFFF` = Concept | Not implemented as such: the half carries the APP render prefix and the `0x1000` V3 marker | VERIFIED-IN-CODE; DOC | §1c item 2 |
 | OGAR / HotPlug → ClassView (structural semantics, compile time) | Implemented: `OgarAuthority`, `HOT_PLUG` consts, `resolve_hotplug` | VERIFIED-IN-CODE | §3a |
 | ClassView → BindStore (semantic basis) | Implemented: `register` reads the basis through `ClassView::fields` / `lens_fields` | VERIFIED-IN-CODE | §2, §3b |
-| BindStore → Quack / R2IL (bound executable behaviour) | Not observed. Quack binds fields with its own Binder; only a lab executor runs a BindStore method (relalg → mask-RISC) | mapper-reported; VERIFIED-IN-CODE (lab) | §3c, gaps G-c, G-d |
+| BindStore → Quack / R2IL (bound executable behaviour) | Implemented. `lance-graph-mailbox-lanes/src/act.rs`: `BindStore::admit_routed` → Quack lowers WHEN, mask-RISC runs it → DT64 binds `reads` → `lance_graph_r2il::binding` runs DO as R2IL folds through mask-RISC under an execution permit → owner write-back | VERIFIED-IN-CODE | §3c |
 | Global behaviour is an address property, not a registry | Holds for `is_behaviour_lens` and O2. Contradicted by the `FAMILIES` table of lance-graph#2315 and the list in OGAR#432 | VERIFIED-IN-CODE; AGENT (the tables) | §7 |
 | Addresses immutable, changed behaviour = new identity | Implemented in DT64 (`BehaviourImmutable`, `AlgebraImmutable`, D5) | VERIFIED-IN-CODE | §3b |
 
@@ -209,16 +209,18 @@ Registry authority. Grade: DOC, CURRENT-CONTRACT. lance-graph: `.claude/knowledg
 | Global algebra registration | `POLYFILL_LENS` is declared through `BindStore::declare_algebra`. `lens_fields` answers it. | VERIFIED-IN-CODE | lance-graph: `crates/lance-graph-r2il/src/polyfill.rs:44`, `:173` (doc), `:236` |
 | Call sites of `declare_algebra` | `crates/cg-beh-probe/src/fixture.rs:194` and `crates/dt64-admission-probe/src/fixture.rs:164`. Both are lab/probe crates. Tests also call it. | mapper-reported (call-site list); the two lines were not re-read | lance-graph: those paths |
 | XLOG | Declares its address in `declare`. | VERIFIED-IN-CODE | lance-graph: `crates/lance-graph-xlog/src/lens.rs` |
-| Method execution | LAB only (`foundry-parity-lab`, `publish = false`). "DT64 binds behaviour and executes nothing." The executor admits the `MethodRef`, binds exactly the method's `reads` (`borrow_all`, line 229), and lowers the WHEN guard (SetExpr) through relalg once per binding (`run_with_program`, line 264). It keeps the mask-RISC `Program`. `run` executes only that program (`execute_into`). | VERIFIED-IN-CODE | lance-graph: `crates/foundry-parity-lab/src/method.rs:1-20`, `:229`, `:264` |
+| Method execution (lab executor; the mailbox act path below is the other) | `foundry-parity-lab`, `publish = false`. "DT64 binds behaviour and executes nothing." The executor admits the `MethodRef`, binds exactly the method's `reads` (`borrow_all`, line 229), and lowers the WHEN guard (SetExpr) through relalg once per binding (`run_with_program`, line 264). It keeps the mask-RISC `Program`. `run` executes only that program (`execute_into`). | VERIFIED-IN-CODE | lance-graph: `crates/foundry-parity-lab/src/method.rs:1-20`, `:229`, `:264` |
 | R2IL procedures | Compiled Rust functions over `FoldDialect` (`select_lt`, `filter_lt`, `count`, `sum`, `group_sum`, `margin`, `is_null`, `in_u32`, ...). Each is a new provider build. `FoldDialect` invokes mask-RISC per terminal. | VERIFIED-IN-CODE | lance-graph: `crates/lance-graph-r2il/src/procs.rs` |
 | Quack binding | Quack `src/bind.rs` has its own Binder/Registrar (table name and width). No BindStore, MethodRef or hotplug reference in `bind.rs`. | mapper-reported (whole file not re-read by the orchestrator) | lance-graph: `crates/lance-graph-quack/src/bind.rs` |
 | Hotplug at execution | No step observed that consults hotplug / `OgarAuthority` before running a BindStore method. The lab executor conjoins an IAM stand-in at execution. Real IAM is gap G2. | VERIFIED-IN-CODE (lab executor only; other executors not searched) | lance-graph: `crates/foundry-parity-lab/src/method.rs:14-16` |
-| Quack ↔ BindStore link | Not observed. | UNKNOWN | — |
+| Quack ↔ BindStore link | Implemented in the mailbox act path: Quack lowers the admitted method's WHEN guard (step 2). Quack's own `bind.rs` Binder is a separate table binder. | VERIFIED-IN-CODE | lance-graph: `crates/lance-graph-mailbox-lanes/src/act.rs:1-25` |
+| BindStore → R2IL | `lance_graph_r2il::binding`: `prepare` resolves once (`BindStore::admit`, `resolve_algebra`, effects to opcodes under `POLYFILL_LENS` or OGAR's R2IL fold reading), `run` executes the bound plan hot, requires an `ExecPermit` for the exact `MethodRef`. `binding_native.rs` keeps the finalized mask-RISC programs and runs only those. | VERIFIED-IN-CODE | lance-graph: `crates/lance-graph-r2il/src/binding.rs:1-60`, `crates/lance-graph-r2il/src/binding_native.rs:1-25` |
+| Full ON / WHEN / DO / write-back | `act.rs`: (1) `BindStore::admit_routed`; (2) WHEN lowered by Quack, run by mask-RISC over lent columns; (3) operands bound through DT64 over `reads` only; (4) DO through `lance_graph_r2il::binding` with the guard mask as gate plane and an execution permit; (5) write-back through the owner's cycle-aware `MailboxSoA::write_row`; (6) changed columns become the next ON. | VERIFIED-IN-CODE | lance-graph: `crates/lance-graph-mailbox-lanes/src/act.rs:1-25` |
 
 New primitive versus new composition.
 
 - A new primitive is a new mask-RISC op, polyfill word or R2IL procedure. It is code plus a provider build. Polyfill words are positions in a compiled table. Procedures are Rust functions. Grade: VERIFIED-IN-CODE.
-- A new composition is a `MethodBinding` (reads, guard SetExpr, effects) registered in BindStore. Lowering reuses relalg and mask-RISC. Grade: VERIFIED-IN-CODE in the lab executor (`foundry-parity-lab/src/method.rs:264`); no production executor observed (G-d).
+- A new composition is a `MethodBinding` (reads, guard SetExpr, effects) registered in BindStore. WHEN is lowered by Quack or relalg to mask-RISC; DO effects bind to existing polyfill words / R2IL opcodes. Grade: VERIFIED-IN-CODE (`lance-graph-mailbox-lanes/src/act.rs`, `lance-graph-r2il/src/binding.rs`; lab: `foundry-parity-lab/src/method.rs:264`).
 - Consumer-domain compositions converted from OGAR `ActionDef`s pass through `resolve_hotplug`. Grade: VERIFIED-IN-CODE. OGAR: `crates/ogar-action-handler/src/dt64.rs:942`.
 - Compositions registered directly in BindStore by lance-graph code do not pass through it. DT64 holds the authority per D13'' and D15''. Grade: DOC, PROPOSED.
 - Evidence that a new composition must propagate through ogar-vocab, lance-graph-ogar and hotplug: none found. Grade: UNKNOWN.
@@ -246,8 +248,8 @@ Existing free functions: `classid_canon`, `classid_custom`, `split_classid`, `co
 |---|---|---|
 | G-a | Terminology. Left half is "concept/canon" in code and "ClassId (Domain:AppId)" for the owner. Right half is "custom/render" in code and "ConceptId/Method" for the owner. The representation works. The names drift. | DOC, VERIFIED-IN-CODE (see §1c) |
 | G-b | Placement of apps. Render prefix (right) versus Domain::AppId (left). See §1c item 3. Already recorded as an open question at flip plan line 80 (Phase-2 checkpoint). | DOC |
-| G-c | Quack is not bound to BindStore. Observed. Whether it is required: UNKNOWN. | mapper-reported; UNKNOWN |
-| G-d | No production executor for BindStore methods. Only the lab executor was observed. `method.rs` says DT64 executes nothing. | VERIFIED-IN-CODE |
+| G-c | ~~Quack is not bound to BindStore.~~ WITHDRAWN: the mailbox act path lowers an admitted method's WHEN through Quack (§3c). The first draft searched only Quack's `bind.rs`. | VERIFIED-IN-CODE |
+| G-d | ~~No production executor for BindStore methods.~~ WITHDRAWN: `lance-graph-mailbox-lanes` (`act.rs`) and `lance-graph-r2il` (`binding.rs`, `binding_native.rs`) execute admitted BindStore methods. DT64 itself executes nothing, by design. Both crates are `publish = false`. | VERIFIED-IN-CODE |
 
 ## 6. Compatibility constraints and falsifiers
 
