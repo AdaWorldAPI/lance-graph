@@ -20,7 +20,6 @@
 //! owners'. This module shows the ONNX instance already factors into them.
 use crate::registry::{Fact, MethodKey, Registration, Registry};
 use crate::source::SourceInventory;
-use lance_graph_contract::class_view::ClassId;
 use std::collections::{BTreeMap, HashMap};
 
 /// `node position → (lens, ordinal)`, sparse. `version` digests the
@@ -37,7 +36,10 @@ pub enum Unresolved {
     /// No route at this position: UNKNOWN, never "no behaviour".
     Route { node: usize },
     /// Routed through a lens this store does not read.
-    Lens { node: usize, lens: ClassId },
+    Lens {
+        node: usize,
+        lens: crate::registry::Lens,
+    },
     /// The lens is right but holds no item at this ordinal.
     Item { node: usize, key: MethodKey },
 }

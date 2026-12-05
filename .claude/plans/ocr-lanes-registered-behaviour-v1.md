@@ -102,7 +102,7 @@ Tests first in every row; each gate is a falsifier with a disable run.
 |---|---|---|
 | D-OCRL-0 | this plan, board rows | merged |
 | D-OCRL-1 | TFLite op signatures as items of a behaviour lens (the `registry.rs` shape), EasyOCR resolving every node through it | 38/38 sites resolve; output equal to the certified run on all 9 strata; an unregistered signature refused by name |
-| D-OCRL-2 | both lenses at `0xFFFF :: 0xF###` under one minted address (after Q1) | `is_behaviour_lens` true; old lab classid refused |
+| D-OCRL-2 | ONNX at `0xFFFE :: 0xF000`, TFLite at `0xFFFD :: 0xF000`, in the contract's public family ledger (Q1 decided) | `is_behaviour_lens` true; old lab classid refused; ONNX done in the family-ledger PR, TFLite with D-OCRL-1 |
 | D-OCRL-3 | the vote and label folds as a mask-RISC program over three result lanes | on the 98 measured crops the agreement mask holds on exactly the crops `score_lanes.py` counts as agreeing (67/70 lines, 27/28 cells), each picked reading equals its agreeing pair, and the 4 crops with no agreeing pair stay open (no fallback lane inside the fold); disable: drop `ab` and the full-stop crops reappear |
 | D-OCRL-4 | paperless `second_reading[lane]` registered and run over lent crop lanes | runs only on crops below the guard; UNKNOWN confidence never runs |
 | D-OCRL-5 | voted reading as a resolver offer in `consistency.rs` | an agreeing pair outranks a lone low-confidence reading; a three-way split stays open |
@@ -112,8 +112,17 @@ Folds are reported in ns per crop, at most µs per batch.
 
 ## 4. Open decisions (owner)
 
-- **Q1** Which address do the operator lenses get: mint in OGAR under
-  `0xFFFF :: 0xF###`, or keep the lab `0x0F00` until a consumer needs it?
+- **Q1** ~~Which address do the operator lenses get?~~ DECIDED (owner,
+  2026-12-05): the left half `0xF000..=0xFFFF` names a global polyfill
+  family (`0xFFFF` core: mask-RISC, relalg; `0xF000..=0xFFFE` other global
+  patterns such as ONNX, TensorFlow, work time, doc-ir, RBAC, tickets). A
+  minted concept below `0xF000` is for one consumer only (zammad-rs,
+  odoo-rs, the OCR recognizers on `0x08XX`), minted in OGAR and pulled
+  through hotplug. Families used inside lance-graph are not minted in
+  `ogar-vocab`; in return their behaviour is public, and access is decided
+  by the calling consumer's RBAC. Ledger:
+  `lance_graph_contract::polyfill_family` (`0xFFFF` core, `0xFFFE` ONNX,
+  `0xFFFD` TFLite).
 - **Q2** How a recognizer graph is a registered method. Read
   `d-dt64-5-native-method-onnx-timeseries-v1.md` before proposing anything.
 - **Q3** Paddle's per-width pinning without Python: pin shapes in Rust at

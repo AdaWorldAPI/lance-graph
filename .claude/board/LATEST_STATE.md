@@ -1,3 +1,10 @@
+## 2026-12-05 — Global polyfill families: a public ledger for the left half `0xF000..=0xFFFF` (D-OCRL-2)
+
+### Current Contract Inventory — net delta
+
+- `lance_graph_contract::polyfill_family`: `PolyfillFamily { left, name, scope }` with `lens()`; `FAMILIES` (append-only ledger: `CORE` `0xFFFF`, `ONNX` `0xFFFE`, `TFLITE` `0xFFFD`); `GLOBAL_FAMILY_FLOOR` = `0xF000`; `FAMILY_LENS` = `0xF000`; `is_global_family`, `family`, `admit(classid) -> Result<&PolyfillFamily, FamilyRefusal>` (`NotGlobal` / `Unlisted` / `NotBehaviour`); `compose(left, right)`. A test fails if any concept domain is assigned in the family range.
+- `tract-harvest-probe::registry`: `ONNX_LENS` is `0xFFFE_F000` (was the lab `0x0F00`, the Geo domain's floor); `Lens = u32`; `Registry::build` refuses a lens no family admits.
+
 ## 2026-12-04 — W is the thought-git lane, one edge per thought; divergence resolver (PR #2289)
 
 ### Current Contract Inventory — net delta
