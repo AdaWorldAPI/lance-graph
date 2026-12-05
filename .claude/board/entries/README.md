@@ -25,10 +25,11 @@ index row, (3) no duplicate entry id. Checks 1 and 2 are deliberately
 opposite directions; the stranding this convention prevents shows up in
 exactly one of them, never both.
 
-748 entries, 2026-08-06 .. 2026-12-04.
+749 entries, 2026-08-06 .. 2026-12-05.
 
 | date | entry id | finding | file |
 |---|---|---|---|
+| 2026-12-05 | `tflite-int8-dot-on-codec9` |  | [2026-12-05-tflite-int8-dot-on-codec9.md](2026-12-05-tflite-int8-dot-on-codec9.md) |
 | 2026-12-04 | `w-is-the-thought-git-lane` |  | [2026-12-04-w-is-the-thought-git-lane.md](2026-12-04-w-is-the-thought-git-lane.md) |
 | 2026-12-04 | `three-lane-ocr-cer` |  | [2026-12-04-three-lane-ocr-cer.md](2026-12-04-three-lane-ocr-cer.md) |
 | 2026-12-04 | `tflite-easyocr-ce64-certified-lanes` |  | [2026-12-04-tflite-easyocr-ce64-certified-lanes.md](2026-12-04-tflite-easyocr-ce64-certified-lanes.md) |
