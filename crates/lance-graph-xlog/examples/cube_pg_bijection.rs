@@ -26,8 +26,13 @@
 //! 4. **The join as a bag count:** `Cube::join_size` per user (bind on the
 //!    user, join on the role) must equal PostgreSQL's `count(*)` of the
 //!    same join, with no row built.
-//! 5. The filtered form (`roles.active`, `permissions.active`) cannot be put
-//!    to the cube today (EXO-327) and is recorded as UNSUPPORTED, not skipped.
+//! 5. **The filtered join** (`roles.active AND permissions.active`, EXO-327):
+//!    the active roles and permissions are stored sets, the left side is
+//!    restricted on the role and the right side on the permission
+//!    (`Cube::restrict`, folded co-addressed over the relation's resident
+//!    multiplicities, with no lane value used as a read address), and
+//!    `join_size` per user must equal PostgreSQL's `count(*)`, duplicates
+//!    included. The relations enter the cube once, unfiltered.
 //!
 //! Disables, each of which must FAIL against PostgreSQL:
 //! - **local as key:** a cell is spelled with its local coordinate, not
@@ -35,7 +40,9 @@
 //! - **swapped coordinate:** cells are decoded through a pointer table with two
 //!   entries swapped (`global(local(g)) == g` broken for one pair);
 //! - **relation read as a set:** the duplicate pairs are dropped before the
-//!   cube is built, so the bag join counts existence.
+//!   cube is built, so the bag join counts existence;
+//! - **restriction dropped:** the filtered statement is answered by the
+//!   unrestricted join.
 //!
 //! ```text
 //! PGHOST=<socket dir> PGUSER=<user> PGDATABASE=postgres \
@@ -53,7 +60,7 @@ use lance_graph_dt64::{BindStore, ClassSchema, Extent, LaneRequest, RouteAt, Sch
 use lance_graph_mask_risc::LaneRef;
 use lance_graph_xlog::cube::{Cube, CubeLanes};
 use pg_parity_harness::{
-    check, Answer, Case, Cell, Diff, Order, Outcome, Pg, Refusal, Report, Row, Rows, Skip,
+    check, Answer, Case, Cell, Diff, Order, Outcome, Pg, Report, Row, Rows, Skip,
 };
 
 const TILE: u32 = 7;
@@ -299,6 +306,40 @@ fn join_counts(cube: &mut Cube, t: &MapTable) -> Answer {
     })
 }
 
+/// The filtered statement per user: the role restricted on the left side,
+/// the permission on the right. With `restricted == false` the restrictions
+/// are left off (the disable).
+fn filtered_counts(cube: &mut Cube, t: &MapTable, restricted: bool) -> Answer {
+    let roles: Vec<u32> = (1..=12u32)
+        .filter(|r| !r.is_multiple_of(4))
+        .map(|r| global(ROLE, r))
+        .collect();
+    let perms: Vec<u32> = (1..=20u32)
+        .filter(|p| !p.is_multiple_of(5))
+        .map(|p| global(PERMISSION, p))
+        .collect();
+    let active_roles = cube.add_set(t, &roles).expect("active roles");
+    let active_perms = cube.add_set(t, &perms).expect("active permissions");
+    let rows = (1..=6u32)
+        .map(|k| {
+            let ru = cube.scan(0).expect("scan");
+            let mut left = cube.bind(t, ru, 0, global(USER, k)).expect("bind");
+            let mut right = cube.scan(1).expect("scan");
+            if restricted {
+                left = cube.restrict(left, 1, active_roles).expect("restrict");
+                right = cube.restrict(right, 1, active_perms).expect("restrict");
+            }
+            let join = cube.join(left, 1, right, 0).expect("join");
+            let n = cube.join_size(t, join).expect("join size");
+            vec![Some(k.to_string()), Some(n.to_string())]
+        })
+        .collect();
+    Answer::Rows(Rows {
+        types: vec!["integer".into(), "bigint".into()],
+        rows,
+    })
+}
+
 fn cells_to_pairs(rows: &[Row]) -> Vec<(u32, u32)> {
     rows.iter()
         .map(|r| {
@@ -509,13 +550,22 @@ fn main() {
     };
     let gate_join = check(&pg, &mut report, &join_case, || join_counts(&mut cube, &t));
 
-    // 5. The filtered join: not expressible on a cube side today.
-    report.record(
-        "join size per user, active roles and permissions",
-        Outcome::Unsupported(Refusal {
-            feature: "join-side-property-filter",
-            detail: "a cube side cannot filter on a property of the joined row (EXO-327)".into(),
-        }),
+    // 5. The filtered join: both restrictions inside the cube (EXO-327).
+    let filtered_sql = "SELECT u.id, count(p.id) FROM generate_series(1, 6) u(id) \
+                        LEFT JOIN (roles_users ru \
+                          JOIN roles r ON r.id = ru.role_id AND r.active \
+                          JOIN permissions_roles pr ON pr.role_id = ru.role_id \
+                          JOIN permissions p ON p.id = pr.permission_id AND p.active) \
+                        ON ru.user_id = u.id GROUP BY u.id";
+    let gate_filtered = check(
+        &pg,
+        &mut report,
+        &Case {
+            name: "join size per user, active roles and permissions",
+            sql: filtered_sql,
+            order: Order::Unordered,
+        },
+        || filtered_counts(&mut cube, &t, true),
     );
 
     // Disables.
@@ -575,6 +625,17 @@ fn main() {
         || join_counts(&mut set_cube, &t),
     );
 
+    let unrestricted = check(
+        &pg,
+        &mut report,
+        &Case {
+            name: "DISABLE restriction dropped",
+            sql: filtered_sql,
+            order: Order::Unordered,
+        },
+        || filtered_counts(&mut cube, &t, false),
+    );
+
     println!("PostgreSQL {}", pg.version());
     println!(
         "ids {} (6 users, 12 roles, 20 permissions); roles_users {} rows, permissions_roles {} rows",
@@ -600,6 +661,11 @@ fn main() {
         "outbound equals PostgreSQL for both relations"
     );
     assert_eq!(gate_join, Outcome::Pass, "the bag join equals PostgreSQL");
+    assert_eq!(
+        gate_filtered,
+        Outcome::Pass,
+        "the restricted bag join equals PostgreSQL"
+    );
     assert_eq!(outbound_lookups, 0, "outbound reads only the pointer table");
     assert!(
         inbound_equal,
@@ -630,5 +696,9 @@ fn main() {
         detected(&as_set),
         "relation as a set not detected: {as_set:?}"
     );
-    assert_eq!((pass, fail, unsupported), (3, 3, 1));
+    assert!(
+        detected(&unrestricted),
+        "dropped restriction not detected: {unrestricted:?}"
+    );
+    assert_eq!((pass, fail, unsupported), (4, 4, 0));
 }
