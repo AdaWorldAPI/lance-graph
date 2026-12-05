@@ -1,7 +1,9 @@
 //! Tiny recipes that pin a recipe's ordering, which is its configuration:
 //!
-//! - the fields it reads are a set of `ClassView` field positions that does
-//!   not depend on statement order;
+//! - the fields it reads are a set of `ClassView` field positions, kept in
+//!   ascending order; reordering statements that only read leaves it
+//!   unchanged, but an assignment that rebinds a path changes which field a
+//!   later statement reads, so the set can follow statement order there;
 //! - its outputs come in name order (VRL's object key order), whatever the
 //!   order of the statements that assign them, and `Rows` columns follow it;
 //! - statement order decides what a path reads (VRL mutates the event in

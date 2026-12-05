@@ -39,9 +39,9 @@ that `RegistryClassView` plugs into a `BindStore` and VRL. Its field sets
 are supplied by hand on an empty registry; nothing there comes from RDF/OWL.
 
 OPEN:
-- An OWL class's ordered field list (its properties by `rdfs:domain`, in a
-  stable order) is not enumerated; `RegistryClassView` takes it from the
-  caller. That is what would make the ontology the source of a recipe's
-  ordering.
+- ⊘ 2026-12-05: the ordered field list is now carried, see
+  `2026-12-05-ontology-field-basis-register-law.md`. Not by `rdfs:domain`
+  (unordered in OWL; never a register order) but by an explicit ordered
+  declaration (the OGIT attribute lists), checked by the append path.
 - Quack's `Binder` (table catalog, validity plane, codebook) is the source's,
   not the ontology's; not wired here.
