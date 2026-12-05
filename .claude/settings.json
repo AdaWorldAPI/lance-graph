@@ -85,17 +85,15 @@
       "Bash(ls:*)",
       "Bash(wc:*)",
       "Bash(grep:*)",
+      "Bash(rg:*)",
       "Bash(find:*)",
       "Bash(mkdir:*)",
       "Bash(cat:*)",
       "Bash(diff:*)",
-      "Bash(rg:*)",
       "Bash(head:*)",
       "Bash(tail:*)",
       "Bash(sort:*)",
       "Bash(uniq:*)",
-      "Bash(awk:*)",
-      "Bash(sed:*)",
       "Bash(test:*)",
       "Bash(echo:*)",
       "Bash(printf:*)",
@@ -213,7 +211,7 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Grep|Bash|Edit|Write|MultiEdit",
+        "matcher": "Grep|Read|Bash|Edit|Write|MultiEdit",
         "hooks": [
           {
             "type": "command",
@@ -240,6 +238,28 @@
           {
             "type": "command",
             "command": "bash .claude/hooks/post-compact.sh"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash .claude/hooks/read-after-search-stop.sh"
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash .claude/hooks/read-after-search-stop.sh"
           }
         ]
       }
