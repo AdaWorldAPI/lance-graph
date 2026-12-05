@@ -6,13 +6,15 @@ use std::path::Path;
 
 use lance_graph_contract::epistemic_state5::Certification3;
 use lance_graph_tflite::certify::{
-    certify_sites, compare, graph_output, intervene, plan, run_plan,
+    certify_sites, compare, graph_output, intervene, observable_outputs, plan, plan_resident,
+    run_plan, run_plan_counted,
 };
 use lance_graph_tflite::exec::Prepared;
 use lance_graph_tflite::fixtures::{load_stratum, strata_dirs};
 use lance_graph_tflite::kernels::{Config, Rounding};
 use lance_graph_tflite::lanes::Lane;
 use lance_graph_tflite::model::{decode, Builtin};
+use lance_graph_tflite::resident::Transitions;
 
 #[test]
 #[ignore = "needs fixtures/easyocr (tools/oracle.py)"]
@@ -96,6 +98,76 @@ fn the_certified_plan_reproduces_the_reference_and_each_choice_is_load_bearing()
             s.tensors[out].as_ref().unwrap(),
         );
         assert_eq!(c.equal, c.total, "{}: output", d.display());
+    }
+
+    // Resident Codec9: W6 (double) is exact at every conv, pool, data
+    // movement, QUANTIZE and DEQUANTIZE site; W7 (single) at every FC.
+    for r in &regs {
+        let want = match r.op {
+            Builtin::Conv2d
+            | Builtin::MaxPool2d
+            | Builtin::AveragePool2d
+            | Builtin::Transpose
+            | Builtin::Reshape
+            | Builtin::Dequantize => Some(Lane::ResidentDouble),
+            Builtin::FullyConnected => Some(Lane::ResidentSingle),
+            _ => None,
+        };
+        if let Some(l) = want {
+            assert_eq!(
+                r.exact() >> l.w() & 1,
+                1,
+                "site {} {:?}: {l:?} exact",
+                r.site,
+                r.op
+            );
+        }
+    }
+    let resident: Vec<Lane> = plan_resident(&regs)
+        .into_iter()
+        .map(|c| c.expect("every site has an exact lane"))
+        .collect();
+    let observable: Vec<usize> = (0..model.subgraphs[0].ops.len())
+        .flat_map(|oi| observable_outputs(&p, oi))
+        .collect();
+    let mut forced = resident.clone();
+    forced[4] = Lane::Double; // a MaxPool between two resident convs
+    for (d, s) in dirs.iter().zip(&strata) {
+        let x = s.tensors[input].clone().unwrap();
+        let (vals, t) = run_plan_counted(&p, &resident, x.clone()).expect("resident run");
+        // Identical externally observable computation: every tensor the
+        // reference exposes, not only the output.
+        for &ti in &observable {
+            if let (Some(got), Some(want)) = (vals[ti].as_ref(), s.tensors[ti].as_ref()) {
+                let c = compare(got, want);
+                assert_eq!(c.equal, c.total, "{}: tensor {ti}", d.display());
+            }
+        }
+        // Residency: one encode (the first conv reads MUL's int8 codes) and
+        // one decode per WHILE that takes a resident tensor.
+        assert_eq!(
+            t,
+            Transitions {
+                encodes: 1,
+                decodes: 2
+            },
+            "{}",
+            d.display()
+        );
+        // Can fire: a non-resident lane inside the chain costs a decode and
+        // a re-encode, and the output does not change.
+        let (fv, ft) = run_plan_counted(&p, &forced, x).expect("forced run");
+        assert_eq!(
+            ft,
+            Transitions {
+                encodes: 2,
+                decodes: 3
+            },
+            "{}",
+            d.display()
+        );
+        let c = compare(fv[out].as_ref().unwrap(), s.tensors[out].as_ref().unwrap());
+        assert_eq!(c.equal, c.total, "{}: forced output", d.display());
     }
 
     // Interventions: can fire (some site promoted) and can stay silent (some

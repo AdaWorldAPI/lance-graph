@@ -29,6 +29,14 @@ pub trait Hook {
     }
     /// Called with every operator's outputs.
     fn observe(&mut self, _site: Site, _op: &Op, _outs: &[Value]) {}
+    /// Whether this hook's kernels read resident Codec9 lanes. When `false`,
+    /// a resident input is decoded into int8 codes before the hook or the
+    /// reference kernel sees it.
+    fn resident(&self) -> bool {
+        false
+    }
+    /// Told of every decode the interpreter performs on the hook's behalf.
+    fn decoded(&mut self, _n: usize) {}
 }
 
 /// The hook that does nothing: the reference lane.
@@ -138,17 +146,40 @@ impl<'m> Prepared<'m> {
         let outs = if op.op == Builtin::While {
             self.run_while(si, oi, op, &value_of, hook)?
         } else {
+            // A hook that does not read resident lanes gets int8 codes.
+            let decoded: Vec<Option<Value>> = if hook.resident() {
+                Vec::new()
+            } else {
+                op.inputs
+                    .iter()
+                    .map(|&i| {
+                        (i >= 0)
+                            .then(|| value_of(i as usize).and_then(Value::decoded))
+                            .flatten()
+                    })
+                    .collect()
+            };
+            let n = decoded.iter().flatten().count();
+            if n > 0 {
+                hook.decoded(n);
+            }
             let ins: Vec<Option<Operand>> = op
                 .inputs
                 .iter()
-                .map(|&i| {
+                .enumerate()
+                .map(|(k, &i)| {
                     if i < 0 {
                         Ok(None)
                     } else {
                         let ti = i as usize;
-                        let value = value_of(ti).ok_or_else(|| {
-                            KernelError(format!("subgraph {si} op {oi}: tensor {ti} has no value"))
-                        })?;
+                        let value = match decoded.get(k).and_then(Option::as_ref) {
+                            Some(d) => d,
+                            None => value_of(ti).ok_or_else(|| {
+                                KernelError(format!(
+                                    "subgraph {si} op {oi}: tensor {ti} has no value"
+                                ))
+                            })?,
+                        };
                         Ok(Some(Operand {
                             value,
                             tensor: &g.tensors[ti],
@@ -191,10 +222,18 @@ impl<'m> Prepared<'m> {
             .inputs
             .iter()
             .map(|&i| {
-                value_of(i as usize).cloned().ok_or_else(|| {
+                let v = value_of(i as usize).ok_or_else(|| {
                     KernelError(format!(
                         "subgraph {si} op {oi}: WHILE input {i} has no value"
                     ))
+                })?;
+                // Loop state enters the cond and body subgraphs as int8 codes.
+                Ok(match v.decoded() {
+                    Some(d) => {
+                        hook.decoded(1);
+                        d
+                    }
+                    None => v.clone(),
                 })
             })
             .collect::<KResult<_>>()?;

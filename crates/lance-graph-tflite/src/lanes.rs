@@ -10,6 +10,15 @@
 //! | 3 | [`Lane::Lut`] | W1, with every unary int8 operator as a 256-entry table applied by `ndarray::simd::lut_u8` |
 //! | 4 | [`Lane::SimdFc`] | W1, with f32 FULLY_CONNECTED on `ndarray::simd::matmul_f32_batched` |
 //! | 5 | [`Lane::Lut9`] | W1, with every unary int8 operator whose table is odd evaluated by `ndarray::simd::lut9` on the sign-magnitude form |
+//! | 6 | [`Lane::ResidentDouble`] | int8 activations resident as Codec9 lanes ([`crate::resident`]), double rounding |
+//! | 7 | [`Lane::ResidentSingle`] | the same, single rounding |
+//!
+//! The resident lanes realize CONV_2D, FULLY_CONNECTED, the two pools,
+//! QUANTIZE (from f32, or out of resident lanes), DEQUANTIZE, TRANSPOSE and
+//! RESHAPE on Codec9 lanes: their outputs stay resident, and the next
+//! operator in the same lane reads them without a conversion. Every other
+//! operator gets its resident inputs decoded into int8 codes, and each
+//! decode or encode is counted ([`Transitions`]).
 //!
 //! A lane that changes nothing at a site (W3 where no unary int8 operator
 //! runs, W4 where no f32 FC runs) is not judged there: absence, never a
@@ -17,12 +26,19 @@
 
 use std::collections::HashMap;
 
-use ndarray::simd::{lut9, lut_u8, matmul_f32_batched};
+use ndarray::simd::{lut9, lut_u8};
+// `matmul_f32_batched` is exported on x86_64 only; elsewhere W4 is not judged.
+#[cfg(target_arch = "x86_64")]
+use ndarray::simd::matmul_f32_batched;
+#[cfg(target_arch = "x86_64")]
 use ndarray::{ArrayView3, ArrayViewMut3};
 
 use crate::exec::{Hook, Site};
 use crate::kernels::{self, Config, Operand, Rounding};
-use crate::model::{Act, Builtin, DType, Op, Options, Tensor};
+#[cfg(target_arch = "x86_64")]
+use crate::model::{Act, Options};
+use crate::model::{Builtin, DType, Op, Tensor};
+use crate::resident::{self, Transitions};
 use crate::value::{err, Data, KResult, KernelError, Value};
 
 /// A candidate realization. The discriminant is its W lane.
@@ -33,15 +49,19 @@ pub enum Lane {
     Lut = 3,
     SimdFc = 4,
     Lut9 = 5,
+    ResidentDouble = 6,
+    ResidentSingle = 7,
 }
 
 impl Lane {
-    pub const ALL: [Lane; 5] = [
+    pub const ALL: [Lane; 7] = [
         Lane::Double,
         Lane::Single,
         Lane::Lut,
         Lane::SimdFc,
         Lane::Lut9,
+        Lane::ResidentDouble,
+        Lane::ResidentSingle,
     ];
 
     /// The W lane (1..=63).
@@ -54,9 +74,17 @@ impl Lane {
     #[must_use]
     pub const fn rounding(self) -> Rounding {
         match self {
-            Lane::Single => Rounding::Single,
-            Lane::Double | Lane::Lut | Lane::SimdFc | Lane::Lut9 => Rounding::Double,
+            Lane::Single | Lane::ResidentSingle => Rounding::Single,
+            Lane::Double | Lane::Lut | Lane::SimdFc | Lane::Lut9 | Lane::ResidentDouble => {
+                Rounding::Double
+            }
         }
+    }
+
+    /// Whether the lane keeps int8 activations resident as Codec9 lanes.
+    #[must_use]
+    pub const fn is_resident(self) -> bool {
+        matches!(self, Lane::ResidentDouble | Lane::ResidentSingle)
     }
 }
 
@@ -240,6 +268,7 @@ fn lut_eval(
 }
 
 /// f32 FULLY_CONNECTED on `ndarray::simd::matmul_f32_batched`.
+#[cfg(target_arch = "x86_64")]
 fn simd_fc(
     op: &Op,
     ins: &[Option<Operand>],
@@ -306,6 +335,81 @@ fn simd_fc(
     }])
 }
 
+/// An int8 or resident operand.
+fn int_or_resident(o: Option<&Operand>) -> bool {
+    o.is_some_and(|o| matches!(o.value.data, Data::I8(_) | Data::C9(_)))
+}
+
+/// A resident operand.
+fn is_resident(o: Option<&Operand>) -> bool {
+    o.is_some_and(|o| matches!(o.value.data, Data::C9(_)))
+}
+
+/// The resident realization of `op`, or `None` when the lane has none for it.
+fn resident_eval(
+    op: &Op,
+    ins: &[Option<Operand>],
+    outs: &[&Tensor],
+    r: Rounding,
+    t: &mut Transitions,
+) -> Option<KResult<Vec<Value>>> {
+    let x = ins.first().and_then(Option::as_ref);
+    let one = |v: KResult<Value>| v.map(|v| vec![v]);
+    let out0 = outs.first().copied()?;
+    let w = || ins[1].as_ref().expect("weights");
+    let bias = || ins.get(2).and_then(Option::as_ref);
+    Some(match op.op {
+        Builtin::Conv2d if int_or_resident(x) => {
+            one(resident::conv2d(x?, w(), bias(), out0, &op.options, r, t))
+        }
+        Builtin::FullyConnected if int_or_resident(x) => one(resident::fully_connected(
+            x?,
+            w(),
+            bias(),
+            out0,
+            &op.options,
+            r,
+            t,
+        )),
+        Builtin::MaxPool2d | Builtin::AveragePool2d if int_or_resident(x) => one(resident::pool(
+            x?,
+            out0,
+            &op.options,
+            op.op == Builtin::MaxPool2d,
+            t,
+        )),
+        Builtin::Quantize
+            if x.is_some_and(|o| matches!(o.value.data, Data::F32(_) | Data::C9(_)))
+                && matches!(out0.dtype, DType::I8 | DType::U8) =>
+        {
+            if matches!(x?.value.data, Data::F32(_)) && out0.dtype != DType::I8 {
+                return None;
+            }
+            one(resident::quantize(x?, out0, r))
+        }
+        // Data movement and DEQUANTIZE run on lanes that are already
+        // resident; encoding int8 here would add a transition the reference
+        // does not need (inside a WHILE body, one per loop step).
+        Builtin::Dequantize if is_resident(x) => one(resident::dequantize(x?)),
+        Builtin::Transpose | Builtin::Reshape if is_resident(x) => {
+            kernels::eval(op, ins, outs, Config { rounding: r })
+        }
+        _ => return None,
+    })
+}
+
+/// `ins` with every resident value decoded into int8 codes, for a kernel that
+/// reads codes; each decode is counted.
+fn decode_inputs(ins: &[Option<Operand>], t: &mut Transitions) -> Vec<Option<Value>> {
+    ins.iter()
+        .map(|o| {
+            o.as_ref()
+                .and_then(|o| o.value.decoded())
+                .inspect(|_| t.decodes += 1)
+        })
+        .collect()
+}
+
 /// What the LUT lane did.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct LutStats {
@@ -323,6 +427,9 @@ pub struct LaneHook {
     /// Operators where the lane's own realization ran (not the W1 base).
     pub specific: usize,
     pub lut: LutStats,
+    /// Codec9 encodes and decodes this hook performed or was handed.
+    pub transitions: Transitions,
+    #[cfg_attr(not(target_arch = "x86_64"), allow(dead_code))]
     weights: HashMap<u32, Vec<f32>>,
 }
 
@@ -333,12 +440,21 @@ impl LaneHook {
             lane,
             specific: 0,
             lut: LutStats::default(),
+            transitions: Transitions::default(),
             weights: HashMap::new(),
         }
     }
 }
 
 impl Hook for LaneHook {
+    fn resident(&self) -> bool {
+        self.lane.is_resident()
+    }
+
+    fn decoded(&mut self, n: usize) {
+        self.transitions.decodes += n;
+    }
+
     fn replace(
         &mut self,
         _site: Site,
@@ -349,6 +465,25 @@ impl Hook for LaneHook {
         let cfg = Config {
             rounding: self.lane.rounding(),
         };
+        if self.lane.is_resident() {
+            if let Some(r) = resident_eval(op, ins, outs, cfg.rounding, &mut self.transitions) {
+                self.specific += 1;
+                return Some(r);
+            }
+            // No resident realization: the reference kernel on int8 codes.
+            let dec = decode_inputs(ins, &mut self.transitions);
+            let ins: Vec<Option<Operand>> = ins
+                .iter()
+                .zip(&dec)
+                .map(|(o, d)| {
+                    o.as_ref().map(|o| Operand {
+                        value: d.as_ref().unwrap_or(o.value),
+                        tensor: o.tensor,
+                    })
+                })
+                .collect();
+            return Some(kernels::eval(op, &ins, outs, cfg));
+        }
         Some(match self.lane {
             Lane::Lut if unary_int8(op, ins) => {
                 self.specific += 1;
@@ -365,6 +500,7 @@ impl Hook for LaneHook {
                     Err(e) => Err(e),
                 }
             }
+            #[cfg(target_arch = "x86_64")]
             Lane::SimdFc
                 if op.op == Builtin::FullyConnected
                     && ins[0]
