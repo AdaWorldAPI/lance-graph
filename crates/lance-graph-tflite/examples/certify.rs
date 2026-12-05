@@ -7,12 +7,12 @@
 use std::path::Path;
 
 use lance_graph_contract::epistemic_state5::Certification3;
-use tflite_harvest_probe::certify::{certify_sites, graph_output, intervene, plan, run_plan};
-use tflite_harvest_probe::exec::Prepared;
-use tflite_harvest_probe::fixtures::{load_stratum, strata_dirs};
-use tflite_harvest_probe::kernels::{Config, Rounding};
-use tflite_harvest_probe::lanes::Lane;
-use tflite_harvest_probe::model::decode;
+use lance_graph_tflite::certify::{certify_sites, graph_output, intervene, plan, run_plan};
+use lance_graph_tflite::exec::Prepared;
+use lance_graph_tflite::fixtures::{load_stratum, strata_dirs};
+use lance_graph_tflite::kernels::{Config, Rounding};
+use lance_graph_tflite::lanes::Lane;
+use lance_graph_tflite::model::decode;
 
 fn short(c: Option<Certification3>) -> &'static str {
     match c {
@@ -105,17 +105,17 @@ fn main() {
             };
             let observable = model.subgraphs[0].ops.iter().enumerate().any(|(oi, o)| {
                 o.outputs.contains(&(ti as i32))
-                    && tflite_harvest_probe::certify::observable_outputs(&p, oi).contains(&ti)
+                    && lance_graph_tflite::certify::observable_outputs(&p, oi).contains(&ti)
             }) || model.subgraphs[0].inputs.contains(&(ti as i32))
                 || model.constant(&model.subgraphs[0].tensors[ti]).is_some();
             if !observable {
                 continue;
             }
-            let c = tflite_harvest_probe::certify::compare(got, want);
+            let c = lance_graph_tflite::certify::compare(got, want);
             diff += c.total - c.equal;
             cells += c.total;
         }
-        let end = tflite_harvest_probe::certify::compare(
+        let end = lance_graph_tflite::certify::compare(
             vals[out].as_ref().unwrap(),
             s.tensors[out].as_ref().unwrap(),
         );
