@@ -143,6 +143,17 @@ impl LanceWriter {
     }
 
     pub async fn flush(&self, rows: &[MappingRow]) -> Result<()> {
+        self.write(rows, WriteMode::Append).await
+    }
+
+    /// Replace the dictionary with `rows`, in order: the record when a row it
+    /// already holds has changed, or when the dictionary was invalidated
+    /// (`open_or_create` deleted it). Lance keeps the previous version.
+    pub async fn rewrite(&self, rows: &[MappingRow]) -> Result<()> {
+        self.write(rows, WriteMode::Overwrite).await
+    }
+
+    async fn write(&self, rows: &[MappingRow], mode: WriteMode) -> Result<()> {
         if rows.is_empty() {
             return Ok(());
         }
@@ -151,7 +162,7 @@ impl LanceWriter {
         let path = self.dictionary_path();
         let path_str = path.to_string_lossy().to_string();
         let write_params = WriteParams {
-            mode: WriteMode::Append,
+            mode,
             ..Default::default()
         };
         let reader =

@@ -733,11 +733,14 @@ impl Recipe {
         class: ClassId,
     ) -> Result<Self, Refusal> {
         let labels = view.fields(class);
+        // A label two fields share names neither: the path is refused as
+        // unknown rather than bound to whichever comes first.
         let by_label = |l: &str| {
-            labels
-                .iter()
-                .position(|f| f.label == l)
-                .and_then(|p| u8::try_from(p).ok())
+            let mut hits = labels.iter().enumerate().filter(|(_, f)| f.label == l);
+            match (hits.next(), hits.next()) {
+                (Some((p, _)), None) => u8::try_from(p).ok(),
+                _ => None,
+            }
         };
         let mut bound: BTreeMap<String, u8> = BTreeMap::new();
         if let Some(k) = by_label("key") {

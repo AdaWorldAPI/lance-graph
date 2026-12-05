@@ -21,8 +21,8 @@ use crate::hydrators::owl::{ContextBundle, EntityId};
 use crate::namespace::{NamespaceId, SchemaPtr};
 use crate::namespace_registry::NamespaceRegistry;
 use crate::proposal::{
-    HydrationFailure, HydrationReport, IdentityCodec, MappingHandle, MappingProposal,
-    MappingProposalKind, MappingRow, ProvenanceBundle, QualiaMeta,
+    AttributeProvenance, HydrationFailure, HydrationReport, IdentityCodec, MappingHandle,
+    MappingProposal, MappingProposalKind, MappingRow, ProvenanceBundle, QualiaMeta,
 };
 use crate::semantic_types::SemanticTypeMap;
 use crate::ttl_parse::{parse_ttl_directory_with_provenance, ttl_root_checksum};
@@ -81,6 +81,11 @@ struct RegistryState {
     /// appends only rows it does not.
     #[cfg_attr(not(feature = "lance-cache"), allow(dead_code))]
     persisted: usize,
+    /// A row the dictionary already holds was changed in place (provenance
+    /// or thinking style attached after it was written): the next flush
+    /// rewrites the record instead of appending.
+    #[cfg_attr(not(feature = "lance-cache"), allow(dead_code))]
+    dirty: bool,
 }
 
 impl OntologyRegistry {
@@ -160,12 +165,17 @@ impl OntologyRegistry {
         };
         let mut state = self.inner.write().unwrap();
         let mut seen_namespaces: std::collections::BTreeSet<String> = Default::default();
+        // URIs whose declaration was refused: their earlier accepted row
+        // keeps its provenance.
+        let mut refused: std::collections::HashSet<String> = Default::default();
         for proposal in proposals {
             seen_namespaces.insert(proposal.namespace.clone());
+            let uri = proposal.ogit_uri.as_str().to_string();
             match state.append(proposal, &self.sem_map) {
                 AppendOutcome::Inserted(_) => report.registered += 1,
                 AppendOutcome::Idempotent => report.skipped_idempotent += 1,
                 AppendOutcome::Failed(reason) => {
+                    refused.insert(uri);
                     report.failed += 1;
                     report.failures.push(HydrationFailure {
                         source: ttl_root.display().to_string(),
@@ -181,8 +191,11 @@ impl OntologyRegistry {
         // (which acquires its own write-lock).
         let mut attached = 0u32;
         for bundle in &bundles {
+            if refused.contains(&bundle.entity_uri) {
+                continue;
+            }
             if let Some(idx) = state.by_uri.get(&bundle.entity_uri).copied() {
-                state.rows[idx as usize].attribute_sources = bundle.attribute_sources.clone();
+                state.set_attribute_sources(idx as usize, &bundle.attribute_sources);
                 attached += 1;
             }
         }
@@ -209,14 +222,34 @@ impl OntologyRegistry {
         if let Some(lance_path) = &self.lance_path {
             use crate::lance_cache::LanceWriter;
             let writer = LanceWriter::open_or_create(lance_path).await?;
-            // Only the rows the dictionary does not hold yet: flushing the
-            // whole vector appended every replayed row a second time.
-            let (rows, len): (Vec<MappingRow>, usize) = {
+            // Append only the rows the dictionary does not hold yet (flushing
+            // the whole vector appended every replayed row a second time).
+            // Rewrite the whole record instead when a held row changed in
+            // place, or when the dictionary is gone (invalidated), so it never
+            // holds a later revision without the earlier ones.
+            let invalidated = !writer.dictionary_path().exists();
+            let (rows, rewrite, len): (Vec<MappingRow>, bool, usize) = {
                 let state = self.inner.read().unwrap();
-                (state.rows[state.persisted..].to_vec(), state.rows.len())
+                if invalidated || state.dirty {
+                    (state.rows.clone(), true, state.rows.len())
+                } else {
+                    (
+                        state.rows[state.persisted..].to_vec(),
+                        false,
+                        state.rows.len(),
+                    )
+                }
             };
-            writer.flush(&rows).await?;
-            self.inner.write().unwrap().persisted = len;
+            if rewrite {
+                writer.rewrite(&rows).await?;
+            } else {
+                writer.flush(&rows).await?;
+            }
+            {
+                let mut state = self.inner.write().unwrap();
+                state.persisted = len;
+                state.dirty = false;
+            }
             // Clone the checksum out of the read guard before the await so
             // clippy::await_holding_lock stays green.
             let last_checksum = self.inner.read().unwrap().last_root_checksum.clone();
@@ -330,9 +363,7 @@ impl OntologyRegistry {
         s.by_uri
             .get(&bundle.entity_uri)
             .copied()
-            .map(|idx| {
-                s.rows[idx as usize].attribute_sources = bundle.attribute_sources.clone();
-            })
+            .map(|idx| s.set_attribute_sources(idx as usize, &bundle.attribute_sources))
             .is_some()
     }
 
@@ -348,6 +379,7 @@ impl OntologyRegistry {
             .copied()
             .map(|idx| {
                 s.rows[idx as usize].thinking_style = Some(style);
+                s.touch(idx as usize);
             })
             .is_some()
     }
@@ -592,6 +624,20 @@ enum AppendOutcome {
 }
 
 impl RegistryState {
+    /// Mark row `idx` changed in place; see `dirty`.
+    fn touch(&mut self, idx: usize) {
+        if idx < self.persisted {
+            self.dirty = true;
+        }
+    }
+
+    fn set_attribute_sources(&mut self, idx: usize, sources: &[AttributeProvenance]) {
+        if self.rows[idx].attribute_sources != sources {
+            self.rows[idx].attribute_sources = sources.to_vec();
+            self.touch(idx);
+        }
+    }
+
     fn append(&mut self, proposal: MappingProposal, sem: &SemanticTypeMap) -> AppendOutcome {
         let key = (proposal.bridge_id.clone(), proposal.public_name.clone());
         if let Some(existing) = self.by_bridge_name.get(&key) {
@@ -781,6 +827,16 @@ impl RegistryState {
                     return Err(format!(
                         "entity type {t}: revision {} missing",
                         history.len() + 1
+                    ));
+                }
+                let mut seen = std::collections::HashSet::with_capacity(basis.len());
+                if let Some(dup) = basis
+                    .iter()
+                    .find(|s| !seen.insert(s.predicate_iri.as_str()))
+                {
+                    return Err(format!(
+                        "entity type {t}: revision {rev} holds {} twice",
+                        dup.predicate_iri
                     ));
                 }
                 if let Some(prev) = history.last() {

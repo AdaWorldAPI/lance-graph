@@ -475,3 +475,18 @@ fn a_lookup_refuses_a_short_plane_or_lane() {
         Ok(2)
     );
 }
+
+/// FAILS IF a label two fields share binds a path to the first of them: the
+/// path must be refused, and the same path over a view naming the label once
+/// must compile.
+#[test]
+fn a_label_two_fields_share_is_refused() {
+    let src = "if .properties.amount.value < 0 { abort }";
+    let shared = common::View::with_labels(&["key".into(), "amount".into(), "amount".into()]);
+    assert!(matches!(
+        Recipe::compile(src, &shared, common::VIEW_CLASS),
+        Err(lance_graph_vrl::Refusal::UnknownPath(_))
+    ));
+    let once = common::View::with_labels(&["key".into(), "amount".into()]);
+    assert!(Recipe::compile(src, &once, common::VIEW_CLASS).is_ok());
+}

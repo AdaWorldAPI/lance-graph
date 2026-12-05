@@ -481,6 +481,132 @@ fn a_cold_rebuild_after_a_mid_list_insertion_must_not_move_a_field() {
     assert_eq!(after[1].predicate_iri, before[1].predicate_iri);
 }
 
+/// The widget with its mandatory list written as named list cells
+/// (`<urn:l0> rdf:first … ; rdf:rest <urn:l1>`) instead of `( … )`.
+fn widget_named_list_ttl(mandatory: &[&str], optional: &[&str]) -> String {
+    let mut cells = String::new();
+    for (i, m) in mandatory.iter().enumerate() {
+        let rest = if i + 1 == mandatory.len() {
+            "rdf:nil".to_string()
+        } else {
+            format!("<urn:l{}>", i + 1)
+        };
+        cells.push_str(&format!(
+            "<urn:l{i}> rdf:first ogit:{m} ; rdf:rest {rest} .\n"
+        ));
+    }
+    widget_ttl(&[], optional)
+        .replace(
+            "@prefix rdfs:",
+            "@prefix rdf:       <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n@prefix rdfs:",
+        )
+        .replace(
+            "ogit:mandatory-attributes (  );",
+            "ogit:mandatory-attributes <urn:l0>;",
+        )
+        + &cells
+}
+
+/// FAILS IF a list written with named cells declares a different basis
+/// than the same list written with blank cells.
+#[test]
+fn named_and_blank_list_cells_declare_the_same_basis() {
+    let blank = OntologyRegistry::new_in_memory();
+    hydrate(&blank, &widget_ttl(&["id", "status"], &["amount"])).unwrap();
+    let named = OntologyRegistry::new_in_memory();
+    hydrate(
+        &named,
+        &widget_named_list_ttl(&["id", "status"], &["amount"]),
+    )
+    .unwrap();
+    let a = RegistryClassView::from_registry(&blank);
+    let b = RegistryClassView::from_registry(&named);
+    assert_eq!(
+        iris(a.fields(widget_type(&blank))),
+        ["id", "status", "amount"]
+    );
+    assert_eq!(
+        iris(b.fields(widget_type(&named))),
+        iris(a.fields(widget_type(&blank)))
+    );
+}
+
+/// FAILS IF a list that never reaches `rdf:nil` is taken as its prefix.
+#[test]
+fn a_list_that_does_not_end_is_refused() {
+    let cyclic = widget_named_list_ttl(&["id", "status"], &["amount"]).replace(
+        "<urn:l1> rdf:first ogit:status ; rdf:rest rdf:nil",
+        "<urn:l1> rdf:first ogit:status ; rdf:rest <urn:l0>",
+    );
+    assert!(cyclic.contains("rdf:rest <urn:l0>"), "fixture is cyclic");
+    let src = TtlSource::from_bytes("Test/Widget.ttl", cyclic.into_bytes());
+    let err = src
+        .parse_into_proposals("ogit", SemanticTypeMap::defaults())
+        .unwrap_err();
+    assert!(err.reason.contains("cycles"), "{}", err.reason);
+}
+
+/// FAILS IF a predicate repeated within one list is silently collapsed, or
+/// one an earlier list already named (OGIT indexes mandatory attributes) is
+/// refused or moved.
+#[test]
+fn a_repeat_within_a_list_is_refused_across_lists_kept_first() {
+    let reg = OntologyRegistry::new_in_memory();
+    hydrate(&reg, &widget_ttl(&["id", "status"], &["status", "amount"])).unwrap();
+    let cv = RegistryClassView::from_registry(&reg);
+    assert_eq!(
+        iris(cv.fields(widget_type(&reg))),
+        ["id", "status", "amount"]
+    );
+
+    let fresh = OntologyRegistry::new_in_memory();
+    let err = hydrate(&fresh, &widget_ttl(&["id", "id"], &["amount"])).unwrap_err();
+    assert!(err.to_string().contains("declared twice"), "{err}");
+}
+
+/// FAILS IF the provenance of a refused declaration overwrites the accepted
+/// row's provenance.
+#[test]
+fn a_refused_declaration_attaches_no_provenance() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("Test");
+    std::fs::create_dir_all(&dir).unwrap();
+    let with_source = |ttl: String, source: &str| {
+        format!(
+            "{ttl}\n@prefix dcterms: <http://purl.org/dc/terms/> .\nogit:status dcterms:source \"{source}\" .\n"
+        )
+    };
+    let reg = OntologyRegistry::new_in_memory();
+    std::fs::write(
+        dir.join("Widget.ttl"),
+        with_source(widget_ttl(&["id", "status"], &["amount"]), "first"),
+    )
+    .unwrap();
+    reg.hydrate_once_sync(root.path(), &[]).unwrap();
+    let before = reg
+        .row_for_uri("ogit.Test:Widget")
+        .unwrap()
+        .attribute_sources;
+    assert!(
+        !before.is_empty(),
+        "anti-vacuity: the fixture carries provenance"
+    );
+
+    std::fs::write(
+        dir.join("Widget.ttl"),
+        with_source(widget_ttl(&["status", "id"], &["amount"]), "second"),
+    )
+    .unwrap();
+    let report = reg.hydrate_once_sync(root.path(), &[]).unwrap();
+    assert_eq!(report.failed, 1);
+    assert_eq!(
+        reg.row_for_uri("ogit.Test:Widget")
+            .unwrap()
+            .attribute_sources,
+        before
+    );
+}
+
 #[cfg(feature = "lance-cache")]
 mod lance_replay {
     use super::*;
@@ -546,5 +672,63 @@ mod lance_replay {
         let reg = OntologyRegistry::open(lance.path()).await.unwrap();
         assert_eq!(snapshot(&reg), before);
         assert_eq!(reg.len(), rows_before);
+    }
+
+    /// FAILS IF a row changed in place after it reached Lance (a thinking
+    /// style attached) is lost on restart when the next flush appends only
+    /// new rows.
+    #[tokio::test]
+    async fn a_row_changed_in_place_survives_a_restart() {
+        use lance_graph_contract::thinking::ThinkingStyle;
+        let ttl_root = tempfile::tempdir().unwrap();
+        let lance = tempfile::tempdir().unwrap();
+        write_ttl(ttl_root.path(), &widget_ttl(&["id", "status"], &["amount"]));
+        let reg = OntologyRegistry::open(lance.path()).await.unwrap();
+        reg.hydrate_once(ttl_root.path(), &[]).await.unwrap();
+        let style = ThinkingStyle::Methodical;
+        assert!(reg.attach_thinking_style("ogit.Test:Widget", style));
+        write_ttl(
+            ttl_root.path(),
+            &widget_ttl(&["id", "status"], &["amount", "currency"]),
+        );
+        reg.hydrate_once(ttl_root.path(), &[]).await.unwrap();
+        let rows = reg.len();
+        drop(reg);
+
+        let reg = OntologyRegistry::open(lance.path()).await.unwrap();
+        assert_eq!(reg.len(), rows, "rewrite duplicated rows");
+        assert_eq!(
+            reg.rows_with_entity_type(widget_type(&reg))[0].thinking_style,
+            Some(style)
+        );
+    }
+
+    /// FAILS IF a dictionary invalidated between flushes (its meta table
+    /// gone) is rebuilt with only the newest rows, losing revision 1.
+    #[tokio::test]
+    async fn an_invalidated_dictionary_is_rewritten_whole() {
+        let ttl_root = tempfile::tempdir().unwrap();
+        let lance = tempfile::tempdir().unwrap();
+        write_ttl(ttl_root.path(), &widget_ttl(&["id", "status"], &["amount"]));
+        let reg = OntologyRegistry::open(lance.path()).await.unwrap();
+        reg.hydrate_once(ttl_root.path(), &[]).await.unwrap();
+        // The meta table carries the schema version; without it the next
+        // `open_or_create` invalidates (deletes) the dictionary.
+        let meta = lance_graph_ontology::lance_cache::LanceWriter::open_or_create(lance.path())
+            .await
+            .unwrap()
+            .meta_path();
+        std::fs::remove_dir_all(&meta).unwrap();
+        write_ttl(
+            ttl_root.path(),
+            &widget_ttl(&["id", "status"], &["amount", "currency"]),
+        );
+        reg.hydrate_once(ttl_root.path(), &[]).await.unwrap();
+        let before = snapshot(&reg);
+        drop(reg);
+
+        let reg = OntologyRegistry::open(lance.path()).await.unwrap();
+        assert_eq!(snapshot(&reg), before);
+        assert_eq!(before.1.len(), 2);
     }
 }

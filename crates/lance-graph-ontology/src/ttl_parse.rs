@@ -181,7 +181,11 @@ impl TtlSource {
             match kind_class {
                 SubjectKind::Entity => {
                     let schema = build_entity_schema(&ogit_uri, props, &by_subject, sem);
-                    let fields = declared_fields(props, &by_subject);
+                    let fields =
+                        declared_fields(props, &by_subject).map_err(|reason| HydrationFailure {
+                            source: format!("{}", self.path.display()),
+                            reason: format!("{subject_uri}: {reason}"),
+                        })?;
                     proposals.push(MappingProposal {
                         public_name: canonical.clone(),
                         bridge_id: bridge_id.to_string(),
@@ -662,54 +666,77 @@ fn build_entity_schema(
 
 /// The entity's ordered field declaration: its `mandatory-attributes`, then
 /// its `optional-attributes`, then its `indexed-attributes` RDF lists, each in
-/// its own `rdf:first` / `rdf:rest` order, a predicate listed twice kept at
-/// its first place. The concatenation order is fixed by the list predicate,
+/// its own `rdf:first` / `rdf:rest` order. A predicate that an earlier list
+/// already named (OGIT indexes mandatory attributes) keeps its first place; a
+/// predicate repeated within one list is passed on twice, so the field-basis
+/// law refuses it (`BasisRefusal::Duplicate`). The concatenation order is fixed by the list predicate,
 /// never by the order triples happen to be read in. Each field is identified
 /// by its full IRI and labelled with its local name.
 ///
 /// This is the declaration the registry's field-basis law
 /// ([`crate::field_basis`]) checks; positions are given by it, never by
 /// sorting labels.
+///
+/// # Errors
+///
+/// A list that does not reach `rdf:nil` (a cycle, or a cell that is not a
+/// list cell) is refused rather than taken as a prefix: a truncated list
+/// would register an incomplete basis.
 fn declared_fields(
     props: &[(String, RdfValue)],
     by_subject: &HashMap<String, Vec<(String, RdfValue)>>,
-) -> Vec<FieldRef> {
+) -> std::result::Result<Vec<FieldRef>, String> {
     let mut fields: Vec<FieldRef> = Vec::new();
     for list in [OGIT_MANDATORY, OGIT_OPTIONAL, OGIT_INDEXED] {
+        let earlier = fields.len();
         for (p, o) in props {
             if p != list {
                 continue;
             }
-            for iri in walk_rdf_list(o, by_subject) {
-                if !fields.iter().any(|f| f.predicate_iri == iri) {
+            let (iris, end) = rdf_list_cells(o, by_subject);
+            end?;
+            for iri in iris {
+                if !fields[..earlier].iter().any(|f| f.predicate_iri == iri) {
                     let label = iri_local_name(&iri).to_string();
                     fields.push(FieldRef::new(iri, label));
                 }
             }
         }
     }
-    fields
+    Ok(fields)
 }
 
 fn walk_rdf_list(
     head: &RdfValue,
     by_subject: &HashMap<String, Vec<(String, RdfValue)>>,
 ) -> Vec<String> {
+    rdf_list_cells(head, by_subject).0
+}
+
+/// The IRIs of an RDF list's `rdf:first` values, following blank and named
+/// cells alike, and whether the list reached `rdf:nil`. A cycle or a cell
+/// without `rdf:rest` ends the walk with an `Err`; the IRIs read so far are
+/// still returned for callers that accept a prefix.
+fn rdf_list_cells(
+    head: &RdfValue,
+    by_subject: &HashMap<String, Vec<(String, RdfValue)>>,
+) -> (Vec<String>, std::result::Result<(), String>) {
     let mut out = Vec::new();
     let mut current: String = match head {
-        RdfValue::Blank(b) => b.clone(),
-        RdfValue::Iri(iri) if iri == RDF_NIL => return out,
-        _ => return out,
+        RdfValue::Iri(iri) if iri == RDF_NIL => return (out, Ok(())),
+        RdfValue::Blank(b) | RdfValue::Iri(b) => b.clone(),
+        _ => return (out, Err("RDF list head is not a list cell".to_string())),
     };
-
-    // Bound the walk to keep malformed / cyclic lists from blocking forever.
-    for _ in 0..1024 {
-        let triples = match by_subject.get(&current) {
-            Some(t) => t,
-            None => break,
+    let mut visited: std::collections::HashSet<String> = Default::default();
+    loop {
+        if !visited.insert(current.clone()) {
+            return (out, Err(format!("RDF list cycles at {current}")));
+        }
+        let Some(triples) = by_subject.get(&current) else {
+            return (out, Err(format!("RDF list cell {current} has no triples")));
         };
         let mut first: Option<String> = None;
-        let mut next: Option<String> = None;
+        let mut next: Option<Option<String>> = None;
         for (p, o) in triples {
             if p == RDF_FIRST {
                 if let RdfValue::Iri(iri) = o {
@@ -717,22 +744,22 @@ fn walk_rdf_list(
                 }
             }
             if p == RDF_REST {
-                match o {
-                    RdfValue::Iri(iri) if iri == RDF_NIL => break,
-                    RdfValue::Blank(b) => next = Some(b.clone()),
-                    _ => {}
-                }
+                next = match o {
+                    RdfValue::Iri(iri) if iri == RDF_NIL => Some(None),
+                    RdfValue::Blank(b) | RdfValue::Iri(b) => Some(Some(b.clone())),
+                    _ => None,
+                };
             }
         }
         if let Some(f) = first {
             out.push(f);
         }
         match next {
-            Some(n) => current = n,
-            None => break,
+            Some(Some(n)) => current = n,
+            Some(None) => return (out, Ok(())),
+            None => return (out, Err(format!("RDF list cell {current} has no rdf:rest"))),
         }
     }
-    out
 }
 
 /// The last segment of a full IRI (after its last `/`, `#` or `:`): the

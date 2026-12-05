@@ -98,8 +98,11 @@ impl<'a> RegistryClassView<'a> {
         }
     }
 
-    /// Build over the live registry with each class's field basis as the
-    /// registry recorded it ([`OntologyRegistry::field_basis_histories`]):
+    /// A snapshot of each class's field basis as the registry recorded it
+    /// ([`OntologyRegistry::field_basis_histories`]) when this is called. A
+    /// revision registered later is not seen: rebuild the view after
+    /// registering. (Existence and DOLCE are still read from the registry.)
+    /// From that snapshot,
     /// [`ClassView::fields`] answers the latest revision and
     /// [`ClassView::fields_at`] every earlier one. Nothing is supplied by the
     /// caller and nothing is sorted: positions are the registered ones.
