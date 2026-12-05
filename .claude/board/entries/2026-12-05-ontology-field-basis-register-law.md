@@ -53,3 +53,13 @@ OPEN:
   `iri_local_name` instead. Not fixed (pinned behaviour elsewhere unread).
 - Source-event ordinals for Vector / OpenObserve replay are a separate
   ordering, not addressed.
+
+Review round (CodeRabbit, 9 findings, all fixed; 7 disable runs red):
+a flush rewrites the whole record when a held row changed in place
+(`attach_*`) or the dictionary was invalidated, else appends; provenance is
+not attached for a refused declaration; replay refuses a basis naming a
+predicate twice; RDF lists follow named cells and a list that does not
+reach `rdf:nil` fails the file instead of registering a prefix; a
+within-list repeat reaches the law (refused), a cross-list repeat keeps its
+first place; VRL refuses a label two fields share; `from_registry` is a
+documented snapshot.
