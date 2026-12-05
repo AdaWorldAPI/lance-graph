@@ -149,6 +149,9 @@ pub mod persona;
 /// absent spelling and the one cell writer (D-QSP-VROW, D-REGC-10).
 pub mod pg_row;
 pub mod plan;
+/// Global polyfill families: the left half `0xF000..=0xFFFF` of a classid, a
+/// public ledger of shared behaviour patterns (core, ONNX, TFLite).
+pub mod polyfill_family;
 pub mod property;
 pub mod proprioception;
 pub mod qualia;
