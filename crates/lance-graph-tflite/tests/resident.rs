@@ -4,8 +4,10 @@
 //! windows next to a `+0`, nonzero zero points, saturation, ReLU and both
 //! requantization roundings. No fixtures needed.
 
+use lance_graph_tflite::exec::Hook;
 use lance_graph_tflite::kernels::{self, Operand, Rounding};
-use lance_graph_tflite::model::{Act, DType, Options, Padding, Quant, Tensor};
+use lance_graph_tflite::lanes::{Lane, LaneHook};
+use lance_graph_tflite::model::{Act, Builtin, DType, Op, Options, Padding, Quant, Tensor};
 use lance_graph_tflite::resident::{self, Resident9, Transitions};
 use lance_graph_tflite::value::{Data, Value};
 
@@ -186,6 +188,121 @@ fn fully_connected_requantizes_into_resident_lanes_exactly() {
         )
         .unwrap();
         same(&got, &want, &format!("fc {r:?}"));
+    }
+}
+
+/// The resident CONV_2D / FULLY_CONNECTED kernels read the filter as int8.
+/// A resident (dynamic) weight must not reach them: the lane decodes both
+/// operands and runs the reference kernel, so the result still equals it.
+#[test]
+fn a_resident_weight_falls_back_to_the_reference_kernel() {
+    let mut rng = Rng(0xBEEF);
+    let (batches, k, units, zi) = (3, 64, 5, -7);
+    let xs = [batches, k];
+    let xt = tensor(DType::I8, &xs, vec![0.04], vec![zi]);
+    let xv = i8v(&xs, rng.i8s(batches * k));
+    let fs = [units, k];
+    let ft = tensor(DType::I8, &fs, vec![0.003], vec![0]);
+    let fv = i8v(&fs, rng.i8s(units * k));
+    let ot = tensor(DType::I8, &[batches, units], vec![0.02], vec![3]);
+    let opt = Options::FullyConnected {
+        act: Act::None,
+        keep_num_dims: false,
+    };
+    let want = kernels::fc_i8(
+        &Operand {
+            value: &xv,
+            tensor: &xt,
+        },
+        &Operand {
+            value: &fv,
+            tensor: &ft,
+        },
+        None,
+        &ot,
+        &opt,
+        Rounding::Single,
+    )
+    .unwrap();
+    let op = Op {
+        op: Builtin::FullyConnected,
+        version: 1,
+        inputs: vec![0, 1],
+        outputs: vec![2],
+        options: opt,
+    };
+    let (xr, fr) = (resident_of(&xv, zi as i32), resident_of(&fv, 0));
+    let ins = [
+        Some(Operand {
+            value: &xr,
+            tensor: &xt,
+        }),
+        Some(Operand {
+            value: &fr,
+            tensor: &ft,
+        }),
+    ];
+    let mut hook = LaneHook::new(Lane::ResidentSingle);
+    let got = hook
+        .replace((0, 0), &op, &ins, &[&ot])
+        .expect("the lane handles the site")
+        .expect("a resident weight is decoded, not rejected");
+    assert_eq!(got.len(), 1);
+    let got = got[0].decoded().unwrap_or_else(|| got[0].clone());
+    assert_eq!(got.data, want.data, "fc with a resident weight");
+}
+
+/// An absent weight must reach the reference kernel, which reports an error,
+/// and never panic in the resident lane.
+#[test]
+fn an_absent_weight_is_an_error_not_a_panic() {
+    let xs = [2, 8];
+    let xt = tensor(DType::I8, &xs, vec![0.04], vec![0]);
+    let xv = i8v(&xs, vec![1; 16]);
+    let ot = tensor(DType::I8, &[2, 4], vec![0.02], vec![0]);
+    for (b, opt) in [
+        (
+            Builtin::FullyConnected,
+            Options::FullyConnected {
+                act: Act::None,
+                keep_num_dims: false,
+            },
+        ),
+        (
+            Builtin::Conv2d,
+            Options::Conv2d {
+                padding: Padding::Valid,
+                stride: (1, 1),
+                act: Act::None,
+            },
+        ),
+    ] {
+        let op = Op {
+            op: b,
+            version: 1,
+            inputs: vec![0, -1],
+            outputs: vec![2],
+            options: opt,
+        };
+        for ins in [
+            vec![Some(Operand {
+                value: &xv,
+                tensor: &xt,
+            })],
+            vec![
+                Some(Operand {
+                    value: &xv,
+                    tensor: &xt,
+                }),
+                None,
+            ],
+        ] {
+            let mut hook = LaneHook::new(Lane::ResidentDouble);
+            let r = hook
+                .replace((0, 0), &op, &ins, &[&ot])
+                .expect("the lane handles the site");
+            assert!(r.is_err(), "{b:?} without a weight must be an error");
+        }
     }
 }
 

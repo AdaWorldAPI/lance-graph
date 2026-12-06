@@ -84,6 +84,13 @@ fn main() {
         .collect();
     let out = graph_output(&p);
     let dirs = strata_dirs(&root);
+    // Leave-one-line-out needs another line to search: with one stratum
+    // every candidate is skipped and there is no nearest neighbour.
+    assert!(
+        dirs.len() >= 2,
+        "retrieval needs at least two strata; found {}",
+        dirs.len()
+    );
     let mut keys: Vec<Key> = Vec::new();
     let mut classes = 0;
     for (line, d) in dirs.iter().enumerate() {

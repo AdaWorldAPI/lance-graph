@@ -4,6 +4,12 @@
 //! `BENCH_REPEATS` runs, in ns per output element; bytes are what each
 //! representation holds for the site's input.
 //!
+//! Implementations compared against each other (scalar and resident kernel
+//! per site; the three plans end to end) are interleaved: every repeat runs
+//! all of them, starting at a rotating position, so none always runs first.
+//! Each sample's order and raw time go to stderr before the minima are taken:
+//! `raw <label> <repeat> <position> <implementation> <ns>`, tab-separated.
+//!
 //!   cargo run --release --example bench_resident [stratum]
 //!
 //! Needs `fixtures/easyocr` (tools/oracle.py). The site list is read from the
@@ -39,6 +45,27 @@ fn best<T>(mut f: impl FnMut() -> T) -> (f64, T) {
         t = t.min(s.elapsed().as_nanos() as f64);
     }
     (t, out)
+}
+
+/// Times implementations of one computation interleaved: repeat `r` runs
+/// implementation `(r + pos) % k` at position `pos`, so the starting one
+/// rotates. Every sample is written to stderr before the minimum is taken.
+/// Returns, per implementation, the best time and the last output.
+fn interleaved<T>(label: &str, fs: &mut [&mut dyn FnMut() -> T]) -> Vec<(f64, T)> {
+    let k = fs.len();
+    let mut outs: Vec<T> = fs.iter_mut().map(|f| f()).collect();
+    let mut t = vec![f64::INFINITY; k];
+    for rep in 0..repeats().max(1) {
+        for pos in 0..k {
+            let i = (rep + pos) % k;
+            let s = Instant::now();
+            outs[i] = black_box(fs[i]());
+            let ns = s.elapsed().as_nanos() as f64;
+            eprintln!("raw\t{label}\t{rep}\t{pos}\t{i}\t{ns}");
+            t[i] = t[i].min(ns);
+        }
+    }
+    t.into_iter().zip(outs).collect()
 }
 
 fn main() {
@@ -124,15 +151,15 @@ fn main() {
                 let f = operand(1, ins[1].as_ref().unwrap());
                 let b = ins.get(2).and_then(Option::as_ref).map(|v| operand(2, v));
                 let conv = op.op == Builtin::Conv2d;
-                let (ts, w) = best(|| {
+                let mut scalar = || {
                     if conv {
                         kernels::conv2d_i8(&operand(0, x), &f, b.as_ref(), out_t, &op.options, r)
                     } else {
                         kernels::fc_i8(&operand(0, x), &f, b.as_ref(), out_t, &op.options, r)
                     }
                     .unwrap()
-                });
-                let (tr, gv) = best(|| {
+                };
+                let mut res = || {
                     let mut t = Transitions::default();
                     if conv {
                         resident::conv2d(
@@ -156,17 +183,23 @@ fn main() {
                         )
                     }
                     .unwrap()
-                });
+                };
+                let mut v = interleaved(&format!("site{oi}"), &mut [&mut scalar, &mut res]);
+                let (tr, gv) = v.pop().unwrap();
+                let (ts, w) = v.pop().unwrap();
                 (ts, w, tr, gv)
             }
             _ => {
                 let max = op.op == Builtin::MaxPool2d;
-                let (ts, w) =
-                    best(|| kernels::pool_i8(&operand(0, x), out_t, &op.options, max).unwrap());
-                let (tr, gv) = best(|| {
+                let mut scalar =
+                    || kernels::pool_i8(&operand(0, x), out_t, &op.options, max).unwrap();
+                let mut res = || {
                     let mut t = Transitions::default();
                     resident::pool(&operand(0, &xr), out_t, &op.options, max, &mut t).unwrap()
-                });
+                };
+                let mut v = interleaved(&format!("site{oi}"), &mut [&mut scalar, &mut res]);
+                let (tr, gv) = v.pop().unwrap();
+                let (ts, w) = v.pop().unwrap();
                 (ts, w, tr, gv)
             }
         };
@@ -251,10 +284,14 @@ fn main() {
         .collect();
     let input = s.tensors[g.inputs[0] as usize].clone().unwrap();
     let out = graph_output(&p);
-    let (t_ref, ref_vals) = best(|| run_plan_counted(&p, &reference, input.clone()).unwrap());
-    let (t_res, (res_vals, tr)) =
-        best(|| run_plan_counted(&p, &resident_plan, input.clone()).unwrap());
-    let (t_per, (per_vals, tp)) = best(|| run_plan_counted(&p, &per_op, input.clone()).unwrap());
+    // Implementations 0, 1, 2 in the raw samples: reference, resident, per-operator.
+    let mut run_ref = || run_plan_counted(&p, &reference, input.clone()).unwrap();
+    let mut run_res = || run_plan_counted(&p, &resident_plan, input.clone()).unwrap();
+    let mut run_per = || run_plan_counted(&p, &per_op, input.clone()).unwrap();
+    let mut v = interleaved("e2e", &mut [&mut run_ref, &mut run_res, &mut run_per]);
+    let (t_per, (per_vals, tp)) = v.pop().unwrap();
+    let (t_res, (res_vals, tr)) = v.pop().unwrap();
+    let (t_ref, ref_vals) = v.pop().unwrap();
     // The gate is the reference plan on this machine: every plan must equal
     // it exactly. Agreement with the oracle (dumped on x86 by LiteRT) is
     // reported, not asserted: the f32 BiLSTM calls the platform's expf/tanhf.

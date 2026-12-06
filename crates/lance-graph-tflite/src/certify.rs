@@ -313,11 +313,18 @@ pub fn observable_outputs(p: &Prepared, oi: usize) -> Vec<usize> {
 
 /// The stratum's tensors with site `oi`'s int8 activation inputs resident:
 /// what a resident lane receives when its producer is resident too. The
-/// encode is the harness's, not the lane's, so it is not counted.
+/// encode is the harness's, not the lane's, so it is not counted. For
+/// CONV_2D and FULLY_CONNECTED only operand 0 is an activation: a dynamic
+/// weight stays int8, as the resident kernels read the filter in int8.
 fn resident_inputs(p: &Prepared, oi: usize, s: &Stratum) -> Vec<Option<Value>> {
     let g = &p.model.subgraphs[0];
     let mut vals = s.tensors.clone();
-    for &i in &g.ops[oi].inputs {
+    let op = &g.ops[oi];
+    let activations = match op.op {
+        Builtin::Conv2d | Builtin::FullyConnected => &op.inputs[..op.inputs.len().min(1)],
+        _ => &op.inputs[..],
+    };
+    for &i in activations {
         if i < 0 {
             continue;
         }
