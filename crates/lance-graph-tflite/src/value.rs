@@ -1,6 +1,7 @@
 //! Runtime tensors: a shape and one typed element vector.
 
 use crate::model::{DType, Tensor};
+use crate::resident::Resident9;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Data {
@@ -9,6 +10,8 @@ pub enum Data {
     U8(Vec<u8>),
     I8(Vec<i8>),
     Bool(Vec<bool>),
+    /// An int8 tensor's values resident as Codec9 lanes (see [`crate::resident`]).
+    C9(Resident9),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -44,7 +47,7 @@ impl Value {
             Data::F32(_) => DType::F32,
             Data::I32(_) => DType::I32,
             Data::U8(_) => DType::U8,
-            Data::I8(_) => DType::I8,
+            Data::I8(_) | Data::C9(_) => DType::I8,
             Data::Bool(_) => DType::Bool,
         }
     }
@@ -66,6 +69,7 @@ impl Value {
     pub fn i8(&self) -> KResult<&[i8]> {
         match &self.data {
             Data::I8(v) => Ok(v),
+            Data::C9(_) => err("expected i8 codes, got resident Codec9 lanes"),
             _ => err(format!("expected i8, got {:?}", self.dtype())),
         }
     }
@@ -91,6 +95,19 @@ impl Value {
             return err(format!("expected one i32, got {}", v.len()));
         }
         Ok(v[0])
+    }
+
+    /// Resident lanes decoded back into int8 codes (a representation
+    /// transition); `None` when the value is not resident.
+    #[must_use]
+    pub fn decoded(&self) -> Option<Self> {
+        match &self.data {
+            Data::C9(r) => Some(Self {
+                shape: self.shape.clone(),
+                data: Data::I8(r.to_codes()),
+            }),
+            _ => None,
+        }
     }
 
     /// Decode a constant buffer for `t`.
@@ -153,6 +170,7 @@ impl Value {
             Data::U8(v) => Data::U8(idx.iter().map(|&i| v[i]).collect()),
             Data::I8(v) => Data::I8(idx.iter().map(|&i| v[i]).collect()),
             Data::Bool(v) => Data::Bool(idx.iter().map(|&i| v[i]).collect()),
+            Data::C9(r) => Data::C9(r.take(idx)),
         };
         Self { shape, data }
     }
@@ -177,6 +195,7 @@ impl Value {
             Data::U8(_) => cat!(U8, u8),
             Data::I8(_) => cat!(I8, i8),
             Data::Bool(_) => cat!(Bool, bool),
+            Data::C9(_) => return err("concatenation of resident lanes"),
         };
         Ok(Self { shape, data })
     }

@@ -43,6 +43,7 @@ use lance_graph_contract::epistemic_state5::{Certification3, Epi5Gen, EpistemicS
 use crate::exec::Prepared;
 use crate::lanes::{Lane, LaneHook, LutStats};
 use crate::model::{Builtin, DType};
+use crate::resident::{Resident9, Transitions};
 use crate::value::{Data, KResult, Value};
 
 /// W lanes: the 6-bit W coordinate.
@@ -91,9 +92,13 @@ impl Tally {
     }
 }
 
-/// Compare two values cell by cell.
+/// Compare two values cell by cell. Resident lanes are compared in code
+/// space (`v + zp`): the reference holds int8 codes.
 #[must_use]
 pub fn compare(ours: &Value, want: &Value) -> Tally {
+    if let Some(codes) = ours.decoded() {
+        return compare(&codes, want);
+    }
     let pairs: Vec<(f64, f64, bool)> = match (&ours.data, &want.data) {
         (Data::F32(a), Data::F32(b)) => a
             .iter()
@@ -306,6 +311,44 @@ pub fn observable_outputs(p: &Prepared, oi: usize) -> Vec<usize> {
         .collect()
 }
 
+/// The stratum's tensors with site `oi`'s int8 activation inputs resident:
+/// what a resident lane receives when its producer is resident too. The
+/// encode is the harness's, not the lane's, so it is not counted. For
+/// CONV_2D and FULLY_CONNECTED only operand 0 is an activation: a dynamic
+/// weight stays int8, as the resident kernels read the filter in int8.
+fn resident_inputs(p: &Prepared, oi: usize, s: &Stratum) -> Vec<Option<Value>> {
+    let g = &p.model.subgraphs[0];
+    let mut vals = s.tensors.clone();
+    let op = &g.ops[oi];
+    let activations = match op.op {
+        Builtin::Conv2d | Builtin::FullyConnected => &op.inputs[..op.inputs.len().min(1)],
+        _ => &op.inputs[..],
+    };
+    for &i in activations {
+        if i < 0 {
+            continue;
+        }
+        let t = &g.tensors[i as usize];
+        if p.model.constant(t).is_some() {
+            continue;
+        }
+        if let (
+            Some(Value {
+                shape,
+                data: Data::I8(q),
+            }),
+            Some(quant),
+        ) = (&s.tensors[i as usize], &t.quant)
+        {
+            vals[i as usize] = Some(Value {
+                shape: shape.clone(),
+                data: Data::C9(Resident9::from_codes(q, quant.zero_point[0] as i32)),
+            });
+        }
+    }
+    vals
+}
+
 /// Every main-graph site's register, each lane compared against every stratum
 /// on the reference's own inputs.
 ///
@@ -320,8 +363,12 @@ pub fn certify_sites(p: &Prepared, strata: &[Stratum]) -> KResult<Vec<SiteRegist
         for lane in Lane::ALL {
             for s in strata {
                 let mut hook = LaneHook::new(lane);
-                let outs = p.eval_site(0, oi, &s.tensors, &mut hook)?;
-                let lane_specific = matches!(lane, Lane::Lut | Lane::SimdFc | Lane::Lut9);
+                let outs = if lane.is_resident() {
+                    p.eval_site(0, oi, &resident_inputs(p, oi, s), &mut hook)?
+                } else {
+                    p.eval_site(0, oi, &s.tensors, &mut hook)?
+                };
+                let lane_specific = !matches!(lane, Lane::Double | Lane::Single);
                 if lane_specific && hook.specific == 0 {
                     continue; // the lane realizes nothing here: not judged
                 }
@@ -370,23 +417,54 @@ pub fn plan(regs: &[SiteRegister]) -> Vec<Option<Lane>> {
         .collect()
 }
 
+/// Per site, an exact resident lane when there is one (W6 before W7), else
+/// the lowest exact lane: the plan that keeps activations resident wherever
+/// that is certified.
+#[must_use]
+pub fn plan_resident(regs: &[SiteRegister]) -> Vec<Option<Lane>> {
+    regs.iter()
+        .map(|r| {
+            let exact = r.exact();
+            [Lane::ResidentDouble, Lane::ResidentSingle]
+                .into_iter()
+                .chain(Lane::ALL)
+                .find(|l| exact >> l.w() & 1 == 1)
+        })
+        .collect()
+}
+
 /// Run the main graph with one lane per site, feeding each site the values
 /// the previous sites produced (not the reference's).
 ///
 /// # Errors
 /// A kernel error.
 pub fn run_plan(p: &Prepared, choice: &[Lane], input: Value) -> KResult<Vec<Option<Value>>> {
+    run_plan_counted(p, choice, input).map(|(v, _)| v)
+}
+
+/// [`run_plan`], also returning the Codec9 encodes and decodes it took.
+///
+/// # Errors
+/// A kernel error.
+pub fn run_plan_counted(
+    p: &Prepared,
+    choice: &[Lane],
+    input: Value,
+) -> KResult<(Vec<Option<Value>>, Transitions)> {
     let g = &p.model.subgraphs[0];
     let mut vals: Vec<Option<Value>> = vec![None; g.tensors.len()];
     vals[g.inputs[0] as usize] = Some(input);
+    let mut total = Transitions::default();
     for (oi, op) in g.ops.iter().enumerate() {
         let mut hook = LaneHook::new(choice[oi]);
         let outs = p.eval_site(0, oi, &vals, &mut hook)?;
+        total.encodes += hook.transitions.encodes;
+        total.decodes += hook.transitions.decodes;
         for (&ti, v) in op.outputs.iter().zip(outs) {
             vals[ti as usize] = Some(v);
         }
     }
-    Ok(vals)
+    Ok((vals, total))
 }
 
 /// The end-to-end output tensor of the main graph.

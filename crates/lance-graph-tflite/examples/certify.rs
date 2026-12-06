@@ -7,7 +7,9 @@
 use std::path::Path;
 
 use lance_graph_contract::epistemic_state5::Certification3;
-use lance_graph_tflite::certify::{certify_sites, graph_output, intervene, plan, run_plan};
+use lance_graph_tflite::certify::{
+    certify_sites, graph_output, intervene, plan, plan_resident, run_plan, run_plan_counted,
+};
 use lance_graph_tflite::exec::Prepared;
 use lance_graph_tflite::fixtures::{load_stratum, strata_dirs};
 use lance_graph_tflite::kernels::{Config, Rounding};
@@ -53,8 +55,12 @@ fn main() {
     let complete: Option<Vec<Lane>> = choice.iter().copied().collect();
     let chosen = complete.expect("every site needs an exact lane");
     let promoted = intervene(&p, &mut regs, &chosen, &strata).expect("intervene");
+    let resident: Vec<Lane> = plan_resident(&regs)
+        .into_iter()
+        .map(|c| c.expect("every site needs an exact lane"))
+        .collect();
 
-    println!("site op               topo           W1 double      W2 single      W3 lut         W4 simd-fc     W5 lut9        plan");
+    println!("site op               topo           W1 double      W2 single      W3 lut         W4 simd-fc     W5 lut9        W6 res-double  W7 res-single  plan res");
     for r in &regs {
         let cell = |l: Lane| match r.tally(l) {
             None => format!("{:<14}", short(None)),
@@ -69,7 +75,7 @@ fn main() {
             ),
         };
         println!(
-            "{:>4} {:<16} {:<14} {:<14} {:<14} {:<14} {:<14} {:<14} W{}",
+            "{:>4} {:<16} {:<14} {:<14} {:<14} {:<14} {:<14} {:<14} {:<14} {:<14} W{}   W{}",
             r.site,
             format!("{:?}", r.op),
             format!("{:?}", r.topology),
@@ -78,7 +84,10 @@ fn main() {
             cell(Lane::Lut),
             cell(Lane::SimdFc),
             cell(Lane::Lut9),
-            chosen[r.site].w()
+            cell(Lane::ResidentDouble),
+            cell(Lane::ResidentSingle),
+            chosen[r.site].w(),
+            resident[r.site].w()
         );
     }
     println!("interventions that changed the end-to-end output (Causes): sites {promoted:?}");
@@ -118,6 +127,22 @@ fn main() {
         let end = lance_graph_tflite::certify::compare(
             vals[out].as_ref().unwrap(),
             s.tensors[out].as_ref().unwrap(),
+        );
+        let x = s.tensors[model.subgraphs[0].inputs[0] as usize]
+            .clone()
+            .unwrap();
+        let (rv, t) = run_plan_counted(&p, &resident, x).expect("resident plan");
+        let rend = lance_graph_tflite::certify::compare(
+            rv[out].as_ref().unwrap(),
+            s.tensors[out].as_ref().unwrap(),
+        );
+        println!(
+            "{:<8} resident plan: output {}/{}; Codec9 encodes {}, decodes {}",
+            d.file_name().unwrap().to_string_lossy(),
+            rend.equal,
+            rend.total,
+            t.encodes,
+            t.decodes
         );
         println!(
             "{:<8} plan vs reference: {diff} differing of {cells} observable cells; output {}/{}",
