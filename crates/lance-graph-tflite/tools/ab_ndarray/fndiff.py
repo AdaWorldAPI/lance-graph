@@ -1,25 +1,9 @@
-"""Per-function comparison of two binaries' disassembly, addresses normalized.
+"""Per-function comparison of two binaries' disassembly, code layout
+normalized by asmnorm.py (target addresses and rip displacements only).
 usage: fndiff.py A.bin B.bin  -> summary + list of differing functions."""
-import re, subprocess, sys, hashlib, collections
-def funcs(path):
-    out = subprocess.run(["objdump", "-d", "--no-show-raw-insn", "-C", "-M", "intel", path],
-                         capture_output=True, text=True, check=True).stdout
-    fs, name, body = {}, None, []
-    for line in out.splitlines():
-        m = re.match(r"^[0-9a-f]+ <(.*)>:$", line)
-        if m:
-            if name: fs[name] = body
-            name, body = m.group(1), []
-        elif name and "\t" in line:
-            ins = line.split("\t", 1)[1].strip()
-            ins = re.sub(r"^(j\w+|call|jmp)\s+[0-9a-f]+", r"\1 T", ins)   # branch/call targets
-            ins = re.sub(r"\b[0-9a-f]{6,}\b", "ADDR", ins)          # absolute targets
-            ins = re.sub(r"<([^>+]*)\+0x[0-9a-f]+>", r"<\1+OFF>", ins)
-            ins = re.sub(r"\[rip\+0x[0-9a-f]+\]", "[rip+DISP]", ins)
-            ins = re.sub(r"# ADDR.*", "", ins).strip()
-            body.append(ins)
-    if name: fs[name] = body
-    return fs
+import os, sys, hashlib, collections
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from asmnorm import funcs
 a, b = funcs(sys.argv[1]), funcs(sys.argv[2])
 h = lambda v: hashlib.sha256("\n".join(v).encode()).hexdigest()
 same = [n for n in a if n in b and h(a[n]) == h(b[n])]

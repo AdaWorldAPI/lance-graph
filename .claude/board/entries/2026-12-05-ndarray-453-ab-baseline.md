@@ -31,7 +31,7 @@ Binary checksums, for confirming a later rebuild reproduces these baselines:
 |---|---|
 | correctness | identical. 17/17 unit, 5/5 operator falsifiers, and the 38-site × 9-stratum gate pass on both. `certify`'s full output (every site register for all 7 lanes, both plans, interventions, resident output on 9 strata) is byte-identical |
 | representation transitions | identical: 1 encode + 2 decodes per inference on all 9 strata (per-operator plan 7 + 8) |
-| generated instructions | 206 of 209 hot functions are identical modulo addresses. That covers every resident and reference kernel, the executor, lanes, certification, `codec9`, `abakus::pm`, requantization and the masked dot. Changed: `ndarray::simd_stride::lut9` (678 → 251 instructions), `lut_u8` (170 → 117), and a `Debug` formatter |
+| generated instructions | 206 of 209 hot functions are identical once only code layout is normalized (rechecked 2026-12-06 with `asmnorm.py`, which keeps immediates, offsets and callees; the first normalizer also hid immediates). That covers every resident and reference kernel, the executor, lanes, certification, `codec9`, `abakus::pm`, requantization and the masked dot. Changed: `ndarray::simd_stride::lut9` (678 → 251 instructions), `lut_u8` (170 → 117), and a `Debug` formatter |
 | runtime capability reads | identical. 177 `cpuid` sites, all in `ndarray::cpu_guard`'s startup checks. 47 `cpu_guard` executions per full benchmark pass, a constant at startup, never per operation. No `simd_caps` read appears in either binary's executed paths |
 | intermediate memory traffic | identical per pass: 3 428 092 allocations, 21 906 446 958 bytes requested, 76 161 376 bytes peak live heap. Peak RSS 79.5–79.6 MB on both (noise) |
 | per-operator time, certified kernels | no attributable change: B/A of the minima 0.86–1.20, and the same spread on functions whose machine code is identical in both arms. Max-pool sites 6 and 12 run slower in B in 5–6 of 6 paired rounds, but so do the identical-code scalar reference and encoder on those rows, which points to a placement effect, not a kernel change |
@@ -44,6 +44,9 @@ Binary checksums, for confirming a later rebuild reproduces these baselines:
 - **A inlines** the 16-byte `positions.map(|v| table[v])` of `lut_u8` and unrolls the gathers.
 - **B outlines** it as `<[u8; 16]>::try_map::<…lut_u8::{closure}>` and calls it 9 times: once from `lut_u8`, 8 times from `lut9`'s inlined fill.
 - **Where it shows:** the same call appears in the consumer binary and in a standalone harness built against each pin.
+- **Which configuration (added 2026-12-06):** it appears when ndarray is built as a dependency with `default-features = false, features = ["std"]` (this consumer's configuration), with the release defaults: 16 codegen units, no LTO, non-incremental. It does not appear in ndarray built with its default features, nor with `codegen-units=1`. With `CARGO_INCREMENTAL=1` it disappears from `lut9` but not from `abakus::pm::rem_pm`, which calls the outlined map 8 times at #453 and none at #452.
+- **Not build history:** cold, repeated cold, touch-rebuild and warm builds switching between the pins give byte-identical binaries, for `lut9` and for `rem_pm`.
+- **The materialization it adds:** #452 also spills some looked-up bytes to the stack (all 16 are live before the stores), but writes them straight to the destination. #453 writes each 16-byte result through the return pointer into a stack slot of the caller, which then reloads it and stores it to the destination: a second copy of every facet, plus a call per 16 bytes.
 - **Not build noise:** both arms rebuild byte-identically.
 
 Harness (`tools/ab_ndarray/lutbench`, 51 200 codes, the EasyOCR site-2 size, best of 200, ABBA × 3), outputs equal (same checksum):
@@ -59,7 +62,7 @@ Harness (`tools/ab_ndarray/lutbench`, 51 200 codes, the EasyOCR site-2 size, bes
 
 - **Safe to advance for #2320's certified execution.** Arithmetic, outputs, transitions, capability reads, heap traffic and the executed machine code are identical.
 - **Not cost-free for the workspace.** B carries a 2.1–2.5× regression in `lut9` / `lut_u8`, caused by a code-generation side effect that #453's diff does not touch.
-- **Pin `lut_u8`'s 16-byte map in ndarray** so it no longer depends on the inliner, then rerun `run.sh` before the next step routes MUL through `lut9`.
+- **Make `lut_u8` write each position into the borrowed destination** instead of building an owned `[u8; 16]`, so the result no longer depends on the inliner removing that array. Forcing inlining or a single codegen unit would hide the symptom, not remove the materialization. Rerun `run.sh` before the next step routes MUL through `lut9`.
 - **No code was changed in either arm.**
 
 ## Open

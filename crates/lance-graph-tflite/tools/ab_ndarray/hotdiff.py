@@ -1,23 +1,9 @@
-"""For hot consumer/ndarray functions: are A and B identical after stripping
-every hex literal (addresses, displacements)? Print the first real diff."""
-import re, subprocess, sys, difflib
-
-def funcs(path):
-    out = subprocess.run(["objdump","-d","--no-show-raw-insn","-C","-M","intel",path],capture_output=True,text=True,check=True).stdout
-    fs,name,body={},None,[]
-    for line in out.splitlines():
-        m=re.match(r"^[0-9a-f]+ <(.*)>:$",line)
-        if m:
-            if name: fs[name]=body
-            name,body=m.group(1),[]
-        elif name and "\t" in line:
-            ins=line.split("\t",1)[1].strip()
-            ins=re.sub(r"#.*","",ins)
-            ins=re.sub(r"<[^>]*>","<S>",ins)
-            ins=re.sub(r"0x[0-9a-f]+|\b[0-9a-f]{4,}\b","H",ins)
-            body.append(ins.strip())
-    if name: fs[name]=body
-    return fs
+"""For hot consumer/ndarray functions: are A and B identical once code
+layout is normalized (asmnorm.py: branch/call target addresses and
+rip-relative displacements only; immediates, offsets and callees are kept)?"""
+import os, re, sys, difflib
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from asmnorm import funcs
 a,b=funcs(sys.argv[1]),funcs(sys.argv[2])
 hot=[n for n in a if re.search(r"lance_graph_tflite::(resident|kernels|lanes|exec|certify)|ndarray::",n)]
 same=[n for n in hot if n in b and a[n]==b[n]]

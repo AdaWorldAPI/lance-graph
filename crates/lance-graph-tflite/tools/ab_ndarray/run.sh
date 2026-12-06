@@ -18,7 +18,16 @@ export CARGO_INCREMENTAL=0 CARGO_PROFILE_RELEASE_DEBUG=0
 
 for arm in A B; do
   rev=$RA; [ $arm = B ] && rev=$RB
-  [ -d "$W/nd-$arm" ] || git -C "$ND" worktree add -f --detach "$W/nd-$arm" "$rev"
+  want=$(git -C "$ND" rev-parse --verify "$rev^{commit}")
+  if [ -d "$W/nd-$arm" ]; then
+    # A reused worktree must be the requested revision, unmodified; otherwise
+    # both arms would silently measure whatever an earlier run checked out.
+    have=$(git -C "$W/nd-$arm" rev-parse HEAD)
+    [ "$have" = "$want" ] || { echo "nd-$arm is at $have, not $rev ($want): remove it or use another workdir" >&2; exit 2; }
+    [ -z "$(git -C "$W/nd-$arm" status --porcelain)" ] || { echo "nd-$arm has local changes: remove it or use another workdir" >&2; exit 2; }
+  else
+    git -C "$ND" worktree add -f --detach "$W/nd-$arm" "$want"
+  fi
   echo "arm $arm: ndarray $(git -C "$W/nd-$arm" rev-parse HEAD)"
   P="patch.\"https://github.com/AdaWorldAPI/ndarray\".ndarray.path=\"$W/nd-$arm\""
   mkdir -p "$W/bin-$arm"
