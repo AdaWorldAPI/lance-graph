@@ -356,13 +356,20 @@ fn resident_eval(
     let x = ins.first().and_then(Option::as_ref);
     let one = |v: KResult<Value>| v.map(|v| vec![v]);
     let out0 = outs.first().copied()?;
+    // The resident CONV_2D / FULLY_CONNECTED kernels read the filter as int8.
+    // An absent weight or a resident (C9) one takes the reference kernel
+    // instead, which reports the error or decodes both operands.
+    let int8_w = ins
+        .get(1)
+        .and_then(Option::as_ref)
+        .is_some_and(|o| matches!(o.value.data, Data::I8(_)));
     let w = || ins[1].as_ref().expect("weights");
     let bias = || ins.get(2).and_then(Option::as_ref);
     Some(match op.op {
-        Builtin::Conv2d if int_or_resident(x) => {
+        Builtin::Conv2d if int8_w && int_or_resident(x) => {
             one(resident::conv2d(x?, w(), bias(), out0, &op.options, r, t))
         }
-        Builtin::FullyConnected if int_or_resident(x) => one(resident::fully_connected(
+        Builtin::FullyConnected if int8_w && int_or_resident(x) => one(resident::fully_connected(
             x?,
             w(),
             bias(),
