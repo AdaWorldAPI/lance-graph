@@ -333,7 +333,7 @@ fn kaf1_reuse_beats_the_fair_control() {
     );
     eprintln!(
         "EXO-548 fair control (thread-local windows): per-query certified() = \
-         {control_allocs} allocs; reuse = {reuse_prep} prep + {reuse_hot} hot"
+         {control_allocs} allocs; reuse = {reuse_prep} prep + {hot_allocs} hot"
     );
 }
 
@@ -404,8 +404,9 @@ fn kaf1_certified_equivalence_gates_the_cheap_operation() {
         );
     }
 
-    // Deterministic data at EVERY position, xorshift-seeded per position
-    // so no row is special-cased.
+    // Deterministic data at EVERY position, xorshift-seeded per position.
+    // Explicit equal and different rows below make both oracle outcomes
+    // deterministic in BOTH gate branches; the random fill is not a control.
     let mut x = 0x9E37_79B9_7F4A_7C15u64;
     let mut next = move || {
         x ^= x << 13;
@@ -423,6 +424,26 @@ fn kaf1_certified_equivalence_gates_the_cheap_operation() {
             db[p][l] = if next() % 8 == 0 { next() } else { da[p][l] };
         }
     }
+
+    let first_unadmitted = (0..n_positions)
+        .find(|p| !admitted.contains(p))
+        .expect("negative control row");
+    let second_unadmitted = (first_unadmitted + 1..n_positions)
+        .find(|p| !admitted.contains(p))
+        .expect("second negative control row");
+    // False outcomes: deltas agree, so both the cheap delta comparison and
+    // the full base-cancellation derivation must return false. In particular,
+    // the first admitted row exercises false through the cheap arm.
+    for p in [admitted[0], first_unadmitted] {
+        db[p] = da[p];
+    }
+    // True outcomes: force one differing lane in each gate branch as well,
+    // rather than relying on the random fill happening to produce one.
+    for p in [admitted[1], second_unadmitted] {
+        db[p][0] = da[p][0] ^ 1;
+    }
+    let expected_false = [admitted[0], first_unadmitted];
+    let expected_true = [admitted[1], second_unadmitted];
 
     let lane = |row: &[u64; LANES], l: usize| -> U64x8 {
         U64x8::from_slice(&row[l * U64_PER_BLOCK..(l + 1) * U64_PER_BLOCK])
@@ -484,6 +505,27 @@ fn kaf1_certified_equivalence_gates_the_cheap_operation() {
     assert_eq!(gated, baseline, "gated outcomes == ungated baseline");
     assert_eq!(gated, oracle, "gated outcomes == independent scalar oracle");
     assert_eq!(baseline, oracle, "baseline == independent scalar oracle");
+    // Outcome coverage: an always-true or always-false vector comparison
+    // cannot satisfy both arms. Cover BOTH outcomes in BOTH gate branches.
+    assert!(oracle.iter().any(|&o| o), "oracle has a true outcome");
+    assert!(oracle.iter().any(|&o| !o), "oracle has a false outcome");
+    for p in expected_false {
+        assert!(
+            !oracle[p],
+            "forced-equal row {p} must refute delta equality"
+        );
+        assert!(!gated[p], "gated arm returned wrong true on row {p}");
+        assert!(!baseline[p], "baseline returned wrong true on row {p}");
+    }
+    for p in expected_true {
+        assert!(oracle[p], "forced-different row {p} must detect a delta");
+        assert!(gated[p], "gated arm returned wrong false on row {p}");
+        assert!(baseline[p], "baseline returned wrong false on row {p}");
+    }
+    assert!(
+        !oracle[admitted[0]],
+        "first admitted row is a false control"
+    );
     // Both branches of the gate were actually exercised (controls).
     assert!(gated_cheap_ops > 0, "admitted rows ran the cheap operation");
     assert!(gated_full_ops > 0, "non-admitted rows ran the full derivation");
