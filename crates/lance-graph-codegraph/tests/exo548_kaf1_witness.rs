@@ -7,14 +7,20 @@
 //! Read-only research, test-only. No production API changes, no new register,
 //! no resolver invocation in the certified reuse arm, no manufactured F/C.
 //!
-//! Measurement contract (review finding 3): the allocation counter is
-//! process-global, so the measured numbers are produced under
-//! `RUST_TEST_THREADS=1` (serial execution within this test binary):
+//! Measurement contract (review finding 3, corrected at the second review):
+//! allocation counting is THREAD-LOCAL with explicitly scoped windows, so
+//! ordinary parallel `cargo test` is safe — other test threads never enter
+//! a window on this thread, and their allocations are invisible to it.
+//! The serial invocation below remains the documented way to reproduce the
+//! exact reported numbers; the assertions hold under either invocation:
 //!
 //! ```sh
-//! RUST_TEST_THREADS=1 cargo test -p lance-graph-codegraph \
+//! RUST_TEST_THREADS=1 cargo test \
+//!     --manifest-path crates/lance-graph-codegraph/Cargo.toml \
 //!     --test exo548_kaf1_witness -- --nocapture
 //! ```
+//! (This crate is workspace-excluded with its own `[workspace]`; the
+//! `--manifest-path` form is required, `-p` does not select it.)
 //!
 //! Arms, per the EXO-548 operator authorization (2026-12-07):
 //!   A — existing derivation discovery and verification: a per-position,
@@ -53,8 +59,8 @@
 //! tests consume them. Nothing is minted.
 
 use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use lance_graph_codegraph::certificate::{self, Certificate};
 use lance_graph_codegraph::certificate_store::Revision;
@@ -65,15 +71,24 @@ use lance_graph_contract::epistemic_state5::{
 use lance_graph_contract::rail_geometry::RailAxis;
 use lance_graph_mask_risc::{execute, materialize_rows, Planes, Program, Scratch, Terminal, Value};
 
-/// Test-only allocation counter: the witness measures what certified reuse
-/// avoids, it does not optimize for it. Process-global by construction; the
-/// documented measurement command runs serially (`RUST_TEST_THREADS=1`).
+/// Test-only allocation counter, THREAD-LOCAL with explicitly scoped
+/// windows: a window counts allocations made on THIS thread only, between
+/// `begin_window` and `end_window`. Other test threads are invisible to it
+/// (their thread-local flag stays off), so ordinary parallel `cargo test`
+/// is safe — no cross-test resets, no foreign allocations inside a window.
+/// `const`-initialized thread locals: probing them does not itself allocate.
 struct Counting;
-static ALLOCATED: AtomicUsize = AtomicUsize::new(0);
+
+thread_local! {
+    static LOCAL_ALLOCS: Cell<usize> = const { Cell::new(0) };
+    static WINDOW_OPEN: Cell<bool> = const { Cell::new(false) };
+}
 
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
-        ALLOCATED.fetch_add(1, Ordering::Relaxed);
+        if WINDOW_OPEN.with(|w| w.get()) {
+            LOCAL_ALLOCS.with(|c| c.set(c.get() + 1));
+        }
         System.alloc(l)
     }
     unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
@@ -84,8 +99,14 @@ unsafe impl GlobalAlloc for Counting {
 #[global_allocator]
 static A: Counting = Counting;
 
-fn take_allocs() -> usize {
-    ALLOCATED.swap(0, Ordering::Relaxed)
+fn begin_window() {
+    LOCAL_ALLOCS.with(|c| c.set(0));
+    WINDOW_OPEN.with(|w| w.set(true));
+}
+
+fn end_window() -> usize {
+    WINDOW_OPEN.with(|w| w.set(false));
+    LOCAL_ALLOCS.with(|c| c.get())
 }
 
 const CLASS: u16 = 0x0F0F;
@@ -196,14 +217,19 @@ fn kaf1_certified_reuse_eliminates_repeated_verification() {
     // Arm A: existing discovery + verification, measured over 64 ACTUAL
     // repeated queries (not one call multiplied). Everything each query
     // does — position-space scan, per-certificate declaration read — is
-    // enclosed by the counter.
+    // enclosed by the window. LABEL (second review): this arm also retains
+    // 64 materialized name vectors inside its window, while arm B's name
+    // materialization happens once, outside its hot window — 581 vs 2 is
+    // NOT a matched result-materialization comparison. The matched
+    // same-count comparison is the fair control (128 vs 2) in the next
+    // test; this arm's claim is avoidance of the discovery re-scan only.
     const QUERIES: usize = 64;
-    take_allocs();
+    begin_window();
     let mut arm_a = Vec::new();
     for _ in 0..QUERIES {
         arm_a.push(discover_and_verify(&g));
     }
-    let arm_a_allocs = take_allocs();
+    let arm_a_allocs = end_window();
     for a in &arm_a[1..] {
         assert_eq!(*a, arm_a[0], "discovery is deterministic per query");
     }
@@ -211,7 +237,7 @@ fn kaf1_certified_reuse_eliminates_repeated_verification() {
     // Arm B, prep phase (enclosed): build the mask once, then assemble the
     // execution substrate — program, planes over the position space, and
     // the scratch buffer every hot query reuses.
-    take_allocs();
+    begin_window();
     let mask = g
         .certified(&decls(), CLASS, RAIL, 0, C::Causes)
         .expect("declared");
@@ -228,12 +254,16 @@ fn kaf1_certified_reuse_eliminates_repeated_verification() {
         lanes: &[],
     };
     let mut scratch = Scratch::for_program(&program, n_positions).expect("scratch");
-    let prep_allocs = take_allocs();
+    let prep_allocs = end_window();
     assert_eq!(mask.len(), g.words(), "mask spans the position space");
 
     // Arm B, hot phase (enclosed): 64 actual queries, each a native
     // execution borrowing the caller-owned mask. Prepared scratch is
-    // reused; a correct reuse arm allocates nothing here.
+    // reused; a correct reuse arm allocates nothing here. NO freshness
+    // cost is claimed: the graph is unchanged throughout this window;
+    // the authority gate in the retained-authority test re-reads the
+    // directory digest and rebuilds the mask, and is NOT in this interval.
+    begin_window();
     for _ in 0..QUERIES {
         let got = execute(&program, &planes, &mut scratch, None).expect("reuse query");
         let Value::Count(n) = got else {
@@ -241,7 +271,7 @@ fn kaf1_certified_reuse_eliminates_repeated_verification() {
         };
         assert_eq!(n, arm_a[0].len(), "reuse count == verified writers");
     }
-    let hot_allocs = take_allocs();
+    let hot_allocs = end_window();
     let arm_b = names(&g, planes.masks[0]);
 
     // Independent result equivalence: the reuse arm derives exactly the
@@ -255,13 +285,13 @@ fn kaf1_certified_reuse_eliminates_repeated_verification() {
     );
     assert_eq!(
         hot_allocs, 0,
-        "hot reuse must not allocate; if this fires under a parallel test \
-         run, use the documented serial command"
+        "hot reuse must not allocate (thread-local window; valid under \
+         parallel and serial execution alike)"
     );
     eprintln!(
-        "EXO-548 witness (serial): A {QUERIES} discovery queries = \
-         {arm_a_allocs} allocs; B = {prep_allocs} prep + {hot_allocs} hot; \
-         verified writers = {}",
+        "EXO-548 witness (thread-local windows): A {QUERIES} discovery \
+         queries = {arm_a_allocs} allocs (includes retained name vectors); \
+         B = {prep_allocs} prep + {hot_allocs} hot; verified writers = {}",
         arm_a[0].len()
     );
 }
@@ -276,33 +306,33 @@ fn kaf1_reuse_beats_the_fair_control() {
     const QUERIES: usize = 64;
     let mut g = Codegraph::open(&data("certificate_store/main")).expect("store");
     g.attach_certificates(certs("kaf1_main")).expect("attach");
-    take_allocs();
+    begin_window();
     for _ in 0..QUERIES {
         let mask = g
             .certified(&decls(), CLASS, RAIL, 0, C::Causes)
             .expect("declared");
         assert_eq!(mask.iter().map(|w| w.count_ones() as usize).sum::<usize>(), 4);
     }
-    let control_allocs = take_allocs();
+    let control_allocs = end_window();
 
-    take_allocs();
+    begin_window();
     let mask = g
         .certified(&decls(), CLASS, RAIL, 0, C::Causes)
         .expect("declared");
-    let reuse_prep = take_allocs();
-    take_allocs();
+    let reuse_prep = end_window();
+    begin_window();
     for _ in 0..QUERIES {
         let n = mask.iter().map(|w| w.count_ones() as usize).sum::<usize>();
         assert_eq!(n, 4);
     }
-    let reuse_hot = take_allocs();
+    let reuse_hot = end_window();
     assert!(
         reuse_prep + reuse_hot < control_allocs,
         "reuse ({reuse_prep} prep + {reuse_hot} hot) must beat the \
          per-query-mask control ({control_allocs} for {QUERIES} queries)"
     );
     eprintln!(
-        "EXO-548 fair control (serial): per-query certified() = \
+        "EXO-548 fair control (thread-local windows): per-query certified() = \
          {control_allocs} allocs; reuse = {reuse_prep} prep + {reuse_hot} hot"
     );
 }
@@ -328,13 +358,18 @@ fn kaf1_certified_equivalence_gates_the_cheap_operation() {
     // admitted-row set comes from `materialize_rows(&certified,
     // n_positions)`: mask bits and row indices live in one coordinate
     // system, and every admitted index resolves through the existing
-    // `Codegraph::symbol` projection. NAMED REFUSAL, stated rather than
-    // bridged: no existing native binding maps certified writer positions
-    // to thought-git data ordinals (the #2160 method/ordinal/frame binding
-    // is not present on the codegraph surfaces), so this test claims
-    // algebraic equivalence co-addressed in the position space — in-situ
-    // `ThoughtTables::diff_generated` remains a target, not a demonstrated
-    // connection.
+    // `Codegraph::symbol` projection. This is a LAB binding: it validates
+    // operation selection within the synthetic bag, not transfer of
+    // certified writer semantics to thought-git ordinals. NAMED REFUSAL,
+    // stated rather than bridged: no existing native binding maps
+    // certified writer positions to thought-git data ordinals (the #2160
+    // method/ordinal/frame binding is not present on the codegraph
+    // surfaces), and in-situ `ThoughtTables::diff_generated` remains a
+    // target, not a demonstrated connection. The native next step
+    // (recorded on EXO-548): Codegraph `Pos` IS the Cube coordinate, so
+    // the certified mask can restrict the existing Cube directly under an
+    // existing terminal/composition — no synthetic bag needed. ThoughtCtx
+    // is deprecated by owner ruling (EXO-547) and is not revived here.
     //
     // INDEPENDENT ORACLE: a scalar per-u64 reference loop, computed
     // separately from both U64x8 arms, decides every row's outcome; both
@@ -481,12 +516,17 @@ fn kaf1_certified_equivalence_gates_the_cheap_operation() {
 fn kaf1_retained_authority_binds_digest_and_currency() {
     // Review finding 4, corrected witness. A RETAINED authority record must
     // not authorize execution after its graph revision or declaration basis
-    // goes stale. The gate binds the native axes — never mask bits alone:
+    // goes stale. This is a TEST-HARNESS gate over fixed-snapshot reuse —
+    // NOT a native authorization mechanism, and no production binding is
+    // claimed or requested. It binds two live axes, never mask bits alone:
     //
-    //   1. frame/revision: `certificate_store::Revision::read(dir, krate)`
-    //      is existing, source-backed admission — the FNV-1a digest the
-    //      crate's `files.tsv` records. It is public and needs no wrapper.
-    //   2. currency: the mask recomputed LIVE under the recorded basis and
+    //   1. frame/revision (DISK): `certificate_store::Revision::read(dir,
+    //      krate)` reads the directory digest the crate's `files.tsv`
+    //      records. It is existing, public, source-backed admission — but
+    //      it is a DIRECTORY read, not a read of resident sealed
+    //      certificate/frame authority, which does not exist here.
+    //   2. currency (RESIDENT): the mask recomputed LIVE against the
+    //      current in-memory graph (which a committed refresh clears),
     //      compared bitwise with the retained one.
     //
     // NAMED UNBOUND (pinned below as a fact, not assumed): the declaration
@@ -496,7 +536,9 @@ fn kaf1_retained_authority_binds_digest_and_currency() {
     // surfaces (W-arm labels are not live Slot generations, per the EXO-548
     // source findings). The witness records the basis as metadata and
     // claims no binding for it; no durable identity, witness lane or
-    // wrapper is invented to fake one.
+    // wrapper is invented to fake one. The same-bits control below shows
+    // INDISTINGUISHABILITY at this seam — it does not show that any
+    // particular declaration owner is invalid.
     let dir = std::env::temp_dir().join(format!(
         "cg-exo548-{}-retained3",
         std::process::id()
@@ -522,7 +564,8 @@ fn kaf1_retained_authority_binds_digest_and_currency() {
         mask: mask.clone(),
     };
 
-    // The gate: every axis must still hold against LIVE native state.
+    // The gate: both axes must still hold against LIVE state — the
+    // directory digest on disk plus the resident certified() recomputation.
     let gate = |g: &Codegraph, dir: &Path, a: &Authority| -> bool {
         let digest_now = Revision::read(dir, KRATE)
             .expect("revision read")
