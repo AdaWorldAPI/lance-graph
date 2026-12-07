@@ -333,7 +333,7 @@ fn kaf1_reuse_beats_the_fair_control() {
     );
     eprintln!(
         "EXO-548 fair control (thread-local windows): per-query certified() = \
-         {control_allocs} allocs; reuse = {reuse_prep} prep + {hot_allocs} hot"
+         {control_allocs} allocs; reuse = {reuse_prep} prep + {reuse_hot} hot"
     );
 }
 
