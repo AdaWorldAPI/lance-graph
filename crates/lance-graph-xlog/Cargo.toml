@@ -13,6 +13,11 @@ lance-graph-mask-risc = { path = "../lance-graph-mask-risc" }
 # DR's Y map and frames; the admitted MethodBinding.
 lance-graph-dt64 = { path = "../lance-graph-dt64" }
 lance-graph-contract = { path = "../lance-graph-contract" }
+# The lowering authority for a method's words: `Cube::bag_count_view_prepared`
+# reads each step's opcode from r2il's `Prepared` (the plan `prepare` /
+# `prepare_gated` bound), never from a caller reading (MISSING-1). Also
+# tests/method.rs and examples/method_cost.rs run methods through it.
+lance-graph-r2il = { path = "../lance-graph-r2il" }
 # Only the elementwise alias (`and`) and the TRACKED `checked_binary_i64`, on
 # the coordinate lance-graph-mask-risc and lance-graph-onnx use.
 ndarray = { git = "https://github.com/AdaWorldAPI/ndarray", branch = "master", default-features = false, features = ["std"] }
@@ -20,9 +25,6 @@ ndarray = { git = "https://github.com/AdaWorldAPI/ndarray", branch = "master", d
 [dev-dependencies]
 # Gate N5: the shared alias is the same symbol in both facades.
 lance-graph-onnx = { path = "../lance-graph-onnx" }
-# tests/method.rs and examples/method_cost.rs only: a method's DO as frozen
-# F000 words, run through r2il's prepare/run.
-lance-graph-r2il = { path = "../lance-graph-r2il" }
 # examples/cube_pg_bijection.rs only: PostgreSQL as the oracle (prints SKIP
 # without a server). Lab instrument, no runtime dependency.
 pg-parity-harness = { path = "../pg-parity-harness" }
