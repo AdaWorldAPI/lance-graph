@@ -315,6 +315,51 @@ durable completion is a later, separate fact.
 - **Open by design:** only a relation's multiplicity rule (keep, aggregate or dedupe). It has
   no registered home yet.
 
+## 10. One address correspondence, both directions
+
+The model: resolve a key to a position once, then read `lane_a[index_a[i]]`,
+`lane_b[index_b[i]]`, … over borrowed lanes. A join builds the correspondence; it moves no
+values. Does what exists already express this? Read: `lane.rs` 800–871
+(`borrow_all_at`, `borrow_all_selected_present_bound`), `cube/lend.rs`, `cube.rs`
+`materialize_rows` 2062–2117.
+
+| operation | contract that expresses it today | status |
+|---|---|---|
+| key → index | the tile map (`TileMap::local`, `MapTable::locate`) under a sealed frame; the cube resolves each id once (`coord`) | present |
+| `lane_x[index_x[i]]`, one source | `borrow_all_at(store, frames, source, positions, under)`: every bound lane plus a caller-held `&[u32]` of positions, **"order and repeats kept"**, refused if `under` is no longer the current seal | present: a one-to-many join is repeated positions, an order is a permuted position list |
+| projection | `LaneRequest.fields` (`WideFieldMask`) | present |
+| filter | presence planes (`borrow_all_present`), source-issued selections (`borrow_all_selected_present_bound`), cube masks | present |
+| join correspondence `(index_a[i], index_b[i])` | `materialize_rows` builds it: left row `i`, right rows `at[start[j]..start[j+1]]` (a counting-sort permutation), 2107–2111 | **built, then discarded**: `key()` decodes both sides to global ids and the function returns `Vec<(u64,u64,u64)>` |
+| bag multiplicity | repeated positions in the correspondence; `GroupReduce Count` / `mults` for counts | present on the read side |
+| landing by address | — | **absent from the lane contract by design.** `LaneSource::borrow` is read-only and must not copy. Landing is the owner's own mutation (codegraph: `drop_crate` + `append`). No contract hands the owner a correspondence plus destination positions |
+
+**Where the correspondence is lost, precisely:**
+
+1. **The cube's positions are not the owner's.** A cube row is a row of the cube's own copied
+   lanes (§8 T4). In codegraph the owner row `i` is already dropped in `edges_of` (§9 L1). A
+   correspondence the cube builds therefore indexes its private copy and cannot address the
+   owner's other lanes (`lane_b`, `lane_c`).
+2. **`materialize_rows` decodes it.** The `(i, ir)` correspondence and its permutation exist,
+   then `key()` turns positions back into global ids. A caller then resolves those ids to
+   positions again.
+3. **Landing re-resolves by value.** codegraph landing re-derives pairs and diffs values
+   (§9 L2–L5) where the owner change is a row range.
+
+**Verdict.** For reading, `LaneBinding::borrow_all_at` already is the positional half of the
+model, per source: all lanes plus a position list, ordered, repeats kept, frame-witnessed.
+`CubeLanes` lends through the same socket. What is missing is not an abstraction but two
+connections:
+
+- (a) the cube's relation lanes as borrowed owner lanes, so a cube position is an owner
+  position (§8 steps 1–3);
+- (b) a join terminal that returns the position correspondence it already computes,
+  `(&[u32], &[u32])` per side, instead of decoded keys. Each side then goes to that source's
+  `borrow_all_at`.
+
+For landing, the same position lists are the destination addresses. The mutation itself stays
+the owner's, and no lane contract writes. Whether the owner's mutation should accept a
+position correspondence (and a registered multiplicity rule) is the one open design point.
+
 ## OPEN
 
 - `RPOSS` unions three predicates with mixed orientation (`calls` reversed, `implements`
