@@ -186,7 +186,7 @@ not borrow from the owner. It copies tuples in, owns the copy, and lends the cop
 | T1 | each relation built as `Vec<(u32,u32)>` from the owner's `subject`/`pred`/`object` lanes, one vec per predicate | codegraph `edges_of` 382–417 | **No.** A predicate's rows are a selection of the owner's rows. `Rel` already carries a presence plane (`live`, built `all_live` today) that can hold that selection |
 | T2 | reverse relations (`RCONF` = `CALLS` with its columns swapped) stored as separate copies | `edges_of` 395–396 | **No** for a pure swap. `join` takes `lcol`/`rcol` and the plane is read with `PairDir`, so a swap is a parameter, not data |
 | T3 | `NODE` = the diagonal `(p,p)` for every position, stored | `open` 609 | **No.** It is the identity over the map: derivable from `n` |
-| T4 | `rel_with` copies the tuple slices into the cube's own `cols` after a map lookup per id | cube 2172–2198 | **Only the placement is.** Global → local is the one inversion the substrate allows, and its output is a position table. In codegraph, coordinate == position == global id (`open` 612–615), so the placement is the identity and the copy carries nothing |
+| T4 | `rel_with` copies the tuple slices into the cube's own `cols` after a map lookup per id | cube 2172–2198 | **Only the placement is.** Global → local is the one inversion the substrate allows, and its output is a position table. In codegraph, coordinate == position == the cube's global id (`open` 612–615), but the owner's `subject`/`object` lanes hold *interner* ids, and the interner also holds non-symbol texts. `Positions::of_id` (`graph.rs` 105–120) is that position table: it stays. What goes is the per-relation copy of the mapped pairs (corrected 2026-12-08, Codex review on #2333) |
 | T5 | `CubeLanes` lends the cube's copied lanes through `LaneSource` | `lend.rs` | Inverted direction. Under one owner the Cube is a borrower; the owner's own `LaneSource` lends |
 | T6 | `DeltaLog` per relation, `add_edge`/`stage`/`commit`, merged on read by `refold` | cube 1582–2049 | **The semantic need is real; the carrier is a duplicate.** `commit_refresh` writes the same change twice: into the cube's log (1007) and into the owner's lanes (`drop_crate` + `append`, 1034–1035). Incremental closure needs to know which rows changed, and the owner's mutation (a dropped crate's rows plus an appended range) already says that |
 | T7 | `planes` (presence bit matrix), `mults` (`n²` counts) | 1068–1085, 1226–1246 | **Yes**, as physical encodings of the same bag: `reach` needs row-addressed adjacency, and a free-column restriction needs multiplicity at the law address. Both are caches keyed to `rel_space` and dropped on every change. They own no fact the lanes do not hold |
@@ -203,8 +203,10 @@ again. The Cube's private base + log exists partly to keep its own row order sta
 
 1. A relation is two borrowed owner lanes plus a presence mask (the predicate selection), bound
    through `LaneBinding::borrow_all_at` under the current frame. `Rel` keeps its shape, but its
-   columns become borrows when the owner's lanes already hold placed coordinates (codegraph),
-   and the one position table when they hold global ids. T1, T3 and T4's copy go.
+   columns become borrows read through the one position table: in codegraph the owner's lanes
+   hold interner ids, and `Positions::of_id` maps them to cube coordinates (the `$i` of the
+   global → local inversion). Borrowing the raw lanes without it would read interner ids as
+   coordinates. A lane is borrowed unmapped only where it already holds coordinates. T1, T3 and T4's copy go.
 2. Column order is a parameter (`lcol`/`rcol`, `PairDir`), never a stored copy. T2 goes for pure
    swaps.
 3. The cube's relation space is the owner's `CoordSpace` from the binding, not
