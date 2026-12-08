@@ -1,233 +1,168 @@
-# 2026-12-08 — EXO-555 / EXO-552: canonical write-path convergence (investigation)
+# 2026-12-08 — EXO-555 / EXO-552: write-path convergence onto #2160 (investigation)
 
-**Status:** VERIFIED-IN-CODE (every claim below cites the line it was read at, on
-`origin/main` 719c575) · MEASURED (cited; nothing re-run here) · OPEN (the convergence
-design and its probe).
-**D-ids:** none new. Inputs: `.claude/temporal/08-memwal-vs-batchwriter.md`,
-`.claude/plans/wal-shootout-v1.md`, entries `2026-09-23-freeze-at-64k-is-hash-and-copy-not-order`,
+**Status:** VERIFIED-IN-CODE (every claim cites the line it was read at, `origin/main`
+719c575) · MEASURED (cited, not re-run) · OPEN (listed at the end). Nothing is built.
+**D-ids:** none new. Inputs: PR #2160; `.claude/temporal/08-memwal-vs-batchwriter.md`;
+`.claude/plans/wal-shootout-v1.md`; entries `2026-09-23-freeze-at-64k-is-hash-and-copy-not-order`,
 `2026-09-24-background-cycle-writer-takes-the-seal-off-the-loop`, `2026-10-15-d-wal-shootout`;
-PR #2160 (read side).
+AdaWorldAPI/durable-rs#10 (D2-R10).
 
-## 0. The five stages are one writer, not five
+## 0. The starting authority
 
-| stage | code | what it is |
-|---|---|---|
-| resident mutation | `MailboxSoA` `&mut` ops (`cognitive-shader-driver/src/mailbox_soa.rs:829ff`) | the owner changing its own columns |
-| intent staging | `BatchWriter::cast` (`lance-graph-planner/src/batch_writer.rs:132`) | a report of what the owner changed, no I/O (`:22-25`) |
-| cycle sealing | `seal_cycle` → `persist_cycle` → `DetachedCycleBatch::freeze` (`lance-graph-supervisor/src/cycle_driver.rs:434`, `persist_sink.rs:596`, `:377`) | order, fold, hash, detach |
-| background scheduling | `CycleWriter::run` (`lance-graph-supervisor/src/cycle_writer.rs:302`) | moves the seal off the loop; calls the same `seal_cycle` (`:323`) |
-| physical durability | `LanceCycleWriter::commit_cycle` (`lance-graph/src/graph/cycle_sink.rs:1050`) | one Lance append per cycle |
+DECISION (operator, 2026-12-08, EXO-555 / EXO-552). This is the premise, not a candidate:
 
-There is exactly one semantic writer per cycle store **within a process**:
-`WalSink::commit_cycle(&mut self)` (`persist_sink.rs:551`), held by one task
-(`cycle_writer.rs:255-262`), with a process-local claim per store identity
-(`cycle_sink.rs:229-297`). Across processes nothing fences at Lance's commit point; see §6
-(durable-rs #10). Nothing below proposes a second writer.
+- ONE owner: the SoA.
+- ONE access contract: `borrow_all` under #2160.
+- Execution posture: fire-and-forget. Submission never waits for durable completion.
 
-## 1. Why the payload is `Vec<u8>`: there is no resident row to borrow
+SCOPE: every representation between the owner and Lance must justify itself against this.
+Snapshot isolation, MVCC, copy-on-write, frozen row generations, secondary ownership and new
+carriers are out of scope. REVISIT WHEN: the operator says so.
 
-The substrate offers a borrowable 512-byte row: `NodeRow` is `repr(C, align(64))`, 16|16|480
-(`lance-graph-contract/src/canonical_node.rs:837-848`), 32 × 16-byte slots (`:918-923`),
-`NodeRowPacket::as_le_bytes` lends `&[NodeRow]` as bytes (`:1873-1899`) and
-`node_rows_from_le_bytes` reads a 64-aligned `FixedSizeBinary(512)` buffer back in place
-(`:1929-1951`).
+## 1. What #2160 already provides
 
-The write path never reaches it, because the owner does not hold rows:
+- **Lending in place after one check.** `borrow_all`, `borrow_all_present`, `_bound` run one
+  check, then lend every bound lane from the source; "Nothing is allocated"
+  (`lance-graph-dt64/src/lane.rs:642-680`, `:704-736`). `LaneSource::borrow` "must not copy,
+  reorder or allocate a lane" (`:50-53`).
+- **Staleness is a frame check, not a copy.** `borrow_all_at` admits caller-held positions only
+  under the source's current seal (`lane.rs:829-846`). `FrameStore::check` refuses any
+  superseded seal and names what moved (`dr.rs:467-484`). The owner moves to a new frame only
+  through `advance(&mut self)` (`dr.rs:429-433`), and every lent lane borrows `&'s S`, so a
+  mutation cannot overlap a live borrow (compile time), and a frame held across a mutation is
+  refused (run time).
+- **Law lanes**: a value that follows from a key by rule is never stored (`borrow_law_bound`,
+  `lane.rs:775-799`).
 
-- `MailboxSoA<N>` is column arrays (`energy`, `edges`, `qualia`, `meta`, … `[T; N]` and
-  `Box<[u64]>` planes, `mailbox_soa.rs:58-230`). Its own comment says the style lanes are
-  held as columns, "NOT a deprecated symbiont `Vec<NodeRow>`" (`:155-160`).
-- No production type implements `SoaEnvelope` except `NodeRowPacket`
-  (`canonical_node.rs:1860`; the other two impls are tests in `soa_envelope.rs:303,357`).
-  `MailboxSoA` does not, so `mailbox_owner()` is never stamped by a real owner.
-- The only `NodeRow`-backed owner, `symbiont`'s `Vec<NodeRow>` (`symbiont/src/kanban_loop.rs:56-62`),
-  is deprecated and drives no writer.
+## 2. The durable path does not consume the owner through that contract
 
-So the descriptor contract written in `batch_writer.rs:30-39` ("`P` is a DESCRIPTOR … the sink
-reads them through `NodeRowPacket::as_le_bytes` at flush time") has nothing to read from.
-`SweepSlot::payload: Vec<u8>` (`persist_sink.rs:193`) and `BatchWriter<Vec<u8>>`
-(`cycle_driver.rs:358,404,661`) are the honest consequence. The one descriptor test
-(`DirtyRange`, `mailbox_soa.rs:1828-1832`) never reaches a sink. This confirms
-`08-memwal-vs-batchwriter.md` §"Correction" on current main.
+The only library that reaches Lance is `lance-graph-dt64-lance` `MapLog` (§5). Its lane input:
 
-## 2. Every copy of a payload byte on the durable path
+- `advance_lanes` takes `LaneTile<'a> = (field, tile, LaneValues<'a>, &'a [u64])`: slices the
+  CALLER supplies (`dt64-lance/src/lib.rs:163-166`, `:421-451`). It consults only
+  `binding.fields()` and `binding.addr(field)` (`:431-436`). No `check_bound`, no frame, no
+  source: the bytes enter the durable path without the #2160 witness. The doc states it: "the
+  log does not hold landed lane values, so the caller's fold decides what changed" (`:466-468`).
+- Each tile is then encoded into owned `Vec<u8>` casts (§3, R0).
 
-For one artifact cast through the only library composition that reaches Lance
-(`lance-graph-dt64-lance` `MapLog`, §4):
+`MailboxSoA` is not on this path at all; neither it nor any production type implements
+`SoaEnvelope` except `NodeRowPacket` (`canonical_node.rs:1860`). The `MailboxSoA` →
+`BatchWriter<Vec<u8>>` → `collect_casts` → `seal_cycle` path has no production caller (§5).
 
-| # | where | copy | needed for |
-|---|---|---|---|
-| C0 | `LaneValues::payloads` collects all values into one `Vec<u8>`, then copies each 512-byte chunk into a fresh `Vec` (`lance-graph-dt64-lance/src/lib.rs:138-152`); tile and marker casts encode once (`:647-679`) | 1–2 | encoding from the owner's typed values; one copy is the snapshot |
-| C1 | `seal_cycle`: `let frozen = casts.clone()` (`cycle_driver.rs:459`) | 1 full | retry cache for `ResubmitFrozen` (`:222-225`) |
-| C2 | `freeze`: `image.insert(s.row, s.payload.clone())` (`persist_sink.rs:381`) | 1 per landing | builds the coalesced image; the landing keeps its own payload too |
-| H | `content_hash`: FNV-1a byte by byte over every payload (`persist_sink.rs:401-429`) | read, no copy | durable idempotency key `(cycle, batch_hash)` |
-| C3 | `build_batch`: `FixedSizeBinaryBuilder::append_value` for each image row (`cycle_sink.rs:556-566`) | 1 per image row | Arrow needs an owned buffer |
-| — | landing payloads are read only for the 512-byte ABI length check (`cycle_sink.rs:529-534`) and written as NULL (`:552`) | — | — |
-| C4 | restore: `scan_image` → `payload.value(i).to_vec()` into a `BTreeMap` (`cycle_sink.rs:1200-1235`) | 1 per row read | read side only |
+## 3. Every representation between the owner and Lance, and its justification
 
-At peak, before the commit returns, the same payload is resident three times (the landing,
-the retry clone and the image), and a fourth time in the Arrow builder.
+For one lane tile through `MapLog`:
 
-### Which copies are necessary
+| # | representation | where | justification found in code | verdict |
+|---|---|---|---|---|
+| R0 | owned `Vec<u8>` per 512-byte cast | `LaneValues::payloads`: `flat_map(to_le_bytes).collect()`, then a second copy per chunk (`lib.rs:138-152`); tiles and markers once (`:647-679`) | `try_submit` moves `Vec<SweepSlot>` into the writer task (`lib.rs:615-632`). A lane borrowed `&'s S` cannot cross into a background task, so under fire-and-forget the bytes cross the scheduling boundary by move | **one move is the transport across the scheduling boundary; the second copy inside `payloads` has no justification** |
+| R1 | retry clone `frozen = casts.clone()` | `cycle_driver.rs:459` | "an optional retry cache (dropping it and re-staging is equally correct)" (`:421-425`). `MapLog` never resubmits: an unknown outcome poisons the log and recovery is `restore` (`lib.rs:586-594`) | **no consumer on the only composition** |
+| R2 | `BTreeMap<u64, Vec<u8>>` image, a clone of every landing payload | `DetachedCycleBatch::freeze`, `image.insert(s.row, s.payload.clone())` (`persist_sink.rs:377-390`) | coalesces casts by row. Under ONE owner with rows unique per cycle (`MapLog` refuses a duplicate tile or lane tile before claiming, `lib.rs:513-521`, `:442-447`) the image equals the landings | **duplicate of R0 on the only composition** |
+| R2b | the landing keeps its own payload | `SweepSlot::payload` (`persist_sink.rs:193`) | read only for the hash and the 512-byte length check, then written as NULL (`cycle_sink.rs:529-534`, `:552`) | bytes held twice inside one batch |
+| H | FNV-1a over every payload (read, no copy) | `persist_sink.rs:401-429` | the durable reconciliation key `(cycle, batch_hash)` (D2-R9: committed repeats and conflicts; D2-R10 I5: Lance's append idempotency does not compare payloads) | **justified** |
+| R3 | Arrow `FixedSizeBinaryBuilder` copy | `build_batch` (`cycle_sink.rs:556-566`) | Lance writes an owned `RecordBatch` | **physical encoding is justified; the copy is not**: arrow-buffer 59.3.3 builds a `Buffer` from an owned `Vec` "without copying" (`buffer/immutable.rs:128-132`) and `FixedSizeBinaryArray::new` takes that buffer (`arrow-array-59.3.3 fixed_size_binary_array.rs:117`). The R0 bytes, laid out contiguously, can become the column by move |
+| R4 | restore `to_vec` into `BTreeMap` | `scan_image` (`cycle_sink.rs:1200-1235`), `SealedImages` (`lib.rs:694-700`) | read side; `replay` decodes into `OwnedLaneValues` (`lib.rs:155-161`, `:949`) | read-side, outside the submit path; not judged here |
 
-- **One copy for snapshot isolation is necessary** once sealing runs on a background task:
-  the owner keeps mutating while the writer seals (`cycle_writer.rs:13-20`), and
-  `DetachedCycleBatch` is defined as "a snapshot, never a borrow of live mutable SoA"
-  (`persist_sink.rs:349`). The only alternative is to block the owner for the seal, which the
-  background writer exists to avoid.
-- **That copy and the Arrow copy can be the same copy.** `FixedSizeBinary(512)` buffers are
-  64-byte aligned (`canonical_node.rs:1914-1918`). Writing each dirty row once into such a
-  buffer gives the snapshot, the Lance input and a buffer `node_rows_from_le_bytes` can lend
-  back. C0 + C3 collapse to one copy.
-- **Durable replay needs the frozen bytes kept until the outcome is known**, but not a second
-  copy: `ResubmitFrozen` resubmits the same batch, so an `Arc` of the one buffer is enough. C1
-  is historical overhead.
-- **The fold clone C2 is historical overhead.** The per-row fold only has to pick which cast's
-  payload wins. Its key is `row_of(owner)`, injective by the ownership rule (entry
-  2026-09-23, "contended-row fraction 0"), so for the 1:1 model the image is the landings.
-- **The hash is necessary in function and dominant in cost**: 55–65 % of `freeze` at 64k × 512 B
-  (entry 2026-09-23: 61 400 of 109 000 µs scrambled, 43 900 of 66 700 µs ordered). Every figure
-  in this entry above a few hundred µs is over the P0 latency bound: it is cited as the defect
-  the copies cause, never as an acceptable cost. Changing FNV changes
-  the key existing stores reconcile against, so it is a separate decision, not a copy to remove.
-- **64k heap `Vec<u8>` allocations per cycle** come from the missing row store (§1), not from
-  any durability requirement.
-- **C4 is a read-side copy**; `scan_image` could lend `&[NodeRow]` from the decoded buffer
-  (one decode if Lance compressed the column, per `canonical_node.rs:1921-1923`).
+So, per tile, the bytes are copied up to four times before Lance (R0 twice, R1, R2) and once
+more into the Arrow column (R3). The current topology gives a reason for exactly one transfer:
+the move across the fire-and-forget boundary. That transfer can be the column Lance writes.
 
-## 3. Native writer vs MemWAL — the measurements, and what they compare
+What this does NOT establish: that encoding at submit is the only lawful transport. Whether the
+owner could instead hand the writer something that reads its lanes later is the ownership
+question §0 rules on, and this entry does not reopen it.
 
-Original measurements: `.claude/plans/wal-shootout-v1.md` §2a–§4a and §8 (harness
-`lance-graph/tests/wal_common/mod.rs`, example `lance-graph/examples/wal_shootout.rs`), and
-D-MW-P2 in `.claude/temporal/08-memwal-vs-batchwriter.md` (raw `ShardWriter::put`, 5,000 rows,
-0-or-all under SIGKILL).
+The cost figures in `2026-09-23` (`freeze` at 64k × 512 B: 66 700–109 000 µs, hash 55–65 %) are
+over the P0 latency bound. They are cited as the defect the intermediaries cause, never as an
+acceptable cost.
+
+## 4. Native writer vs MemWAL — what the old measurements compare
+
+Sources: `.claude/plans/wal-shootout-v1.md` §2a–§4a, §8 (harness
+`lance-graph/tests/wal_common/mod.rs`, example `lance-graph/examples/wal_shootout.rs`); D-MW-P2 in
+`.claude/temporal/08-memwal-vs-batchwriter.md`.
 
 | property | L = `LanceCycleWriter` | M = lancedb MemWAL | equal? |
 |---|---|---|---|
-| row geometry | frame + N landing + N image rows, `FixedSizeBinary(512)` | the same rows plus `pk: Int64` (`wal_common/mod.rs:100-109,183`) | yes, plus one column |
-| pre-write work timed | `frozen()` builds casts and runs `freeze` inside the timed call (`wal_common/mod.rs:64-78`) | the same `frozen()` and `m_batch` | yes |
-| durability | process crash, local FS; atomic per cycle (§2a V1) | same, only with `durable_write = true` (§2a V2 disable run) | yes, process crash only; no fsync or power-loss claim on either |
-| publication horizon | a sealed Lance version every reader can open (§2a V4) | visible to the writing handle; others after flush or WAL replay; base after compaction (§2a V4, §3b) | **no** |
-| recovery | none needed; the manifest is the record | replay by opening a shard writer (§2a V1/V2) | **no** |
-| idempotency | reconcile `(cycle, batch_hash)` (`cycle_sink.rs:866-904`) | upsert dedup by `pk` (`wal_common/mod.rs:207-215`) | equivalent result, different mechanism |
-| maintenance | none run; files and scan grow per version (§8) | none run; WAL never removed, ~2× disk (§3a, §4a) | both unmaintained |
+| row geometry | frame + N landing + N image rows, `FixedSizeBinary(512)` | the same plus `pk: Int64` (`wal_common/mod.rs:100-109,183`) | yes, plus one column |
+| timed work | `frozen()` (casts + `freeze`) inside the timed call (`wal_common/mod.rs:64-78`) | the same | yes |
+| durability | process crash, local FS (§2a V1) | same, only with `durable_write = true` (§2a V2) | yes; no fsync or power-loss claim on either |
+| publication horizon | a sealed version every reader opens (§2a V4) | the writing handle; others after a flush or replay (§2a V4, §3b) | **no** |
+| recovery | none; the manifest is the record | replay on writer open | **no** |
+| idempotency | `(cycle, batch_hash)` (`cycle_sink.rs:866-904`) | upsert by `pk` (`wal_common/mod.rs:207-215`) | same result, different mechanism |
 
-Results that hold under that comparison:
-- Per commit, M at a 10 000 µs flush interval is faster than L from 1,024 casts per cycle
-  (5 400 vs 8 500 µs; 34 000 vs 76 000 µs at 8,192) and slower at 64 (7 000–8 000 vs
-  3 500–4 800 µs) (§3a). At the default 100 000 µs flush every M write waits ~95 000 µs. At DR64
-  sizes (1–64 tiles) L is faster at p50 and p99 in all three runs (§8). All of these are over
-  the P0 bound for a seal; the comparison ranks two failing paths.
-- The soak (§4a) ran before the session cache cap (D-WAL-4/5, §7), so L's p50 growth from
-  5 800 to ~10 500 µs over 1,649 versions is not separated from the uncapped manifest cache. No
-  capped soak exists.
-- M's numbers are not for the same guarantee: an acknowledged M write is not visible to
-  another reader until a flush. Matching L's sealed horizon on M needs a flush per cycle,
-  which no arm measured.
-- **No measurement isolates the writer's own copies.** L's commit time includes `freeze`
-  (fold + hash) and the Arrow build; the only split is the in-process `freeze` table above
-  (no Lance I/O).
+The resident hot path is not in either arm: both time durable publication. No arm measured M
+with a flush per cycle (L's horizon), the soak ran before the session cache cap, and no
+measurement isolates R0–R3 from Lance I/O. Every per-commit figure in §3a/§8 is above the P0
+bound; the comparison ranks two failing paths. Decisions on record: D-LNC-7, D-DR64-WAL-1.
 
-Decisions on record: D-LNC-7 keeps L as default and MemWAL as an option (§7);
-D-DR64-WAL-1 routes DR map advances through L behind `CycleWriter` (§8).
+## 5. Production call graph
 
-## 4. Writer entry points and their actual callers
-
-Production here means a library or binary target, not `tests/`, `examples/` or `#[cfg(test)]`.
+Production = a library or binary target, not `tests/`, `examples/` or `#[cfg(test)]`.
 
 | entry point | production callers |
 |---|---|
-| `BatchWriter::cast` (`batch_writer.rs:132`) | `owner_adapter::emit_bootstrap_intent` (`owner_adapter.rs:92-101`), `MailboxSoA::cast_on_behalf` (`mailbox_soa.rs:804-811`, feature `with-planner`), `restage_held` (`cycle_driver.rs:404`) |
-| `emit_bootstrap_intent` | `cycle_driver::cognitive_pass` (`:726`), reached only from `run_cognitive_work*`, which have test and example callers only |
-| `cast_on_behalf` | tests only (`mailbox_soa.rs:1820-1903`) |
-| `collect_casts` / `seal_cycle` / `run_cycle` | supervisor library; callers are supervisor tests, `examples/measure_wal_curve.rs`, `jc/examples/dav_active_observation_probe.rs`, thought-git tests |
-| `cycle_writer(...)` (`cycle_writer.rs:274`) | constructed in tests only (dt64-lance tests, `drf-focus-probe` tests, supervisor tests) |
-| `CycleWriterHandle::try_submit` | `lance-graph-dt64-lance` `MapLog::submit` (`lib.rs:615-632`) — **the only library composition reaching Lance** |
-| `MapLog::create` / `resume` | no caller outside `lance-graph-dt64-lance`'s own tests |
-| `LanceCycleWriter::open` (`cycle_sink.rs:329`) | tests and examples only (11 files) |
-| `impl WalSink` | `LanceCycleWriter`; `lance-graph-codegraph/src/lab_wal.rs` (lab, in-memory); the rest are test fakes |
-| `WalMaintain` (EXO-511 spec, `.claude/plans/exo511-compaction-middle-ground-v1.md:88-89`) | not in code |
+| `LanceCycleWriter::open` / `create_unknown` | none: tests, examples and probes only (`drf-focus-probe`, `lance-graph-dir-sim/tests/land.rs`, dt64-lance tests, supervisor tests, thought-git tests, `wal_shootout`, `exo511_probe`, `canonical_witness_identity_probe`) |
+| `cycle_writer(...)` (`cycle_writer.rs:274`) | none outside tests |
+| `MapLog::create` / `resume` / `advance_lanes` / `land_if_agreed` | `lance-graph-dt64-lance`'s own tests only |
+| `CycleWriterHandle::try_submit` | `MapLog::submit` (`lib.rs:615-632`) |
+| `BatchWriter::cast` | `emit_bootstrap_intent`, `MailboxSoA::cast_on_behalf` (tests only), `restage_held` |
+| `collect_casts` / `seal_cycle` / `run_cycle` | supervisor tests, `measure_wal_curve`, a jc example, thought-git tests |
 
-`cognitive-shader-driver/src/engine_bridge.rs:838` `persist_cycle(bs, row, bus, style)` is a
-different function (a BindSpace meta write), not this path.
+No binary target (`cognitive-shader-driver` `serve`/`grpc`, `cognitive-stack`, `symbiont`,
+callcenter, probes) constructs a cycle writer. `MapLog` is the one composition, and its own
+doc says: "There is one writer by construction: `MapLog` owns the table mutably and submits
+through the writer handle it was given; it does not arbitrate between writers" (`lib.rs:23-27`).
 
-**No binary constructs a `LanceCycleWriter` or a `CycleWriter`.** The one library that composes
-them is `MapLog`, and its payloads are encoded DR map tiles and lane values
-(`lance-graph-dt64-lance/src/lib.rs:28-49`), not `NodeRow`s. The cycle/owner path
-(`MailboxSoA` → `BatchWriter` → `seal_cycle`) has no production caller at all.
+## 6. Is B3 reachable through a lawful production entry point?
 
-## 5. What convergence would be, without a new writer, WAL, identity or carrier
+**No.** D2-R10's B3 cases (C1, C2, C3, C6, C7, C9) open two `LanceCycleWriter`s on one store in
+two OS processes. Within a process the second open is refused (`WriterClaim`,
+`cycle_sink.rs:274-289`), `MapLog` is one writer by construction (§5), and no production entry
+point constructs a writer at all. B3 is reached only by building a second owner outside the
+ONE-owner contract.
 
-The target is one owner-backed store, address-native registered mutation, and one lawful
-durability boundary per cycle store. The pieces exist and are not joined:
+What D2-R10 still establishes under ONE owner:
 
-1. **Owner-backed rows.** The owner's resident store has to be readable as the canonical row
-   (`NodeRow` / `SoaEnvelope` with a real `mailbox_owner`), or as registered lanes the way #2160
-   reads them (`identity[index].key : value`, nothing materialized). Today neither
-   `MailboxSoA` nor `MapLog` exposes its state that way, so every cast copies.
-2. **A cast is an address.** `(owner, row or lane address, cycle)`. The owner is already on the
-   cast (`batch_writer.rs:135`); the row is already a function of the owner
-   (`cycle_driver.rs:387`). Only the payload type changes. `SweepSlot`, `CycleFrame`,
-   `WalSink`, `CycleWriter` and `LanceCycleWriter` stay.
-3. **One copy at the boundary.** The sealer copies each dirty row once, at seal time, from the
-   owner's store into the 64-aligned `FixedSizeBinary(512)` buffer that `build_batch` hands to
-   Lance. That buffer is the snapshot, the hash input, the retry handle (`Arc`) and the restore
-   view. This removes C1 and C2, merges C0 and C3, and leaves the hash as it is.
-4. **Seal-time read under the owner's borrow.** This is the one real ordering question: the copy
-   must happen while no owner write is in flight for the cycle, i.e. at the point
-   `collect_casts` already runs (`cycle_driver.rs:357`), before `try_submit` hands the batch to
-   the background writer. After that the writer never touches the owner (as today).
+- **C5, crash after publication:** a restarted owner resubmitting its frozen batch gets
+  `Reconciled`, a different batch `HashConflict`. The single owner's restart is a lawful path
+  and is covered by the existing reconciliation; it needs `batch_hash` (H).
+- **I6/I7 and C8, retention:** these bind whoever compacts. `WalMaintain` is a spec, not code
+  (`.claude/plans/exo511-compaction-middle-ground-v1.md:88-89`).
 
-## 6. Cross-reference: durable-rs #10 (D2-R10, merged) — the boundary is one writer per PROCESS
+Not a requirement derived here: distributed writer coordination, fencing between owners, or
+D2-R10 W-1..W-4 as prerequisites of EXO-555. Whether a deployment can run an old and a new
+process over one store at once (a restart overlap) is a topology fact this entry did not find
+in code; it is listed OPEN, not answered with a mechanism.
 
-AdaWorldAPI/durable-rs#10 (`docs/d2r/10-authority-closure.md` §3, two-process probes against
-this `LanceCycleWriter`, lance-graph `075602c`, Lance 15.0.0, local FS) changes what §0 may claim.
-Read at source; graded as that document grades them.
+## 7. Convergence, dependency-ordered (proposal; nothing built)
 
-- **The single-writer guarantee in §0 is per process only.** `WriterClaim` is process-global
-  (`cycle_sink.rs:274-289`), the fence compares against a cached head and its fast path does not
-  read (`:855-872`). D2-R10: "Every fence in the stack today is above Lance's commit point. None
-  is at it." (§3.1, IN SOURCE).
-- **Lance rebases a stale Append instead of refusing it.** Append vs Append is compatible
-  (`conflict_resolver/check.rs:610-621`) and `max(num_retries, 1)` attempts always rebase
-  (`transaction.rs:368-372`). So two processes writing the same cycle both land (OBSERVED, C1
-  8/8 rounds at v2 and v3), and the stale writer is told `Committed` (C1, C2, C3, C7).
-- **The restore reads the loser.** `scan_sealed` hands both writers' landings to `restore` (C6),
-  and the last-write-wins fold applies the loser's payload in every round (C9). That fold is the
-  same `BTreeMap<u64, Vec<u8>>` image this entry lists as copy C2/C4: it is not only overhead, it
-  is where a non-authoritative cycle wins.
-- **The hash stays necessary, and for a second reason.** Lance's
-  `with_append_idempotency_property` refuses a same-key loser at the commit point (I1, I3) but
-  answers `Dup` to a different payload under the same key (I5). The `(cycle, batch_hash)` key in
-  §2 is what tells a duplicate from a conflict; it cannot be removed when the copies are.
-- **Retention is a correctness input, not maintenance policy.** Idempotency needs the transaction
-  history from the submitter's read version onward (I6 fails closed when it is cleaned up), and
-  a retry must carry its original read version (I7 republishes otherwise). Authority by
-  publication position needs the publishing versions kept (C8). `WalMaintain` (§4, spec only)
-  must therefore never clean versions above the minimum outstanding read version.
+No new writer, WAL, owner, identity or carrier. Each step removes an intermediary or routes
+through an existing primitive:
 
-What this means for §5: "one lawful durability boundary per cycle store" is not yet true across
-processes. D2-R10's rows W-1 (the writer compares the landed version with `base + 1` and reports
-non-authority), W-2 (restore filters non-authoritative frames) and W-3 (append idempotency keyed
-by cycle, pinned to the frame's base) put the fence AT Lance's commit point without a new writer,
-WAL or coordination service, which is the constraint EXO-555 sets. They are prerequisites of the
-convergence, and W-3 fixes the one-copy boundary's read version to the frame's `base_version`.
-They belong to EXO-552 and are not built here.
+1. **Bytes enter through #2160.** `MapLog::advance_lanes` admits a tile only through the
+   owner's `borrow_all_present_bound` / `borrow_all_at` under the current frame, instead of a
+   caller slice checked against `binding.fields()`. Acceptance: a tile from a stale frame or a
+   foreign source is refused before a version is claimed; a disable run admits it.
+2. **One transfer.** Encode each tile once (R0 second copy gone) into one contiguous buffer per
+   cycle that becomes the `FixedSizeBinary(512)` column by `Buffer::from_vec` (R3 copy gone).
+   Acceptance: bytes copied per landed tile measured equal to the tile size; the restore
+   round-trip unchanged.
+3. **Drop R1 on the `MapLog` path.** Acceptance: every existing `MapLog` failure test
+   (`NotDurable`, `OutcomeUnknown`, poisoned log, restore) unchanged.
+4. **Drop R2/R2b.** The image IS the landings when rows are unique per cycle; the landing
+   carries no second copy. Acceptance: `batch_hash` byte-identical on an existing store
+   (reconciliation must still recognise old cycles), and the duplicate-row refusal still fires.
+
+H stays. Steps 2–4 change no published byte if step 4's hash check holds; that is the falsifier.
 
 ## OPEN
 
-- Which owner type becomes the row store: `MailboxSoA` (columns, would need a row reading or a
-  lane registration) or a `NodeRow` store under the mailbox. This is a design decision, not
-  decided here.
-- Whether `MapLog` (DR tiles) should adopt the same one-copy boundary or keep its own encoding.
-  Its payloads are not `NodeRow`s.
-- No measurement isolates the copies inside L's commit; the probe that would is a split timer
-  around `freeze`, `build_batch` and `raw_append` on the same N as §3a.
-- No capped-session soak of L; no M arm with a flush per cycle (the L-equivalent horizon).
-- `WalMaintain` (compaction) is specified, not built; L's file count and scan time grow per
-  version until it is.
-- `BatchWriter::board` is never cleared (`batch_writer.rs:102,135`; only `pending_payloads`
-  drains at `:179-181`), which `08-memwal-vs-batchwriter.md` already recorded. Still unbounded.
-- `SoaEnvelope`'s doc says a cast is `&mut` on the owner (`soa_envelope.rs:159-161`);
-  `cast_on_behalf` takes `&self` on the owner and `&mut` on the writer (`mailbox_soa.rs:804-811`).
-  The compile-time exclusion the doc describes does not exist on that path.
+- Whether `MapLog` is the convergence target, or whether the `MailboxSoA` → `BatchWriter` →
+  `seal_cycle` path (no production caller) should be retired. Not decided here.
+- Restart overlap (two processes over one store) as a deployment fact: not found in code.
+- A split timer around `freeze`, `build_batch` and the append, at DR64 sizes, to measure R0–R3
+  apart from Lance I/O.
+- `WalMaintain` is not built; retention under I6/I7/C8 is unenforced.
+- `BatchWriter::board` is never cleared (`batch_writer.rs:102,135`).
+- `SoaEnvelope`'s doc claims a cast is `&mut` on the owner (`soa_envelope.rs:159-161`);
+  `cast_on_behalf` takes `&self` (`mailbox_soa.rs:804-811`).
