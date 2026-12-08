@@ -177,14 +177,14 @@ pub struct Selected {
     pub axis: Axis,
 }
 
-/// The basis the store registered for `class` at `rev`: its history at that
-/// revision when the view keeps one, else its current basis. This is the
-/// lookup `BindStore::register` makes, so a lane table built from it names
-/// the same field at each position as the stored basis digest does.
+/// The basis the store registered for `class` at `rev`, through the store's
+/// own lookup ([`lance_graph_dt64::registered_basis`]): a behaviour lens by
+/// its full classid, any other class by its concept half, each at its history
+/// for `rev` when the view keeps one. A lane table built from it names the
+/// same field at each position as the stored basis digest does. A lens with
+/// no basis yields no fields, so every field stays unbound.
 fn basis_at_rev<V: ClassView + ?Sized>(view: &V, class: u32, rev: SchemaRev) -> &[FieldRef] {
-    let concept = lance_graph_dt64::view_class(class);
-    view.fields_at(concept, rev.0)
-        .unwrap_or_else(|| view.fields(concept))
+    lance_graph_dt64::registered_basis(view, class, rev).unwrap_or(&[])
 }
 
 /// A version's users as a DT64 lane and selection source.

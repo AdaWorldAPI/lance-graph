@@ -1345,6 +1345,22 @@ fn basis_at<V: ClassView + ?Sized>(
     })
 }
 
+/// The basis [`BindStore::register`] reads `class` through at `schema_rev`:
+/// the same lookup, exposed so a lane source can build its position table
+/// from the basis the store digested (EXO-469). A behaviour lens is read by
+/// its full classid, any other class by its concept half. `None` for a lens
+/// the view holds no basis for, which `register` refuses as
+/// [`Refusal::UnknownLensBasis`].
+pub fn registered_basis<V: ClassView + ?Sized>(
+    view: &V,
+    class: u32,
+    schema_rev: SchemaRev,
+) -> Option<&[FieldRef]> {
+    basis_at(view, class, schema_rev)
+        .ok()
+        .map(|(fields, _)| fields)
+}
+
 /// The field-count check of [`check_basis`], over a basis already looked up
 /// at the bound revision.
 fn check_count<'v>(

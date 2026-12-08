@@ -84,10 +84,14 @@ fn observation() -> Observation {
 }
 
 fn store(basis: &dyn ClassView, fields: usize) -> (BindStore, RouteAt) {
+    store_as(basis, USER, fields)
+}
+
+fn store_as(basis: &dyn ClassView, class: u32, fields: usize) -> (BindStore, RouteAt) {
     let mut bs = BindStore::new();
     bs.register(
         basis,
-        USER,
+        class,
         ClassSchema {
             schema_rev: LANE_REV,
             field_count: fields,
@@ -96,7 +100,7 @@ fn store(basis: &dyn ClassView, fields: usize) -> (BindStore, RouteAt) {
         Vec::new(),
     )
     .unwrap();
-    let version = bs.route(POSITION, USER).unwrap();
+    let version = bs.route(POSITION, class).unwrap();
     (
         bs,
         RouteAt {
@@ -335,6 +339,106 @@ fn registered_lanes_follow_the_basis_at_the_registered_revision() {
             .get(row)
     };
     assert_eq!((at(0), at(1)), (Some(1), Some(0)), "field 0 is Path1");
+}
+
+/// A behaviour lens of the user concept (right half `0xF###`).
+const LENS: u32 = 0x0D1B_F001;
+
+/// A view whose lens basis differs from its concept basis. `then` is the
+/// lens's basis at [`LANE_REV`] (`None`: no history), `now` its current one;
+/// the concept itself reads `concept`.
+struct Lens {
+    concept: Vec<FieldRef>,
+    now: Vec<FieldRef>,
+    then: Option<Vec<FieldRef>>,
+}
+impl ClassView for Lens {
+    fn fields(&self, class: ClassId) -> &[FieldRef] {
+        if class == lance_graph_dt64::view_class(USER) {
+            &self.concept
+        } else {
+            &[]
+        }
+    }
+    fn lens_fields(&self, lens: u32) -> Option<&[FieldRef]> {
+        (lens == LENS).then_some(self.now.as_slice())
+    }
+    fn lens_fields_at(&self, lens: u32, schema_rev: u32) -> Option<&[FieldRef]> {
+        if lens == LENS && schema_rev == LANE_REV.0 {
+            self.then.as_deref()
+        } else {
+            None
+        }
+    }
+    fn template(&self, _class: ClassId) -> DisplayTemplate {
+        DisplayTemplate::Detail
+    }
+    fn dolce_category_id(&self, _class: ClassId) -> u8 {
+        0
+    }
+}
+
+/// Binds fields 0 and 1 of [`LENS`] over `basis` and reads user 0's values.
+/// User 0 sits at `[1, 0]`: field 0 reads 1 if it is Path1, 0 if Path2.
+fn lens_reads(basis: &Lens) -> (Option<u32>, Option<u32>) {
+    let mut st = VersionStore::new();
+    let v = st.observe("ad", 0, observation()).unwrap();
+    let view = st.view(v).unwrap();
+    let lanes = DirLanes::new(&view, v, LENS, READER).registered(basis);
+    let (bs, route) = store_as(basis, LENS, 2);
+    let b = bs
+        .bind_lanes(
+            basis,
+            lanes.frames(),
+            &lanes,
+            LaneRequest {
+                route,
+                rev: LANE_REV,
+                fields: &WideFieldMask::from_positions(&[0, 1]),
+                frame: &lanes.frames().seal(),
+                scope: READER,
+                selection: lanes.space(),
+            },
+        )
+        .unwrap();
+    let row = (0..lanes.users_len() as u32)
+        .find(|&r| view.user_guid(UserOrdinal(r as u16)) == Some(user(0)))
+        .unwrap();
+    let at = |f| {
+        b.lane(&bs, basis, lanes.frames(), &lanes, f)
+            .unwrap()
+            .get(row)
+    };
+    (at(0), at(1))
+}
+
+/// A behaviour lens's lanes follow the lens's own basis at the registered
+/// revision, not its concept's. Falsifier: a table built from the concept
+/// basis (Path2 first), which reads 0 at field 0.
+#[test]
+fn registered_lens_lanes_follow_the_lens_basis_at_the_revision() {
+    let p1 = FieldRef::new("dir:ouPath/1", "Path1");
+    let p2 = FieldRef::new("dir:ouPath/2", "Path2");
+    let basis = Lens {
+        concept: vec![p2.clone(), p1.clone()],
+        now: vec![p2, p1.clone()],
+        then: Some(vec![p1, FieldRef::new("dir:ouPath/2", "Path2")]),
+    };
+    assert_eq!(lens_reads(&basis), (Some(1), Some(0)), "field 0 is Path1");
+}
+
+/// Without lens history, the lens's current basis is read, still not the
+/// concept's. Falsifier: the concept basis (Path2 first).
+#[test]
+fn registered_lens_lanes_follow_the_current_lens_basis() {
+    let p1 = FieldRef::new("dir:ouPath/1", "Path1");
+    let p2 = FieldRef::new("dir:ouPath/2", "Path2");
+    let basis = Lens {
+        concept: vec![p2.clone(), p1.clone()],
+        now: vec![p1, p2],
+        then: None,
+    };
+    assert_eq!(lens_reads(&basis), (Some(1), Some(0)), "field 0 is Path1");
 }
 
 /// A path predicate outside 1..=16, or spelled another way, names no lane and
