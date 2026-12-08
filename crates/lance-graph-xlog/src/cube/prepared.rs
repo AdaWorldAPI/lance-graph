@@ -35,7 +35,7 @@
 use lance_graph_contract::set_algebra::{normalize, Logic, Res, SetExpr};
 use lance_graph_contract::set_rules::Population;
 use lance_graph_dt64::dr::{FrameRefusal, FrameStore, MapTable};
-use lance_graph_dt64::{Arg, BindStore, CoordSpace, Guard, LaneBinding, LaneRefusal};
+use lance_graph_dt64::{Arg, BindStore, CoordSpace, Guard, LaneBinding, LaneRefusal, RouteAt};
 use lance_graph_quack::set::{lower_set, SetLowerError, SetLowered};
 use lance_graph_quack::Filter;
 use lance_graph_r2il::binding::Prepared;
@@ -284,9 +284,13 @@ impl Cube {
             }
         }
         let bound = [leaves[0].0, leaves[1].0];
-        // 6. DT admission; the plan is the admitted binding's effects.
+        // 6. DT admission at the plan's captured route; the plan is the
+        // admitted binding's effects. `admit` alone does not check routing,
+        // and the leaves' own `check_bound` covers only the routes they were
+        // bound through, which may be other positions of the same class.
+        let (version, position) = plan.route();
         let binding = store
-            .admit(plan.method())
+            .admit_routed(RouteAt { position, version }, plan.method())
             .map_err(ViewFoldRefusal::Method)?;
         if binding.population != Population::Bag {
             return Err(refuse(PreparedRefusal::NotBag));

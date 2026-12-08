@@ -19,7 +19,8 @@ use lance_graph_contract::set_rules::{Population, Truth};
 use lance_graph_dt64::dr::{Axis, Focus, Guards, LocalMap, MapTable, Scope, Width};
 use lance_graph_dt64::{
     AlgebraRef, Arg, BindStore, ClassSchema, Effect, Extent, Guard, LaneBinding, LaneRefusal,
-    LaneRequest, MethodBinding, MethodId, MethodRef, RouteAt, SchemaRev, SigRev, ValueDemand,
+    LaneRequest, MethodBinding, MethodId, MethodRef, Refusal, RouteAt, SchemaRev, SigRev,
+    ValueDemand,
 };
 use lance_graph_mask_risc::{Foreign, LaneRef, Planes};
 use lance_graph_r2il::binding::{
@@ -351,12 +352,23 @@ fn try_bind(
     src: &CubeLanes<'_>,
     fields: &[u8],
 ) -> Result<LaneBinding, LaneRefusal> {
+    bind_at(w, t, src, fields, w.route)
+}
+
+/// [`try_bind`] through an explicit route.
+fn bind_at(
+    w: &World,
+    t: &MapTable,
+    src: &CubeLanes<'_>,
+    fields: &[u8],
+    route: RouteAt,
+) -> Result<LaneBinding, LaneRefusal> {
     w.store.bind_lanes(
         &w.view,
         t.frames(),
         src,
         LaneRequest {
-            route: w.route,
+            route,
             rev: REV,
             fields: &WideFieldMask::from_positions(fields),
             frame: &t.seal(),
@@ -954,4 +966,60 @@ fn u3b_a_stale_plan_is_refused_after_the_cube_rebased() {
         by_global(&f.t, &got),
         oracle(&f.a, &f.b, |_| true, |_| true)
     );
+}
+
+/// U3-c. FAILS IF: a plan prepared through one position folds after that
+/// position was rerouted to another class, while the leaves were bound
+/// through a second position that still routes to the plan's class. The
+/// leaves' own route checks pass; only the plan's captured route can refuse.
+#[test]
+fn u3c_a_plan_whose_route_moved_is_refused() {
+    const SECOND: u16 = POSITION + 1;
+    const OTHER: u32 = CLASS + 1;
+    let mut f = fixture();
+    let mut cube = cube(&f);
+    let view = ab_view(&mut cube);
+    let p = plan(&f.w, &f.t, id::BAG).unwrap();
+    let version = f.w.store.route(SECOND, CLASS).unwrap();
+    let second = RouteAt {
+        position: SECOND,
+        version,
+    };
+    let (sa, sb) = (lanes(&cube, &f.t, REL_A), lanes(&cube, &f.t, REL_B));
+    let (ba, bb) = (
+        bind_at(&f.w, &f.t, &sa, &[AX, AY], second).expect("leaf binds"),
+        bind_at(&f.w, &f.t, &sb, &[BX, BY], second).expect("leaf binds"),
+    );
+    let leaves = [(&ba, &sa), (&bb, &sb)];
+    // Positive control: before the reroute the plan folds over these leaves.
+    let got = cube
+        .bag_count_view_prepared(&f.w.store, f.t.frames(), &p, &f.t, view, leaves)
+        .expect("plan folds while its route holds");
+    assert_eq!(
+        by_global(&f.t, &got),
+        oracle(&f.a, &f.b, |_| true, |_| true)
+    );
+    f.w.store
+        .register(
+            &f.w.view,
+            OTHER,
+            ClassSchema {
+                schema_rev: REV,
+                field_count: N_FIELDS,
+                extent: Extent::DR64_CUBE,
+            },
+            vec![],
+        )
+        .unwrap();
+    f.w.store.route(POSITION, OTHER).unwrap();
+    let before = cube.stats().programs;
+    let got = cube.bag_count_view_prepared(&f.w.store, f.t.frames(), &p, &f.t, view, leaves);
+    assert!(
+        matches!(
+            got,
+            Err(ViewFoldRefusal::Method(Refusal::NotRoutedClass { .. }))
+        ),
+        "{got:?}"
+    );
+    assert_eq!(cube.stats().programs, before);
 }
