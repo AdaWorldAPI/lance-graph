@@ -29,7 +29,7 @@ exactly one of them, never both.
 
 | date | entry id | finding | file |
 |---|---|---|---|
-| 2026-12-08 | `D-COGFLOW-0` |  | [2026-12-08-d-cogflow0-p1-prepared-view-fold.md](2026-12-08-d-cogflow0-p1-prepared-view-fold.md) |
+| 2026-12-08 | `D-COGFLOW-0-P1-WITNESS` |  | [2026-12-08-d-cogflow0-p1-prepared-view-fold.md](2026-12-08-d-cogflow0-p1-prepared-view-fold.md) |
 | 2026-12-08 | `D-COGFLOW-0` |  | [2026-12-08-d-cogflow0-p1-leafwise-composition.md](2026-12-08-d-cogflow0-p1-leafwise-composition.md) |
 | 2026-12-05 | `tflite-resident-codec9` |  | [2026-12-05-tflite-resident-codec9.md](2026-12-05-tflite-resident-codec9.md) |
 | 2026-12-05 | `tflite-int8-dot-on-codec9` |  | [2026-12-05-tflite-int8-dot-on-codec9.md](2026-12-05-tflite-int8-dot-on-codec9.md) |

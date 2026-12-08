@@ -1,4 +1,4 @@
-# 2026-12-08 — D-COGFLOW-0 P1: a composed two-leaf view folds under an R2IL-lowered method (witnessed)
+# 2026-12-08 — D-COGFLOW-0-P1-WITNESS: a composed two-leaf view folds under an R2IL-lowered method (witnessed)
 
 **Status:** MEASURED (tests + disable runs). **Crate:** `lance-graph-xlog`. **Base:** `main @ 075602c`. **Coordination:** Linear EXO-555 (CLAIM `1fd11f7e`). **Supersedes the hypothesis grade of** `2026-12-08-d-cogflow0-p1-leafwise-composition.md` for the two-leaf, non-self-join case only.
 
