@@ -917,3 +917,41 @@ fn u3a_a_plan_under_a_stale_frame_is_refused() {
     assert!(matches!(got, Err(ViewFoldRefusal::Frame(_))), "{got:?}");
     assert_eq!(cube.stats().programs, before);
 }
+
+/// U3-b. FAILS IF: a plan prepared before a frame advance runs once the cube
+/// has rebased and the leaves were bound again. Only the plan is stale here,
+/// so this isolates the plan-frame check that U3-a shares with the cube's.
+#[test]
+fn u3b_a_stale_plan_is_refused_after_the_cube_rebased() {
+    let mut f = fixture();
+    let mut cube = cube(&f);
+    let view = ab_view(&mut cube);
+    let stale = plan(&f.w, &f.t, id::BAG).unwrap();
+    let mut all: Vec<u64> = ids().iter().map(|&i| u64::from(i)).collect();
+    all.push(200);
+    f.t.advance(
+        2,
+        2,
+        vec![(TILE, Some(LocalMap::prepare(Width::W256, &all).unwrap()))],
+    );
+    cube.rebase(&f.t, &f.t.seal()).expect("pure extension");
+    let (sa, sb) = (lanes(&cube, &f.t, REL_A), lanes(&cube, &f.t, REL_B));
+    let (ba, bb) = (
+        bind(&f.w, &f.t, &sa, &[AX, AY]),
+        bind(&f.w, &f.t, &sb, &[BX, BY]),
+    );
+    let leaves = [(&ba, &sa), (&bb, &sb)];
+    let before = cube.stats().programs;
+    let got = cube.bag_count_view_prepared(&f.w.store, f.t.frames(), &stale, &f.t, view, leaves);
+    assert!(matches!(got, Err(ViewFoldRefusal::Frame(_))), "{got:?}");
+    assert_eq!(cube.stats().programs, before);
+    // Positive control: the same leaves under a plan prepared now fold.
+    let fresh = plan(&f.w, &f.t, id::BAG).unwrap();
+    let got = cube
+        .bag_count_view_prepared(&f.w.store, f.t.frames(), &fresh, &f.t, view, leaves)
+        .expect("fresh plan folds");
+    assert_eq!(
+        by_global(&f.t, &got),
+        oracle(&f.a, &f.b, |_| true, |_| true)
+    );
+}
