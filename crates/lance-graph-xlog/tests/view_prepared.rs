@@ -75,6 +75,8 @@ mod id {
     pub const SWAPPED: u32 = 8;
     pub const NON_JOIN: u32 = 9;
     pub const ADD_NOT_MUL: u32 = 10;
+    pub const WRITES_A_READ: u32 = 11;
+    pub const DISTINCT: u32 = 12;
     /// `deg_A` at coordinate p is method `EXT_A + p`, `deg_B` is `EXT_B + p`.
     pub const EXT_A: u32 = 100;
     pub const EXT_B: u32 = 400;
@@ -250,6 +252,20 @@ fn world(t: &MapTable) -> World {
         binding(id::SWAPPED, None, bag_effects(AY, BX, "*", [T1, T0])),
         binding(id::NON_JOIN, None, bag_effects(AX, BX, "*", [T0, T1])),
         binding(id::ADD_NOT_MUL, None, bag_effects(AY, BX, "+", [T0, T1])),
+        // Step 1 writes AX, a field the method reads and the left leaf lends.
+        binding(
+            id::WRITES_A_READ,
+            None,
+            vec![
+                word(T0, "COUNT", vec![Arg::Present(AY)]),
+                word(AX, "COUNT", vec![Arg::Present(BX)]),
+                word(T2, "*", vec![Arg::Field(T0), Arg::Field(AX)]),
+            ],
+        ),
+        MethodBinding {
+            population: Population::Distinct,
+            ..binding(id::DISTINCT, None, std())
+        },
     ];
     let n = ids().len() as u32;
     for p in 0..n {
@@ -774,6 +790,31 @@ fn m1_a_step_lowered_to_another_word_is_refused() {
     let mut cube = cube(&f);
     let view = ab_view(&mut cube);
     refused(&f, &mut cube, view, id::ADD_NOT_MUL, PreparedRefusal::Shape);
+}
+
+/// U1-f. FAILS IF: a step may overwrite a field the method reads (here a
+/// field the left leaf lends).
+#[test]
+fn u1f_a_step_writing_a_read_field_is_refused() {
+    let f = fixture();
+    let mut cube = cube(&f);
+    let view = ab_view(&mut cube);
+    refused(
+        &f,
+        &mut cube,
+        view,
+        id::WRITES_A_READ,
+        PreparedRefusal::Target { step: 1 },
+    );
+}
+
+/// M2. FAILS IF: a distinct-population method is answered with bag counts.
+#[test]
+fn m2_a_distinct_population_is_refused() {
+    let f = fixture();
+    let mut cube = cube(&f);
+    let view = ab_view(&mut cube);
+    refused(&f, &mut cube, view, id::DISTINCT, PreparedRefusal::NotBag);
 }
 
 /// U2-a. FAILS IF: a guard atom spanning both leaves is pushed into one.
