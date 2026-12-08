@@ -6,6 +6,10 @@
 `.claude/plans/wal-shootout-v1.md`; entries `2026-09-23-freeze-at-64k-is-hash-and-copy-not-order`,
 `2026-09-24-background-cycle-writer-takes-the-seal-off-the-loop`, `2026-10-15-d-wal-shootout`;
 AdaWorldAPI/durable-rs#10 (D2-R10).
+**Role:** the shared convergence reference for the EXO-555 / EXO-552 sessions (CC, Flow Kimi,
+Durable Kimi). Corrected 2026-12-08: §3 (no payload transfer is shown to be necessary), §6 (B3
+qualified), §7 (candidate sequence, pending EXO-552). Independent evidence: durable-rs#13
+(D2-R11) §8 R1–R4 witness the relational landing by address, with append semantics only.
 
 ## 0. The starting authority
 
@@ -55,7 +59,7 @@ For one lane tile through `MapLog`:
 
 | # | representation | where | justification found in code | verdict |
 |---|---|---|---|---|
-| R0 | owned `Vec<u8>` per 512-byte cast | `LaneValues::payloads`: `flat_map(to_le_bytes).collect()`, then a second copy per chunk (`lib.rs:138-152`); tiles and markers once (`:647-679`) | `try_submit` moves `Vec<SweepSlot>` into the writer task (`lib.rs:615-632`). A lane borrowed `&'s S` cannot cross into a background task, so under fire-and-forget the bytes cross the scheduling boundary by move | **one move is the transport across the scheduling boundary; the second copy inside `payloads` has no justification** |
+| R0 | owned `Vec<u8>` per 512-byte cast | `LaneValues::payloads`: `flat_map(to_le_bytes).collect()`, then a second copy per chunk (`lib.rs:138-152`); tiles and markers once (`:647-679`) | `try_submit` moves `Vec<SweepSlot>` into the writer task (`lib.rs:615-632`). A lane borrowed `&'s S` cannot cross into a background task, so under fire-and-forget the bytes cross the scheduling boundary by move | **the current code moves owned bytes across the scheduling boundary; that is how it is built, not a proven necessity** (see below). The second copy inside `payloads` has no justification |
 | R1 | retry clone `frozen = casts.clone()` | `cycle_driver.rs:459` | "an optional retry cache (dropping it and re-staging is equally correct)" (`:421-425`). `MapLog` never resubmits: an unknown outcome poisons the log and recovery is `restore` (`lib.rs:586-594`) | **no consumer on the only composition** |
 | R2 | `BTreeMap<u64, Vec<u8>>` image, a clone of every landing payload | `DetachedCycleBatch::freeze`, `image.insert(s.row, s.payload.clone())` (`persist_sink.rs:377-390`) | coalesces casts by row. Under ONE owner with rows unique per cycle (`MapLog` refuses a duplicate tile or lane tile before claiming, `lib.rs:513-521`, `:442-447`) the image equals the landings | **duplicate of R0 on the only composition** |
 | R2b | the landing keeps its own payload | `SweepSlot::payload` (`persist_sink.rs:193`) | read only for the hash and the 512-byte length check, then written as NULL (`cycle_sink.rs:529-534`, `:552`) | bytes held twice inside one batch |
@@ -64,12 +68,22 @@ For one lane tile through `MapLog`:
 | R4 | restore `to_vec` into `BTreeMap` | `scan_image` (`cycle_sink.rs:1200-1235`), `SealedImages` (`lib.rs:694-700`) | read side; `replay` decodes into `OwnedLaneValues` (`lib.rs:155-161`, `:949`) | read-side, outside the submit path; not judged here |
 
 So, per tile, the bytes are copied up to four times before Lance (R0 twice, R1, R2) and once
-more into the Arrow column (R3). The current topology gives a reason for exactly one transfer:
-the move across the fire-and-forget boundary. That transfer can be the column Lance writes.
+more into the Arrow column (R3).
 
-What this does NOT establish: that encoding at submit is the only lawful transport. Whether the
-owner could instead hand the writer something that reads its lanes later is the ownership
-question §0 rules on, and this entry does not reopen it.
+**Corrected 2026-12-08: no payload transfer is shown to be necessary.** An earlier version of
+this paragraph said the topology "gives a reason for exactly one transfer". It does not.
+`Buffer::from_vec` (R3) can remove the copy after an owned `Vec` exists; it says nothing about
+whether that `Vec` must exist. A borrowed lane cannot cross into a background task, which only
+shows that the *current* writer needs something it can own. It does not show that the thing has
+to be payload bytes. The Durable Kimi session reports (EXO-552, 2026-12-08) that native
+descriptor transport was designed and remains unwired. The writer materializes `Vec<u8>` eagerly
+because the background writer lacks the owner/source context it would need to resolve at flush
+time. That makes it unfinished composition, not evidence for another architecture. Three
+contracts stay separate: native addressing, deferred descriptor validity and physical encoding.
+Scoped `borrow_all` access is not itself an asynchronous transport, `MailboxLanes` addresses are
+publication-socket-scoped, and `NodeRowPacket`'s contiguous row geometry is not `MailboxSoA`'s
+physical layout. This entry makes no claim about the transport until the durable convergence
+ledger lands.
 
 The cost figures in `2026-09-23` (`freeze` at 64k × 512 B: 66 700–109 000 µs, hash 55–65 %) are
 over the P0 latency bound. They are cited as the defect the intermediaries cause, never as an
@@ -115,11 +129,13 @@ through the writer handle it was given; it does not arbitrate between writers" (
 
 ## 6. Is B3 reachable through a lawful production entry point?
 
-**No.** D2-R10's B3 cases (C1, C2, C3, C6, C7, C9) open two `LanceCycleWriter`s on one store in
+**Not through any repository-local entry point. That is not proof of enforced exclusivity.** Two independent owners on one store are outside the intended topology (one owner, EXO-555). This section reports what the repository contains. It does not show that the deployment prevents a second process. D2-R10's B3 cases (C1, C2, C3, C6, C7, C9) open two `LanceCycleWriter`s on one store in
 two OS processes. Within a process the second open is refused (`WriterClaim`,
 `cycle_sink.rs:274-289`), `MapLog` is one writer by construction (§5), and no production entry
-point constructs a writer at all. B3 is reached only by building a second owner outside the
-ONE-owner contract.
+point constructs a writer at all. Inside this repository, B3 is reached only by building a
+second owner outside the ONE-owner contract. Whether an old and a new process can overlap during
+a restart is a deployment question. It stays OPEN and is not answered with a coordination
+mechanism.
 
 What D2-R10 still establishes under ONE owner:
 
@@ -134,7 +150,11 @@ D2-R10 W-1..W-4 as prerequisites of EXO-555. Whether a deployment can run an old
 process over one store at once (a restart overlap) is a topology fact this entry did not find
 in code; it is listed OPEN, not answered with a mechanism.
 
-## 7. Convergence, dependency-ordered (proposal; nothing built)
+## 7. Candidate convergence sequence (pending Kimi evidence; nothing built)
+
+This is a candidate, not a plan. Steps 1 and 3 touch no shared transport interface. Steps 2 and 4
+change the cast/landing representation, so they wait for the durable convergence ledger (EXO-552)
+and must not pre-empt the descriptor transport.
 
 No new writer, WAL, owner, identity or carrier. Each step removes an intermediary or routes
 through an existing primitive:
@@ -143,8 +163,10 @@ through an existing primitive:
    owner's `borrow_all_present_bound` / `borrow_all_at` under the current frame, instead of a
    caller slice checked against `binding.fields()`. Acceptance: a tile from a stale frame or a
    foreign source is refused before a version is claimed; a disable run admits it.
-2. **One transfer.** Encode each tile once (R0 second copy gone) into one contiguous buffer per
-   cycle that becomes the `FixedSizeBinary(512)` column by `Buffer::from_vec` (R3 copy gone).
+2. **Fewer copies (pending EXO-552).** At minimum the second copy inside `payloads` goes. If an
+   owned buffer remains the transport, it becomes the `FixedSizeBinary(512)` column by
+   `Buffer::from_vec` (R3 copy gone). If the descriptor transport is wired instead, this step
+   follows its contract and is not built separately.
    Acceptance: bytes copied per landed tile measured equal to the tile size; the restore
    round-trip unchanged.
 3. **Drop R1 on the `MapLog` path.** Acceptance: every existing `MapLog` failure test
@@ -375,6 +397,26 @@ position correspondence (and a registered multiplicity rule) is the one open des
 - Whether `MapLog` is the convergence target, or whether the `MailboxSoA` → `BatchWriter` →
   `seal_cycle` path (no production caller) should be retired. Not decided here.
 - Restart overlap (two processes over one store) as a deployment fact: not found in code.
+- D2-R11 review (durable-rs#13 §8, read against lance-graph 719c575 + #2332):
+  - **Binding validity across refold: enforced.** `CubeLanes::space` = `Cube::rel_space`
+    (`cube.rs:1353-1363`) moves with every logged edge and every refold, so a row-position
+    correspondence is refused after `refold` (`cube.rs:1740`, base re-sorted). Two identity
+    domains stay separate: field position → column (schema, #2332) and row position →
+    relation state (`CoordSpace`). Neither is a cycle id or a Lance manifest version.
+  - **Correspondence before decode: present, then discarded.** `materialize_rows` builds the
+    `start`/`at` pointer table (`cube.rs:2082-2098`) and decodes to global ids at the edge
+    (`:2099-2104`). The production path from that table to `LaneTile`s is the missing piece.
+  - **Multiple occurrences to one destination: no declared semantics.** `act` writes one
+    scalar per fired row over a SET population, and on one cell the later `MethodId` wins.
+    Bag methods are read-only `PopCount` through `act_over`
+    (`mailbox-lanes/src/act.rs:71-87`). A joined contribution that must aggregate or repeat
+    into an existing cell has no declaration site. This blocks a funnel into registered
+    mutation. It does not block append landing, which is all R1 shows.
+  - **SoA owner vs Cube copy: open.** `Cube::new` copies caller tuples into its own lanes. A
+    second owner when the source is already an SoA owner.
+  - **Authority: `ExecPermit` is a lab permission** with no issuer, version or revocation
+    (`r2il/src/binding.rs:140-146`). Map it against Gate / DT64 `BindStore::admit` /
+    ClassMethod authority before any production use; do not add a parallel permission system.
 - A split timer around `freeze`, `build_batch` and the append, at DR64 sizes, to measure R0–R3
   apart from Lance I/O.
 - `WalMaintain` is not built; retention under I6/I7/C8 is unenforced.
