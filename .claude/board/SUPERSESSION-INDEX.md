@@ -131,16 +131,16 @@ a licence to act on it.
 | **RESCOPE** | `rung-ladder-grounding-v1` | `CollapseGateEmission`, `GateState` | PROPOSAL (the most-obvious first grounding p | 0/4 |
 | **RESCOPE** | `rung-persona-orchestration-v1` | `BindSpace`, `ThinkingStyle` | PROPOSAL (sibling to `rung-mul-grounding-v1` | 2/9 |
 | **RESCOPE** | `streaming-arm-nars-discovery-v1` | `BindSpace`, `CollapseGateEmission` | PROPOSAL / integration plan. Spec only; **no | 0/20 |
-| **RESCOPE** | `2026-11-14-cognitive-teacher-abcd-protocol-v1` | `ThinkingStyle` | PROPOSAL / NOT RUN. D-ids: D-DYNBAG-0, D-MET | 2/3 |
-| **RESCOPE** | `2026-11-14-cognitive-teacher-method-bag-mindmap-v1` | `ThinkingStyle` | PROPOSED · DOCS ONLY · 2026-11-14. **Owner:* | 1/2 |
+| **RESCOPE** | `2026-11-14-cognitive-teacher-abcd-protocol-v1` | `ThinkingStyle` | PROPOSAL / NOT RUN. D-ids: D-DYNBAG-0, D-MET | 3/3 |
+| **RESCOPE** | `2026-11-14-cognitive-teacher-method-bag-mindmap-v1` | `ThinkingStyle` | PROPOSED · DOCS ONLY · 2026-11-14. **Owner:* | 2/2 |
 | **RESCOPE** | `3DGS-4x4-cognitive-shader-integration-plan` | `BindSpace` | — | 0/0 |
 | **RESCOPE** | `3DGS-neuronal-network-4x4-plan` | `BindSpace` | — | 0/0 |
 | **RESCOPE** | `a3-carrier-v1` | `ThinkingStyle` | — | 0/1 |
 | **RESCOPE** | `atom-mailbox-substrate-v1` | `ThinkingStyle` | PROPOSAL (implements `EPIPHANIES.md` E-LADDE | 2/8 |
 | **RESCOPE** | `bindspace-columns-v1` | `BindSpace` | Active | 0/0 |
 | **RESCOPE** | `codec-sweep-via-lab-infra-v1` | `BindSpace` | — | 0/0 |
-| **RESCOPE** | `cognitive-teacher-executable-method-feedback-v1` | `ThinkingStyle` | PROPOSED / DOCS ONLY. **Date:** 2026-11-14.  | 2/3 |
-| **RESCOPE** | `cognitive-teacher-mindmap-scratchpad` | `ThinkingStyle` | PROPOSED / DOCS ONLY / NOT AN IMPLEMENTATION | 2/3 |
+| **RESCOPE** | `cognitive-teacher-executable-method-feedback-v1` | `ThinkingStyle` | PROPOSED / DOCS ONLY. **Date:** 2026-11-14.  | 3/3 |
+| **RESCOPE** | `cognitive-teacher-mindmap-scratchpad` | `ThinkingStyle` | PROPOSED / DOCS ONLY / NOT AN IMPLEMENTATION | 3/3 |
 | **RESCOPE** | `cycle-coherent-soa-snapshot-v1` | `CollapseGateEmission` | Queued | 0/6 |
 | **RESCOPE** | `dacr7-band-reading-contract-v1` | `ThinkingStyle` | — | 3/5 |
 | **RESCOPE** | `entropy-closure-causal-ground-v1` | `ThinkingStyle` | PROPOSAL (measured, unbuilt) — 2026-08-26. P | 3/8 |
