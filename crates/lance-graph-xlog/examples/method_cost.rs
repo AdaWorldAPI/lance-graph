@@ -9,7 +9,7 @@ mod support;
 
 use std::time::Instant;
 
-use lance_graph_dt64::MethodId;
+use lance_graph_dt64::{BasisDigest, MethodId};
 use lance_graph_xlog::cube::{Cube, CubeLanes};
 use support::*;
 
@@ -37,7 +37,16 @@ fn main() {
             .map(|_| ((next() % 256) as u32, (next() % 256) as u32))
             .collect();
         let cube = Cube::new(&t, &t.seal(), TILE, &[&e]).unwrap();
-        let source = CubeLanes::new(&cube, &t, 0, CLASS, [X, Y], READER);
+        let source = CubeLanes::new(
+            &cube,
+            &t,
+            0,
+            CLASS,
+            REV,
+            BasisDigest::registered(&w.view, CLASS, REV).unwrap(),
+            [FIELD_X, FIELD_Y],
+            READER,
+        );
         let want = oracle(&e, src, dst);
 
         let mut prepare = Vec::new();

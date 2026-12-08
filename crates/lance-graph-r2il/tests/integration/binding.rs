@@ -14,9 +14,9 @@ use lance_graph_dt64::dr::{
     Focus, Frame, FrameRefusal, FrameRevisions, FrameStore, GuardRefusal, Guards, Scope,
 };
 use lance_graph_dt64::{
-    AlgebraRef, Arg, BindStore, ClassSchema, CoordSpace, Effect, Extent, Guard, LaneAddr,
-    LaneRefusal, LaneRequest, LaneSource, MethodBinding, MethodId, MethodRef, PresenceSource,
-    Refusal, RouteAt, RouteVersion, SchemaRev, SigRev, ValueDemand,
+    AlgebraRef, Arg, BasisDigest, BindStore, ClassSchema, CoordSpace, Effect, Extent, Guard,
+    LaneAddr, LaneRefusal, LaneRequest, LaneSource, MethodBinding, MethodId, MethodRef,
+    PresenceSource, Refusal, RouteAt, RouteVersion, SchemaRev, SigRev, ValueDemand,
 };
 use lance_graph_mask_risc::{execute_into, Foreign, LaneRef, Out, Planes, Scratch};
 use lance_graph_r2il::binding::{
@@ -1140,6 +1140,9 @@ fn a_gate_is_required_and_must_be_the_plans_own() {
 /// the fixture's own frames.
 struct Present<'a> {
     frames: &'a FrameStore,
+    /// The witness of the basis [`CLASS`] is registered with, taken from the
+    /// fixture's own views.
+    basis: BasisDigest,
     data: &'a Data,
     present: [Option<&'a [u64]>; 3],
 }
@@ -1155,20 +1158,12 @@ impl LaneSource for Present<'_> {
     where
         Self: 's;
 
-    fn lane_of(
-        &self,
-        class: u32,
-        rev: SchemaRev,
-        _field: u8,
-        basis: &FieldRef,
-        frame: &Frame,
-    ) -> Option<LaneAddr> {
+    fn lane_of(&self, class: u32, rev: SchemaRev, field: u8, frame: &Frame) -> Option<LaneAddr> {
         self.frames.check(frame).ok()?;
-        // By the field the class view resolved, never by its position.
-        let lane = match basis.label.as_str() {
-            "a" => 0,
-            "b" => 1,
-            "k" => 2,
+        // Fields `a`, `b`, `k` sit at positions 0, 1, 2 of the class (EXO-469):
+        // the position is the field, no label is read.
+        let lane = match field {
+            0..=2 => u16::from(field),
             _ => return None,
         };
         (class == CLASS && rev == REV).then_some(LaneAddr {
@@ -1176,6 +1171,10 @@ impl LaneSource for Present<'_> {
             lane,
             scope: SCOPE,
         })
+    }
+
+    fn basis(&self, class: u32, rev: SchemaRev) -> Option<BasisDigest> {
+        (class == CLASS && rev == REV).then_some(self.basis)
     }
 
     fn borrow(&self, addr: &LaneAddr) -> Option<LaneRef<'_>> {
@@ -1326,6 +1325,7 @@ fn a_kleene_guard_fires_only_on_its_true_rows() {
 
     let source = Present {
         frames: &f.frames,
+        basis: BasisDigest::registered(&f.views, CLASS, REV).expect("basis"),
         data: &data,
         present: [None, Some(&present_b), Some(&present_k)],
     };

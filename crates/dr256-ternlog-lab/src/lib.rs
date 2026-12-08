@@ -34,8 +34,8 @@ use lance_graph_contract::class_view::{ClassId, ClassView, WideFieldMask};
 use lance_graph_contract::ontology::{DisplayTemplate, FieldRef};
 use lance_graph_dt64::dr::{Extent, Frame, FrameRevisions, FrameStore, Scope};
 use lance_graph_dt64::{
-    BindStore, ClassSchema, CoordSpace, LaneAddr, LaneBinding, LaneRefusal, LaneRequest,
-    LaneSource, MethodBinding, Refusal, RouteAt, SchemaRev,
+    BasisDigest, BindStore, ClassSchema, CoordSpace, LaneAddr, LaneBinding, LaneRefusal,
+    LaneRequest, LaneSource, MethodBinding, Refusal, RouteAt, SchemaRev,
 };
 use lance_graph_mask_risc::exec::{scratch_words_for, tile_words_for};
 use lance_graph_mask_risc::{
@@ -253,6 +253,10 @@ pub struct Table<'a> {
     frames: FrameStore,
     population: u64,
     scope: Scope,
+    /// The witness of the basis `class` is registered through at revision 1
+    /// (the lab's [`View`]), computed once, when the table is built. Lane
+    /// positions are field positions of that basis.
+    basis: Option<BasisDigest>,
 }
 
 impl<'a> Table<'a> {
@@ -283,6 +287,7 @@ impl<'a> Table<'a> {
             }),
             population,
             scope,
+            basis: BasisDigest::registered(&View::default(), class, SchemaRev(1)),
         }
     }
 
@@ -336,14 +341,7 @@ impl LaneSource for SlabSource<'_, '_> {
     where
         Self: 'l;
 
-    fn lane_of(
-        &self,
-        class: u32,
-        rev: SchemaRev,
-        field: u8,
-        _basis: &FieldRef,
-        _frame: &Frame,
-    ) -> Option<LaneAddr> {
+    fn lane_of(&self, class: u32, rev: SchemaRev, field: u8, _frame: &Frame) -> Option<LaneAddr> {
         if class != self.table.class || rev != SchemaRev(1) {
             return None;
         }
@@ -353,6 +351,13 @@ impl LaneSource for SlabSource<'_, '_> {
             lane: u16::from(field),
             scope: self.table.scope,
         })
+    }
+
+    fn basis(&self, class: u32, rev: SchemaRev) -> Option<BasisDigest> {
+        if class != self.table.class || rev != SchemaRev(1) {
+            return None;
+        }
+        self.table.basis
     }
 
     fn borrow(&self, addr: &LaneAddr) -> Option<LaneRef<'_>> {

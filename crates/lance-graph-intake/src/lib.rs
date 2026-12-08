@@ -58,8 +58,8 @@ use lance_graph_dt64::dr::{
     TileId, ValueKey, Width,
 };
 use lance_graph_dt64::{
-    BindStore, ClassSchema, CoordSpace, Extent, LaneAddr, LaneBinding, LaneRefusal, LaneRequest,
-    LaneSource, PresenceSource, RouteAt, SchemaRev, SelAddr, SelectionSource,
+    BasisDigest, BindStore, ClassSchema, CoordSpace, Extent, LaneAddr, LaneBinding, LaneRefusal,
+    LaneRequest, LaneSource, PresenceSource, RouteAt, SchemaRev, SelAddr, SelectionSource,
 };
 use lance_graph_pg_row::{read_bag, BagSide, ColumnSpec, LiveSource, PgRowRefusal, PgRows, Reader};
 
@@ -294,8 +294,12 @@ const KEPT_SEL: u16 = u16::MAX;
 /// [`Table::witness`] by a reader outside intake (a `lance-graph-vrl` witness).
 pub struct Owner {
     class: u32,
+    /// The witness of the profile's field basis the lanes are laid out in,
+    /// taken once when the owner is built.
+    basis: BasisDigest,
     space: CoordSpace,
-    iris: Vec<String>,
+    /// One lane per field of the profile's class, in basis order: field `k`
+    /// is lane `k` (EXO-469), so no field name or IRI is read to find it.
     lanes: Vec<OwnedLane>,
     presence: Vec<Vec<u64>>,
     live: Vec<u64>,
@@ -378,26 +382,19 @@ impl OwnedLane {
 impl LaneSource for Owner {
     type Lane<'a> = LaneRef<'a>;
 
-    fn lane_of(
-        &self,
-        class: u32,
-        rev: SchemaRev,
-        _field: u8,
-        basis: &FieldRef,
-        _frame: &Frame,
-    ) -> Option<LaneAddr> {
-        if class != self.class || rev != SchemaRev(1) {
+    fn lane_of(&self, class: u32, rev: SchemaRev, field: u8, _frame: &Frame) -> Option<LaneAddr> {
+        if class != self.class || rev != SchemaRev(1) || usize::from(field) >= self.lanes.len() {
             return None;
         }
-        let lane = self
-            .iris
-            .iter()
-            .position(|iri| *iri == basis.predicate_iri)?;
         Some(LaneAddr {
             space: self.space,
-            lane: u16::try_from(lane).ok()?,
+            lane: u16::from(field),
             scope: READER,
         })
+    }
+
+    fn basis(&self, class: u32, rev: SchemaRev) -> Option<BasisDigest> {
+        (class == self.class && rev == SchemaRev(1)).then_some(self.basis)
     }
 
     fn borrow(&self, addr: &LaneAddr) -> Option<LaneRef<'_>> {
@@ -595,8 +592,8 @@ impl SourceProfile {
                 columns: fields.len(),
             });
         }
-        // A lane is found by its IRI, so two fields sharing one would both
-        // read the first one's lane.
+        // The IRI is the field's identity: two fields sharing one would be
+        // one property at two positions.
         for (k, (_, iri)) in fields.iter().enumerate() {
             if fields[..k].iter().any(|(_, other)| other == iri) {
                 return Err(IntakeRefusal::DuplicateIri((*iri).to_owned()));
@@ -730,8 +727,8 @@ impl Table {
             .collect();
         let owner = Owner {
             class,
+            basis: BasisDigest::of_basis(&profile.view.fields),
             space,
-            iris: iris.clone(),
             lanes: shape
                 .iter()
                 .map(|column| OwnedLane::new(column.col.encoding, Vec::new()))

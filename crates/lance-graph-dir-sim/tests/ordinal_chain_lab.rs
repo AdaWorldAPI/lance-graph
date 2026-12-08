@@ -1039,7 +1039,8 @@ mod lanesock {
     use lance_graph_contract::ontology::{DisplayTemplate, FieldRef};
     use lance_graph_dt64::dr::Scope;
     use lance_graph_dt64::{
-        CoordSpace, LaneAddr, LaneBinding, LaneRefusal, LaneRequest, LaneSource, RouteAt,
+        BasisDigest, CoordSpace, LaneAddr, LaneBinding, LaneRefusal, LaneRequest, LaneSource,
+        RouteAt,
     };
 
     pub const HYBRID_USER: u32 = 0x0C1B_0001;
@@ -1085,6 +1086,9 @@ mod lanesock {
         pub cost_center: Vec<i32>,
         pub licenses: Vec<i32>,
         pub frames: FrameStore,
+        /// The witness of the basis [`bound`] registers [`HYBRID_USER`]
+        /// through at revision 1, computed once when the source is built.
+        pub basis: Option<BasisDigest>,
     }
 
     impl Directory {
@@ -1102,6 +1106,7 @@ mod lanesock {
                 cost_center: (0..l.ad.len()).map(|i| ((i * 37) % 300) as i32).collect(),
                 licenses: (0..l.entra.len()).map(|j| (j % 50) as i32).collect(),
                 frames: FrameStore::new(revisions(1, 1, 1)),
+                basis: BasisDigest::registered(&view(), HYBRID_USER, SchemaRev(1)),
             }
         }
     }
@@ -1113,7 +1118,6 @@ mod lanesock {
             class: u32,
             rev: SchemaRev,
             field: u8,
-            _basis: &FieldRef,
             _frame: &Frame,
         ) -> Option<LaneAddr> {
             if class != HYBRID_USER || rev != SchemaRev(1) {
@@ -1130,6 +1134,12 @@ mod lanesock {
                 lane,
                 scope: READER,
             })
+        }
+        fn basis(&self, class: u32, rev: SchemaRev) -> Option<BasisDigest> {
+            if class != HYBRID_USER || rev != SchemaRev(1) {
+                return None;
+            }
+            self.basis
         }
         fn borrow(&self, addr: &LaneAddr) -> Option<LaneRef<'_>> {
             Some(LaneRef::I32(match addr.lane {

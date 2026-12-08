@@ -33,8 +33,8 @@ use lance_graph_contract::class_view::{ClassId, ClassView, WideFieldMask};
 use lance_graph_contract::ontology::{DisplayTemplate, FieldRef};
 use lance_graph_dt64::dr::{Frame, FrameRefusal, FrameRevisions, FrameStore, Scope};
 use lance_graph_dt64::{
-    BindStore, ClassSchema, CoordSpace, Extent, LaneAddr, LaneBinding, LaneRefusal, LaneRequest,
-    LaneSource, MethodBinding, RouteAt, SchemaRev,
+    BasisDigest, BindStore, ClassSchema, CoordSpace, Extent, LaneAddr, LaneBinding, LaneRefusal,
+    LaneRequest, LaneSource, MethodBinding, RouteAt, SchemaRev,
 };
 use lance_graph_mask_risc::{
     execute_into, ExecError, Foreign, LaneRef, Out, Planes, Program, Scratch, Value,
@@ -137,6 +137,11 @@ pub struct Source {
     scope: Scope,
     /// `phys[i]` is the source's own lane id of logical lane `i`.
     phys: [u16; FIELDS],
+    /// `at[k]` is the logical lane holding registered position `k`, resolved
+    /// once in [`Source::registered`]; identity for the standard view.
+    at: [u8; FIELDS],
+    /// The witness of the basis `at` was built from; set once with `at`.
+    basis: BasisDigest,
     id: Vec<i32>,
     amount: Vec<i32>,
     qty: Vec<i32>,
@@ -170,6 +175,9 @@ impl Source {
             },
             scope: READER,
             phys: core::array::from_fn(|i| i as u16),
+            at: core::array::from_fn(|i| i as u8),
+            // The identity table is the standard view's basis.
+            basis: BasisDigest::of_basis(&View::standard().0),
             id: rows.iter().map(|r| r.id).collect(),
             amount: rows.iter().map(|r| r.amount).collect(),
             qty: rows.iter().map(|r| r.qty).collect(),
@@ -191,6 +199,22 @@ impl Source {
     /// is the source's lane `phys[i]`. Values and row order are unchanged.
     pub fn with_lane_ids(mut self, phys: [u16; FIELDS]) -> Source {
         self.phys = phys;
+        self
+    }
+
+    /// The same source, mapped to the basis `view` registers: position `k`
+    /// reads the logical lane whose IRI sits at `k`. The IRIs are compared
+    /// here, once, when the source is built (EXO-469); `lane_of` reads only
+    /// the resulting table. Panics if `view` names a field the source lacks.
+    pub fn registered(mut self, view: &View) -> Source {
+        for (k, f) in view.0.iter().enumerate() {
+            let lane = IRIS
+                .iter()
+                .position(|iri| *iri == f.predicate_iri.as_str())
+                .expect("the view names a field of this source");
+            self.at[k] = lane as u8;
+        }
+        self.basis = BasisDigest::of_basis(&view.0);
         self
     }
 
@@ -330,28 +354,24 @@ impl Source {
 impl LaneSource for Source {
     type Lane<'a> = LaneRef<'a>;
 
-    fn lane_of(
-        &self,
-        class: u32,
-        rev: SchemaRev,
-        _field: u8,
-        basis: &FieldRef,
-        frame: &Frame,
-    ) -> Option<LaneAddr> {
+    fn lane_of(&self, class: u32, rev: SchemaRev, field: u8, frame: &Frame) -> Option<LaneAddr> {
         // Only this source's current frame addresses its lanes.
         self.frames.check(frame).ok()?;
         if class != CLASS || rev != SchemaRev(1) {
             return None;
         }
-        // Mapped by the field DT64 resolved, never by its position.
-        let lane = IRIS
-            .iter()
-            .position(|iri| *iri == basis.predicate_iri.as_str())?;
+        // The registered position is the field (EXO-469); no IRI is read.
+        let logical = *self.at.get(usize::from(field))?;
+        let lane = self.phys[usize::from(logical)];
         Some(LaneAddr {
             space: self.space,
-            lane: self.phys[lane],
+            lane,
             scope: self.scope,
         })
+    }
+
+    fn basis(&self, class: u32, rev: SchemaRev) -> Option<BasisDigest> {
+        (class == CLASS && rev == SchemaRev(1)).then_some(self.basis)
     }
 
     fn borrow(&self, addr: &LaneAddr) -> Option<LaneRef<'_>> {

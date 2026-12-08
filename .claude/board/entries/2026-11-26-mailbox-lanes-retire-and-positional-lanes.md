@@ -1,6 +1,6 @@
 # Retire lance-graph-mailbox-lanes; DT64 lanes keyed by position, not by string
 
-**Status:** OPEN. Inventory complete; no code changed. The DT64 change is the next step.
+**Status:** Next steps 1–4 IN PR (2026-12-08, branch `claude/exo469-positional-lanes`, entry `2026-12-08-exo469-positional-lanes.md`). Step 5 (xlog-cube, xlog repo) OPEN: no push access from this session.
 
 DECISION: EXO-469 (lance-graph · Decisions).
 

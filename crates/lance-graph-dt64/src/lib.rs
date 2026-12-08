@@ -98,6 +98,8 @@ use lance_graph_contract::set_rules::{Population, Truth};
 
 #[cfg(all(not(debug_assertions), feature = "disable-bound-digest"))]
 compile_error!("disable-bound-digest is for disable runs in debug builds only");
+#[cfg(all(not(debug_assertions), feature = "disable-source-basis"))]
+compile_error!("disable-source-basis is for disable runs in debug builds only");
 #[cfg(all(not(debug_assertions), feature = "disable-borrow-all-at-frame"))]
 compile_error!("disable-borrow-all-at-frame is for disable runs in debug builds only");
 
@@ -318,10 +320,33 @@ struct ClassEntry {
 /// FNV is not a cryptographic hash. The digest detects change of a source; it
 /// does not authenticate one (that is O10's owner/activation binding, still
 /// open) and it never grants execution.
+///
+/// A lane source keeps the digest of the basis it built its position table
+/// from and hands it back through [`LaneSource::basis`](crate::LaneSource::basis);
+/// binding and every check compare it with the store's as one `u128`, so a
+/// source built over another ordering of the same fields is refused instead
+/// of read (EXO-469, cold basis integrity).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) struct BasisDigest(u128);
+pub struct BasisDigest(u128);
 
 impl BasisDigest {
+    /// Cold: the witness of the basis [`BindStore::register`] reads `class`
+    /// through at `rev` (see [`registered_basis`]). `None` for a lens the
+    /// view holds no basis for. A lane source calls this once, where it
+    /// builds its position table from the same basis.
+    pub fn registered<V: ClassView + ?Sized>(
+        view: &V,
+        class: u32,
+        rev: SchemaRev,
+    ) -> Option<BasisDigest> {
+        registered_basis(view, class, rev).map(BasisDigest::of)
+    }
+
+    /// Cold: the witness of an ordered basis.
+    pub fn of_basis(fields: &[FieldRef]) -> BasisDigest {
+        BasisDigest::of(fields)
+    }
+
     const OFFSET: u128 = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58d;
     const PRIME: u128 = 0x0000_0000_0100_0000_0000_0000_0000_013b;
 
@@ -1126,22 +1151,22 @@ impl BindStore {
     }
 
     /// [`BindStore::resolve`] without the predicate witness: revision and
-    /// field count only. For [`LaneBinding::check`]'s hot re-check of a
-    /// binding that [`BindStore::bind_lanes`] made through the witnessed
-    /// `resolve`; it does not hash the basis on every call. Not a way to
-    /// resolve a class for the first time.
-    pub(crate) fn resolve_counted<'v, V: ClassView + ?Sized>(
+    /// field count only, returned as the arity. For [`BindStore::bind_lanes`]
+    /// and [`LaneBinding::check`]: the basis was witnessed when the class was
+    /// registered, so neither reads a field's name or IRI (EXO-469). Not a
+    /// way to resolve a class's meaning.
+    pub(crate) fn resolve_counted<V: ClassView + ?Sized>(
         &self,
-        view: &'v V,
+        view: &V,
         class: u32,
         schema_rev: SchemaRev,
-    ) -> Result<(&'v [FieldRef], BasisDigest), Refusal> {
+    ) -> Result<(usize, BasisDigest), Refusal> {
         let entry = self
             .classes
             .get(&class)
             .ok_or(Refusal::UnknownClass(class))?;
         let fields = check_basis(view, class, &entry.schema, schema_rev, None)?;
-        Ok((fields, entry.basis))
+        Ok((fields.len(), entry.basis))
     }
 
     /// The basis witness `class` is bound with, if it is bound.
@@ -1343,6 +1368,22 @@ fn basis_at<V: ClassView + ?Sized>(
         Some(fields) => (fields, BasisSource::Historical),
         None => (view.fields(concept), BasisSource::Current),
     })
+}
+
+/// The basis [`BindStore::register`] reads `class` through at `schema_rev`:
+/// the same lookup, exposed so a lane source can build its position table
+/// from the basis the store digested (EXO-469). A behaviour lens is read by
+/// its full classid, any other class by its concept half. `None` for a lens
+/// the view holds no basis for, which `register` refuses as
+/// [`Refusal::UnknownLensBasis`].
+pub fn registered_basis<V: ClassView + ?Sized>(
+    view: &V,
+    class: u32,
+    schema_rev: SchemaRev,
+) -> Option<&[FieldRef]> {
+    basis_at(view, class, schema_rev)
+        .ok()
+        .map(|(fields, _)| fields)
 }
 
 /// The field-count check of [`check_basis`], over a basis already looked up

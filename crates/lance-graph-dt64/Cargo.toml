@@ -17,3 +17,6 @@ disable-bound-digest = []
 # Disable run for tests/bound_read.rs: borrow_all_at skips its frame witness.
 # A compile error outside a debug build.
 disable-borrow-all-at-frame = []
+# Disable run for tests/source_basis.rs: binding and checks skip the source's
+# basis witness. A compile error outside a debug build.
+disable-source-basis = []

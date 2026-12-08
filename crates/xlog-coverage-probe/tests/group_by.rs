@@ -20,8 +20,8 @@ use lance_graph_contract::class_view::{ClassId, ClassView, WideFieldMask};
 use lance_graph_contract::ontology::{DisplayTemplate, FieldRef};
 use lance_graph_dt64::dr::{Frame, FrameRevisions, FrameStore, Scope};
 use lance_graph_dt64::{
-    BindStore, ClassSchema, CoordSpace, Extent, LaneAddr, LaneBinding, LaneRequest, LaneSource,
-    RouteAt, SchemaRev,
+    BasisDigest, BindStore, ClassSchema, CoordSpace, Extent, LaneAddr, LaneBinding, LaneRequest,
+    LaneSource, RouteAt, SchemaRev,
 };
 use lance_graph_mask_risc::{
     execute_into, Foreign, GroupFold, GroupKey, LaneRef, MaskOp, Operand, Out, Planes, Pred,
@@ -81,6 +81,8 @@ fn view() -> View {
 /// The owner of `sales`: its own lanes and frame store.
 struct Sales {
     frames: FrameStore,
+    /// The witness of the basis the lane positions were laid out for.
+    basis: BasisDigest,
     cat: Vec<u32>,
     region: Vec<u32>,
     amount: Vec<i32>,
@@ -94,6 +96,9 @@ impl Sales {
                 relation_map: 1,
                 coordinates: 1,
             }),
+            // Cold: the basis the test registers `CLASS` through.
+            basis: BasisDigest::registered(&view(), CLASS, SchemaRev(1))
+                .expect("the view holds a basis for CLASS"),
             cat: rows.iter().map(|r| r.0).collect(),
             region: rows.iter().map(|r| r.1).collect(),
             amount: rows.iter().map(|r| r.2).collect(),
@@ -127,20 +132,17 @@ impl Sales {
 impl LaneSource for Sales {
     type Lane<'a> = LaneRef<'a>;
 
-    fn lane_of(
-        &self,
-        class: u32,
-        rev: SchemaRev,
-        field: u8,
-        _basis: &FieldRef,
-        frame: &Frame,
-    ) -> Option<LaneAddr> {
+    fn lane_of(&self, class: u32, rev: SchemaRev, field: u8, frame: &Frame) -> Option<LaneAddr> {
         self.frames.check(frame).ok()?;
         (class == CLASS && rev == SchemaRev(1) && field <= AMOUNT).then_some(LaneAddr {
             space: ROWS,
             lane: u16::from(field),
             scope: READER,
         })
+    }
+
+    fn basis(&self, class: u32, rev: SchemaRev) -> Option<BasisDigest> {
+        (class == CLASS && rev == SchemaRev(1)).then_some(self.basis)
     }
 
     fn borrow(&self, addr: &LaneAddr) -> Option<LaneRef<'_>> {

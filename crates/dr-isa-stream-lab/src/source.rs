@@ -7,9 +7,8 @@
 
 use std::cell::Cell;
 
-use lance_graph_contract::ontology::FieldRef;
 use lance_graph_dt64::dr::{Frame, FrameRevisions, FrameStore, Scope};
-use lance_graph_dt64::{CoordSpace, LaneAddr, LaneSource, SchemaRev};
+use lance_graph_dt64::{BasisDigest, CoordSpace, LaneAddr, LaneSource, SchemaRev};
 
 use crate::bind::{CLASS, READER, SPACE_A};
 use crate::fixture::{bf16_exact, Fixture, BLOCK};
@@ -199,6 +198,8 @@ pub struct Socket<'a> {
     pub lanes: &'a Bf16Lanes,
     pub rows: Vec<usize>,
     pub spaces: Vec<CoordSpace>,
+    /// The witness of the basis the fields are positions in.
+    pub basis: BasisDigest,
     pub scope: Scope,
     pub borrows: Cell<u64>,
 }
@@ -209,11 +210,21 @@ impl<'a> Socket<'a> {
         let spaces = vec![SPACE_A; rows.len()];
         Socket {
             lanes,
+            basis: crate::bind::lab_basis(rows.len()),
             rows,
             spaces,
             scope: READER,
             borrows: Cell::new(0),
         }
+    }
+
+    /// The same socket, stating the basis `world` registers the class with
+    /// (its positions are positions in that basis, of which the socket may
+    /// hold a prefix). The default is the basis of exactly `rows.len()` lab
+    /// fields.
+    pub fn over(mut self, world: &crate::bind::World) -> Self {
+        self.basis = world.basis();
+        self
     }
 
     /// Field `f` at row `f`.
@@ -228,14 +239,11 @@ impl LaneSource for Socket<'_> {
     where
         Self: 'b;
 
-    fn lane_of(
-        &self,
-        class: u32,
-        rev: SchemaRev,
-        field: u8,
-        _basis: &FieldRef,
-        _frame: &Frame,
-    ) -> Option<LaneAddr> {
+    fn basis(&self, class: u32, rev: SchemaRev) -> Option<BasisDigest> {
+        (class == CLASS && rev == SchemaRev(1)).then_some(self.basis)
+    }
+
+    fn lane_of(&self, class: u32, rev: SchemaRev, field: u8, _frame: &Frame) -> Option<LaneAddr> {
         let f = usize::from(field);
         if class != CLASS || rev != SchemaRev(1) || f >= self.rows.len() {
             return None;

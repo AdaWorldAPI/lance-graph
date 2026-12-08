@@ -31,8 +31,8 @@ use lance_graph_dt64::dr::{
     Scope, TileId,
 };
 use lance_graph_dt64::{
-    BindStore, ClassSchema, CoordSpace, Extent, LaneAddr, LaneBinding, LaneRefusal, LaneRequest,
-    LaneSource, RouteAt, SchemaRev, SelAddr, SelectionSource, Width,
+    BasisDigest, BindStore, ClassSchema, CoordSpace, Extent, LaneAddr, LaneBinding, LaneRefusal,
+    LaneRequest, LaneSource, RouteAt, SchemaRev, SelAddr, SelectionSource, Width,
 };
 
 // ---------------------------------------------------------------------------
@@ -202,11 +202,15 @@ struct Source {
     selections: Vec<Vec<u32>>,
     lane_of_calls: Cell<u64>,
     borrows: Cell<u64>,
+    /// Witness of the basis the lane map was built over (USER at rev 1),
+    /// taken once, cold, from the view `world` registers the class with.
+    basis: BasisDigest,
 }
 
 impl Source {
     /// `users` users, rows in `order` (a permutation of user numbers).
     fn new(users: usize, order: &[usize]) -> Source {
+        let basis = BasisDigest::registered(&View::directory(), USER, SchemaRev(1)).unwrap();
         let mut table = MapTable::new(1, 1);
         let mut s = Source {
             table: MapTable::new(0, 0),
@@ -217,6 +221,7 @@ impl Source {
             selections: Vec::new(),
             lane_of_calls: Cell::new(0),
             borrows: Cell::new(0),
+            basis,
         };
         s.load(&mut table, users, order);
         s.table = table;
@@ -301,14 +306,7 @@ impl Source {
 
 impl LaneSource for Source {
     type Lane<'a> = &'a Cells;
-    fn lane_of(
-        &self,
-        class: u32,
-        rev: SchemaRev,
-        field: u8,
-        _basis: &FieldRef,
-        _frame: &Frame,
-    ) -> Option<LaneAddr> {
+    fn lane_of(&self, class: u32, rev: SchemaRev, field: u8, _frame: &Frame) -> Option<LaneAddr> {
         self.lane_of_calls.set(self.lane_of_calls.get() + 1);
         if class != USER || rev != SchemaRev(1) {
             return None;
@@ -318,6 +316,9 @@ impl LaneSource for Source {
             .iter()
             .find(|(f, _, _)| *f == field)
             .map(|&(_, lane, scope)| LaneAddr { space, lane, scope })
+    }
+    fn basis(&self, class: u32, rev: SchemaRev) -> Option<BasisDigest> {
+        (class == USER && rev == SchemaRev(1)).then_some(self.basis)
     }
     fn borrow(&self, addr: &LaneAddr) -> Option<&Cells> {
         self.borrows.set(self.borrows.get() + 1);
@@ -555,7 +556,7 @@ fn identity_key_lookup_reads_the_return_field_under_one_frame() {
     assert_eq!(w.source.locate(&frame, object_id(300)), Ok(300));
 }
 
-/// 4: a basis that moved `dir:mail` cannot redirect a bound Mail read, and
+/// 4: a view that moved `dir:mail` cannot redirect a bound Mail read, and
 /// renaming an alias does not move the field.
 #[test]
 fn a_reordered_basis_cannot_redirect_mail_into_another_lane() {
@@ -565,14 +566,24 @@ fn a_reordered_basis_cannot_redirect_mail_into_another_lane() {
     let mail = field_of(&w.view, "PrimaryMail").unwrap();
     assert_eq!(mail, F_MAIL);
     let b = bind(&w, &WideFieldMask::from_positions(&[mail]), &frame).unwrap();
-    let err = b
-        .check(&w.store, &View::swapped(), w.source.frames(), &w.source)
-        .unwrap_err();
-    assert!(
-        matches!(err, LaneRefusal::PredicateChanged { field: F_MAIL, .. })
-            || matches!(err, LaneRefusal::Bind(_)),
-        "{err:?}"
-    );
+    // EXO-469: the registered position is the field. A later view that puts
+    // another predicate at `F_MAIL` is not consulted: the check admits and
+    // the bound read is still the Mail lane.
+    b.check(&w.store, &View::swapped(), w.source.frames(), &w.source)
+        .unwrap();
+    let by_swapped = b
+        .lane(
+            &w.store,
+            &View::swapped(),
+            w.source.frames(),
+            &w.source,
+            F_MAIL,
+        )
+        .unwrap();
+    let by_bound = b
+        .lane(&w.store, &w.view, w.source.frames(), &w.source, F_MAIL)
+        .unwrap();
+    assert!(std::ptr::eq(by_swapped, by_bound));
     // The alias is display metadata: the field is found by predicate.
     assert_eq!(field_of(&View::swapped(), "PrimaryMail"), Some(F_NAME));
 }

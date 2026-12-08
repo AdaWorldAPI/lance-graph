@@ -155,7 +155,7 @@ fn every_tile_width_reads_the_selected_cells_as_the_view_does() {
         let mut st = VersionStore::new();
         let v = st.observe("ad", 0, observation(inside, 7)).unwrap();
         let view = st.view(v).unwrap();
-        let mut lanes = DirLanes::new(&view, v, USER, READER);
+        let mut lanes = DirLanes::new(&view, v, USER, READER).registered(&basis());
         let kept = subtree(&view, SCOPE, NodeKind::User, &inside_ou()).unwrap();
         assert_eq!(kept.len(), inside, "the fixture selects `inside` users");
         let picked = lanes.select(&kept).unwrap();
@@ -219,12 +219,12 @@ fn a_reobserved_version_reads_its_overlay_and_refuses_the_old_binding() {
     };
 
     let old_view = st.view(v0).unwrap();
-    let old = DirLanes::new(&old_view, v0, USER, READER);
+    let old = DirLanes::new(&old_view, v0, USER, READER).registered(&basis());
     let old_binding = bind(&bs, &old, route, &old.frames().seal()).unwrap();
 
     let view = st.view(v1).unwrap();
     assert!(view.delta_len() > 0, "v1 is an overlay over v0's snapshot");
-    let mut lanes = DirLanes::new(&view, v1, USER, READER);
+    let mut lanes = DirLanes::new(&view, v1, USER, READER).registered(&basis());
     let kept = subtree(&view, SCOPE, NodeKind::User, &inside_ou()).unwrap();
     assert_eq!(kept.len(), 4, "three observed and one created user inside");
     let picked = lanes.select(&kept).unwrap();
@@ -304,7 +304,7 @@ fn directory_lanes_bind_by_predicate_not_position() {
     let mut st = VersionStore::new();
     let v = st.observe("ad", 0, observation(3, 0)).unwrap();
     let view = st.view(v).unwrap();
-    let mut lanes = DirLanes::new(&view, v, USER, READER);
+    let mut lanes = DirLanes::new(&view, v, USER, READER).registered(&swapped);
     let kept = subtree(&view, SCOPE, NodeKind::User, &inside_ou()).unwrap();
     let picked = lanes.select(&kept).unwrap();
     let mut bs = BindStore::new();

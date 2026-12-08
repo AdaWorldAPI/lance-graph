@@ -6,7 +6,13 @@
 //! owner says, through [`LaneSource`], which of its own lanes holds a field
 //! and in whose row order. [`BindStore::bind_lanes`] joins that answer with
 //! the class route and the source frame into a [`LaneBinding`], which holds
-//! addresses and the bound predicate identities, never a value.
+//! addresses, never a value and never a string.
+//!
+//! A field is its position (EXO-469, EXO-471): `(classid, schema revision,
+//! position)` names it, and the store's basis witness, taken once at
+//! registration, says what that position means. Binding and checking read
+//! positions, revisions and the witness; no label and no `predicate_iri` is
+//! read, compared, hashed or cloned after registration.
 //!
 //! The class route and the frame are checked as a pair: the route against
 //! this store's own route log, the frame against the [`FrameStore`] that
@@ -18,7 +24,6 @@
 
 use lance_graph_contract::class_view::{ClassView, WideFieldMask};
 use lance_graph_contract::lane_law::LawProgram;
-use lance_graph_contract::ontology::FieldRef;
 
 use crate::dr::{
     Frame, FrameRefusal, FrameStore, KeepRefusal, KeptId, MapTable, RouteVersion, Scope,
@@ -47,24 +52,31 @@ pub struct LaneAddr {
 /// hands out the source's own lane; it must not copy, reorder or allocate a
 /// lane.
 ///
-/// `basis` is the field DT64 resolved at `field` through the [`ClassView`] it
-/// validated. A source maps that field, never a position it read from a
-/// ClassView of its own: two views can agree on class, revision and field
-/// count and still order or name their fields differently.
+/// `field` is a position in the basis the store witnessed for `class` at
+/// `rev` (EXO-469). A source maps `(class, rev, field)` to one of its own
+/// lanes by a table it built once, when it learned the class; it never asks
+/// for, and never compares, a field's name or IRI. Two views that order or
+/// name fields differently are two bases, and the store binds a class at a
+/// revision over exactly one (`BasisConflict`, `PredicateBasisChanged`).
 pub trait LaneSource {
     /// The borrowed lane (for example a mask-RISC `LaneRef`).
     type Lane<'a>
     where
         Self: 'a;
 
-    fn lane_of(
-        &self,
-        class: u32,
-        rev: SchemaRev,
-        field: u8,
-        basis: &FieldRef,
-        frame: &Frame,
-    ) -> Option<LaneAddr>;
+    fn lane_of(&self, class: u32, rev: SchemaRev, field: u8, frame: &Frame) -> Option<LaneAddr>;
+
+    /// The witness of the basis this source built its position table for
+    /// `(class, rev)` from: [`BasisDigest::registered`] or
+    /// [`BasisDigest::of_basis`], computed once, where the table was built.
+    /// `None` means the source declares no basis for the class, which is
+    /// refused (`SourceBasis`), never read as a match.
+    ///
+    /// Binding and every check compare it with the store's witness as one
+    /// `u128`. Without it a source whose table was built over `[B, A]` would
+    /// answer position 0 with `B`'s lane under a store that registered
+    /// `[A, B]`, and nothing on the positional path could tell.
+    fn basis(&self, class: u32, rev: SchemaRev) -> Option<crate::BasisDigest>;
 
     fn borrow(&self, addr: &LaneAddr) -> Option<Self::Lane<'_>>;
 
@@ -190,19 +202,17 @@ pub enum LaneRefusal {
         reader: Scope,
         lane: Scope,
     },
-    /// The store binds the class over another basis than the one this binding
-    /// was made against. A store never changes a bound class (D5), so this
-    /// fires only when the binding is checked against ANOTHER store; it says
-    /// nothing about the view; a view that changed at a bound position is
-    /// `PredicateChanged`.
+    /// The store binds the class at another revision or over another basis
+    /// than the one this binding was made against. A store never changes a
+    /// bound class (D5), so this fires only when the binding is checked
+    /// against ANOTHER store.
     StoreBasisMismatch { class: u32 },
-    /// The view names another predicate at a bound position than the one the
-    /// binding was made over. Compared per bound field by `predicate_iri`,
-    /// without hashing; a label-only rename does not fire it, and a change
-    /// at a position the binding did not bind does not either.
-    PredicateChanged { class: u32, field: u8 },
     /// The source maps the field to another lane than it did at bind.
     MappingChanged { field: u8 },
+    /// The source built its position table for the class over another basis
+    /// than the store bound it with, or declares none
+    /// ([`LaneSource::basis`]).
+    SourceBasis { class: u32 },
     /// The source no longer holds the lane.
     Vanished { field: u8 },
     /// The field was not part of the binding.
@@ -253,8 +263,8 @@ impl From<Refusal> for LaneRefusal {
 }
 
 /// A validated set of lane addresses for one class under one route and one
-/// frame. Holds addresses and, per bound field, the predicate identity it was
-/// bound over. Never a value.
+/// frame. Holds positions, addresses, law lanes and the basis witness. Never a
+/// value and never a string.
 #[derive(Debug, Clone)]
 pub struct LaneBinding {
     class: u32,
@@ -265,11 +275,6 @@ pub struct LaneBinding {
     selection: CoordSpace,
     fields: WideFieldMask,
     lanes: Vec<(u8, LaneAddr)>,
-    /// Parallel to `lanes`: the field each bound position had in the
-    /// witnessed basis at bind. An identity, never a value. [`Self::check`]
-    /// compares the view's field at each bound position against it;
-    /// [`Self::check_bound`] reads through it and consults no view.
-    refs: Vec<FieldRef>,
     /// The witness of the basis the class was bound with when this binding
     /// was made: one `u128`, compared on the hot path without hashing.
     basis: crate::BasisDigest,
@@ -278,9 +283,14 @@ pub struct LaneBinding {
 }
 
 impl BindStore {
-    /// Cold: resolve the class at `req.route`, check the basis at `req.rev`,
-    /// check the frame, and take one lane per requested field from `source`.
-    /// Every condition in [`LaneRefusal`] refuses.
+    /// Cold: resolve the class at `req.route`, check that it is bound at
+    /// `req.rev` and that `view` answers that revision with the bound arity,
+    /// check the frame, and take one lane per requested position from
+    /// `source`. Every condition in [`LaneRefusal`] refuses.
+    ///
+    /// The basis was witnessed when the class was registered, so binding
+    /// reads no field name or IRI: `view` is asked for its revision and its
+    /// field count, and each lane comes from `(class, rev, position)`.
     pub fn bind_lanes<V: ClassView + ?Sized, S: LaneSource>(
         &self,
         view: &V,
@@ -297,25 +307,21 @@ impl BindStore {
                 version: req.route.version,
             })?;
         current_route(self, req.route.position, class)?;
-        let resolved = self.resolve(view, class, req.rev)?;
-        let basis = self
-            .bound_basis(class)
-            .ok_or(Refusal::UnknownClass(class))?;
+        let (arity, basis) = self.resolve_counted(view, class, req.rev)?;
+        source_basis(source, class, req.rev, basis)?;
         let mut lanes = Vec::with_capacity(req.fields.count() as usize);
-        let mut refs = Vec::with_capacity(req.fields.count() as usize);
         for field in 0..=u8::MAX {
             if !req.fields.has(field) {
                 continue;
             }
-            let Some(field_ref) = resolved.fields.get(usize::from(field)) else {
+            if usize::from(field) >= arity {
                 return Err(LaneRefusal::FieldNotInBasis { class, field });
-            };
+            }
             let addr = source
-                .lane_of(class, req.rev, field, field_ref, req.frame)
+                .lane_of(class, req.rev, field, req.frame)
                 .ok_or(LaneRefusal::Unbound { class, field })?;
             admit_lane(field, &addr, req.scope, req.selection)?;
             lanes.push((field, addr));
-            refs.push(field_ref.clone());
         }
         Ok(LaneBinding {
             class,
@@ -326,7 +332,6 @@ impl BindStore {
             selection: req.selection,
             fields: req.fields.clone(),
             lanes,
-            refs,
             basis,
             laws: Vec::new(),
         })
@@ -339,6 +344,21 @@ fn source_owns<S: LaneSource + ?Sized>(frames: &FrameStore, source: &S) -> Resul
         Ok(())
     } else {
         Err(LaneRefusal::Frame(FrameRefusal::ForeignFrame))
+    }
+}
+
+/// The source's position table must have been built over the basis the store
+/// bound `class` with: one `u128` compare.
+fn source_basis<S: LaneSource + ?Sized>(
+    source: &S,
+    class: u32,
+    rev: SchemaRev,
+    bound: crate::BasisDigest,
+) -> Result<(), LaneRefusal> {
+    if source.basis(class, rev) == Some(bound) || cfg!(feature = "disable-source-basis") {
+        Ok(())
+    } else {
+        Err(LaneRefusal::SourceBasis { class })
     }
 }
 
@@ -419,18 +439,17 @@ impl LaneBinding {
         self.lanes.iter().find(|(f, _)| *f == field).map(|(_, a)| a)
     }
 
-    /// Hot: the bind's checks again, without allocating and without hashing
-    /// the basis. The frame against its store; the route against the store's
+    /// Hot: the bind's checks again, without allocating, hashing or reading a
+    /// string. The frame against its store; the route against the store's
     /// CURRENT version (a re-route since the bind is refused); the store's
     /// basis witness against the one recorded at bind (one `u128`); the
-    /// view's basis at the bound revision by revision and field count; each
-    /// bound position's `predicate_iri` against the one recorded at bind (a
-    /// string compare, no hashing); and every lane against what the source
-    /// maps now.
+    /// view's basis at the bound revision by revision and field count; and
+    /// every bound position's lane against what the source maps now.
     ///
-    /// NOT checked here: positions the binding did not bind. A same-count
-    /// change confined to unbound positions passes this check and is refused
-    /// by `BindStore::resolve`.
+    /// A view's labels and IRIs are not consulted: meaning at a position is
+    /// the store's witnessed basis, so a rename in the view changes nothing
+    /// here. A view whose basis differs from the registered one is refused
+    /// where the basis is hashed, by `BindStore::resolve`.
     pub fn check<V: ClassView + ?Sized, S: LaneSource>(
         &self,
         store: &BindStore,
@@ -441,25 +460,32 @@ impl LaneBinding {
         source_owns(frames, source)?;
         frames.check(&self.frame).map_err(LaneRefusal::Frame)?;
         current_route(store, self.route.position, self.class)?;
-        // Revision and count here: the whole-basis witness was checked when
-        // the binding was made (bind_lanes resolves through the witnessed
-        // `resolve`), and re-hashing the basis would put schema hashing on
-        // the hot path. The bound positions are compared below, each against
-        // the predicate recorded at bind, so a reorder that moves a bound
-        // field is refused even when the source maps lanes by position.
-        let (fields, bound) = store.resolve_counted(view, self.class, self.rev)?;
+        // Revision and count only: the basis was witnessed at registration,
+        // and the store's witness is compared below as one `u128`.
+        let (arity, bound) = store.resolve_counted(view, self.class, self.rev)?;
         if bound != self.basis {
             return Err(LaneRefusal::StoreBasisMismatch { class: self.class });
         }
-        for ((field, addr), bound) in self.lanes.iter().zip(&self.refs) {
+        self.check_lanes(source, Some(arity))
+    }
+
+    /// Every bound position against what the source maps now, and its scope
+    /// and row order. With `arity`, a position past it is refused.
+    fn check_lanes<S: LaneSource>(
+        &self,
+        source: &S,
+        arity: Option<usize>,
+    ) -> Result<(), LaneRefusal> {
+        source_basis(source, self.class, self.rev, self.basis)?;
+        for (field, addr) in &self.lanes {
             let field = *field;
-            let field_ref = fields
-                .get(usize::from(field))
-                .ok_or(LaneRefusal::FieldNotInBasis {
+            if arity.is_some_and(|n| usize::from(field) >= n) {
+                return Err(LaneRefusal::FieldNotInBasis {
                     class: self.class,
                     field,
-                })?;
-            match source.lane_of(self.class, self.rev, field, field_ref, &self.frame) {
+                });
+            }
+            match source.lane_of(self.class, self.rev, field, &self.frame) {
                 Some(current) if current == *addr => {}
                 Some(_) => return Err(LaneRefusal::MappingChanged { field }),
                 None => {
@@ -468,12 +494,6 @@ impl LaneBinding {
                         field,
                     })
                 }
-            }
-            if field_ref.predicate_iri != bound.predicate_iri {
-                return Err(LaneRefusal::PredicateChanged {
-                    class: self.class,
-                    field,
-                });
             }
             admit_lane(field, addr, self.scope, self.selection)?;
         }
@@ -707,12 +727,11 @@ impl LaneBinding {
 /// - the class's revision and basis digest in this store against the
 ///   binding's, an O(1) compare (BindStore version). A store that holds
 ///   another basis for the class refuses with `StoreBasisMismatch`;
-/// - every lane against what the source maps now for the recorded field,
+/// - every lane against what the source maps now for the bound position,
 ///   and its scope and row order.
 ///
-/// [`LaneBinding::check`] stays the read for a caller that holds a view and
-/// wants its fields re-checked; it refuses what this check refuses, plus a
-/// view whose fields moved.
+/// [`LaneBinding::check`] stays the read for a caller that holds a view; it
+/// refuses what this check refuses, plus a view at another revision or arity.
 impl LaneBinding {
     /// [`LaneBinding::check`] by reference: no `ClassView`.
     pub fn check_bound<S: LaneSource>(
@@ -730,21 +749,7 @@ impl LaneBinding {
         {
             return Err(LaneRefusal::StoreBasisMismatch { class: self.class });
         }
-        for ((field, addr), bound) in self.lanes.iter().zip(&self.refs) {
-            let field = *field;
-            match source.lane_of(self.class, self.rev, field, bound, &self.frame) {
-                Some(current) if current == *addr => {}
-                Some(_) => return Err(LaneRefusal::MappingChanged { field }),
-                None => {
-                    return Err(LaneRefusal::Unbound {
-                        class: self.class,
-                        field,
-                    })
-                }
-            }
-            admit_lane(field, addr, self.scope, self.selection)?;
-        }
-        Ok(())
+        self.check_lanes(source, None)
     }
 
     /// [`LaneBinding::borrow_all_present`] by reference: one

@@ -14,8 +14,8 @@ use lance_graph_contract::property::PrefetchDepth;
 use lance_graph_contract::rbac::{ActorId, ClassRbac, Operation, RoleId, ScopePath, ScopeSpec};
 use lance_graph_dt64::dr::{Focus, Frame, FrameRevisions, FrameStore, GuardRefusal, Guards, Scope};
 use lance_graph_dt64::{
-    view_class, BindStore, ClassSchema, CoordSpace, Extent, LaneAddr, LaneBinding, LaneRefusal,
-    LaneRequest, LaneSource, RouteAt, SchemaRev,
+    view_class, BasisDigest, BindStore, ClassSchema, CoordSpace, Extent, LaneAddr, LaneBinding,
+    LaneRefusal, LaneRequest, LaneSource, RouteAt, SchemaRev,
 };
 use lance_graph_rbac::access::AccessDecision;
 use lance_graph_rbac::authorize::{authorize_scoped, ScopedDecision};
@@ -67,6 +67,8 @@ struct Data {
     row_tenant: Vec<u64>,
     row_path: Vec<ScopePath>,
     frames: FrameStore,
+    /// The witness of the basis the lane positions were laid out for.
+    basis: BasisDigest,
     lookups: Cell<usize>,
     borrows: Cell<usize>,
 }
@@ -74,6 +76,9 @@ struct Data {
 impl Data {
     fn new() -> Data {
         Data {
+            // Cold: the basis `world()` registers `CLASS` through.
+            basis: BasisDigest::registered(&View::twelve(), CLASS, SchemaRev(1))
+                .expect("the view holds a basis for CLASS"),
             lanes: (0..FIELDS)
                 .map(|f| (0..ROWS).map(|r| (f * 10_000 + r) as i32).collect())
                 .collect(),
@@ -106,14 +111,7 @@ impl LaneSource for Socket<'_> {
         = &'a [i32]
     where
         Self: 'a;
-    fn lane_of(
-        &self,
-        class: u32,
-        rev: SchemaRev,
-        field: u8,
-        _basis: &FieldRef,
-        _frame: &Frame,
-    ) -> Option<LaneAddr> {
+    fn lane_of(&self, class: u32, rev: SchemaRev, field: u8, _frame: &Frame) -> Option<LaneAddr> {
         self.data.lookups.set(self.data.lookups.get() + 1);
         if class != CLASS || rev != SchemaRev(1) || usize::from(field) >= FIELDS {
             return None;
@@ -123,6 +121,9 @@ impl LaneSource for Socket<'_> {
             lane: u16::from(field),
             scope: self.serves,
         })
+    }
+    fn basis(&self, class: u32, rev: SchemaRev) -> Option<BasisDigest> {
+        (class == CLASS && rev == SchemaRev(1)).then_some(self.data.basis)
     }
     fn borrow(&self, addr: &LaneAddr) -> Option<&[i32]> {
         self.data.borrows.set(self.data.borrows.get() + 1);

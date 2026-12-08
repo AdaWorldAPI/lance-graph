@@ -17,8 +17,8 @@ use lance_graph_contract::ogar_codebook::{classid_concept, compose_classid};
 use lance_graph_contract::ontology::{DisplayTemplate, FieldRef, ObjectView};
 use lance_graph_dt64::dr::{Frame, FrameRevisions, FrameStore, Scope};
 use lance_graph_dt64::{
-    BindStore, ClassSchema, CoordSpace, Extent, LaneAddr, LaneBinding, LaneRequest, LaneSource,
-    PresenceSource, RouteAt, SchemaRev,
+    BasisDigest, BindStore, ClassSchema, CoordSpace, Extent, LaneAddr, LaneBinding, LaneRequest,
+    LaneSource, PresenceSource, RouteAt, SchemaRev,
 };
 use lance_graph_mask_risc::LaneRef;
 use lance_graph_ontology::class_resolver::RegistryClassView;
@@ -71,10 +71,14 @@ struct Source {
     frames: FrameStore,
     lanes: [Vec<i32>; 3],
     presence: Vec<u64>,
+    /// Witness of the basis the lane numbering was built over (the class at
+    /// `REV`), taken once, cold, from the view the class is registered with.
+    basis: BasisDigest,
 }
 
 impl Source {
-    fn new(amount: Vec<i32>) -> Source {
+    fn new(amount: Vec<i32>, view: &impl ClassView) -> Source {
+        let basis = BasisDigest::registered(view, classid(), REV).expect("the view has a basis");
         let n = amount.len();
         let mut presence = vec![u64::MAX; n.div_ceil(64)];
         if !n.is_multiple_of(64) {
@@ -88,6 +92,7 @@ impl Source {
                 amount,
             ],
             presence,
+            basis,
         }
     }
 }
@@ -95,20 +100,17 @@ impl Source {
 impl LaneSource for Source {
     type Lane<'a> = LaneRef<'a>;
 
-    fn lane_of(
-        &self,
-        class: u32,
-        rev: SchemaRev,
-        field: u8,
-        _basis: &FieldRef,
-        frame: &Frame,
-    ) -> Option<LaneAddr> {
+    fn lane_of(&self, class: u32, rev: SchemaRev, field: u8, frame: &Frame) -> Option<LaneAddr> {
         self.frames.check(frame).ok()?;
         (class == classid() && rev == REV && field < 3).then_some(LaneAddr {
             space: ROWS,
             lane: u16::from(field),
             scope: READER,
         })
+    }
+
+    fn basis(&self, class: u32, rev: SchemaRev) -> Option<BasisDigest> {
+        (class == classid() && rev == REV).then_some(self.basis)
     }
 
     fn borrow(&self, addr: &LaneAddr) -> Option<LaneRef<'_>> {
@@ -167,7 +169,7 @@ fn a_vrl_recipe_runs_over_lanes_bound_through_the_ontology() {
     let reg = OntologyRegistry::new_in_memory();
     let cv = ontology_view(&reg);
     let amount: Vec<i32> = (0..200).map(|i| (i * 37) % 101 - 40).collect();
-    let source = Source::new(amount.clone());
+    let source = Source::new(amount.clone(), &cv);
 
     let mut store = BindStore::new();
     store

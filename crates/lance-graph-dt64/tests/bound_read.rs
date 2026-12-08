@@ -10,8 +10,8 @@ use lance_graph_contract::class_view::{ClassId, ClassView, WideFieldMask};
 use lance_graph_contract::ontology::{DisplayTemplate, FieldRef};
 use lance_graph_dt64::dr::{Frame, FrameRefusal, FrameRevisions, FrameStore, Scope};
 use lance_graph_dt64::{
-    BindStore, ClassSchema, CoordSpace, Extent, LaneAddr, LaneBinding, LaneRefusal, LaneRequest,
-    LaneSource, PresenceSource, RouteAt, SchemaRev, SelAddr, SelectionSource,
+    BasisDigest, BindStore, ClassSchema, CoordSpace, Extent, LaneAddr, LaneBinding, LaneRefusal,
+    LaneRequest, LaneSource, PresenceSource, RouteAt, SchemaRev, SelAddr, SelectionSource,
 };
 
 const CLASS: u32 = 0x0D2A_0001;
@@ -60,20 +60,26 @@ impl ClassView for View {
     }
 }
 
-/// Lanes mapped by predicate, as a source owner maps them: the field's
-/// identity, never its position in some view.
+/// Lanes mapped by field position, fixed when the source is built (EXO-469):
+/// `at[k]` is the lane holding field `k` of the registered class.
 struct Source {
-    names: Vec<&'static str>,
+    at: Vec<u16>,
     lanes: Vec<Vec<u32>>,
     presence: Vec<Vec<u64>>,
     frames: FrameStore,
     selections: Vec<(CoordSpace, Vec<u32>)>,
+    /// Witness of the basis `at` was built over (CLASS at rev 1), taken once,
+    /// cold, from the view every test registers the class with.
+    basis: BasisDigest,
 }
 
 impl Source {
     fn new() -> Source {
+        let basis =
+            BasisDigest::registered(&View::new(CLASS, &["a", "b", "c"]), CLASS, SchemaRev(1))
+                .unwrap();
         Source {
-            names: vec!["a", "b", "c"],
+            at: vec![0, 1, 2],
             lanes: vec![vec![1, 2, 3], vec![10, 20, 30], vec![7, 0, 9]],
             presence: vec![vec![0b111], vec![0b101], vec![0b101]],
             frames: FrameStore::new(FrameRevisions {
@@ -82,32 +88,26 @@ impl Source {
                 coordinates: 1,
             }),
             selections: vec![(ROWS, vec![2, 0, 2]), (REFOLDED, vec![1])],
+            basis,
         }
     }
 }
 
 impl LaneSource for Source {
     type Lane<'a> = &'a [u32];
-    fn lane_of(
-        &self,
-        class: u32,
-        rev: SchemaRev,
-        _field: u8,
-        basis: &FieldRef,
-        _frame: &Frame,
-    ) -> Option<LaneAddr> {
+    fn lane_of(&self, class: u32, rev: SchemaRev, field: u8, _frame: &Frame) -> Option<LaneAddr> {
         if class != CLASS || rev != SchemaRev(1) {
             return None;
         }
-        let lane = self
-            .names
-            .iter()
-            .position(|n| format!("t:{n}") == basis.predicate_iri)?;
+        let lane = *self.at.get(usize::from(field))?;
         Some(LaneAddr {
             space: ROWS,
-            lane: lane as u16,
+            lane,
             scope: READER,
         })
+    }
+    fn basis(&self, class: u32, rev: SchemaRev) -> Option<BasisDigest> {
+        (class == CLASS && rev == SchemaRev(1)).then_some(self.basis)
     }
     fn borrow(&self, addr: &LaneAddr) -> Option<&[u32]> {
         self.lanes.get(usize::from(addr.lane)).map(Vec::as_slice)
@@ -217,7 +217,8 @@ fn the_bound_read_lends_what_the_view_read_lends() {
 }
 
 /// FAILS IF: a view whose fields moved after bind changes what the bound
-/// read lends, or the view read stops refusing it.
+/// read or the view read lends. Since EXO-469 the view read does not consult
+/// the view's labels or IRIs either: both reads lend what was registered.
 #[test]
 fn a_view_changed_after_bind_is_invisible_to_the_bound_read() {
     let source = Source::new();
@@ -226,9 +227,18 @@ fn a_view_changed_after_bind_is_invisible_to_the_bound_read() {
     let b = bind(&store, &view, &source, route);
 
     let swapped = View::new(CLASS, &["b", "a", "c"]);
-    assert!(
-        b.check(&store, &swapped, &source.frames, &source).is_err(),
-        "the view read refuses a moved field"
+    assert_eq!(
+        b.check(&store, &swapped, &source.frames, &source),
+        Ok(()),
+        "the view read does not re-resolve the moved field"
+    );
+    let by_view = lent(
+        b.borrow_all_present(&store, &swapped, &source.frames, &source)
+            .unwrap(),
+    );
+    assert_eq!(
+        by_view.iter().map(|(_, l, _)| l[0]).collect::<Vec<_>>(),
+        vec![1, 10, 7]
     );
     let lanes = lent(
         b.borrow_all_present_bound(&store, &source.frames, &source)
@@ -309,7 +319,7 @@ fn frame_route_mapping_and_row_order_are_refused() {
     // The source maps a field to another lane now.
     let mut remapped = Source::new();
     let b = bind(&store, &view, &remapped, route);
-    remapped.names.swap(0, 1);
+    remapped.at.swap(0, 1);
     assert_eq!(
         b.check_bound(&store, &remapped.frames, &remapped),
         Err(LaneRefusal::MappingChanged { field: 0 })

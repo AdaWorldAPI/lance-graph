@@ -13,7 +13,7 @@ use lance_graph_contract::ontology::{DisplayTemplate, FieldRef};
 use lance_graph_contract::set_rules::{Population, Truth};
 use lance_graph_dt64::dr::{FrameRefusal, Scope};
 use lance_graph_dt64::{
-    BindStore, ClassSchema, CoordSpace, Extent, LaneBinding, LaneRefusal, LaneRequest,
+    BasisDigest, BindStore, ClassSchema, CoordSpace, Extent, LaneBinding, LaneRefusal, LaneRequest,
     MethodBinding, MethodId, RouteAt, SchemaRev, SigRev, ValueDemand,
 };
 use lance_graph_mask_risc::{execute_into, Foreign, LaneRef, Out, Planes, Scratch, Value};
@@ -21,7 +21,6 @@ use lance_graph_quack::{lower, Agg, Cmp, Col, Filter, Query};
 
 use super::{AbiLanes, PublishRefusal};
 use crate::batch::{AbiBatch, BatchError, Column, LaneData, MAX_COLUMNS};
-use crate::boundary::Catalog;
 use crate::ids::{FieldId, SourceId};
 
 // ── allocation counter (hot-path falsifier) ──────────────────────────────────
@@ -50,7 +49,7 @@ fn allocations() -> u64 {
     ALLOCATIONS.with(|c| c.get())
 }
 
-// ── the class, its ClassView basis, the catalog and the resident batch ───────
+// ── the class, its ClassView basis, the position table and the resident batch
 
 /// Concept half `0x0C1C`, custom half `1`, under the codebook's active split.
 const CONCEPT: ClassId = 0x0C1C;
@@ -68,8 +67,8 @@ const N: usize = 300;
 /// Basis positions.
 const REVENUE: u8 = 0; // I32 lane
 const REGION: u8 = 1; // U32 coordinate lane
-const NOT_CATALOGUED: u8 = 2; // name the catalog does not know
-const NO_COLUMN: u8 = 3; // catalogued, but the batch has no column
+const NOT_HELD: u8 = 2; // a position this source does not hold
+const NO_COLUMN: u8 = 3; // mapped to a field the batch has no column for
 const REFERENCE: u8 = 4; // U64 KV reference lane: not an admitted value kind
 
 const F_REVENUE: FieldId = FieldId(1);
@@ -98,18 +97,27 @@ fn view() -> View {
     View(vec![
         FieldRef::new("rpt:revenue", "Revenue"),
         FieldRef::new("rpt:region", "Region"),
-        FieldRef::new("rpt:notCatalogued", "Not catalogued"),
+        FieldRef::new("rpt:notHeld", "Not held"),
         FieldRef::new("rpt:noColumn", "No column"),
         FieldRef::new("rpt:document", "Document"),
     ])
 }
 
-fn catalog() -> Catalog {
-    Catalog::default()
-        .with("rpt:revenue", F_REVENUE)
-        .with("rpt:region", F_REGION)
-        .with("rpt:noColumn", F_NO_COLUMN)
-        .with("rpt:document", F_REFERENCE)
+/// Position → batch field, fixed when the source is built. No label or IRI.
+fn positions() -> Vec<Option<FieldId>> {
+    vec![
+        Some(F_REVENUE),
+        Some(F_REGION),
+        None,
+        Some(F_NO_COLUMN),
+        Some(F_REFERENCE),
+    ]
+}
+
+fn lanes_at(batch: Arc<AbiBatch>) -> AbiLanes {
+    // The basis digest comes from the same view `store()` registers the class with.
+    let basis = BasisDigest::registered(&view(), class(), SchemaRev(1)).expect("basis");
+    AbiLanes::unwitnessed(class(), SchemaRev(1), basis, positions(), batch, READER)
 }
 
 fn revenue(generation: u32) -> Vec<i32> {
@@ -200,7 +208,7 @@ fn request<'a>(
 fn bind<V: ClassView>(
     store: &BindStore,
     view: &V,
-    lanes: &AbiLanes<'_>,
+    lanes: &AbiLanes,
     route: RouteAt,
     positions: &[u8],
 ) -> Result<LaneBinding, LaneRefusal> {
@@ -233,9 +241,8 @@ fn slice_u32(lane: LaneRef<'_>) -> &[u32] {
 fn bound_lanes_are_the_batch_lanes_and_fold_with_scalar_parity() {
     let (store, route) = store();
     let view = view();
-    let catalog = catalog();
     let batch = batch(1);
-    let lanes = AbiLanes::unwitnessed(&catalog, Arc::clone(&batch), READER);
+    let lanes = lanes_at(Arc::clone(&batch));
     let binding = bind(&store, &view, &lanes, route, &[REVENUE, REGION]).unwrap();
 
     // Borrowing: the binding hands out the batch's own Arc-backed lanes.
@@ -333,8 +340,7 @@ fn bound_lanes_are_the_batch_lanes_and_fold_with_scalar_parity() {
 fn a_published_replacement_refuses_the_old_binding() {
     let (store, route) = store();
     let view = view();
-    let catalog = catalog();
-    let mut lanes = AbiLanes::unwitnessed(&catalog, batch(1), READER);
+    let mut lanes = lanes_at(batch(1));
     let old = bind(&store, &view, &lanes, route, &[REVENUE]).unwrap();
     lanes.publish(batch(2)).unwrap();
     assert_eq!(
@@ -374,9 +380,8 @@ fn a_published_replacement_refuses_the_old_binding() {
 fn a_frame_from_another_store_is_refused() {
     let (store, route) = store();
     let view = view();
-    let catalog = catalog();
-    let lanes = AbiLanes::unwitnessed(&catalog, batch(1), READER);
-    let twin = AbiLanes::unwitnessed(&catalog, batch(1), READER);
+    let lanes = lanes_at(batch(1));
+    let twin = lanes_at(batch(1));
     let fields = WideFieldMask::from_positions(&[REVENUE]);
     let foreign = twin.seal();
     assert_eq!(
@@ -397,8 +402,7 @@ fn a_frame_from_another_store_is_refused() {
 fn a_wrong_route_is_refused() {
     let (mut store, route) = store();
     let view = view();
-    let catalog = catalog();
-    let lanes = AbiLanes::unwitnessed(&catalog, batch(1), READER);
+    let lanes = lanes_at(batch(1));
     let binding = bind(&store, &view, &lanes, route, &[REVENUE]).unwrap();
     store
         .register_derived(
@@ -430,8 +434,7 @@ fn a_wrong_route_is_refused() {
 fn an_incompatible_coordinate_space_is_refused() {
     let (store, route) = store();
     let view = view();
-    let catalog = catalog();
-    let lanes = AbiLanes::unwitnessed(&catalog, batch(1), READER);
+    let lanes = lanes_at(batch(1));
     let fields = WideFieldMask::from_positions(&[REVENUE]);
     let frame = lanes.seal();
     for selection in [
@@ -462,15 +465,14 @@ fn an_incompatible_coordinate_space_is_refused() {
     }
 }
 
-/// Unknown name, catalogued-but-absent column, and a U64 reference lane all
+/// A position the source does not hold, a field with no column, and a U64 reference lane all
 /// leave the field unbound; a position outside the basis is refused by DT64.
 #[test]
 fn unknown_or_unadmitted_fields_are_refused() {
     let (store, route) = store();
     let view = view();
-    let catalog = catalog();
-    let lanes = AbiLanes::unwitnessed(&catalog, batch(1), READER);
-    for field in [NOT_CATALOGUED, NO_COLUMN, REFERENCE] {
+    let lanes = lanes_at(batch(1));
+    for field in [NOT_HELD, NO_COLUMN, REFERENCE] {
         assert_eq!(
             bind(&store, &view, &lanes, route, &[REVENUE, field]).err(),
             Some(LaneRefusal::Unbound {
@@ -494,8 +496,7 @@ fn unknown_or_unadmitted_fields_are_refused() {
 fn a_foreign_scope_is_refused() {
     let (store, route) = store();
     let view = view();
-    let catalog = catalog();
-    let lanes = AbiLanes::unwitnessed(&catalog, batch(1), READER);
+    let lanes = lanes_at(batch(1));
     let fields = WideFieldMask::from_positions(&[REVENUE]);
     let frame = lanes.seal();
     let mut req = request(route, &fields, &frame, lanes.space());
@@ -516,8 +517,7 @@ fn a_foreign_scope_is_refused() {
 fn the_old_row_order_is_refused_after_a_publish() {
     let (store, route) = store();
     let view = view();
-    let catalog = catalog();
-    let mut lanes = AbiLanes::unwitnessed(&catalog, batch(1), READER);
+    let mut lanes = lanes_at(batch(1));
     let old_space = lanes.space();
     lanes.publish(batch(2)).unwrap();
     let fields = WideFieldMask::from_positions(&[REVENUE]);
@@ -548,9 +548,8 @@ fn the_old_row_order_is_refused_after_a_publish() {
 fn a_frame_and_store_of_another_source_bind_nothing() {
     let (store, route) = store();
     let view = view();
-    let catalog = catalog();
-    let lanes = AbiLanes::unwitnessed(&catalog, batch(1), READER);
-    let other = AbiLanes::unwitnessed(&catalog, batch(1), READER);
+    let lanes = lanes_at(batch(1));
+    let other = lanes_at(batch(1));
     let fields = WideFieldMask::from_positions(&[REVENUE]);
     let frame = other.seal();
     assert_eq!(
@@ -592,52 +591,63 @@ fn a_column_past_the_u16_lane_space_is_refused() {
     );
 }
 
-/// DT64 validates ClassView A at bind. Checked later through ClassView B
-/// (same class, revision and field count, first two fields swapped), the
-/// binding refuses: the source maps the field B now names, which is another
-/// lane. Both candidate lanes are nonzero and different. Before D-LANESOCK-3
-/// the source read a ClassView of its own and A's revenue field borrowed B's
-/// region lane. Since L5a a fresh bind under B is refused as well.
+/// The registered class decides what a position names; a ClassView read later
+/// does not (EXO-469). View B has the bound revision and field count but its
+/// first two fields swapped. Bound under A, checked and re-bound under B,
+/// position `REVENUE` still borrows the revenue lane: neither DT64 nor this
+/// source reads B's labels or IRIs after registration. Before EXO-469 the
+/// source re-resolved the IRI per check, and B either moved the lane
+/// (`MappingChanged`) or failed the per-bind basis hash.
 #[test]
-fn a_disagreeing_field_basis_never_returns_the_wrong_lane() {
+fn a_disagreeing_view_cannot_change_what_a_position_names() {
     let (store, route) = store();
     let a = view();
     let mut b = view();
     b.0.swap(usize::from(REVENUE), usize::from(REGION));
-    let catalog = catalog();
-    let lanes = AbiLanes::unwitnessed(&catalog, batch(1), READER);
+    let lanes = lanes_at(batch(1));
     // The two candidate lanes hold different, nonzero values.
     let (rev, reg) = (revenue(1), region());
     assert!(rev.iter().any(|&v| v != 0) && reg.iter().any(|&v| v != 0));
     assert!((0..N).any(|i| i64::from(rev[i]) != i64::from(reg[i])));
 
-    // Bound under A, A's revenue field is the revenue lane.
     let binding = bind(&store, &a, &lanes, route, &[REVENUE]).unwrap();
+    binding.check(&store, &b, lanes.frames(), &lanes).unwrap();
     let lane = binding
-        .lane(&store, &a, lanes.frames(), &lanes, REVENUE)
+        .lane(&store, &b, lanes.frames(), &lanes, REVENUE)
         .unwrap();
     assert_eq!(slice_i32(lane), revenue(1).as_slice());
 
-    // Through B the same position names region: refused, no lane returned.
-    assert_eq!(
-        binding.check(&store, &b, lanes.frames(), &lanes),
-        Err(LaneRefusal::MappingChanged { field: REVENUE })
-    );
-    assert_eq!(
-        binding
-            .lane(&store, &b, lanes.frames(), &lanes, REVENUE)
-            .err(),
-        Some(LaneRefusal::MappingChanged { field: REVENUE })
-    );
+    let fresh = bind(&store, &b, &lanes, route, &[REVENUE]).unwrap();
+    let lane = fresh
+        .lane(&store, &b, lanes.frames(), &lanes, REVENUE)
+        .unwrap();
+    assert_eq!(slice_i32(lane), revenue(1).as_slice());
+}
 
-    // A fresh bind under B is refused too (D-DT64-7 Decision J, L5a): B has
-    // the bound revision and count but another ordered predicate basis, so
-    // the class no longer resolves through it. Before L5a this bind succeeded
-    // and position 0 borrowed the region lane.
-    assert!(matches!(
-        bind(&store, &b, &lanes, route, &[REVENUE]),
-        Err(LaneRefusal::Bind(
-            lance_graph_dt64::Refusal::PredicateBasisChanged { .. }
-        ))
-    ));
+/// Renaming every label and IRI after registration changes nothing: the
+/// binding checks, borrows the same lanes, and a fresh bind is equal.
+#[test]
+fn renamed_labels_and_iris_bind_the_same_lanes() {
+    let (store, route) = store();
+    let lanes = lanes_at(batch(1));
+    let before = bind(&store, &view(), &lanes, route, &[REVENUE, REGION]).unwrap();
+    let renamed = View(
+        (0..5)
+            .map(|k| FieldRef::new(format!("x:renamed{k}"), "Renamed"))
+            .collect(),
+    );
+    before
+        .check(&store, &renamed, lanes.frames(), &lanes)
+        .unwrap();
+    let after = bind(&store, &renamed, &lanes, route, &[REVENUE, REGION]).unwrap();
+    assert_eq!(before.fields(), after.fields());
+    for f in [REVENUE, REGION] {
+        assert_eq!(before.addr(f), after.addr(f));
+    }
+    let x = before.lane(&store, &renamed, lanes.frames(), &lanes, REVENUE);
+    let y = after.lane(&store, &view(), lanes.frames(), &lanes, REVENUE);
+    assert_eq!(
+        slice_i32(x.unwrap()).as_ptr(),
+        slice_i32(y.unwrap()).as_ptr()
+    );
 }

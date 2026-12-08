@@ -11,8 +11,8 @@ use lance_graph_contract::class_view::{ClassId, ClassView, WideFieldMask};
 use lance_graph_contract::ontology::{DisplayTemplate, FieldRef};
 use lance_graph_dt64::dr::{Frame, FrameStore, Scope};
 use lance_graph_dt64::{
-    BindStore, ClassSchema, CoordSpace, Extent, LaneAddr, LaneBinding, LaneRefusal, LaneRequest,
-    LaneSource, RouteAt, SchemaRev,
+    BasisDigest, BindStore, ClassSchema, CoordSpace, Extent, LaneAddr, LaneBinding, LaneRefusal,
+    LaneRequest, LaneSource, RouteAt, SchemaRev,
 };
 
 use crate::arms::{SoaU64, K};
@@ -114,6 +114,8 @@ pub struct U64Source<'a> {
     pub soa: &'a SoaU64,
     pub spaces: [CoordSpace; FIELDS],
     pub scope: Scope,
+    /// The witness of the basis lane `f` = field `f` was laid out for.
+    pub basis: BasisDigest,
     /// Number of `borrow` calls.
     pub borrows: Cell<u64>,
     /// Bit `f` set once lane `f` has been borrowed.
@@ -127,6 +129,8 @@ impl<'a> U64Source<'a> {
             soa,
             spaces: [SPACE_A; FIELDS],
             scope: READER,
+            // Cold: lane `f` holds field `f` of the 64-field view.
+            basis: BasisDigest::of_basis(&View::sixty_four().0),
             borrows: Cell::new(0),
             borrowed: Cell::new(0),
         }
@@ -139,14 +143,7 @@ impl<'s> LaneSource for U64Source<'s> {
     where
         Self: 'b;
 
-    fn lane_of(
-        &self,
-        class: u32,
-        rev: SchemaRev,
-        field: u8,
-        _basis: &FieldRef,
-        _frame: &Frame,
-    ) -> Option<LaneAddr> {
+    fn lane_of(&self, class: u32, rev: SchemaRev, field: u8, _frame: &Frame) -> Option<LaneAddr> {
         if class != CLASS || rev != SchemaRev(1) || usize::from(field) >= FIELDS {
             return None;
         }
@@ -155,6 +152,10 @@ impl<'s> LaneSource for U64Source<'s> {
             lane: u16::from(field),
             scope: self.scope,
         })
+    }
+
+    fn basis(&self, class: u32, rev: SchemaRev) -> Option<BasisDigest> {
+        (class == CLASS && rev == SchemaRev(1)).then_some(self.basis)
     }
 
     fn borrow(&self, addr: &LaneAddr) -> Option<&[u64]> {

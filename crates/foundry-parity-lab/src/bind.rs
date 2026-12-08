@@ -107,6 +107,21 @@ impl ClassView for View {
     }
 }
 
+/// The class's view: field `f` is the `f`-th predicate of the basis.
+pub(crate) fn class_view() -> View {
+    View(
+        (0..FIELD_COUNT)
+            .map(|f| FieldRef::new(predicate(field(f as u8)), format!("F{f}")))
+            .collect(),
+    )
+}
+
+/// The witness of the class basis the network's planes are positions in.
+pub(crate) fn class_basis() -> lance_graph_dt64::BasisDigest {
+    lance_graph_dt64::BasisDigest::registered(&class_view(), CLASS, SchemaRev(1))
+        .expect("the network class has a basis")
+}
+
 /// Store, view and route of the class.
 pub struct World {
     pub store: BindStore,
@@ -128,11 +143,7 @@ impl World {
 
     /// The class with exactly `methods` registered.
     pub fn with_methods(methods: Vec<lance_graph_dt64::MethodBinding>) -> World {
-        let view = View(
-            (0..FIELD_COUNT)
-                .map(|f| FieldRef::new(predicate(field(f as u8)), format!("F{f}")))
-                .collect(),
-        );
+        let view = class_view();
         let mut store = BindStore::new();
         store
             .register(
