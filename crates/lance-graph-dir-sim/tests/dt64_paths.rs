@@ -171,8 +171,8 @@ fn path_lanes_read_each_level_of_the_users_location() {
     let mut st = VersionStore::new();
     let v = st.observe("ad", 0, observation()).unwrap();
     let view = st.view(v).unwrap();
-    let lanes = DirLanes::new(&view, v, USER, READER);
     let basis = UserBasis::new(USER, LEVELS);
+    let lanes = DirLanes::new(&view, v, USER, READER).registered(&basis);
     let (bs, route) = store(&basis, 2 + LEVELS);
     let path: Vec<u8> = (0..LEVELS as u8).map(|k| F_PATH1 + k).collect();
     let b = bind(&bs, &basis, &lanes, route, &path).unwrap();
@@ -253,7 +253,7 @@ fn path_lanes_follow_a_simulated_move() {
     let (bs, route) = store(&basis, 2 + LEVELS);
     let read = |v| {
         let view = st.view(v).unwrap();
-        let lanes = DirLanes::new(&view, v, USER, READER);
+        let lanes = DirLanes::new(&view, v, USER, READER).registered(&basis);
         let b = bind(&bs, &basis, &lanes, route, &[F_PATH1, F_PATH1 + 1]).unwrap();
         let row = (0..lanes.users_len() as u32)
             .find(|&r| view.user_guid(UserOrdinal(r as u16)) == Some(user(0)))
