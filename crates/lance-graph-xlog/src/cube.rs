@@ -45,16 +45,19 @@ use std::cell::{Cell, OnceCell};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use lance_graph_dt64::dr::{
-    Axis, Frame, LocalMap, LocateRefusal, MapRead, MapRefusal, MapTable, PairDir, PairPlane,
-    TileId, TileMap, Width,
+    Axis, Frame, FrameStore, LocalMap, LocateRefusal, MapRead, MapRefusal, MapTable, PairDir,
+    PairPlane, TileId, TileMap, Width,
 };
-use lance_graph_dt64::{relation_reach, ReachBuf, ReachRefusal, RelNo, RelationSource};
+use lance_graph_dt64::{
+    relation_reach, AlgebraRef, BindStore, CoordSpace, LaneBinding, LaneRefusal, MethodRef,
+    ReachBuf, ReachRefusal, Refusal, RelNo, RelationSource,
+};
 use lance_graph_mask_risc::{LaneRef, Out};
 use lance_graph_quack::{Agg, Cmp, Col, Filter, GroupAddr, GroupAgg, Mask, Query};
 use ndarray::simd::{checked_binary_i64, mask_and, mask_andnot, mask_any, mask_or_assign, I64Op};
 
 use crate::wide::{self, DeltaLog, WideRefusal, WideRows, WideStats, BLOCK_POSITIONS};
-use crate::{all_live, run_lanes, NativeRefusal};
+use crate::{all_live, check_bag_count_shape, run_lanes, BoundRefusal, NativeRefusal, Word};
 
 /// A relation's index in the order given to [`Cube::new`].
 pub type RelId = u32;
@@ -348,6 +351,33 @@ pub enum CubeRefusal {
     /// Counts over the same view ([`Cube::join_size`], [`Cube::bag_count`])
     /// are answered.
     RestrictedMaterialize,
+}
+
+/// Why an admitted view fold did not run
+/// ([`Cube::bag_count_view_admitted`], D-COGFLOW-0): one variant per check,
+/// in check order, mirroring `LaneRefusal`'s check-then-borrow discipline —
+/// every refusal is returned before any evaluation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ViewFoldRefusal {
+    /// The view names another cube.
+    ForeignView,
+    /// The caller-held frame is not current (DR reference validity,
+    /// [`LaneBinding::check_positions_frame`]).
+    Frame(LaneRefusal),
+    /// A scanned relation's row order drifted since the caller composed:
+    /// its current space is not the held one (`None` = the caller held no
+    /// space for a relation the view scans).
+    Space {
+        rel: RelId,
+        held: Option<CoordSpace>,
+        current: CoordSpace,
+    },
+    /// The method reference is not lawfully bound (DT64 `BindStore::admit`).
+    Method(Refusal),
+    /// The admitted binding is not a bag count of the admitted shape.
+    Shape(BoundRefusal),
+    /// The cube itself refused (frame, evaluation).
+    Cube(CubeRefusal),
 }
 
 /// What the cube has done since it was built.
@@ -1274,6 +1304,110 @@ impl Cube {
         let a = self.degrees(l, lc)?;
         let b = self.degrees(r, rc)?;
         dot_counts(&a, &b).ok_or(CubeRefusal::SumOverflow)
+    }
+
+    /// Relation `rel`'s row-order space, the same formula
+    /// [`CubeLanes::space`] lends through DT64's lane socket
+    /// (`(cube·rel, generation·Δlen)`; lend.rs delegates here). It moves with
+    /// every logged edge and every refold, even when the cube's frame did
+    /// not advance, and two cubes over one map table never share one.
+    /// (Public so an owner-mediated driver — or a crate-internal witness —
+    /// can hold the spaces it composed under; comparison is the
+    /// admission's, the value is read-only.)
+    pub fn rel_space(&self, rel: RelId) -> CoordSpace {
+        let generation = self.base_generation(rel).unwrap_or(u64::MAX);
+        let logged = self.delta_len(rel) as u64;
+        CoordSpace {
+            population: self
+                .id
+                .wrapping_mul(1 << 32)
+                .wrapping_add(u64::from(rel) + 1),
+            coordinates: generation.wrapping_mul(1 << 32).wrapping_add(logged),
+        }
+    }
+
+    /// The relations a view reads, each once: its scan (or bind) leaves.
+    fn scan_rels(&self, v: View, out: &mut Vec<RelId>) -> Result<(), CubeRefusal> {
+        match self.node(v)? {
+            Node::Scan(rel) | Node::Bind { rel, .. } => {
+                if !out.contains(&rel) {
+                    out.push(rel);
+                }
+            }
+            Node::Restrict { of, .. } => self.scan_rels(of, out)?,
+            Node::Join { left, right, .. } => {
+                self.scan_rels(left, out)?;
+                self.scan_rels(right, out)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Fold a composed [`View`] under an admitted method
+    /// (D-COGFLOW-0, `docs/research/d-cogflow0-view-admission-delta-v2.md`):
+    /// the [`LaneBinding::check`] discipline generalized to a virtual
+    /// composition — EVERY refusal (identity, currency, authority) before
+    /// ANY evaluation, and nothing is materialized.
+    ///
+    /// The signature mirrors [`LaneBinding::borrow_all_at`]'s concern
+    /// separation: `store` (DT: bound meaning), `frames` (DR: reference
+    /// validity), `table` (owner: resident data), `under` (DR: the frame the
+    /// caller composed the view under), `held_spaces` (DR: the row-order
+    /// space the caller held for each scanned relation at composition time,
+    /// as [`CubeLanes::space`] names it). Reference currency is therefore a
+    /// comparison of held against current — drift a frame check alone
+    /// cannot catch (a logged edge or a refold) refuses as
+    /// [`ViewFoldRefusal::Space`].
+    ///
+    /// Method admission is DT64's, not the caller's word: `store.admit(r)`
+    /// re-checks the store-issued [`MethodRef`] (class, signature revision,
+    /// guard witness, binding digest, issuer — in that order) and the shape
+    /// check runs on the `&MethodBinding` it returns, never on a
+    /// caller-built binding.
+    ///
+    /// Authorization boundary (owner ruling): this function does not read
+    /// EPI5 declarations; the declaration basis and authorization remain the
+    /// caller's separate lawful obligations, exactly as `borrow_all_at`
+    /// leaves authorization to its caller.
+    // The arity IS the contract: every argument is one authority dimension
+    // (DT store / DR frames / owner table / caller-held frame and spaces),
+    // mirroring borrow_all_at; bundling them would hide the separation.
+    #[allow(clippy::too_many_arguments)]
+    pub fn bag_count_view_admitted(
+        &self,
+        store: &BindStore,
+        frames: &FrameStore,
+        r: &MethodRef,
+        words: impl Fn(AlgebraRef) -> Option<Word>,
+        table: &MapTable,
+        view: View,
+        under: &Frame,
+        held_spaces: &[(RelId, CoordSpace)],
+    ) -> Result<Vec<i64>, ViewFoldRefusal> {
+        // 1. identity: the view names THIS cube.
+        self.node(view).map_err(|_| ViewFoldRefusal::ForeignView)?;
+        // 2. DR currency: the caller-held frame is still current — the
+        //    borrow_all_at half, reused unchanged (#2179).
+        LaneBinding::check_positions_frame(frames, under).map_err(ViewFoldRefusal::Frame)?;
+        // 3. XLOG currency: the cube's frame over every tile it spans.
+        self.check_frame(table).map_err(ViewFoldRefusal::Cube)?;
+        // 4. XLOG structural: every scanned relation is still in the space
+        //    the caller held at composition time.
+        let mut rels = Vec::new();
+        self.scan_rels(view, &mut rels)
+            .map_err(|_| ViewFoldRefusal::ForeignView)?;
+        for rel in rels {
+            let current = self.rel_space(rel);
+            let held = held_spaces.iter().find(|(h, _)| *h == rel).map(|(_, s)| *s);
+            if held != Some(current) {
+                return Err(ViewFoldRefusal::Space { rel, held, current });
+            }
+        }
+        // 5. DT admission, THEN the shape check on the admitted binding.
+        let binding = store.admit(r).map_err(ViewFoldRefusal::Method)?;
+        check_bag_count_shape(binding, words).map_err(ViewFoldRefusal::Shape)?;
+        // 6. the existing terminal — same evaluation, no copy.
+        self.bag_count(table, view).map_err(ViewFoldRefusal::Cube)
     }
 
     /// Total derivations of one side joined with itself on `col`: `Σ_p c(p)²`

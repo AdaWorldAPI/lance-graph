@@ -26,12 +26,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use lance_graph_contract::epistemic_state5::{
-    Certification3 as C, Epi5Declarations, Epi5Reading,
-};
+use lance_graph_contract::epistemic_state5::{Certification3 as C, Epi5Declarations, Epi5Reading};
 use lance_graph_contract::rail_geometry::RailAxis;
-use lance_graph_xlog::cube::{Cube, CubeRefusal, CubeStats};
 use lance_graph_dt64::dr::MapTable;
+use lance_graph_xlog::cube::{Cube, CubeRefusal, CubeStats};
 
 use crate::certificate::{self, Certificate};
 use crate::graph::{CALLS, NODE};
@@ -88,11 +86,7 @@ fn calls_rows(g: &Codegraph) -> Vec<(u32, u32)> {
 /// join columns. The stats baseline is taken BEFORE any composition op
 /// (review finding 2). Borrows cube + table together through the existing
 /// crate-internal accessor — no public seam.
-fn gated_fold(
-    g: &mut Codegraph,
-    k: &[u32],
-    c: &[u32],
-) -> (Vec<i64>, i128, Vec<u64>, CubeStats) {
+fn gated_fold(g: &mut Codegraph, k: &[u32], c: &[u32]) -> (Vec<i64>, i128, Vec<u64>, CubeStats) {
     let (cube, table) = g.cube_and_table_mut();
     let before = cube.stats();
     let (counts, size, support) = fold_inner(cube, table, k, c).expect("fold");
@@ -215,7 +209,10 @@ fn native_precursor_certified_restriction_over_join_column() {
     let (ungated_counts, ..) = gated_fold(&mut g, &k, &k);
     let ungated: i128 = ungated_counts.iter().map(|&c| c as i128).sum();
     let ungated_oracle: i128 = rows.iter().filter(|&&(s, _)| s != p_star).count() as i128;
-    assert_eq!(ungated, ungated_oracle, "ungated fold matches ungated oracle");
+    assert_eq!(
+        ungated, ungated_oracle,
+        "ungated fold matches ungated oracle"
+    );
     assert!(
         ungated > expected_total,
         "disable control (external): {ungated} > {expected_total} — C gates the fold"
@@ -225,7 +222,8 @@ fn native_precursor_certified_restriction_over_join_column() {
     let (kfull_counts, ..) = gated_fold(&mut g, &k_full, &certified);
     let kfull: i128 = kfull_counts.iter().map(|&c| c as i128).sum();
     assert_eq!(
-        kfull, oracle_total,
+        kfull,
+        oracle_total,
         "full-K fold matches the full oracle ({} rows)",
         rows.len()
     );
@@ -267,7 +265,10 @@ fn native_precursor_certified_restriction_over_join_column() {
         .into_iter()
         .filter(|&p| g.symbol(p).is_some())
         .collect();
-    assert_eq!(other, certified, "same bits, different basis — UNBOUND named");
+    assert_eq!(
+        other, certified,
+        "same bits, different basis — UNBOUND named"
+    );
 
     // --- workload of the complete positive path, reported as measured ---
     assert_eq!(
@@ -288,4 +289,346 @@ fn native_precursor_certified_restriction_over_join_column() {
     );
     println!("ungated={ungated}, full-K={kfull}, empty=0, foreign view refused");
     println!("full-vector oracle equality: {}", counts == oracle_vec);
+}
+
+// ---------------------------------------------------------------------------
+// D-COGFLOW-0 v2: the SAME composed View folded through the admitted terminal
+// (`Cube::bag_count_view_admitted`), with store-issued method authority.
+// ---------------------------------------------------------------------------
+
+mod admitted {
+    use super::*;
+    use lance_graph_contract::class_view::{ClassId, ClassView, WideFieldMask};
+    use lance_graph_contract::ontology::{DisplayTemplate, FieldRef};
+    use lance_graph_contract::set_rules::{Population, Truth};
+    use lance_graph_dt64::dr::{FrameRevisions, FrameStore};
+    use lance_graph_dt64::{
+        view_class, AlgebraRef, Arg, BindStore, ClassSchema, Effect, Extent, LaneRefusal,
+        MethodBinding, MethodId, Refusal, SchemaRev, SigRev, ValueDemand,
+    };
+    use lance_graph_xlog::cube::ViewFoldRefusal;
+    use lance_graph_xlog::Word;
+
+    const BAG_CLASS: u32 = 0xC0DE;
+    const LENS: u32 = 0xAB;
+    const BAGCOUNT: MethodId = MethodId(1);
+    const NOT_BAG: MethodId = MethodId(2);
+
+    const GC0: AlgebraRef = AlgebraRef {
+        lens: LENS,
+        word: 0,
+    };
+    const GC1: AlgebraRef = AlgebraRef {
+        lens: LENS,
+        word: 1,
+    };
+    const MUL: AlgebraRef = AlgebraRef {
+        lens: LENS,
+        word: 2,
+    };
+
+    fn words(a: AlgebraRef) -> Option<Word> {
+        if a.lens != LENS {
+            return None;
+        }
+        match a.word {
+            0 | 1 => Some(Word::GroupCount),
+            2 => Some(Word::MulI64),
+            _ => None,
+        }
+    }
+
+    struct FixtureView {
+        basis: Vec<FieldRef>,
+    }
+
+    impl ClassView for FixtureView {
+        fn fields(&self, class: ClassId) -> &[FieldRef] {
+            if view_class(BAG_CLASS) == class {
+                &self.basis
+            } else {
+                &[]
+            }
+        }
+        fn template(&self, _class: ClassId) -> DisplayTemplate {
+            DisplayTemplate::Detail
+        }
+        fn dolce_category_id(&self, _class: ClassId) -> u8 {
+            0
+        }
+    }
+
+    fn bag_binding(id: MethodId, population: Population) -> MethodBinding {
+        let step = |target: u8, algebra: AlgebraRef| Effect {
+            target,
+            algebra,
+            args: vec![Arg::Field(0)],
+        };
+        MethodBinding {
+            id,
+            sig_rev: SigRev(1),
+            name: format!("m{}", id.0),
+            on: WideFieldMask::from_positions(&[0]),
+            when: None,
+            reads: WideFieldMask::from_positions(&[0]),
+            effects: if population == Population::Bag {
+                vec![step(1, GC0), step(1, GC1), step(2, MUL)]
+            } else {
+                vec![step(1, GC0)]
+            },
+            population,
+            truth: Truth::TwoValued,
+            demand: ValueDemand::Values,
+        }
+    }
+
+    /// A store holding both bindings; identical construction for every store,
+    /// so two stores agree on every digest and differ ONLY in identity.
+    fn store() -> BindStore {
+        let mut s = BindStore::new();
+        s.declare_algebra(LENS, SchemaRev(1), Extent::DR64_CUBE, vec![1, 1, 1])
+            .expect("lens");
+        let view = FixtureView {
+            basis: (0..3)
+                .map(|i| FieldRef::new(format!("urn:exo547/f{i}"), format!("f{i}")))
+                .collect(),
+        };
+        s.register(
+            &view,
+            BAG_CLASS,
+            ClassSchema {
+                schema_rev: SchemaRev(1),
+                field_count: 3,
+                extent: Extent::DR64_CUBE,
+            },
+            vec![
+                bag_binding(BAGCOUNT, Population::Bag),
+                bag_binding(NOT_BAG, Population::Distinct),
+            ],
+        )
+        .expect("register");
+        s
+    }
+
+    /// Compose the (K \ p*) ∩ C view over the resident cube and capture the
+    /// reference basis the fold must be checked against: the frame and every
+    /// scanned relation's space.
+    fn compose(
+        g: &mut Codegraph,
+        k: &[u32],
+        c: &[u32],
+    ) -> (
+        lance_graph_xlog::cube::View,
+        lance_graph_dt64::dr::Frame,
+        Vec<(u32, lance_graph_dt64::CoordSpace)>,
+    ) {
+        let (cube, table) = g.cube_and_table_mut();
+        let c_set = cube.add_set(table, c).expect("set");
+        let k_set = cube.add_set(table, k).expect("set");
+        let node = cube.scan(NODE).expect("scan");
+        let node_k = cube.restrict(node, 0, k_set).expect("restrict");
+        let calls = cube.scan(CALLS).expect("scan");
+        let calls_c = cube.restrict(calls, 0, c_set).expect("restrict");
+        let join = cube.join(node_k, 0, calls_c, 0).expect("join");
+        let under = cube.frame().clone();
+        let held = vec![(NODE, cube.rel_space(NODE)), (CALLS, cube.rel_space(CALLS))];
+        (join, under, held)
+    }
+
+    #[test]
+    fn admitted_view_terminal_store_issued_method_and_reference_currency() {
+        let mut g = Codegraph::open(&data("certificate_store/main")).expect("store");
+        g.attach_certificates(certs("kaf1_main")).expect("attach");
+
+        let certified_mask = g
+            .certified(&decls(), CLASS, RAIL, 0, C::Causes)
+            .expect("declared");
+        let certified: Vec<u32> = positions(&certified_mask)
+            .into_iter()
+            .filter(|&p| g.symbol(p).is_some())
+            .collect();
+        let rows = calls_rows(&g);
+        let subjects: BTreeSet<u32> = rows.iter().map(|&(s, _)| s).collect();
+        let oracle_multiplicity: BTreeMap<u32, i64> =
+            rows.iter().fold(BTreeMap::new(), |mut m, &(s, _)| {
+                *m.entry(s).or_insert(0) += 1;
+                m
+            });
+        let p_star = *certified
+            .iter()
+            .max_by_key(|&&p| oracle_multiplicity.get(&p).copied().unwrap_or(0))
+            .expect("a certified position");
+        let k: Vec<u32> = subjects.iter().copied().filter(|&p| p != p_star).collect();
+
+        let (view, under, held) = compose(&mut g, &k, &certified);
+        let s = store();
+        let r = s.method_ref(BAG_CLASS, BAGCOUNT).expect("issued");
+
+        // --- positive: admission + currency + shape, then the same fold ---
+        let counts = g
+            .cube()
+            .bag_count_view_admitted(
+                &s,
+                g.table().frames(),
+                &r,
+                words,
+                g.table(),
+                view,
+                &under,
+                &held,
+            )
+            .expect("admitted fold");
+        let mut oracle_vec = vec![0i64; counts.len()];
+        for (&p, &c) in &oracle_multiplicity {
+            if certified.contains(&p) && p != p_star {
+                oracle_vec[p as usize] = c;
+            }
+        }
+        assert_eq!(
+            counts, oracle_vec,
+            "admitted fold equals the position-wise oracle, zeros included"
+        );
+
+        // --- foreign store: identical bindings, different issuer. The digest
+        // matches (identical fixture); only the STAMP's issuer refuses. ---
+        let s2 = store();
+        let refused = g.cube().bag_count_view_admitted(
+            &s2,
+            g.table().frames(),
+            &r,
+            words,
+            g.table(),
+            view,
+            &under,
+            &held,
+        );
+        assert!(
+            matches!(
+                refused,
+                Err(ViewFoldRefusal::Method(Refusal::ForeignStore { .. }))
+            ),
+            "another store's admission of this store's reference refuses: {refused:?}"
+        );
+
+        // --- signature-revision drift on the reference ---
+        let mut drifted = r.clone();
+        drifted.sig_rev = SigRev(99);
+        let refused = g.cube().bag_count_view_admitted(
+            &s,
+            g.table().frames(),
+            &drifted,
+            words,
+            g.table(),
+            view,
+            &under,
+            &held,
+        );
+        assert!(
+            matches!(
+                refused,
+                Err(ViewFoldRefusal::Method(
+                    Refusal::SignatureRevisionMismatch { .. }
+                ))
+            ),
+            "signature-revision drift refuses at admission: {refused:?}"
+        );
+
+        // --- shape: admitted method, wrong shape. Admission passes; the
+        // shape gate is visibly a SEPARATE refusal after it. ---
+        let r_shape = s.method_ref(BAG_CLASS, NOT_BAG).expect("issued");
+        let refused = g.cube().bag_count_view_admitted(
+            &s,
+            g.table().frames(),
+            &r_shape,
+            words,
+            g.table(),
+            view,
+            &under,
+            &held,
+        );
+        assert!(
+            matches!(
+                refused,
+                Err(ViewFoldRefusal::Shape(
+                    lance_graph_xlog::BoundRefusal::NotBag
+                ))
+            ),
+            "admitted-but-wrong-shape refuses at the shape gate: {refused:?}"
+        );
+
+        // --- foreign view: identity check fires first ---
+        let mut other = Codegraph::open(&data("certificate_store/main")).expect("store");
+        let foreign_view = {
+            let calls = other.cube_mut().scan(CALLS).expect("scan");
+            let node = other.cube_mut().scan(NODE).expect("scan");
+            other.cube_mut().join(node, 0, calls, 0).expect("join")
+        };
+        let refused = g.cube().bag_count_view_admitted(
+            &s,
+            g.table().frames(),
+            &r,
+            words,
+            g.table(),
+            foreign_view,
+            &under,
+            &held,
+        );
+        assert!(
+            matches!(refused, Err(ViewFoldRefusal::ForeignView)),
+            "foreign cube's view refuses at the identity gate: {refused:?}"
+        );
+
+        // --- foreign frame: the caller-held `under` is not this store's ---
+        let foreign_frames = FrameStore::new(FrameRevisions {
+            source: 0xF0,
+            relation_map: 0xF0,
+            coordinates: 0xF0,
+        });
+        let foreign_under = foreign_frames.seal();
+        let refused = g.cube().bag_count_view_admitted(
+            &s,
+            g.table().frames(),
+            &r,
+            words,
+            g.table(),
+            view,
+            &foreign_under,
+            &held,
+        );
+        assert!(
+            matches!(refused, Err(ViewFoldRefusal::Frame(LaneRefusal::Frame(_)))),
+            "a frame the FrameStore did not seal refuses as Frame: {refused:?}"
+        );
+
+        // --- space drift: an edge logged between composition and fold moves
+        // NODE's space; the frame did not advance, only the space check can
+        // catch it. Fresh composition, then the drift, LAST (it mutates). ---
+        let (view2, under2, held2) = compose(&mut g, &k, &certified);
+        let (a, b) = (
+            g.id_of(certified[0]).expect("global"),
+            g.id_of(certified[1]).expect("global"),
+        );
+        {
+            let (cube, table) = g.cube_and_table_mut();
+            cube.add_edge(table, NODE, a, b).expect("log edge");
+        }
+        let refused = g.cube().bag_count_view_admitted(
+            &s,
+            g.table().frames(),
+            &r,
+            words,
+            g.table(),
+            view2,
+            &under2,
+            &held2,
+        );
+        match refused {
+            Err(ViewFoldRefusal::Space { rel, held, current }) => {
+                assert_eq!(rel, NODE, "the drifted relation is named");
+                assert_ne!(held, Some(current), "held and current differ");
+            }
+            other => panic!("logged-edge drift must refuse as Space: {other:?}"),
+        }
+        println!("admitted terminal: positive == oracle; ForeignStore / sig-drift / shape / foreign-view / foreign-frame / space-drift all refused at their own gates");
+    }
 }

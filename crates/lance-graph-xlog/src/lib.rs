@@ -375,6 +375,32 @@ pub enum BoundRefusal {
     Native(NativeRefusal),
 }
 
+/// The [`MethodBinding`] shape the bag-count terminal family admits: bag
+/// population ([`BoundRefusal::NotBag`]) and ordered steps
+/// [`Word::GroupCount`], [`Word::GroupCount`], [`Word::MulI64`]
+/// ([`BoundRefusal::Shape`]). Intake-independent: extracted so the
+/// view-facing terminal ([`crate::cube::Cube::bag_count_view_admitted`])
+/// runs the SAME admission over a composed [`crate::cube::View`] — and,
+/// like `bag_count_admitted`, on the binding a bind store admitted, never
+/// on a caller-built value (D-COGFLOW-0).
+pub fn check_bag_count_shape(
+    method: &MethodBinding,
+    words: impl Fn(AlgebraRef) -> Option<Word>,
+) -> Result<(), BoundRefusal> {
+    if method.population != Population::Bag {
+        return Err(BoundRefusal::NotBag);
+    }
+    let steps = method
+        .effects
+        .iter()
+        .map(|e| words(e.algebra).ok_or(BoundRefusal::UnknownWord(e.algebra)))
+        .collect::<Result<Vec<_>, _>>()?;
+    if steps != [Word::GroupCount, Word::GroupCount, Word::MulI64] {
+        return Err(BoundRefusal::Shape);
+    }
+    Ok(())
+}
+
 /// Run an admitted bag-count method over an [`Intake`]. Execution starts from
 /// the `MethodBinding` the bind store admitted, and the intake re-checks its
 /// `MapTable` frame: no admitted method, or a stale frame, and nothing runs.
@@ -388,17 +414,7 @@ pub fn bag_count_admitted(
     table: &MapTable,
     q: Bounds,
 ) -> Result<Vec<i64>, BoundRefusal> {
-    if method.population != Population::Bag {
-        return Err(BoundRefusal::NotBag);
-    }
-    let steps = method
-        .effects
-        .iter()
-        .map(|e| words(e.algebra).ok_or(BoundRefusal::UnknownWord(e.algebra)))
-        .collect::<Result<Vec<_>, _>>()?;
-    if steps != [Word::GroupCount, Word::GroupCount, Word::MulI64] {
-        return Err(BoundRefusal::Shape);
-    }
+    check_bag_count_shape(method, words)?;
     intake.bag_count(table, q)
 }
 

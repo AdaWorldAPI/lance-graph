@@ -58,16 +58,7 @@ impl<'a> CubeLanes<'a> {
     /// table never share a space, so a binding made over one is refused over
     /// the other.
     pub fn space(&self) -> CoordSpace {
-        let generation = self.cube.base_generation(self.rel).unwrap_or(u64::MAX);
-        let logged = self.cube.delta_len(self.rel) as u64;
-        CoordSpace {
-            population: self
-                .cube
-                .id
-                .wrapping_mul(1 << 32)
-                .wrapping_add(u64::from(self.rel) + 1),
-            coordinates: generation.wrapping_mul(1 << 32).wrapping_add(logged),
-        }
+        self.cube.rel_space(self.rel)
     }
 
     /// Whether `frame` is the frame the cube reads under, still current.
