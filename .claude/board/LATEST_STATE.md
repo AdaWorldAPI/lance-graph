@@ -1,3 +1,15 @@
+## 2026-12-08 — Positional lanes: no string on the bind or check path; `lance-graph-mailbox-lanes` retired (EXO-469, in PR)
+
+### Current Contract Inventory — net delta
+
+- `lance_graph_dt64::LaneSource::lane_of(&self, class, rev, field: u8, frame)`: the `basis: &FieldRef` parameter is REMOVED. A source maps a field by its registered position, through a table fixed when the source is built.
+- `lance_graph_dt64::LaneBinding`: holds positions, `LaneAddr`s, law lanes and the basis digest; the `refs: Vec<FieldRef>` field is REMOVED. `LaneRefusal::PredicateChanged` is REMOVED: a view read after registration no longer decides what a position names.
+- `lance-graph-report::AbiLanes`: no lifetime, no `Catalog`; `unwitnessed(class, rev, fields: Vec<Option<FieldId>>, batch, scope)` (test-only, as before).
+- `lance-graph-xlog::cube::CubeLanes::new(cube, table, rel, class, rev, fields: [u8; 2], scope)`; `lance-graph-intake` `Owner` holds no IRIs (field `k` is lane `k`).
+- `lance-graph-dir-sim`: `DirLanes::registered(&view)` and `LicenseLanes::registered(&view)` resolve a non-default basis once at construction. `quack-boundary-lab::Source::registered(&View)` likewise.
+- Crate `lance-graph-mailbox-lanes` is REMOVED (workspace member and the only outside dependent, `virtual-address-lab/tests/mailbox_method.rs`). Its `act` / `apply` / `cascade` / `when` / `coords` / `MailboxLanes` have no replacement; see the D-VAS rows.
+- Entry: [2026-12-08-exo469-positional-lanes](entries/2026-12-08-exo469-positional-lanes.md).
+
 ## 2026-12-05 — Revert of #2315: `polyfill_family` and the ONNX address move are withdrawn
 
 ### Current Contract Inventory — net delta
