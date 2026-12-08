@@ -45,8 +45,8 @@ use std::cell::{Cell, OnceCell};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use lance_graph_dt64::dr::{
-    Axis, Frame, FrameStore, LocalMap, LocateRefusal, MapRead, MapRefusal, MapTable, PairDir,
-    PairPlane, TileId, TileMap, Width,
+    Axis, Frame, FrameRefusal, FrameStore, LocalMap, LocateRefusal, MapRead, MapRefusal, MapTable,
+    PairDir, PairPlane, TileId, TileMap, Width,
 };
 use lance_graph_dt64::{
     relation_reach, AlgebraRef, BindStore, CoordSpace, LaneBinding, LaneRefusal, MethodRef,
@@ -355,8 +355,15 @@ pub enum CubeRefusal {
 
 /// Why an admitted view fold did not run
 /// ([`Cube::bag_count_view_admitted`], D-COGFLOW-0): one variant per check,
-/// in check order, mirroring `LaneRefusal`'s check-then-borrow discipline —
-/// every refusal is returned before any evaluation.
+/// in check order, mirroring `LaneRefusal`'s check-then-borrow discipline.
+/// The no-evaluation guarantee holds for the ADMISSION refusals
+/// ([`ViewFoldRefusal::ForeignView`], [`ViewFoldRefusal::Frame`],
+/// [`ViewFoldRefusal::Space`], [`ViewFoldRefusal::Method`],
+/// [`ViewFoldRefusal::Shape`]): they are all returned before any program
+/// runs. [`ViewFoldRefusal::Cube`] can additionally report an error the
+/// underlying terminal hits mid-evaluation (e.g. a tiled-join restriction
+/// the count path discovers after the first side already ran), so a `Cube`
+/// refusal may surface after [`CubeStats::programs`] has increased.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ViewFoldRefusal {
     /// The view names another cube.
@@ -1386,12 +1393,23 @@ impl Cube {
     ) -> Result<Vec<i64>, ViewFoldRefusal> {
         // 1. identity: the view names THIS cube.
         self.node(view).map_err(|_| ViewFoldRefusal::ForeignView)?;
-        // 2. DR currency: the caller-held frame is still current — the
+        // 2. DR residency: the frame store is the one the resident table's
+        //    data lives with — the lane-socket gate (D-LANESOCK,
+        //    `source_owns`). A caller-chosen foreign store together with its
+        //    OWN seal would pass the currency check below while proving
+        //    nothing about this cube; refuse it first, exactly as
+        //    `LaneBinding::check_bound` refuses a non-resident store.
+        if !frames.same_store(table.frames()) {
+            return Err(ViewFoldRefusal::Frame(LaneRefusal::Frame(
+                FrameRefusal::ForeignFrame,
+            )));
+        }
+        // 3. DR currency: the caller-held frame is still current — the
         //    borrow_all_at half, reused unchanged (#2179).
         LaneBinding::check_positions_frame(frames, under).map_err(ViewFoldRefusal::Frame)?;
-        // 3. XLOG currency: the cube's frame over every tile it spans.
+        // 4. XLOG currency: the cube's frame over every tile it spans.
         self.check_frame(table).map_err(ViewFoldRefusal::Cube)?;
-        // 4. XLOG structural: every scanned relation is still in the space
+        // 5. XLOG structural: every scanned relation is still in the space
         //    the caller held at composition time.
         let mut rels = Vec::new();
         self.scan_rels(view, &mut rels)
@@ -1403,10 +1421,10 @@ impl Cube {
                 return Err(ViewFoldRefusal::Space { rel, held, current });
             }
         }
-        // 5. DT admission, THEN the shape check on the admitted binding.
+        // 6. DT admission, THEN the shape check on the admitted binding.
         let binding = store.admit(r).map_err(ViewFoldRefusal::Method)?;
         check_bag_count_shape(binding, words).map_err(ViewFoldRefusal::Shape)?;
-        // 6. the existing terminal — same evaluation, no copy.
+        // 7. the existing terminal — same evaluation, no copy.
         self.bag_count(table, view).map_err(ViewFoldRefusal::Cube)
     }
 

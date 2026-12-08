@@ -383,6 +383,13 @@ pub enum BoundRefusal {
 /// runs the SAME admission over a composed [`crate::cube::View`] — and,
 /// like `bag_count_admitted`, on the binding a bind store admitted, never
 /// on a caller-built value (D-COGFLOW-0).
+///
+/// This is a SHAPE check only: it takes a plain `&MethodBinding` and does
+/// not establish store admission — a caller-built binding with a matching
+/// population and word sequence passes it. Prior `BindStore::admit` is a
+/// caller precondition wherever admission is required;
+/// [`crate::cube::Cube::bag_count_view_admitted`] is the path that obtains
+/// the admitted binding itself.
 pub fn check_bag_count_shape(
     method: &MethodBinding,
     words: impl Fn(AlgebraRef) -> Option<Word>,
@@ -407,6 +414,14 @@ pub fn check_bag_count_shape(
 ///
 /// The method must be `Population::Bag` and its steps must read, in order,
 /// [`Word::GroupCount`], [`Word::GroupCount`], [`Word::MulI64`].
+///
+/// Admission is a CALLER PRECONDITION here: the `binding` argument must be
+/// the value `BindStore::admit` returned for the caller's
+/// [`lance_graph_dt64::MethodRef`],
+/// not a caller-built `MethodBinding` — [`check_bag_count_shape`] alone
+/// validates shape and would accept a hand-constructed binding. The
+/// view-facing path that performs admission itself is
+/// [`crate::cube::Cube::bag_count_view_admitted`].
 pub fn bag_count_admitted(
     method: &MethodBinding,
     words: impl Fn(AlgebraRef) -> Option<Word>,

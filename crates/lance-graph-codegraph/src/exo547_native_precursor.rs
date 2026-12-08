@@ -313,6 +313,10 @@ mod admitted {
     const LENS: u32 = 0xAB;
     const BAGCOUNT: MethodId = MethodId(1);
     const NOT_BAG: MethodId = MethodId(2);
+    /// Bag population, one step the wrong KNOWN word: every step resolves,
+    /// so only the shape gate can refuse it (the NOT_BAG control cannot —
+    /// a validator accepting any resolved Bag sequence would pass it).
+    const WRONG_STEP: MethodId = MethodId(3);
 
     const GC0: AlgebraRef = AlgebraRef {
         lens: LENS,
@@ -382,8 +386,20 @@ mod admitted {
         }
     }
 
-    /// A store holding both bindings; identical construction for every store,
-    /// so two stores agree on every digest and differ ONLY in identity.
+    /// Bag population with the last step replaced by another KNOWN word.
+    fn wrong_step_binding(id: MethodId) -> MethodBinding {
+        let mut b = bag_binding(id, Population::Bag);
+        b.effects[2] = Effect {
+            target: 1,
+            algebra: GC0,
+            args: vec![Arg::Field(0)],
+        };
+        b
+    }
+
+    /// A store holding all three bindings; identical construction for every
+    /// store, so two stores agree on every digest and differ ONLY in
+    /// identity.
     fn store() -> BindStore {
         let mut s = BindStore::new();
         s.declare_algebra(LENS, SchemaRev(1), Extent::DR64_CUBE, vec![1, 1, 1])
@@ -404,6 +420,7 @@ mod admitted {
             vec![
                 bag_binding(BAGCOUNT, Population::Bag),
                 bag_binding(NOT_BAG, Population::Distinct),
+                wrong_step_binding(WRONG_STEP),
             ],
         )
         .expect("register");
@@ -478,15 +495,37 @@ mod admitted {
                 &held,
             )
             .expect("admitted fold");
-        let mut oracle_vec = vec![0i64; counts.len()];
+        // The oracle is sized by the fixture's FULL position domain, never
+        // by `counts.len()`: every certified position — trailing zero-count
+        // ones included — is part of the expectation. The fold's vector may
+        // run longer (map-capacity padding past the last real position);
+        // that tail must be structurally zero.
+        let domain = certified_mask.len() * 64;
+        assert!(
+            counts.len() >= domain,
+            "the fold covers the fixture's full position domain"
+        );
+        let mut oracle_vec = vec![0i64; domain];
         for (&p, &c) in &oracle_multiplicity {
             if certified.contains(&p) && p != p_star {
                 oracle_vec[p as usize] = c;
             }
         }
         assert_eq!(
-            counts, oracle_vec,
-            "admitted fold equals the position-wise oracle, zeros included"
+            counts[..domain],
+            oracle_vec[..],
+            "admitted fold equals the position-wise oracle over the full domain, zeros included"
+        );
+        assert!(
+            counts[domain..].iter().all(|&c| c == 0),
+            "positions past the fixture's domain carry no counts"
+        );
+        // ... and it IS the plain terminal over the same view — admission
+        // adds checks, never a second evaluation path.
+        let direct = g.cube().bag_count(g.table(), view).expect("direct fold");
+        assert_eq!(
+            counts, direct,
+            "admitted fold == bag_count on the same view"
         );
 
         // --- foreign store: identical bindings, different issuer. The digest
@@ -556,6 +595,30 @@ mod admitted {
             "admitted-but-wrong-shape refuses at the shape gate: {refused:?}"
         );
 
+        // --- shape: a BAG method with one wrong (resolvable) step. Every
+        // word resolves, so UnknownWord cannot fire; the refusal must be
+        // Shape, proving the sequence itself is checked. ---
+        let r_wrong = s.method_ref(BAG_CLASS, WRONG_STEP).expect("issued");
+        let refused = g.cube().bag_count_view_admitted(
+            &s,
+            g.table().frames(),
+            &r_wrong,
+            words,
+            g.table(),
+            view,
+            &under,
+            &held,
+        );
+        assert!(
+            matches!(
+                refused,
+                Err(ViewFoldRefusal::Shape(
+                    lance_graph_xlog::BoundRefusal::Shape
+                ))
+            ),
+            "wrong step sequence refuses as Shape, not UnknownWord: {refused:?}"
+        );
+
         // --- foreign view: identity check fires first ---
         let mut other = Codegraph::open(&data("certificate_store/main")).expect("store");
         let foreign_view = {
@@ -598,6 +661,30 @@ mod admitted {
         assert!(
             matches!(refused, Err(ViewFoldRefusal::Frame(LaneRefusal::Frame(_)))),
             "a frame the FrameStore did not seal refuses as Frame: {refused:?}"
+        );
+
+        // --- foreign frame STORE with its own seal: the seal validates
+        // against the store that issued it, but that store is not the one
+        // the resident table's data lives with — the residency gate must
+        // refuse before the currency check is even consulted. ---
+        let refused = g.cube().bag_count_view_admitted(
+            &s,
+            &foreign_frames,
+            &r,
+            words,
+            g.table(),
+            view,
+            &foreign_under,
+            &held,
+        );
+        assert!(
+            matches!(
+                refused,
+                Err(ViewFoldRefusal::Frame(LaneRefusal::Frame(
+                    lance_graph_dt64::dr::FrameRefusal::ForeignFrame
+                )))
+            ),
+            "a non-resident store + its own seal refuses as ForeignFrame: {refused:?}"
         );
 
         // --- space drift: an edge logged between composition and fold moves
