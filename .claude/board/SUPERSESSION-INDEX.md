@@ -62,9 +62,9 @@ coverage instead.
 | `ResonanceDto` | REPURPOSE | `PerturbationDto` | 2 | 12 | 7 |
 | `BindSpace` | RETIRE | — | 71 | 49 | 42 |
 | `CollapseGateEmission` | RETIRE | — | 5 | 14 | 12 |
-| `ThinkingStyle` | RETIRE-toward-contract | — | 53 | 31 | 27 |
+| `ThinkingStyle` | RETIRE-toward-contract | — | 53 | 33 | 29 |
 
-## Table 2 — plans naming a ruled symbol without citing the ruling (80)
+## Table 2 — plans naming a ruled symbol without citing the ruling (82)
 
 Route is **mechanical triage, not a verdict**: `ARCHIVE?` = the plan's own status says
 it shipped; `RESCOPE` = it targets a symbol marked RETIRE; `READ` = neither signal fires
@@ -139,6 +139,8 @@ a licence to act on it.
 | **RESCOPE** | `atom-mailbox-substrate-v1` | `ThinkingStyle` | PROPOSAL (implements `EPIPHANIES.md` E-LADDE | 2/8 |
 | **RESCOPE** | `bindspace-columns-v1` | `BindSpace` | Active | 0/0 |
 | **RESCOPE** | `codec-sweep-via-lab-infra-v1` | `BindSpace` | — | 0/0 |
+| **RESCOPE** | `cognitive-teacher-executable-method-feedback-v1` | `ThinkingStyle` | PROPOSED / DOCS ONLY. **Date:** 2026-11-14.  | 2/3 |
+| **RESCOPE** | `cognitive-teacher-mindmap-scratchpad` | `ThinkingStyle` | PROPOSED / DOCS ONLY / NOT AN IMPLEMENTATION | 2/3 |
 | **RESCOPE** | `cycle-coherent-soa-snapshot-v1` | `CollapseGateEmission` | Queued | 0/6 |
 | **RESCOPE** | `dacr7-band-reading-contract-v1` | `ThinkingStyle` | — | 3/5 |
 | **RESCOPE** | `entropy-closure-causal-ground-v1` | `ThinkingStyle` | PROPOSAL (measured, unbuilt) — 2026-08-26. P | 3/8 |
@@ -161,6 +163,6 @@ a licence to act on it.
 | **RESCOPE** | `unified-soa-rubikon-integration-v1` | `BindSpace` | — | 1/8 |
 
 - **ARCHIVE?**: 0
-- **RESCOPE**: 59
+- **RESCOPE**: 61
 - **READ**: 21
 - ruled symbols tracked: 14
