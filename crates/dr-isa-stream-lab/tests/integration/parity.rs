@@ -21,8 +21,8 @@ fn one_binding_serves_the_cube_fold_and_the_tile_gemm_exactly() {
             seed: 0x15A_0000 + n as u64,
         };
         let lanes = Bf16Lanes::slab_in_order(&fx).unwrap();
-        let socket = Socket::in_order(&lanes, props);
         let world = World::new();
+        let socket = Socket::in_order(&lanes, props).over(&world);
         let fields: Vec<u8> = (0..props as u8).collect();
         let binding = world.bind(&socket, &fields, SPACE_A).unwrap();
         let masks = WhereMasks::from_fixture(&fx, SPACE_A);
@@ -96,8 +96,8 @@ fn lanes_are_resolved_once_per_arm_not_per_identity() {
             seed: 3,
         };
         let lanes = Bf16Lanes::slab_in_order(&fx).unwrap();
-        let socket = Socket::in_order(&lanes, 16);
         let world = World::new();
+        let socket = Socket::in_order(&lanes, 16).over(&world);
         let fields: Vec<u8> = (0..16).collect();
         let binding = world.bind(&socket, &fields, SPACE_A).unwrap();
         let masks = WhereMasks::from_fixture(&fx, SPACE_A);
@@ -119,8 +119,8 @@ fn the_tier_is_reported() {
         seed: 1,
     };
     let lanes = Bf16Lanes::slab_in_order(&fx).unwrap();
-    let socket = Socket::in_order(&lanes, 16);
     let world = World::new();
+    let socket = Socket::in_order(&lanes, 16).over(&world);
     let fields: Vec<u8> = (0..16).collect();
     let binding = world.bind(&socket, &fields, SPACE_A).unwrap();
     let masks = WhereMasks::from_fixture(&fx, SPACE_A);

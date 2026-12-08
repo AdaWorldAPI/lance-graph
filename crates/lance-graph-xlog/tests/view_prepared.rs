@@ -18,9 +18,9 @@ use lance_graph_contract::set_algebra::{Cmp, Logic, SetExpr};
 use lance_graph_contract::set_rules::{Population, Truth};
 use lance_graph_dt64::dr::{Axis, Focus, Guards, LocalMap, MapTable, Scope, Width};
 use lance_graph_dt64::{
-    AlgebraRef, Arg, BindStore, ClassSchema, Effect, Extent, Guard, LaneBinding, LaneRefusal,
-    LaneRequest, MethodBinding, MethodId, MethodRef, Refusal, RouteAt, SchemaRev, SigRev,
-    ValueDemand,
+    AlgebraRef, Arg, BasisDigest, BindStore, ClassSchema, Effect, Extent, Guard, LaneBinding,
+    LaneRefusal, LaneRequest, MethodBinding, MethodId, MethodRef, Refusal, RouteAt, SchemaRev,
+    SigRev, ValueDemand,
 };
 use lance_graph_mask_risc::{Foreign, LaneRef, Planes};
 use lance_graph_r2il::binding::{
@@ -360,10 +360,11 @@ fn plan(w: &World, t: &MapTable, id: u32) -> Result<Prepared, ExecRefusal> {
 fn lanes<'a>(cube: &'a Cube, t: &'a MapTable, rel: u32) -> CubeLanes<'a> {
     // Positions of the class basis (EXO-469): A lends AX, AY and the alias
     // of AX's column; B lends BX, BY.
+    let basis = BasisDigest::registered(&ViewDef::new(), CLASS, REV).unwrap();
     if rel == REL_A {
-        CubeLanes::new(cube, t, rel, CLASS, REV, [AX, AY], READER).with_alias(AX_ALIAS, AX)
+        CubeLanes::new(cube, t, rel, CLASS, REV, basis, [AX, AY], READER).with_alias(AX_ALIAS, AX)
     } else {
-        CubeLanes::new(cube, t, rel, CLASS, REV, [BX, BY], READER)
+        CubeLanes::new(cube, t, rel, CLASS, REV, basis, [BX, BY], READER)
     }
 }
 
@@ -1151,7 +1152,16 @@ fn u1g_a_leaf_bound_for_another_class_is_refused() {
         position: SECOND,
         version,
     };
-    let sa = CubeLanes::new(&cube, &f.t, REL_A, OTHER, REV, [AX, AY], READER);
+    let sa = CubeLanes::new(
+        &cube,
+        &f.t,
+        REL_A,
+        OTHER,
+        REV,
+        BasisDigest::registered(&f.w.view, OTHER, REV).unwrap(),
+        [AX, AY],
+        READER,
+    );
     let sb = lanes(&cube, &f.t, REL_B);
     let ba = bind_at(&f.w, &f.t, &sa, &[AX, AY], second).expect("leaf binds for OTHER");
     let bb = bind(&f.w, &f.t, &sb, &[BX, BY]);

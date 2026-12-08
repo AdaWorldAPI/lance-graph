@@ -77,8 +77,8 @@ use lance_graph_contract::class_view::{ClassId, ClassView, WideFieldMask};
 use lance_graph_contract::ontology::{DisplayTemplate, FieldRef};
 use lance_graph_dt64::dr::{Frame, FrameRefusal, FrameRevisions, FrameStore, Scope};
 use lance_graph_dt64::{
-    BindStore, ClassSchema, CoordSpace, Extent, LaneAddr, LaneRefusal, LaneRequest, LaneSource,
-    PresenceSource, RouteAt, SchemaRev, SelAddr, SelectionSource,
+    BasisDigest, BindStore, ClassSchema, CoordSpace, Extent, LaneAddr, LaneRefusal, LaneRequest,
+    LaneSource, PresenceSource, RouteAt, SchemaRev, SelAddr, SelectionSource,
 };
 use pg_parity_harness::{check, Answer, Case, Cell, Order, Outcome, Pg, Report, Rows, Skip};
 
@@ -127,6 +127,9 @@ impl ClassView for View {
 
 /// The source owner: lanes, presence planes, code tables, one selection.
 struct Source {
+    /// The witness of the basis the class is registered with, computed once
+    /// from the view the store registers.
+    basis: BasisDigest,
     lanes: Vec<Vec<u32>>,
     presence: Vec<Vec<u64>>,
     /// Per text column, code -> text. Read only when cells are spelled out.
@@ -150,6 +153,9 @@ impl LaneSource for Source {
                 scope: READER,
             },
         )
+    }
+    fn basis(&self, class: u32, rev: SchemaRev) -> Option<BasisDigest> {
+        (class == CLASS && rev == SchemaRev(1)).then_some(self.basis)
     }
     fn borrow(&self, addr: &LaneAddr) -> Option<&[u32]> {
         self.lanes.get(usize::from(addr.lane)).map(Vec::as_slice)
@@ -200,7 +206,7 @@ fn load(path: &str) -> Fixture {
 }
 
 /// Rows stored in a fixed shuffled order; text as codes in first-seen order.
-fn source(rows: &Fixture, picked: &[u32]) -> Source {
+fn source(rows: &Fixture, picked: &[u32], basis: BasisDigest) -> Source {
     let n = rows.len();
     let mut order: Vec<usize> = (0..n).collect();
     let mut x = 0x5EED_u64;
@@ -235,6 +241,7 @@ fn source(rows: &Fixture, picked: &[u32]) -> Source {
         }
     }
     Source {
+        basis,
         lanes,
         presence,
         codes,
@@ -368,7 +375,8 @@ fn main() {
         )
         .expect("register");
     let version = store.route(POSITION, CLASS).expect("route");
-    let source = source(&rows, &picked);
+    let basis = BasisDigest::registered(&view, CLASS, SchemaRev(1)).expect("basis");
+    let source = source(&rows, &picked, basis);
     let frame = source.frames.seal();
     let fields: Vec<u8> = (0..COLUMNS.len() as u8).collect();
     let binding = store

@@ -11,8 +11,8 @@ use lance_graph_dt64::dr::{
     Focus, Frame, FrameRefusal, FrameRevisions, FrameStore, GuardRefusal, Guards, Scope,
 };
 use lance_graph_dt64::{
-    BindStore, ClassSchema, CoordSpace, Extent, LaneAddr, LaneBinding, LaneRefusal, LaneRequest,
-    LaneSource, RouteAt, SchemaRev, SelAddr, SelectionSource,
+    BasisDigest, BindStore, ClassSchema, CoordSpace, Extent, LaneAddr, LaneBinding, LaneRefusal,
+    LaneRequest, LaneSource, RouteAt, SchemaRev, SelAddr, SelectionSource,
 };
 use lance_graph_mask_risc::{ExecError, LaneKind, LaneRef, Value};
 use lance_graph_report::{fold_bound_selection, BoundFold, BoundSelRefusal};
@@ -81,6 +81,9 @@ struct Sel {
 /// A source owner: its lanes, its selections, and the store they live with.
 struct Source {
     frames: FrameStore,
+    /// The witness of the basis the class is registered with, passed in by
+    /// whoever builds the source from the registered view.
+    basis: BasisDigest,
     scope: Scope,
     amount: Vec<i32>,
     qty: Vec<i32>,
@@ -102,7 +105,7 @@ const MISSING: u16 = 99;
 
 impl Source {
     /// `salt` changes the VALUES only; shape, revisions and ids are equal.
-    fn new(salt: i32) -> Source {
+    fn new(salt: i32, basis: BasisDigest) -> Source {
         let third: Vec<u32> = (0..ROWS as u32).filter(|p| p % 3 == 1).collect();
         let sel = |space, scope, positions| Sel {
             space,
@@ -111,6 +114,7 @@ impl Source {
         };
         Source {
             frames: FrameStore::new(REVS),
+            basis,
             scope: READER,
             amount: (0..ROWS as i32)
                 .map(|r| (r * 37 + salt) % 401 - 200)
@@ -147,6 +151,10 @@ impl LaneSource for Source {
             lane: u16::from(field),
             scope: self.scope,
         })
+    }
+
+    fn basis(&self, class: u32, rev: SchemaRev) -> Option<BasisDigest> {
+        (class == CLASS && rev == SchemaRev(1)).then_some(self.basis)
     }
 
     fn borrow(&self, addr: &LaneAddr) -> Option<LaneRef<'_>> {
@@ -225,7 +233,8 @@ fn world() -> World {
         )
         .unwrap();
     let version = store.route(POSITION, CLASS).unwrap();
-    let source = Source::new(0);
+    let basis = BasisDigest::registered(&view, CLASS, SchemaRev(1)).expect("basis");
+    let source = Source::new(0, basis);
     let binding = bind(
         &store,
         &view,
@@ -361,7 +370,8 @@ fn a_bag_keeps_multiplicity_and_order_does_not_matter() {
 #[test]
 fn positions_of_one_frame_are_never_read_against_another_sources_lanes() {
     let w = world();
-    let twin = Source::new(13);
+    let basis = BasisDigest::registered(&w.view, CLASS, SchemaRev(1)).expect("basis");
+    let twin = Source::new(13, basis);
     assert_eq!(twin.amount.len(), w.source.amount.len());
     assert_eq!(twin.frames.revisions(), w.source.frames.revisions());
     assert_ne!(twin.amount, w.source.amount, "the twin holds other values");

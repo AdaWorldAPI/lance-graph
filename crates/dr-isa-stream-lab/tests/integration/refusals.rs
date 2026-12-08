@@ -22,9 +22,9 @@ fn fx() -> Fixture {
 fn a_lane_in_another_row_order_is_refused_at_bind() {
     let fx = fx();
     let lanes = Bf16Lanes::slab_in_order(&fx).unwrap();
-    let mut socket = Socket::in_order(&lanes, 16);
-    socket.spaces[5] = SPACE_OTHER;
     let world = World::new();
+    let mut socket = Socket::in_order(&lanes, 16).over(&world);
+    socket.spaces[5] = SPACE_OTHER;
     let fields: Vec<u8> = (0..16).collect();
     match world.bind(&socket, &fields, SPACE_A) {
         Err(LaneRefusal::CoordinateSpace { field: 5, .. }) => {}
@@ -39,8 +39,8 @@ fn without_the_refusal_a_reordered_lane_reads_wrong() {
     let fx = fx();
     let mut lanes = Bf16Lanes::slab_in_order(&fx).unwrap();
     lanes.row_mut(5).reverse(); // field 5 now in reverse row order
-    let socket = Socket::in_order(&lanes, 16); // ...but declared in SPACE_A
     let world = World::new();
+    let socket = Socket::in_order(&lanes, 16).over(&world); // ...but declared in SPACE_A
     let fields: Vec<u8> = (0..16).collect();
     let binding = world.bind(&socket, &fields, SPACE_A).unwrap();
     let masks = WhereMasks::from_fixture(&fx, SPACE_A);
@@ -61,7 +61,7 @@ fn a_stale_frame_refuses_both_arms() {
     let world = World::new();
     let fields: Vec<u8> = (0..16).collect();
     let binding = {
-        let socket = Socket::in_order(&lanes, 16);
+        let socket = Socket::in_order(&lanes, 16).over(&world);
         world.bind(&socket, &fields, SPACE_A).unwrap()
     };
     lanes.frames_mut().advance(FrameRevisions {
@@ -69,7 +69,7 @@ fn a_stale_frame_refuses_both_arms() {
         relation_map: 1,
         coordinates: 1,
     });
-    let socket = Socket::in_order(&lanes, 16);
+    let socket = Socket::in_order(&lanes, 16).over(&world);
     let masks = WhereMasks::from_fixture(&fx, SPACE_A);
     let stale = LaneRefusal::Frame(FrameRefusal::SourceChanged);
     assert_eq!(
@@ -90,8 +90,8 @@ fn a_stale_frame_refuses_both_arms() {
 fn masks_in_another_row_order_are_refused() {
     let fx = fx();
     let lanes = Bf16Lanes::slab_in_order(&fx).unwrap();
-    let socket = Socket::in_order(&lanes, 16);
     let world = World::new();
+    let socket = Socket::in_order(&lanes, 16).over(&world);
     let fields: Vec<u8> = (0..16).collect();
     let binding = world.bind(&socket, &fields, SPACE_A).unwrap();
     let masks = WhereMasks::from_fixture(&fx, SPACE_OTHER);
@@ -119,8 +119,8 @@ fn masks_in_another_row_order_are_refused() {
 fn matching_spaces_are_accepted() {
     let fx = fx();
     let lanes = Bf16Lanes::slab_in_order(&fx).unwrap();
-    let socket = Socket::in_order(&lanes, 16);
     let world = World::new();
+    let socket = Socket::in_order(&lanes, 16).over(&world);
     let fields: Vec<u8> = (0..16).collect();
     let binding = world.bind(&socket, &fields, SPACE_A).unwrap();
     let masks = WhereMasks::from_fixture(&fx, SPACE_A);

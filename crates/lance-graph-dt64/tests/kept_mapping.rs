@@ -10,8 +10,8 @@ use lance_graph_contract::class_view::{ClassId, ClassView, WideFieldMask};
 use lance_graph_contract::ontology::{DisplayTemplate, FieldRef};
 use lance_graph_dt64::dr::{Frame, FrameStore, LocalMap, MapTable, Scope, Width};
 use lance_graph_dt64::{
-    BindStore, ClassSchema, CoordSpace, Extent, LaneAddr, LaneBinding, LaneRefusal, LaneRequest,
-    LaneSource, RouteAt, SchemaRev,
+    BasisDigest, BindStore, ClassSchema, CoordSpace, Extent, LaneAddr, LaneBinding, LaneRefusal,
+    LaneRequest, LaneSource, RouteAt, SchemaRev,
 };
 
 const CLASS: u32 = 0x5E70_0001;
@@ -43,6 +43,9 @@ struct Owner {
     names: Vec<i32>,
     mails: Vec<i32>,
     order: u64,
+    /// Witness of the basis the owner's lane numbering was built over (CLASS
+    /// at rev 1), taken once, cold, from the view the class is registered with.
+    basis: BasisDigest,
 }
 
 /// A source over the owner's lanes, under the table's own frames.
@@ -65,6 +68,9 @@ impl LaneSource for Source<'_> {
             lane: u16::from(field),
             scope: READER,
         })
+    }
+    fn basis(&self, class: u32, rev: SchemaRev) -> Option<BasisDigest> {
+        (class == CLASS && rev == SchemaRev(1)).then_some(self.owner.basis)
     }
     fn borrow(&self, addr: &LaneAddr) -> Option<&[i32]> {
         (addr.space.coordinates == self.owner.order).then_some(())?;
@@ -183,6 +189,7 @@ fn a_kept_mapping_follows_contents_and_refuses_moved_positions() {
         names: vec![10, 11, 12, 13],
         mails: vec![20, 21, 22, 23],
         order: 1,
+        basis: BasisDigest::registered(&view, CLASS, SchemaRev(1)).unwrap(),
     };
     let id = {
         let binding = bind(&store, &view, route, &t, &owner);

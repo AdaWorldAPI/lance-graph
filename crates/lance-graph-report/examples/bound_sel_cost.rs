@@ -23,8 +23,8 @@ use lance_graph_contract::class_view::{ClassId, ClassView, WideFieldMask};
 use lance_graph_contract::ontology::{DisplayTemplate, FieldRef};
 use lance_graph_dt64::dr::{Frame, FrameRevisions, FrameStore, Scope};
 use lance_graph_dt64::{
-    BindStore, ClassSchema, CoordSpace, Extent, LaneAddr, LaneBinding, LaneRequest, LaneSource,
-    RouteAt, SchemaRev, SelAddr, SelectionSource,
+    BasisDigest, BindStore, ClassSchema, CoordSpace, Extent, LaneAddr, LaneBinding, LaneRequest,
+    LaneSource, RouteAt, SchemaRev, SelAddr, SelectionSource,
 };
 use lance_graph_mask_risc::{
     execute_into, execute_sel, words_for, Foreign, LaneRef, Operand, Out, Planes, Program, Scratch,
@@ -63,6 +63,8 @@ impl ClassView for View {
 
 struct Source {
     frames: FrameStore,
+    /// The witness of the basis the class is registered with.
+    basis: BasisDigest,
     values: Vec<i32>,
     key: Vec<i32>,
     sels: Vec<Vec<u32>>,
@@ -88,6 +90,9 @@ impl LaneSource for Source {
             lane: 0,
             scope: READER,
         })
+    }
+    fn basis(&self, class: u32, rev: SchemaRev) -> Option<BasisDigest> {
+        (class == CLASS && rev == SchemaRev(1)).then_some(self.basis)
     }
     fn borrow(&self, _: &LaneAddr) -> Option<LaneRef<'_>> {
         Some(LaneRef::I32(&self.values))
@@ -134,7 +139,9 @@ fn main() {
         z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
         z ^ (z >> 31)
     };
+    let view = View([FieldRef::new("ord:amount", "Amount")]);
     let mut source = Source {
+        basis: BasisDigest::registered(&view, CLASS, SchemaRev(1)).expect("basis"),
         frames: FrameStore::new(FrameRevisions {
             source: 1,
             relation_map: 1,
@@ -144,7 +151,6 @@ fn main() {
         key: (0..N).map(|_| (next() % 1_000_000) as i32).collect(),
         sels: Vec::new(),
     };
-    let view = View([FieldRef::new("ord:amount", "Amount")]);
     let mut store = BindStore::new();
     store
         .register(

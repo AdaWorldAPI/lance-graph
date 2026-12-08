@@ -10,8 +10,8 @@ use lance_graph_contract::class_view::{ClassId, ClassView, WideFieldMask};
 use lance_graph_contract::ontology::{DisplayTemplate, FieldRef};
 use lance_graph_dt64::dr::{Frame, FrameRevisions, FrameStore, Scope};
 use lance_graph_dt64::{
-    BindStore, ClassSchema, CoordSpace, Extent, LaneAddr, LaneRequest, LaneSource, RouteAt,
-    SchemaRev, SelAddr, SelectionSource,
+    BasisDigest, BindStore, ClassSchema, CoordSpace, Extent, LaneAddr, LaneRequest, LaneSource,
+    RouteAt, SchemaRev, SelAddr, SelectionSource,
 };
 use lance_graph_mask_risc::{LaneRef, Value};
 use lance_graph_report::{fold_bound_selection, BoundFold, BoundSelRefusal};
@@ -78,6 +78,8 @@ impl ClassView for View {
 
 struct Source {
     frames: FrameStore,
+    /// The witness of the basis the class is registered with.
+    basis: BasisDigest,
     values: Vec<i32>,
     positions: Vec<u32>,
 }
@@ -91,6 +93,9 @@ impl LaneSource for Source {
             lane: 0,
             scope: READER,
         })
+    }
+    fn basis(&self, class: u32, rev: SchemaRev) -> Option<BasisDigest> {
+        (class == CLASS && rev == SchemaRev(1)).then_some(self.basis)
     }
     fn borrow(&self, _: &LaneAddr) -> Option<LaneRef<'_>> {
         Some(LaneRef::I32(&self.values))
@@ -118,7 +123,9 @@ impl SelectionSource for Source {
 /// path or on a refusing one; or the counter is inert (last assertion).
 #[test]
 fn a_thousand_witnessed_folds_allocate_nothing() {
+    let view = View([FieldRef::new("ord:amount", "Amount")]);
     let mut source = Source {
+        basis: BasisDigest::registered(&view, CLASS, SchemaRev(1)).expect("basis"),
         frames: FrameStore::new(FrameRevisions {
             source: 1,
             relation_map: 1,
@@ -127,7 +134,6 @@ fn a_thousand_witnessed_folds_allocate_nothing() {
         values: (0..10_000).map(|i| i % 97 - 40).collect(),
         positions: (0..10_000u32).filter(|p| p.is_multiple_of(37)).collect(),
     };
-    let view = View([FieldRef::new("ord:amount", "Amount")]);
     let mut store = BindStore::new();
     store
         .register(

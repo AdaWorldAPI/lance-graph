@@ -8,8 +8,8 @@ use lance_graph_contract::ogar_codebook::render_classid;
 use lance_graph_contract::set_rules::{Population, Truth};
 use lance_graph_dt64::dr::{Frame, FrameRevisions, FrameStore, Scope};
 use lance_graph_dt64::{
-    BindStore, ClassSchema, CoordSpace, Extent, LaneAddr, LaneRequest, LaneSource, MethodBinding,
-    MethodId, Refusal, RouteAt, SchemaRev, SigRev, ValueDemand,
+    BasisDigest, BindStore, ClassSchema, CoordSpace, Extent, LaneAddr, LaneRequest, LaneSource,
+    MethodBinding, MethodId, Refusal, RouteAt, SchemaRev, SigRev, ValueDemand,
 };
 use lance_graph_ogar::ogar_vocab::ports::{HealthcarePort, PortSpec};
 use lance_graph_ogar::{OgarAuthority, OgarClassView};
@@ -78,6 +78,9 @@ struct Source {
     class: u32,
     lane: Vec<i32>,
     frames: FrameStore,
+    /// Witness of the basis the lane table was built over (`class` at rev 1),
+    /// taken once, cold, from the view the class is registered with.
+    basis: BasisDigest,
 }
 
 impl LaneSource for Source {
@@ -88,6 +91,9 @@ impl LaneSource for Source {
             lane: 0,
             scope: READER,
         })
+    }
+    fn basis(&self, class: u32, rev: SchemaRev) -> Option<BasisDigest> {
+        (class == self.class && rev == SchemaRev(1)).then_some(self.basis)
     }
     fn borrow(&self, addr: &LaneAddr) -> Option<&[i32]> {
         (addr.lane == 0).then_some(self.lane.as_slice())
@@ -144,6 +150,8 @@ fn an_activated_consumer_class_binds_admits_and_reads_through_dt64() {
             relation_map: 1,
             coordinates: 1,
         }),
+        basis: BasisDigest::registered(&view, class, SchemaRev(1))
+            .expect("the registered class has a basis"),
     };
     let frame = source.frames.seal();
     let request = LaneRequest {

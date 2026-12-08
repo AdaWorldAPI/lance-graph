@@ -38,7 +38,7 @@
 use std::sync::Arc;
 
 use lance_graph_dt64::dr::{Frame, FrameRevisions, FrameStore, Scope};
-use lance_graph_dt64::{CoordSpace, LaneAddr, LaneSource, SchemaRev};
+use lance_graph_dt64::{BasisDigest, CoordSpace, LaneAddr, LaneSource, SchemaRev};
 use lance_graph_mask_risc::LaneRef;
 
 use crate::batch::{AbiBatch, LaneData};
@@ -63,6 +63,9 @@ pub enum PublishRefusal {
 pub struct AbiLanes {
     class: u32,
     rev: SchemaRev,
+    /// The witness of the basis `fields` was built from, computed once by
+    /// whoever constructs the source.
+    basis: BasisDigest,
     /// Position in the class basis → the batch field it is stored under;
     /// `None` for a position this source does not hold.
     fields: Vec<Option<FieldId>>,
@@ -75,11 +78,13 @@ impl AbiLanes {
     /// TEST ONLY. The caller asserts which reader scope the batch serves; no
     /// DR authority stands behind it, which is why this exists only in this
     /// crate's unit tests. `fields[k]` is the batch field holding position `k`
-    /// of `class` at `rev`.
+    /// of `class` at `rev`; `basis` is the digest of the basis that table was
+    /// built from ([`BasisDigest::registered`]).
     #[cfg(test)]
     pub(crate) fn unwitnessed(
         class: u32,
         rev: SchemaRev,
+        basis: BasisDigest,
         fields: Vec<Option<FieldId>>,
         batch: Arc<AbiBatch>,
         scope: Scope,
@@ -88,6 +93,7 @@ impl AbiLanes {
         Self {
             class,
             rev,
+            basis,
             fields,
             batch,
             frames,
@@ -176,6 +182,10 @@ impl LaneSource for AbiLanes {
             }),
             LaneData::U64(_) => None,
         }
+    }
+
+    fn basis(&self, class: u32, rev: SchemaRev) -> Option<BasisDigest> {
+        (class == self.class && rev == self.rev).then_some(self.basis)
     }
 
     fn frames(&self) -> &FrameStore {

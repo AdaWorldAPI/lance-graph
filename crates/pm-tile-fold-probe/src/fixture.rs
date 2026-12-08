@@ -5,8 +5,8 @@ use lance_graph_contract::class_view::{ClassId, ClassView};
 use lance_graph_contract::ontology::{DisplayTemplate, FieldRef};
 use lance_graph_dt64::dr::{Frame, FrameRevisions, FrameStore, Scope};
 use lance_graph_dt64::{
-    BindStore, ClassSchema, CoordSpace, Extent, LaneAddr, LaneSource, PresenceSource, RouteAt,
-    SchemaRev,
+    BasisDigest, BindStore, ClassSchema, CoordSpace, Extent, LaneAddr, LaneSource, PresenceSource,
+    RouteAt, SchemaRev,
 };
 
 pub const CLASS: u32 = 0x0D2C_0001;
@@ -61,6 +61,9 @@ pub struct Tile {
     pub pos: Vec<u64>,
     frames: FrameStore,
     revision: u64,
+    /// The witness of the basis `store()` registers [`CLASS`] through at
+    /// revision 1, computed once when the tile is built.
+    basis: Option<BasisDigest>,
 }
 
 impl Tile {
@@ -83,6 +86,7 @@ impl Tile {
                 coordinates: 1,
             }),
             revision,
+            basis: BasisDigest::registered(&View::new(), CLASS, SchemaRev(1)),
         }
     }
 
@@ -114,6 +118,13 @@ impl LaneSource for Tile {
             lane: 0,
             scope: READER,
         })
+    }
+    fn basis(&self, class: u32, rev: SchemaRev) -> Option<BasisDigest> {
+        if class == CLASS && rev == SchemaRev(1) {
+            self.basis
+        } else {
+            None
+        }
     }
     fn borrow(&self, addr: &LaneAddr) -> Option<&[u8]> {
         (addr.lane == 0).then_some(self.mags.as_slice())

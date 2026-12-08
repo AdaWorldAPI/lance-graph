@@ -48,6 +48,23 @@ impl ClassView for View {
     }
 }
 
+impl View {
+    /// `count` fields named `{prefix}{f}`.
+    fn named(count: usize, prefix: &str) -> View {
+        View(
+            (0..count)
+                .map(|f| FieldRef::new(format!("{prefix}{f}"), format!("F{f}")))
+                .collect(),
+        )
+    }
+}
+
+/// The witness of the lab basis of `count` fields `isa:f{f}`: the basis the
+/// sockets' lanes are positions in.
+pub fn lab_basis(count: usize) -> lance_graph_dt64::BasisDigest {
+    lance_graph_dt64::BasisDigest::of_basis(&View::named(count, "isa:f").0)
+}
+
 /// Store, view and route of the class.
 pub struct World {
     pub store: BindStore,
@@ -56,6 +73,12 @@ pub struct World {
 }
 
 impl World {
+    /// The witness of the basis this world registers the class with.
+    pub fn basis(&self) -> lance_graph_dt64::BasisDigest {
+        lance_graph_dt64::BasisDigest::registered(&self.view, CLASS, SchemaRev(1))
+            .expect("the lab class has a basis")
+    }
+
     pub fn new() -> World {
         World::with_fields(FIELDS, "isa:f")
     }
@@ -70,11 +93,7 @@ impl World {
     /// needed past 64 fields).
     pub fn with_extent(count: usize, prefix: &str, extent: Extent) -> World {
         let mut store = BindStore::new();
-        let view = View(
-            (0..count)
-                .map(|f| FieldRef::new(format!("{prefix}{f}"), format!("F{f}")))
-                .collect(),
-        );
+        let view = View::named(count, prefix);
         store
             .register(
                 &view,

@@ -13,8 +13,8 @@ use lance_graph_contract::class_view::{ClassId, ClassView, WideFieldMask};
 use lance_graph_contract::ontology::{DisplayTemplate, FieldRef};
 use lance_graph_dt64::dr::{Frame, FrameRevisions, FrameStore, Scope};
 use lance_graph_dt64::{
-    BindStore, ClassSchema, CoordSpace, Extent, LaneAddr, LaneBinding, LaneRefusal, LaneRequest,
-    LaneSource, MethodBinding, RouteAt, SchemaRev, SelAddr, SelectionSource,
+    BasisDigest, BindStore, ClassSchema, CoordSpace, Extent, LaneAddr, LaneBinding, LaneRefusal,
+    LaneRequest, LaneSource, MethodBinding, RouteAt, SchemaRev, SelAddr, SelectionSource,
 };
 use lance_graph_mask_risc::LaneRef;
 
@@ -66,6 +66,10 @@ pub struct Grid {
     /// `phys[l]` is the source's own lane id of field `l`.
     phys: Vec<u16>,
     selections: Vec<Issued>,
+    /// The witness of the basis `class` is registered through at revision 1,
+    /// computed once, cold, when the class is set (`new`, `for_class`,
+    /// `with_view`). `None` when the view holds no basis for `class`.
+    basis: Option<BasisDigest>,
 }
 
 impl Grid {
@@ -92,6 +96,7 @@ impl Grid {
             },
             phys: (0..lanes as u16).collect(),
             selections: Vec::new(),
+            basis: BasisDigest::registered(&View::new(lanes), CLASS, SchemaRev(1)),
         }
     }
 
@@ -206,6 +211,15 @@ impl Grid {
     /// routed to).
     pub fn for_class(mut self, class: u32) -> Grid {
         self.class = class;
+        self.basis = BasisDigest::registered(&View::new(self.lanes), class, SchemaRev(1));
+        self
+    }
+
+    /// The same lanes, with the basis witnessed from `view`: the view the
+    /// world registers the class with (for a world whose fields are named by
+    /// the caller, see [`World::named`]). Call it after [`Grid::for_class`].
+    pub fn with_view(mut self, view: &View) -> Grid {
+        self.basis = BasisDigest::registered(view, self.class, SchemaRev(1));
         self
     }
 
@@ -248,6 +262,13 @@ impl LaneSource for Grid {
             lane,
             scope: READER,
         })
+    }
+
+    fn basis(&self, class: u32, rev: SchemaRev) -> Option<BasisDigest> {
+        if class != self.class || rev != SchemaRev(1) {
+            return None;
+        }
+        self.basis
     }
 
     fn borrow(&self, addr: &LaneAddr) -> Option<LaneRef<'_>> {

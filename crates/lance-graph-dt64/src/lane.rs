@@ -66,6 +66,18 @@ pub trait LaneSource {
 
     fn lane_of(&self, class: u32, rev: SchemaRev, field: u8, frame: &Frame) -> Option<LaneAddr>;
 
+    /// The witness of the basis this source built its position table for
+    /// `(class, rev)` from: [`BasisDigest::registered`] or
+    /// [`BasisDigest::of_basis`], computed once, where the table was built.
+    /// `None` means the source declares no basis for the class, which is
+    /// refused (`SourceBasis`), never read as a match.
+    ///
+    /// Binding and every check compare it with the store's witness as one
+    /// `u128`. Without it a source whose table was built over `[B, A]` would
+    /// answer position 0 with `B`'s lane under a store that registered
+    /// `[A, B]`, and nothing on the positional path could tell.
+    fn basis(&self, class: u32, rev: SchemaRev) -> Option<crate::BasisDigest>;
+
     fn borrow(&self, addr: &LaneAddr) -> Option<Self::Lane<'_>>;
 
     /// The [`FrameStore`] that lives with the data this source borrows from.
@@ -197,6 +209,10 @@ pub enum LaneRefusal {
     StoreBasisMismatch { class: u32 },
     /// The source maps the field to another lane than it did at bind.
     MappingChanged { field: u8 },
+    /// The source built its position table for the class over another basis
+    /// than the store bound it with, or declares none
+    /// ([`LaneSource::basis`]).
+    SourceBasis { class: u32 },
     /// The source no longer holds the lane.
     Vanished { field: u8 },
     /// The field was not part of the binding.
@@ -292,6 +308,7 @@ impl BindStore {
             })?;
         current_route(self, req.route.position, class)?;
         let (arity, basis) = self.resolve_counted(view, class, req.rev)?;
+        source_basis(source, class, req.rev, basis)?;
         let mut lanes = Vec::with_capacity(req.fields.count() as usize);
         for field in 0..=u8::MAX {
             if !req.fields.has(field) {
@@ -327,6 +344,21 @@ fn source_owns<S: LaneSource + ?Sized>(frames: &FrameStore, source: &S) -> Resul
         Ok(())
     } else {
         Err(LaneRefusal::Frame(FrameRefusal::ForeignFrame))
+    }
+}
+
+/// The source's position table must have been built over the basis the store
+/// bound `class` with: one `u128` compare.
+fn source_basis<S: LaneSource + ?Sized>(
+    source: &S,
+    class: u32,
+    rev: SchemaRev,
+    bound: crate::BasisDigest,
+) -> Result<(), LaneRefusal> {
+    if source.basis(class, rev) == Some(bound) || cfg!(feature = "disable-source-basis") {
+        Ok(())
+    } else {
+        Err(LaneRefusal::SourceBasis { class })
     }
 }
 
@@ -444,6 +476,7 @@ impl LaneBinding {
         source: &S,
         arity: Option<usize>,
     ) -> Result<(), LaneRefusal> {
+        source_basis(source, self.class, self.rev, self.basis)?;
         for (field, addr) in &self.lanes {
             let field = *field;
             if arity.is_some_and(|n| usize::from(field) >= n) {

@@ -22,7 +22,7 @@
 use std::cell::Cell;
 
 use lance_graph_dt64::dr::{Frame, FrameRevisions, FrameStore, Scope};
-use lance_graph_dt64::{CoordSpace, LaneAddr, LaneRefusal, LaneSource, SchemaRev};
+use lance_graph_dt64::{BasisDigest, CoordSpace, LaneAddr, LaneRefusal, LaneSource, SchemaRev};
 
 use ndarray::simd::{int8_gemm_packed_strided, PackedI8B};
 
@@ -138,6 +138,8 @@ pub struct U8Socket<'a> {
     pub lanes: &'a U8Lanes,
     pub rows: Vec<usize>,
     pub space: CoordSpace,
+    /// The witness of the basis the fields are positions in.
+    pub basis: BasisDigest,
     pub scope: Scope,
     pub borrows: Cell<u64>,
 }
@@ -149,6 +151,7 @@ impl<'a> U8Socket<'a> {
             lanes,
             rows: (0..props).collect(),
             space: SPACE_A,
+            basis: crate::bind::lab_basis(props),
             scope: READER,
             borrows: Cell::new(0),
         }
@@ -160,6 +163,10 @@ impl LaneSource for U8Socket<'_> {
         = U8Lane<'b>
     where
         Self: 'b;
+
+    fn basis(&self, class: u32, rev: SchemaRev) -> Option<BasisDigest> {
+        (class == CLASS && rev == SchemaRev(1)).then_some(self.basis)
+    }
 
     fn lane_of(&self, class: u32, rev: SchemaRev, field: u8, _frame: &Frame) -> Option<LaneAddr> {
         let f = usize::from(field);

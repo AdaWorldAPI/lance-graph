@@ -5,7 +5,7 @@
 use std::cell::Cell;
 
 use lance_graph_dt64::dr::{Frame, FrameRevisions, FrameStore, Scope};
-use lance_graph_dt64::{CoordSpace, LaneAddr, LaneSource, SchemaRev};
+use lance_graph_dt64::{BasisDigest, CoordSpace, LaneAddr, LaneSource, SchemaRev};
 
 use crate::bind::{field, Kind, CLASS, FIELD_COUNT, READER, SPACE_A, SPACE_REVERSED};
 use crate::fixture::{self as fx, STORES};
@@ -68,6 +68,8 @@ pub struct Network {
     order: Order,
     frames: FrameStore,
     restocked: bool,
+    /// The witness of the class basis the planes are positions in.
+    basis: BasisDigest,
     /// The scope every lane serves.
     pub scope: Scope,
     /// A field the source declines to map (models a missing source lane).
@@ -102,6 +104,7 @@ impl Network {
                 coordinates: 1,
             }),
             restocked: false,
+            basis: crate::bind::class_basis(),
             scope: READER,
             unbound: None,
             borrows: Cell::new(0),
@@ -193,6 +196,10 @@ impl LaneSource for Network {
             lane: u16::from(field),
             scope: self.scope,
         })
+    }
+
+    fn basis(&self, class: u32, rev: SchemaRev) -> Option<BasisDigest> {
+        (class == CLASS && rev == SchemaRev(1)).then_some(self.basis)
     }
 
     fn borrow(&self, addr: &LaneAddr) -> Option<Plane<'_>> {

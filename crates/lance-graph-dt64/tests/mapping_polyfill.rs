@@ -31,8 +31,8 @@ use lance_graph_dt64::dr::{
     Scope, TileId,
 };
 use lance_graph_dt64::{
-    BindStore, ClassSchema, CoordSpace, Extent, LaneAddr, LaneBinding, LaneRefusal, LaneRequest,
-    LaneSource, RouteAt, SchemaRev, SelAddr, SelectionSource, Width,
+    BasisDigest, BindStore, ClassSchema, CoordSpace, Extent, LaneAddr, LaneBinding, LaneRefusal,
+    LaneRequest, LaneSource, RouteAt, SchemaRev, SelAddr, SelectionSource, Width,
 };
 
 // ---------------------------------------------------------------------------
@@ -202,11 +202,15 @@ struct Source {
     selections: Vec<Vec<u32>>,
     lane_of_calls: Cell<u64>,
     borrows: Cell<u64>,
+    /// Witness of the basis the lane map was built over (USER at rev 1),
+    /// taken once, cold, from the view `world` registers the class with.
+    basis: BasisDigest,
 }
 
 impl Source {
     /// `users` users, rows in `order` (a permutation of user numbers).
     fn new(users: usize, order: &[usize]) -> Source {
+        let basis = BasisDigest::registered(&View::directory(), USER, SchemaRev(1)).unwrap();
         let mut table = MapTable::new(1, 1);
         let mut s = Source {
             table: MapTable::new(0, 0),
@@ -217,6 +221,7 @@ impl Source {
             selections: Vec::new(),
             lane_of_calls: Cell::new(0),
             borrows: Cell::new(0),
+            basis,
         };
         s.load(&mut table, users, order);
         s.table = table;
@@ -311,6 +316,9 @@ impl LaneSource for Source {
             .iter()
             .find(|(f, _, _)| *f == field)
             .map(|&(_, lane, scope)| LaneAddr { space, lane, scope })
+    }
+    fn basis(&self, class: u32, rev: SchemaRev) -> Option<BasisDigest> {
+        (class == USER && rev == SchemaRev(1)).then_some(self.basis)
     }
     fn borrow(&self, addr: &LaneAddr) -> Option<&Cells> {
         self.borrows.set(self.borrows.get() + 1);

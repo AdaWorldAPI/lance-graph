@@ -18,8 +18,8 @@ use lance_graph_contract::class_view::{ClassId, ClassView, WideFieldMask};
 use lance_graph_contract::ontology::{DisplayTemplate, FieldRef};
 use lance_graph_dt64::dr::{Frame, FrameRevisions, FrameStore, Scope};
 use lance_graph_dt64::{
-    BindStore, ClassSchema, CoordSpace, Extent, LaneAddr, LaneBinding, LaneRequest, LaneSource,
-    RouteAt, SchemaRev,
+    BasisDigest, BindStore, ClassSchema, CoordSpace, Extent, LaneAddr, LaneBinding, LaneRequest,
+    LaneSource, RouteAt, SchemaRev,
 };
 
 // ── allocation counter ───────────────────────────────────────────────────────
@@ -109,10 +109,15 @@ impl ClassView for View {
 struct Source {
     lanes: Vec<Vec<i32>>,
     frames: FrameStore,
+    /// Witness of the basis the position-is-lane table was built over (CLASS
+    /// at rev 1), taken once, cold. Labels are not part of it, so it equals
+    /// the digest of every store these tests register under prefix `t`.
+    basis: BasisDigest,
 }
 
 impl Source {
     fn new() -> Source {
+        let basis = BasisDigest::registered(&View::new("t", false), CLASS, SchemaRev(1)).unwrap();
         Source {
             lanes: (0..FIELDS as i32)
                 .map(|k| (0..64).map(|r| k * 100 + r).collect())
@@ -122,6 +127,7 @@ impl Source {
                 relation_map: 1,
                 coordinates: 1,
             }),
+            basis,
         }
     }
 }
@@ -137,6 +143,9 @@ impl LaneSource for Source {
                 scope: READER,
             },
         )
+    }
+    fn basis(&self, class: u32, rev: SchemaRev) -> Option<BasisDigest> {
+        (class == CLASS && rev == SchemaRev(1)).then_some(self.basis)
     }
     fn borrow(&self, addr: &LaneAddr) -> Option<&[i32]> {
         (addr.space == SPACE)

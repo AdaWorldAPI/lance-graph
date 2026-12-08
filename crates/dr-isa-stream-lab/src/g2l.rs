@@ -144,6 +144,7 @@ impl OrderedSource {
             lanes: &self.lanes,
             rows: (0..props).collect(),
             space: SPACE_B,
+            basis: crate::bind::lab_basis(props),
             scope: READER,
             borrows: Cell::new(0),
         }

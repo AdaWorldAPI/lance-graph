@@ -47,7 +47,9 @@
 
 use lance_graph_contract::ontology::FieldRef;
 use lance_graph_dt64::dr::{Axis, Frame, FrameRevisions, FrameStore, Scope};
-use lance_graph_dt64::{CoordSpace, LaneAddr, LaneSource, SchemaRev, SelAddr, SelectionSource};
+use lance_graph_dt64::{
+    BasisDigest, CoordSpace, LaneAddr, LaneSource, SchemaRev, SelAddr, SelectionSource,
+};
 use ogar_dir_core::DN_LEVELS;
 use ogar_dir_sim::{Attribute, VersionId};
 
@@ -198,6 +200,9 @@ pub struct DirLanes<'a, 's> {
     /// `at[k]`: the lane holding field `k` of the registered class, `None`
     /// for a field no lane holds. Fixed when the lanes are built.
     at: Vec<Option<u8>>,
+    /// The witness of the basis `at` was built from, computed once with it
+    /// (`None`: the view holds no basis for the class, so none is declared).
+    basis: Option<BasisDigest>,
 }
 
 impl<'a, 's> DirLanes<'a, 's> {
@@ -217,6 +222,9 @@ impl<'a, 's> DirLanes<'a, 's> {
             selections: Vec::new(),
             // The [`UserBasis`] order: UPN, SMTP, Path1..Path16.
             at: (0..F_PATH1 + DN_LEVELS as u8).map(Some).collect(),
+            basis: Some(BasisDigest::of_basis(
+                &UserBasis::new(class, DN_LEVELS).fields,
+            )),
         }
     }
 
@@ -227,6 +235,8 @@ impl<'a, 's> DirLanes<'a, 's> {
     /// unbound.
     #[must_use]
     pub fn registered<V: ClassView + ?Sized>(mut self, view: &V) -> Self {
+        self.basis = lance_graph_dt64::registered_basis(view, self.class, LANE_REV)
+            .map(BasisDigest::of_basis);
         self.at = basis_at_rev(view, self.class, LANE_REV)
             .iter()
             .map(|f| match f.predicate_iri.as_str() {
@@ -290,6 +300,13 @@ impl LaneSource for DirLanes<'_, '_> {
             lane: u16::from(lane),
             scope: self.scope,
         })
+    }
+
+    fn basis(&self, class: u32, rev: SchemaRev) -> Option<BasisDigest> {
+        if class != self.class || rev != LANE_REV {
+            return None;
+        }
+        self.basis
     }
 
     fn borrow(&self, addr: &LaneAddr) -> Option<UserLane<'_, '_>> {
@@ -512,6 +529,9 @@ pub struct LicenseLanes<'p> {
     /// `at[k]`: the code (plane) holding field `k` of the registered class,
     /// `None` for a code these planes do not have. Fixed when built.
     at: Vec<Option<u16>>,
+    /// The witness of the basis `at` was built from, computed once with it
+    /// (`None`: the view holds no basis for the class, so none is declared).
+    basis: Option<BasisDigest>,
 }
 
 impl<'p> LicenseLanes<'p> {
@@ -560,6 +580,9 @@ impl<'p> LicenseLanes<'p> {
             at: (0..planes.states().len())
                 .map(|c| u16::try_from(c).ok())
                 .collect(),
+            basis: Some(BasisDigest::of_basis(
+                &LicenseBasis::of(planes, class).fields,
+            )),
         })
     }
 
@@ -572,6 +595,8 @@ impl<'p> LicenseLanes<'p> {
     /// that now holds another code.
     #[must_use]
     pub fn registered<V: ClassView + ?Sized>(mut self, view: &V) -> Self {
+        self.basis = lance_graph_dt64::registered_basis(view, self.class, LICENSE_REV)
+            .map(BasisDigest::of_basis);
         self.at = basis_at_rev(view, self.class, LICENSE_REV)
             .iter()
             .map(|f| {
@@ -629,6 +654,13 @@ impl LaneSource for LicenseLanes<'_> {
             lane: code,
             scope: self.scope,
         })
+    }
+
+    fn basis(&self, class: u32, rev: SchemaRev) -> Option<BasisDigest> {
+        if class != self.class || rev != LICENSE_REV {
+            return None;
+        }
+        self.basis
     }
 
     fn borrow(&self, addr: &LaneAddr) -> Option<StatePlane<'_>> {

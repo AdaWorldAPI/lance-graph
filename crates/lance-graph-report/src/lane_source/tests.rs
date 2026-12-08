@@ -13,7 +13,7 @@ use lance_graph_contract::ontology::{DisplayTemplate, FieldRef};
 use lance_graph_contract::set_rules::{Population, Truth};
 use lance_graph_dt64::dr::{FrameRefusal, Scope};
 use lance_graph_dt64::{
-    BindStore, ClassSchema, CoordSpace, Extent, LaneBinding, LaneRefusal, LaneRequest,
+    BasisDigest, BindStore, ClassSchema, CoordSpace, Extent, LaneBinding, LaneRefusal, LaneRequest,
     MethodBinding, MethodId, RouteAt, SchemaRev, SigRev, ValueDemand,
 };
 use lance_graph_mask_risc::{execute_into, Foreign, LaneRef, Out, Planes, Scratch, Value};
@@ -115,7 +115,9 @@ fn positions() -> Vec<Option<FieldId>> {
 }
 
 fn lanes_at(batch: Arc<AbiBatch>) -> AbiLanes {
-    AbiLanes::unwitnessed(class(), SchemaRev(1), positions(), batch, READER)
+    // The basis digest comes from the same view `store()` registers the class with.
+    let basis = BasisDigest::registered(&view(), class(), SchemaRev(1)).expect("basis");
+    AbiLanes::unwitnessed(class(), SchemaRev(1), basis, positions(), batch, READER)
 }
 
 fn revenue(generation: u32) -> Vec<i32> {

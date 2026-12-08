@@ -98,6 +98,8 @@ use lance_graph_contract::set_rules::{Population, Truth};
 
 #[cfg(all(not(debug_assertions), feature = "disable-bound-digest"))]
 compile_error!("disable-bound-digest is for disable runs in debug builds only");
+#[cfg(all(not(debug_assertions), feature = "disable-source-basis"))]
+compile_error!("disable-source-basis is for disable runs in debug builds only");
 #[cfg(all(not(debug_assertions), feature = "disable-borrow-all-at-frame"))]
 compile_error!("disable-borrow-all-at-frame is for disable runs in debug builds only");
 
@@ -318,10 +320,33 @@ struct ClassEntry {
 /// FNV is not a cryptographic hash. The digest detects change of a source; it
 /// does not authenticate one (that is O10's owner/activation binding, still
 /// open) and it never grants execution.
+///
+/// A lane source keeps the digest of the basis it built its position table
+/// from and hands it back through [`LaneSource::basis`](crate::LaneSource::basis);
+/// binding and every check compare it with the store's as one `u128`, so a
+/// source built over another ordering of the same fields is refused instead
+/// of read (EXO-469, cold basis integrity).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) struct BasisDigest(u128);
+pub struct BasisDigest(u128);
 
 impl BasisDigest {
+    /// Cold: the witness of the basis [`BindStore::register`] reads `class`
+    /// through at `rev` (see [`registered_basis`]). `None` for a lens the
+    /// view holds no basis for. A lane source calls this once, where it
+    /// builds its position table from the same basis.
+    pub fn registered<V: ClassView + ?Sized>(
+        view: &V,
+        class: u32,
+        rev: SchemaRev,
+    ) -> Option<BasisDigest> {
+        registered_basis(view, class, rev).map(BasisDigest::of)
+    }
+
+    /// Cold: the witness of an ordered basis.
+    pub fn of_basis(fields: &[FieldRef]) -> BasisDigest {
+        BasisDigest::of(fields)
+    }
+
     const OFFSET: u128 = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58d;
     const PRIME: u128 = 0x0000_0000_0100_0000_0000_0000_0000_013b;
 

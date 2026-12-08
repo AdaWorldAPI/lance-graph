@@ -1,13 +1,14 @@
-## 2026-12-08 — Positional lanes: no string on the bind or check path; `lance-graph-mailbox-lanes` kept, positional (EXO-469, in PR)
+## 2026-12-08 — Positional lanes: no string on the bind or check path; `lance-graph-mailbox-lanes` retired (EXO-469, in PR)
 
 ### Current Contract Inventory — net delta
 
 - `lance_graph_dt64::LaneSource::lane_of(&self, class, rev, field: u8, frame)`: the `basis: &FieldRef` parameter is REMOVED. A source maps a field by its registered position, through a table fixed when the source is built.
 - `lance_graph_dt64::LaneBinding`: holds positions, `LaneAddr`s, law lanes and the basis digest; the `refs: Vec<FieldRef>` field is REMOVED. `LaneRefusal::PredicateChanged` is REMOVED: a view read after registration no longer decides what a position names.
 - `lance-graph-report::AbiLanes`: no lifetime, no `Catalog`; `unwitnessed(class, rev, fields: Vec<Option<FieldId>>, batch, scope)` (test-only, as before).
-- `lance-graph-xlog::cube::CubeLanes::new(cube, table, rel, class, rev, fields: [u8; 2], scope)`; `lance-graph-intake` `Owner` holds no IRIs (field `k` is lane `k`).
+- `lance-graph-xlog::cube::CubeLanes::new(cube, table, rel, class, rev, basis: BasisDigest, fields: [u8; 2], scope)`; `lance-graph-intake` `Owner` holds no IRIs (field `k` is lane `k`).
 - `lance-graph-dir-sim`: `DirLanes::registered(&view)` and `LicenseLanes::registered(&view)` resolve a non-default basis once at construction. `quack-boundary-lab::Source::registered(&View)` likewise.
-- `lance-graph-mailbox-lanes`: new `ColumnMap` (`new`, `register(view, class, rev)`, `column(class, rev, field)`), field position -> mailbox column resolved once at registration. `MailboxLanes::new(published, scope, &ColumnMap)`, `MailboxLanes::map()`; `ActContext` gains `map`. Retirement of the crate is split out to its own PR.
+- `lance_graph_dt64::LaneSource::basis(&self, class, rev) -> Option<BasisDigest>` (new, required): the witness of the basis the source's position table was built from. `bind_lanes` and every `check` / `check_bound` compare it with the bound digest as one `u128`; a mismatch or `None` is `LaneRefusal::SourceBasis { class }` (new). `BasisDigest` is now `pub` with `registered(view, class, rev)` and `of_basis(fields)` (cold, construction time). Feature `disable-source-basis` (debug builds only) is the falsifier's disable.
+- Crate `lance-graph-mailbox-lanes` is REMOVED (workspace member and the only outside dependent, `virtual-address-lab/tests/mailbox_method.rs`). Its `act` / `apply` / `cascade` / `when` / `coords` / `MailboxLanes` have no replacement; see the D-VAS rows. Its source and witnesses stay readable at `719c575` (main) and `7588b38` (positional) as reference evidence.
 - Entry: [2026-12-08-exo469-positional-lanes](entries/2026-12-08-exo469-positional-lanes.md).
 
 ## 2026-12-05 — Revert of #2315: `polyfill_family` and the ONNX address move are withdrawn

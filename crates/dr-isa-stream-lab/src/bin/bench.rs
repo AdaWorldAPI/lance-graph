@@ -50,8 +50,8 @@ fn main() {
         let slab = Bf16Lanes::slab_in_order(&fx).unwrap();
         let scattered = Bf16Lanes::scattered(&fx).unwrap();
         let world = World::new();
-        let s_slab = Socket::in_order(&slab, props);
-        let s_scat = Socket::in_order(&scattered, props);
+        let s_slab = Socket::in_order(&slab, props).over(&world);
+        let s_scat = Socket::in_order(&scattered, props).over(&world);
 
         let bind_ns = median_ns(|| {
             black_box(world.bind(&s_slab, &fields, SPACE_A).unwrap());

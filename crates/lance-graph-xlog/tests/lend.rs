@@ -8,7 +8,8 @@ use lance_graph_contract::class_view::{ClassId, ClassView, WideFieldMask};
 use lance_graph_contract::ontology::{DisplayTemplate, FieldRef};
 use lance_graph_dt64::dr::{LocalMap, MapTable, Scope, Width};
 use lance_graph_dt64::{
-    BindStore, ClassSchema, Extent, LaneBinding, LaneRefusal, LaneRequest, RouteAt, SchemaRev,
+    BasisDigest, BindStore, ClassSchema, Extent, LaneBinding, LaneRefusal, LaneRequest, RouteAt,
+    SchemaRev,
 };
 use lance_graph_mask_risc::{execute_into, Foreign, LaneRef, Out, Planes, Scratch};
 use lance_graph_quack::{
@@ -163,7 +164,16 @@ fn the_lent_lanes_are_the_cubes_own_tuples() {
     let (t, e) = (table(&ids()), edges());
     let cube = Cube::new(&t, &t.seal(), TILE, &[&e]).unwrap();
     let w = world();
-    let source = CubeLanes::new(&cube, &t, 0, CLASS, REV, [F_X, F_Y], READER);
+    let source = CubeLanes::new(
+        &cube,
+        &t,
+        0,
+        CLASS,
+        REV,
+        BasisDigest::registered(&w.view, CLASS, REV).unwrap(),
+        [F_X, F_Y],
+        READER,
+    );
     let binding = bind(&w, &source, &t).unwrap();
 
     let (x, y, live) = lent(&w, &binding, &source, &t).unwrap();
@@ -207,13 +217,31 @@ fn with_a_logged_edge_borrow_all_lends_the_cached_fold_in_place() {
     let w = world();
 
     let base_x = {
-        let source = CubeLanes::new(&cube, &t, 0, CLASS, REV, [F_X, F_Y], READER);
+        let source = CubeLanes::new(
+            &cube,
+            &t,
+            0,
+            CLASS,
+            REV,
+            BasisDigest::registered(&w.view, CLASS, REV).unwrap(),
+            [F_X, F_Y],
+            READER,
+        );
         let binding = bind(&w, &source, &t).unwrap();
         lent(&w, &binding, &source, &t).unwrap().0.as_ptr()
     };
 
     cube.add_edge(&t, 0, 101, 111).unwrap();
-    let source = CubeLanes::new(&cube, &t, 0, CLASS, REV, [F_X, F_Y], READER);
+    let source = CubeLanes::new(
+        &cube,
+        &t,
+        0,
+        CLASS,
+        REV,
+        BasisDigest::registered(&w.view, CLASS, REV).unwrap(),
+        [F_X, F_Y],
+        READER,
+    );
     let binding = bind(&w, &source, &t).unwrap();
     let (x, y, live) = lent(&w, &binding, &source, &t).unwrap();
     assert_eq!((x.len(), y.len()), (e.len() + 1, e.len() + 1));
@@ -250,7 +278,16 @@ fn a_fold_over_the_lent_lanes_equals_the_cubes_count() {
     assert_ne!(want[0], want[1]);
 
     let w = world();
-    let source = CubeLanes::new(&cube, &t, 0, CLASS, REV, [F_X, F_Y], READER);
+    let source = CubeLanes::new(
+        &cube,
+        &t,
+        0,
+        CLASS,
+        REV,
+        BasisDigest::registered(&w.view, CLASS, REV).unwrap(),
+        [F_X, F_Y],
+        READER,
+    );
     let binding = bind(&w, &source, &t).unwrap();
     let (x, y, live) = lent(&w, &binding, &source, &t).unwrap();
 
@@ -294,7 +331,16 @@ fn a_binding_goes_stale_with_the_relation_and_with_the_table() {
     let w = world();
 
     let before = {
-        let source = CubeLanes::new(&cube, &t, 0, CLASS, REV, [F_X, F_Y], READER);
+        let source = CubeLanes::new(
+            &cube,
+            &t,
+            0,
+            CLASS,
+            REV,
+            BasisDigest::registered(&w.view, CLASS, REV).unwrap(),
+            [F_X, F_Y],
+            READER,
+        );
         let binding = bind(&w, &source, &t).unwrap();
         assert!(lent(&w, &binding, &source, &t).is_ok());
         binding
@@ -302,7 +348,16 @@ fn a_binding_goes_stale_with_the_relation_and_with_the_table() {
 
     // An edge is logged: the cube's frame does not advance, the row order does.
     cube.add_edge(&t, 0, 101, 111).unwrap();
-    let source = CubeLanes::new(&cube, &t, 0, CLASS, REV, [F_X, F_Y], READER);
+    let source = CubeLanes::new(
+        &cube,
+        &t,
+        0,
+        CLASS,
+        REV,
+        BasisDigest::registered(&w.view, CLASS, REV).unwrap(),
+        [F_X, F_Y],
+        READER,
+    );
     assert!(lent(&w, &before, &source, &t).is_err(), "stale row order");
     let fresh = bind(&w, &source, &t).unwrap();
     let (x, _, _) = lent(&w, &fresh, &source, &t).unwrap();
@@ -315,7 +370,16 @@ fn a_binding_goes_stale_with_the_relation_and_with_the_table() {
     )
     .unwrap();
     t.advance(2, 1, vec![(TILE, Some(map))]);
-    let source = CubeLanes::new(&cube, &t, 0, CLASS, REV, [F_X, F_Y], READER);
+    let source = CubeLanes::new(
+        &cube,
+        &t,
+        0,
+        CLASS,
+        REV,
+        BasisDigest::registered(&w.view, CLASS, REV).unwrap(),
+        [F_X, F_Y],
+        READER,
+    );
     assert!(matches!(
         lent(&w, &fresh, &source, &t),
         Err(LaneRefusal::Frame(_))
@@ -345,12 +409,30 @@ fn a_binding_goes_stale_when_the_relation_is_refolded() {
 
     // A refold with an empty log changes nothing: a binding stays valid.
     let unchanged = {
-        let source = CubeLanes::new(&cube, &t, 0, CLASS, REV, [F_X, F_Y], READER);
+        let source = CubeLanes::new(
+            &cube,
+            &t,
+            0,
+            CLASS,
+            REV,
+            BasisDigest::registered(&w.view, CLASS, REV).unwrap(),
+            [F_X, F_Y],
+            READER,
+        );
         bind(&w, &source, &t).unwrap()
     };
     cube.refold(0).unwrap();
     {
-        let source = CubeLanes::new(&cube, &t, 0, CLASS, REV, [F_X, F_Y], READER);
+        let source = CubeLanes::new(
+            &cube,
+            &t,
+            0,
+            CLASS,
+            REV,
+            BasisDigest::registered(&w.view, CLASS, REV).unwrap(),
+            [F_X, F_Y],
+            READER,
+        );
         assert!(
             lent(&w, &unchanged, &source, &t).is_ok(),
             "an empty-log refold must not invalidate a binding"
@@ -360,7 +442,16 @@ fn a_binding_goes_stale_when_the_relation_is_refolded() {
     // Log one edge, then bind and read the effective bag.
     cube.add_edge(&t, 0, 101, 111).unwrap();
     let (before, bag_before, fold_at) = {
-        let source = CubeLanes::new(&cube, &t, 0, CLASS, REV, [F_X, F_Y], READER);
+        let source = CubeLanes::new(
+            &cube,
+            &t,
+            0,
+            CLASS,
+            REV,
+            BasisDigest::registered(&w.view, CLASS, REV).unwrap(),
+            [F_X, F_Y],
+            READER,
+        );
         let binding = bind(&w, &source, &t).unwrap();
         let (x, y, live) = lent(&w, &binding, &source, &t).unwrap();
         assert_eq!(x.len(), e.len() + 1);
@@ -376,7 +467,16 @@ fn a_binding_goes_stale_when_the_relation_is_refolded() {
     cube.refold(0).unwrap();
     assert_eq!(cube.delta_len(0), 0, "refold empties the log");
 
-    let source = CubeLanes::new(&cube, &t, 0, CLASS, REV, [F_X, F_Y], READER);
+    let source = CubeLanes::new(
+        &cube,
+        &t,
+        0,
+        CLASS,
+        REV,
+        BasisDigest::registered(&w.view, CLASS, REV).unwrap(),
+        [F_X, F_Y],
+        READER,
+    );
     assert!(
         lent(&w, &before, &source, &t).is_err(),
         "a binding made before a refold must be refused after it"
@@ -419,7 +519,16 @@ fn a_refold_after_a_late_edge_keeps_the_late_edge() {
 
     cube.add_edge(&t, 0, 101, 111).unwrap();
     let early = {
-        let source = CubeLanes::new(&cube, &t, 0, CLASS, REV, [F_X, F_Y], READER);
+        let source = CubeLanes::new(
+            &cube,
+            &t,
+            0,
+            CLASS,
+            REV,
+            BasisDigest::registered(&w.view, CLASS, REV).unwrap(),
+            [F_X, F_Y],
+            READER,
+        );
         let binding = bind(&w, &source, &t).unwrap();
         let (x, y, _) = lent(&w, &binding, &source, &t).unwrap();
         bag(x, y)
@@ -435,14 +544,32 @@ fn a_refold_after_a_late_edge_keeps_the_late_edge() {
     all.extend([(101, 111), (129, 100)]);
     let oracle = Cube::new(&t, &t.seal(), TILE, &[&all]).unwrap();
     let late = {
-        let source = CubeLanes::new(&oracle, &t, 0, CLASS, REV, [F_X, F_Y], READER);
+        let source = CubeLanes::new(
+            &oracle,
+            &t,
+            0,
+            CLASS,
+            REV,
+            BasisDigest::registered(&w.view, CLASS, REV).unwrap(),
+            [F_X, F_Y],
+            READER,
+        );
         let binding = bind(&w, &source, &t).unwrap();
         let (x, y, _) = lent(&w, &binding, &source, &t).unwrap();
         bag(x, y)
     };
     assert_eq!(late.len(), early.len() + 1);
 
-    let source = CubeLanes::new(&cube, &t, 0, CLASS, REV, [F_X, F_Y], READER);
+    let source = CubeLanes::new(
+        &cube,
+        &t,
+        0,
+        CLASS,
+        REV,
+        BasisDigest::registered(&w.view, CLASS, REV).unwrap(),
+        [F_X, F_Y],
+        READER,
+    );
     let binding = bind(&w, &source, &t).unwrap();
     let (x, y, _) = lent(&w, &binding, &source, &t).unwrap();
     assert_eq!(bag(x, y), late, "the refolded base holds the late edge");
@@ -455,20 +582,65 @@ fn what_the_socket_does_not_hold_is_refused() {
     let cube = Cube::new(&t, &t.seal(), TILE, &[&e]).unwrap();
     let w = world();
 
-    let other_class = CubeLanes::new(&cube, &t, 0, CLASS + 1, REV, [F_X, F_Y], READER);
+    let other_class = CubeLanes::new(
+        &cube,
+        &t,
+        0,
+        CLASS + 1,
+        REV,
+        BasisDigest::registered(&w.view, CLASS, REV).unwrap(),
+        [F_X, F_Y],
+        READER,
+    );
     assert!(bind(&w, &other_class, &t).is_err());
 
-    let unknown = CubeLanes::new(&cube, &t, 0, CLASS, REV, [F_X, 7], READER);
+    let unknown = CubeLanes::new(
+        &cube,
+        &t,
+        0,
+        CLASS,
+        REV,
+        BasisDigest::registered(&w.view, CLASS, REV).unwrap(),
+        [F_X, 7],
+        READER,
+    );
     assert!(bind(&w, &unknown, &t).is_err());
 
-    let other_scope = CubeLanes::new(&cube, &t, 0, CLASS, REV, [F_X, F_Y], Scope { id: 10 });
+    let other_scope = CubeLanes::new(
+        &cube,
+        &t,
+        0,
+        CLASS,
+        REV,
+        BasisDigest::registered(&w.view, CLASS, REV).unwrap(),
+        [F_X, F_Y],
+        Scope { id: 10 },
+    );
     assert!(bind(&w, &other_scope, &t).is_err());
 
-    let no_relation = CubeLanes::new(&cube, &t, 7, CLASS, REV, [F_X, F_Y], READER);
+    let no_relation = CubeLanes::new(
+        &cube,
+        &t,
+        7,
+        CLASS,
+        REV,
+        BasisDigest::registered(&w.view, CLASS, REV).unwrap(),
+        [F_X, F_Y],
+        READER,
+    );
     let binding = bind(&w, &no_relation, &t);
     assert!(binding.is_err() || lent(&w, &binding.unwrap(), &no_relation, &t).is_err());
 
-    let held = CubeLanes::new(&cube, &t, 0, CLASS, REV, [F_X, F_Y], READER);
+    let held = CubeLanes::new(
+        &cube,
+        &t,
+        0,
+        CLASS,
+        REV,
+        BasisDigest::registered(&w.view, CLASS, REV).unwrap(),
+        [F_X, F_Y],
+        READER,
+    );
     assert!(bind(&w, &held, &t).is_ok());
 }
 
@@ -491,8 +663,26 @@ fn a_binding_over_one_cube_is_refused_over_another() {
     );
     let w = world();
 
-    let a = CubeLanes::new(&first, &t, 0, CLASS, REV, [F_X, F_Y], READER);
-    let b = CubeLanes::new(&second, &t, 0, CLASS, REV, [F_X, F_Y], READER);
+    let a = CubeLanes::new(
+        &first,
+        &t,
+        0,
+        CLASS,
+        REV,
+        BasisDigest::registered(&w.view, CLASS, REV).unwrap(),
+        [F_X, F_Y],
+        READER,
+    );
+    let b = CubeLanes::new(
+        &second,
+        &t,
+        0,
+        CLASS,
+        REV,
+        BasisDigest::registered(&w.view, CLASS, REV).unwrap(),
+        [F_X, F_Y],
+        READER,
+    );
     assert_ne!(a.space(), b.space());
     let binding = bind(&w, &a, &t).unwrap();
     assert!(lent(&w, &binding, &a, &t).is_ok());

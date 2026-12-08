@@ -58,8 +58,8 @@ use lance_graph_dt64::dr::{
     TileId, ValueKey, Width,
 };
 use lance_graph_dt64::{
-    BindStore, ClassSchema, CoordSpace, Extent, LaneAddr, LaneBinding, LaneRefusal, LaneRequest,
-    LaneSource, PresenceSource, RouteAt, SchemaRev, SelAddr, SelectionSource,
+    BasisDigest, BindStore, ClassSchema, CoordSpace, Extent, LaneAddr, LaneBinding, LaneRefusal,
+    LaneRequest, LaneSource, PresenceSource, RouteAt, SchemaRev, SelAddr, SelectionSource,
 };
 use lance_graph_pg_row::{read_bag, BagSide, ColumnSpec, LiveSource, PgRowRefusal, PgRows, Reader};
 
@@ -294,6 +294,9 @@ const KEPT_SEL: u16 = u16::MAX;
 /// [`Table::witness`] by a reader outside intake (a `lance-graph-vrl` witness).
 pub struct Owner {
     class: u32,
+    /// The witness of the profile's field basis the lanes are laid out in,
+    /// taken once when the owner is built.
+    basis: BasisDigest,
     space: CoordSpace,
     /// One lane per field of the profile's class, in basis order: field `k`
     /// is lane `k` (EXO-469), so no field name or IRI is read to find it.
@@ -388,6 +391,10 @@ impl LaneSource for Owner {
             lane: u16::from(field),
             scope: READER,
         })
+    }
+
+    fn basis(&self, class: u32, rev: SchemaRev) -> Option<BasisDigest> {
+        (class == self.class && rev == SchemaRev(1)).then_some(self.basis)
     }
 
     fn borrow(&self, addr: &LaneAddr) -> Option<LaneRef<'_>> {
@@ -720,6 +727,7 @@ impl Table {
             .collect();
         let owner = Owner {
             class,
+            basis: BasisDigest::of_basis(&profile.view.fields),
             space,
             lanes: shape
                 .iter()

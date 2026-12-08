@@ -56,7 +56,9 @@ use std::collections::BTreeSet;
 use lance_graph_contract::class_view::{ClassId, ClassView, WideFieldMask};
 use lance_graph_contract::ontology::{DisplayTemplate, FieldRef};
 use lance_graph_dt64::dr::{LocalMap, MapTable, Scope, Width};
-use lance_graph_dt64::{BindStore, ClassSchema, Extent, LaneRequest, RouteAt, SchemaRev};
+use lance_graph_dt64::{
+    BasisDigest, BindStore, ClassSchema, Extent, LaneRequest, RouteAt, SchemaRev,
+};
 use lance_graph_mask_risc::LaneRef;
 use lance_graph_xlog::cube::{Cube, CubeLanes};
 use pg_parity_harness::{
@@ -177,7 +179,16 @@ fn with_lanes<R>(
     f: impl FnOnce(&[u32], &[u32]) -> R,
 ) -> R {
     // Column c is field c of the class basis (see the view built in main).
-    let source = CubeLanes::new(cube, t, rel_no, rel.class, SchemaRev(1), [0, 1], READER);
+    let source = CubeLanes::new(
+        cube,
+        t,
+        rel_no,
+        rel.class,
+        SchemaRev(1),
+        BasisDigest::registered(view, rel.class, SchemaRev(1)).expect("registered basis"),
+        [0, 1],
+        READER,
+    );
     let frame = t.seal();
     let binding = store
         .bind_lanes(

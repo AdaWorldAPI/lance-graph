@@ -31,8 +31,8 @@ use lance_graph_contract::ontology::{DisplayTemplate, FieldRef};
 use lance_graph_contract::pg_row::{AbsentAs, CodeText, LaneEncoding, PgColumn, PgType};
 use lance_graph_dt64::dr::{Frame, FrameRevisions, FrameStore, Scope};
 use lance_graph_dt64::{
-    BindStore, ClassSchema, CoordSpace, Extent, LaneAddr, LaneBinding, LaneRequest, LaneSource,
-    PresenceSource, RouteAt, SchemaRev, SelAddr, SelectionSource,
+    BasisDigest, BindStore, ClassSchema, CoordSpace, Extent, LaneAddr, LaneBinding, LaneRequest,
+    LaneSource, PresenceSource, RouteAt, SchemaRev, SelAddr, SelectionSource,
 };
 use lance_graph_mask_risc::LaneRef;
 use lance_graph_pg_row::{read_bag, BagSide, ColumnSpec, LiveSource, PgRowRefusal, PgRows, Reader};
@@ -170,6 +170,9 @@ fn agents() -> Logical {
 /// selections. Rows are stored in a shuffled order.
 struct Source {
     class: u32,
+    /// The witness of the basis the class is registered with, set in `bind`
+    /// from the same view the store registers (`None` until then).
+    basis: Option<BasisDigest>,
     space: CoordSpace,
     lanes: Vec<Lane>,
     presence: Vec<Vec<u64>>,
@@ -237,6 +240,7 @@ impl Source {
         }
         Source {
             class,
+            basis: None,
             space: CoordSpace {
                 population,
                 coordinates: 1,
@@ -273,6 +277,11 @@ impl LaneSource for Source {
                 lane: u16::from(field),
                 scope: READER,
             })
+    }
+    fn basis(&self, class: u32, rev: SchemaRev) -> Option<BasisDigest> {
+        (class == self.class && rev == SchemaRev(1))
+            .then_some(self.basis)
+            .flatten()
     }
     fn borrow(&self, addr: &LaneAddr) -> Option<LaneRef<'_>> {
         self.lanes.get(usize::from(addr.lane)).map(|l| match l {
@@ -358,6 +367,7 @@ fn bind(
             .map(|d| FieldRef::new(format!("test:{table}/{}", d.name), d.name))
             .collect(),
     };
+    source.basis = BasisDigest::registered(&view, class, SchemaRev(1));
     let mut store = BindStore::new();
     store
         .register(

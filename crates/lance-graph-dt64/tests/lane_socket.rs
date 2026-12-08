@@ -7,8 +7,8 @@ use lance_graph_contract::class_view::{ClassId, ClassView, WideFieldMask};
 use lance_graph_contract::ontology::{DisplayTemplate, FieldRef};
 use lance_graph_dt64::dr::{Frame, FrameRefusal, FrameRevisions, FrameStore, Scope};
 use lance_graph_dt64::{
-    BindStore, ClassSchema, CoordSpace, Extent, LaneAddr, LaneRefusal, LaneRequest, LaneSource,
-    PresenceSource, Refusal, RouteAt, SchemaRev, SelAddr, SelectionSource,
+    BasisDigest, BindStore, ClassSchema, CoordSpace, Extent, LaneAddr, LaneRefusal, LaneRequest,
+    LaneSource, PresenceSource, Refusal, RouteAt, SchemaRev, SelAddr, SelectionSource,
 };
 
 const HYBRID: u32 = 0x0C1A_0001;
@@ -71,10 +71,14 @@ struct Source {
     /// Selections by number: row order, reader scope, and the positions
     /// (`None`: the source names the selection but no longer holds its list).
     selections: Vec<(CoordSpace, Scope, Option<Vec<u32>>)>,
+    /// Witness of the basis the lane map was built over (HYBRID at rev 1),
+    /// taken once, cold, from the view the tests register the class with.
+    basis: BasisDigest,
 }
 
 impl Source {
     fn hybrid() -> Source {
+        let basis = BasisDigest::registered(&View::three(), HYBRID, SchemaRev(1)).unwrap();
         let at = |space, lane| LaneAddr {
             space,
             lane,
@@ -96,6 +100,7 @@ impl Source {
             presence_borrows: Cell::new(0),
             // Repeats kept: a selection is a bag in list order.
             selections: vec![(AD, READER, Some(vec![2, 0, 2]))],
+            basis,
         }
     }
 }
@@ -129,6 +134,9 @@ impl LaneSource for Source {
             return None;
         }
         self.map.iter().find(|(f, _)| *f == field).map(|(_, a)| *a)
+    }
+    fn basis(&self, class: u32, rev: SchemaRev) -> Option<BasisDigest> {
+        (class == HYBRID && rev == SchemaRev(1)).then_some(self.basis)
     }
     fn borrow(&self, addr: &LaneAddr) -> Option<&[i32]> {
         self.borrows.set(self.borrows.get() + 1);

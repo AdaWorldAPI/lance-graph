@@ -11,7 +11,7 @@
 //! frame was sealed from.
 
 use lance_graph_dt64::dr::{Frame, FrameStore, MapTable, Scope};
-use lance_graph_dt64::{CoordSpace, LaneAddr, LaneSource, PresenceSource, SchemaRev};
+use lance_graph_dt64::{BasisDigest, CoordSpace, LaneAddr, LaneSource, PresenceSource, SchemaRev};
 use lance_graph_mask_risc::LaneRef;
 
 use super::{Cube, RelId};
@@ -19,12 +19,19 @@ use super::{Cube, RelId};
 /// One relation of a cube as a lane source: column 0 (`x`) and column 1
 /// (`y`) are the two fields of `class` at `rev` whose positions the caller
 /// gives once, at construction (EXO-469). No field name or IRI is read.
+///
+/// The positions are positions in one basis, and the caller names it with
+/// its witness ([`BasisDigest::registered`] over the view the class is
+/// registered with). Binding compares it with the store's, so positions
+/// taken from another ordering of the class's fields are refused, not read.
 pub struct CubeLanes<'a> {
     cube: &'a Cube,
     table: &'a MapTable,
     rel: RelId,
     class: u32,
     rev: SchemaRev,
+    /// The witness of the basis `fields` are positions in.
+    basis: BasisDigest,
     /// `at[k]`: the column (0 or 1) holding field `k` of the class basis,
     /// `None` for a field this relation does not lend. Fixed at construction.
     at: Vec<Option<u8>>,
@@ -33,14 +40,17 @@ pub struct CubeLanes<'a> {
 
 impl<'a> CubeLanes<'a> {
     /// Lend relation `rel` of `cube` as the two fields of `class` at `rev`
-    /// at positions `fields` (column 0, column 1), to readers of `scope`.
-    /// `table` is the map table the cube was built from.
+    /// at positions `fields` (column 0, column 1) of the basis `basis`
+    /// witnesses, to readers of `scope`. `table` is the map table the cube
+    /// was built from.
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         cube: &'a Cube,
         table: &'a MapTable,
         rel: RelId,
         class: u32,
         rev: SchemaRev,
+        basis: BasisDigest,
         fields: [u8; 2],
         scope: Scope,
     ) -> Self {
@@ -53,6 +63,7 @@ impl<'a> CubeLanes<'a> {
             rel,
             class,
             rev,
+            basis,
             at,
             scope,
         }
@@ -108,6 +119,10 @@ impl LaneSource for CubeLanes<'_> {
             lane: u16::from(lane),
             scope: self.scope,
         })
+    }
+
+    fn basis(&self, class: u32, rev: SchemaRev) -> Option<BasisDigest> {
+        (class == self.class && rev == self.rev).then_some(self.basis)
     }
 
     fn borrow(&self, addr: &LaneAddr) -> Option<LaneRef<'_>> {

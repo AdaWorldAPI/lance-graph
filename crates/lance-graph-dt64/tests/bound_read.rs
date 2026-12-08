@@ -10,8 +10,8 @@ use lance_graph_contract::class_view::{ClassId, ClassView, WideFieldMask};
 use lance_graph_contract::ontology::{DisplayTemplate, FieldRef};
 use lance_graph_dt64::dr::{Frame, FrameRefusal, FrameRevisions, FrameStore, Scope};
 use lance_graph_dt64::{
-    BindStore, ClassSchema, CoordSpace, Extent, LaneAddr, LaneBinding, LaneRefusal, LaneRequest,
-    LaneSource, PresenceSource, RouteAt, SchemaRev, SelAddr, SelectionSource,
+    BasisDigest, BindStore, ClassSchema, CoordSpace, Extent, LaneAddr, LaneBinding, LaneRefusal,
+    LaneRequest, LaneSource, PresenceSource, RouteAt, SchemaRev, SelAddr, SelectionSource,
 };
 
 const CLASS: u32 = 0x0D2A_0001;
@@ -68,10 +68,16 @@ struct Source {
     presence: Vec<Vec<u64>>,
     frames: FrameStore,
     selections: Vec<(CoordSpace, Vec<u32>)>,
+    /// Witness of the basis `at` was built over (CLASS at rev 1), taken once,
+    /// cold, from the view every test registers the class with.
+    basis: BasisDigest,
 }
 
 impl Source {
     fn new() -> Source {
+        let basis =
+            BasisDigest::registered(&View::new(CLASS, &["a", "b", "c"]), CLASS, SchemaRev(1))
+                .unwrap();
         Source {
             at: vec![0, 1, 2],
             lanes: vec![vec![1, 2, 3], vec![10, 20, 30], vec![7, 0, 9]],
@@ -82,6 +88,7 @@ impl Source {
                 coordinates: 1,
             }),
             selections: vec![(ROWS, vec![2, 0, 2]), (REFOLDED, vec![1])],
+            basis,
         }
     }
 }
@@ -98,6 +105,9 @@ impl LaneSource for Source {
             lane,
             scope: READER,
         })
+    }
+    fn basis(&self, class: u32, rev: SchemaRev) -> Option<BasisDigest> {
+        (class == CLASS && rev == SchemaRev(1)).then_some(self.basis)
     }
     fn borrow(&self, addr: &LaneAddr) -> Option<&[u32]> {
         self.lanes.get(usize::from(addr.lane)).map(Vec::as_slice)

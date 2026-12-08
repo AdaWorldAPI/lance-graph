@@ -11,8 +11,8 @@ use lance_graph_contract::class_view::{ClassId, ClassView, WideFieldMask};
 use lance_graph_contract::ontology::{DisplayTemplate, FieldRef};
 use lance_graph_dt64::dr::{FrameRefusal, LocalMap, MapTable, Scope, Width};
 use lance_graph_dt64::{
-    BindStore, ClassSchema, Extent, KeepRefusal, LaneBinding, LaneRefusal, LaneRequest, RouteAt,
-    SchemaRev,
+    BasisDigest, BindStore, ClassSchema, Extent, KeepRefusal, LaneBinding, LaneRefusal,
+    LaneRequest, RouteAt, SchemaRev,
 };
 use lance_graph_mask_risc::LaneRef;
 use lance_graph_xlog::cube::{Cube, CubeLanes};
@@ -103,7 +103,16 @@ fn world() -> World {
 
 /// The cube relation × the class view × the field mask {x, y}.
 fn bind(w: &World, cube: &Cube, t: &MapTable) -> Result<LaneBinding, LaneRefusal> {
-    let source = CubeLanes::new(cube, t, 0, CLASS, SchemaRev(1), [F_X, F_Y], READER);
+    let source = CubeLanes::new(
+        cube,
+        t,
+        0,
+        CLASS,
+        SchemaRev(1),
+        BasisDigest::registered(&w.view, CLASS, SchemaRev(1)).unwrap(),
+        [F_X, F_Y],
+        READER,
+    );
     let frame = t.seal();
     w.store.bind_lanes(
         &w.view,
@@ -167,7 +176,16 @@ fn a_kept_cube_mapping_replays_the_same_assignment() {
     for field in [0u8, 1] {
         assert_eq!(kept.addr(field), fresh.addr(field), "field {field}");
     }
-    let source = CubeLanes::new(&cube, &t, 0, CLASS, SchemaRev(1), [F_X, F_Y], READER);
+    let source = CubeLanes::new(
+        &cube,
+        &t,
+        0,
+        CLASS,
+        SchemaRev(1),
+        BasisDigest::registered(&w.view, CLASS, SchemaRev(1)).unwrap(),
+        [F_X, F_Y],
+        READER,
+    );
     let (kx, ky) = read(&w, kept, &source, &t).unwrap();
     let (fx, fy) = read(&w, &fresh, &source, &t).unwrap();
     assert!(
@@ -196,7 +214,16 @@ fn two_replays_over_unchanged_contents_are_bit_equal() {
     let id = bind(&w, &cube, &t).unwrap().keep_in(&mut t).unwrap();
 
     let frame = t.seal();
-    let source = CubeLanes::new(&cube, &t, 0, CLASS, SchemaRev(1), [F_X, F_Y], READER);
+    let source = CubeLanes::new(
+        &cube,
+        &t,
+        0,
+        CLASS,
+        SchemaRev(1),
+        BasisDigest::registered(&w.view, CLASS, SchemaRev(1)).unwrap(),
+        [F_X, F_Y],
+        READER,
+    );
     let first = decode(
         &t,
         read(&w, t.kept::<LaneBinding>(&frame, id).unwrap(), &source, &t).unwrap(),
@@ -223,7 +250,16 @@ fn a_logged_edge_keeps_the_mapping_but_refuses_to_read_through_it() {
     let kept = t
         .kept::<LaneBinding>(&frame, old)
         .expect("still the mapping of this version");
-    let source = CubeLanes::new(&cube, &t, 0, CLASS, SchemaRev(1), [F_X, F_Y], READER);
+    let source = CubeLanes::new(
+        &cube,
+        &t,
+        0,
+        CLASS,
+        SchemaRev(1),
+        BasisDigest::registered(&w.view, CLASS, SchemaRev(1)).unwrap(),
+        [F_X, F_Y],
+        READER,
+    );
     assert!(
         read(&w, kept, &source, &t).is_err(),
         "the row order the mapping names has moved"
@@ -238,7 +274,16 @@ fn a_logged_edge_keeps_the_mapping_but_refuses_to_read_through_it() {
         .map(|(k, _)| k)
         .collect();
     assert_eq!(listed, [old, new], "append-only: the old mapping stays");
-    let source = CubeLanes::new(&cube, &t, 0, CLASS, SchemaRev(1), [F_X, F_Y], READER);
+    let source = CubeLanes::new(
+        &cube,
+        &t,
+        0,
+        CLASS,
+        SchemaRev(1),
+        BasisDigest::registered(&w.view, CLASS, SchemaRev(1)).unwrap(),
+        [F_X, F_Y],
+        READER,
+    );
     let (x, _) = read(&w, t.kept::<LaneBinding>(&frame, new).unwrap(), &source, &t).unwrap();
     assert_eq!(x.len(), edges().len() + 1);
 }
@@ -273,7 +318,16 @@ fn an_advanced_table_does_not_witness_the_old_mapping() {
     let replayed = t
         .kept::<LaneBinding>(&before, id)
         .expect("the mapping of its version");
-    let source = CubeLanes::new(&cube, &t, 0, CLASS, SchemaRev(1), [F_X, F_Y], READER);
+    let source = CubeLanes::new(
+        &cube,
+        &t,
+        0,
+        CLASS,
+        SchemaRev(1),
+        BasisDigest::registered(&w.view, CLASS, SchemaRev(1)).unwrap(),
+        [F_X, F_Y],
+        READER,
+    );
     assert!(matches!(
         read(&w, replayed, &source, &t),
         Err(LaneRefusal::Frame(_))

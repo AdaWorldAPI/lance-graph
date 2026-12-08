@@ -24,8 +24,8 @@ fn scattered_lanes_refuse_direct_and_stage_correctly() {
         seed: 11,
     };
     let lanes = Bf16Lanes::scattered(&fx).unwrap();
-    let socket = Socket::in_order(&lanes, 16);
     let world = World::new();
+    let socket = Socket::in_order(&lanes, 16).over(&world);
     let fields: Vec<u8> = (0..16).collect();
     let binding = world.bind(&socket, &fields, SPACE_A).unwrap();
     let masks = WhereMasks::from_fixture(&fx, SPACE_A);
@@ -53,8 +53,8 @@ fn permuted_rows_refuse_direct_and_stage_correctly() {
     };
     let rows: Vec<usize> = (0..16).rev().collect();
     let lanes = Bf16Lanes::slab(&fx, &rows).unwrap();
-    let socket = Socket::new(&lanes, rows);
     let world = World::new();
+    let socket = Socket::new(&lanes, rows).over(&world);
     let fields: Vec<u8> = (0..16).collect();
     let binding = world.bind(&socket, &fields, SPACE_A).unwrap();
     let masks = WhereMasks::from_fixture(&fx, SPACE_A);
@@ -79,8 +79,8 @@ fn without_the_row_check_a_permuted_slab_reads_wrong() {
     let lanes = Bf16Lanes::slab(&fx, &rows).unwrap();
     // A socket that claims field f is row f: what an unchecked direct read
     // of "16 rows from the first lane's row" would assume.
-    let lying = Socket::in_order(&lanes, 16);
     let world = World::new();
+    let lying = Socket::in_order(&lanes, 16).over(&world);
     let fields: Vec<u8> = (0..16).collect();
     let binding = world.bind(&lying, &fields, SPACE_A).unwrap();
     let masks = WhereMasks::from_fixture(&fx, SPACE_A);
@@ -99,8 +99,8 @@ fn partial_row_tiles_are_staged() {
             seed: 13,
         };
         let lanes = Bf16Lanes::slab_in_order(&fx).unwrap();
-        let socket = Socket::in_order(&lanes, props);
         let world = World::new();
+        let socket = Socket::in_order(&lanes, props).over(&world);
         let fields: Vec<u8> = (0..props as u8).collect();
         let binding = world.bind(&socket, &fields, SPACE_A).unwrap();
         let masks = WhereMasks::from_fixture(&fx, SPACE_A);
@@ -127,8 +127,8 @@ fn b_is_staged_once_per_block_for_all_row_tiles() {
         seed: 14,
     };
     let lanes = Bf16Lanes::slab_in_order(&fx).unwrap();
-    let socket = Socket::in_order(&lanes, 32);
     let world = World::new();
+    let socket = Socket::in_order(&lanes, 32).over(&world);
     let fields32: Vec<u8> = (0..32).collect();
     let binding = world.bind(&socket, &fields32, SPACE_A).unwrap();
     let masks = WhereMasks::from_fixture(&fx, SPACE_A);
@@ -158,8 +158,8 @@ fn an_unpadded_pitch_refuses_direct_and_stages_correctly() {
     };
     let rows: Vec<usize> = (0..16).collect();
     let lanes = Bf16Lanes::slab_with_pitch(&fx, &rows, 513).unwrap();
-    let socket = Socket::new(&lanes, rows);
     let world = World::new();
+    let socket = Socket::new(&lanes, rows).over(&world);
     let fields: Vec<u8> = (0..16).collect();
     let binding = world.bind(&socket, &fields, SPACE_A).unwrap();
     let masks = WhereMasks::from_fixture(&fx, SPACE_A);
@@ -174,7 +174,7 @@ fn an_unpadded_pitch_refuses_direct_and_stages_correctly() {
     assert_eq!(got, want(&fx, &(0..16).collect::<Vec<_>>()));
     // A padded pitch over the same values is read in place.
     let padded = Bf16Lanes::slab_with_pitch(&fx, &(0..16).collect::<Vec<_>>(), 544).unwrap();
-    let socket = Socket::in_order(&padded, 16);
+    let socket = Socket::in_order(&padded, 16).over(&world);
     let binding = world.bind(&socket, &fields, SPACE_A).unwrap();
     let (got, r) = sums(&world, &binding, &socket, &masks, &fields, Mode::Direct).unwrap();
     assert_eq!(got, want(&fx, &(0..16).collect::<Vec<_>>()));
