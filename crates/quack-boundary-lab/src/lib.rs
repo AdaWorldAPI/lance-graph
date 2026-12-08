@@ -137,6 +137,9 @@ pub struct Source {
     scope: Scope,
     /// `phys[i]` is the source's own lane id of logical lane `i`.
     phys: [u16; FIELDS],
+    /// `at[k]` is the logical lane holding registered position `k`, resolved
+    /// once in [`Source::registered`]; identity for the standard view.
+    at: [u8; FIELDS],
     id: Vec<i32>,
     amount: Vec<i32>,
     qty: Vec<i32>,
@@ -170,6 +173,7 @@ impl Source {
             },
             scope: READER,
             phys: core::array::from_fn(|i| i as u16),
+            at: core::array::from_fn(|i| i as u8),
             id: rows.iter().map(|r| r.id).collect(),
             amount: rows.iter().map(|r| r.amount).collect(),
             qty: rows.iter().map(|r| r.qty).collect(),
@@ -191,6 +195,21 @@ impl Source {
     /// is the source's lane `phys[i]`. Values and row order are unchanged.
     pub fn with_lane_ids(mut self, phys: [u16; FIELDS]) -> Source {
         self.phys = phys;
+        self
+    }
+
+    /// The same source, mapped to the basis `view` registers: position `k`
+    /// reads the logical lane whose IRI sits at `k`. The IRIs are compared
+    /// here, once, when the source is built (EXO-469); `lane_of` reads only
+    /// the resulting table. Panics if `view` names a field the source lacks.
+    pub fn registered(mut self, view: &View) -> Source {
+        for (k, f) in view.0.iter().enumerate() {
+            let lane = IRIS
+                .iter()
+                .position(|iri| *iri == f.predicate_iri.as_str())
+                .expect("the view names a field of this source");
+            self.at[k] = lane as u8;
+        }
         self
     }
 
@@ -330,26 +349,18 @@ impl Source {
 impl LaneSource for Source {
     type Lane<'a> = LaneRef<'a>;
 
-    fn lane_of(
-        &self,
-        class: u32,
-        rev: SchemaRev,
-        _field: u8,
-        basis: &FieldRef,
-        frame: &Frame,
-    ) -> Option<LaneAddr> {
+    fn lane_of(&self, class: u32, rev: SchemaRev, field: u8, frame: &Frame) -> Option<LaneAddr> {
         // Only this source's current frame addresses its lanes.
         self.frames.check(frame).ok()?;
         if class != CLASS || rev != SchemaRev(1) {
             return None;
         }
-        // Mapped by the field DT64 resolved, never by its position.
-        let lane = IRIS
-            .iter()
-            .position(|iri| *iri == basis.predicate_iri.as_str())?;
+        // The registered position is the field (EXO-469); no IRI is read.
+        let logical = *self.at.get(usize::from(field))?;
+        let lane = self.phys[usize::from(logical)];
         Some(LaneAddr {
             space: self.space,
-            lane: self.phys[lane],
+            lane,
             scope: self.scope,
         })
     }

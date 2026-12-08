@@ -37,7 +37,7 @@ fn a_method_over_the_lent_lanes_equals_the_edge_walk() {
             .map(|&(id, s, d)| method(id, &t, s, d))
             .collect(),
     );
-    let source = CubeLanes::new(&cube, &t, 0, CLASS, [X, Y], READER);
+    let source = CubeLanes::new(&cube, &t, 0, CLASS, REV, [FIELD_X, FIELD_Y], READER);
     let mut seen = Vec::new();
     for (id, src, dst) in METHODS {
         let r = w.store.method_ref(CLASS, MethodId(id)).unwrap();
@@ -78,7 +78,7 @@ fn a_logged_edge_needs_a_fresh_preparation() {
     let w = world(vec![method(id, &t, src, dst)]);
     let r = w.store.method_ref(CLASS, MethodId(id)).unwrap();
     let before = {
-        let source = CubeLanes::new(&cube, &t, 0, CLASS, [X, Y], READER);
+        let source = CubeLanes::new(&cube, &t, 0, CLASS, REV, [FIELD_X, FIELD_Y], READER);
         let p = Prepared::prepare(&w, &source, &t, &r).unwrap();
         p.run(&w, &t).unwrap()
     };
@@ -86,7 +86,7 @@ fn a_logged_edge_needs_a_fresh_preparation() {
 
     cube.add_edge(&t, 0, src, dst + 1).unwrap();
     e.push((src, dst + 1));
-    let source = CubeLanes::new(&cube, &t, 0, CLASS, [X, Y], READER);
+    let source = CubeLanes::new(&cube, &t, 0, CLASS, REV, [FIELD_X, FIELD_Y], READER);
     let p = Prepared::prepare(&w, &source, &t, &r).unwrap();
     assert_eq!(p.run(&w, &t).unwrap(), before + 1);
     assert_eq!(p.run(&w, &t).unwrap(), oracle(&e, src, dst));
@@ -100,7 +100,7 @@ fn a_method_the_store_does_not_hold_is_refused() {
     let cube = Cube::new(&t, &t.seal(), TILE, &[&e]).unwrap();
     let (id, src, dst) = METHODS[0];
     let w = world(vec![method(id, &t, src, dst)]);
-    let source = CubeLanes::new(&cube, &t, 0, CLASS, [X, Y], READER);
+    let source = CubeLanes::new(&cube, &t, 0, CLASS, REV, [FIELD_X, FIELD_Y], READER);
     assert!(w.store.method_ref(CLASS, MethodId(99)).is_err());
 
     let other = world(vec![method(id, &t, src, dst + 1)]);

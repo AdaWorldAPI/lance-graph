@@ -1,7 +1,8 @@
 //! The DT64 lane socket over a resident [`AbiBatch`] (D-LANESOCK-2).
 //!
 //! [`AbiLanes`] implements [`LaneSource`] for lanes this crate already holds.
-//! It binds nothing itself and owns no field table:
+//! It binds nothing itself; it owns one positional table, fixed at
+//! construction:
 //!
 //! - **WHAT / WHICH BEHAVIOUR** is DT64's: `BindStore::bind_lanes` resolves the
 //!   class, its schema revision and its field basis, and `BindStore::admit`
@@ -13,11 +14,13 @@
 //!   lane as a `LaneRef`. Nothing is copied.
 //! - **HOW** is Quack / mask-RISC, over the borrowed lanes.
 //!
-//! A field resolves from the basis entry DT64 validated and hands to
-//! `lane_of` (its `predicate_iri`), then the [`Catalog`] (name → [`FieldId`]),
-//! then [`AbiBatch::column`] (FieldId → lane index). The adapter holds no
-//! ClassView of its own, so it cannot disagree with DT64 about which field a
-//! position names. Name lookup happens per bind and per check, never per row.
+//! A field is a position in the registered class basis (EXO-469, EXO-471:
+//! `(classid, rev, position)`). The adapter serves one class at one revision
+//! and holds `position → FieldId`, resolved once by whoever constructs it; a
+//! position then resolves through [`AbiBatch::column`] (FieldId → lane index).
+//! No label or IRI is read after construction: per bind and per check the
+//! adapter indexes its table, so renaming a field cannot change which lane a
+//! position names.
 //!
 //! ## Admission scope
 //!
@@ -34,14 +37,12 @@
 
 use std::sync::Arc;
 
-use lance_graph_contract::ontology::FieldRef;
 use lance_graph_dt64::dr::{Frame, FrameRevisions, FrameStore, Scope};
 use lance_graph_dt64::{CoordSpace, LaneAddr, LaneSource, SchemaRev};
 use lance_graph_mask_risc::LaneRef;
 
 use crate::batch::{AbiBatch, LaneData};
-use crate::boundary::Catalog;
-use crate::ids::SourceId;
+use crate::ids::{FieldId, SourceId};
 
 /// The relation-map revision of every frame this adapter seals. The adapter
 /// holds no relation map; the revision is fixed so that only a change of
@@ -59,22 +60,35 @@ pub enum PublishRefusal {
 
 /// A resident batch presented to DT64's lane socket.
 #[derive(Debug)]
-pub struct AbiLanes<'c> {
-    catalog: &'c Catalog,
+pub struct AbiLanes {
+    class: u32,
+    rev: SchemaRev,
+    /// Position in the class basis → the batch field it is stored under;
+    /// `None` for a position this source does not hold.
+    fields: Vec<Option<FieldId>>,
     batch: Arc<AbiBatch>,
     frames: FrameStore,
     scope: Scope,
 }
 
-impl<'c> AbiLanes<'c> {
+impl AbiLanes {
     /// TEST ONLY. The caller asserts which reader scope the batch serves; no
     /// DR authority stands behind it, which is why this exists only in this
-    /// crate's unit tests.
+    /// crate's unit tests. `fields[k]` is the batch field holding position `k`
+    /// of `class` at `rev`.
     #[cfg(test)]
-    pub(crate) fn unwitnessed(catalog: &'c Catalog, batch: Arc<AbiBatch>, scope: Scope) -> Self {
+    pub(crate) fn unwitnessed(
+        class: u32,
+        rev: SchemaRev,
+        fields: Vec<Option<FieldId>>,
+        batch: Arc<AbiBatch>,
+        scope: Scope,
+    ) -> Self {
         let frames = FrameStore::new(revisions_of(&batch));
         Self {
-            catalog,
+            class,
+            rev,
+            fields,
             batch,
             frames,
             scope,
@@ -140,23 +154,19 @@ fn space_of(batch: &AbiBatch) -> CoordSpace {
     }
 }
 
-impl LaneSource for AbiLanes<'_> {
+impl LaneSource for AbiLanes {
     type Lane<'a>
         = LaneRef<'a>
     where
         Self: 'a;
 
-    fn lane_of(
-        &self,
-        _class: u32,
-        _rev: SchemaRev,
-        _field: u8,
-        basis: &FieldRef,
-        frame: &Frame,
-    ) -> Option<LaneAddr> {
+    fn lane_of(&self, class: u32, rev: SchemaRev, field: u8, frame: &Frame) -> Option<LaneAddr> {
+        if class != self.class || rev != self.rev {
+            return None;
+        }
         // Only this source's current frame addresses its lanes.
         self.frames.check(frame).ok()?;
-        let id = self.catalog.field(&basis.predicate_iri)?;
+        let id = (*self.fields.get(usize::from(field))?)?;
         let (lane, column) = self.batch.column(id)?;
         match column.lane {
             LaneData::I32(_) | LaneData::U32(_) => Some(LaneAddr {

@@ -10,35 +10,37 @@
 //! ([`Cube::lanes`]); the frames are the map table's, the store the cube's
 //! frame was sealed from.
 
-use lance_graph_contract::ontology::FieldRef;
 use lance_graph_dt64::dr::{Frame, FrameStore, MapTable, Scope};
 use lance_graph_dt64::{CoordSpace, LaneAddr, LaneSource, PresenceSource, SchemaRev};
 use lance_graph_mask_risc::LaneRef;
 
 use super::{Cube, RelId};
 
-/// One relation of a cube as a lane source: field `x` is column 0, field `y`
-/// is column 1, named by the predicate the class view resolved.
+/// One relation of a cube as a lane source: column 0 (`x`) and column 1
+/// (`y`) are the two fields of `class` at `rev` whose positions the caller
+/// gives once, at construction (EXO-469). No field name or IRI is read.
 pub struct CubeLanes<'a> {
     cube: &'a Cube,
     table: &'a MapTable,
     rel: RelId,
     class: u32,
-    /// The predicate IRIs of column 0 and column 1.
-    predicates: [&'a str; 2],
+    rev: SchemaRev,
+    /// The field positions of column 0 and column 1 in the class basis.
+    fields: [u8; 2],
     scope: Scope,
 }
 
 impl<'a> CubeLanes<'a> {
-    /// Lend relation `rel` of `cube` as the two fields of `class` whose
-    /// predicates are `predicates`, to readers of `scope`. `table` is the map
-    /// table the cube was built from.
+    /// Lend relation `rel` of `cube` as the two fields of `class` at `rev`
+    /// at positions `fields` (column 0, column 1), to readers of `scope`.
+    /// `table` is the map table the cube was built from.
     pub fn new(
         cube: &'a Cube,
         table: &'a MapTable,
         rel: RelId,
         class: u32,
-        predicates: [&'a str; 2],
+        rev: SchemaRev,
+        fields: [u8; 2],
         scope: Scope,
     ) -> Self {
         Self {
@@ -46,7 +48,8 @@ impl<'a> CubeLanes<'a> {
             table,
             rel,
             class,
-            predicates,
+            rev,
+            fields,
             scope,
         }
     }
@@ -76,21 +79,11 @@ impl LaneSource for CubeLanes<'_> {
     where
         Self: 's;
 
-    fn lane_of(
-        &self,
-        class: u32,
-        _rev: SchemaRev,
-        _field: u8,
-        basis: &FieldRef,
-        frame: &Frame,
-    ) -> Option<LaneAddr> {
-        if class != self.class || !self.current(frame) {
+    fn lane_of(&self, class: u32, rev: SchemaRev, field: u8, frame: &Frame) -> Option<LaneAddr> {
+        if class != self.class || rev != self.rev || !self.current(frame) {
             return None;
         }
-        let lane = self
-            .predicates
-            .iter()
-            .position(|p| *p == basis.predicate_iri)?;
+        let lane = self.fields.iter().position(|&f| f == field)?;
         Some(LaneAddr {
             space: self.space(),
             lane: lane as u16,

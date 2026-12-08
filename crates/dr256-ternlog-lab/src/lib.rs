@@ -336,14 +336,7 @@ impl LaneSource for SlabSource<'_, '_> {
     where
         Self: 'l;
 
-    fn lane_of(
-        &self,
-        class: u32,
-        rev: SchemaRev,
-        field: u8,
-        _basis: &FieldRef,
-        _frame: &Frame,
-    ) -> Option<LaneAddr> {
+    fn lane_of(&self, class: u32, rev: SchemaRev, field: u8, _frame: &Frame) -> Option<LaneAddr> {
         if class != self.table.class || rev != SchemaRev(1) {
             return None;
         }

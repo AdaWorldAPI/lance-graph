@@ -38,9 +38,10 @@
 //! and the user axis are two axes; nothing builds a user × code × group
 //! table. A lane is a membership plane ([`StatePlane`]), not a value lane:
 //! read a row with [`StatePlane::contains`], or hand its words to a mask-RISC
-//! program as a mask. A field resolves to a code by the code's identity (its
-//! `predicate_iri`), never by position, so a code that moved is a refused
-//! binding, not a re-pointed one. The assignment paths behind a bit stay with
+//! program as a mask. A field resolves to a code through a table fixed when
+//! the lanes are built ([`LicenseLanes::registered`] compares the registered
+//! predicates once); `lane_of` reads no predicate, so a code that moved is
+//! bound at its new plane or unbound, never re-pointed. The assignment paths behind a bit stay with
 //! the planes' owner ([`LicensePlanes::explain`]); the borrowed plane carries
 //! none.
 
@@ -184,6 +185,9 @@ pub struct DirLanes<'a, 's> {
     scope: Scope,
     frames: FrameStore,
     selections: Vec<Vec<u32>>,
+    /// `at[k]`: the lane holding field `k` of the registered class, `None`
+    /// for a field no lane holds. Fixed when the lanes are built.
+    at: Vec<Option<u8>>,
 }
 
 impl<'a, 's> DirLanes<'a, 's> {
@@ -201,7 +205,28 @@ impl<'a, 's> DirLanes<'a, 's> {
                 coordinates: version.0,
             }),
             selections: Vec::new(),
+            // The [`UserBasis`] order: UPN, SMTP, Path1..Path16.
+            at: (0..F_PATH1 + DN_LEVELS as u8).map(Some).collect(),
         }
+    }
+
+    /// The same lanes for a class registered with another field order:
+    /// field `k` reads the lane its predicate names. The predicates are
+    /// compared here, once, when the lanes are built (EXO-469); `lane_of`
+    /// only indexes the table. A predicate no lane holds leaves its field
+    /// unbound.
+    #[must_use]
+    pub fn registered<V: ClassView + ?Sized>(mut self, view: &V) -> Self {
+        self.at = view
+            .fields(lance_graph_dt64::view_class(self.class))
+            .iter()
+            .map(|f| match f.predicate_iri.as_str() {
+                UPN_IRI => Some(F_UPN),
+                SMTP_IRI => Some(F_SMTP),
+                iri => Some(F_PATH1 + path_level(iri)? - 1),
+            })
+            .collect();
+        self
     }
 
     /// The row order the lanes and selections are in: this version's user
@@ -245,24 +270,12 @@ impl LaneSource for DirLanes<'_, '_> {
     where
         Self: 'b;
 
-    fn lane_of(
-        &self,
-        class: u32,
-        rev: SchemaRev,
-        _field: u8,
-        basis: &FieldRef,
-        _frame: &Frame,
-    ) -> Option<LaneAddr> {
+    fn lane_of(&self, class: u32, rev: SchemaRev, field: u8, _frame: &Frame) -> Option<LaneAddr> {
         if class != self.class || rev != LANE_REV {
             return None;
         }
-        // By identity, never by position: a basis may order its fields
-        // differently, and an unknown predicate has no lane.
-        let lane = match basis.predicate_iri.as_str() {
-            UPN_IRI => F_UPN,
-            SMTP_IRI => F_SMTP,
-            iri => F_PATH1 + path_level(iri)? - 1,
-        };
+        // The registered position, through the table fixed at construction.
+        let lane = (*self.at.get(usize::from(field))?)?;
         Some(LaneAddr {
             space: self.space(),
             lane: u16::from(lane),
@@ -487,6 +500,9 @@ pub struct LicenseLanes<'p> {
     scope: Scope,
     frames: FrameStore,
     selections: Vec<Vec<u32>>,
+    /// `at[k]`: the code (plane) holding field `k` of the registered class,
+    /// `None` for a code these planes do not have. Fixed when built.
+    at: Vec<Option<u16>>,
 }
 
 impl<'p> LicenseLanes<'p> {
@@ -531,7 +547,32 @@ impl<'p> LicenseLanes<'p> {
                 coordinates: version,
             }),
             selections: Vec::new(),
+            // The [`LicenseBasis`] of these planes: field `k` is code `k`.
+            at: (0..planes.states().len())
+                .map(|c| u16::try_from(c).ok())
+                .collect(),
         })
+    }
+
+    /// The same planes for a class registered over another basis (another
+    /// observation's codes, or a basis that mixes in other fields): field `k`
+    /// reads the code its predicate names in THESE planes, or nothing. The
+    /// predicates are compared here, once, when the lanes are built
+    /// (EXO-469); `lane_of` only indexes the table. A code that moved is
+    /// therefore bound at its new plane or not at all, never read at the slot
+    /// that now holds another code.
+    #[must_use]
+    pub fn registered<V: ClassView + ?Sized>(mut self, view: &V) -> Self {
+        self.at = view
+            .fields(lance_graph_dt64::view_class(self.class))
+            .iter()
+            .map(|f| {
+                self.planes
+                    .code_of(f.predicate_iri.as_str())
+                    .and_then(|c| u16::try_from(c).ok())
+            })
+            .collect();
+        self
     }
 
     /// The row order: the directory lanes' user ordinals.
@@ -568,23 +609,16 @@ impl LaneSource for LicenseLanes<'_> {
     where
         Self: 'b;
 
-    /// The code whose identity is `basis.predicate_iri`. The field position
-    /// is not read: two bases can order their fields differently.
-    fn lane_of(
-        &self,
-        class: u32,
-        rev: SchemaRev,
-        _field: u8,
-        basis: &FieldRef,
-        _frame: &Frame,
-    ) -> Option<LaneAddr> {
+    /// The code registered at field position `field`, through the table
+    /// fixed at construction. No predicate is read.
+    fn lane_of(&self, class: u32, rev: SchemaRev, field: u8, _frame: &Frame) -> Option<LaneAddr> {
         if class != self.class || rev != LICENSE_REV {
             return None;
         }
-        let code = self.planes.code_of(basis.predicate_iri.as_str())?;
+        let code = (*self.at.get(usize::from(field))?)?;
         Some(LaneAddr {
             space: self.space,
-            lane: u16::try_from(code).ok()?,
+            lane: code,
             scope: self.scope,
         })
     }

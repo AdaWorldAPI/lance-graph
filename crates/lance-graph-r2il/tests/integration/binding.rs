@@ -1155,20 +1155,12 @@ impl LaneSource for Present<'_> {
     where
         Self: 's;
 
-    fn lane_of(
-        &self,
-        class: u32,
-        rev: SchemaRev,
-        _field: u8,
-        basis: &FieldRef,
-        frame: &Frame,
-    ) -> Option<LaneAddr> {
+    fn lane_of(&self, class: u32, rev: SchemaRev, field: u8, frame: &Frame) -> Option<LaneAddr> {
         self.frames.check(frame).ok()?;
-        // By the field the class view resolved, never by its position.
-        let lane = match basis.label.as_str() {
-            "a" => 0,
-            "b" => 1,
-            "k" => 2,
+        // Fields `a`, `b`, `k` sit at positions 0, 1, 2 of the class (EXO-469):
+        // the position is the field, no label is read.
+        let lane = match field {
+            0..=2 => u16::from(field),
             _ => return None,
         };
         (class == CLASS && rev == REV).then_some(LaneAddr {

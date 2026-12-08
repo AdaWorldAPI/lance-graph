@@ -21,7 +21,6 @@
 
 use std::cell::Cell;
 
-use lance_graph_contract::ontology::FieldRef;
 use lance_graph_dt64::dr::{Frame, FrameRevisions, FrameStore, Scope};
 use lance_graph_dt64::{CoordSpace, LaneAddr, LaneRefusal, LaneSource, SchemaRev};
 
@@ -162,14 +161,7 @@ impl LaneSource for U8Socket<'_> {
     where
         Self: 'b;
 
-    fn lane_of(
-        &self,
-        class: u32,
-        rev: SchemaRev,
-        field: u8,
-        _basis: &FieldRef,
-        _frame: &Frame,
-    ) -> Option<LaneAddr> {
+    fn lane_of(&self, class: u32, rev: SchemaRev, field: u8, _frame: &Frame) -> Option<LaneAddr> {
         let f = usize::from(field);
         if class != CLASS || rev != SchemaRev(1) || f >= self.rows.len() {
             return None;

@@ -141,14 +141,7 @@ struct Source {
 
 impl LaneSource for Source {
     type Lane<'a> = &'a [u32];
-    fn lane_of(
-        &self,
-        class: u32,
-        rev: SchemaRev,
-        field: u8,
-        _basis: &FieldRef,
-        _frame: &Frame,
-    ) -> Option<LaneAddr> {
+    fn lane_of(&self, class: u32, rev: SchemaRev, field: u8, _frame: &Frame) -> Option<LaneAddr> {
         self.lookups.set(self.lookups.get() + 1);
         (class == CLASS && rev == SchemaRev(1) && usize::from(field) < self.lanes.len()).then_some(
             LaneAddr {

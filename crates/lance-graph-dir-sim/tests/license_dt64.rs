@@ -498,7 +498,9 @@ fn stale_foreign_and_mismatched_bindings_are_refused() {
     let planes_r =
         LicensePlanes::build_fetched(&view0, v0, pages([3, 1, 0, 2], true), Vec::new()).unwrap();
     assert_eq!(planes_r.states(), planes0.states());
-    let lic_r = LicenseLanes::over(&dir0, &planes_r, LICENSE, READER).unwrap();
+    let lic_r = LicenseLanes::over(&dir0, &planes_r, LICENSE, READER)
+        .unwrap()
+        .registered(&basis0);
     assert_eq!(
         b0.check(&bs, &basis0, lic_r.frames(), &lic_r).err(),
         Some(LaneRefusal::Frame(FrameRefusal::ForeignFrame)),
@@ -523,7 +525,11 @@ fn stale_foreign_and_mismatched_bindings_are_refused() {
     let planes1 = LicensePlanes::build_fetched(&view1, v1, later, Vec::new()).unwrap();
     assert!(planes1.states().len() < planes0.states().len());
     let dir1 = DirLanes::new(&view1, v1, USER, READER);
-    let lic1 = LicenseLanes::over(&dir1, &planes1, LICENSE, READER).unwrap();
+    // Built for the class the store registered (over `basis0`): each field's
+    // code is looked up in the new planes once, here.
+    let lic1 = LicenseLanes::over(&dir1, &planes1, LICENSE, READER)
+        .unwrap()
+        .registered(&basis0);
     // Stale frame / source generation.
     assert_eq!(
         b0.check(&bs, &basis0, lic1.frames(), &lic1).err(),
@@ -544,7 +550,8 @@ fn stale_foreign_and_mismatched_bindings_are_refused() {
         planes0.predicate_iri(usize::from(gone)),
         "another code now sits at that index"
     );
-    // A code that survived resolves by identity to its NEW index.
+    // A code that survived is bound at its NEW index (resolved when `lic1`
+    // was built).
     let kept_code = code(&planes0, 7, false, 0) as u8;
     let moved = bind_codes(
         &bs,
@@ -660,6 +667,8 @@ fn an_uncollected_licence_property_has_no_lane() {
         FieldRef::new(planes.predicate_iri(0).unwrap(), "code 0"),
         FieldRef::new("urn:graph:assignedLicenses:skuId", "effective SKUs"),
     ]);
+    // The source table is fixed for the registered basis, once.
+    let lic = lic.registered(&mixed);
     let mut bs = BindStore::new();
     bs.register(
         &mixed,

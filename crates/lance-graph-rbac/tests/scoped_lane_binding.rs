@@ -106,14 +106,7 @@ impl LaneSource for Socket<'_> {
         = &'a [i32]
     where
         Self: 'a;
-    fn lane_of(
-        &self,
-        class: u32,
-        rev: SchemaRev,
-        field: u8,
-        _basis: &FieldRef,
-        _frame: &Frame,
-    ) -> Option<LaneAddr> {
+    fn lane_of(&self, class: u32, rev: SchemaRev, field: u8, _frame: &Frame) -> Option<LaneAddr> {
         self.data.lookups.set(self.data.lookups.get() + 1);
         if class != CLASS || rev != SchemaRev(1) || usize::from(field) >= FIELDS {
             return None;

@@ -56,14 +56,7 @@ impl LaneSource for Source<'_> {
         = &'s [i32]
     where
         Self: 's;
-    fn lane_of(
-        &self,
-        class: u32,
-        rev: SchemaRev,
-        field: u8,
-        _basis: &FieldRef,
-        _frame: &Frame,
-    ) -> Option<LaneAddr> {
+    fn lane_of(&self, class: u32, rev: SchemaRev, field: u8, _frame: &Frame) -> Option<LaneAddr> {
         (class == CLASS && rev == SchemaRev(1) && field < 2).then_some(LaneAddr {
             space: CoordSpace {
                 population: 1,

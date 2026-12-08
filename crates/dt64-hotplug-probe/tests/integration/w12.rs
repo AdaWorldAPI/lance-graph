@@ -5,7 +5,6 @@ use lance_graph_contract::canonical_node::{classid_read_mode, ReadMode};
 use lance_graph_contract::class_view::{ClassView, WideFieldMask};
 use lance_graph_contract::hotplug::{ActivationDrift, CapabilityAuthority, HotPlug};
 use lance_graph_contract::ogar_codebook::render_classid;
-use lance_graph_contract::ontology::FieldRef;
 use lance_graph_contract::set_rules::{Population, Truth};
 use lance_graph_dt64::dr::{Frame, FrameRevisions, FrameStore, Scope};
 use lance_graph_dt64::{
@@ -83,14 +82,7 @@ struct Source {
 
 impl LaneSource for Source {
     type Lane<'a> = &'a [i32];
-    fn lane_of(
-        &self,
-        class: u32,
-        rev: SchemaRev,
-        field: u8,
-        _basis: &FieldRef,
-        _frame: &Frame,
-    ) -> Option<LaneAddr> {
+    fn lane_of(&self, class: u32, rev: SchemaRev, field: u8, _frame: &Frame) -> Option<LaneAddr> {
         (class == self.class && rev == SchemaRev(1) && field == 0).then_some(LaneAddr {
             space: SPACE,
             lane: 0,

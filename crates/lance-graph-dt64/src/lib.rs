@@ -1126,22 +1126,22 @@ impl BindStore {
     }
 
     /// [`BindStore::resolve`] without the predicate witness: revision and
-    /// field count only. For [`LaneBinding::check`]'s hot re-check of a
-    /// binding that [`BindStore::bind_lanes`] made through the witnessed
-    /// `resolve`; it does not hash the basis on every call. Not a way to
-    /// resolve a class for the first time.
-    pub(crate) fn resolve_counted<'v, V: ClassView + ?Sized>(
+    /// field count only, returned as the arity. For [`BindStore::bind_lanes`]
+    /// and [`LaneBinding::check`]: the basis was witnessed when the class was
+    /// registered, so neither reads a field's name or IRI (EXO-469). Not a
+    /// way to resolve a class's meaning.
+    pub(crate) fn resolve_counted<V: ClassView + ?Sized>(
         &self,
-        view: &'v V,
+        view: &V,
         class: u32,
         schema_rev: SchemaRev,
-    ) -> Result<(&'v [FieldRef], BasisDigest), Refusal> {
+    ) -> Result<(usize, BasisDigest), Refusal> {
         let entry = self
             .classes
             .get(&class)
             .ok_or(Refusal::UnknownClass(class))?;
         let fields = check_basis(view, class, &entry.schema, schema_rev, None)?;
-        Ok((fields, entry.basis))
+        Ok((fields.len(), entry.basis))
     }
 
     /// The basis witness `class` is bound with, if it is bound.

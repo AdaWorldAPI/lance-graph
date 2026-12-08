@@ -107,21 +107,13 @@ impl Tile {
 
 impl LaneSource for Tile {
     type Lane<'a> = &'a [u8];
-    fn lane_of(
-        &self,
-        class: u32,
-        rev: SchemaRev,
-        _field: u8,
-        basis: &FieldRef,
-        _frame: &Frame,
-    ) -> Option<LaneAddr> {
-        (class == CLASS && rev == SchemaRev(1) && basis.predicate_iri == "t:x").then_some(
-            LaneAddr {
-                space: ROWS,
-                lane: 0,
-                scope: READER,
-            },
-        )
+    fn lane_of(&self, class: u32, rev: SchemaRev, field: u8, _frame: &Frame) -> Option<LaneAddr> {
+        // The class has one field, `x`, at position 0 (EXO-469).
+        (class == CLASS && rev == SchemaRev(1) && field == 0).then_some(LaneAddr {
+            space: ROWS,
+            lane: 0,
+            scope: READER,
+        })
     }
     fn borrow(&self, addr: &LaneAddr) -> Option<&[u8]> {
         (addr.lane == 0).then_some(self.mags.as_slice())

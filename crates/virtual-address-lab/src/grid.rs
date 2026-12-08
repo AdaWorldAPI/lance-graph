@@ -65,8 +65,6 @@ pub struct Grid {
     space: CoordSpace,
     /// `phys[l]` is the source's own lane id of field `l`.
     phys: Vec<u16>,
-    /// The field names, built once: `lane_of` compares, it does not format.
-    iris: Vec<String>,
     selections: Vec<Issued>,
 }
 
@@ -93,7 +91,6 @@ impl Grid {
                 coordinates: 1,
             },
             phys: (0..lanes as u16).collect(),
-            iris: (0..lanes).map(iri).collect(),
             selections: Vec::new(),
         }
     }
@@ -238,26 +235,17 @@ impl Grid {
 impl LaneSource for Grid {
     type Lane<'a> = LaneRef<'a>;
 
-    fn lane_of(
-        &self,
-        class: u32,
-        rev: SchemaRev,
-        _field: u8,
-        basis: &FieldRef,
-        frame: &Frame,
-    ) -> Option<LaneAddr> {
+    fn lane_of(&self, class: u32, rev: SchemaRev, field: u8, frame: &Frame) -> Option<LaneAddr> {
         self.frames.check(frame).ok()?;
         if class != self.class || rev != SchemaRev(1) {
             return None;
         }
-        // Mapped by the field DT64 resolved, never by its position.
-        let lane = self
-            .iris
-            .iter()
-            .position(|i| i.as_str() == basis.predicate_iri.as_str())?;
+        // Field `l` of the registered class is lane `l` (EXO-469): the
+        // position is the field, no IRI is read.
+        let lane = *self.phys.get(usize::from(field))?;
         Some(LaneAddr {
             space: self.space,
-            lane: self.phys[lane],
+            lane,
             scope: READER,
         })
     }

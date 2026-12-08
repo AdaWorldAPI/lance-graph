@@ -176,16 +176,8 @@ fn with_lanes<R>(
     route: RouteAt,
     f: impl FnOnce(&[u32], &[u32]) -> R,
 ) -> R {
-    let p0 = predicate(rel, 0);
-    let p1 = predicate(rel, 1);
-    let source = CubeLanes::new(
-        cube,
-        t,
-        rel_no,
-        rel.class,
-        [p0.as_str(), p1.as_str()],
-        READER,
-    );
+    // Column c is field c of the class basis (see the view built in main).
+    let source = CubeLanes::new(cube, t, rel_no, rel.class, SchemaRev(1), [0, 1], READER);
     let frame = t.seal();
     let binding = store
         .bind_lanes(

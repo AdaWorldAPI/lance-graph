@@ -14,8 +14,8 @@ use lance_graph_contract::class_view::{ClassId, ClassView, WideFieldMask};
 use lance_graph_contract::ontology::{DisplayTemplate, FieldRef};
 use lance_graph_dt64::dr::{Frame, FrameRevisions, FrameStore, Scope};
 use lance_graph_dt64::{
-    BindStore, ClassSchema, CoordSpace, Extent, LaneAddr, LaneBinding, LaneRefusal, LaneRequest,
-    LaneSource, RouteAt, SchemaRev,
+    BindStore, ClassSchema, CoordSpace, Extent, LaneAddr, LaneBinding, LaneRequest, LaneSource,
+    RouteAt, SchemaRev,
 };
 
 const CLASS: u32 = 0x0C1A_0001;
@@ -89,14 +89,7 @@ impl Source {
 
 impl LaneSource for Source {
     type Lane<'a> = &'a [i32];
-    fn lane_of(
-        &self,
-        _class: u32,
-        _rev: SchemaRev,
-        field: u8,
-        _basis: &FieldRef,
-        _frame: &Frame,
-    ) -> Option<LaneAddr> {
+    fn lane_of(&self, _class: u32, _rev: SchemaRev, field: u8, _frame: &Frame) -> Option<LaneAddr> {
         Some(self.map[usize::from(field)])
     }
     fn borrow(&self, _addr: &LaneAddr) -> Option<&[i32]> {
@@ -200,8 +193,12 @@ fn main() {
     let binding = bind(&store, &view, &source, &frame, route, 1);
     let mut swapped = View::sixteen();
     swapped.0.swap(0, 1);
-    let refused = binding.check(&store, &swapped, source.frames(), &source);
-    assert!(matches!(refused, Err(LaneRefusal::PredicateChanged { .. })));
+    // EXO-469: a later view is not consulted, so a reordered one admits at
+    // the same cost as the bound one (no label or IRI is compared).
+    assert_eq!(
+        binding.check(&store, &swapped, source.frames(), &source),
+        Ok(())
+    );
     let ns = time(|| {
         black_box(&binding)
             .check(
@@ -210,7 +207,7 @@ fn main() {
                 source.frames(),
                 black_box(&source),
             )
-            .is_err()
+            .is_ok()
     });
-    println!("lane_check k=1 refused ns_per_check={ns:.2}");
+    println!("lane_check k=1 reordered_view ns_per_check={ns:.2}");
 }

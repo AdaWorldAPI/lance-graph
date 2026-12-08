@@ -76,7 +76,9 @@ fn run(p: &Prepared, w: &World, b: &LaneBinding, s: &Source) -> Result<Value, Re
 #[test]
 fn a_sparse_binding_reads_the_bound_fields_at_their_ranks() {
     let w = World::with(view(), Vec::new());
-    let s = Source::new(RowOrder::ById).with_lane_ids(LANE_IDS);
+    let s = Source::new(RowOrder::ById)
+        .with_lane_ids(LANE_IDS)
+        .registered(&view());
     let b = sparse(&w, &s);
     assert_eq!(bound_positions(&b), vec![AMOUNT, QTY_AT]);
     assert_eq!(operand(&b, AMOUNT), Some(Col(0)));
@@ -108,7 +110,9 @@ fn a_sparse_binding_reads_the_bound_fields_at_their_ranks() {
 #[test]
 fn operands_numbered_by_position_are_not_run_over_a_sparse_binding() {
     let w = World::with(view(), Vec::new());
-    let s = Source::new(RowOrder::ById).with_lane_ids(LANE_IDS);
+    let s = Source::new(RowOrder::ById)
+        .with_lane_ids(LANE_IDS)
+        .registered(&view());
     let b = sparse(&w, &s);
     let lanes: Vec<_> = b
         .borrow_all(&w.store, &w.view, s.frame_store(), &s)
@@ -173,8 +177,12 @@ fn operands_numbered_by_position_are_not_run_over_a_sparse_binding() {
 #[test]
 fn another_lane_numbering_gives_the_same_answer() {
     let w = World::with(view(), Vec::new());
-    let a = Source::new(RowOrder::ById).with_lane_ids(LANE_IDS);
-    let c = Source::new(RowOrder::ById).with_lane_ids(OTHER_LANE_IDS);
+    let a = Source::new(RowOrder::ById)
+        .with_lane_ids(LANE_IDS)
+        .registered(&view());
+    let c = Source::new(RowOrder::ById)
+        .with_lane_ids(OTHER_LANE_IDS)
+        .registered(&view());
     let (ba, bc) = (sparse(&w, &a), sparse(&w, &c));
     assert_ne!(ba.addr(AMOUNT).unwrap().lane, bc.addr(AMOUNT).unwrap().lane);
     // The program text is the same for both: operands are ranks.
@@ -193,17 +201,22 @@ fn another_lane_numbering_gives_the_same_answer() {
     );
 }
 
-/// Falsifier 4. FAILS IF: a changed field basis or a changed source mapping reaches
+/// Falsifier 4. FAILS IF: a later view changes what a registered position
+/// reads, an unregistered basis resolves, or a changed source mapping reaches
 /// execution.
 #[test]
-fn a_changed_basis_or_mapping_is_refused_before_execution() {
+fn a_later_view_is_inert_and_a_changed_mapping_is_refused() {
     let w = World::with(view(), Vec::new());
-    let mut s = Source::new(RowOrder::ById).with_lane_ids(LANE_IDS);
+    let mut s = Source::new(RowOrder::ById)
+        .with_lane_ids(LANE_IDS)
+        .registered(&view());
     let b = sparse(&w, &s);
     let p = Prepared::over(bound_program(&b), &s, &b);
     assert!(run(&p, &w, &b, &s).is_ok());
 
-    // The basis moved under the binding: position 5 names another field.
+    // A view read later is not the registration (EXO-469): where the
+    // standard view puts another field at position 5, the binding still
+    // reads what position 5 was registered as. No label or IRI is consulted.
     let standard = View::standard();
     assert_eq!(
         admitted(
@@ -215,9 +228,7 @@ fn a_changed_basis_or_mapping_is_refused_before_execution() {
             &mut scratch(&p.program),
             Out::None
         ),
-        Err(Refused::Binding(LaneRefusal::MappingChanged {
-            field: QTY_AT
-        }))
+        run(&p, &w, &b, &s)
     );
     // A store that never saw this basis refuses to bind it at all.
     let other_world = World::new();
@@ -244,7 +255,9 @@ fn a_changed_basis_or_mapping_is_refused_before_execution() {
 #[test]
 fn an_unbound_field_has_no_operand() {
     let w = World::with(view(), Vec::new());
-    let s = Source::new(RowOrder::ById).with_lane_ids(LANE_IDS);
+    let s = Source::new(RowOrder::ById)
+        .with_lane_ids(LANE_IDS)
+        .registered(&view());
     let b = sparse(&w, &s);
     for field in [ID, QTY, 3, 4, 6, 200] {
         assert_eq!(operand(&b, field), None, "field {field}");
@@ -292,7 +305,9 @@ impl Binder for BoundTable<'_> {
 #[test]
 fn the_existing_binder_carries_the_translation_and_a_draft_reads_a_plane() {
     let w = World::with(view(), Vec::new());
-    let s = Source::new(RowOrder::ById).with_lane_ids(LANE_IDS);
+    let s = Source::new(RowOrder::ById)
+        .with_lane_ids(LANE_IDS)
+        .registered(&view());
     let b = sparse(&w, &s);
     let binder = BoundTable {
         names: [("amount", AMOUNT), ("quantity", QTY_AT)],
@@ -355,7 +370,9 @@ fn method(reads: &[u8]) -> MethodBinding {
 fn two_stores_one_basis_other_behaviour() {
     let a = World::with(view(), vec![method(&[AMOUNT])]);
     let c = World::with(view(), vec![method(&[AMOUNT, QTY_AT])]);
-    let s = Source::new(RowOrder::ById).with_lane_ids(LANE_IDS);
+    let s = Source::new(RowOrder::ById)
+        .with_lane_ids(LANE_IDS)
+        .registered(&view());
 
     // Behaviour: each store admits its own reference and refuses the other's.
     let class = quack_boundary_lab::CLASS;

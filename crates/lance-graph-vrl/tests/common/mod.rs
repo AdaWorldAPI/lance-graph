@@ -162,14 +162,7 @@ impl Source {
 impl LaneSource for Source {
     type Lane<'a> = LaneRef<'a>;
 
-    fn lane_of(
-        &self,
-        class: u32,
-        rev: SchemaRev,
-        field: u8,
-        _basis: &FieldRef,
-        frame: &Frame,
-    ) -> Option<LaneAddr> {
+    fn lane_of(&self, class: u32, rev: SchemaRev, field: u8, frame: &Frame) -> Option<LaneAddr> {
         self.frames.check(frame).ok()?;
         (class == CLASS && rev == SchemaRev(1) && field <= CODE).then_some(LaneAddr {
             space: ROWS,

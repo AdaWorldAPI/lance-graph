@@ -379,15 +379,11 @@ fn e_a_valid_frame_with_another_view_scope_or_row_order_is_refused() {
     };
     assert!(run(&w.view, &s).is_ok(), "the frame is valid");
 
-    // Another interpretation: a view that names `quantity` where the
-    // binding bound `amount`.
+    // A view that names `quantity` where the class registered `amount` is
+    // not an interpretation the binding takes (EXO-469): the registered
+    // positions decide, so the answer is unchanged.
     let other = View::swapped(AMOUNT, QTY);
-    assert_eq!(
-        run(&other, &s),
-        Err(Refused::Binding(LaneRefusal::MappingChanged {
-            field: AMOUNT
-        }))
-    );
+    assert_eq!(run(&other, &s), run(&w.view, &s));
 
     // Negative control for the same mistake made without a binding: a caller
     // that reads lanes by its own view's positions sums another column.

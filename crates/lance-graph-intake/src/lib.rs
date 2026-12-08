@@ -295,7 +295,8 @@ const KEPT_SEL: u16 = u16::MAX;
 pub struct Owner {
     class: u32,
     space: CoordSpace,
-    iris: Vec<String>,
+    /// One lane per field of the profile's class, in basis order: field `k`
+    /// is lane `k` (EXO-469), so no field name or IRI is read to find it.
     lanes: Vec<OwnedLane>,
     presence: Vec<Vec<u64>>,
     live: Vec<u64>,
@@ -378,24 +379,13 @@ impl OwnedLane {
 impl LaneSource for Owner {
     type Lane<'a> = LaneRef<'a>;
 
-    fn lane_of(
-        &self,
-        class: u32,
-        rev: SchemaRev,
-        _field: u8,
-        basis: &FieldRef,
-        _frame: &Frame,
-    ) -> Option<LaneAddr> {
-        if class != self.class || rev != SchemaRev(1) {
+    fn lane_of(&self, class: u32, rev: SchemaRev, field: u8, _frame: &Frame) -> Option<LaneAddr> {
+        if class != self.class || rev != SchemaRev(1) || usize::from(field) >= self.lanes.len() {
             return None;
         }
-        let lane = self
-            .iris
-            .iter()
-            .position(|iri| *iri == basis.predicate_iri)?;
         Some(LaneAddr {
             space: self.space,
-            lane: u16::try_from(lane).ok()?,
+            lane: u16::from(field),
             scope: READER,
         })
     }
@@ -595,8 +585,8 @@ impl SourceProfile {
                 columns: fields.len(),
             });
         }
-        // A lane is found by its IRI, so two fields sharing one would both
-        // read the first one's lane.
+        // The IRI is the field's identity: two fields sharing one would be
+        // one property at two positions.
         for (k, (_, iri)) in fields.iter().enumerate() {
             if fields[..k].iter().any(|(_, other)| other == iri) {
                 return Err(IntakeRefusal::DuplicateIri((*iri).to_owned()));
@@ -731,7 +721,6 @@ impl Table {
         let owner = Owner {
             class,
             space,
-            iris: iris.clone(),
             lanes: shape
                 .iter()
                 .map(|column| OwnedLane::new(column.col.encoding, Vec::new()))

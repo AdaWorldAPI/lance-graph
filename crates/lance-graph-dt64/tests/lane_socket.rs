@@ -123,14 +123,7 @@ impl SelectionSource for Source {
 
 impl LaneSource for Source {
     type Lane<'a> = &'a [i32];
-    fn lane_of(
-        &self,
-        class: u32,
-        rev: SchemaRev,
-        field: u8,
-        _basis: &FieldRef,
-        _frame: &Frame,
-    ) -> Option<LaneAddr> {
+    fn lane_of(&self, class: u32, rev: SchemaRev, field: u8, _frame: &Frame) -> Option<LaneAddr> {
         self.lookups.set(self.lookups.get() + 1);
         if class != HYBRID || rev != SchemaRev(1) {
             return None;
@@ -441,33 +434,28 @@ fn a_binding_checked_against_another_store_with_another_basis_refuses() {
         .is_ok());
 }
 
-/// Closes the L5a FINDING
-/// `finding_the_hot_check_does_not_see_a_view_reorder_under_a_positional_source`
-/// (plan gap G7): a same-count reorder of the view after the bind, at a bound
-/// position, is refused by the hot check even when the source maps by
-/// position.
+/// EXO-469: a view reordered after the bind cannot redirect a bound lane.
+/// The registered class decides what position 0 is; the hot check reads no
+/// label or IRI, so it admits and lends the lane position 0 was bound to.
+/// The cold `resolve`, which witnesses the whole basis, still refuses the
+/// reordered view.
 #[test]
-fn a_view_reorder_at_a_bound_position_is_refused_under_a_positional_source() {
+fn a_view_reorder_after_the_bind_cannot_redirect_a_bound_lane() {
     let w = world();
     let mask = WideFieldMask::from_positions(&[0]);
     let b = bind(&w, &mask).unwrap();
     let mut swapped = View::three();
     swapped.0.swap(0, 1);
     assert!(w.store.resolve(&swapped, HYBRID, SchemaRev(1)).is_err());
-    let refusal = LaneRefusal::PredicateChanged {
-        class: HYBRID,
-        field: 0,
-    };
     assert_eq!(
         b.check(&w.store, &swapped, &w.source.frames, &w.source),
-        Err(refusal.clone())
+        Ok(())
     );
-    w.source.borrows.set(0);
-    assert_eq!(
-        b.lane(&w.store, &swapped, &w.source.frames, &w.source, 0),
-        Err(refusal)
-    );
-    assert_eq!(w.source.borrows.get(), 0, "nothing is borrowed");
+    let lane = b
+        .lane(&w.store, &swapped, &w.source.frames, &w.source, 0)
+        .unwrap();
+    assert!(std::ptr::eq(lane, w.source.lanes[0].as_slice()));
+    assert!(!std::ptr::eq(lane, w.source.lanes[1].as_slice()));
 }
 
 /// An unchanged view admits every bound lane, and the compare is by content,
@@ -525,47 +513,34 @@ fn a_reorder_outside_the_bound_positions_admits_hot_and_is_refused_cold() {
     );
 }
 
-/// The refusal names the first bound position whose predicate changed.
+/// EXO-469: neither a replaced predicate nor a swap at a bound position, nor
+/// the bind-time view mutated in place, moves a bound lane: each check admits
+/// and each bound position still lends its own lane.
 #[test]
-fn the_refusal_names_the_first_changed_bound_position() {
-    let w = world();
+fn no_later_view_moves_a_bound_lane() {
+    let mut w = world();
     let b = bind(&w, &WideFieldMask::from_positions(&[0, 1])).unwrap();
-
     let mut replaced = View::three();
     replaced.0[1] = FieldRef::new("ad:manager", "Manager");
-    assert_eq!(
-        b.check(&w.store, &replaced, &w.source.frames, &w.source),
-        Err(LaneRefusal::PredicateChanged {
-            class: HYBRID,
-            field: 1,
-        })
-    );
-
     let mut swapped = View::three();
     swapped.0.swap(0, 1);
-    assert_eq!(
-        b.check(&w.store, &swapped, &w.source.frames, &w.source),
-        Err(LaneRefusal::PredicateChanged {
-            class: HYBRID,
-            field: 0,
-        })
-    );
-}
-
-/// The very view object the binding was made through, mutated in place, is
-/// refused: no address-identity shortcut.
-#[test]
-fn a_view_mutated_in_place_after_the_bind_is_refused() {
-    let mut w = world();
-    let b = bind(&w, &WideFieldMask::from_positions(&[0])).unwrap();
+    for view in [&replaced, &swapped] {
+        assert_eq!(b.check(&w.store, view, &w.source.frames, &w.source), Ok(()));
+        for field in [0u8, 1] {
+            let lane = b
+                .lane(&w.store, view, &w.source.frames, &w.source, field)
+                .unwrap();
+            assert!(std::ptr::eq(
+                lane,
+                w.source.lanes[usize::from(field)].as_slice()
+            ));
+        }
+    }
     w.view.0.swap(0, 1);
-    assert_eq!(
-        b.check(&w.store, &w.view, &w.source.frames, &w.source),
-        Err(LaneRefusal::PredicateChanged {
-            class: HYBRID,
-            field: 0,
-        })
-    );
+    let lane = b
+        .lane(&w.store, &w.view, &w.source.frames, &w.source, 0)
+        .unwrap();
+    assert!(std::ptr::eq(lane, w.source.lanes[0].as_slice()));
 }
 
 /// `borrow_all` hands out the source's own lanes, in field order, the same

@@ -37,7 +37,7 @@ fn main() {
             .map(|_| ((next() % 256) as u32, (next() % 256) as u32))
             .collect();
         let cube = Cube::new(&t, &t.seal(), TILE, &[&e]).unwrap();
-        let source = CubeLanes::new(&cube, &t, 0, CLASS, [X, Y], READER);
+        let source = CubeLanes::new(&cube, &t, 0, CLASS, REV, [FIELD_X, FIELD_Y], READER);
         let want = oracle(&e, src, dst);
 
         let mut prepare = Vec::new();

@@ -304,7 +304,7 @@ fn directory_lanes_bind_by_predicate_not_position() {
     let mut st = VersionStore::new();
     let v = st.observe("ad", 0, observation(3, 0)).unwrap();
     let view = st.view(v).unwrap();
-    let mut lanes = DirLanes::new(&view, v, USER, READER);
+    let mut lanes = DirLanes::new(&view, v, USER, READER).registered(&swapped);
     let kept = subtree(&view, SCOPE, NodeKind::User, &inside_ou()).unwrap();
     let picked = lanes.select(&kept).unwrap();
     let mut bs = BindStore::new();
