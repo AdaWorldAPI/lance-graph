@@ -64,7 +64,7 @@ For one lane tile through `MapLog`:
 | R2 | `BTreeMap<u64, Vec<u8>>` image, a clone of every landing payload | `DetachedCycleBatch::freeze`, `image.insert(s.row, s.payload.clone())` (`persist_sink.rs:377-390`) | coalesces casts by row. Under ONE owner with rows unique per cycle (`MapLog` refuses a duplicate tile or lane tile before claiming, `lib.rs:513-521`, `:442-447`) the image equals the landings | **duplicate of R0 on the only composition** |
 | R2b | the landing keeps its own payload | `SweepSlot::payload` (`persist_sink.rs:193`) | read only for the hash and the 512-byte length check, then written as NULL (`cycle_sink.rs:529-534`, `:552`) | bytes held twice inside one batch |
 | H | FNV-1a over every payload (read, no copy) | `persist_sink.rs:401-429` | the durable reconciliation key `(cycle, batch_hash)` (D2-R9: committed repeats and conflicts; D2-R10 I5: Lance's append idempotency does not compare payloads) | **justified** |
-| R3 | Arrow `FixedSizeBinaryBuilder` copy | `build_batch` (`cycle_sink.rs:556-566`) | Lance writes an owned `RecordBatch` | **physical encoding is justified; the copy is not**: arrow-buffer 59.3.3 builds a `Buffer` from an owned `Vec` "without copying" (`buffer/immutable.rs:128-132`) and `FixedSizeBinaryArray::new` takes that buffer (`arrow-array-59.3.3 fixed_size_binary_array.rs:117`). The R0 bytes, laid out contiguously, can become the column by move |
+| R3 | Arrow `FixedSizeBinaryBuilder` copy | `build_batch` (`cycle_sink.rs:556-566`) | Lance writes an owned `RecordBatch` | **physical encoding is justified** (`FixedSizeBinary(512)`). The transport in front of it is EXO-552's contract, not judged here |
 | R4 | restore `to_vec` into `BTreeMap` | `scan_image` (`cycle_sink.rs:1200-1235`), `SealedImages` (`lib.rs:694-700`) | read side; `replay` decodes into `OwnedLaneValues` (`lib.rs:155-161`, `:949`) | read-side, outside the submit path; not judged here |
 
 So, per tile, the bytes are copied up to four times before Lance (R0 twice, R1, R2) and once
@@ -72,8 +72,7 @@ more into the Arrow column (R3).
 
 **Corrected 2026-12-08: no payload transfer is shown to be necessary.** An earlier version of
 this paragraph said the topology "gives a reason for exactly one transfer". It does not.
-`Buffer::from_vec` (R3) can remove the copy after an owned `Vec` exists; it says nothing about
-whether that `Vec` must exist. A borrowed lane cannot cross into a background task, which only
+A borrowed lane cannot cross into a background task, which only
 shows that the *current* writer needs something it can own. It does not show that the thing has
 to be payload bytes. The Durable Kimi session reports (EXO-552, 2026-12-08) that native
 descriptor transport was designed and remains unwired. The writer materializes `Vec<u8>` eagerly
@@ -163,10 +162,9 @@ through an existing primitive:
    owner's `borrow_all_present_bound` / `borrow_all_at` under the current frame, instead of a
    caller slice checked against `binding.fields()`. Acceptance: a tile from a stale frame or a
    foreign source is refused before a version is claimed; a disable run admits it.
-2. **Fewer copies (pending EXO-552).** At minimum the second copy inside `payloads` goes. If an
-   owned buffer remains the transport, it becomes the `FixedSizeBinary(512)` column by
-   `Buffer::from_vec` (R3 copy gone). If the descriptor transport is wired instead, this step
-   follows its contract and is not built separately.
+2. **Fewer copies (pending EXO-552).** At minimum the second copy inside `payloads` goes. The
+   rest follows the transport contract EXO-552 settles (the `MailboxSoA` → `BatchWriter`
+   descriptor) and is not built separately.
    Acceptance: bytes copied per landed tile measured equal to the tile size; the restore
    round-trip unchanged.
 3. **Drop R1 on the `MapLog` path.** Acceptance: every existing `MapLog` failure test
