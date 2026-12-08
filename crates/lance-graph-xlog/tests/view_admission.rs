@@ -221,6 +221,35 @@ fn a_frame_change_after_composition_is_refused_before_any_program_runs() {
     );
 }
 
+/// FAILS IF: a cube holding a seal the resident store has advanced past
+/// still folds under a caller's CURRENT seal. The `CubeLanes::current`
+/// discipline checks the cube's own frame, not only the caller's: with the
+/// cube-frame check disabled this test goes red on its own (the caller
+/// seal below is current, the refusal can only come from the cube side).
+#[test]
+fn a_current_caller_seal_with_a_stale_cube_seal_is_refused() {
+    let (mut t, cube, view, _under, held) = composed();
+    let s = store();
+    let r = s.method_ref(CLASS, BAGCOUNT).expect("issued");
+    let before = cube.stats().programs;
+
+    // The table advances; the CUBE keeps its old seal while the caller
+    // freshly re-seals — the caller's frame is current, the cube's is not.
+    t.advance(1, 2, vec![(TILE, None)]);
+    let current = t.seal();
+    let refused =
+        cube.bag_count_view_admitted(&s, t.frames(), &r, words, &t, view, &current, &held);
+    assert!(
+        matches!(refused, Err(ViewFoldRefusal::Frame(_))),
+        "a stale cube seal refuses as Frame even under a current caller seal: {refused:?}"
+    );
+    assert_eq!(
+        cube.stats().programs,
+        before,
+        "no program ran for the refused call"
+    );
+}
+
 /// FAILS IF: a store-issued bag method with one wrong (but resolvable) step
 /// passes the shape gate — admission succeeded, so the refusal must be
 /// `Shape`, and no program may run.
