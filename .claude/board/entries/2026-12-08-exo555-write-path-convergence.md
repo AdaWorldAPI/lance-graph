@@ -246,6 +246,75 @@ Consequences for §8:
   repeat/aggregate/dedupe rule belongs to the method registered for the relation rather than
   to one fixed fold. Neither is decided here.
 
+## 9. XLOG's two directions: glove and funnel
+
+The question in this section: do the cube, the lane bindings, the address contracts and the
+registered methods already carry enough information to dissect and land a contribution?
+They are not two owners, two writers or a transaction. The SoA owns; `borrow_all` is the
+access; landing stays fire-and-forget into the owner's ordered lanes.
+
+**Glove (inside out), as built.** The owner's lanes are bound under a frame
+(`borrow_all_at`). Each row is a tuple at its ordinal, and the cube's terminals fold over
+masks and counts. One materialization is the cube's own copy (§8 T1–T5). Otherwise the
+glove is address-native end to end.
+
+**Funnel (outside in): the one production path, traced.** There is no production caller of
+`add_relation` or `materialize_rows` (only tests); the production landing is codegraph refresh
+(`graph.rs` `prepare_refresh` 734–889, `commit_refresh` 955–1039):
+
+| step | what is known there | what is passed on | loss |
+|---|---|---|---|
+| F1 owner change | the crate's old rows (`krate[i] == kid`) and the fresh rows: **a row-range replacement** | — | none |
+| F2 `edges_of` (old and fresh) | per owner row `i`: its predicate, so its destination relations, and its two positions | `Vec<(u32,u32)>` per relation | **L1: the owner row `i` is dropped.** Dissection happens here and is correct (the predicate decides the destination), but the contribution keeps no origin address |
+| F3 `keys` + `diff_sorted` | the two pair multisets | sorted `u64` keys, gone/came | **L2: a row-range replacement is recomputed as a value multiset difference.** Pairs present in both cancel, so "which row" can no longer be answered |
+| F4 `ops` | value pairs, retirements then additions, each ascending by `(src,dst)` | `(RelId, EdgeOp, src, dst)` | **L3: the order is value order**, chosen to match `refold` |
+| F5 `stage` / `check_commit` | each id → coordinate under the staged layout (`coord_in`), extension checked, refusal before mutation | `StagedEdges` | none: this is the address resolution, and it is native |
+| F6 `commit` → `DeltaLog` | coordinates per value | the log | **L4: a second stored copy** of what F1 lands in the owner |
+| F7 owner lanes | `drop_crate` + `append` | — | none: the ordered native landing |
+| F8 `refold` (explicit) | — | `BTreeMap<u64,u32>` → sorted lanes | **L5: decode, count, re-sort** (§8b T10) |
+
+**Is each loss necessary?**
+
+- **L1/L2: incomplete, not necessary.** The landing needs only "these owner rows were
+  replaced by those owner rows". F1 already holds that as a row range, and the destination
+  relation of every row is a function of its own predicate lane, so a mask per destination
+  over the owner's rows is the dissection. Pairs, `u64` keys and a sort are not needed. The
+  multiset difference earns one real thing: unchanged pairs cancel, so a closure is not
+  recomputed for them (`stage_closure`). That is a refinement a mask difference over the same
+  rows also gives.
+- **L3/L5: incomplete.** The order the substrate owns is the owner's row order: crate
+  order, append at the end. Value order is imposed by `refold`, and F4 sorts to match it.
+- **L4: incomplete.** It exists because the cube holds its own lanes (§8 T4). Borrowed lanes
+  leave nothing to log twice.
+- **Multiplicity: semantically open, not mechanically blocked.** Today one fixed fold applies
+  (ADD +1, RETIRE −1 floored at 0, per value). A call graph's two call sites with the same pair
+  stay two because they are two owner rows. A row-native landing keeps that by construction,
+  and a retire then names a row instead of decrementing a count. Whether another relation
+  should aggregate or dedupe is a property of its registered method. No registered method
+  declares it today: `BindStore::admit` gates only the `bag_count` read.
+- **Joined tuples:** the information to dissect them exists one step before it is thrown away.
+  `materialize_rows` holds each joined row as a pair of row positions `(i, ir)` into the two
+  relations' lanes (2107–2111), plus the bucket permutation `start`/`at`. Then `key()`
+  decodes them to global ids. Landing a join result needs those positions, the permutation and
+  the destination's class basis. `CubeLanes::lane_of` already maps a basis predicate to a lane.
+  It does not need the decoded `(u64,u64,u64)`.
+
+**Where the durable boundary sits (EXO-552).** The funnel ends at F7, the owner's lanes.
+Publication is downstream of the owner: a sealed cycle hands the owner's tiles to `MapLog` (§2,
+§7 step 1). That is where `Vec<u8>` appears (R0, `LaneValues::payloads`). EXO-552's findings
+(B3, append idempotency, retention) apply at that boundary, and only there. Nothing in F1–F8
+waits on publication or needs isolation from it: landing is resident and fire-and-forget, and
+durable completion is a later, separate fact.
+
+**Summary of loss points:**
+
+- **Funnel:** every loss is an incomplete use of the contract. None is a semantic
+  necessity.
+- **Glove:** the losses are the cube's private copy (§8 T1–T5).
+- **Durable boundary:** the payload copies R0–R3 (§3).
+- **Open by design:** only a relation's multiplicity rule (keep, aggregate or dedupe). It has
+  no registered home yet.
+
 ## OPEN
 
 - `RPOSS` unions three predicates with mixed orientation (`calls` reversed, `implements`
