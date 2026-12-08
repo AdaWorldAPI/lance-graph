@@ -282,6 +282,61 @@ impl ClassView for Fields {
     }
 }
 
+/// A view whose current fields are reordered after revision 1 (`[Path2,
+/// Path1]` now, `[Path1, Path2]` at revision 1).
+struct History {
+    now: Vec<FieldRef>,
+    then: Vec<FieldRef>,
+}
+impl ClassView for History {
+    fn fields(&self, class: ClassId) -> &[FieldRef] {
+        if class == lance_graph_dt64::view_class(USER) {
+            &self.now
+        } else {
+            &[]
+        }
+    }
+    fn fields_at(&self, class: ClassId, schema_rev: u32) -> Option<&[FieldRef]> {
+        (class == lance_graph_dt64::view_class(USER) && schema_rev == LANE_REV.0)
+            .then_some(self.then.as_slice())
+    }
+    fn template(&self, _class: ClassId) -> DisplayTemplate {
+        DisplayTemplate::Detail
+    }
+    fn dolce_category_id(&self, _class: ClassId) -> u8 {
+        0
+    }
+}
+
+/// The lanes' position table is built from the basis the store registered:
+/// the class's history at the lanes' revision, not its current fields. User 0
+/// sits at `[1, 0]`, so Path1 reads 1 and Path2 reads 0. Falsifier: a table
+/// built from the current fields, which reads Path2 at field 0.
+#[test]
+fn registered_lanes_follow_the_basis_at_the_registered_revision() {
+    let mut st = VersionStore::new();
+    let v = st.observe("ad", 0, observation()).unwrap();
+    let view = st.view(v).unwrap();
+    let p1 = FieldRef::new("dir:ouPath/1", "Path1");
+    let p2 = FieldRef::new("dir:ouPath/2", "Path2");
+    let history = History {
+        now: vec![p2.clone(), p1.clone()],
+        then: vec![p1, p2],
+    };
+    let lanes = DirLanes::new(&view, v, USER, READER).registered(&history);
+    let (bs, route) = store(&history, 2);
+    let b = bind(&bs, &history, &lanes, route, &[0, 1]).unwrap();
+    let row = (0..lanes.users_len() as u32)
+        .find(|&r| view.user_guid(UserOrdinal(r as u16)) == Some(user(0)))
+        .unwrap();
+    let at = |f| {
+        b.lane(&bs, &history, lanes.frames(), &lanes, f)
+            .unwrap()
+            .get(row)
+    };
+    assert_eq!((at(0), at(1)), (Some(1), Some(0)), "field 0 is Path1");
+}
+
 /// A path predicate outside 1..=16, or spelled another way, names no lane and
 /// is refused at bind; the spellings that do name one still bind. Falsifier: a
 /// lenient parser that maps `dir:ouPath/01` or `/17` onto a lane.
@@ -290,7 +345,6 @@ fn only_the_canonical_path_predicates_bind() {
     let mut st = VersionStore::new();
     let v = st.observe("ad", 0, observation()).unwrap();
     let view = st.view(v).unwrap();
-    let lanes = DirLanes::new(&view, v, USER, READER);
     for (iri, binds) in [
         ("dir:ouPath/1", true),
         ("dir:ouPath/16", true),
@@ -304,6 +358,7 @@ fn only_the_canonical_path_predicates_bind() {
             FieldRef::new("dir:userPrincipalName", "UPN"),
             FieldRef::new(iri, "path"),
         ]);
+        let lanes = DirLanes::new(&view, v, USER, READER).registered(&basis);
         let (bs, route) = store(&basis, 2);
         let r = bind(&bs, &basis, &lanes, route, &[F_UPN, 1]);
         if binds {

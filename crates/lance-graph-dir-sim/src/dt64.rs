@@ -177,6 +177,16 @@ pub struct Selected {
     pub axis: Axis,
 }
 
+/// The basis the store registered for `class` at `rev`: its history at that
+/// revision when the view keeps one, else its current basis. This is the
+/// lookup `BindStore::register` makes, so a lane table built from it names
+/// the same field at each position as the stored basis digest does.
+fn basis_at_rev<V: ClassView + ?Sized>(view: &V, class: u32, rev: SchemaRev) -> &[FieldRef] {
+    let concept = lance_graph_dt64::view_class(class);
+    view.fields_at(concept, rev.0)
+        .unwrap_or_else(|| view.fields(concept))
+}
+
 /// A version's users as a DT64 lane and selection source.
 pub struct DirLanes<'a, 's> {
     view: &'a View<'s>,
@@ -217,8 +227,7 @@ impl<'a, 's> DirLanes<'a, 's> {
     /// unbound.
     #[must_use]
     pub fn registered<V: ClassView + ?Sized>(mut self, view: &V) -> Self {
-        self.at = view
-            .fields(lance_graph_dt64::view_class(self.class))
+        self.at = basis_at_rev(view, self.class, LANE_REV)
             .iter()
             .map(|f| match f.predicate_iri.as_str() {
                 UPN_IRI => Some(F_UPN),
@@ -563,8 +572,7 @@ impl<'p> LicenseLanes<'p> {
     /// that now holds another code.
     #[must_use]
     pub fn registered<V: ClassView + ?Sized>(mut self, view: &V) -> Self {
-        self.at = view
-            .fields(lance_graph_dt64::view_class(self.class))
+        self.at = basis_at_rev(view, self.class, LICENSE_REV)
             .iter()
             .map(|f| {
                 self.planes
