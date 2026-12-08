@@ -1,0 +1,291 @@
+//! D-COGFLOW-0 native precursor — crate-internal witness (EXO-547).
+//!
+//! Runs INSIDE the crate so the composition borrows the resident Cube and
+//! MapTable through the existing `cube_and_table_mut` — no public API, no
+//! raw pointer. Review finding 1 (#2324): this is a test arrangement, not
+//! a production seam.
+//!
+//! ```text
+//! NODE  scan → restrict(col0, K)   ┐
+//!                                  ├─ join(col0, col0) → bag_count / join_size / support
+//! CALLS scan → restrict(col0, C)   ┘
+//! ```
+//!
+//! C = positions certified C::Causes lane 0 (external authority projection).
+//! K = internal candidates (CALLS subjects minus the certified position with
+//! the largest oracle degree) — each restriction independently falsifiable.
+//!
+//! Controls: independent row oracle compared as the COMPLETE count vector
+//! (zero semantics included), disable control per side, empty admitted
+//! population vs. execution-time refusal (ForeignView), wrong-basis UNBOUND
+//! finding, composition-wide workload: the CubeStats baseline is taken
+//! BEFORE add_set/scan/restrict/join. (A global-allocator allocation window
+//! is impossible under this crate's `#![forbid(unsafe_code)]`; the workload
+//! claim is therefore limited to the Cube counters, stated not generalized.)
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+
+use lance_graph_contract::epistemic_state5::{
+    Certification3 as C, Epi5Declarations, Epi5Reading,
+};
+use lance_graph_contract::rail_geometry::RailAxis;
+use lance_graph_xlog::cube::{Cube, CubeRefusal, CubeStats};
+use lance_graph_dt64::dr::MapTable;
+
+use crate::certificate::{self, Certificate};
+use crate::graph::{CALLS, NODE};
+use crate::Codegraph;
+
+const CLASS: u16 = 0x0F0F;
+const RAIL: RailAxis = RailAxis::Taxonomy;
+
+fn data(sub: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/data")
+        .join(sub)
+}
+
+fn decls() -> Epi5Declarations {
+    let mut d = Epi5Declarations::new();
+    d.declare(CLASS, RAIL, Epi5Reading::default());
+    d
+}
+
+fn certs(name: &str) -> Vec<Certificate> {
+    certificate::open(&data("certificate"), name).expect("census")
+}
+
+/// Bits of a position mask, as positions.
+fn positions(mask: &[u64]) -> Vec<u32> {
+    let mut out = Vec::new();
+    for (w, &bits) in mask.iter().enumerate() {
+        for b in 0..64 {
+            if bits >> b & 1 == 1 {
+                out.push((w * 64 + b) as u32);
+            }
+        }
+    }
+    out
+}
+
+/// (subject_pos, object_pos) for every CALLS_RESOLVED row — independent
+/// oracle input through the public row API only.
+fn calls_rows(g: &Codegraph) -> Vec<(u32, u32)> {
+    let mut rows = Vec::new();
+    for r in 0..g.rows() {
+        if g.row_predicate(r) == "CALLS_RESOLVED" {
+            rows.push((
+                g.pos(g.row_subject(r)).expect("subject resolves"),
+                g.pos(g.row_object(r)).expect("object resolves"),
+            ));
+        }
+    }
+    rows
+}
+
+/// The native gated fold over the resident cube, both restrictions on their
+/// join columns. The stats baseline is taken BEFORE any composition op
+/// (review finding 2). Borrows cube + table together through the existing
+/// crate-internal accessor — no public seam.
+fn gated_fold(
+    g: &mut Codegraph,
+    k: &[u32],
+    c: &[u32],
+) -> (Vec<i64>, i128, Vec<u64>, CubeStats) {
+    let (cube, table) = g.cube_and_table_mut();
+    let before = cube.stats();
+    let (counts, size, support) = fold_inner(cube, table, k, c).expect("fold");
+    let after = cube.stats();
+    (
+        counts,
+        size,
+        support,
+        CubeStats {
+            programs: after.programs - before.programs,
+            rows_materialized: after.rows_materialized - before.rows_materialized,
+            relations_added: after.relations_added - before.relations_added,
+        },
+    )
+}
+
+fn fold_inner(
+    cube: &mut Cube,
+    table: &MapTable,
+    k: &[u32],
+    c: &[u32],
+) -> Result<(Vec<i64>, i128, Vec<u64>), CubeRefusal> {
+    let c_set = cube.add_set(table, c)?;
+    let k_set = cube.add_set(table, k)?;
+    let node = cube.scan(NODE)?;
+    let node_k = cube.restrict(node, 0, k_set)?;
+    let calls = cube.scan(CALLS)?;
+    let calls_c = cube.restrict(calls, 0, c_set)?;
+    let join = cube.join(node_k, 0, calls_c, 0)?;
+    let counts = cube.bag_count(table, join)?;
+    let size = cube.join_size(table, join)?;
+    let support = cube.support(table, join)?;
+    Ok((counts, size, support))
+}
+
+#[test]
+fn native_precursor_certified_restriction_over_join_column() {
+    let mut g = Codegraph::open(&data("certificate_store/main")).expect("store");
+    g.attach_certificates(certs("kaf1_main")).expect("attach");
+
+    // --- the authority projection C ---
+    let certified_mask = g
+        .certified(&decls(), CLASS, RAIL, 0, C::Causes)
+        .expect("declared");
+    let certified: Vec<u32> = positions(&certified_mask)
+        .into_iter()
+        .filter(|&p| g.symbol(p).is_some())
+        .collect();
+    assert_eq!(certified.len(), 4, "KAF-1 fixture: four Causes writers");
+
+    // --- the oracle, before any cube work ---
+    let rows = calls_rows(&g);
+    let subjects: BTreeSet<u32> = rows.iter().map(|&(s, _)| s).collect();
+    let oracle_multiplicity: BTreeMap<u32, i64> =
+        rows.iter().fold(BTreeMap::new(), |mut m, &(s, _)| {
+            *m.entry(s).or_insert(0) += 1;
+            m
+        });
+    let oracle_total: i128 = oracle_multiplicity
+        .iter()
+        .filter(|(p, _)| certified.contains(p))
+        .map(|(_, &c)| c as i128)
+        .sum();
+    assert!(oracle_total > 0, "positive control: oracle sees CALLS rows");
+
+    // --- K: CALLS subjects minus the certified position p* with the
+    // largest oracle degree — both restrictions independently falsifiable.
+    let p_star = *certified
+        .iter()
+        .max_by_key(|&&p| oracle_multiplicity.get(&p).copied().unwrap_or(0))
+        .expect("a certified position");
+    let star_degree = oracle_multiplicity.get(&p_star).copied().unwrap_or(0);
+    assert!(
+        star_degree > 0,
+        "p* must itself carry multiplicity, otherwise K is vacuous"
+    );
+    let k: Vec<u32> = subjects.iter().copied().filter(|&p| p != p_star).collect();
+    let k_full: Vec<u32> = subjects.iter().copied().collect();
+    let expected_total = oracle_total - star_degree as i128;
+
+    // --- positive path, measured across the whole composition (the stats
+    // baseline inside gated_fold precedes add_set/scan/restrict/join) ---
+    let (counts, size, support, stats) = gated_fold(&mut g, &k, &certified);
+
+    let native_total: i128 = counts.iter().map(|&c| c as i128).sum();
+    assert_eq!(
+        native_total, expected_total,
+        "terminal fold equals independent oracle under (K \\ p*) ∩ C"
+    );
+    assert_eq!(size, native_total, "join_size agrees with bag_count");
+
+    // --- FULL count-vector oracle (review finding 3): every position,
+    // zero semantics included. Padding beyond the position space must be
+    // zero in both vectors. ---
+    let mut oracle_vec = vec![0i64; counts.len()];
+    for (&p, &c) in &oracle_multiplicity {
+        if certified.contains(&p) && p != p_star {
+            oracle_vec[p as usize] = c;
+        }
+    }
+    assert_eq!(
+        counts, oracle_vec,
+        "complete count vector equals the position-wise oracle, zeros included"
+    );
+
+    // --- support: exactly the oracle's admitted subject positions ---
+    let support_pos: BTreeSet<u32> = positions(&support).into_iter().collect();
+    let oracle_pos: BTreeSet<u32> = oracle_multiplicity
+        .iter()
+        .filter(|(&p, &c)| certified.contains(&p) && p != p_star && c > 0)
+        .map(|(&p, _)| p)
+        .collect();
+    assert_eq!(
+        support_pos, oracle_pos,
+        "support admits exactly the oracle's subject positions, position-wise"
+    );
+
+    // --- disable control, external side: C replaced by K → all candidates
+    // admitted. The certified restriction gates the fold.
+    let (ungated_counts, ..) = gated_fold(&mut g, &k, &k);
+    let ungated: i128 = ungated_counts.iter().map(|&c| c as i128).sum();
+    let ungated_oracle: i128 = rows.iter().filter(|&&(s, _)| s != p_star).count() as i128;
+    assert_eq!(ungated, ungated_oracle, "ungated fold matches ungated oracle");
+    assert!(
+        ungated > expected_total,
+        "disable control (external): {ungated} > {expected_total} — C gates the fold"
+    );
+
+    // --- disable control, internal side: K = all subjects (p* restored).
+    let (kfull_counts, ..) = gated_fold(&mut g, &k_full, &certified);
+    let kfull: i128 = kfull_counts.iter().map(|&c| c as i128).sum();
+    assert_eq!(
+        kfull, oracle_total,
+        "full-K fold matches the full oracle ({} rows)",
+        rows.len()
+    );
+    assert!(
+        kfull > expected_total,
+        "disable control (internal): {kfull} > {expected_total} — K gates the fold"
+    );
+
+    // --- empty admitted population is NOT an authority refusal ---
+    let empty: Vec<u32> = Vec::new();
+    let (empty_counts, empty_size, ..) = gated_fold(&mut g, &k_full, &empty);
+    assert!(
+        empty_counts.iter().all(|&c| c == 0) && empty_size == 0,
+        "empty admitted population folds to zero rows — a valid answer, not a refusal"
+    );
+
+    // --- execution-time refusal: a view minted by a DIFFERENT resident
+    // cube is refused at the terminal (ForeignView), not silently answered.
+    let mut other = Codegraph::open(&data("certificate_store/main")).expect("store");
+    let foreign_view = {
+        let calls = other.cube_mut().scan(CALLS).expect("scan");
+        let node = other.cube_mut().scan(NODE).expect("scan");
+        other.cube_mut().join(node, 0, calls, 0).expect("join")
+    };
+    let refused = g.cube().bag_count(g.table(), foreign_view);
+    assert!(
+        matches!(refused, Err(CubeRefusal::ForeignView)),
+        "foreign cube's view is refused at execution time: {refused:?}"
+    );
+
+    // --- wrong basis: independently declared basis, identical reading,
+    // projects the SAME positions. UNBOUND axis, named not bridged (#2323).
+    let mut other_decls = Epi5Declarations::new();
+    other_decls.declare(0xBEEF, RAIL, Epi5Reading::default());
+    let other_mask = g
+        .certified(&other_decls, 0xBEEF, RAIL, 0, C::Causes)
+        .expect("readable under second basis");
+    let other: Vec<u32> = positions(&other_mask)
+        .into_iter()
+        .filter(|&p| g.symbol(p).is_some())
+        .collect();
+    assert_eq!(other, certified, "same bits, different basis — UNBOUND named");
+
+    // --- workload of the complete positive path, reported as measured ---
+    assert_eq!(
+        stats.rows_materialized, 0,
+        "no rows materialized across the whole composition (Cube counters)"
+    );
+    assert!(
+        stats.programs > 0,
+        "native programs ran ({})",
+        stats.programs
+    );
+    println!(
+        "positive path: programs={}, rows_materialized={}",
+        stats.programs, stats.rows_materialized
+    );
+    println!(
+        "oracle total={oracle_total}, gated={expected_total} (p*={p_star}, degree={star_degree})"
+    );
+    println!("ungated={ungated}, full-K={kfull}, empty=0, foreign view refused");
+    println!("full-vector oracle equality: {}", counts == oracle_vec);
+}
