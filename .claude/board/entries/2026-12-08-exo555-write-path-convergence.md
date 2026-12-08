@@ -211,11 +211,40 @@ again. The Cube's private base + log exists partly to keep its own row order sta
    `(cube·rel, generation·Δlen)`. Identity then belongs to the owner, and T5 is no longer
    needed: readers borrow from the owner directly.
 4. The incremental-closure delta is read from the owner's mutation (dropped and appended row
-   ranges), not from a second log. T6's write path goes; `stage_closure`'s semantics stay.
+   ranges), not from a second stored log. `stage`/`check_commit` (address resolution, see 8b)
+   and `stage_closure`'s semantics stay; only the second stored copy of the landed edges goes.
 
 Acceptance for each: every existing cube and codegraph oracle unchanged; the bytes the cube
 holds after `open` measured as zero lane bytes for codegraph (planes/mults excepted, built on
 first read); a disable run that re-introduces the copy shows it.
+
+### 8b. The funnel: what the landing resolves today
+
+§8 reads the glove (lanes presented as tuples). The other direction, a contribution landing
+in the lanes, is asymmetric: an inbound tuple may carry contributions to several native
+addresses, with their own multiplicity and order. The four questions, against code
+(`xlog/src/wide.rs` 415–517, `cube.rs` stage/commit, codegraph `edges_of`/`commit_refresh`):
+
+| question | what exists | where |
+|---|---|---|
+| which contribution → which destination lane | **dissection happens before the cube**, in the producer: one owner row with `pred = calls` lands in `CALLS`, `RCONF` and `RPOSS`; the cube is handed `(RelId, EdgeOp, src, dst)` already split | `edges_of` 391–411; `stage` 1798– |
+| which native address | **a coordinate per value, no row.** `coord_in` resolves each id to its coordinate under the staged layout and refuses renumbering. The contribution targets no owner row: the log is keyed by the `(src, dst)` VALUE | `stage` → `coord_in` 977–997; `DeltaLog` 418–423 |
+| multiplicity: repeat, aggregate or dedupe | **one fixed rule, not a registered method**: ADD +1, RETIRE −1 floored at 0, counted per `(src, dst)` value (`fold_counts`, pinned by `refold_is_a_multiset`). A retire removes "one occurrence" without naming which: of two call sites with the same pair, which one left is not recorded. `BindStore::admit` gates only the `bag_count` read (§8), never a landing | `wide.rs` 474–495, 697–711 |
+| order | append order = version order in the log; `commit` logs in the given order. **`refold` then re-sorts into ascending `(src, dst)`** through a `BTreeMap`, so the base's row order after a refold is value order, not arrival order and not the owner's order | `wide.rs` 502–517 |
+
+Consequences for §8:
+
+- **T6 is corrected.** `stage`/`check_commit` IS the funnel's address resolution (layout
+  extension, refusal before mutation, the order of a batch) and stays. What is redundant is
+  only the landed result stored twice: once in the cube's log, once in the owner's lanes.
+- **T10 (new): `refold`** decodes every pair into a `u64` key, counts in a `BTreeMap`, and
+  re-materializes sorted lanes. That is the "sort decoded rows" pattern the substrate refuses
+  (row order belongs to the owner's coordinates). It is explicit-only (codegraph `refold`
+  1073–1081), not on a query path.
+- **The open landing questions are semantic, not mechanical:** whether a contribution names
+  an owner row (and so a retire names which occurrence) or only a value; and whether the
+  repeat/aggregate/dedupe rule belongs to the method registered for the relation rather than
+  to one fixed fold. Neither is decided here.
 
 ## OPEN
 
