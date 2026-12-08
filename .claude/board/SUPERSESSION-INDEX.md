@@ -62,9 +62,9 @@ coverage instead.
 | `ResonanceDto` | REPURPOSE | `PerturbationDto` | 2 | 12 | 7 |
 | `BindSpace` | RETIRE | — | 71 | 49 | 42 |
 | `CollapseGateEmission` | RETIRE | — | 5 | 14 | 12 |
-| `ThinkingStyle` | RETIRE-toward-contract | — | 53 | 29 | 25 |
+| `ThinkingStyle` | RETIRE-toward-contract | — | 53 | 31 | 27 |
 
-## Table 2 — plans naming a ruled symbol without citing the ruling (78)
+## Table 2 — plans naming a ruled symbol without citing the ruling (80)
 
 Route is **mechanical triage, not a verdict**: `ARCHIVE?` = the plan's own status says
 it shipped; `RESCOPE` = it targets a symbol marked RETIRE; `READ` = neither signal fires
@@ -131,6 +131,8 @@ a licence to act on it.
 | **RESCOPE** | `rung-ladder-grounding-v1` | `CollapseGateEmission`, `GateState` | PROPOSAL (the most-obvious first grounding p | 0/4 |
 | **RESCOPE** | `rung-persona-orchestration-v1` | `BindSpace`, `ThinkingStyle` | PROPOSAL (sibling to `rung-mul-grounding-v1` | 2/9 |
 | **RESCOPE** | `streaming-arm-nars-discovery-v1` | `BindSpace`, `CollapseGateEmission` | PROPOSAL / integration plan. Spec only; **no | 0/20 |
+| **RESCOPE** | `2026-11-14-cognitive-teacher-abcd-protocol-v1` | `ThinkingStyle` | PROPOSAL / NOT RUN. D-ids: D-DYNBAG-0, D-MET | 2/3 |
+| **RESCOPE** | `2026-11-14-cognitive-teacher-method-bag-mindmap-v1` | `ThinkingStyle` | PROPOSED · DOCS ONLY · 2026-11-14. **Owner:* | 1/2 |
 | **RESCOPE** | `3DGS-4x4-cognitive-shader-integration-plan` | `BindSpace` | — | 0/0 |
 | **RESCOPE** | `3DGS-neuronal-network-4x4-plan` | `BindSpace` | — | 0/0 |
 | **RESCOPE** | `a3-carrier-v1` | `ThinkingStyle` | — | 0/1 |
@@ -159,6 +161,6 @@ a licence to act on it.
 | **RESCOPE** | `unified-soa-rubikon-integration-v1` | `BindSpace` | — | 1/8 |
 
 - **ARCHIVE?**: 0
-- **RESCOPE**: 57
+- **RESCOPE**: 59
 - **READ**: 21
 - ruled symbols tracked: 14
