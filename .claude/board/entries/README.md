@@ -25,11 +25,12 @@ index row, (3) no duplicate entry id. Checks 1 and 2 are deliberately
 opposite directions; the stranding this convention prevents shows up in
 exactly one of them, never both.
 
-755 entries, 2026-08-06 .. 2026-12-08.
+756 entries, 2026-08-06 .. 2026-12-08.
 
 | date | entry id | finding | file |
 |---|---|---|---|
 | 2026-12-08 | `exo555-write-path-convergence` |  | [2026-12-08-exo555-write-path-convergence.md](2026-12-08-exo555-write-path-convergence.md) |
+| 2026-12-08 | `exo555-commuting-witness` |  | [2026-12-08-exo555-commuting-witness.md](2026-12-08-exo555-commuting-witness.md) |
 | 2026-12-08 | `exo469-positional-lanes` |  | [2026-12-08-exo469-positional-lanes.md](2026-12-08-exo469-positional-lanes.md) |
 | 2026-12-08 | `D-COGFLOW-0-P1-WITNESS` |  | [2026-12-08-d-cogflow0-p1-prepared-view-fold.md](2026-12-08-d-cogflow0-p1-prepared-view-fold.md) |
 | 2026-12-08 | `D-COGFLOW-0` |  | [2026-12-08-d-cogflow0-p1-leafwise-composition.md](2026-12-08-d-cogflow0-p1-leafwise-composition.md) |
