@@ -155,8 +155,78 @@ through an existing primitive:
 
 H stays. Steps 2–4 change no published byte if step 4's hash check holds; that is the falsifier.
 
+## 8. The virtual tuple bag: #2160 and `xlog::cube` read together
+
+Read at `origin/main` `719c575`: `crates/lance-graph-xlog/src/cube.rs` (lines 500–1510,
+1560–1620, 1780–1975, 2040–2240), `cube/lend.rs` (whole file), and the one production
+constructor, `lance-graph-codegraph/src/graph.rs` (`edges_of` 382–417, `open` 582–660,
+`commit_refresh` 955–1081). `cube/body.rs` and `cube/prepared.rs` were not read.
+
+**How the pieces compose (VERIFIED-IN-CODE):**
+
+| concept | where it lives | what it is |
+|---|---|---|
+| tuple | row `i` of a relation: `cols[0][i] : cols[1][i]` (`lend.rs:3-4`) | a position in two lanes, read in place; no pair is built |
+| bag multiplicity | the same pair at two row positions | counted by `GroupReduce Count` (`program_degrees_under` 1255–1281); `mults` (1226–1246) keeps it at law address `x·n+y`; `planes` (1068–1085) keeps presence only |
+| tuple identity | row ordinal under `rel_space(rel)` = `(cube·rel, generation·Δlen)` (1353–) | moves with every logged edge and refold, so a binding over an old row order is refused |
+| register addressing | local position, or wide `ordinal·256+local` on a tiled cube (`coord` 947–959) | the cube's frame is re-checked by every terminal (`check_frame` 934–942) |
+| ClassView carving | `CubeLanes::lane_of` maps the class basis `FieldRef::predicate_iri` to lane 0 or 1 (`lend.rs:79-99`) | the class view names the columns; `borrow` lends the lane, `borrow_presence` lends `live` |
+| registered operation | `bag_count_view_admitted` (1412–1467) | residency, frame currency (caller and cube), rel-space check, `BindStore::admit(MethodRef)`, shape check, then the existing `bag_count`: no copy |
+
+So the relational model is already the bag over lanes: `support`, `bag_count`, `join_size`,
+`column_counts`, `reach` and `closure` answer from counts and masks, and `materialize_rows`
+(2062–2117) is the one place rows are built, for a caller that downloads them. `join_size`
+gives that row count without building one.
+
+**Where it departs from the diagram (SoA owns → `borrow_all` → bag → Cube).** The Cube does
+not borrow from the owner. It copies tuples in, owns the copy, and lends the copy out:
+
+| # | materialization | site | semantically required? |
+|---|---|---|---|
+| T1 | each relation built as `Vec<(u32,u32)>` from the owner's `subject`/`pred`/`object` lanes, one vec per predicate | codegraph `edges_of` 382–417 | **No.** A predicate's rows are a selection of the owner's rows. `Rel` already carries a presence plane (`live`, built `all_live` today) that can hold that selection |
+| T2 | reverse relations (`RCONF` = `CALLS` with its columns swapped) stored as separate copies | `edges_of` 395–396 | **No** for a pure swap. `join` takes `lcol`/`rcol` and the plane is read with `PairDir`, so a swap is a parameter, not data |
+| T3 | `NODE` = the diagonal `(p,p)` for every position, stored | `open` 609 | **No.** It is the identity over the map: derivable from `n` |
+| T4 | `rel_with` copies the tuple slices into the cube's own `cols` after a map lookup per id | cube 2172–2198 | **Only the placement is.** Global → local is the one inversion the substrate allows, and its output is a position table. In codegraph, coordinate == position == global id (`open` 612–615), so the placement is the identity and the copy carries nothing |
+| T5 | `CubeLanes` lends the cube's copied lanes through `LaneSource` | `lend.rs` | Inverted direction. Under one owner the Cube is a borrower; the owner's own `LaneSource` lends |
+| T6 | `DeltaLog` per relation, `add_edge`/`stage`/`commit`, merged on read by `refold` | cube 1582–2049 | **The semantic need is real; the carrier is a duplicate.** `commit_refresh` writes the same change twice: into the cube's log (1007) and into the owner's lanes (`drop_crate` + `append`, 1034–1035). Incremental closure needs to know which rows changed, and the owner's mutation (a dropped crate's rows plus an appended range) already says that |
+| T7 | `planes` (presence bit matrix), `mults` (`n²` counts) | 1068–1085, 1226–1246 | **Yes**, as physical encodings of the same bag: `reach` needs row-addressed adjacency, and a free-column restriction needs multiplicity at the law address. Both are caches keyed to `rel_space` and dropped on every change. They own no fact the lanes do not hold |
+| T8 | `eval`/`set_mask`/`support` return `Vec<u64>` masks | 646–697, 1285 | Yes: terminal answers, not inputs. The doc says no computed mask crosses a terminal |
+| T9 | `materialize_rows` builds `Vec<(u64,u64,u64)>` | 2062–2117 | Only when a caller asks to download rows; every count answer has a terminal that builds none |
+
+**One real constraint, already handled by #2160.** The owner's row order is not stable:
+`drop_crate` + `append` moves a crate's rows to the end. A borrowed bag therefore cannot keep
+row ordinals across an owner mutation. That is what `CoordSpace` and the frame checks in
+`borrow_all_at` already express: the space moves, an old binding is refused, the reader binds
+again. The Cube's private base + log exists partly to keep its own row order stable instead.
+
+**Convergence (proposal; nothing built, no new representation):**
+
+1. A relation is two borrowed owner lanes plus a presence mask (the predicate selection), bound
+   through `LaneBinding::borrow_all_at` under the current frame. `Rel` keeps its shape, but its
+   columns become borrows when the owner's lanes already hold placed coordinates (codegraph),
+   and the one position table when they hold global ids. T1, T3 and T4's copy go.
+2. Column order is a parameter (`lcol`/`rcol`, `PairDir`), never a stored copy. T2 goes for pure
+   swaps.
+3. The cube's relation space is the owner's `CoordSpace` from the binding, not
+   `(cube·rel, generation·Δlen)`. Identity then belongs to the owner, and T5 is no longer
+   needed: readers borrow from the owner directly.
+4. The incremental-closure delta is read from the owner's mutation (dropped and appended row
+   ranges), not from a second log. T6's write path goes; `stage_closure`'s semantics stay.
+
+Acceptance for each: every existing cube and codegraph oracle unchanged; the bytes the cube
+holds after `open` measured as zero lane bytes for codegraph (planes/mults excepted, built on
+first read); a disable run that re-introduces the copy shows it.
+
 ## OPEN
 
+- `RPOSS` unions three predicates with mixed orientation (`calls` reversed, `implements`
+  forward, `may` reversed, plus the dynamic row) into one relation (`edges_of` 395–411). A
+  union of differently oriented selections is not one pair of borrowed lanes. Either the
+  terminals take a union of views, or this one relation stays a position table. Not decided.
+- `cube/body.rs` and `cube/prepared.rs` not read; whether body restrictions or prepared
+  operands hold a further copy is unchecked.
+- Whether the Cube should carry a lifetime on the owner (borrowed `Rel`) or rebind per
+  terminal. This is an API question for the xlog owner, not answered here.
 - Whether `MapLog` is the convergence target, or whether the `MailboxSoA` → `BatchWriter` →
   `seal_cycle` path (no production caller) should be retired. Not decided here.
 - Restart overlap (two processes over one store) as a deployment fact: not found in code.
