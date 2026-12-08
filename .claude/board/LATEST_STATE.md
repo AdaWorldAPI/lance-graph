@@ -1,4 +1,4 @@
-## 2026-12-08 — Positional lanes: no string on the bind or check path; `lance-graph-mailbox-lanes` retired (EXO-469, in PR)
+## 2026-12-08 — Positional lanes: no string on the bind or check path; `lance-graph-mailbox-lanes` kept, positional (EXO-469, in PR)
 
 ### Current Contract Inventory — net delta
 
@@ -7,7 +7,7 @@
 - `lance-graph-report::AbiLanes`: no lifetime, no `Catalog`; `unwitnessed(class, rev, fields: Vec<Option<FieldId>>, batch, scope)` (test-only, as before).
 - `lance-graph-xlog::cube::CubeLanes::new(cube, table, rel, class, rev, fields: [u8; 2], scope)`; `lance-graph-intake` `Owner` holds no IRIs (field `k` is lane `k`).
 - `lance-graph-dir-sim`: `DirLanes::registered(&view)` and `LicenseLanes::registered(&view)` resolve a non-default basis once at construction. `quack-boundary-lab::Source::registered(&View)` likewise.
-- Crate `lance-graph-mailbox-lanes` is REMOVED (workspace member and the only outside dependent, `virtual-address-lab/tests/mailbox_method.rs`). Its `act` / `apply` / `cascade` / `when` / `coords` / `MailboxLanes` have no replacement; see the D-VAS rows.
+- `lance-graph-mailbox-lanes`: new `ColumnMap` (`new`, `register(view, class, rev)`, `column(class, rev, field)`), field position -> mailbox column resolved once at registration. `MailboxLanes::new(published, scope, &ColumnMap)`, `MailboxLanes::map()`; `ActContext` gains `map`. Retirement of the crate is split out to its own PR.
 - Entry: [2026-12-08-exo469-positional-lanes](entries/2026-12-08-exo469-positional-lanes.md).
 
 ## 2026-12-05 — Revert of #2315: `polyfill_family` and the ONNX address move are withdrawn

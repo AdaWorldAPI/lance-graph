@@ -1,6 +1,6 @@
 # Retire lance-graph-mailbox-lanes; DT64 lanes keyed by position, not by string
 
-**Status:** Next steps 1–4 IN PR (2026-12-08, branch `claude/exo469-positional-lanes`, entry `2026-12-08-exo469-positional-lanes.md`). Step 5 (xlog-cube, xlog repo) OPEN: no push access from this session.
+**Status:** Next steps 1, 2 and 4 IN PR; step 3 (retire mailbox-lanes) split to its own PR, the crate made positional instead (2026-12-08, branch `claude/exo469-positional-lanes`, entry `2026-12-08-exo469-positional-lanes.md`). Step 5 (xlog-cube, xlog repo) OPEN: no push access from this session.
 
 DECISION: EXO-469 (lance-graph · Decisions).
 
