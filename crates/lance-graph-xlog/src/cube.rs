@@ -1874,6 +1874,23 @@ impl Cube {
         Ok(())
     }
 
+    /// Refuses [`CubeRefusal::SpaceExhausted`] when any relation's log,
+    /// grown by its staged operation count, would leave the packed
+    /// coordinate domain. The one capacity preflight: [`Cube::check_commit`]
+    /// runs it so a caller that must know the outcome in advance (the graph
+    /// advancing its table, then committing with no error path left) sees
+    /// the refusal BEFORE it advances; [`Cube::commit`] runs the same check
+    /// on the same counts before its own no-refusal line, so an accepted
+    /// preflight cannot be refused there.
+    fn check_log_capacity(&self, grows: &[(RelId, usize)]) -> Result<(), CubeRefusal> {
+        for &(rel, more) in grows {
+            if !log_has_room(self.delta_len(rel), more) {
+                return Err(CubeRefusal::SpaceExhausted { rel });
+            }
+        }
+        Ok(())
+    }
+
     /// The checks [`Cube::commit`] makes, for a caller that must know the
     /// outcome before it advances the [`MapTable`] the commit frame is sealed
     /// from. `grown` is the map the caller will install for the grown tile
@@ -1887,17 +1904,16 @@ impl Cube {
     ) -> Result<(), CubeRefusal> {
         self.check_batch(staged)?;
         match (&staged.grown, grown) {
-            (None, None) => Ok(()),
+            (None, None) => {}
             (Some(g), Some((t, m))) if g.tile == t && g.is(m.view()) => {
-                if self.tiles.contains(&t) {
-                    Ok(())
-                } else {
-                    Err(CubeRefusal::FrameMismatch(t))
+                if !self.tiles.contains(&t) {
+                    return Err(CubeRefusal::FrameMismatch(t));
                 }
             }
-            (Some(g), _) => Err(CubeRefusal::FrameMismatch(g.tile)),
-            (None, Some((t, _))) => Err(CubeRefusal::FrameMismatch(t)),
+            (Some(g), _) => return Err(CubeRefusal::FrameMismatch(g.tile)),
+            (None, Some((t, _))) => return Err(CubeRefusal::FrameMismatch(t)),
         }
+        self.check_log_capacity(&batch_growth(staged))
     }
 
     /// Applies a batch [`Cube::stage`] accepted. Every check runs before
@@ -1939,18 +1955,9 @@ impl Cube {
         }
         // Space domain: the batch grows every touched relation's log; the
         // packed coordinate stays injective only while the resulting length
-        // stays below 2³². Checked per relation BEFORE the no-refusal line.
-        for rel in staged
-            .ops
-            .iter()
-            .map(|o| o.0)
-            .collect::<std::collections::BTreeSet<_>>()
-        {
-            let more = staged.ops.iter().filter(|o| o.0 == rel).count();
-            if !log_has_room(self.delta_len(rel), more) {
-                return Err(CubeRefusal::SpaceExhausted { rel });
-            }
-        }
+        // stays below 2³². The same preflight [`Cube::check_commit`] runs,
+        // so a batch that pre-checked `Ok` cannot be refused here.
+        self.check_log_capacity(&batch_growth(&staged))?;
         // ---- no refusal below ----
         if staged.grown.is_some() {
             self.n = staged.n;
@@ -2184,6 +2191,17 @@ fn log_has_room(len: usize, more: usize) -> bool {
     (len as u64).saturating_add(more as u64) < SPACE_PACK
 }
 
+/// A staged batch's per-relation operation counts, sorted by relation:
+/// what [`Cube::check_log_capacity`] measures against each log's remaining
+/// room. One pass over the batch, one entry per touched relation.
+fn batch_growth(staged: &StagedEdges) -> Vec<(RelId, usize)> {
+    let mut counts = std::collections::BTreeMap::<RelId, usize>::new();
+    for &(rel, _, _, _) in &staged.ops {
+        *counts.entry(rel).or_insert(0) += 1;
+    }
+    counts.into_iter().collect()
+}
+
 /// Whether a base generation can advance once more and stay inside the
 /// packed domain (the next generation must stay below 2³²).
 fn generation_has_room(generation: u64) -> bool {
@@ -2316,7 +2334,9 @@ mod refold_tests {
 
 #[cfg(test)]
 mod space_packing_tests {
-    use super::{generation_has_room, log_has_room, Cube, CubeRefusal, SPACE_PACK};
+    use super::{
+        batch_growth, generation_has_room, log_has_room, Cube, CubeRefusal, EdgeOp, SPACE_PACK,
+    };
     use lance_graph_dt64::dr::{LocalMap, MapTable, Width};
 
     const TILE: u32 = 5;
@@ -2388,5 +2408,79 @@ mod space_packing_tests {
             (SPACE_PACK - 1) * SPACE_PACK,
             "generation at the boundary, empty log: exact, no wrap"
         );
+    }
+
+    /// The commit preflight refuses capacity exhaustion at the exact
+    /// boundary, without allocating the entries: the check is arithmetic on
+    /// the log's length and the batch's count. With an empty log a batch of
+    /// 2³²−1 ops is the largest that still packs (positive boundary); at
+    /// 2³² the coordinate would wrap and the preflight refuses.
+    #[test]
+    fn the_commit_preflight_refuses_at_the_log_boundary() {
+        let t = table();
+        let cube = Cube::new(&t, &t.seal(), TILE, &[&edges()]).unwrap();
+        assert_eq!(
+            cube.check_log_capacity(&[(0, (SPACE_PACK - 1) as usize)]),
+            Ok(()),
+            "one below the modulus the batch still packs"
+        );
+        assert_eq!(
+            cube.check_log_capacity(&[(0, SPACE_PACK as usize)]),
+            Err(CubeRefusal::SpaceExhausted { rel: 0 }),
+            "at the modulus the packed coordinate would wrap"
+        );
+    }
+
+    /// An already logged operation counts against the preflight: with one
+    /// entry in the log the boundary moves down by one, and the refusal
+    /// changes nothing — the log keeps its entry.
+    #[test]
+    fn a_logged_edge_counts_against_the_preflight_boundary() {
+        let t = table();
+        let mut cube = Cube::new(&t, &t.seal(), TILE, &[&edges()]).unwrap();
+        cube.add_edge(&t, 0, 101, 111).unwrap();
+        assert_eq!(
+            cube.check_log_capacity(&[(0, (SPACE_PACK - 2) as usize)]),
+            Ok(())
+        );
+        assert_eq!(
+            cube.check_log_capacity(&[(0, (SPACE_PACK - 1) as usize)]),
+            Err(CubeRefusal::SpaceExhausted { rel: 0 }),
+            "the logged entry plus 2³²−1 more reaches the modulus"
+        );
+        assert_eq!(cube.delta_len(0), 1, "a refusal changes nothing");
+    }
+
+    /// The batch the preflight measures is counted per relation in one
+    /// pass, and a batch inside the domain passes the full preflight and
+    /// commits — the contract `Codegraph::commit_refresh` relies on: an
+    /// accepted `check_commit` cannot be refused by `commit`.
+    #[test]
+    fn check_commit_and_commit_share_the_capacity_check() {
+        let t = table();
+        let e2: Vec<(u32, u32)> = (0..10u32)
+            .map(|i| (105 + (i * 3) % 11, 115 + (i * 7) % 9))
+            .collect();
+        let mut cube = Cube::new(&t, &t.seal(), TILE, &[&edges(), &e2]).unwrap();
+        let staged = cube
+            .stage(
+                &t,
+                None,
+                &[
+                    (0, EdgeOp::Add, 100, 110),
+                    (1, EdgeOp::Add, 101, 111),
+                    (1, EdgeOp::Retire, 102, 112),
+                ],
+            )
+            .unwrap();
+        assert_eq!(
+            batch_growth(&staged),
+            vec![(0, 1), (1, 2)],
+            "one count per touched relation, sorted"
+        );
+        assert_eq!(cube.check_commit(&staged, None), Ok(()));
+        let f = t.seal();
+        assert_eq!(cube.commit(&t, &f, staged), Ok(()));
+        assert_eq!((cube.delta_len(0), cube.delta_len(1)), (1, 2));
     }
 }

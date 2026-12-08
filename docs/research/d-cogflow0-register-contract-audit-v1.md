@@ -53,7 +53,8 @@ round-2 fixes (`f865cd1e`); the table below is the current head.
 | DR class routing | Checked (`current_route`) | **Not applicable to a native fold** — the view composes resident relations, not routed classes. See §5: becomes a caller precondition where class applicability is *required by the caller*. |
 | Registered class basis | Checked (digest compare) | **Checked for the method** (`admit` verifies the full reference chain); **not tied to the view's operands** — §4. |
 | Field-to-lane mapping | Checked per field | **Not applicable / UNBOUND for operand correspondence** — §4. |
-| Scope / authorization | Not checked by `borrow_all_at` either | **Caller-owned** (unchanged design decision; the borrow contract never checked authorization). |
+| Bound scope | **Checked** (`check_bound` → `admit_lane`, `LaneRefusal::Scope`, lane.rs:372-378 — a lane bound under a different scope is refused) | **Not applicable to a native fold** — the view composes no lanes, so there is no bound scope to check. Scope is distinct from authorization. |
+| Authorization | Not checked by `borrow_all_at` either | **Caller-owned** (unchanged design decision; the borrow contract never checked authorization). |
 | No intermediate tuple population | Yes | **Yes** (MEASURED, witness direct-`bag_count` comparison). |
 | Allocation-free admission | Yes | **No** — small descriptor allocations (`scan_rels` collects rel ids). Named honestly; not a semantic gap. |
 
@@ -120,7 +121,11 @@ refusal test); result identical to the plain terminal on the same view.
   resident relations to be applicable to the method's class, that
   requirement is the caller's; the terminal authenticates the method, it
   does not route relations to classes.
-- **P4 — authorization / scope.** Caller-owned, as in the borrow contract.
+- **P4 — authorization.** Caller-owned, as in the borrow contract. Scope
+  is distinct from authorization: `borrow_all_at` does check the *bound
+  scope* through `check_bound` → `admit_lane` (`LaneRefusal::Scope`); what
+  neither contract checks is authorization, and that stays with the
+  caller.
 
 **UNBOUND (named explicitly; P1 follow-up territory, not #2327):**
 
