@@ -4,12 +4,19 @@
 //! `L_R`, the obligation is
 //!
 //! ```text
-//! glove(L_R(S))  ≡_bag  R(glove(S))
+//! glove(L_R(S))  ≡_obs  R(glove(S))
 //! ```
+//!
+//! `≡_obs` is observational equivalence: equal answers through the query
+//! surface below, with `sites` carrying the bag multiplicity. The witness is
+//! bounded to that surface. It does not claim a zero-copy landing,
+//! general `MethodBinding` execution or sole-owner compliance.
 //!
 //! Left side: the committed `rev1` store, opened, then `refresh_crate` lands
 //! the `rev2` rows of the refreshed crates. The queries read the landed state
-//! through the cube (masks and counts, no rows built).
+//! through the cube (masks and counts). `rows_materialized == 0` counts the
+//! query path only; the refresh itself (`prepare_refresh`, the store write)
+//! materializes, and this file does not measure or bound that.
 //!
 //! Right side: an independent oracle in this file. It reads the same artifact
 //! files as plain `(predicate, subject, object)` tuples, applies `R` to the
