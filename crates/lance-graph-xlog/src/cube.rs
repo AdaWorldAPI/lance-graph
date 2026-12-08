@@ -38,8 +38,10 @@
 
 mod body;
 mod lend;
+mod prepared;
 pub use body::{Atom, BodyAnswer, BodyRefusal, PairAnswer, Restrict, MAX_BODY_VARS};
 pub use lend::CubeLanes;
+pub use prepared::PreparedRefusal;
 
 use std::cell::{Cell, OnceCell};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -393,6 +395,9 @@ pub enum ViewFoldRefusal {
     Shape(BoundRefusal),
     /// The cube itself refused (frame, evaluation).
     Cube(CubeRefusal),
+    /// [`Cube::bag_count_view_prepared`]: the leaves, the lowered steps or
+    /// the guard do not correspond to the view (refused before evaluation).
+    Prepared(PreparedRefusal),
 }
 
 /// What the cube has done since it was built.
@@ -1241,12 +1246,28 @@ impl Cube {
     }
 
     fn program_degrees(&self, side: Side, join_col: u8) -> Result<Vec<i64>, CubeRefusal> {
+        self.program_degrees_under(side, join_col, None)
+    }
+
+    /// [`Cube::program_degrees`] with an optional row guard conjoined into
+    /// the same program: the guard removes whole rows before they are
+    /// counted, so a surviving duplicate row still counts once per row.
+    fn program_degrees_under(
+        &self,
+        side: Side,
+        join_col: u8,
+        guard: Option<&Filter>,
+    ) -> Result<Vec<i64>, CubeRefusal> {
         let mut counts = vec![0i64; self.n];
         // An empty domain has nothing to count; mask-risc refuses an empty sink.
         if self.n == 0 {
             return Ok(counts);
         }
-        if let Some(filter) = Self::filter(side) {
+        if let Some(own) = Self::filter(side) {
+            let filter = match guard {
+                None => own,
+                Some(g) => Filter::and([own, g.clone()]),
+            };
             let q = Query {
                 filter,
                 agg: Agg::GroupReduce {

@@ -25,8 +25,9 @@ pub struct CubeLanes<'a> {
     rel: RelId,
     class: u32,
     rev: SchemaRev,
-    /// The field positions of column 0 and column 1 in the class basis.
-    fields: [u8; 2],
+    /// `at[k]`: the column (0 or 1) holding field `k` of the class basis,
+    /// `None` for a field this relation does not lend. Fixed at construction.
+    at: Vec<Option<u8>>,
     scope: Scope,
 }
 
@@ -43,15 +44,33 @@ impl<'a> CubeLanes<'a> {
         fields: [u8; 2],
         scope: Scope,
     ) -> Self {
+        let mut at = vec![None; usize::from(fields[0].max(fields[1])) + 1];
+        at[usize::from(fields[0])] = Some(0);
+        at[usize::from(fields[1])] = Some(1);
         Self {
             cube,
             table,
             rel,
             class,
             rev,
-            fields,
+            at,
             scope,
         }
+    }
+
+    /// The same lanes, with field `field` also reading the column field `of`
+    /// reads: for a class whose basis names one column at two positions. The
+    /// alias is fixed here, when the lanes are built, never resolved per
+    /// call. A position `of` that lends no column leaves `field` unbound.
+    #[must_use]
+    pub fn with_alias(mut self, field: u8, of: u8) -> Self {
+        let column = self.at.get(usize::from(of)).copied().flatten();
+        let k = usize::from(field);
+        if self.at.len() <= k {
+            self.at.resize(k + 1, None);
+        }
+        self.at[k] = column;
+        self
     }
 
     /// The row order of the relation as lent now: which cube, which
@@ -83,10 +102,10 @@ impl LaneSource for CubeLanes<'_> {
         if class != self.class || rev != self.rev || !self.current(frame) {
             return None;
         }
-        let lane = self.fields.iter().position(|&f| f == field)?;
+        let lane = (*self.at.get(usize::from(field))?)?;
         Some(LaneAddr {
             space: self.space(),
-            lane: lane as u16,
+            lane: u16::from(lane),
             scope: self.scope,
         })
     }
