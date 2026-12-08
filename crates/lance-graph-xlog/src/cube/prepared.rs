@@ -28,7 +28,8 @@
 //!
 //! Not here: self-joins (refused by name in P1: two occurrences of one
 //! relation share one row-order space, so a field cannot name its
-//! occurrence), three-valued guards (EXO-495), a guard on a side that is
+//! occurrence), three-valued guards (EXO-495), signed guards on the cube's
+//! u32 code columns, a guard on a side that is
 //! also restricted on its free column, a guard across leaves, and
 //! authorization (the caller's, as for `borrow_all_at`).
 
@@ -92,6 +93,9 @@ pub enum PreparedRefusal {
     GuardCrossLeaf,
     /// The guard names a field neither leaf binds.
     GuardUnbound { field: u16 },
+    /// The guard compares a leaf field as a signed value. The cube's columns
+    /// are u32 codes, so only `==` / `!=` on a code can read them.
+    GuardLaneKind { field: u16 },
     /// The guarded side is also restricted on its free column, whose count
     /// is taken over aggregated multiplicities a row guard cannot reach.
     GuardWithFreeRestrict { side: u8 },
@@ -106,9 +110,39 @@ enum LeafGuards {
     Empty,
 }
 
-/// The field a leaf binding binds at relation column `col`, if any.
-fn field_at(b: &LaneBinding, col: u16) -> Option<u8> {
-    (0..=u8::MAX).find(|&f| b.fields().has(f) && b.addr(f).is_some_and(|a| a.lane == col))
+/// `e` over the leaf's relation columns: every field becomes the column its
+/// binding maps it to, so two fields bound to one column both read it. A
+/// signed comparison is refused here, before any program runs: the cube's
+/// columns are u32 codes.
+fn to_columns(e: &SetExpr, b: &LaneBinding) -> Result<SetExpr, PreparedRefusal> {
+    let all = |cs: &[SetExpr]| {
+        cs.iter()
+            .map(|c| to_columns(c, b))
+            .collect::<Result<Vec<_>, _>>()
+    };
+    Ok(match e {
+        SetExpr::Res(Res::U32 { lane, eq, v }) => {
+            let col = u8::try_from(*lane)
+                .ok()
+                .and_then(|f| b.addr(f))
+                .ok_or(PreparedRefusal::GuardUnbound { field: *lane })?
+                .lane;
+            SetExpr::Res(Res::U32 {
+                lane: col,
+                eq: *eq,
+                v: *v,
+            })
+        }
+        SetExpr::Res(Res::I32 { lane, .. }) => {
+            return Err(PreparedRefusal::GuardLaneKind { field: *lane })
+        }
+        SetExpr::Sym(_) => return Err(PreparedRefusal::GuardPlane),
+        SetExpr::Not(c) => SetExpr::Not(Box::new(to_columns(c, b)?)),
+        SetExpr::And(cs) => SetExpr::And(all(cs)?),
+        SetExpr::Or(cs) => SetExpr::Or(all(cs)?),
+        SetExpr::All => SetExpr::All,
+        SetExpr::Empty => SetExpr::Empty,
+    })
 }
 
 /// Every field a set names, or [`PreparedRefusal::GuardPlane`].
@@ -175,7 +209,7 @@ fn split_guard(
     let mut per_leaf: [Vec<SetExpr>; 2] = [Vec::new(), Vec::new()];
     for c in conjuncts {
         let side = owner(&c, leaves)?;
-        per_leaf[side].push(c);
+        per_leaf[side].push(to_columns(&c, leaves[side])?);
     }
     let mut out: [Option<Filter>; 2] = [None, None];
     for (side, cs) in per_leaf.into_iter().enumerate() {
@@ -191,12 +225,10 @@ fn split_guard(
             SetLowered::All => {}
             SetLowered::Empty => return Ok(LeafGuards::Empty),
             SetLowered::Filter(f) => {
-                // Column i of the side's program reads relation column i, so
-                // the filter's column i is the field bound at lane i. A
-                // column the leaf does not bind is a position no field has.
-                let lanes =
-                    [0u16, 1].map(|col| field_at(leaves[side], col).map_or(u16::MAX, u16::from));
-                out[side] = Some(f.two_valued(&lanes).map_err(PreparedRefusal::GuardLower)?);
+                // The conjuncts already name relation columns, and column i of
+                // the side's program reads relation column i. A field bound
+                // past column 1 is not supplied and refuses here.
+                out[side] = Some(f.two_valued(&[0, 1]).map_err(PreparedRefusal::GuardLower)?);
             }
         }
     }
@@ -223,10 +255,13 @@ impl Cube {
     /// view; the guard splits by leaf. Every check refuses by name
     /// ([`ViewFoldRefusal`], [`PreparedRefusal`]).
     ///
-    /// Reuse: a caller that kept a count vector keyed by these two bindings
-    /// learns whether it is still current by calling again. A logged edge or
-    /// a refold moves the relation's space without advancing the frame, and
-    /// the leaf's `check_bound` then refuses ([`PreparedRefusal::Leaf`]).
+    /// Reuse: the two bindings say whether the leaves' lanes are still
+    /// current, and nothing else. A logged edge or a refold moves the
+    /// relation's space without advancing the frame, and the leaf's
+    /// `check_bound` then refuses ([`PreparedRefusal::Leaf`]). A kept count
+    /// vector is reusable only for the same plan's method and the same view:
+    /// one pair of bindings folds both an unguarded and a guarded method,
+    /// and over another restricted view, to different counts.
     ///
     /// Authorization stays the caller's, as for `borrow_all_at`.
     pub fn bag_count_view_prepared(

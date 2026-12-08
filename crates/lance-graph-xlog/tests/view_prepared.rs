@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 
 use lance_graph_contract::class_view::{ClassId, ClassView, WideFieldMask};
 use lance_graph_contract::ontology::{DisplayTemplate, FieldRef};
-use lance_graph_contract::set_algebra::{Logic, SetExpr};
+use lance_graph_contract::set_algebra::{Cmp, Logic, SetExpr};
 use lance_graph_contract::set_rules::{Population, Truth};
 use lance_graph_dt64::dr::{Axis, Focus, Guards, LocalMap, MapTable, Scope, Width};
 use lance_graph_dt64::{
@@ -54,6 +54,9 @@ const BY: u8 = 3;
 const T0: u8 = 4;
 const T1: u8 = 5;
 const T2: u8 = 6;
+/// A second field over A's x column: the class view names it with A.x's
+/// predicate, so a left leaf that binds it maps it to the same lane as AX.
+const AX_ALIAS: u8 = 7;
 const N_FIELDS: usize = 8;
 const PRED: [&str; 4] = ["lab:a/x", "lab:a/y", "lab:b/x", "lab:b/y"];
 
@@ -78,6 +81,8 @@ mod id {
     pub const ADD_NOT_MUL: u32 = 10;
     pub const WRITES_A_READ: u32 = 11;
     pub const DISTINCT: u32 = 12;
+    pub const SIGNED: u32 = 13;
+    pub const ALIAS: u32 = 14;
     /// `deg_A` at coordinate p is method `EXT_A + p`, `deg_B` is `EXT_B + p`.
     pub const EXT_A: u32 = 100;
     pub const EXT_B: u32 = 400;
@@ -125,8 +130,10 @@ impl ViewDef {
             .map(|p| FieldRef::new(*p, p.rsplit('/').next().unwrap_or(p)))
             .collect();
         class.extend(
-            (class.len()..N_FIELDS).map(|i| FieldRef::new(format!("lab:t/{i}"), format!("t{i}"))),
+            (class.len()..usize::from(AX_ALIAS))
+                .map(|i| FieldRef::new(format!("lab:t/{i}"), format!("t{i}"))),
         );
+        class.push(FieldRef::new(PRED[0], "x_alias"));
         let lens = POLYFILL
             .iter()
             .map(|w| FieldRef::new(format!("lab:polyfill/{}", w.aliases[0]), w.aliases[0]))
@@ -266,6 +273,23 @@ fn world(t: &MapTable) -> World {
         MethodBinding {
             population: Population::Distinct,
             ..binding(id::DISTINCT, None, std())
+        },
+        binding(
+            id::SIGNED,
+            two(SetExpr::i32(u16::from(AX), Cmp::Lt, 5)),
+            std(),
+        ),
+        {
+            let reads = WideFieldMask::from_positions(&[AX, AY, BX, BY, AX_ALIAS]);
+            MethodBinding {
+                on: reads.clone(),
+                reads,
+                ..binding(
+                    id::ALIAS,
+                    two(SetExpr::eq_u32(u16::from(AX_ALIAS), ax)),
+                    std(),
+                )
+            }
         },
     ];
     let n = ids().len() as u32;
@@ -691,6 +715,80 @@ fn w5_internal_external_internal_over_one_resident_population() {
     assert_eq!(cube.stats().rows_materialized, 0);
 }
 
+/// W6. FAILS IF: a guard on a field that shares its column with another
+/// bound field cannot read that column (it would lower against the field
+/// the column was first found for, and refuse).
+#[test]
+fn w6_guard_on_an_aliased_field_reads_its_column() {
+    let f = fixture();
+    let mut cube = cube(&f);
+    let view = ab_view(&mut cube);
+    let (sa, sb) = (lanes(&cube, &f.t, REL_A), lanes(&cube, &f.t, REL_B));
+    let ba = bind(&f.w, &f.t, &sa, &[AX, AY, AX_ALIAS]);
+    let bb = bind(&f.w, &f.t, &sb, &[BX, BY]);
+    assert_eq!(
+        ba.addr(AX).map(|a| a.lane),
+        ba.addr(AX_ALIAS).map(|a| a.lane),
+        "the two fields share one column"
+    );
+    let p = plan(&f.w, &f.t, id::ALIAS).unwrap();
+    let got = cube
+        .bag_count_view_prepared(
+            &f.w.store,
+            f.t.frames(),
+            &p,
+            &f.t,
+            view,
+            [(&ba, &sa), (&bb, &sb)],
+        )
+        .expect("folds");
+    let want = oracle(&f.a, &f.b, |x| x == GUARD_AX, |_| true);
+    assert!(
+        want != oracle(&f.a, &f.b, |_| true, |_| true),
+        "the guard discriminates"
+    );
+    assert_eq!(by_global(&f.t, &got), want);
+}
+
+/// W7. FAILS IF: identical rows that pass a guard are counted once (a
+/// dedup before the count), or a row the guard drops still counts. The
+/// fixtures hold no duplicate pair of their own, so this adds one.
+#[test]
+fn w7_duplicate_rows_that_pass_a_guard_each_count() {
+    let mut f = fixture();
+    // An A edge that passes GUARD_A and ends where B starts.
+    let kept =
+        *f.a.iter()
+            .find(|(x, y)| *x == GUARD_AX && f.b.iter().any(|(bx, _)| bx == y))
+            .expect("a joinable edge passes the guard");
+    let dropped = (
+        ids()
+            .into_iter()
+            .find(|x| *x != GUARD_AX)
+            .expect("another x"),
+        kept.1,
+    );
+    f.a.push(kept);
+    f.a.push(dropped);
+    assert!(
+        f.a.iter().filter(|e| **e == kept).count() >= 2,
+        "the kept pair is held at least twice"
+    );
+    let mut cube = cube(&f);
+    let view = ab_view(&mut cube);
+    let got = fold(&f, &cube, view, id::GUARD_A).expect("folds");
+    let want = oracle(&f.a, &f.b, |x| x == GUARD_AX, |_| true);
+    let mut distinct = f.a.clone();
+    distinct.sort_unstable();
+    distinct.dedup();
+    assert_ne!(
+        want.get(&kept.1),
+        oracle(&distinct, &f.b, |x| x == GUARD_AX, |_| true).get(&kept.1),
+        "deduplicating the rows would change the answer"
+    );
+    assert_eq!(by_global(&f.t, &got), want);
+}
+
 // ---------------------------------------------------------------- negative
 
 /// U1-a. FAILS IF: step 0 may count a field of the right leaf.
@@ -1022,4 +1120,75 @@ fn u3c_a_plan_whose_route_moved_is_refused() {
         "{got:?}"
     );
     assert_eq!(cube.stats().programs, before);
+}
+
+/// U1-g. FAILS IF: a leaf bound for another class folds under the plan's
+/// method. Both leaves pass their own route and space checks; only the class
+/// comparison can refuse.
+#[test]
+fn u1g_a_leaf_bound_for_another_class_is_refused() {
+    const SECOND: u16 = POSITION + 1;
+    const OTHER: u32 = CLASS + 1;
+    let mut f = fixture();
+    let mut cube = cube(&f);
+    let view = ab_view(&mut cube);
+    let p = plan(&f.w, &f.t, id::BAG).unwrap();
+    f.w.store
+        .register(
+            &f.w.view,
+            OTHER,
+            ClassSchema {
+                schema_rev: REV,
+                field_count: N_FIELDS,
+                extent: Extent::DR64_CUBE,
+            },
+            vec![],
+        )
+        .unwrap();
+    let version = f.w.store.route(SECOND, OTHER).unwrap();
+    let second = RouteAt {
+        position: SECOND,
+        version,
+    };
+    let sa = CubeLanes::new(&cube, &f.t, REL_A, OTHER, [PRED[0], PRED[1]], READER);
+    let sb = lanes(&cube, &f.t, REL_B);
+    let ba = bind_at(&f.w, &f.t, &sa, &[AX, AY], second).expect("leaf binds for OTHER");
+    let bb = bind(&f.w, &f.t, &sb, &[BX, BY]);
+    assert!(ba.check_bound(&f.w.store, f.t.frames(), &sa).is_ok());
+    let before = cube.stats().programs;
+    let got = cube.bag_count_view_prepared(
+        &f.w.store,
+        f.t.frames(),
+        &p,
+        &f.t,
+        view,
+        [(&ba, &sa), (&bb, &sb)],
+    );
+    assert_eq!(
+        got,
+        Err(ViewFoldRefusal::Prepared(PreparedRefusal::LeafClass {
+            side: 0,
+            class: OTHER
+        }))
+    );
+    assert_eq!(cube.stats().programs, before);
+}
+
+/// U2-e. FAILS IF: a signed comparison on a u32 code column reaches
+/// execution (the left leaf's program would run before the right one is
+/// refused by mask-risc).
+#[test]
+fn u2e_signed_guard_on_a_code_column_is_refused_before_any_program() {
+    let f = fixture();
+    let mut cube = cube(&f);
+    let view = ab_view(&mut cube);
+    refused(
+        &f,
+        &mut cube,
+        view,
+        id::SIGNED,
+        PreparedRefusal::GuardLaneKind {
+            field: u16::from(AX),
+        },
+    );
 }
