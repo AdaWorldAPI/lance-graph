@@ -25,10 +25,11 @@ index row, (3) no duplicate entry id. Checks 1 and 2 are deliberately
 opposite directions; the stranding this convention prevents shows up in
 exactly one of them, never both.
 
-752 entries, 2026-08-06 .. 2026-12-08.
+753 entries, 2026-08-06 .. 2026-12-08.
 
 | date | entry id | finding | file |
 |---|---|---|---|
+| 2026-12-08 | `D-COGFLOW-0` |  | [2026-12-08-d-cogflow0-p1-prepared-view-fold.md](2026-12-08-d-cogflow0-p1-prepared-view-fold.md) |
 | 2026-12-08 | `D-COGFLOW-0` |  | [2026-12-08-d-cogflow0-p1-leafwise-composition.md](2026-12-08-d-cogflow0-p1-leafwise-composition.md) |
 | 2026-12-05 | `tflite-resident-codec9` |  | [2026-12-05-tflite-resident-codec9.md](2026-12-05-tflite-resident-codec9.md) |
 | 2026-12-05 | `tflite-int8-dot-on-codec9` |  | [2026-12-05-tflite-int8-dot-on-codec9.md](2026-12-05-tflite-int8-dot-on-codec9.md) |
