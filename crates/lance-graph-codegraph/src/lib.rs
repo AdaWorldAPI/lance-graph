@@ -13,6 +13,8 @@ pub mod graph;
 pub mod impact_report;
 #[cfg(test)]
 mod lab_wal;
+#[cfg(test)]
+mod exo547_native_precursor;
 pub mod proofs;
 pub mod query;
 
