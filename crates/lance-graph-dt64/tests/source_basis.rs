@@ -17,9 +17,12 @@
 //!   construction keeps the witness, so binding and checking under the
 //!   relabelled view address the same lanes.
 //!
+//! - **Changed after bind:** a source whose declared basis changes after a
+//!   lawful bind is refused by `check` and `check_bound`.
+//!
 //! Disable run: `--features disable-source-basis` skips the comparison; the
-//! reordered bind then succeeds and position 0 reads `B`'s lane, and
-//! `a_reordered_source_basis_is_refused` fails.
+//! reordered bind then succeeds and position 0 reads `B`'s lane, and the three
+//! refusal tests fail.
 
 use lance_graph_contract::class_view::{ClassId, ClassView, WideFieldMask};
 use lance_graph_contract::ontology::{DisplayTemplate, FieldRef};
@@ -275,6 +278,34 @@ fn a_display_only_rename_after_construction_is_inert() {
         assert!(std::ptr::eq(
             lane,
             source.column(COLUMNS[usize::from(field)])
+        ));
+    }
+}
+
+/// FAILS IF: a binding made lawfully keeps passing `check` or `check_bound`
+/// after the source's declared basis has changed (to another ordering, or to
+/// none). The check path carries the same guard as the bind path; the silent
+/// twin is `the_registered_basis_binds_and_reads_its_own_lane`, whose checks
+/// pass while the declared basis is unchanged.
+#[test]
+fn a_changed_source_basis_is_refused_on_check() {
+    let registered = View::new(&["a", "b"], "Field");
+    let reordered = View::new(&["b", "a"], "Field");
+    let (store, route) = store(&registered);
+    let mut source = Source::built_over(&registered);
+    let b = bind(&store, route, &registered, &source).unwrap();
+    b.check_bound(&store, &source.frames, &source).unwrap();
+
+    for declared in [BasisDigest::registered(&reordered, CLASS, REV), None] {
+        assert_ne!(declared, source.basis, "the declared basis really changed");
+        source.basis = declared;
+        assert!(matches!(
+            b.check(&store, &registered, &source.frames, &source),
+            Err(LaneRefusal::SourceBasis { class: CLASS })
+        ));
+        assert!(matches!(
+            b.check_bound(&store, &source.frames, &source),
+            Err(LaneRefusal::SourceBasis { class: CLASS })
         ));
     }
 }

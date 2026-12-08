@@ -18,8 +18,8 @@ The cold falsifier on EXO-555: register `[A, B]` for class/rev, build a source a
 
 ## Observed vs not
 
-- OBSERVED (`dt64/tests/source_basis.rs`, 4 tests): reordered source refused `SourceBasis`; undeclared basis refused; the registered basis binds and lends its own lane (pointer-equal); a display-only label rename after lawful construction is inert (equal digests, same addrs on check and fresh bind).
-- OBSERVED disable run (`--features disable-source-basis`, committed tree): reordered and undeclared tests red (2 failed, exit 101), the two silent-twin tests stay green.
+- OBSERVED (`dt64/tests/source_basis.rs`, 5 tests): reordered source refused `SourceBasis`; undeclared basis refused; a basis that changes after a lawful bind refused by `check` and `check_bound`; the registered basis binds and lends its own lane (pointer-equal); a display-only label rename after lawful construction is inert (equal digests, same addrs on check and fresh bind).
+- OBSERVED disable run (`--features disable-source-basis`, committed tree): the three refusal tests red (3 failed, exit 101), the two silent-twin tests stay green.
 - OBSERVED: semantic invariance witnesses from the positional step, unchanged (dt64 `no_later_view_moves_a_bound_lane`, `renaming_after_the_bind_moves_no_lane`; report, quack-boundary-lab, dir-sim, mapping_polyfill, bound_read equivalents).
 - OBSERVED: allocation pin (`tests/no_string_path.rs`): a three-field bind allocates 1, a check 0. The digest is computed at source construction, outside the measured window.
 - NOT SHOWN: native WHEN/DO on a mailbox owner. The retired `act` / `apply` / `cascade` path was the only executable witness; it has no replacement. Research requirement, not a compatibility obligation.
