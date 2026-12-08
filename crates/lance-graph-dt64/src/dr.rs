@@ -454,8 +454,10 @@ impl FrameStore {
 
     /// Whether `other` is this same store (identity, never value): the
     /// lane-socket gate (D-LANESOCK) uses it to refuse a caller-chosen store
-    /// that is not the one a source's data lives with.
-    pub(crate) fn same_store(&self, other: &FrameStore) -> bool {
+    /// that is not the one a source's data lives with. Public so consumers
+    /// of a resident table (e.g. xlog's admitted view fold, D-COGFLOW-0)
+    /// can run the same residency gate against `MapTable::frames()`.
+    pub fn same_store(&self, other: &FrameStore) -> bool {
         Arc::ptr_eq(&self.identity, &other.identity)
     }
 
