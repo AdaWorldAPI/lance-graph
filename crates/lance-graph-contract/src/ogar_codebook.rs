@@ -781,6 +781,10 @@ pub const CODEBOOK: &[(&str, u16)] = &[
     // `ogar-secrets` broker releases to an authorized workload. Identity of the
     // reference only; the secret value is never a row.
     ("tenant_credential", 0x0B0A),
+    // `credential_approval` (OGAR ogar-vocab 0x0B0B): one person's MFA-backed
+    // approval of a credential release for one run or one schedule (dual
+    // control in `ogar-secrets`). Identity of the approval only.
+    ("credential_approval", 0x0B0B),
     // ── 0x0DXX — HR domain (employment / org / contracts; OGAR PR #127) ──
     // Closes the final 4-of-11 cross-axis identity gap surfaced by odoo-rs
     // PR #14: hr.employee / hr.department / hr.job / hr.contract.
@@ -1098,6 +1102,8 @@ mod tests {
         assert_eq!(canonical_concept_id("license_assignment"), Some(0x0B09));
         assert_eq!(canonical_concept_id("tenant_credential"), Some(0x0B0A));
         assert_eq!(canonical_concept_domain(0x0B0A), ConceptDomain::Auth);
+        assert_eq!(canonical_concept_id("credential_approval"), Some(0x0B0B));
+        assert_eq!(canonical_concept_domain(0x0B0B), ConceptDomain::Auth);
         assert_eq!(canonical_concept_id("unicharset"), Some(0x0801));
         assert_eq!(canonical_concept_id("charset"), Some(0x0803));
         assert_eq!(canonical_concept_id("patient"), Some(0x0901));
