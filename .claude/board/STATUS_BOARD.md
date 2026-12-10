@@ -1,3 +1,17 @@
+## D-LGF: LG flow × ON/WHEN/DO behaviour architecture map (2026-12-10)
+
+Plan: `.claude/plans/lg-flow-behaviour-architecture-map-v1.md`. Documentation only. Linear: EXO-582 (A2A), decisions EXO-573..577, DECISION NEEDED EXO-578..581.
+
+| D-id | Deliverable | Status |
+|---|---|---|
+| D-LGF-0 | Architecture map with graded claims, open decisions, plan and tests | In PR, docs only |
+| D-LGF-1 | Activation → lens registration gate in DT64 (T-L1, T-L2) | Queued (EXO-580) |
+| D-LGF-2 | Plane geometry test + dirty-plane cascade probe (T-P1..3, T-NS) | Queued (after D-LGF-1) |
+| D-LGF-3 | LG flow trigger table + scheduler, authoring compiles to `register` (T-F1..3) | Queued (EXO-581, EXO-578, EXO-579) |
+| D-LGF-4 | Azure Functions `chunk_text` through z8run, first external projection (T-Z1..3) | Queued (EXO-569) |
+| D-LGF-5 | Dialect alias tables: VRL, PowerShell reporting, Power Automate / n8n (T-A1) | Queued (EXO-95) |
+| D-LGF-6 | Durable semantics on the LG flow seat; durable-rs regraded as a consumer (T-W1, T-W2) | Queued |
+
 ## D-REGC: register contract reconciliation (2026-11-21)
 
 Plan: `.claude/plans/d-regc-register-contract-reconciliation-v1.md`. Knowledge: `.claude/knowledge/register-contract-reconciliation.md`. Documentation only; evidence from zammad-rs #95–#97 and #2146–#2151.
