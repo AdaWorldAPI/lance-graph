@@ -68,8 +68,14 @@ are graded separately below.
   cycle) — never owned delta bytes … the sink reads them through `NodeRowPacket::as_le_bytes` at
   flush time" (`batch_writer.rs:30-39`). The type is generic; nothing in code constrains `P` to
   that descriptor.
-- VERIFIED-IN-CODE (stated by the module itself). "`cast()` itself has **zero production call
-  sites**" and the durability read side is unwired (`batch_writer.rs:12-20`).
+- CURRENT-CONTRACT, and stale. The module doc says "`cast()` itself has **zero production call
+  sites**" and that the durability read side is unwired (`batch_writer.rs:12-20`). The first half is
+  out of date. VERIFIED-IN-CODE at `4aecf935` (found in review): two library functions call
+  `writer.cast` outside tests, `owner_adapter::emit_bootstrap_intent`
+  (`crates/lance-graph-planner/src/owner_adapter.rs:100` `writer.cast`), used by
+  `cycle_driver`'s cognitive pass over `MailboxFleet` (quarantined), and `restage_held`
+  (`crates/lance-graph-supervisor/src/cycle_driver.rs:407` `restage_held`). `cast_on_behalf`, the
+  target path, has no caller outside tests (`mailbox_soa.rs` tests, `ownership_preservation.rs`).
 - VERIFIED-IN-CODE. The duplicate path: dt64-lance `MapLog` (`crates/lance-graph-dt64-lance/src/lib.rs:279`,
   `submit` `:615`, `try_submit` `:621`, `cast(…, payload: Vec<u8>)` `:634`) feeds the cycle writer;
   `LanceCycleWriter::build_batch` copies into a `FixedSizeBinaryBuilder`
@@ -236,8 +242,14 @@ A field → methods index inside LG flow is allowed only as a cache rebuilt from
 WORKING-MODEL. `on modify { fields }` is WHEN lifted to the delta between version v and v+1, asked on
 every new version: a subscription to the derivative. It splits into two stages of different cost:
 
-1. trigger (LG flow): `trigger_mask ∩ written_fields ≠ ∅` and the dirty-row plane — mask only,
-   `ValueDemand::MapOnly`;
+1. trigger (LG flow): a row is selected when it is dirty and the fields written to it meet the
+   trigger mask — mask only, `ValueDemand::MapOnly`. `written_fields` means the fields written to
+   that row in this cycle, never a cycle-wide union: with a union, a trigger on `f` would select a
+   row where only `g` was written. The dirty plane alone has no field dimension, so the row rule
+   needs one of: (a) one dirty plane per field that some trigger mask names, (b) per cast, the
+   writing method's write set (known at `register`) applied to the rows that cast touched, or
+   (c) every dirty row, with the WHEN guard rejecting the rest (correct, but no longer mask-only).
+   OPEN (O-15); (b) needs no new plane and is the working lean;
 2. WHEN (DT64): the guard over values, on the selected rows only.
 
 Phases (from RAP): `on modify` runs inside the cycle on intents; `on save` runs at the seal over the
@@ -326,6 +338,7 @@ back to DR positions, never the source. Stable row ids are not needed for this m
 | O-12 | `MapLog` / `LanceCycleWriter` in lance-graph: removal is stated by the owner, not on main (§2.1) | DEC-2 |
 | O-13 | is `commit_via` + `ActionInvocation` the only carrier for a dialect's external calls? (EXO-291) | every action row in §5 |
 | O-14 | the dirty plane needs a version witness: a gate plane has none today (EXO-503) | T-S1 / T-D1 |
+| O-15 | the row rule for a field trigger: per-field dirty planes, per-cast write sets, or every dirty row with WHEN rejecting the rest (§4.4) | decides whether the trigger stage stays mask-only |
 
 Already decided elsewhere, so not open here: the hotplug split (EXO-471 item 7, DEC-7); "lens" =
 class view, behaviour = method at `class :: F###` (EXO-334); `F000` for folds only (EXO-289);
@@ -379,8 +392,8 @@ Each test names what makes it fail and, where it is a guard, what keeps it silen
 
 | id | assertion | how to check | fails when | stays silent when |
 |---|---|---|---|---|
-| T-W1 | no consumer writes Lance except through `MailboxSoA` → `BatchWriter` | census: `grep -rnE "merge_insert\|lancedb::connect\|Dataset::write\|create_table" <consumer>/crates --include=*.rs`, then Read each hit | a hit outside the interim allow-list (today: `tesseract-paperless`) | the only hits are allow-listed |
-| T-W2 | `cast_on_behalf` / `BatchWriter::cast` have a production caller | count non-test callers; today 0 (`batch_writer.rs:17-18`) | count stays 0 after D-LGF-6 | — |
+| T-W1 | no consumer writes Lance except through `MailboxSoA` → `BatchWriter` | census: `grep -rnE "merge_insert\|lancedb::connect\|Dataset::write\|Dataset::commit\|create_table\|\.delete\(\|\.add\(\|\.update\(" <consumer>/crates --include=*.rs`, then Read each hit (the last three also match non-Lance calls; reading decides) | a hit outside the interim allow-list (today: `tesseract-paperless`) | the only hits are allow-listed |
+| T-W2 | the target path `MailboxSoA::cast_on_behalf` has a production caller | count non-test callers of `cast_on_behalf` only; today 0. Direct `BatchWriter::cast` callers (today 2, §2.1) are counted separately and do not satisfy this test | `cast_on_behalf` count stays 0 after D-LGF-6 | — |
 | T-W3 | no second writer in lance-graph | `MapLog` / `LanceCycleWriter` usage outside tests and labs | O-12 ruled and a use remains | removed |
 | T-L1 | registering a behaviour lens without its seat's `Activation` is refused | new DT64 test: register `0x____F000` with no activation | today accepted (gap) | refused after D-LGF-1 |
 | T-L2 | with the activation, registration succeeds | same test, activated seat | refused | accepted |
@@ -394,7 +407,7 @@ Each test names what makes it fail and, where it is a guard, what keeps it silen
 | T-F2 | derived edge fires | A writes field f, B's trigger mask has f | B not scheduled | — |
 | T-F3 | derived edge stays silent | A writes g, B's trigger mask lacks g | B scheduled | not scheduled |
 | T-Z1 | `chunk_text` parity | the same request corpus to the Python handler (called directly) and the z8run flow; diff the JSON | any difference not listed as accepted | identical |
-| T-Z2 | `authLevel: function` honoured | request with and without `x-functions-key` | wrong key accepted, or right key refused | — |
+| T-Z2 | `authLevel: function` honoured | three requests: no `x-functions-key`, a wrong key, the right key | missing or wrong key accepted, or right key refused | only the right key is accepted |
 | T-Z3 | no silent chunk loss on multi-byte text | input with a multi-byte character on a chunk boundary | content missing | ASCII input unaffected |
 | T-A1 | two dialects converge | an n8n HTTP Request node and an Azure Functions `http` binding resolve to one capability | two capabilities | one |
 | T-NS | no millisecond result | every probe above reports ns (µs for a batch) | an ms number | — |
@@ -435,6 +448,7 @@ the board. "new" = filed with this map.
 | O-11, O-12 | EXO-574 (named there as the deviations it records) |
 | O-13 | EXO-291 (existing) |
 | O-14 | EXO-503 (existing) |
+| O-15 | EXO-578 (comment added; the row rule follows the touched / changed ruling) |
 
 ### 13.3 Plan steps (§10)
 
