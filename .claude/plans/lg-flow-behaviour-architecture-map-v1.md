@@ -60,7 +60,7 @@ are graded separately below.
 
 - VERIFIED-IN-CODE. `MailboxSoA::cast_on_behalf(&self, writer: &mut BatchWriter<P>, moves:
   Vec<KanbanMove>, payload: P)` calls `writer.cast(self.mailbox_id(), moves, payload)`
-  (`crates/cognitive-shader-driver/src/mailbox_soa.rs:804-811`, feature `with-planner`).
+  (`crates/cognitive-shader-driver/src/mailbox_soa.rs:804-811` `cast_on_behalf`, feature `with-planner`).
 - VERIFIED-IN-CODE. `BatchWriter<P>` holds `board: BTreeMap<CastId, (MailboxId, Vec<KanbanMove>)>`,
   a delegation cache and `pending_payloads: Vec<(CastId, P)>`; it never inspects `P`
   (`crates/lance-graph-planner/src/batch_writer.rs:95-138`).
@@ -73,7 +73,7 @@ are graded separately below.
 - VERIFIED-IN-CODE. The duplicate path: dt64-lance `MapLog` (`crates/lance-graph-dt64-lance/src/lib.rs:279`,
   `submit` `:615`, `try_submit` `:621`, `cast(…, payload: Vec<u8>)` `:634`) feeds the cycle writer;
   `LanceCycleWriter::build_batch` copies into a `FixedSizeBinaryBuilder`
-  (`crates/lance-graph/src/graph/cycle_sink.rs:489`, `:503`). It came in with lance-graph #1993
+  (`crates/lance-graph/src/graph/cycle_sink.rs:489` `build_batch`, builder at `:503`). It came in with lance-graph #1993
   (merged 2026-11-10) and was extended by #2238, #2283, #2284. On main it is not removed (29
   mentions in `src/lib.rs`; tests `map_log.rs`, `lane_values.rs`, `nightly.rs`), and no dt64 branch
   removes it.
@@ -91,8 +91,8 @@ are graded separately below.
 ### 2.3 Vocabulary, registry, lenses
 
 - VERIFIED-IN-CODE. `HotPlug { consumer, classids: &[u16], covered: &[&str] }`
-  (`crates/lance-graph-contract/src/hotplug.rs:54`); `CapabilityAuthority` (`:722`); OGAR's
-  `impl CapabilityAuthority for OgarAuthority` (`crates/lance-graph-ogar/src/lib.rs:567`).
+  (`crates/lance-graph-contract/src/hotplug.rs:54` `pub struct HotPlug`); `CapabilityAuthority` (`:722`); OGAR's
+  `impl CapabilityAuthority for OgarAuthority` (`crates/lance-graph-ogar/src/lib.rs:567` `for OgarAuthority`).
 - VERIFIED-IN-CODE. The erp precedent: test `the_erp_plug_reads_the_storage_class_and_resolves_the_seat`
   (`lance-graph-ogar/src/lib.rs:938`) — `commercial_document` `0x0202` plus the `erp_polyfill` seat
   `0x020C`; its doc says both must read "before the consumer may register its behaviour lens
@@ -109,7 +109,7 @@ are graded separately below.
   comment only.
 - VERIFIED-IN-CODE. `MethodBinding { id, sig_rev, name, on: WideFieldMask, when: Option<Guard>,
   reads: WideFieldMask, effects: Vec<Effect>, population, truth, demand }`
-  (`crates/lance-graph-dt64/src/lib.rs:235-251`); the `on` doc comment reads "ON: the field positions
+  (`crates/lance-graph-dt64/src/lib.rs:235-251` `pub struct MethodBinding`); the `on` doc comment reads "ON: the field positions
   whose change triggers the method" (`:241`). `ValueDemand::{MapOnly, Values}` (`:227`).
 - CURRENT-CONTRACT. ON :: DO and WHEN-at-register; "the classid is already the answer to ON"; the
   `on` field is listed OPEN there (`.claude/knowledge/classid-on-do-call-shape.md` §2).
@@ -132,13 +132,13 @@ are graded separately below.
 ### 2.4 Addressing and planes
 
 - VERIFIED-IN-CODE. DR positions are `u16` (`MAX_RESERVED = 1 << 16`,
-  `crates/lance-graph-dt64/src/dr.rs:154`); `DR256_GLOBAL_X64` is "65,536 positions, 256 tiles of
+  `crates/lance-graph-dt64/src/dr.rs:154` `MAX_RESERVED`); `DR256_GLOBAL_X64` is "65,536 positions, 256 tiles of
   256" (`:121-128`); `tile_of(p) = p / 256` (`:89-91`). Tile claims are counted, not allocated
   (`RouteLog`, `Claim`, `:143-151`, `:213`). `LocalMap::local(global) -> u8` / `global(u8)`
   (`:627`, `:636`); `MapTable` (`:876`).
 - VERIFIED-IN-CODE. Presence planes: "one bit per row, LSB-first, `u64` words (mask-RISC's plane
   order), tail bits past the lane's length zero"; `None` is refused, never "all present"
-  (`crates/lance-graph-dt64/src/lane.rs:131-154`). Keyed by `LaneAddr { space: CoordSpace, … }`;
+  (`crates/lance-graph-dt64/src/lane.rs:131-154` `PresenceSource`). Keyed by `LaneAddr { space: CoordSpace, … }`;
   `CoordSpace { population, coordinates }` (`:36-39`). Lent with lanes by `borrow_all_present`
   (`:701`). Mismatched row orders are refused (`LaneRefusal::CoordinateSpace`, `SelectionSpace`).
 - VERIFIED-IN-CODE. `MailboxSoA<const N: usize>`, default capacity 1024 rows
@@ -172,7 +172,7 @@ are graded separately below.
   once, naming no application; `rails-f000` transposes Rails scopes onto the F000 polyfill lens
   (named verdict, ordered effects → DT64 `BindStore` + R2IL plan).
 - VERIFIED-IN-CODE. `ExternalMembrane { project, ingest, subscribe }`
-  (`crates/lance-graph-contract/src/external_membrane.rs:167-193`); its signatures carry retired V3
+  (`crates/lance-graph-contract/src/external_membrane.rs:167-193` `trait ExternalMembrane`); its signatures carry retired V3
   vocabulary (`ShaderBus`, CollapseGate, `UnifiedStep`).
 - VERIFIED-IN-CODE. pg_durable's only Azure Function, `chunk_text`: `function.json` = `httpTrigger`
   (POST, `authLevel: function`, route `chunk_text`) + `http` out bound to `$return`; `host.json`
