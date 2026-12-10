@@ -53,6 +53,7 @@ are graded separately below.
 | DEC-12 | MailboxSoA's idea is "(256^n) Paging over 256:256 (2 bytes address) — the same shape DR256 uses"; "1024 might be the minimum" | §6.1 |
 | DEC-13 | "it's exactly DR concern to have a mapping global to local and have versioned replayable immutability for rows (duckdb dimension table pattern)" | §6.3: lane order vs DR order is a mapping, not a precondition |
 | DEC-14 | Lance stable row ids "could be enabled but … we already have an immutable index order of the 64k soa rows over nodeguid" | our order is the authority; Lance row addresses are physical (§6.4) |
+| DEC-15 | "the main point is that changes and or dirty through batchwriter become a cheap subscription"; record it "as something to expand on, not gospel to petrify against" | the `BatchWriter` cast record is the trigger feed (§4.5); a starting point, open to extension (EXO-583) |
 
 ## 2. Fact base (what the code says at the pins)
 
@@ -259,6 +260,50 @@ Derived edges: a method's write set is known at `register`, so "A's write set �
 ⇒ B may follow A" is known before anything runs. LG flow's graph is then derivable from
 registrations; authored edges compile to the same rows.
 
+### 4.5 The cast record is the subscription feed (DEC-15, EXO-583)
+
+DECISION, explicitly a starting point and not a fixed contract. It records the current direction
+so that later work extends it; it is not a constraint to hold later designs against. Anything
+below may be widened, split or replaced when a measured need or a new consumer shows it falls
+short.
+
+What already exists (VERIFIED-IN-CODE / CURRENT-CONTRACT at `4aecf935`, read in full in
+`crates/lance-graph-planner/src/batch_writer.rs`):
+
+- `BatchWriter::cast(on_behalf, moves: Vec<KanbanMove>, payload: P)` records intended kanban moves
+  ahead of any storage write and is never refused ("melden macht frei"; test
+  `casting_is_fire_and_forget_and_stacks_freely`). Stacked casts are stacked intent records.
+- The payload is, by module-doc contract (`.claude/v3/INTEGRATION-PLAN.md` Addendum-6), a
+  descriptor `(mailbox, dirty row-range, cycle)`, never bytes; the sink drains eagerly and reads
+  the live rows at flush, so stacked casts on a row coalesce (last state wins, move order kept).
+  Addendum-7 removed the refusal Addendum-6 had; Addendum-8 put coherence on the read side
+  (`temporal.rs`).
+- The kanban advance is not done by the writer: `cycle_driver::collect_casts` seals the first move
+  per owner per cycle and holds the rest; `persist_sink::recover_and_apply` applies it with
+  `try_advance_phase` after the seal.
+
+The direction: a change subscription costs nothing extra because the cast record already carries
+it. A trigger row `(field mask, phase) → ON::DO` is evaluated against cast records:
+
+- **on modify** = at the cast: trigger mask ∩ the writing method's write set (known at
+  `register`), over the cast's row range. This is O-15's option (b); no new plane is needed.
+- **on save** = at the seal, over the casts the seal collected.
+- touched vs changed: a cast records writes, so the feed reads as **touched**; "changed" is a WHEN
+  guard over values on the selected rows (O-2, EXO-578, still open).
+
+Known limits today, each a place to expand rather than a rule:
+
+- the descriptor is a doc contract only; `P` is generic and no type carries a row range or a
+  write set yet;
+- the read side (`deinterlace`, durability observation) has no production caller;
+- `cast_on_behalf` has no caller outside tests (§2.1);
+- at most one move per owner is sealed per cycle; triggers that chain inside one cycle are deferred
+  to the next.
+
+REVISIT WHEN (any of): a consumer needs per-field change history the cast record cannot carry; a
+measured trigger evaluation leaves the nanosecond fold; a trigger must see another owner's casts
+inside the same cycle; the read side lands and offers a cheaper feed.
+
 ## 5. External projections (dialects)
 
 Rule (SAP precedent, §2.3): a dialect is an **alias table** onto shared concepts and lenses; it gets
@@ -338,7 +383,7 @@ back to DR positions, never the source. Stable row ids are not needed for this m
 | O-12 | `MapLog` / `LanceCycleWriter` in lance-graph: removal is stated by the owner, not on main (§2.1) | DEC-2 |
 | O-13 | is `commit_via` + `ActionInvocation` the only carrier for a dialect's external calls? (EXO-291) | every action row in §5 |
 | O-14 | the dirty plane needs a version witness: a gate plane has none today (EXO-503) | T-S1 / T-D1 |
-| O-15 | the row rule for a field trigger: per-field dirty planes, per-cast write sets, or every dirty row with WHEN rejecting the rest (§4.4) | decides whether the trigger stage stays mask-only |
+| O-15 | the row rule for a field trigger: per-field dirty planes, per-cast write sets, or every dirty row with WHEN rejecting the rest (§4.4) | DEC-15 takes per-cast write sets as the starting point (§4.5); the others stay available if it falls short |
 
 Already decided elsewhere, so not open here: the hotplug split (EXO-471 item 7, DEC-7); "lens" =
 class view, behaviour = method at `class :: F###` (EXO-334); `F000` for folds only (EXO-289);
@@ -433,6 +478,7 @@ the board. "new" = filed with this map.
 | EXO-575 (new) | paperless endgame: Tantivy + a lance-graph key beside it; direct lancedb tables interim | DEC-3, §2.2 |
 | EXO-576 (new) | durable-rs is a consumer, not the core; lenses published via hotplug + ogar-vocab ↔ DT64; LG flow + z8run project | DEC-4..7, §3, §5 |
 | EXO-577 (new) | `on modify` = mask helper over a dirty plane in DR global order; DR maps global ↔ local; our order is the authority | DEC-11..14, §4.4, §6 |
+| EXO-583 (new) | `BatchWriter` cast records are the cheap trigger subscription; on modify at cast, on save at seal; a starting point to expand, not a fixed contract | DEC-15, §4.5, O-15 |
 
 ### 13.2 Open decisions (§7) on the board
 
@@ -448,7 +494,7 @@ the board. "new" = filed with this map.
 | O-11, O-12 | EXO-574 (named there as the deviations it records) |
 | O-13 | EXO-291 (existing) |
 | O-14 | EXO-503 (existing) |
-| O-15 | EXO-578 (comment added; the row rule follows the touched / changed ruling) |
+| O-15 | EXO-583 (starting point: per-cast write sets) and EXO-578 (touched / changed) |
 
 ### 13.3 Plan steps (§10)
 
