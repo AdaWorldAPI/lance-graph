@@ -249,7 +249,10 @@ every new version: a subscription to the derivative. It splits into two stages o
    row where only `g` was written. The dirty plane alone has no field dimension, so the row rule
    needs one of: (a) one dirty plane per field that some trigger mask names, (b) per cast, the
    writing method's write set (known at `register`) applied to the rows that cast touched, or
-   (c) every dirty row, with the WHEN guard rejecting the rest (correct, but no longer mask-only).
+   (c) every dirty row, followed by a separate check that a trigger field was written to that row.
+   An ordinary WHEN guard cannot do this check: `MethodBinding.when` may be `None`, and a guard reads
+   values, not write information. (c) therefore needs per-row write information anyway, and the
+   trigger stage is no longer mask-only.
    OPEN (O-15); (b) needs no new plane and is the working lean;
 2. WHEN (DT64): the guard over values, on the selected rows only.
 
@@ -383,7 +386,8 @@ back to DR positions, never the source. Stable row ids are not needed for this m
 | O-12 | `MapLog` / `LanceCycleWriter` in lance-graph: removal is stated by the owner, not on main (§2.1) | DEC-2 |
 | O-13 | is `commit_via` + `ActionInvocation` the only carrier for a dialect's external calls? (EXO-291) | every action row in §5 |
 | O-14 | the dirty plane needs a version witness: a gate plane has none today (EXO-503) | T-S1 / T-D1 |
-| O-15 | the row rule for a field trigger: per-field dirty planes, per-cast write sets, or every dirty row with WHEN rejecting the rest (§4.4) | DEC-15 takes per-cast write sets as the starting point (§4.5); the others stay available if it falls short |
+| O-15 | the row rule for a field trigger: per-field dirty planes, per-cast write sets, or every dirty row plus a separate write check (§4.4) | DEC-15 takes per-cast write sets as the starting point (§4.5); the others stay available if it falls short |
+| O-16 | the two direct `BatchWriter::cast` callers (`emit_bootstrap_intent`, `restage_held`): route them through `cast_on_behalf`, or keep them as named exceptions | T-W2b; without it T-W2 can pass while they bypass the target path |
 
 Already decided elsewhere, so not open here: the hotplug split (EXO-471 item 7, DEC-7); "lens" =
 class view, behaviour = method at `class :: F###` (EXO-334); `F000` for folds only (EXO-289);
@@ -437,8 +441,9 @@ Each test names what makes it fail and, where it is a guard, what keeps it silen
 
 | id | assertion | how to check | fails when | stays silent when |
 |---|---|---|---|---|
-| T-W1 | no consumer writes Lance except through `MailboxSoA` → `BatchWriter` | census: `grep -rnE "merge_insert\|lancedb::connect\|Dataset::write\|Dataset::commit\|create_table\|\.delete\(\|\.add\(\|\.update\(" <consumer>/crates --include=*.rs`, then Read each hit (the last three also match non-Lance calls; reading decides) | a hit outside the interim allow-list (today: `tesseract-paperless`) | the only hits are allow-listed |
+| T-W1 | no consumer writes Lance except through `MailboxSoA` → `BatchWriter` | census: `grep -rn --include=*.rs -e merge_insert -e lancedb::connect -e Dataset::write -e Dataset::commit -e create_table -e '.delete(' -e '.add(' -e '.update(' <consumer>/crates` (fixed strings, one `-e` each, so the command works copied from source or rendered), then Read each hit (the last three also match non-Lance calls; reading decides) | a hit outside the interim allow-list (today: `tesseract-paperless`) | the only hits are allow-listed |
 | T-W2 | the target path `MailboxSoA::cast_on_behalf` has a production caller | count non-test callers of `cast_on_behalf` only; today 0. Direct `BatchWriter::cast` callers (today 2, §2.1) are counted separately and do not satisfy this test | `cast_on_behalf` count stays 0 after D-LGF-6 | — |
+| T-W2b | direct `BatchWriter::cast` callers converge or are named | list non-test callers of `BatchWriter::cast` other than `cast_on_behalf`; today 2 (`owner_adapter::emit_bootstrap_intent`, `cycle_driver::restage_held`, §2.1). Both already cast on behalf of an explicit owner. Whether they move behind `cast_on_behalf` or stay as named exceptions is OPEN (O-16) | a direct caller not in the named list | the only direct callers are named |
 | T-W3 | no second writer in lance-graph | `MapLog` / `LanceCycleWriter` usage outside tests and labs | O-12 ruled and a use remains | removed |
 | T-L1 | registering a behaviour lens without its seat's `Activation` is refused | new DT64 test: register `0x____F000` with no activation | today accepted (gap) | refused after D-LGF-1 |
 | T-L2 | with the activation, registration succeeds | same test, activated seat | refused | accepted |
@@ -495,6 +500,7 @@ the board. "new" = filed with this map.
 | O-13 | EXO-291 (existing) |
 | O-14 | EXO-503 (existing) |
 | O-15 | EXO-583 (starting point: per-cast write sets) and EXO-578 (touched / changed) |
+| O-16 | EXO-574 (comment added; the write-path decision covers it) |
 
 ### 13.3 Plan steps (§10)
 
