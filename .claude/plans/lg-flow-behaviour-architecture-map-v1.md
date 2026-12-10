@@ -431,7 +431,7 @@ numbering question is EXO-334's open item.
 | 4 | D-LGF-3 | LG flow trigger table + scheduler (authoring compiles to `register`) | T-F1, T-F2, T-F3 | O-6 decides |
 | 5 | D-LGF-4 | Azure Functions `chunk_text` through z8run as the first external projection | T-Z1, T-Z2, T-Z3 | z8run seam |
 | 6 | D-LGF-5 | dialect alias tables: VRL (existing), PowerShell reporting, then Power Automate / n8n on LG flow | T-A1 | D-XGP / census plan |
-| 7 | D-LGF-6 | durable semantics on the LG flow seat; durable-rs regraded as a consumer | T-W1, T-W2 | EXO-552 / durable-rs |
+| 7 | D-LGF-6 | durable semantics on the LG flow seat; durable-rs regraded as a consumer | T-W1, T-W2, T-W2b; and O-16 decided (the direct callers converge behind `cast_on_behalf`, or stay as named exceptions the owner approved) | EXO-552 / durable-rs |
 
 OpenTelemetry / PRTG-style projections come after step 6 as read folds; Java rides at T3 throughout.
 
