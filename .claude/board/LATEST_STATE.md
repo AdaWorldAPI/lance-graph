@@ -1,3 +1,9 @@
+## 2026-12-10 — LG flow behaviour architecture map (merged #2337, D-LGF-0)
+
+### Current Contract Inventory — net delta
+
+- None. Documentation only: plan `lg-flow-behaviour-architecture-map-v1.md`. `MailboxSoA::cast_on_behalf` is the only admissible write path; the two direct `BatchWriter::cast` callers (`emit_bootstrap_intent`, `restage_held`) are deferred to review (O-16, EXO-574).
+
 ## 2026-12-08 — Positional lanes: no string on the bind or check path; `lance-graph-mailbox-lanes` retired (EXO-469, in PR)
 
 ### Current Contract Inventory — net delta

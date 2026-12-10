@@ -1,3 +1,14 @@
+## 2026-12-10 — lance-graph PR #2337 (merged `8c21eda`) — LG flow × ON/WHEN/DO behaviour architecture map (D-LGF-0)
+
+- **Added:**
+  - Plan `.claude/plans/lg-flow-behaviour-architecture-map-v1.md`: decisions DEC-1..15, a graded fact base, the ON/WHEN/DO model (ON = ClassView, WHEN supplied at `register`, DO = `0xF###`), dialect mappings, dirty-plane geometry, open decisions O-1..16, deviations, a plan D-LGF-1..6 and tests.
+  - DEC-15 (EXO-583): the `BatchWriter` cast record is the cheap trigger subscription; "on modify" is evaluated at the cast, "on save" at the seal. A starting point, not a fixed contract.
+  - Board: INTEGRATION_PLANS entry; STATUS_BOARD `D-LGF` section.
+  - Linear: EXO-573..577 (decisions), EXO-578..581 (decisions needed), EXO-582 (A2A), EXO-583.
+- **Locked (measured):** none; documentation only. CI green on every commit (citation-decay, no-shrink, regenerate-and-diff, added-plans-have-dids, lgj-abi). Review corrected one stale claim: `BatchWriter::cast` has two direct production callers (`owner_adapter::emit_bootstrap_intent`, `cycle_driver::restage_held`), and `cast_on_behalf` has none.
+- **Deferred:** O-16. `MailboxSoA::cast_on_behalf` is the only admissible write path; the two direct callers bypass it. Their review is deferred (owner, 2026-12-10; EXO-574), and D-LGF-6 stays gated on it. Whether RAP `on modify` fires on a write of the same value is unverified (EXO-578).
+- **Confidence:** merged; documentation only.
+
 ## 2026-12-03 — lance-graph PR #2280 (merged `71b74cc`) — certificates checked against the resident revision; PR CI on again
 
 - **Added:**
