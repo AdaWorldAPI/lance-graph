@@ -87,9 +87,7 @@ use lance_graph_contract::rail_geometry::RailAxis;
 use lance_graph_contract::sensorium::{suggested_bias, GraphBias, GraphSignals};
 use lance_graph_planner::batch_writer::BatchWriter;
 use lance_graph_planner::ir::Arena;
-use lance_graph_planner::nars::warrant::{
-    fire, Declared, Judgment, Marker, Step, ThoughtRef, JUDGMENT_STATE,
-};
+use lance_graph_planner::nars::warrant::{fire, Declared, Judgment, Marker, Step, ThoughtRef};
 use lance_graph_planner::nars::{
     arena_graph_signals, tactic_for_bias, BeliefArena, CStmt, ChainId, Copula, DerivationLedger,
     Law, SourceId, Stamp, TacticChoice, TruthValue,
@@ -540,12 +538,19 @@ impl Oracle {
                 j.stmt, j.roots
             ));
         }
-        if j.state != JUDGMENT_STATE {
+        if j.state != UNCERTIFIED {
             return Err(format!("{:?}: promoted to {:?}", j.stmt, j.state));
         }
         Ok(())
     }
 }
+
+/// The state a derived judgment must carry: `Unknown × Open`. Spelled out
+/// here rather than read from `warrant::JUDGMENT_STATE`, so that a change to
+/// the production constant (a derivation promoted by default) is caught by
+/// the oracle instead of being accepted by it.
+const UNCERTIFIED: EpistemicState5 =
+    EpistemicState5::new(Epi5Gen::V1, Topology2::Unknown, Certification3::Open);
 
 // ---------------------------------------------------------------------------
 // Scoring
@@ -575,7 +580,7 @@ fn score(fx: &Fixture, run: &Run, ledger: &DerivationLedger) -> Score {
     let mut established = BTreeSet::new();
     let (mut incorrect, mut promotions, mut discarded) = (0, 0, 0);
     for j in &run.judgments {
-        if j.state != JUDGMENT_STATE {
+        if j.state != UNCERTIFIED {
             promotions += 1;
         }
         match oracle.check(ledger, j) {
@@ -903,10 +908,35 @@ fn the_oracle_rejects_forged_judgments() {
         "a NaN truth is rejected"
     );
 
-    let mut promoted = j;
-    promoted.state =
-        EpistemicState5::new(Epi5Gen::V1, Topology2::Direct, Certification3::Associated);
-    assert!(oracle.check(&ledger, &promoted).is_err());
+    // Every state but `Unknown × Open` is a promotion, including the ones
+    // that keep one of its two coordinates.
+    let topologies = [
+        Topology2::Direct,
+        Topology2::IndirectKnown,
+        Topology2::IndirectUnknown,
+        Topology2::Unknown,
+    ];
+    let certifications = [
+        Certification3::Open,
+        Certification3::Associated,
+        Certification3::Related,
+        Certification3::Supports,
+        Certification3::CausalCandidate,
+        Certification3::Causes,
+    ];
+    let mut rejected = 0;
+    for t in topologies {
+        for c in certifications {
+            let mut forged = j.clone();
+            forged.state = EpistemicState5::new(Epi5Gen::V1, t, c);
+            if oracle.check(&ledger, &forged).is_err() {
+                rejected += 1;
+            } else {
+                assert_eq!((t, c), (Topology2::Unknown, Certification3::Open));
+            }
+        }
+    }
+    assert_eq!(rejected, topologies.len() * certifications.len() - 1);
 }
 
 // ---------------------------------------------------------------------------
