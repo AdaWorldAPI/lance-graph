@@ -64,3 +64,11 @@ cognitive-shader-driver = { path = "../cognitive-shader-driver", features = ["wi
 # never fed its own output — doctrine §5.8). Pre-ratified in
 # exec-runs/d-blw-5-design-main-thread.md (a).
 jc = { path = "../jc" }
+# W2 (EXO-586) RAP witness ONLY (tests/w2_rap_behaviour.rs): DT64 registers the
+# methods, the r2il polyfill lens names their words, Quack lowers WHEN onto
+# mask-RISC, ndarray::simd computes the effect. Dev-only; nothing ships.
+lance-graph-dt64      = { path = "../lance-graph-dt64" }
+lance-graph-mask-risc = { path = "../lance-graph-mask-risc" }
+lance-graph-quack     = { path = "../lance-graph-quack" }
+lance-graph-r2il      = { path = "../lance-graph-r2il" }
+ndarray = { git = "https://github.com/AdaWorldAPI/ndarray", branch = "master", default-features = false, features = ["std"] }
