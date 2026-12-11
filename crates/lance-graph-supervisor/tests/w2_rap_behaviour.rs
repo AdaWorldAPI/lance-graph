@@ -7,7 +7,7 @@
 //!   fields. WHEN and presence are one Quack-lowered mask-RISC program; the
 //!   effect is `ndarray::simd::I32x16` arithmetic blended under that mask.
 //! - **W2b** — determinations chain without anything being persisted between
-//!   them; a cycle that converges and a cycle that does not are told apart by
+//!   them; a cycle whose feed drains and a cycle whose feed never drains are told apart by
 //!   an explicit pass limit.
 //! - **W2c** — save validation runs on the producer side before submit,
 //!   scoped per owner.
@@ -33,6 +33,33 @@
 //!
 //! The oracle is a scalar `i64` row loop with its own literal trigger table,
 //! guards and effects. It shares no code with the native path.
+//!
+//! # What this witness is NOT
+//!
+//! It is test-only semantic evidence. `Prepared`, `Prep`, `Touch`, `Table`
+//! and `settle` are the witness's own scaffolding and are not a production
+//! runtime to extract.
+//!
+//! **Allocation grade (#2160): NOT the native hot-path shape.** Every `run`
+//! allocates its guard mask, the mask-reference and lane-reference vectors,
+//! and a cloned written mask. Every `settle` pass allocates the drained
+//! payload vector, one selection mask per method and one cloned row mask per
+//! owner cast. `Table` is a test-local owned copy of the lanes, not the
+//! borrowed resident bag of #2160. The counts are measured, not assumed:
+//! `allocation_grade_the_witness_path_is_not_the_2160_shape`.
+//!
+//! **Settling vocabulary.** Four outcomes are kept apart:
+//! - *quiescent*: the feed drained, so no further touches are pending;
+//! - *budget exhausted*: the pass limit ran out with touches still pending;
+//! - *valid fixed point*: a row meets the intended postcondition, checked
+//!   against a closed form that shares nothing with either settle loop;
+//! - *epistemic completion*: the knowledge frontier is resolved. This
+//!   witness cannot establish it, and a drained feed is not evidence of it.
+//!
+//! **Presence is not certification.** A row whose inputs are absent, or whose
+//! guard is false, keeps its old derived value. That retention is a fixture
+//! policy (PROPOSED), not proof that the value is current or certifiable;
+//! `presence_and_retention_are_not_certification` pins the difference.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -67,6 +94,38 @@ use lance_graph_r2il::polyfill::{
 use lance_graph_supervisor::cycle_driver::collect_casts;
 use lance_graph_supervisor::cycle_writer::cycle_writer;
 use ndarray::simd::I32x16;
+
+// ───────────────────────────── allocation count ─────────────────────────────
+
+/// Counts allocations made on the current thread, so parallel tests do not
+/// disturb each other's counts.
+struct Counting;
+
+thread_local! {
+    static ALLOCS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+// SAFETY: every call is forwarded unchanged to the system allocator; the
+// counter is a const-initialized thread-local `Cell`, which never allocates,
+// and `try_with` makes it a no-op during thread teardown.
+unsafe impl std::alloc::GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {
+        let _ = ALLOCS.try_with(|c| c.set(c.get() + 1));
+        // SAFETY: same contract as the caller's.
+        unsafe { std::alloc::System.alloc(layout) }
+    }
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: std::alloc::Layout) {
+        // SAFETY: `ptr` came from `System.alloc` with this layout.
+        unsafe { std::alloc::System.dealloc(ptr, layout) }
+    }
+}
+
+#[global_allocator]
+static GLOBAL: Counting = Counting;
+
+fn allocs() -> usize {
+    ALLOCS.with(std::cell::Cell::get)
+}
 
 // ───────────────────────────── the class ─────────────────────────────
 
@@ -400,8 +459,8 @@ enum Fault {
     IgnoreGuard,
     /// Drop the presence planes of the reads.
     IgnorePresence,
-    /// Report budget exhaustion as convergence.
-    ExhaustionAsConverged,
+    /// Report budget exhaustion as quiescence.
+    ExhaustionAsQuiescent,
 }
 
 /// One method, prepared once: trigger and write sets, its WHEN + presence
@@ -609,9 +668,12 @@ fn run(t: &mut Table, prep: &mut Prepared, b: usize, sel: &[u64], fault: Fault) 
 /// `(pass, method, row)` for every row a method wrote.
 type Fired = Vec<(usize, u32, usize)>;
 
+/// How a settle ended. `quiescent` means the feed drained: nothing more is
+/// pending. It says nothing about whether any row reached a valid fixed
+/// point, and nothing about the knowledge frontier.
 #[derive(Debug, PartialEq, Eq)]
 struct Settled {
-    converged: bool,
+    quiescent: bool,
     passes: usize,
     fired: Fired,
 }
@@ -636,7 +698,7 @@ fn settle(
         let drained: Vec<Touch> = feed.drain_pending_payloads().map(|(_, p)| p).collect();
         if drained.is_empty() {
             return Settled {
-                converged: true,
+                quiescent: true,
                 passes: pass,
                 fired,
             };
@@ -703,10 +765,10 @@ fn settle(
             }
         }
     }
-    // The budget ran out. It converged only if the last pass left nothing
+    // The budget ran out. It quiescent only if the last pass left nothing
     // pending; the feed is not drained to find out.
     Settled {
-        converged: !cast_last || fault == Fault::ExhaustionAsConverged,
+        quiescent: !cast_last || fault == Fault::ExhaustionAsQuiescent,
         passes: budget,
         fired,
     }
@@ -772,7 +834,7 @@ fn oracle_settle(t: &mut Table, set: Set, pending: Vec<OTouch>, budget: usize) -
     for pass in 0..budget {
         if pending.is_empty() {
             return Settled {
-                converged: true,
+                quiescent: true,
                 passes: pass,
                 fired,
             };
@@ -812,7 +874,7 @@ fn oracle_settle(t: &mut Table, set: Set, pending: Vec<OTouch>, budget: usize) -
         }
     }
     Settled {
-        converged: pending.is_empty(),
+        quiescent: pending.is_empty(),
         passes: budget,
         fired,
     }
@@ -845,6 +907,24 @@ const ROWS: usize = 256;
 ///    (separates `IgnoreGuard`).
 /// 7. `unit_price` on row 80: TOTAL fires through the other trigger field.
 fn scenario(set: Set, fault: Fault, budget: usize) -> (Settled, Settled, Table, Table) {
+    let (n, o, nat, ora, _) = scenario_with(set, fault, budget, false);
+    (n, o, nat, ora)
+}
+
+/// Row 90 (owner 3) gets `discount = -200` and then `quantity = 5`. Its net
+/// stays above the cap even at quantity 0, so CLAMP walks it to -1, where
+/// TOTAL's WHEN no longer holds and the chain stops: quiescent, but not a
+/// valid fixed point.
+const GUARD_EXIT_ROW: usize = 90;
+
+/// [`scenario`], optionally with the guard-exit row, also returning the table
+/// as it stood when settling began.
+fn scenario_with(
+    set: Set,
+    fault: Fault,
+    budget: usize,
+    guard_exit: bool,
+) -> (Settled, Settled, Table, Table, Table) {
     let (store, view) = store(set);
     let mut prep = prepare(&store, &view, ROWS, fault);
     let mut nat = table(ROWS);
@@ -892,9 +972,30 @@ fn scenario(set: Set, fault: Fault, budget: usize) -> (Settled, Settled, Table, 
     e(&mut nat, &mut feed, &mut ora, &mut op, P, &[80], &|_| {
         Write::Value(11)
     });
+    if guard_exit {
+        e(
+            &mut nat,
+            &mut feed,
+            &mut ora,
+            &mut op,
+            D,
+            &[GUARD_EXIT_ROW],
+            &|_| Write::Value(-200),
+        );
+        e(
+            &mut nat,
+            &mut feed,
+            &mut ora,
+            &mut op,
+            Q,
+            &[GUARD_EXIT_ROW],
+            &|_| Write::Value(5),
+        );
+    }
+    let before = nat.clone();
     let n = settle(&mut nat, &mut prep, &mut feed, budget, fault);
     let o = oracle_settle(&mut ora, set, op, budget);
-    (n, o, nat, ora)
+    (n, o, nat, ora, before)
 }
 
 fn agrees(set: Set, fault: Fault, budget: usize) -> bool {
@@ -914,7 +1015,7 @@ fn w2a_trigger_selection_and_determination_match_the_oracle() {
     assert_eq!(snapshot(&nat), snapshot(&ora));
     assert_eq!(nat.lane, ora.lane, "raw lanes");
     assert_eq!(nat.present, ora.present, "presence planes");
-    assert!(n.converged);
+    assert!(n.quiescent);
     // pass 0: TOTAL on the edited rows; pass 1: NET on those rows; pass 2
     // drains NET's own cast, which triggers nothing; pass 3 finds the feed empty.
     assert_eq!(n.passes, 3);
@@ -955,42 +1056,117 @@ fn w2a_every_wrong_implementation_is_rejected() {
     }
 }
 
-/// FAILS IF: the converging cycle does not reach its fixed point inside the
-/// budget, or differs from the oracle there.
+/// The intended end state of one row of the converging set, computed from
+/// the row as settling began by a closed form that shares nothing with either
+/// settle loop: the largest `q' <= q0` with `q' * p - d <= CAP`, if one with
+/// `q' >= 0` exists.
+#[derive(Debug, PartialEq, Eq)]
+enum Intended {
+    /// The postcondition holds at this quantity.
+    FixedPoint(i64),
+    /// No valid quantity meets the cap; the cycle can only stop by leaving
+    /// TOTAL's WHEN domain.
+    GuardExit,
+}
+
+fn intended(q0: i64, p: i64, d: i64) -> Intended {
+    let cap = i64::from(CAP);
+    if q0 * p - d <= cap {
+        return Intended::FixedPoint(q0);
+    }
+    if p == 0 || cap + d < 0 {
+        return Intended::GuardExit;
+    }
+    Intended::FixedPoint(q0.min((cap + d).div_euclid(p)))
+}
+
+/// Rows the converging fixture drives through the cycle, quantity and unit
+/// price in TOTAL's domain.
+const CYCLED_ROWS: [usize; 8] = [1, 2, 3, 20, 50, 80, GUARD_EXIT_ROW, 130];
+
+/// FAILS IF: the settle is not quiescent or differs from the oracle; a row
+/// whose intended end is a fixed point ends anywhere else; the guard-exit row
+/// is reported as meeting the postcondition; or the fixture stops containing
+/// both kinds of row.
 #[test]
-fn w2b_a_feedback_cycle_that_converges_settles() {
-    let (n, o, nat, ora) = scenario(Set::Converging, Fault::None, 64);
+fn w2b_quiescence_is_not_a_valid_fixed_point() {
+    let (n, o, nat, ora, before) = scenario_with(Set::Converging, Fault::None, 64, true);
     assert_eq!(n, o);
-    assert_eq!(snapshot(&nat), snapshot(&ora));
-    assert!(n.converged);
-    assert!(
-        n.passes > 3,
-        "the cycle went round more than once: {}",
-        n.passes
-    );
-    assert!(n.fired.iter().any(|f| f.1 == CLAMP));
-    for r in 0..ROWS {
-        if let (Some(net), Some(q)) = (nat.get(N, r), nat.get(Q, r)) {
-            if n.fired.iter().any(|f| f.1 == CLAMP && f.2 == r) {
-                assert!(net <= i64::from(CAP) || q < 0, "row {r} clamped to the cap");
+    assert_eq!(nat.lane, ora.lane, "raw lanes");
+    assert_eq!(nat.present, ora.present, "presence planes");
+    assert!(n.quiescent, "the feed drained");
+    assert!(n.passes > 3, "the cycle went round: {}", n.passes);
+    let (mut fixed, mut exits) = (0, 0);
+    for r in CYCLED_ROWS {
+        let at = |t: &Table, f| t.get(f, r).expect("present");
+        let (q0, p, d) = (at(&before, Q), at(&before, P), at(&before, D));
+        let (q, t, net) = (at(&nat, Q), at(&nat, T), at(&nat, N));
+        match intended(q0, p, d) {
+            Intended::FixedPoint(qs) => {
+                fixed += 1;
+                assert_eq!((q, t, net), (qs, qs * p, qs * p - d), "row {r}");
+                assert!(net <= i64::from(CAP), "row {r} meets the cap");
+            }
+            Intended::GuardExit => {
+                exits += 1;
+                assert!(q < 0, "row {r} left TOTAL's domain: q = {q}");
+                assert!(net > i64::from(CAP), "row {r} is NOT a valid fixed point");
             }
         }
     }
+    assert_eq!((fixed, exits), (7, 1), "the fixture has both kinds of row");
+    // Some rows did clamp, so the closed form is not merely the identity.
+    assert!(CYCLED_ROWS
+        .iter()
+        .any(|&r| { nat.get(Q, r) != before.get(Q, r) && r != GUARD_EXIT_ROW }));
 }
 
-/// FAILS IF: a cycle that never settles is reported as converged, by the
-/// right implementation or by `ExhaustionAsConverged` without detection.
+/// The derived `total` on row `r` is certifiable only if both inputs are
+/// present, TOTAL's WHEN holds on them, and the stored value equals the
+/// determination. Presence of `total` alone is not enough.
+fn total_certifiable(t: &Table, r: usize) -> bool {
+    match (t.get(Q, r), t.get(P, r), t.get(T, r)) {
+        (Some(q), Some(p), Some(v)) => {
+            (0..=10_000).contains(&q) && (0..=100_000).contains(&p) && v == q * p
+        }
+        _ => false,
+    }
+}
+
+/// FAILS IF: a retained derived value counts as certifiable while its input
+/// is absent or its guard is false, or a freshly determined value does not.
 #[test]
-fn w2b_budget_exhaustion_is_not_convergence() {
+fn presence_and_retention_are_not_certification() {
+    let (_, _, nat, _) = scenario(Set::Chain, Fault::None, 16);
+    // Retained: present, but not certifiable.
+    for r in [30, 70] {
+        assert!(nat.get(T, r).is_some(), "row {r} keeps its old total");
+        assert!(!total_certifiable(&nat, r), "row {r} is not certifiable");
+    }
+    // Determined in this settle: certifiable.
+    for r in [1, 2, 3, 20, 50, 80, 130] {
+        assert!(total_certifiable(&nat, r), "row {r}");
+    }
+    // Quiescence does not certify the guard-exit row either.
+    let (n, _, conv, _, _) = scenario_with(Set::Converging, Fault::None, 64, true);
+    assert!(n.quiescent);
+    assert!(conv.get(T, GUARD_EXIT_ROW).is_some());
+    assert!(!total_certifiable(&conv, GUARD_EXIT_ROW));
+}
+
+/// FAILS IF: a cycle that never settles is reported as quiescent, by the
+/// right implementation or by `ExhaustionAsQuiescent` without detection.
+#[test]
+fn w2b_budget_exhaustion_is_not_quiescence() {
     let (n, o, nat, ora) = scenario(Set::Oscillating, Fault::None, 20);
     assert_eq!(n, o);
     assert_eq!(snapshot(&nat), snapshot(&ora));
-    assert!(!n.converged);
+    assert!(!n.quiescent);
     assert_eq!(n.passes, 20);
-    assert!(!agrees(Set::Oscillating, Fault::ExhaustionAsConverged, 20));
-    // The same fault is invisible when the cycle does converge: the control
+    assert!(!agrees(Set::Oscillating, Fault::ExhaustionAsQuiescent, 20));
+    // The same fault is invisible when the feed does drain: the control
     // binds only where exhaustion actually happens.
-    assert!(agrees(Set::Converging, Fault::ExhaustionAsConverged, 64));
+    assert!(agrees(Set::Converging, Fault::ExhaustionAsQuiescent, 64));
 }
 
 // ───────────────────────────── W2c / W2d ─────────────────────────────
@@ -1109,7 +1285,7 @@ fn save(ignore_validation: bool, mutate_after_cast: bool, sink_rejects: bool) ->
         |_| Write::Value(4),
     );
     let s = settle(&mut t, &mut prep, &mut feed, 16, Fault::None);
-    assert!(s.converged);
+    assert!(s.quiescent);
 
     let rt = tokio::runtime::Builder::new_current_thread()
         .build()
@@ -1210,10 +1386,16 @@ fn w2c_w2d_a_refused_save_publishes_nothing_for_its_owner_only() {
 
 /// FINDING (validation currency, PARTIAL): owner 3 is validated and cast,
 /// then its resident `net` goes negative before the seal. The store receives
-/// the validated bytes, because the seal path publishes the cast-time copy
-/// (the W0 finding), not the live row. A descriptor-native writer that
-/// resolves the live row at flush (EXO-558/561) would publish an image this
-/// validation never saw, so it must revalidate or pin the validated version.
+/// the validated bytes ONLY because the seal path publishes the cast-time
+/// copy (the W0 finding, EXO-584), not the live row. That is a property of
+/// today's copy, not of validation.
+///
+/// Kept as a falsifier for EXO-558/561: a descriptor-native writer that
+/// resolves the live row at flush would publish `live_at_seal`, an image this
+/// validation never admitted. Descriptor resolution must not authorize later
+/// unvalidated values; it has to revalidate at flush or pin the validated
+/// version. When that writer lands, this test should be re-pointed at it and
+/// must go red for the unguarded form.
 ///
 /// FAILS IF: the published image is the live row rather than the validated
 /// one, or the live row is in fact still valid.
@@ -1242,7 +1424,7 @@ fn cost_report() {
     const CASTS: usize = 4_096;
     let (store, view) = store(Set::Chain);
     let mut seed = 0x9E37_79B9_7F4A_7C15u64;
-    let casts: Vec<(u32, u64)> = (0..CASTS)
+    let casts: Vec<(u32, u64, Vec<u64>)> = (0..CASTS)
         .map(|_| {
             // Only pairs the feed can emit: a source touches its own write set.
             let src = [EDIT, TOTAL, NET][(rng(&mut seed) % 3) as usize];
@@ -1251,7 +1433,13 @@ fn cost_report() {
                 TOTAL => T,
                 _ => N,
             };
-            (src, bit(f))
+            // A population inside one owner's half.
+            let mut rows = vec![0u64; BIG / 64];
+            let half = (rng(&mut seed) % 2) as usize * (BIG / 128);
+            for _ in 0..4 {
+                rows[half + (rng(&mut seed) as usize % (BIG / 128))] |= rng(&mut seed);
+            }
+            (src, bit(f), rows)
         })
         .collect();
 
@@ -1264,7 +1452,8 @@ fn cost_report() {
     // trigger, and scan every method.
     let t0 = Instant::now();
     let mut hits_r = 0usize;
-    for &(_, fields) in &casts {
+    for (_, fields, _) in &casts {
+        let fields = *fields;
         let r = store.resolve(&view, CLASS, REV).expect("resolves");
         for m in r.methods {
             let _w = m.writes();
@@ -1278,28 +1467,30 @@ fn cost_report() {
     // Prepared: the source's successor list and one AND per candidate.
     let t0 = Instant::now();
     let mut hits_p = 0usize;
-    for &(src, fields) in &casts {
-        for &b in &prep.successors[&src] {
+    for (src, fields, _) in &casts {
+        let fields = *fields;
+        for &b in &prep.successors[src] {
             if fields & prep.methods[b].trigger != 0 {
                 hits_p += 1;
             }
         }
     }
     let prepared = t0.elapsed();
-    // Both arms select the same methods for every cast.
+    // Both arms select the same (method, population) pairs for every cast,
+    // not merely the same number of candidates.
     assert_eq!(hits_p, hits_r);
     let r = store.resolve(&view, CLASS, REV).expect("resolves");
-    for &(src, fields) in &casts {
-        let reactive: Vec<u32> = r
+    for (src, fields, rows) in &casts {
+        let reactive: Vec<(u32, &[u64])> = r
             .methods
             .iter()
             .filter(|m| fields & trigger_of(m.id.0) != 0)
-            .map(|m| m.id.0)
+            .map(|m| (m.id.0, rows.as_slice()))
             .collect();
-        let prepared: Vec<u32> = prep.successors[&src]
+        let prepared: Vec<(u32, &[u64])> = prep.successors[src]
             .iter()
             .filter(|&&b| fields & prep.methods[b].trigger != 0)
-            .map(|&b| prep.methods[b].id)
+            .map(|&b| (prep.methods[b].id, rows.as_slice()))
             .collect();
         assert_eq!(reactive, prepared, "cast ({src}, {fields:#b})");
     }
@@ -1354,6 +1545,12 @@ fn cost_report() {
         "  prepared selection: {:.1} ns/cast ({hits_p} candidate hits)",
         prepared.as_nanos() as f64 / CASTS as f64
     );
+    let saved = (reactive.as_nanos() as f64 - prepared.as_nanos() as f64) / CASTS as f64;
+    println!(
+        "  amortization: preparation pays back after {:.0} casts; over {CASTS} casts prepared costs {:.1} ns/cast including preparation",
+        cold.as_nanos() as f64 / saved,
+        (cold.as_nanos() + prepared.as_nanos()) as f64 / CASTS as f64
+    );
     println!(
         "  TOTAL determination, {BIG} rows: native {:.2} ns/row, scalar {:.2} ns/row",
         native.as_nanos() as f64 / BIG as f64,
@@ -1362,18 +1559,18 @@ fn cost_report() {
 }
 
 /// FAILS IF: a settle whose last budgeted pass empties the feed is reported
-/// as not converged, by either implementation.
+/// as not quiescent, by either implementation.
 #[test]
-fn w2b_the_last_budgeted_pass_can_converge() {
+fn w2b_the_last_budgeted_pass_can_quiesce() {
     let (n, o, nat, ora) = scenario(Set::Chain, Fault::None, 3);
     assert_eq!(n, o);
     assert_eq!(snapshot(&nat), snapshot(&ora));
-    assert!(n.converged);
+    assert!(n.quiescent);
     assert_eq!(n.passes, 3);
     // One pass short is still exhaustion: NET's touch is pending.
     let (n2, o2, _, _) = scenario(Set::Chain, Fault::None, 2);
     assert_eq!(n2, o2);
-    assert!(!n2.converged);
+    assert!(!n2.quiescent);
 }
 
 /// FAILS IF: the save-conditioned effect or the phase move runs for an
@@ -1388,4 +1585,46 @@ fn w2d_a_rejected_seal_runs_no_effect_and_moves_no_phase() {
     assert!(s.published.is_empty());
     assert!(s.effects.is_empty());
     assert_eq!(s.phases[&3], KanbanColumn::Planning);
+}
+
+/// FAILS IF: the witness's `run` or `settle` path stops allocating, at which
+/// point the grade in the module doc is stale and must be re-measured, not
+/// assumed. It pins the honest grade: this path is not #2160-shaped.
+#[test]
+fn allocation_grade_the_witness_path_is_not_the_2160_shape() {
+    let (store, view) = store(Set::Chain);
+    let mut prep = prepare(&store, &view, ROWS, Fault::None);
+    let mut t = table(ROWS);
+    let sel = vec![u64::MAX; ROWS / 64];
+    let a0 = allocs();
+    let _ = run(&mut t, &mut prep, 0, &sel, Fault::None);
+    let per_run = allocs() - a0;
+    // guard mask, mask references, lane references, written clone.
+    assert!(per_run >= 4, "run allocated {per_run} times");
+
+    let mut feed: BatchWriter<Touch> = BatchWriter::new();
+    let mut rows = vec![0u64; ROWS / 64];
+    rows[0] = 0b1110;
+    feed.cast(
+        OWNERS[0],
+        Vec::new(),
+        Touch {
+            source: EDIT,
+            fields: bit(Q),
+            rows,
+        },
+    );
+    let a0 = allocs();
+    let s = settle(&mut t, &mut prep, &mut feed, 16, Fault::None);
+    let per_settle = allocs() - a0;
+    assert!(s.quiescent);
+    assert!(
+        per_settle > s.passes,
+        "settle allocated {per_settle} times over {} passes",
+        s.passes
+    );
+    println!(
+        "allocation grade: run {per_run}, settle {per_settle} over {} passes",
+        s.passes
+    );
 }
