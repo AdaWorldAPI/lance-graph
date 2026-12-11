@@ -297,7 +297,9 @@ fn base_value(f: u8, i: usize) -> i32 {
 }
 
 fn table(n: usize) -> Table {
-    assert_eq!(n % 64, 0);
+    // The owner split is at n / 2 and casts split rows by mask word, so the
+    // halves must be word-aligned.
+    assert_eq!(n % 128, 0, "owner halves must be word-aligned");
     Table {
         n,
         lane: (0..NF as u8)
@@ -373,10 +375,12 @@ fn edit(
             );
         }
     }
-    opending.push(OTouch {
-        fields: bit(field),
-        rows: rows.to_vec(),
-    });
+    if !rows.is_empty() {
+        opending.push(OTouch {
+            fields: bit(field),
+            rows: rows.to_vec(),
+        });
+    }
 }
 
 // ───────────────────────────── native path ─────────────────────────────
@@ -626,7 +630,9 @@ fn settle(
 ) -> Settled {
     let words = t.n / 64;
     let mut fired = Vec::new();
+    let mut cast_last = true;
     for pass in 0..budget {
+        cast_last = false;
         let drained: Vec<Touch> = feed.drain_pending_payloads().map(|(_, p)| p).collect();
         if drained.is_empty() {
             return Settled {
@@ -683,6 +689,7 @@ fn settle(
                     }
                 }
                 if rows.iter().any(|&w| w != 0) {
+                    cast_last = true;
                     feed.cast(
                         owner,
                         Vec::new(),
@@ -696,8 +703,10 @@ fn settle(
             }
         }
     }
+    // The budget ran out. It converged only if the last pass left nothing
+    // pending; the feed is not drained to find out.
     Settled {
-        converged: fault == Fault::ExhaustionAsConverged,
+        converged: !cast_last || fault == Fault::ExhaustionAsConverged,
         passes: budget,
         fired,
     }
@@ -803,7 +812,7 @@ fn oracle_settle(t: &mut Table, set: Set, pending: Vec<OTouch>, budget: usize) -
         }
     }
     Settled {
-        converged: false,
+        converged: pending.is_empty(),
         passes: budget,
         fired,
     }
@@ -890,7 +899,7 @@ fn scenario(set: Set, fault: Fault, budget: usize) -> (Settled, Settled, Table, 
 
 fn agrees(set: Set, fault: Fault, budget: usize) -> bool {
     let (n, o, nat, ora) = scenario(set, fault, budget);
-    n == o && snapshot(&nat) == snapshot(&ora)
+    n == o && snapshot(&nat) == snapshot(&ora) && nat.lane == ora.lane && nat.present == ora.present
 }
 
 // ───────────────────────────── W2a / W2b ─────────────────────────────
@@ -903,6 +912,8 @@ fn w2a_trigger_selection_and_determination_match_the_oracle() {
     let (n, o, nat, ora) = scenario(Set::Chain, Fault::None, 16);
     assert_eq!(n, o);
     assert_eq!(snapshot(&nat), snapshot(&ora));
+    assert_eq!(nat.lane, ora.lane, "raw lanes");
+    assert_eq!(nat.present, ora.present, "presence planes");
     assert!(n.converged);
     // pass 0: TOTAL on the edited rows; pass 1: NET on those rows; pass 2
     // drains NET's own cast, which triggers nothing; pass 3 finds the feed empty.
@@ -917,6 +928,9 @@ fn w2a_trigger_selection_and_determination_match_the_oracle() {
     // Row 60's discount moved but its net did not: NET does not trigger on it.
     assert_eq!(nat.get(N, 60), Some(i64::from(base_value(N, 60))));
     assert_eq!(nat.get(D, 60), Some(7));
+    // Row 30: clearing quantity leaves a raw zero and a cleared presence bit.
+    assert_eq!(nat.lane[Q as usize][30], 0);
+    assert_eq!(nat.present[Q as usize][0] >> 30 & 1, 0);
     // Row 30: absent quantity, total kept; row 70: outside WHEN, total kept.
     assert_eq!(nat.get(T, 30), Some(i64::from(base_value(T, 30))));
     assert_eq!(nat.get(T, 70), Some(i64::from(base_value(T, 70))));
@@ -1075,7 +1089,7 @@ struct Saved {
 /// `ignore_validation`, every owner saves. With `mutate_after_cast`, owner
 /// 3's resident `net` is broken after its save was validated and cast, and
 /// before the seal.
-fn save(ignore_validation: bool, mutate_after_cast: bool) -> Saved {
+fn save(ignore_validation: bool, mutate_after_cast: bool, sink_rejects: bool) -> Saved {
     let (store, view) = store(Set::Chain);
     let mut prep = prepare(&store, &view, ROWS, Fault::None);
     let mut t = table(ROWS);
@@ -1101,8 +1115,9 @@ fn save(ignore_validation: bool, mutate_after_cast: bool) -> Saved {
         .build()
         .expect("runtime");
     rt.block_on(async move {
+        // A rejecting sink fences every commit: its head is ahead of the base.
         let sink = KeepSink {
-            head: 0,
+            head: u64::from(sink_rejects),
             batches: Vec::new(),
         };
         let (writer, handle) = cycle_writer(sink, DatasetVersion(0), 2);
@@ -1133,12 +1148,17 @@ fn save(ignore_validation: bool, mutate_after_cast: bool) -> Saved {
             if mutate_after_cast {
                 t.lane[N as usize][7] = -5;
             }
+            // The resident rows as they stand when the save is submitted.
+            let live = t.clone();
             let c = collect_casts(&mut w, CycleId(1), 0, u64::from);
             let mut effects = Vec::new();
             if !c.slots.is_empty() {
                 let mut ticket = handle.try_submit(CycleId(1), c.slots).expect("submit");
-                let sealed = ticket.wait().await.expect("seals");
-                for tr in &sealed.transitions {
+                let transitions = match ticket.wait().await {
+                    Ok(sealed) => sealed.transitions,
+                    Err(_) => Vec::new(),
+                };
+                for tr in &transitions {
                     let o = owners
                         .iter_mut()
                         .find(|o| o.mailbox_id() == tr.owner)
@@ -1151,7 +1171,7 @@ fn save(ignore_validation: bool, mutate_after_cast: bool) -> Saved {
             }
             drop(handle);
             let phases = owners.iter().map(|o| (o.mailbox_id(), o.phase())).collect();
-            (validated, phases, effects, t.clone())
+            (validated, phases, effects, live)
         };
         let (exit, (validated, phases, effects, live_at_seal)) =
             tokio::join!(writer.run(), producer);
@@ -1175,7 +1195,7 @@ fn save(ignore_validation: bool, mutate_after_cast: bool) -> Saved {
 /// is per owner, not per cycle).
 #[test]
 fn w2c_w2d_a_refused_save_publishes_nothing_for_its_owner_only() {
-    let s = save(false, false);
+    let s = save(false, false, false);
     assert_eq!(s.published.keys().copied().collect::<Vec<_>>(), vec![3]);
     assert_eq!(s.published[&3], s.validated[&3]);
     assert_eq!(s.phases[&3], KanbanColumn::CognitiveWork);
@@ -1183,7 +1203,7 @@ fn w2c_w2d_a_refused_save_publishes_nothing_for_its_owner_only() {
     assert_eq!(s.effects, vec![3], "no effect for the refused save");
     assert!(violates(&s.live_at_seal, 5), "owner 5 really is invalid");
     // Negative control: the same run without validation publishes owner 5.
-    let unchecked = save(true, false);
+    let unchecked = save(true, false, false);
     assert!(unchecked.published.contains_key(&5));
     assert_eq!(unchecked.phases[&5], KanbanColumn::CognitiveWork);
 }
@@ -1199,7 +1219,7 @@ fn w2c_w2d_a_refused_save_publishes_nothing_for_its_owner_only() {
 /// one, or the live row is in fact still valid.
 #[test]
 fn finding_validation_holds_only_because_the_image_is_the_cast_time_copy() {
-    let s = save(false, true);
+    let s = save(false, true, false);
     assert_eq!(s.published[&3], s.validated[&3]);
     assert_ne!(image(&s.live_at_seal, 3), s.validated[&3]);
     assert!(violates(&s.live_at_seal, 3));
@@ -1224,8 +1244,13 @@ fn cost_report() {
     let mut seed = 0x9E37_79B9_7F4A_7C15u64;
     let casts: Vec<(u32, u64)> = (0..CASTS)
         .map(|_| {
-            let f = (rng(&mut seed) % NF as u64) as u8;
+            // Only pairs the feed can emit: a source touches its own write set.
             let src = [EDIT, TOTAL, NET][(rng(&mut seed) % 3) as usize];
+            let f = match src {
+                EDIT => [Q, P, C, D][(rng(&mut seed) % 4) as usize],
+                TOTAL => T,
+                _ => N,
+            };
             (src, bit(f))
         })
         .collect();
@@ -1261,15 +1286,35 @@ fn cost_report() {
         }
     }
     let prepared = t0.elapsed();
-    // The two arms select different candidate sets (prepared ⊆ reactive by
-    // construction: a method no source's declared writes reach is skipped).
-    assert!(hits_p <= hits_r);
+    // Both arms select the same methods for every cast.
+    assert_eq!(hits_p, hits_r);
+    let r = store.resolve(&view, CLASS, REV).expect("resolves");
+    for &(src, fields) in &casts {
+        let reactive: Vec<u32> = r
+            .methods
+            .iter()
+            .filter(|m| fields & trigger_of(m.id.0) != 0)
+            .map(|m| m.id.0)
+            .collect();
+        let prepared: Vec<u32> = prep.successors[&src]
+            .iter()
+            .filter(|&&b| fields & prep.methods[b].trigger != 0)
+            .map(|&b| prep.methods[b].id)
+            .collect();
+        assert_eq!(reactive, prepared, "cast ({src}, {fields:#b})");
+    }
 
     // Determination over every row: WHEN on mask-RISC, effect on I32x16.
+    let total = prep
+        .methods
+        .iter()
+        .position(|m| m.id == TOTAL)
+        .expect("TOTAL is prepared");
     let mut t = table(BIG);
+    t.lane[T as usize].fill(i32::MIN);
     let sel = vec![u64::MAX; BIG / 64];
     let t0 = Instant::now();
-    let written = run(&mut t, &mut prep, 0, &sel, Fault::None);
+    let written = run(&mut t, &mut prep, total, &sel, Fault::None);
     let native = t0.elapsed();
     assert_eq!(
         written
@@ -1281,6 +1326,7 @@ fn cost_report() {
 
     // Scalar reference over the same rows.
     let mut u = table(BIG);
+    u.lane[T as usize].fill(i32::MIN);
     let t0 = Instant::now();
     for r in 0..BIG {
         let (q, p) = (u.lane[0][r], u.lane[1][r]);
@@ -1290,6 +1336,10 @@ fn cost_report() {
     }
     let scalar = t0.elapsed();
     assert_eq!(t.lane[2], u.lane[2]);
+    assert!(
+        t.lane[2].iter().all(|&v| v != i32::MIN),
+        "TOTAL wrote every row"
+    );
 
     println!("W2 cost report (reported, not gates)");
     println!(
@@ -1309,4 +1359,33 @@ fn cost_report() {
         native.as_nanos() as f64 / BIG as f64,
         scalar.as_nanos() as f64 / BIG as f64
     );
+}
+
+/// FAILS IF: a settle whose last budgeted pass empties the feed is reported
+/// as not converged, by either implementation.
+#[test]
+fn w2b_the_last_budgeted_pass_can_converge() {
+    let (n, o, nat, ora) = scenario(Set::Chain, Fault::None, 3);
+    assert_eq!(n, o);
+    assert_eq!(snapshot(&nat), snapshot(&ora));
+    assert!(n.converged);
+    assert_eq!(n.passes, 3);
+    // One pass short is still exhaustion: NET's touch is pending.
+    let (n2, o2, _, _) = scenario(Set::Chain, Fault::None, 2);
+    assert_eq!(n2, o2);
+    assert!(!n2.converged);
+}
+
+/// FAILS IF: the save-conditioned effect or the phase move runs for an
+/// admitted save the store then rejects.
+#[test]
+fn w2d_a_rejected_seal_runs_no_effect_and_moves_no_phase() {
+    let s = save(false, false, true);
+    assert!(
+        s.validated.contains_key(&3),
+        "owner 3 was admitted and cast"
+    );
+    assert!(s.published.is_empty());
+    assert!(s.effects.is_empty());
+    assert_eq!(s.phases[&3], KanbanColumn::Planning);
 }
