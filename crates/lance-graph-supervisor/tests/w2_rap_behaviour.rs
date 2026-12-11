@@ -1,0 +1,1312 @@
+#![cfg(feature = "cycle-driver")]
+//! W2 (EXO-586): SAP-RAP-style behaviour over the existing substrate, as a
+//! bounded test-only witness.
+//!
+//! - **W2a** — a determination fires on the rows a cast actually touched, for
+//!   the fields it actually touched, intersected with the method's trigger
+//!   fields. WHEN and presence are one Quack-lowered mask-RISC program; the
+//!   effect is `ndarray::simd::I32x16` arithmetic blended under that mask.
+//! - **W2b** — determinations chain without anything being persisted between
+//!   them; a cycle that converges and a cycle that does not are told apart by
+//!   an explicit pass limit.
+//! - **W2c** — save validation runs on the producer side before submit,
+//!   scoped per owner.
+//! - **W2d** — the admitted save goes through the real `cast_on_behalf` →
+//!   `collect_casts` → `CycleWriter` path. A refused owner publishes nothing,
+//!   its paired phase move is never applied, and the effect conditioned on
+//!   the save never runs.
+//!
+//! What is the test's own, and PROPOSED rather than decided:
+//! - The trigger table (`TRIGGERS`), with its production home open (O-6).
+//!   `MethodBinding::on` is registered as the method's reads and is never
+//!   read as a trigger (EXO-573/336).
+//! - Touched semantics only. A same-value write is a touch; clearing a field
+//!   to absent is a touch. "Changed" is not implemented (EXO-578).
+//! - A method whose reads are absent on a row does not write that row.
+//! - The settle loop, the touch descriptor carried as the feed's payload
+//!   (the real cast carries no write set: EXO-558/561), and the dispatch of
+//!   two polyfill words (`IntMult`, `IntSub`) onto `ndarray::simd`.
+//!
+//! The feed and the seal path are two `BatchWriter` instances here because
+//! the seal path is pinned to `BatchWriter<Vec<u8>>` with one row per owner.
+//! That is the W0 PARTIAL finding, not a design.
+//!
+//! The oracle is a scalar `i64` row loop with its own literal trigger table,
+//! guards and effects. It shares no code with the native path.
+
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Instant;
+
+use cognitive_shader_driver::mailbox_soa::MailboxSoA;
+use lance_graph_contract::class_view::{ClassId, ClassView, WideFieldMask};
+use lance_graph_contract::collapse_gate::MailboxId;
+use lance_graph_contract::kanban::{ExecTarget, KanbanColumn, KanbanMove};
+use lance_graph_contract::ontology::{DisplayTemplate, FieldRef};
+use lance_graph_contract::scheduler::DatasetVersion;
+use lance_graph_contract::set_algebra::{Cmp as SetCmp, Logic, Res, SetExpr};
+use lance_graph_contract::set_rules::{Population, Truth};
+use lance_graph_contract::soa_view::{MailboxSoaOwner, MailboxSoaView};
+use lance_graph_dt64::dr::Extent;
+use lance_graph_dt64::{
+    AlgebraRef, Arg, BindStore, ClassSchema, Effect, Guard, MethodBinding, MethodId, SchemaRev,
+    SigRev, ValueDemand,
+};
+use lance_graph_mask_risc::{
+    execute_into, words_for, Foreign, LaneRef, Out, Planes, Program, Scratch, Value,
+};
+use lance_graph_planner::batch_writer::BatchWriter;
+use lance_graph_planner::persist_sink::{
+    CommitError, CommitOutcome, CycleId, DetachedCycleBatch, FrameMeta, LandedSlot, WalSink,
+    WriteFailed,
+};
+use lance_graph_quack::{lower, Agg, Cmp, Col, Filter, Mask, Query};
+use lance_graph_r2il::polyfill::{
+    polyfill_arities, position_of, AliasLanguage, PolyfillView, POLYFILL_LENS,
+};
+use lance_graph_supervisor::cycle_driver::collect_casts;
+use lance_graph_supervisor::cycle_writer::cycle_writer;
+use ndarray::simd::I32x16;
+
+// ───────────────────────────── the class ─────────────────────────────
+
+/// Lab-local classid: no OGAR concept is minted for it (#2318).
+const CLASS: u32 = 0x7F1A_0001;
+const VIEW_CLASS: ClassId = 0x7F1A;
+const REV: SchemaRev = SchemaRev(1);
+const FIELDS: [&str; 6] = [
+    "quantity",
+    "unit_price",
+    "total",
+    "comment",
+    "discount",
+    "net",
+];
+const Q: u8 = 0;
+const P: u8 = 1;
+const T: u8 = 2;
+const C: u8 = 3;
+const D: u8 = 4;
+const N: u8 = 5;
+const NF: usize = FIELDS.len();
+
+/// `total = quantity × unit_price`, WHEN `0 ≤ q ≤ 10 000 ∧ 0 ≤ p ≤ 100 000`
+/// (the bound also keeps the product inside `i32`).
+const TOTAL: u32 = 1;
+/// `net = total − discount`, unguarded.
+const NET: u32 = 2;
+/// `quantity = quantity − 1`, WHEN `net > CAP` (a cycle that converges).
+const CLAMP: u32 = 3;
+/// `quantity = FLIP_K − quantity`, unguarded (a cycle that never settles).
+const FLIP: u32 = 4;
+/// External input: a user edit. Not a registered method.
+const EDIT: u32 = 0;
+/// What an edit may write. Used only for preparation (structural candidates),
+/// never as evidence of what a particular edit touched.
+const EDIT_DECLARED: u64 = bit(Q) | bit(P) | bit(C) | bit(D);
+
+const CAP: i32 = 100;
+const FLIP_K: i32 = 9;
+
+const fn bit(f: u8) -> u64 {
+    1 << f
+}
+
+/// The test-local trigger table. NET triggers on `total` only, although it
+/// also reads `discount`: a trigger is not the read set, and not ON.
+const TRIGGERS: [(u32, u64); 4] = [
+    (TOTAL, bit(Q) | bit(P)),
+    (NET, bit(T)),
+    (CLAMP, bit(N)),
+    (FLIP, bit(N)),
+];
+
+struct TestView {
+    class: Vec<FieldRef>,
+    polyfill: PolyfillView,
+}
+
+impl TestView {
+    fn new() -> TestView {
+        TestView {
+            class: FIELDS
+                .iter()
+                .map(|l| FieldRef::new(format!("lab:rap/{l}"), (*l).to_string()))
+                .collect(),
+            polyfill: PolyfillView::new(AliasLanguage::R2il),
+        }
+    }
+}
+
+impl ClassView for TestView {
+    fn fields(&self, class: ClassId) -> &[FieldRef] {
+        if class == VIEW_CLASS {
+            &self.class
+        } else {
+            &[]
+        }
+    }
+    fn lens_fields(&self, lens: u32) -> Option<&[FieldRef]> {
+        self.polyfill.lens_fields(lens)
+    }
+    fn template(&self, _class: ClassId) -> DisplayTemplate {
+        DisplayTemplate::Detail
+    }
+    fn dolce_category_id(&self, _class: ClassId) -> u8 {
+        0
+    }
+}
+
+fn step(target: u8, word: &str, args: Vec<Arg>) -> Effect {
+    Effect {
+        target,
+        algebra: AlgebraRef {
+            lens: POLYFILL_LENS,
+            word: position_of(word).expect("a polyfill alias"),
+        },
+        args,
+    }
+}
+
+fn binding(id: u32, reads: &[u8], when: Option<SetExpr>, effect: Effect) -> MethodBinding {
+    MethodBinding {
+        id: MethodId(id),
+        sig_rev: SigRev(1),
+        name: format!("rap{id}"),
+        // ON is the class view (EXO-573); it is registered as the reads and
+        // never consulted as a trigger.
+        on: WideFieldMask::from_positions(reads),
+        when: when.map(|e| Guard::new(e, Logic::TwoValued)),
+        reads: WideFieldMask::from_positions(reads),
+        effects: vec![effect],
+        population: Population::Distinct,
+        truth: Truth::TwoValued,
+        demand: ValueDemand::Values,
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Set {
+    /// TOTAL, NET.
+    Chain,
+    /// TOTAL, NET, CLAMP.
+    Converging,
+    /// TOTAL, NET, FLIP.
+    Oscillating,
+}
+
+fn methods(set: Set) -> Vec<MethodBinding> {
+    let total = binding(
+        TOTAL,
+        &[Q, P],
+        Some(SetExpr::And(vec![
+            SetExpr::i32(Q.into(), SetCmp::Ge, 0),
+            SetExpr::i32(Q.into(), SetCmp::Le, 10_000),
+            SetExpr::i32(P.into(), SetCmp::Ge, 0),
+            SetExpr::i32(P.into(), SetCmp::Le, 100_000),
+        ])),
+        step(T, "IntMult", vec![Arg::Field(Q), Arg::Field(P)]),
+    );
+    let net = binding(
+        NET,
+        &[T, D],
+        None,
+        step(N, "IntSub", vec![Arg::Field(T), Arg::Field(D)]),
+    );
+    let mut out = vec![total, net];
+    match set {
+        Set::Chain => {}
+        Set::Converging => out.push(binding(
+            CLAMP,
+            &[Q, N],
+            Some(SetExpr::i32(N.into(), SetCmp::Gt, CAP)),
+            step(Q, "IntSub", vec![Arg::Field(Q), Arg::Const(1)]),
+        )),
+        Set::Oscillating => out.push(binding(
+            FLIP,
+            &[Q],
+            None,
+            step(Q, "IntSub", vec![Arg::Const(FLIP_K.into()), Arg::Field(Q)]),
+        )),
+    }
+    out
+}
+
+fn store(set: Set) -> (BindStore, TestView) {
+    let view = TestView::new();
+    let mut store = BindStore::new();
+    store
+        .declare_algebra(POLYFILL_LENS, REV, Extent::DR64_CUBE, polyfill_arities())
+        .expect("the polyfill lens declares");
+    store
+        .register(
+            &view,
+            CLASS,
+            ClassSchema {
+                schema_rev: REV,
+                field_count: NF,
+                extent: Extent::DR64_CUBE,
+            },
+            methods(set),
+        )
+        .expect("the lab class registers");
+    (store, view)
+}
+
+// ───────────────────────────── resident table ─────────────────────────────
+
+/// Two owners split the rows in half; each writes only its own half.
+const OWNERS: [MailboxId; 2] = [3, 5];
+
+/// The resident lanes and their presence planes. Absent = presence 0, value
+/// 0 (EXO-294).
+#[derive(Clone, Debug)]
+struct Table {
+    n: usize,
+    lane: Vec<Vec<i32>>,
+    present: Vec<Vec<u64>>,
+}
+
+impl Table {
+    fn owner_of(&self, row: usize) -> MailboxId {
+        if row < self.n / 2 {
+            OWNERS[0]
+        } else {
+            OWNERS[1]
+        }
+    }
+    fn get(&self, f: u8, row: usize) -> Option<i64> {
+        let p = self.present[f as usize][row / 64] >> (row % 64) & 1 == 1;
+        p.then(|| i64::from(self.lane[f as usize][row]))
+    }
+}
+
+fn base_value(f: u8, i: usize) -> i32 {
+    let q = (i % 7) as i32 + 1;
+    let p = 10 * (i % 5) as i32 + 3;
+    let d = (i % 3) as i32;
+    match f {
+        Q => q,
+        P => p,
+        T => q * p,
+        C => 0,
+        D => d,
+        N => q * p - d,
+        _ => unreachable!(),
+    }
+}
+
+fn table(n: usize) -> Table {
+    assert_eq!(n % 64, 0);
+    Table {
+        n,
+        lane: (0..NF as u8)
+            .map(|f| (0..n).map(|i| base_value(f, i)).collect())
+            .collect(),
+        present: vec![vec![u64::MAX; n / 64]; NF],
+    }
+}
+
+// ───────────────────────────── the feed ─────────────────────────────
+
+/// What one occurrence touched: the source (an edit or a method), the fields
+/// it actually wrote, and the rows it wrote them on. The real cast carries
+/// none of this today (EXO-558/561); here it rides the feed's payload.
+#[derive(Clone, Debug)]
+struct Touch {
+    source: u32,
+    fields: u64,
+    rows: Vec<u64>,
+}
+
+/// The oracle's own record of a touch.
+#[derive(Clone, Debug)]
+struct OTouch {
+    fields: u64,
+    rows: Vec<usize>,
+}
+
+enum Write {
+    Value(i32),
+    Absent,
+}
+
+/// One edit, applied to both the native table and the oracle table, cast on
+/// the feed once per owner whose rows it touched.
+fn edit(
+    nat: &mut Table,
+    feed: &mut BatchWriter<Touch>,
+    ora: &mut Table,
+    opending: &mut Vec<OTouch>,
+    field: u8,
+    rows: &[usize],
+    w: impl Fn(usize) -> Write,
+) {
+    for t in [&mut *nat, &mut *ora] {
+        for &r in rows {
+            match w(r) {
+                Write::Value(v) => {
+                    t.lane[field as usize][r] = v;
+                    t.present[field as usize][r / 64] |= 1 << (r % 64);
+                }
+                Write::Absent => {
+                    t.lane[field as usize][r] = 0;
+                    t.present[field as usize][r / 64] &= !(1 << (r % 64));
+                }
+            }
+        }
+    }
+    for owner in OWNERS {
+        let mut mask = vec![0u64; nat.n / 64];
+        for &r in rows.iter().filter(|&&r| nat.owner_of(r) == owner) {
+            mask[r / 64] |= 1 << (r % 64);
+        }
+        if mask.iter().any(|&w| w != 0) {
+            feed.cast(
+                owner,
+                Vec::new(),
+                Touch {
+                    source: EDIT,
+                    fields: bit(field),
+                    rows: mask,
+                },
+            );
+        }
+    }
+    opending.push(OTouch {
+        fields: bit(field),
+        rows: rows.to_vec(),
+    });
+}
+
+// ───────────────────────────── native path ─────────────────────────────
+
+/// A wrong implementation the oracle must reject, or `None`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Fault {
+    None,
+    /// Union every touched field and every touched row of the pass, then
+    /// select: the cycle-wide field × row product.
+    CycleWideProduct,
+    /// Take an edit's declared write set as what it touched.
+    DeclaredForTouched,
+    /// Drop rows whose written value did not change.
+    SkipSameValue,
+    /// Drop WHEN.
+    IgnoreGuard,
+    /// Drop the presence planes of the reads.
+    IgnorePresence,
+    /// Report budget exhaustion as convergence.
+    ExhaustionAsConverged,
+}
+
+/// One method, prepared once: trigger and write sets, its WHEN + presence
+/// lowered to a mask-RISC program, the lanes that program reads, its scratch.
+struct Prep {
+    id: u32,
+    trigger: u64,
+    writes: u64,
+    reads: Vec<u8>,
+    guard_lanes: Vec<u8>,
+    program: Program,
+    scratch: Scratch<'static>,
+    effects: Vec<Effect>,
+}
+
+/// The prepared behaviour of the class: one [`Prep`] per method in
+/// registration order, and per source the candidate successors
+/// `{b | W(source) ∩ T(b) ≠ ∅}`, derived once from the registered write sets.
+struct Prepared {
+    methods: Vec<Prep>,
+    successors: BTreeMap<u32, Vec<usize>>,
+    word_mult: u8,
+    word_sub: u8,
+}
+
+fn trigger_of(id: u32) -> u64 {
+    TRIGGERS
+        .iter()
+        .find(|(m, _)| *m == id)
+        .map(|(_, t)| *t)
+        .expect("every method has a trigger row")
+}
+
+fn mask_bits(m: &WideFieldMask) -> u64 {
+    m.words().first().copied().unwrap_or(0)
+}
+
+fn guard_fields(e: &SetExpr, out: &mut Vec<u8>) {
+    match e {
+        SetExpr::Res(Res::I32 { lane, .. }) => {
+            let f = u8::try_from(*lane).expect("a field position");
+            if !out.contains(&f) {
+                out.push(f);
+            }
+        }
+        SetExpr::And(cs) | SetExpr::Or(cs) => cs.iter().for_each(|c| guard_fields(c, out)),
+        SetExpr::Not(x) => guard_fields(x, out),
+        other => panic!("guard shape not used by this witness: {other:?}"),
+    }
+}
+
+fn to_filter(e: &SetExpr, fields: &[u8]) -> Filter {
+    match e {
+        SetExpr::Res(Res::I32 { lane, op, t }) => {
+            let idx = fields
+                .iter()
+                .position(|&f| u16::from(f) == *lane)
+                .expect("collected by guard_fields");
+            let cmp = match op {
+                SetCmp::Lt => Cmp::LtI32(*t),
+                SetCmp::Le => Cmp::LeI32(*t),
+                SetCmp::Gt => Cmp::GtI32(*t),
+                SetCmp::Ge => Cmp::GeI32(*t),
+                SetCmp::Eq => Cmp::EqI32(*t),
+                SetCmp::Ne => Cmp::NeI32(*t),
+            };
+            Filter::Cmp(Col(idx as u16), cmp)
+        }
+        SetExpr::And(cs) => Filter::And(cs.iter().map(|c| to_filter(c, fields)).collect()),
+        SetExpr::Or(cs) => Filter::Or(cs.iter().map(|c| to_filter(c, fields)).collect()),
+        SetExpr::Not(x) => Filter::Not(Box::new(to_filter(x, fields))),
+        other => panic!("guard shape not used by this witness: {other:?}"),
+    }
+}
+
+/// Cold preparation. Planes of every program: `0` = selection, `1..` = the
+/// presence of each read field, in `reads` order.
+fn prepare(store: &BindStore, view: &TestView, n: usize, fault: Fault) -> Prepared {
+    let resolved = store.resolve(view, CLASS, REV).expect("the class resolves");
+    let mut methods = Vec::new();
+    for m in resolved.methods {
+        let reads: Vec<u8> = (0..NF as u8).filter(|&f| m.reads.has(f)).collect();
+        let mut guard_lanes = Vec::new();
+        let mut leaves = vec![Filter::Plane(Mask(0))];
+        if fault != Fault::IgnorePresence {
+            leaves.extend((0..reads.len()).map(|i| Filter::Plane(Mask(i as u16 + 1))));
+        }
+        if let (Some(g), false) = (&m.when, fault == Fault::IgnoreGuard) {
+            guard_fields(&g.expr, &mut guard_lanes);
+            leaves.push(to_filter(&g.expr, &guard_lanes));
+        }
+        let program = lower(&Query {
+            filter: Filter::And(leaves),
+            agg: Agg::Rows,
+        })
+        .expect("WHEN lowers");
+        let scratch = Scratch::for_program(&program, n).expect("scratch");
+        methods.push(Prep {
+            id: m.id.0,
+            trigger: trigger_of(m.id.0),
+            writes: mask_bits(&m.writes()),
+            reads,
+            guard_lanes,
+            program,
+            scratch,
+            effects: m.effects.clone(),
+        });
+    }
+    let mut successors = BTreeMap::new();
+    let sources: Vec<(u32, u64)> = std::iter::once((EDIT, EDIT_DECLARED))
+        .chain(methods.iter().map(|p| (p.id, p.writes)))
+        .collect();
+    for (s, w) in sources {
+        let succ: Vec<usize> = methods
+            .iter()
+            .enumerate()
+            .filter(|(_, b)| w & b.trigger != 0)
+            .map(|(i, _)| i)
+            .collect();
+        successors.insert(s, succ);
+    }
+    Prepared {
+        methods,
+        successors,
+        word_mult: position_of("IntMult").expect("IntMult"),
+        word_sub: position_of("IntSub").expect("IntSub"),
+    }
+}
+
+fn operand(t: &Table, a: &Arg, base: usize) -> I32x16 {
+    match a {
+        Arg::Field(f) => I32x16::from_slice(&t.lane[*f as usize][base..base + 16]),
+        Arg::Const(k) => I32x16::splat(i32::try_from(*k).expect("an i32 constant")),
+        Arg::Present(_) => panic!("presence operands are not used by this witness"),
+    }
+}
+
+/// Run one prepared method over `sel`: WHEN and presence on mask-RISC, then
+/// each effect as `I32x16` arithmetic blended into the target lane under the
+/// guard mask. Returns the rows it wrote.
+fn run(t: &mut Table, prep: &mut Prepared, b: usize, sel: &[u64], fault: Fault) -> Vec<u64> {
+    let words = t.n / 64;
+    let (word_mult, word_sub) = (prep.word_mult, prep.word_sub);
+    let m = &mut prep.methods[b];
+    let mut guard = vec![0u64; words_for(t.n)];
+    {
+        let mut masks: Vec<&[u64]> = vec![sel];
+        masks.extend(m.reads.iter().map(|&f| t.present[f as usize].as_slice()));
+        let lanes: Vec<LaneRef<'_>> = m
+            .guard_lanes
+            .iter()
+            .map(|&f| LaneRef::I32(&t.lane[f as usize]))
+            .collect();
+        let planes = Planes {
+            n_rows: t.n,
+            masks: &masks,
+            lanes: &lanes,
+        };
+        execute_into(
+            &m.program,
+            &planes,
+            &Foreign::NONE,
+            &mut m.scratch,
+            Out::Mask(&mut guard),
+        )
+        .expect("WHEN runs");
+    }
+    let mut written = guard.clone();
+    for e in &m.effects {
+        let target = e.target as usize;
+        for chunk in 0..t.n / 16 {
+            let bits = ((guard[chunk / 4] >> ((chunk % 4) * 16)) & 0xFFFF) as u16;
+            if bits == 0 {
+                continue;
+            }
+            let base = chunk * 16;
+            let a = operand(t, &e.args[0], base);
+            let c = operand(t, &e.args[1], base);
+            let r = if e.algebra.word == word_mult {
+                a * c
+            } else if e.algebra.word == word_sub {
+                a - c
+            } else {
+                panic!("word {} is not dispatched by this witness", e.algebra.word)
+            };
+            let old = I32x16::from_slice(&t.lane[target][base..base + 16]);
+            let new = I32x16::mask_blend(bits, old, r);
+            if fault == Fault::SkipSameValue {
+                let (o, n) = (old.to_array(), new.to_array());
+                for i in 0..16 {
+                    let was_present = t.present[target][chunk / 4] >> ((chunk % 4) * 16 + i) & 1;
+                    if bits >> i & 1 == 1 && o[i] == n[i] && was_present == 1 {
+                        written[chunk / 4] &= !(1 << ((chunk % 4) * 16 + i));
+                    }
+                }
+            }
+            new.copy_to_slice(&mut t.lane[target][base..base + 16]);
+            t.present[target][chunk / 4] |= u64::from(bits) << ((chunk % 4) * 16);
+        }
+    }
+    debug_assert_eq!(written.len(), words);
+    written
+}
+
+/// `(pass, method, row)` for every row a method wrote.
+type Fired = Vec<(usize, u32, usize)>;
+
+#[derive(Debug, PartialEq, Eq)]
+struct Settled {
+    converged: bool,
+    passes: usize,
+    fired: Fired,
+}
+
+/// Drain the feed pass by pass. A pass selects, per method, the rows of every
+/// cast whose touched fields meet the method's trigger, then runs the
+/// selected methods in registration order; what they write is cast back on
+/// the feed for the next pass, on behalf of the owner of the rows. Nothing is
+/// persisted between passes.
+fn settle(
+    t: &mut Table,
+    prep: &mut Prepared,
+    feed: &mut BatchWriter<Touch>,
+    budget: usize,
+    fault: Fault,
+) -> Settled {
+    let words = t.n / 64;
+    let mut fired = Vec::new();
+    for pass in 0..budget {
+        let drained: Vec<Touch> = feed.drain_pending_payloads().map(|(_, p)| p).collect();
+        if drained.is_empty() {
+            return Settled {
+                converged: true,
+                passes: pass,
+                fired,
+            };
+        }
+        let mut sel = vec![vec![0u64; words]; prep.methods.len()];
+        if fault == Fault::CycleWideProduct {
+            let (mut fields, mut rows) = (0u64, vec![0u64; words]);
+            for c in &drained {
+                fields |= c.fields;
+                rows.iter_mut().zip(&c.rows).for_each(|(r, w)| *r |= w);
+            }
+            for (b, m) in prep.methods.iter().enumerate() {
+                if fields & m.trigger != 0 {
+                    sel[b].clone_from(&rows);
+                }
+            }
+        } else {
+            for c in &drained {
+                let touched = if fault == Fault::DeclaredForTouched && c.source == EDIT {
+                    EDIT_DECLARED
+                } else {
+                    c.fields
+                };
+                for &b in &prep.successors[&c.source] {
+                    if touched & prep.methods[b].trigger != 0 {
+                        sel[b].iter_mut().zip(&c.rows).for_each(|(s, w)| *s |= w);
+                    }
+                }
+            }
+        }
+        for b in 0..prep.methods.len() {
+            if sel[b].iter().all(|&w| w == 0) {
+                continue;
+            }
+            let id = prep.methods[b].id;
+            let writes = prep.methods[b].writes;
+            let written = run(t, prep, b, &sel[b], fault);
+            for (w, &word) in written.iter().enumerate() {
+                let mut x = word;
+                while x != 0 {
+                    fired.push((pass, id, w * 64 + x.trailing_zeros() as usize));
+                    x &= x - 1;
+                }
+            }
+            for owner in OWNERS {
+                let mut rows = written.clone();
+                for (w, r) in rows.iter_mut().enumerate() {
+                    if t.owner_of(w * 64) != owner {
+                        *r = 0;
+                    }
+                }
+                if rows.iter().any(|&w| w != 0) {
+                    feed.cast(
+                        owner,
+                        Vec::new(),
+                        Touch {
+                            source: id,
+                            fields: writes,
+                            rows,
+                        },
+                    );
+                }
+            }
+        }
+    }
+    Settled {
+        converged: fault == Fault::ExhaustionAsConverged,
+        passes: budget,
+        fired,
+    }
+}
+
+// ───────────────────────────── the oracle ─────────────────────────────
+
+/// One method as the oracle knows it, written out independently.
+struct OMethod {
+    id: u32,
+    trigger: u64,
+    reads: &'static [u8],
+    target: u8,
+    guard: fn(&dyn Fn(u8) -> i64) -> bool,
+    value: fn(&dyn Fn(u8) -> i64) -> i64,
+}
+
+fn oracle_methods(set: Set) -> Vec<OMethod> {
+    let mut out = vec![
+        OMethod {
+            id: TOTAL,
+            trigger: 0b11,
+            reads: &[0, 1],
+            target: 2,
+            guard: |v| (0..=10_000).contains(&v(0)) && (0..=100_000).contains(&v(1)),
+            value: |v| v(0) * v(1),
+        },
+        OMethod {
+            id: NET,
+            trigger: 0b100,
+            reads: &[2, 4],
+            target: 5,
+            guard: |_| true,
+            value: |v| v(2) - v(4),
+        },
+    ];
+    match set {
+        Set::Chain => {}
+        Set::Converging => out.push(OMethod {
+            id: CLAMP,
+            trigger: 0b10_0000,
+            reads: &[0, 5],
+            target: 0,
+            guard: |v| v(5) > 100,
+            value: |v| v(0) - 1,
+        }),
+        Set::Oscillating => out.push(OMethod {
+            id: FLIP,
+            trigger: 0b10_0000,
+            reads: &[0],
+            target: 0,
+            guard: |_| true,
+            value: |v| 9 - v(0),
+        }),
+    }
+    out
+}
+
+fn oracle_settle(t: &mut Table, set: Set, pending: Vec<OTouch>, budget: usize) -> Settled {
+    let ms = oracle_methods(set);
+    let mut pending = pending;
+    let mut fired = Vec::new();
+    for pass in 0..budget {
+        if pending.is_empty() {
+            return Settled {
+                converged: true,
+                passes: pass,
+                fired,
+            };
+        }
+        let mut sel: Vec<Vec<bool>> = vec![vec![false; t.n]; ms.len()];
+        for touch in pending.drain(..) {
+            for (b, m) in ms.iter().enumerate() {
+                if touch.fields & m.trigger != 0 {
+                    for &r in &touch.rows {
+                        sel[b][r] = true;
+                    }
+                }
+            }
+        }
+        for (b, m) in ms.iter().enumerate() {
+            let mut wrote = Vec::new();
+            for row in 0..t.n {
+                if !sel[b][row] || m.reads.iter().any(|&f| t.get(f, row).is_none()) {
+                    continue;
+                }
+                let v = |f: u8| t.get(f, row).expect("present");
+                if !(m.guard)(&v) {
+                    continue;
+                }
+                let x = i32::try_from((m.value)(&v)).expect("the fixture stays in i32");
+                t.lane[m.target as usize][row] = x;
+                t.present[m.target as usize][row / 64] |= 1 << (row % 64);
+                fired.push((pass, m.id, row));
+                wrote.push(row);
+            }
+            if !wrote.is_empty() {
+                pending.push(OTouch {
+                    fields: 1 << m.target,
+                    rows: wrote,
+                });
+            }
+        }
+    }
+    Settled {
+        converged: false,
+        passes: budget,
+        fired,
+    }
+}
+
+/// Every lane value, absent as `None`.
+fn snapshot(t: &Table) -> Vec<Vec<Option<i64>>> {
+    (0..NF as u8)
+        .map(|f| (0..t.n).map(|r| t.get(f, r)).collect())
+        .collect()
+}
+
+// ───────────────────────────── the fixture ─────────────────────────────
+
+const ROWS: usize = 256;
+
+/// The W2a/b edits, each chosen to separate one wrong implementation from
+/// the right one:
+///
+/// 1. `quantity` on rows 1, 2, 3, 50 and 130 (both owners): the chain fires.
+/// 2. `comment` on rows 10, 11: nothing fires, although an edit may write
+///    `quantity` (separates `DeclaredForTouched` and `CycleWideProduct`).
+/// 3. `quantity` on row 20 with its current value: a touch; the chain fires
+///    (separates `SkipSameValue`).
+/// 4. `quantity` on row 30 made absent: selected, not written (separates
+///    `IgnorePresence`).
+/// 5. `discount` on row 60: NET reads `discount` but triggers on `total`, so
+///    nothing fires and `net` keeps its value.
+/// 6. `quantity` on row 70 out of WHEN's range: selected, not written
+///    (separates `IgnoreGuard`).
+/// 7. `unit_price` on row 80: TOTAL fires through the other trigger field.
+fn scenario(set: Set, fault: Fault, budget: usize) -> (Settled, Settled, Table, Table) {
+    let (store, view) = store(set);
+    let mut prep = prepare(&store, &view, ROWS, fault);
+    let mut nat = table(ROWS);
+    let mut ora = table(ROWS);
+    let mut feed: BatchWriter<Touch> = BatchWriter::new();
+    let mut op = Vec::new();
+    let e = |nat: &mut Table,
+             feed: &mut BatchWriter<Touch>,
+             ora: &mut Table,
+             op: &mut Vec<OTouch>,
+             f,
+             rows: &[usize],
+             w: &dyn Fn(usize) -> Write| { edit(nat, feed, ora, op, f, rows, w) };
+    e(
+        &mut nat,
+        &mut feed,
+        &mut ora,
+        &mut op,
+        Q,
+        &[1, 2, 3, 50, 130],
+        &|r| Write::Value((r % 4) as i32 + 9),
+    );
+    e(
+        &mut nat,
+        &mut feed,
+        &mut ora,
+        &mut op,
+        C,
+        &[10, 11],
+        &|_| Write::Value(42),
+    );
+    let same = base_value(Q, 20);
+    e(&mut nat, &mut feed, &mut ora, &mut op, Q, &[20], &|_| {
+        Write::Value(same)
+    });
+    e(&mut nat, &mut feed, &mut ora, &mut op, Q, &[30], &|_| {
+        Write::Absent
+    });
+    e(&mut nat, &mut feed, &mut ora, &mut op, D, &[60], &|_| {
+        Write::Value(7)
+    });
+    e(&mut nat, &mut feed, &mut ora, &mut op, Q, &[70], &|_| {
+        Write::Value(20_000)
+    });
+    e(&mut nat, &mut feed, &mut ora, &mut op, P, &[80], &|_| {
+        Write::Value(11)
+    });
+    let n = settle(&mut nat, &mut prep, &mut feed, budget, fault);
+    let o = oracle_settle(&mut ora, set, op, budget);
+    (n, o, nat, ora)
+}
+
+fn agrees(set: Set, fault: Fault, budget: usize) -> bool {
+    let (n, o, nat, ora) = scenario(set, fault, budget);
+    n == o && snapshot(&nat) == snapshot(&ora)
+}
+
+// ───────────────────────────── W2a / W2b ─────────────────────────────
+
+/// FAILS IF: the native path differs from the oracle on any lane, presence
+/// bit, fired row or pass count; the chain needs anything persisted; or a
+/// row the fixture rules out fires.
+#[test]
+fn w2a_trigger_selection_and_determination_match_the_oracle() {
+    let (n, o, nat, ora) = scenario(Set::Chain, Fault::None, 16);
+    assert_eq!(n, o);
+    assert_eq!(snapshot(&nat), snapshot(&ora));
+    assert!(n.converged);
+    // pass 0: TOTAL on the edited rows; pass 1: NET on those rows; pass 2
+    // drains NET's own cast, which triggers nothing; pass 3 finds the feed empty.
+    assert_eq!(n.passes, 3);
+    let rows_of = |m: u32| -> Vec<usize> {
+        let mut v: Vec<usize> = n.fired.iter().filter(|f| f.1 == m).map(|f| f.2).collect();
+        v.dedup();
+        v
+    };
+    assert_eq!(rows_of(TOTAL), vec![1, 2, 3, 20, 50, 80, 130]);
+    assert_eq!(rows_of(NET), vec![1, 2, 3, 20, 50, 80, 130]);
+    // Row 60's discount moved but its net did not: NET does not trigger on it.
+    assert_eq!(nat.get(N, 60), Some(i64::from(base_value(N, 60))));
+    assert_eq!(nat.get(D, 60), Some(7));
+    // Row 30: absent quantity, total kept; row 70: outside WHEN, total kept.
+    assert_eq!(nat.get(T, 30), Some(i64::from(base_value(T, 30))));
+    assert_eq!(nat.get(T, 70), Some(i64::from(base_value(T, 70))));
+    // The determination itself.
+    assert_eq!(nat.get(T, 2), Some(11 * i64::from(base_value(P, 2))));
+    assert_eq!(nat.get(N, 2), Some(11 * i64::from(base_value(P, 2)) - 2));
+}
+
+/// FAILS IF: any wrong implementation agrees with the oracle on the fixture,
+/// i.e. the fixture cannot tell it apart.
+#[test]
+fn w2a_every_wrong_implementation_is_rejected() {
+    assert!(agrees(Set::Chain, Fault::None, 16), "the right one agrees");
+    for fault in [
+        Fault::CycleWideProduct,
+        Fault::DeclaredForTouched,
+        Fault::SkipSameValue,
+        Fault::IgnoreGuard,
+        Fault::IgnorePresence,
+    ] {
+        assert!(!agrees(Set::Chain, fault, 16), "{fault:?} went undetected");
+    }
+}
+
+/// FAILS IF: the converging cycle does not reach its fixed point inside the
+/// budget, or differs from the oracle there.
+#[test]
+fn w2b_a_feedback_cycle_that_converges_settles() {
+    let (n, o, nat, ora) = scenario(Set::Converging, Fault::None, 64);
+    assert_eq!(n, o);
+    assert_eq!(snapshot(&nat), snapshot(&ora));
+    assert!(n.converged);
+    assert!(
+        n.passes > 3,
+        "the cycle went round more than once: {}",
+        n.passes
+    );
+    assert!(n.fired.iter().any(|f| f.1 == CLAMP));
+    for r in 0..ROWS {
+        if let (Some(net), Some(q)) = (nat.get(N, r), nat.get(Q, r)) {
+            if n.fired.iter().any(|f| f.1 == CLAMP && f.2 == r) {
+                assert!(net <= i64::from(CAP) || q < 0, "row {r} clamped to the cap");
+            }
+        }
+    }
+}
+
+/// FAILS IF: a cycle that never settles is reported as converged, by the
+/// right implementation or by `ExhaustionAsConverged` without detection.
+#[test]
+fn w2b_budget_exhaustion_is_not_convergence() {
+    let (n, o, nat, ora) = scenario(Set::Oscillating, Fault::None, 20);
+    assert_eq!(n, o);
+    assert_eq!(snapshot(&nat), snapshot(&ora));
+    assert!(!n.converged);
+    assert_eq!(n.passes, 20);
+    assert!(!agrees(Set::Oscillating, Fault::ExhaustionAsConverged, 20));
+    // The same fault is invisible when the cycle does converge: the control
+    // binds only where exhaustion actually happens.
+    assert!(agrees(Set::Converging, Fault::ExhaustionAsConverged, 64));
+}
+
+// ───────────────────────────── W2c / W2d ─────────────────────────────
+
+/// One violation query per owner: some row of the owner has a present `net`
+/// below zero. Quack-lowered, run by mask-RISC.
+fn violates(t: &Table, owner: MailboxId) -> bool {
+    let mut rows = vec![0u64; t.n / 64];
+    for (w, r) in rows.iter_mut().enumerate() {
+        if t.owner_of(w * 64) == owner {
+            *r = u64::MAX;
+        }
+    }
+    let program = lower(&Query {
+        filter: Filter::And(vec![
+            Filter::Plane(Mask(0)),
+            Filter::Plane(Mask(1)),
+            Filter::Cmp(Col(0), Cmp::LtI32(0)),
+        ]),
+        agg: Agg::Any,
+    })
+    .expect("validation lowers");
+    let masks: [&[u64]; 2] = [&rows, &t.present[N as usize]];
+    let lanes = [LaneRef::I32(&t.lane[N as usize])];
+    let planes = Planes {
+        n_rows: t.n,
+        masks: &masks,
+        lanes: &lanes,
+    };
+    let mut scratch = Scratch::for_program(&program, t.n).expect("scratch");
+    match execute_into(&program, &planes, &Foreign::NONE, &mut scratch, Out::None) {
+        Ok(Value::Bool(b)) => b,
+        other => panic!("validation answered {other:?}"),
+    }
+}
+
+/// The owner's `net` rows as the save image.
+fn image(t: &Table, owner: MailboxId) -> Vec<u8> {
+    (0..t.n)
+        .filter(|&r| t.owner_of(r) == owner)
+        .flat_map(|r| t.lane[N as usize][r].to_le_bytes())
+        .collect()
+}
+
+struct KeepSink {
+    head: u64,
+    batches: Vec<DetachedCycleBatch>,
+}
+
+impl WalSink for KeepSink {
+    async fn commit_cycle(
+        &mut self,
+        batch: DetachedCycleBatch,
+    ) -> Result<CommitOutcome, CommitError> {
+        if batch.frame.base_version.0 != self.head {
+            return Err(CommitError::Fenced {
+                current_head: DatasetVersion(self.head),
+            });
+        }
+        self.head += 1;
+        let out = CommitOutcome::Committed {
+            version: DatasetVersion(self.head),
+            cycle: batch.frame.cycle,
+            batch_hash: batch.batch_hash,
+        };
+        self.batches.push(batch);
+        Ok(out)
+    }
+    async fn scan_sealed(
+        &self,
+        _after_cycle: Option<CycleId>,
+    ) -> Result<Vec<LandedSlot>, WriteFailed> {
+        Ok(Vec::new())
+    }
+    async fn timeline(&self) -> Result<Vec<FrameMeta>, WriteFailed> {
+        Ok(Vec::new())
+    }
+}
+
+#[derive(Debug)]
+struct Saved {
+    /// What the store received, row (= owner id) → bytes.
+    published: BTreeMap<u64, Vec<u8>>,
+    /// Final phase per owner.
+    phases: BTreeMap<MailboxId, KanbanColumn>,
+    /// Owners whose save-conditioned effect ran.
+    effects: Vec<MailboxId>,
+    /// The bytes each validated owner cast.
+    validated: BTreeMap<MailboxId, Vec<u8>>,
+    /// The live rows at seal time.
+    live_at_seal: Table,
+}
+
+/// Settle the chain, make owner 5's save invalid (a discount larger than its
+/// total), then save every owner whose validation passes. With
+/// `ignore_validation`, every owner saves. With `mutate_after_cast`, owner
+/// 3's resident `net` is broken after its save was validated and cast, and
+/// before the seal.
+fn save(ignore_validation: bool, mutate_after_cast: bool) -> Saved {
+    let (store, view) = store(Set::Chain);
+    let mut prep = prepare(&store, &view, ROWS, Fault::None);
+    let mut t = table(ROWS);
+    let mut shadow = table(ROWS);
+    let mut feed: BatchWriter<Touch> = BatchWriter::new();
+    let mut op = Vec::new();
+    edit(&mut t, &mut feed, &mut shadow, &mut op, D, &[200], |_| {
+        Write::Value(1_000_000)
+    });
+    edit(
+        &mut t,
+        &mut feed,
+        &mut shadow,
+        &mut op,
+        Q,
+        &[200, 5],
+        |_| Write::Value(4),
+    );
+    let s = settle(&mut t, &mut prep, &mut feed, 16, Fault::None);
+    assert!(s.converged);
+
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .expect("runtime");
+    rt.block_on(async move {
+        let sink = KeepSink {
+            head: 0,
+            batches: Vec::new(),
+        };
+        let (writer, handle) = cycle_writer(sink, DatasetVersion(0), 2);
+        let effects_run = AtomicUsize::new(0);
+        let producer = async {
+            let mut owners: Vec<MailboxSoA<16>> = OWNERS
+                .iter()
+                .map(|&id| MailboxSoA::new(id, (id & 0x3F) as u8, 1.0))
+                .collect();
+            let mut w: BatchWriter<Vec<u8>> = BatchWriter::new();
+            let mut validated = BTreeMap::new();
+            for o in owners.iter_mut() {
+                let id = o.mailbox_id();
+                if !ignore_validation && violates(&t, id) {
+                    continue; // refused: no cast, no move, no effect
+                }
+                let bytes = image(&t, id);
+                validated.insert(id, bytes.clone());
+                let mv = KanbanMove {
+                    mailbox: id,
+                    from: KanbanColumn::Planning,
+                    to: KanbanColumn::CognitiveWork,
+                    witness_chain_position: 0,
+                    exec: ExecTarget::Native,
+                };
+                o.cast_on_behalf(&mut w, vec![mv], bytes);
+            }
+            if mutate_after_cast {
+                t.lane[N as usize][7] = -5;
+            }
+            let c = collect_casts(&mut w, CycleId(1), 0, u64::from);
+            let mut effects = Vec::new();
+            if !c.slots.is_empty() {
+                let mut ticket = handle.try_submit(CycleId(1), c.slots).expect("submit");
+                let sealed = ticket.wait().await.expect("seals");
+                for tr in &sealed.transitions {
+                    let o = owners
+                        .iter_mut()
+                        .find(|o| o.mailbox_id() == tr.owner)
+                        .expect("resident owner");
+                    o.try_advance_phase(tr.mv.to).expect("legal step");
+                    // The effect conditioned on the save: only after the seal.
+                    effects_run.fetch_add(1, Ordering::SeqCst);
+                    effects.push(tr.owner);
+                }
+            }
+            drop(handle);
+            let phases = owners.iter().map(|o| (o.mailbox_id(), o.phase())).collect();
+            (validated, phases, effects, t.clone())
+        };
+        let (exit, (validated, phases, effects, live_at_seal)) =
+            tokio::join!(writer.run(), producer);
+        assert_eq!(effects_run.load(Ordering::SeqCst), effects.len());
+        let mut published = BTreeMap::new();
+        for b in &exit.sink.batches {
+            published.extend(b.image.iter().map(|(k, v)| (*k, v.clone())));
+        }
+        Saved {
+            published,
+            phases,
+            effects,
+            validated,
+            live_at_seal,
+        }
+    })
+}
+
+/// FAILS IF: the invalid owner's save is published, its phase moves, or its
+/// effect runs; or the valid owner's save is held back with it (the refusal
+/// is per owner, not per cycle).
+#[test]
+fn w2c_w2d_a_refused_save_publishes_nothing_for_its_owner_only() {
+    let s = save(false, false);
+    assert_eq!(s.published.keys().copied().collect::<Vec<_>>(), vec![3]);
+    assert_eq!(s.published[&3], s.validated[&3]);
+    assert_eq!(s.phases[&3], KanbanColumn::CognitiveWork);
+    assert_eq!(s.phases[&5], KanbanColumn::Planning, "no paired move");
+    assert_eq!(s.effects, vec![3], "no effect for the refused save");
+    assert!(violates(&s.live_at_seal, 5), "owner 5 really is invalid");
+    // Negative control: the same run without validation publishes owner 5.
+    let unchecked = save(true, false);
+    assert!(unchecked.published.contains_key(&5));
+    assert_eq!(unchecked.phases[&5], KanbanColumn::CognitiveWork);
+}
+
+/// FINDING (validation currency, PARTIAL): owner 3 is validated and cast,
+/// then its resident `net` goes negative before the seal. The store receives
+/// the validated bytes, because the seal path publishes the cast-time copy
+/// (the W0 finding), not the live row. A descriptor-native writer that
+/// resolves the live row at flush (EXO-558/561) would publish an image this
+/// validation never saw, so it must revalidate or pin the validated version.
+///
+/// FAILS IF: the published image is the live row rather than the validated
+/// one, or the live row is in fact still valid.
+#[test]
+fn finding_validation_holds_only_because_the_image_is_the_cast_time_copy() {
+    let s = save(false, true);
+    assert_eq!(s.published[&3], s.validated[&3]);
+    assert_ne!(image(&s.live_at_seal, 3), s.validated[&3]);
+    assert!(violates(&s.live_at_seal, 3));
+}
+
+// ───────────────────────────── costs ─────────────────────────────
+
+fn rng(seed: &mut u64) -> u64 {
+    *seed ^= *seed << 13;
+    *seed ^= *seed >> 7;
+    *seed ^= *seed << 17;
+    *seed
+}
+
+/// Release-only cost report (`--ignored --nocapture`). Reported, not gates.
+#[test]
+#[ignore = "cost report: run with --release -- --ignored --nocapture"]
+fn cost_report() {
+    const BIG: usize = 65_536;
+    const CASTS: usize = 4_096;
+    let (store, view) = store(Set::Chain);
+    let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+    let casts: Vec<(u32, u64)> = (0..CASTS)
+        .map(|_| {
+            let f = (rng(&mut seed) % NF as u64) as u8;
+            let src = [EDIT, TOTAL, NET][(rng(&mut seed) % 3) as usize];
+            (src, bit(f))
+        })
+        .collect();
+
+    // Cold preparation, once.
+    let t0 = Instant::now();
+    let mut prep = prepare(&store, &view, BIG, Fault::None);
+    let cold = t0.elapsed();
+
+    // Reactive: per cast, resolve the class, derive each method's writes and
+    // trigger, and scan every method.
+    let t0 = Instant::now();
+    let mut hits_r = 0usize;
+    for &(_, fields) in &casts {
+        let r = store.resolve(&view, CLASS, REV).expect("resolves");
+        for m in r.methods {
+            let _w = m.writes();
+            if fields & trigger_of(m.id.0) != 0 {
+                hits_r += 1;
+            }
+        }
+    }
+    let reactive = t0.elapsed();
+
+    // Prepared: the source's successor list and one AND per candidate.
+    let t0 = Instant::now();
+    let mut hits_p = 0usize;
+    for &(src, fields) in &casts {
+        for &b in &prep.successors[&src] {
+            if fields & prep.methods[b].trigger != 0 {
+                hits_p += 1;
+            }
+        }
+    }
+    let prepared = t0.elapsed();
+    // The two arms select different candidate sets (prepared ⊆ reactive by
+    // construction: a method no source's declared writes reach is skipped).
+    assert!(hits_p <= hits_r);
+
+    // Determination over every row: WHEN on mask-RISC, effect on I32x16.
+    let mut t = table(BIG);
+    let sel = vec![u64::MAX; BIG / 64];
+    let t0 = Instant::now();
+    let written = run(&mut t, &mut prep, 0, &sel, Fault::None);
+    let native = t0.elapsed();
+    assert_eq!(
+        written
+            .iter()
+            .map(|w| w.count_ones() as usize)
+            .sum::<usize>(),
+        BIG
+    );
+
+    // Scalar reference over the same rows.
+    let mut u = table(BIG);
+    let t0 = Instant::now();
+    for r in 0..BIG {
+        let (q, p) = (u.lane[0][r], u.lane[1][r]);
+        if (0..=10_000).contains(&q) && (0..=100_000).contains(&p) {
+            u.lane[2][r] = q * p;
+        }
+    }
+    let scalar = t0.elapsed();
+    assert_eq!(t.lane[2], u.lane[2]);
+
+    println!("W2 cost report (reported, not gates)");
+    println!(
+        "  cold preparation (2 methods, lowering + scratch): {:.1} µs",
+        cold.as_nanos() as f64 / 1e3
+    );
+    println!(
+        "  reactive selection: {:.1} ns/cast ({hits_r} candidate hits)",
+        reactive.as_nanos() as f64 / CASTS as f64
+    );
+    println!(
+        "  prepared selection: {:.1} ns/cast ({hits_p} candidate hits)",
+        prepared.as_nanos() as f64 / CASTS as f64
+    );
+    println!(
+        "  TOTAL determination, {BIG} rows: native {:.2} ns/row, scalar {:.2} ns/row",
+        native.as_nanos() as f64 / BIG as f64,
+        scalar.as_nanos() as f64 / BIG as f64
+    );
+}
