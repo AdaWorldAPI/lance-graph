@@ -52,6 +52,19 @@
 //! runs, which targets are derivable at all, so an unresolvable target is a
 //! fact about the premises, not about an arm.
 //!
+//! # What this does not show
+//!
+//! - B1 selects once per problem; it is not adaptive multi-step reasoning.
+//! - Markers are grounded before the operation loop, so a later operation
+//!   never consumes a conclusion an earlier one derived.
+//! - `revision_velocity` is a fixture parameter, and `plasticity_flux` is
+//!   hard-coded to zero by `arena_graph_signals`, so not every signal is
+//!   observed from graph evolution.
+//! - One `warrant::fire` call is one unit of the operation budget. It is not
+//!   equal physical work: candidate counts and timings are reported apart.
+//! - A verified target derivation is `Unknown × Open`. It is not an
+//!   established epistemic conclusion and not a certification.
+//!
 //! # Grade
 //!
 //! This is a planner-native term-logic witness (`BeliefArena`,
@@ -511,7 +524,11 @@ impl Oracle {
             return Err(format!("{:?} {:?}: middles {ms:?}", d.law, j.stmt));
         };
         let (f, c, roots) = self.expect(d.law, j.stmt, m);
-        if (j.truth.frequency - f).abs() > 1e-5 || (j.truth.confidence - c).abs() > 1e-5 {
+        // A NaN compares false against any tolerance, so `abs() > tol` alone
+        // would accept it: require finite values and a difference that is
+        // positively within tolerance.
+        let close = |got: f32, want: f32| got.is_finite() && (got - want).abs() <= 1e-5;
+        if !close(j.truth.frequency, f) || !close(j.truth.confidence, c) {
             return Err(format!(
                 "{:?} {:?}: truth {:?}, expected ({f}, {c})",
                 d.law, j.stmt, j.truth
@@ -538,8 +555,10 @@ impl Oracle {
 struct Score {
     ops: usize,
     judgments: usize,
-    /// Target relationships established by a verified judgment.
-    established: usize,
+    /// Target relationships reached by an oracle-verified judgment. A verified
+    /// derivation, NOT an established or certified fact: every judgment is
+    /// `Unknown × Open`.
+    verified_target: usize,
     /// Judgments the oracle rejects.
     incorrect: usize,
     /// Targets left open.
@@ -570,7 +589,7 @@ fn score(fx: &Fixture, run: &Run, ledger: &DerivationLedger) -> Score {
     Score {
         ops: run.ops,
         judgments: run.judgments.len(),
-        established: established.len(),
+        verified_target: established.len(),
         incorrect,
         unresolved: fx.targets.len() - established.len(),
         promotions,
@@ -797,7 +816,7 @@ fn an_unresolvable_target_stays_unresolved_in_every_arm() {
         for budget in [1, 2] {
             let s = evaluate(arm, &fx, budget);
             assert_eq!(s.unresolved, 1, "{arm:?} budget {budget}: {s:?}");
-            assert_eq!(s.established, 0, "{arm:?} budget {budget}: {s:?}");
+            assert_eq!(s.verified_target, 0, "{arm:?} budget {budget}: {s:?}");
             assert_eq!(s.incorrect, 0, "{arm:?} budget {budget}: {s:?}");
         }
     }
@@ -824,7 +843,7 @@ fn an_unsupported_selection_is_reported_not_substituted() {
 /// target through the contested premise `1→2`, whose two sources disagree
 /// (f 0.9 at c 0.8 vs f 0.2 at c 0.6, unequal weights so the pooling is
 /// actually exercised). The conclusion is lawful and verified, and it rests on both
-/// disagreeing sources. It is recorded as established because that is what
+/// disagreeing sources. It is counted as a verified target derivation because that is what
 /// the score counts, which is exactly the gap: a fixed order can close a
 /// frontier through an unresolved contradiction that the graph-aware arm
 /// declines to reason past.
@@ -847,7 +866,7 @@ fn a_fixed_order_concludes_through_a_contradicted_premise() {
 
     let b1 = evaluate(Arm::GraphAware, &fx, 1);
     assert_eq!(b1.unsupported, Some(TacticChoice::Cr));
-    assert_eq!((b1.ops, b1.established), (0, 0));
+    assert_eq!((b1.ops, b1.verified_target), (0, 0));
 }
 
 /// The oracle can fire: a judgment whose truth, roots or conclusion is wrong
@@ -876,6 +895,13 @@ fn the_oracle_rejects_forged_judgments() {
     let mut bad_stmt = j.clone();
     bad_stmt.stmt = inh(1, 9);
     assert!(oracle.check(&ledger, &bad_stmt).is_err());
+
+    let mut nan = j.clone();
+    nan.truth.confidence = f32::NAN;
+    assert!(
+        oracle.check(&ledger, &nan).is_err(),
+        "a NaN truth is rejected"
+    );
 
     let mut promoted = j;
     promoted.state =
@@ -939,12 +965,12 @@ fn measurement_report() {
                 });
 
                 println!(
-                    "  {arm:?} k={budget}: ops={} judgments={} established={} unresolved={} \
+                    "  {arm:?} k={budget}: ops={} judgments={} verified_target={} unresolved={} \
                      incorrect={} discarded={} promotions={} unsupported={:?} | \
                      prep {prep_ns} ns, exec {exec_ns} ns, peak heap {peak} B",
                     s.ops,
                     s.judgments,
-                    s.established,
+                    s.verified_target,
                     s.unresolved,
                     s.incorrect,
                     s.discarded,
