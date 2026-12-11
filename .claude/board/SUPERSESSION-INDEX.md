@@ -62,7 +62,7 @@ coverage instead.
 | `ResonanceDto` | REPURPOSE | `PerturbationDto` | 2 | 12 | 7 |
 | `BindSpace` | RETIRE | — | 71 | 49 | 42 |
 | `CollapseGateEmission` | RETIRE | — | 5 | 14 | 12 |
-| `ThinkingStyle` | RETIRE-toward-contract | — | 53 | 33 | 29 |
+| `ThinkingStyle` | RETIRE-toward-contract | — | 54 | 33 | 29 |
 
 ## Table 2 — plans naming a ruled symbol without citing the ruling (82)
 
