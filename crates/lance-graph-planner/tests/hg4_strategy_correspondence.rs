@@ -241,7 +241,7 @@ fn contradicted() -> Fixture {
         name: "resolve: committed contradiction",
         premises: vec![
             (inh(1, 2), 0.9, 0.8, 1),
-            (inh(1, 2), 0.2, 0.8, 2),
+            (inh(1, 2), 0.2, 0.6, 2),
             (inh(2, 3), 0.9, 0.8, 3),
         ],
         targets: vec![inh(1, 3)],
@@ -822,7 +822,8 @@ fn an_unsupported_selection_is_reported_not_substituted() {
 /// Where S8 reads a committed contradiction it selects CR, which this witness
 /// cannot run, so B1 stops. A fixed order does not stop: CAS deduces the
 /// target through the contested premise `1→2`, whose two sources disagree
-/// (f 0.9 vs 0.2). The conclusion is lawful and verified, and it rests on both
+/// (f 0.9 at c 0.8 vs f 0.2 at c 0.6, unequal weights so the pooling is
+/// actually exercised). The conclusion is lawful and verified, and it rests on both
 /// disagreeing sources. It is recorded as established because that is what
 /// the score counts, which is exactly the gap: a fixed order can close a
 /// frontier through an unresolved contradiction that the graph-aware arm
