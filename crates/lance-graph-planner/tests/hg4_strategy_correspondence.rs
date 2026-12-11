@@ -448,17 +448,27 @@ impl Oracle {
             .any(|law| !self.middles(law, stmt).is_empty())
     }
 
-    /// The single observation of `stmt`. Fixtures that run derivations
-    /// observe each premise once.
-    fn obs(&self, stmt: CStmt) -> (f32, f32, SourceId) {
-        let found: Vec<_> = self
-            .premises
-            .iter()
-            .filter(|o| o.0 == stmt)
-            .map(|o| (o.1, o.2, o.3))
-            .collect();
-        assert_eq!(found.len(), 1, "{stmt:?} observed once");
-        found[0]
+    /// The evidence for premise `stmt`, pooled across its observations, with
+    /// its roots. One observation is taken as is. Several observations from
+    /// distinct sources are pooled by NAL revision in closed form: evidence
+    /// weights `w = c / (1 − c)` add, frequency is the weight-averaged mean and
+    /// `c = Σw / (Σw + 1)`.
+    fn obs(&self, stmt: CStmt) -> (f32, f32, BTreeSet<SourceId>) {
+        let found: Vec<&Obs> = self.premises.iter().filter(|o| o.0 == stmt).collect();
+        assert!(!found.is_empty(), "{stmt:?} is a premise");
+        let roots: BTreeSet<SourceId> = found.iter().map(|o| o.3).collect();
+        assert_eq!(
+            roots.len(),
+            found.len(),
+            "{stmt:?}: one observation per source"
+        );
+        if let [only] = found[..] {
+            return (only.1, only.2, roots);
+        }
+        let w = |c: f32| c / (1.0 - c);
+        let w_sum: f32 = found.iter().map(|o| w(o.2)).sum();
+        let f = found.iter().map(|o| o.1 * w(o.2)).sum::<f32>() / w_sum;
+        (f, w_sum / (w_sum + 1.0), roots)
     }
 
     /// The expected truth and roots of `stmt` derived by `law` through middle
@@ -472,19 +482,19 @@ impl Oracle {
                 let (f1, c1, r1) = self.obs(inh(m, stmt.p));
                 let (f2, c2, r2) = self.obs(inh(stmt.s, m));
                 let f = f1 * f2;
-                (f, f * c1 * c2, [r1, r2].into())
+                (f, f * c1 * c2, &r1 | &r2)
             }
             // {X→S, X→P} ⊢ S→P: f = f(X→P), w = f(X→S)·c(X→S)·c(X→P).
             Law::Induction => {
                 let (fg, cg, rg) = self.obs(inh(m, stmt.s));
                 let (fp, cp, rp) = self.obs(inh(m, stmt.p));
-                (fp, w_to_c(fg * cg * cp), [rg, rp].into())
+                (fp, w_to_c(fg * cg * cp), &rg | &rp)
             }
             // {P→M (rule), S→M (obs)} ⊢ S→P: f = f(rule), w = f(obs)·c·c.
             Law::Abduction => {
                 let (fr, cr, rr) = self.obs(inh(stmt.p, m));
                 let (fo, co, ro) = self.obs(inh(stmt.s, m));
-                (fr, w_to_c(fo * cr * co), [rr, ro].into())
+                (fr, w_to_c(fo * cr * co), &rr | &ro)
             }
             Law::Analogy => unreachable!("analogy is not executed in this witness"),
         }
@@ -807,6 +817,36 @@ fn an_unsupported_selection_is_reported_not_substituted() {
         assert!(run.judgments.is_empty(), "{}", fx.name);
         assert!(ledger.derivations().is_empty(), "{}", fx.name);
     }
+}
+
+/// Where S8 reads a committed contradiction it selects CR, which this witness
+/// cannot run, so B1 stops. A fixed order does not stop: CAS deduces the
+/// target through the contested premise `1→2`, whose two sources disagree
+/// (f 0.9 vs 0.2). The conclusion is lawful and verified, and it rests on both
+/// disagreeing sources. It is recorded as established because that is what
+/// the score counts, which is exactly the gap: a fixed order can close a
+/// frontier through an unresolved contradiction that the graph-aware arm
+/// declines to reason past.
+#[test]
+fn a_fixed_order_concludes_through_a_contradicted_premise() {
+    let fx = contradicted();
+    let (run, ledger) = run_arm(Arm::FixedCasRcr, &fx, 1);
+    let j = run
+        .judgments
+        .iter()
+        .find(|j| j.stmt == inh(1, 3))
+        .expect("CAS deduces 1→3");
+    assert_eq!(Oracle::of(&fx).check(&ledger, j), Ok(()));
+    let both: BTreeSet<SourceId> = [1, 2, 3].into();
+    assert_eq!(j.roots, both, "rests on both disagreeing sources");
+    assert!(
+        j.truth.frequency < 0.9 * 0.9,
+        "the pooled premise lowered f"
+    );
+
+    let b1 = evaluate(Arm::GraphAware, &fx, 1);
+    assert_eq!(b1.unsupported, Some(TacticChoice::Cr));
+    assert_eq!((b1.ops, b1.established), (0, 0));
 }
 
 /// The oracle can fire: a judgment whose truth, roots or conclusion is wrong
