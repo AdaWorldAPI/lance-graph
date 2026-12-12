@@ -2,7 +2,8 @@
 //! question; the substrate admits it, borrows its reads in place
 //! (`borrow_all`, the #2160 read), runs the guard's mask-RISC program, and the
 //! lab's scalar oracle checks the answer for the question that was asked.
-//! Needs `ANTHROPIC_API_KEY`; one call per question.
+//! Needs `ANTHROPIC_API_KEY` or `CLAUDE_API_KEY` (the first wins when both
+//! are set); one call per question.
 //!
 //! cargo run --manifest-path crates/lance-graph-flow/Cargo.toml \
 //!     --features rig --example teacher_p3 [model]

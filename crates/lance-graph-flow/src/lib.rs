@@ -305,3 +305,71 @@ pub fn judge(store: &BindStore, c: &Candidate) -> Result<Judged, FlowRefusal> {
         claim_held: c.claim == next,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{candidate_fields, ParseRefusal};
+
+    const TWO: [&str; 2] = ["class", "method"];
+
+    #[test]
+    fn the_one_candidate_line_yields_every_key_in_key_order() {
+        let text = "prose before\n  CANDIDATE method=7 class=0x1\nprose after";
+        assert_eq!(candidate_fields(text, &TWO), Ok(["0x1", "7"]));
+        let six = super::KEYS;
+        let line = "CANDIDATE claim=Plan counterfactual=NotRun effect=NoIncrease \
+                    phase=Evaluation method=0 class=0x2";
+        assert_eq!(
+            candidate_fields(line, &six),
+            Ok(["0x2", "0", "Evaluation", "NoIncrease", "NotRun", "Plan"])
+        );
+    }
+
+    #[test]
+    fn the_boundary_refuses_by_name() {
+        assert_eq!(
+            candidate_fields("no line", &TWO),
+            Err(ParseRefusal::NoCandidate)
+        );
+        assert_eq!(
+            candidate_fields(
+                "CANDIDATE class=1 method=2\nCANDIDATE class=1 method=2",
+                &TWO
+            ),
+            Err(ParseRefusal::SeveralCandidates)
+        );
+        assert_eq!(
+            candidate_fields("CANDIDATE class=1 method=2 class=3", &TWO),
+            Err(ParseRefusal::DuplicateKey("class"))
+        );
+        assert_eq!(
+            candidate_fields("CANDIDATE class=1 method=2 extra=3", &TWO),
+            Err(ParseRefusal::UnknownKey("extra".into()))
+        );
+        assert_eq!(
+            candidate_fields("CANDIDATE class=1 bare", &TWO),
+            Err(ParseRefusal::UnknownKey("bare".into()))
+        );
+        assert_eq!(
+            candidate_fields("CANDIDATE class=1", &TWO),
+            Err(ParseRefusal::MissingKey("method"))
+        );
+    }
+
+    #[test]
+    fn malformed_numbers_are_refused() {
+        assert!(matches!(
+            super::class_of("12"),
+            Err(ParseRefusal::BadValue { key: "class", .. })
+        ));
+        assert!(matches!(
+            super::class_of("0xZZ"),
+            Err(ParseRefusal::BadValue { key: "class", .. })
+        ));
+        assert_eq!(super::class_of("0xFFFF_F601"), Ok(0xFFFF_F601));
+        assert!(matches!(
+            super::method_of("-1"),
+            Err(ParseRefusal::BadValue { key: "method", .. })
+        ));
+    }
+}
