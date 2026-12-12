@@ -1,0 +1,74 @@
+name: lance-graph-flow
+# LG-COG-001 teacher boundary (P2 parse/resolve/run, P3 method over the
+# borrowed bag, microcode via tool use, P4 ThoughtGit overlay).
+# lance-graph-flow is workspace-excluded (own [workspace] root, so the optional
+# Rig git dependency stays out of the main resolution), so no other job builds
+# it. Every dependency is a path crate in this checkout or a git source; no
+# sibling checkout is needed. The `rig` feature is checked and its unit tests
+# run; nothing here calls a model, so no API key is needed.
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    paths:
+      - crates/lance-graph-contract/**
+      - crates/lance-graph-dt64/**
+      - crates/lance-graph-thought-git/**
+      - crates/causal-edge/**
+      - crates/foundry-parity-lab/**
+      - crates/lance-graph-mask-risc/**
+      - crates/lance-graph-relalg/**
+      - crates/lance-graph-flow/**
+      - .github/workflows/lance-graph-flow.yml
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  RUST_BACKTRACE: "1"
+
+jobs:
+  flow:
+    name: teacher boundary
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Setup rust toolchain (pinned by rust-toolchain.toml)
+        run: rustup show
+      # .cargo/config.toml builds with target-cpu=native and cargo fingerprints
+      # the literal flag, so spell it out as this runner's feature list and key
+      # the cache on it: a cache built on another CPU is never reused here.
+      - name: Resolve target-cpu=native for this runner
+        id: cpu
+        run: |
+          flags=$(.github/scripts/resolve-native-rustflags.sh)
+          echo "RUSTFLAGS=$flags" >> "$GITHUB_ENV"
+          hash=$(printf %s "$flags" | sha256sum | cut -c1-16)
+          echo "flags=$hash" >> "$GITHUB_OUTPUT"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: cpu-${{ steps.cpu.outputs.flags }}
+          workspaces: crates/lance-graph-flow
+      - name: fmt
+        run: cargo fmt --manifest-path crates/lance-graph-flow/Cargo.toml --check
+      - name: clippy (no features)
+        run: cargo clippy --manifest-path crates/lance-graph-flow/Cargo.toml --all-targets -- -D warnings
+      - name: clippy (rig)
+        run: cargo clippy --manifest-path crates/lance-graph-flow/Cargo.toml --all-targets --features rig -- -D warnings
+      - name: test (no features)
+        run: cargo test --manifest-path crates/lance-graph-flow/Cargo.toml
+      - name: test (rig)
+        run: cargo test --manifest-path crates/lance-graph-flow/Cargo.toml --features rig
