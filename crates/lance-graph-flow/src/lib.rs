@@ -1,0 +1,251 @@
+//! LG-COG-001 (#2077 / #2078) P2: the cold teacher boundary.
+//!
+//! A teacher (Claude, reached through Rig behind the `rig` feature) answers
+//! one question in a fixed one-line form. That text is cold and untrusted:
+//!
+//! ```text
+//! teacher text ──parse_candidate──▶ Candidate          (cold, once)
+//!   ──resolve──▶ MethodRef          (issued only by the DT64 BindStore)
+//!   ──run──▶ BindStore::admit ──▶ the admitted word ──▶ the contract's
+//!            KanbanColumn::advance_on_revision          (the decision)
+//!   ──judge──▶ the teacher's claim compared with the decision, never obeyed
+//! ```
+//!
+//! The registered behaviour is the hardcoded Rubicon lifecycle,
+//! `0xFFFF :: 0xF600` (lens) and `0xFFFF :: 0xF601` (class), registered by
+//! DT64 from its compiled table ([`lance_graph_dt64::rubicon`]). This crate
+//! adds no executor: [`run`] admits the reference, checks that the admitted
+//! effect is the one word it knows, and calls the contract's function.
+//!
+//! What it does not do: write anything, move a mailbox, land a version, or
+//! let the teacher's claim choose the outcome. A teacher that claims `Commit`
+//! where the contract says `Plan` is recorded as wrong; the outcome is `Plan`.
+
+use lance_graph_contract::kanban::KanbanColumn;
+use lance_graph_contract::revision::{CounterfactualVerdict, EvidentialEffect, RevisionVerdict};
+use lance_graph_dt64::rubicon::{
+    ADVANCE_ON_REVISION, COUNTERFACTUAL, EFFECT, NEXT_PHASE, PHASE, ROUTE_ON_REVISION,
+    RUBICON_CLASS, RUBICON_LENS,
+};
+use lance_graph_dt64::{AlgebraRef, Arg, BindStore, MethodId, MethodRef, Refusal};
+
+#[cfg(feature = "rig")]
+pub mod teacher;
+
+/// The demonstrator question (P2's "smallest first executable probe"). It
+/// names the registered method's address, which a capability search would
+/// return; it does not state the outcome.
+pub fn question(phase: KanbanColumn, verdict: RevisionVerdict) -> String {
+    format!(
+        "A thinking cycle is in Rubicon phase {phase:?}. Its revision verdict has evidential \
+         effect {:?} and counterfactual {:?}. The registered method that routes a phase on a \
+         revision verdict is class 0x{RUBICON_CLASS:08X}, method {}.\n\
+         Which phase does the cycle move to? Possible answers: Planning, CognitiveWork, \
+         Evaluation, Commit, Plan, Prune, or Hold (the cycle stays where it is).\n\
+         Answer with exactly one line and nothing else, in this form:\n\
+         CANDIDATE class=0x{RUBICON_CLASS:08X} method={} phase={phase:?} effect={:?} \
+         counterfactual={:?} claim=<ANSWER>",
+        verdict.effect,
+        verdict.counterfactual,
+        ROUTE_ON_REVISION.0,
+        ROUTE_ON_REVISION.0,
+        verdict.effect,
+        verdict.counterfactual,
+    )
+}
+
+/// A teacher's answer, typed. `claim == None` is "Hold".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Candidate {
+    pub class: u32,
+    pub method: MethodId,
+    pub phase: KanbanColumn,
+    pub verdict: RevisionVerdict,
+    pub claim: Option<KanbanColumn>,
+}
+
+/// Why a teacher's text did not become a [`Candidate`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ParseRefusal {
+    /// No line starts with `CANDIDATE `.
+    NoCandidate,
+    /// More than one does.
+    SeveralCandidates,
+    UnknownKey(String),
+    DuplicateKey(&'static str),
+    MissingKey(&'static str),
+    BadValue {
+        key: &'static str,
+        value: String,
+    },
+}
+
+const KEYS: [&str; 6] = [
+    "class",
+    "method",
+    "phase",
+    "effect",
+    "counterfactual",
+    "claim",
+];
+
+/// Parse the teacher's text once, at the cold boundary. Exactly one line must
+/// start with `CANDIDATE `; every key appears once; unknown keys and values
+/// are refused by name, never guessed.
+pub fn parse_candidate(text: &str) -> Result<Candidate, ParseRefusal> {
+    let mut lines = text
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("CANDIDATE "));
+    let line = lines.next().ok_or(ParseRefusal::NoCandidate)?;
+    if lines.next().is_some() {
+        return Err(ParseRefusal::SeveralCandidates);
+    }
+    let mut vals: [Option<&str>; 6] = [None; 6];
+    for tok in line.split_whitespace() {
+        let (k, v) = tok
+            .split_once('=')
+            .ok_or_else(|| ParseRefusal::UnknownKey(tok.to_string()))?;
+        let i = KEYS
+            .iter()
+            .position(|&key| key == k)
+            .ok_or_else(|| ParseRefusal::UnknownKey(k.to_string()))?;
+        if vals[i].replace(v).is_some() {
+            return Err(ParseRefusal::DuplicateKey(KEYS[i]));
+        }
+    }
+    let get = |i: usize| vals[i].ok_or(ParseRefusal::MissingKey(KEYS[i]));
+    let bad = |i: usize, v: &str| ParseRefusal::BadValue {
+        key: KEYS[i],
+        value: v.to_string(),
+    };
+
+    let c = get(0)?;
+    let class = c
+        .strip_prefix("0x")
+        .map(|h| h.replace('_', ""))
+        .and_then(|h| u32::from_str_radix(&h, 16).ok())
+        .ok_or_else(|| bad(0, c))?;
+    let m = get(1)?;
+    let method = MethodId(m.parse().map_err(|_| bad(1, m))?);
+    let p = get(2)?;
+    let phase = column(p).ok_or_else(|| bad(2, p))?;
+    let e = get(3)?;
+    let effect = match e {
+        "IncreaseEligible" => EvidentialEffect::IncreaseEligible,
+        "NoIncrease" => EvidentialEffect::NoIncrease,
+        "Suspend" => EvidentialEffect::Suspend,
+        _ => return Err(bad(3, e)),
+    };
+    let f = get(4)?;
+    let counterfactual = match f {
+        "Necessary" => CounterfactualVerdict::Necessary,
+        "Dispensable" => CounterfactualVerdict::Dispensable,
+        "NotRun" => CounterfactualVerdict::NotRun,
+        _ => return Err(bad(4, f)),
+    };
+    let a = get(5)?;
+    let claim = match a {
+        "Hold" => None,
+        _ => Some(column(a).ok_or_else(|| bad(5, a))?),
+    };
+    Ok(Candidate {
+        class,
+        method,
+        phase,
+        verdict: RevisionVerdict {
+            effect,
+            counterfactual,
+        },
+        claim,
+    })
+}
+
+fn column(s: &str) -> Option<KanbanColumn> {
+    Some(match s {
+        "Planning" => KanbanColumn::Planning,
+        "CognitiveWork" => KanbanColumn::CognitiveWork,
+        "Evaluation" => KanbanColumn::Evaluation,
+        "Commit" => KanbanColumn::Commit,
+        "Plan" => KanbanColumn::Plan,
+        "Prune" => KanbanColumn::Prune,
+        _ => return None,
+    })
+}
+
+/// Why an admitted method was not run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FlowRefusal {
+    /// The store refused the reference (unknown class or method, stale or
+    /// foreign stamp, guard mismatch).
+    Store(Refusal),
+    /// The admitted effect names a word this boundary does not run.
+    UnknownWord(AlgebraRef),
+    /// The admitted effect writes or reads other positions than the Rubicon
+    /// word's.
+    Operands,
+}
+
+impl From<Refusal> for FlowRefusal {
+    fn from(r: Refusal) -> Self {
+        FlowRefusal::Store(r)
+    }
+}
+
+/// The candidate's method reference, issued by `store`. A class or method the
+/// store does not hold gets none.
+pub fn resolve(store: &BindStore, c: &Candidate) -> Result<MethodRef, Refusal> {
+    store.method_ref(c.class, c.method)
+}
+
+/// Admit `r` and run its one effect: the Rubicon word over the phase and the
+/// verdict. Returns the next phase (`None` = the cycle holds).
+pub fn run(
+    store: &BindStore,
+    r: &MethodRef,
+    phase: KanbanColumn,
+    verdict: RevisionVerdict,
+) -> Result<Option<KanbanColumn>, FlowRefusal> {
+    let binding = store.admit(r)?;
+    let word = AlgebraRef {
+        lens: RUBICON_LENS,
+        word: ADVANCE_ON_REVISION,
+    };
+    let [effect] = binding.effects.as_slice() else {
+        return Err(FlowRefusal::Operands);
+    };
+    if effect.algebra != word {
+        return Err(FlowRefusal::UnknownWord(effect.algebra));
+    }
+    let operands = [
+        Arg::Field(PHASE),
+        Arg::Field(EFFECT),
+        Arg::Field(COUNTERFACTUAL),
+    ];
+    if effect.target != NEXT_PHASE || effect.args != operands {
+        return Err(FlowRefusal::Operands);
+    }
+    Ok(phase.advance_on_revision(verdict))
+}
+
+/// The outcome of one candidate: what the contract decided, and whether the
+/// teacher's claim matched it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Judged {
+    pub next: Option<KanbanColumn>,
+    pub claim_held: bool,
+}
+
+/// Resolve, admit, run, and compare the teacher's claim with the decision.
+/// The class the candidate names must be the Rubicon class: any other
+/// registered method is refused here, before anything runs.
+pub fn judge(store: &BindStore, c: &Candidate) -> Result<Judged, FlowRefusal> {
+    if c.class != RUBICON_CLASS {
+        return Err(FlowRefusal::Store(Refusal::UnknownClass(c.class)));
+    }
+    let r = resolve(store, c)?;
+    let next = run(store, &r, c.phase, c.verdict)?;
+    Ok(Judged {
+        next,
+        claim_held: c.claim == next,
+    })
+}
