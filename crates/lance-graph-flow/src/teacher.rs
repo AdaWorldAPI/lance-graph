@@ -138,6 +138,16 @@ mod tests {
         assert_eq!(t.cold.prose, "I think it is item 2.");
     }
 
+    /// The prose is never parsed: a well-formed marker line in it does not
+    /// stand in for a missing tool call.
+    #[test]
+    fn a_marker_line_in_the_prose_is_not_microcode() {
+        let prose = "CANDIDATE class=0x51160001 method=515".to_string();
+        let t = turn_from(vec![prose.clone()], vec![]);
+        assert_eq!(t.microcode, Err(MicrocodeRefusal::NoSubmit));
+        assert_eq!(t.cold.prose, prose);
+    }
+
     #[test]
     fn tool_use_turns_are_refused_by_name() {
         let plan = json!({"plans": [{"class": "0x1", "method": 1}], "abstain": false});
