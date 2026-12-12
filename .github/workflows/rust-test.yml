@@ -816,7 +816,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: cpu-${{ steps.cpu.outputs.flags }}
-          shared-key: "lance-graph-deps"
+          # Its own entry. With "lance-graph-deps" its key differed from
+          # `test`'s only by the runner's CPU feature hash, so whenever both
+          # jobs landed on the same CPU they shared one key: an existing key
+          # is never overwritten, so one job restored the other's target/.
+          shared-key: "lance-graph-coverage"
           workspaces: |
             lance-graph/crates/lance-graph
       - name: Install dependencies
