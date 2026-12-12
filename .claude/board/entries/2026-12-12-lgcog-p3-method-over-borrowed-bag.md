@@ -10,4 +10,7 @@
 - Answer modes (owner, 2026-12-12: "use tool use for microcode, prose stays cold artifact"): the inline marker line (`CANDIDATE …`) and microcode over Claude tool use (Rig's `submit` tool, validated once into `Microcode::{Plans, Abstain}`, refused by name). In both, the prose is a `ColdArtifact`: kept, never parsed; a marker line inside it does not stand in for a missing tool call (test-pinned). `examples/teacher_modes.rs` runs both modes per question.
 - The teacher reads `ANTHROPIC_API_KEY`, else `CLAUDE_API_KEY`.
 
+- P4 (`lance-graph-flow/src/overlay.rs`, `tests/p4_overlay.rs`, 5 tests, 3 disable runs red): each alternative plan is a ThoughtGit thought, a `SlotPool` slot in W1..=63 over W0, and nothing else. A refinement branches from the plan it refines (lineage back to main). A receipt is an address (slot + `MethodRef`), never a result; replay refuses a stale receipt and otherwise re-admits, re-borrows and re-runs. Discard frees; there is no landing path. OPEN: the thought's `CausalEdge64` belief is left as the pool sets it; encoding a verification result into it is undecided.
+- CI: `member-tests` split in two (`member-tests-b`); the single job had outgrown its 30-minute limit.
+
 OPEN: the live round (`examples/teacher_p3.rs`) needs the key. P4 (ThoughtGit overlay + replay without land) not started.

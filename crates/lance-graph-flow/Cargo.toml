@@ -51,3 +51,7 @@ required-features = ["rig"]
 [[example]]
 name = "teacher_modes"
 required-features = ["rig"]
+
+[[example]]
+name = "teacher_p4"
+required-features = ["rig"]
