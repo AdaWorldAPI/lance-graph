@@ -76,6 +76,8 @@ exclude = [
     "crates/holo-lance-masked-io-probe",
     # ACT-R production arbitration: zero deps, own [workspace], own CI job.
     "crates/lance-graph-act-r",
+    # LG-COG-001 teacher boundary: optional Rig git dependency, own [workspace].
+    "crates/lance-graph-flow",
     "crates/lance-graph-glove-parity",
     # Python bindings (upstream-inherited, opt-in via --manifest-path)
     "crates/lance-graph-python",

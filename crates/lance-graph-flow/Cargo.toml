@@ -1,0 +1,28 @@
+[package]
+name = "lance-graph-flow"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.99.0"
+publish = false
+description = "LG-COG-001 (#2077/#2078) P2: the cold teacher boundary. A model's answer is parsed once into a typed candidate, resolved to a DT64-issued MethodRef, admitted, and run on the contract's own transition; the teacher's claim is compared, never obeyed. Rig is an optional transport behind the `rig` feature."
+
+# Standalone on purpose: the optional Rig git dependency must not enter the
+# main workspace's resolution. Registered under the root `exclude` list; run it
+# with `--manifest-path`.
+[workspace]
+
+[dependencies]
+lance-graph-contract = { path = "../lance-graph-contract" }
+lance-graph-dt64 = { path = "../lance-graph-dt64" }
+# The AdaWorldAPI fork, as rs-graph-llm uses it (package `rig-core`, lib
+# `rig_core`, imported as `rig`). Cold transport only: nothing it returns
+# crosses the boundary except the text `parse_candidate` reads.
+rig = { git = "https://github.com/AdaWorldAPI/rig", branch = "main", package = "rig-core", optional = true }
+tokio = { version = "1", features = ["rt-multi-thread", "macros"], optional = true }
+
+[features]
+rig = ["dep:rig", "dep:tokio"]
+
+[[example]]
+name = "teacher_p2"
+required-features = ["rig"]
