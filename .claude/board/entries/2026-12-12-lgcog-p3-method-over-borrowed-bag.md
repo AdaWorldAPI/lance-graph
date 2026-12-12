@@ -7,4 +7,7 @@
 - Equal-arity swap: `CanCook(m, 1)` named for a `CanCook(m, 3)` question is admitted and runs without a refusal; only the oracle catches it.
 - `foundry-parity-lab` is a dev-dependency of `lance-graph-flow` only. Its lanes are source-owned `Box<[T]>` planes, the interim store of register-contract C9, not the owner-held 512-byte rows; moving the bag onto those is C9 / D-REGC-11, not this slice.
 
+- Answer modes (owner, 2026-12-12: "use tool use for microcode, prose stays cold artifact"): the inline marker line (`CANDIDATE …`) and microcode over Claude tool use (Rig's `submit` tool, validated once into `Microcode::{Plans, Abstain}`, refused by name). In both, the prose is a `ColdArtifact`: kept, never parsed; a marker line inside it does not stand in for a missing tool call (test-pinned). `examples/teacher_modes.rs` runs both modes per question.
+- The teacher reads `ANTHROPIC_API_KEY`, else `CLAUDE_API_KEY`.
+
 OPEN: the live round (`examples/teacher_p3.rs`) needs the key. P4 (ThoughtGit overlay + replay without land) not started.
