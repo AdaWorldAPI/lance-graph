@@ -42,8 +42,8 @@
 //!
 //! # Verification is independent of the code under test
 //!
-//! The oracle reads the fixture's observations into a 64×64 boolean `is_a`
-//! relation `R` and decodes the three #2295 figures directly:
+//! The oracle reads the fixture's premise rows in place, the `is_a` relation
+//! `R` as it is held, and evaluates the three #2295 figures over them:
 //! deduction `R∘R`, induction `Rᵀ∘R`, abduction `R∘Rᵀ`. For every judgment it
 //! checks that the conclusion belongs to the figure of the law the ledger
 //! recorded, recomputes the NAL truth from the premise truths with the
@@ -74,7 +74,6 @@
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
-use std::collections::BTreeSet;
 use std::time::Instant;
 
 use lance_graph_contract::band_reading::EdgeProvenance;
@@ -314,11 +313,12 @@ fn ledger_of(fx: &Fixture) -> DerivationLedger {
 }
 
 fn markers_of(fx: &Fixture, ledger: &DerivationLedger, decl: &Epi5Declarations) -> Vec<Marker> {
-    let mut seen = BTreeSet::new();
     let mut out = Vec::new();
-    for &(stmt, ..) in &fx.premises {
-        if !seen.insert((stmt.s, stmt.p)) {
-            continue; // one marker per statement; its sources pool in the ledger
+    for (i, &(stmt, ..)) in fx.premises.iter().enumerate() {
+        // One marker per statement: a statement already seen at an earlier
+        // ordinal pools its sources in the ledger.
+        if fx.premises[..i].iter().any(|o| o.0 == stmt) {
+            continue;
         }
         let declared = Declared {
             declarations: decl,
@@ -408,120 +408,133 @@ fn run_arm(arm: Arm, fx: &Fixture, budget: usize) -> (Run, DerivationLedger) {
 }
 
 // ---------------------------------------------------------------------------
-// Independent oracle (decoded #2295 figures, NAL truth written out)
+// Independent oracle (#2295 figures over the premise rows, NAL truth written out)
 // ---------------------------------------------------------------------------
 
-/// The fixture's `is_a` relation as 64 rows of bits, plus each statement's
-/// truth and sources. Built from the observations alone.
-struct Oracle {
-    rel: [u64; 64],
-    premises: Vec<Obs>,
+/// The fixture's premise rows, read where they are: `premises[i]` is
+/// `statement : (frequency, confidence, source)` at ordinal `i`. Nothing is
+/// copied into a second structure.
+struct Oracle<'a> {
+    premises: &'a [Obs],
 }
 
-impl Oracle {
-    fn of(fx: &Fixture) -> Self {
-        let mut rel = [0u64; 64];
-        for &(st, ..) in &fx.premises {
-            rel[st.s as usize] |= 1u64 << st.p;
-        }
+impl<'a> Oracle<'a> {
+    fn of(fx: &'a Fixture) -> Self {
         Self {
-            rel,
-            premises: fx.premises.clone(),
+            premises: &fx.premises,
         }
     }
 
     fn has(&self, s: u16, p: u16) -> bool {
-        self.rel[s as usize] >> p & 1 == 1
+        self.premises.iter().any(|o| o.0.s == s && o.0.p == p)
     }
 
-    /// The witness middles for `stmt` under `law`.
+    /// Visit each distinct witness middle for `stmt` under `law`, in row
+    /// order. A middle is taken at the first row that names it.
     /// - deduction `R∘R`: m with `s→m`, `m→p`;
     /// - induction `Rᵀ∘R`: x with `x→s`, `x→p`;
     /// - abduction `R∘Rᵀ`: m with `s→m`, `p→m`.
-    fn middles(&self, law: Law, stmt: CStmt) -> Vec<u16> {
-        if stmt.s == stmt.p {
-            return Vec::new();
-        }
-        (0..64u16)
-            .filter(|&m| match law {
-                Law::Deduction => self.has(stmt.s, m) && self.has(m, stmt.p),
-                Law::Induction => self.has(m, stmt.s) && self.has(m, stmt.p),
-                Law::Abduction => self.has(stmt.s, m) && self.has(stmt.p, m),
+    fn middles(&self, law: Law, stmt: CStmt) -> impl Iterator<Item = u16> + '_ {
+        let rows = self.premises;
+        rows.iter().enumerate().filter_map(move |(i, o)| {
+            if stmt.s == stmt.p {
+                return None;
+            }
+            let m = match law {
+                Law::Deduction | Law::Abduction if o.0.s == stmt.s => o.0.p,
+                Law::Induction if o.0.p == stmt.s => o.0.s,
+                _ => return None,
+            };
+            let first = !rows[..i].iter().any(|e| e.0 == o.0);
+            let other = match law {
+                Law::Deduction => self.has(m, stmt.p),
+                Law::Induction => self.has(m, stmt.p),
+                Law::Abduction => self.has(stmt.p, m),
                 Law::Analogy => false,
-            })
-            .collect()
+            };
+            (first && other).then_some(m)
+        })
     }
 
     /// Is `stmt` derivable by any supported figure from the premises?
     fn derivable(&self, stmt: CStmt) -> bool {
         [Law::Deduction, Law::Induction, Law::Abduction]
             .into_iter()
-            .any(|law| !self.middles(law, stmt).is_empty())
+            .any(|law| self.middles(law, stmt).next().is_some())
     }
 
-    /// The evidence for premise `stmt`, pooled across its observations, with
-    /// its roots. One observation is taken as is. Several observations from
-    /// distinct sources are pooled by NAL revision in closed form: evidence
-    /// weights `w = c / (1 − c)` add, frequency is the weight-averaged mean and
-    /// `c = Σw / (Σw + 1)`.
-    fn obs(&self, stmt: CStmt) -> (f32, f32, BTreeSet<SourceId>) {
-        let found: Vec<&Obs> = self.premises.iter().filter(|o| o.0 == stmt).collect();
-        assert!(!found.is_empty(), "{stmt:?} is a premise");
-        let roots: BTreeSet<SourceId> = found.iter().map(|o| o.3).collect();
-        assert_eq!(
-            roots.len(),
-            found.len(),
-            "{stmt:?}: one observation per source"
-        );
-        if let [only] = found[..] {
-            return (only.1, only.2, roots);
+    /// The evidence for premise `stmt`, pooled across its rows. One row is
+    /// taken as is. Several rows from distinct sources are pooled by NAL
+    /// revision in closed form: evidence weights `w = c / (1 − c)` add,
+    /// frequency is the weight-averaged mean and `c = Σw / (Σw + 1)`.
+    fn obs(&self, stmt: CStmt) -> (f32, f32) {
+        let rows = self.premises;
+        let mut found = rows.iter().enumerate().filter(|(_, o)| o.0 == stmt);
+        let (i0, first) = found.next().expect("a premise");
+        let mut more = found.peekable();
+        if more.peek().is_none() {
+            return (first.1, first.2);
         }
         let w = |c: f32| c / (1.0 - c);
-        let w_sum: f32 = found.iter().map(|o| w(o.2)).sum();
-        let f = found.iter().map(|o| o.1 * w(o.2)).sum::<f32>() / w_sum;
-        (f, w_sum / (w_sum + 1.0), roots)
+        let (mut w_sum, mut fw) = (w(first.2), first.1 * w(first.2));
+        for (i, o) in more {
+            assert!(
+                !rows[i0..i].iter().any(|e| e.0 == stmt && e.3 == o.3),
+                "{stmt:?}: one row per source"
+            );
+            w_sum += w(o.2);
+            fw += o.1 * w(o.2);
+        }
+        (fw / w_sum, w_sum / (w_sum + 1.0))
     }
 
-    /// The expected truth and roots of `stmt` derived by `law` through middle
-    /// `m`, with the NAL formulas written out (K = 1, as in #2295 with its
-    /// integer scale removed).
-    fn expect(&self, law: Law, stmt: CStmt, m: u16) -> (f32, f32, BTreeSet<SourceId>) {
+    /// The expected truth of `stmt` derived by `law` through middle `m`, with
+    /// the NAL formulas written out (K = 1, as in #2295 with its integer scale
+    /// removed), and the two premise statements its roots come from.
+    fn expect(&self, law: Law, stmt: CStmt, m: u16) -> (f32, f32, [CStmt; 2]) {
         let w_to_c = |w: f32| w / (w + 1.0);
         match law {
             // {M→P, S→M} ⊢ S→P: f = f1·f2, c = f1·f2·c1·c2.
             Law::Deduction => {
-                let (f1, c1, r1) = self.obs(inh(m, stmt.p));
-                let (f2, c2, r2) = self.obs(inh(stmt.s, m));
+                let (a, b) = (inh(m, stmt.p), inh(stmt.s, m));
+                let ((f1, c1), (f2, c2)) = (self.obs(a), self.obs(b));
                 let f = f1 * f2;
-                (f, f * c1 * c2, &r1 | &r2)
+                (f, f * c1 * c2, [a, b])
             }
             // {X→S, X→P} ⊢ S→P: f = f(X→P), w = f(X→S)·c(X→S)·c(X→P).
             Law::Induction => {
-                let (fg, cg, rg) = self.obs(inh(m, stmt.s));
-                let (fp, cp, rp) = self.obs(inh(m, stmt.p));
-                (fp, w_to_c(fg * cg * cp), &rg | &rp)
+                let (a, b) = (inh(m, stmt.s), inh(m, stmt.p));
+                let ((fg, cg), (fp, cp)) = (self.obs(a), self.obs(b));
+                (fp, w_to_c(fg * cg * cp), [a, b])
             }
             // {P→M (rule), S→M (obs)} ⊢ S→P: f = f(rule), w = f(obs)·c·c.
             Law::Abduction => {
-                let (fr, cr, rr) = self.obs(inh(stmt.p, m));
-                let (fo, co, ro) = self.obs(inh(stmt.s, m));
-                (fr, w_to_c(fo * cr * co), &rr | &ro)
+                let (a, b) = (inh(stmt.p, m), inh(stmt.s, m));
+                let ((fr, cr), (fo, co)) = (self.obs(a), self.obs(b));
+                (fr, w_to_c(fo * cr * co), [a, b])
             }
             Law::Analogy => unreachable!("analogy is not executed in this witness"),
         }
     }
 
-    /// Check one judgment against the decoded figures. `Err` names the defect.
+    /// The judgment's roots are exactly the sources of the premise rows: every
+    /// such row's source is a root, and every root is such a row's source.
+    fn roots_match(&self, j: &Judgment, premises: [CStmt; 2]) -> bool {
+        let rows = || self.premises.iter().filter(|o| premises.contains(&o.0));
+        rows().all(|o| j.roots.contains(&o.3)) && j.roots.iter().all(|r| rows().any(|o| o.3 == *r))
+    }
+
+    /// Check one judgment against the figures. `Err` names the defect.
     fn check(&self, ledger: &DerivationLedger, j: &Judgment) -> Result<(), String> {
         let d = ledger.derivations()[j.derivation.0 as usize];
         if d.conclusion != j.stmt {
             return Err(format!("derivation concludes {:?}", d.conclusion));
         }
-        let ms = self.middles(d.law, j.stmt);
-        let &[m] = ms.as_slice() else {
-            return Err(format!("{:?} {:?}: middles {ms:?}", d.law, j.stmt));
+        let mut ms = self.middles(d.law, j.stmt);
+        let (Some(m), None) = (ms.next(), ms.next()) else {
+            return Err(format!("{:?} {:?}: not exactly one middle", d.law, j.stmt));
         };
-        let (f, c, roots) = self.expect(d.law, j.stmt, m);
+        let (f, c, premises) = self.expect(d.law, j.stmt, m);
         // A NaN compares false against any tolerance, so `abs() > tol` alone
         // would accept it: require finite values and a difference that is
         // positively within tolerance.
@@ -532,9 +545,9 @@ impl Oracle {
                 d.law, j.stmt, j.truth
             ));
         }
-        if j.roots != roots {
+        if !self.roots_match(j, premises) {
             return Err(format!(
-                "{:?}: roots {:?}, expected {roots:?}",
+                "{:?}: roots {:?} are not the sources of {premises:?}",
                 j.stmt, j.roots
             ));
         }
@@ -577,7 +590,6 @@ struct Score {
 
 fn score(fx: &Fixture, run: &Run, ledger: &DerivationLedger) -> Score {
     let oracle = Oracle::of(fx);
-    let mut established = BTreeSet::new();
     let (mut incorrect, mut promotions, mut discarded) = (0, 0, 0);
     for j in &run.judgments {
         if j.state != UNCERTIFIED {
@@ -585,18 +597,27 @@ fn score(fx: &Fixture, run: &Run, ledger: &DerivationLedger) -> Score {
         }
         match oracle.check(ledger, j) {
             Err(_) => incorrect += 1,
-            Ok(()) if fx.targets.contains(&j.stmt) => {
-                established.insert((j.stmt.s, j.stmt.p));
-            }
+            Ok(()) if fx.targets.contains(&j.stmt) => {}
             Ok(()) => discarded += 1,
         }
     }
+    // A target is verified when some judgment concludes it and passes the
+    // oracle; counted per target, not collected.
+    let verified = fx
+        .targets
+        .iter()
+        .filter(|&&t| {
+            run.judgments
+                .iter()
+                .any(|j| j.stmt == t && oracle.check(ledger, j).is_ok())
+        })
+        .count();
     Score {
         ops: run.ops,
         judgments: run.judgments.len(),
-        verified_target: established.len(),
+        verified_target: verified,
         incorrect,
-        unresolved: fx.targets.len() - established.len(),
+        unresolved: fx.targets.len() - verified,
         promotions,
         discarded,
         unsupported: run.unsupported,
@@ -862,8 +883,11 @@ fn a_fixed_order_concludes_through_a_contradicted_premise() {
         .find(|j| j.stmt == inh(1, 3))
         .expect("CAS deduces 1→3");
     assert_eq!(Oracle::of(&fx).check(&ledger, j), Ok(()));
-    let both: BTreeSet<SourceId> = [1, 2, 3].into();
-    assert_eq!(j.roots, both, "rests on both disagreeing sources");
+    assert!(
+        j.roots.iter().copied().eq([1, 2, 3]),
+        "rests on both disagreeing sources and the other premise: {:?}",
+        j.roots
+    );
     assert!(
         j.truth.frequency < 0.9 * 0.9,
         "the pooled premise lowered f"

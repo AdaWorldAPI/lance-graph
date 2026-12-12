@@ -1,5 +1,5 @@
 //! Holy Grail V, C0 (EXO-510): a graph-selected inference figure executed
-//! by the existing native relation composition, checked independently.
+//! by the existing native relation fold, in the #2160 register shape.
 //!
 //! The chain is:
 //!
@@ -7,42 +7,48 @@
 //! arena reading → suggested_bias → tactic_for_bias       (S8, unchanged)
 //!   → supported figure for the target                     (RCR → abduction,
 //!                                                          CAS → deduction)
-//!   → lance_graph_xlog::support / bag_count               (one Quack query per
-//!                                                          side, lowered to
-//!                                                          mask-risc, over DR's
-//!                                                          middle-term LocalMap)
-//!   → the middle terms that derive the target
-//!   → independent oracle (the #2295 figures decoded as a boolean relation)
+//!   → one cube relation, read through a view             (xlog Cube: scan,
+//!                                                          bind, join)
+//!   → Cube::support (mask) and Cube::bag_count (counts)  at the cube's own
+//!                                                          positions
+//!   → checked position by position against an independent count over the
+//!     fixture's lanes, and against warrant::fire's derivations
 //! ```
 //!
-//! The xlog body is `q(Y) :- r(X, Y), s(Y, Z)` with `X` and `Z` bound to the
-//! target's ends, so its answer mask is the set of middles `Y`. A figure is
-//! a choice of operands over the one `is_a` relation `R`:
+//! # The register shape
 //!
-//! | figure | concludes | middle `m` | `r` | `s` |
+//! A fixture is `identity[index].key : identity[index].value`: the `is_a`
+//! edge lane is the key, and frequency, confidence and source are value lanes
+//! at the same ordinal. A repeated edge is a second ordinal, never merged:
+//! the relation is a bag. The term domain is declared by the fixture in the
+//! order the intake places it; nothing is sorted.
+//!
+//! The edge lane enters the cube once (`Cube::new`). A figure is a choice of
+//! which column is bound and which is joined, over that one relation:
+//!
+//! | figure | concludes | middle `m` | left side | right side |
 //! |---|---|---|---|---|
-//! | deduction (#2295 `A ∘ B`) | `S→P` | `S→m`, `m→P` | `R` | `R` |
-//! | abduction (#2295 `B ∘ Aᵀ`) | `S→P` | `S→m`, `P→m` | `R` | `Rᵀ` |
-//! | induction (#2295 `Aᵀ ∘ B`) | `G→P` | `m→G`, `m→P` | `Rᵀ` | `R` |
+//! | deduction (#2295 `A ∘ B`) | `S→P` | `S→m`, `m→P` | col 0 = S, join col 1 | col 1 = P, join col 0 |
+//! | abduction (#2295 `B ∘ Aᵀ`) | `S→P` | `S→m`, `P→m` | col 0 = S, join col 1 | col 0 = P, join col 1 |
+//! | induction (#2295 `Aᵀ ∘ B`) | `G→P` | `m→G`, `m→P` | col 1 = G, join col 0 | col 1 = P, join col 0 |
 //!
-//! Transposing a side swaps the columns of the pairs handed to xlog. That is
-//! a relabelling of the intake, the kind xlog's own doc allows; the population
-//! work (scatter, group count, the AND of the two sides) is the native fold.
+//! Transposition is which column is read; no lane is copied. The answer is
+//! the cube's mask and count over its positions. The checks read each
+//! position in place and decode a position only at the edge, through DR's
+//! tile view (`TileMap::global` / `local`).
 //!
 //! # What the native path does and does not carry
 //!
-//! It answers WHICH middles derive the target and HOW MANY derivations each
-//! has (bag count). It carries no truth lane and no source-root lane: the NAL
-//! truth and the evidence roots of a derivation still live in the planner's
-//! `DerivationLedger`. The correspondence shown here is that the native
-//! middles are exactly the middles of the derivation `warrant::fire` admits
-//! for the same target. The truth and roots are not computed natively; that
-//! is the exact gap this witness records.
+//! It answers which middles derive the target and how many derivations each
+//! has, as a bag: a repeated premise counts twice. It carries no truth lane
+//! and no source roots: those live in the planner's `DerivationLedger`, which
+//! pools a repeated statement into one premise. The correspondence shown here
+//! is at the middle term (support bit and derivation), not a native truth or
+//! root computation.
 //!
-//! Test-only. The planner gains `lance-graph-xlog` / `lance-graph-dt64` as
+//! Test-only. The planner has `lance-graph-xlog` / `lance-graph-dt64` as
 //! dev-dependencies; no production code changes.
 
-use std::collections::BTreeSet;
 use std::time::Instant;
 
 use lance_graph_contract::band_reading::EdgeProvenance;
@@ -52,47 +58,51 @@ use lance_graph_contract::epistemic_state5::{
 };
 use lance_graph_contract::rail_geometry::RailAxis;
 use lance_graph_contract::sensorium::suggested_bias;
-use lance_graph_dt64::dr::{LocalMap, Width};
+use lance_graph_dt64::dr::{Frame, LocalMap, MapTable, Width};
 use lance_graph_planner::nars::warrant::{fire, Declared, Marker, Step, ThoughtRef};
 use lance_graph_planner::nars::{
     arena_graph_signals, tactic_for_bias, BeliefArena, CStmt, ChainId, Copula, DerivationLedger,
     Law, Stamp, TacticChoice, TruthValue,
 };
-use lance_graph_xlog::{bag_count, ids, support, Bounds};
+use lance_graph_xlog::cube::Cube;
 
-fn inh(s: u16, p: u16) -> CStmt {
+const TILE: u32 = 0;
+
+fn inh(s: u32, p: u32) -> CStmt {
     CStmt {
-        s,
+        s: s as u16,
         cop: Copula::Inh,
-        p,
+        p: p as u16,
     }
 }
 
-/// `(statement, frequency, confidence, source)`.
-type Obs = (CStmt, f32, f32, u32);
-
-/// The same epistemic problems as the Holy Grail IV witness
-/// (`hg4_strategy_correspondence.rs`), restated here because test binaries
-/// share no code.
+/// One epistemic problem in register form. `edges[i] : truth[i]` is one row.
 struct Fixture {
     name: &'static str,
-    premises: Vec<Obs>,
-    target: CStmt,
+    /// Key lane: the `is_a` edge at each ordinal.
+    edges: &'static [(u32, u32)],
+    /// Value lanes at the same ordinal: frequency, confidence, source.
+    truth: &'static [(f32, f32, u32)],
+    /// The term domain, in intake order.
+    terms: &'static [u64],
+    target: (u32, u32),
     revision_velocity: f32,
 }
 
 fn explore_frontier() -> Fixture {
     Fixture {
         name: "explore",
-        premises: vec![
-            (inh(1, 9), 0.9, 0.15, 1),
-            (inh(2, 9), 0.8, 0.25, 2),
-            (inh(1, 5), 0.9, 0.45, 3),
-            (inh(5, 6), 0.9, 0.55, 4),
-            (inh(20, 21), 0.9, 0.65, 5),
-            (inh(22, 23), 0.9, 0.75, 6),
+        edges: &[(1, 9), (2, 9), (1, 5), (5, 6), (20, 21), (22, 23)],
+        truth: &[
+            (0.9, 0.15, 1),
+            (0.8, 0.25, 2),
+            (0.9, 0.45, 3),
+            (0.9, 0.55, 4),
+            (0.9, 0.65, 5),
+            (0.9, 0.75, 6),
         ],
-        target: inh(1, 2),
+        terms: &[1, 9, 2, 5, 6, 20, 21, 22, 23],
+        target: (1, 2),
         revision_velocity: 0.1,
     }
 }
@@ -100,13 +110,10 @@ fn explore_frontier() -> Fixture {
 fn balanced_chain() -> Fixture {
     Fixture {
         name: "balanced",
-        premises: vec![
-            (inh(1, 2), 0.9, 0.9, 1),
-            (inh(2, 3), 0.9, 0.9, 2),
-            (inh(5, 9), 0.9, 0.9, 3),
-            (inh(6, 9), 0.9, 0.9, 4),
-        ],
-        target: inh(1, 3),
+        edges: &[(1, 2), (2, 3), (5, 9), (6, 9)],
+        truth: &[(0.9, 0.9, 1), (0.9, 0.9, 2), (0.9, 0.9, 3), (0.9, 0.9, 4)],
+        terms: &[1, 2, 3, 5, 9, 6],
+        target: (1, 3),
         revision_velocity: 0.1,
     }
 }
@@ -114,36 +121,34 @@ fn balanced_chain() -> Fixture {
 fn unresolvable() -> Fixture {
     Fixture {
         name: "unresolvable",
-        premises: vec![(inh(1, 2), 0.9, 0.9, 1), (inh(4, 3), 0.9, 0.9, 2)],
-        target: inh(1, 3),
+        edges: &[(1, 2), (4, 3)],
+        truth: &[(0.9, 0.9, 1), (0.9, 0.9, 2)],
+        terms: &[1, 2, 4, 3],
+        target: (1, 3),
         revision_velocity: 0.1,
     }
 }
 
+/// `1→2` is held twice, by two sources that disagree.
 fn contradicted() -> Fixture {
     Fixture {
         name: "contradicted",
-        premises: vec![
-            (inh(1, 2), 0.9, 0.8, 1),
-            (inh(1, 2), 0.2, 0.6, 2),
-            (inh(2, 3), 0.9, 0.8, 3),
-        ],
-        target: inh(1, 3),
+        edges: &[(1, 2), (1, 2), (2, 3)],
+        truth: &[(0.9, 0.8, 1), (0.2, 0.6, 2), (0.9, 0.8, 3)],
+        terms: &[1, 2, 3],
+        target: (1, 3),
         revision_velocity: 0.1,
     }
 }
 
-/// Two middles derive the same deduction target: `1→2→4` and `1→3→4`.
+/// Two middles derive one target: `1→2→4` and `1→3→4`.
 fn two_middles() -> Fixture {
     Fixture {
         name: "two middles",
-        premises: vec![
-            (inh(1, 2), 0.9, 0.9, 1),
-            (inh(2, 4), 0.9, 0.9, 2),
-            (inh(1, 3), 0.9, 0.9, 3),
-            (inh(3, 4), 0.9, 0.9, 4),
-        ],
-        target: inh(1, 4),
+        edges: &[(1, 2), (2, 4), (1, 3), (3, 4)],
+        truth: &[(0.9, 0.9, 1), (0.9, 0.9, 2), (0.9, 0.9, 3), (0.9, 0.9, 4)],
+        terms: &[1, 2, 4, 3],
+        target: (1, 4),
         revision_velocity: 0.1,
     }
 }
@@ -154,8 +159,8 @@ fn two_middles() -> Fixture {
 
 fn selected(fx: &Fixture) -> TacticChoice {
     let mut arena = BeliefArena::new();
-    for &(stmt, f, c, src) in &fx.premises {
-        arena.observe(stmt, TruthValue::new(f, c), Stamp::source(src));
+    for (&(s, p), &(f, c, src)) in fx.edges.iter().zip(fx.truth) {
+        arena.observe(inh(s, p), TruthValue::new(f, c), Stamp::source(src));
     }
     tactic_for_bias(suggested_bias(&arena_graph_signals(
         &arena,
@@ -163,10 +168,9 @@ fn selected(fx: &Fixture) -> TacticChoice {
     )))
 }
 
-/// The figure a selected tactic applies to reach `target`, or `None` when the
-/// tactic has no executable figure here. RCR is abduction. CAS focused on the
-/// target's subject concludes `S→P` downward, which is deduction; its upward
-/// half (induction) concludes about the parent, not the focus.
+/// The figure a selected tactic applies to reach the target, or `None` when
+/// the tactic has no executable figure here. RCR is abduction. CAS focused on
+/// the target's subject concludes `S→P` downward, which is deduction.
 fn figure(choice: TacticChoice) -> Option<Law> {
     match choice {
         TacticChoice::Rcr => Some(Law::Abduction),
@@ -176,86 +180,103 @@ fn figure(choice: TacticChoice) -> Option<Law> {
 }
 
 // ---------------------------------------------------------------------------
-// The native execution
+// The native execution: one cube relation, the figure as a view
 // ---------------------------------------------------------------------------
 
-/// The `is_a` pairs, once per statement (a statement observed by two sources
-/// is one tuple: the population is relationships, not observations).
-fn pairs(fx: &Fixture) -> Vec<(u32, u32)> {
-    let set: BTreeSet<(u32, u32)> = fx
-        .premises
-        .iter()
-        .map(|o| (u32::from(o.0.s), u32::from(o.0.p)))
-        .collect();
-    set.into_iter().collect()
+/// The intake: the fixture's term domain as DR's tile, and its edge lane as
+/// the cube's one relation.
+fn intake(fx: &Fixture) -> (MapTable, Frame, Cube) {
+    let mut table = MapTable::new(1, 1);
+    table.advance(
+        1,
+        1,
+        vec![(
+            TILE,
+            Some(LocalMap::prepare(Width::W64, fx.terms).expect("terms fit one tile")),
+        )],
+    );
+    let frame = table.seal();
+    let cube = Cube::new(&table, &frame, TILE, &[fx.edges]).expect("the edge lane enters once");
+    (table, frame, cube)
 }
 
-fn transposed(r: &[(u32, u32)]) -> Vec<(u32, u32)> {
-    r.iter().map(|&(a, b)| (b, a)).collect()
-}
-
-/// DR's local map over every term the premises name: the middle domain.
-fn middle_map(fx: &Fixture) -> LocalMap {
-    let terms: BTreeSet<u64> = fx
-        .premises
-        .iter()
-        .flat_map(|o| [u64::from(o.0.s), u64::from(o.0.p)])
-        .collect();
-    let terms: Vec<u64> = terms.into_iter().collect();
-    LocalMap::prepare(Width::W64, &terms).expect("fixture terms fit one tile")
-}
-
-/// What the native composition returns for one target under one figure.
-#[derive(Debug, PartialEq, Eq)]
-struct Native {
-    middles: BTreeSet<u64>,
-    /// Derivations per middle, for the middles in the answer.
-    counts: Vec<(u64, i64)>,
-}
-
-fn run_native(fx: &Fixture, law: Law, target: CStmt) -> Native {
-    let r = pairs(fx);
-    let rt = transposed(&r);
-    let (left, right) = match law {
-        Law::Deduction => (&r, &r),
-        Law::Abduction => (&r, &rt),
-        Law::Induction => (&rt, &r),
+/// The cube's answer for one target under one figure: the support mask and
+/// the per-position derivation count, both over the cube's positions.
+fn run_native(
+    cube: &mut Cube,
+    table: &MapTable,
+    law: Law,
+    (a, b): (u32, u32),
+) -> (Vec<u64>, Vec<i64>) {
+    // (bound column, join column) of the left side and of the right side.
+    let ((lb, lj), (rb, rj)) = match law {
+        Law::Deduction => ((0, 1), (1, 0)),
+        Law::Abduction => ((0, 1), (0, 1)),
+        Law::Induction => ((1, 0), (1, 0)),
         Law::Analogy => unreachable!("analogy is not executed here"),
     };
-    let mid = middle_map(fx);
-    let q = Bounds {
-        left: Some(u32::from(target.s)),
-        right: Some(u32::from(target.p)),
-    };
-    let sup = support(q, left, right, &mid).expect("native support");
-    let middles: BTreeSet<u64> = ids(&mid, &sup.answer).into_iter().collect();
-    let all = bag_count(q, left, right, &mid).expect("native bag count");
-    let counts = lance_graph_xlog::nonzero(&mid, &all);
-    Native { middles, counts }
+    let left = cube.scan(0).expect("scan");
+    let left = cube.bind(table, left, lb, a).expect("bind left");
+    let right = cube.scan(0).expect("scan");
+    let right = cube.bind(table, right, rb, b).expect("bind right");
+    let join = cube.join(left, lj, right, rj).expect("join");
+    let support = cube.support(table, join).expect("support");
+    let bag = cube.bag_count(table, join).expect("bag count");
+    (support, bag)
+}
+
+fn bit(mask: &[u64], p: usize) -> bool {
+    mask.get(p / 64).is_some_and(|w| w >> (p % 64) & 1 == 1)
+}
+
+fn popcount(mask: &[u64]) -> u32 {
+    mask.iter().map(|w| w.count_ones()).sum()
 }
 
 // ---------------------------------------------------------------------------
-// Independent oracle: the #2295 figures decoded from the premises
+// Independent oracle: the #2295 figure counted over the edge lane in place
 // ---------------------------------------------------------------------------
 
-fn oracle_middles(fx: &Fixture, law: Law, target: CStmt) -> BTreeSet<u64> {
-    let mut rel = [0u64; 64];
-    for o in &fx.premises {
-        rel[o.0.s as usize] |= 1 << o.0.p;
+/// Derivations of `(a, b)` through term `m` under `law`: the number of rows
+/// holding the left premise times the number holding the right premise. The
+/// edge lane is read where it is; a repeated edge counts once per ordinal.
+fn oracle_count(fx: &Fixture, law: Law, (a, b): (u32, u32), m: u32) -> i64 {
+    let rows = |e: (u32, u32)| fx.edges.iter().filter(|&&x| x == e).count() as i64;
+    match law {
+        Law::Deduction => rows((a, m)) * rows((m, b)),
+        Law::Abduction => rows((a, m)) * rows((b, m)),
+        Law::Induction => rows((m, a)) * rows((m, b)),
+        Law::Analogy => 0,
     }
-    let has = |a: u16, b: u16| rel[a as usize] >> b & 1 == 1;
-    if target.s == target.p {
-        return BTreeSet::new();
+}
+
+/// Every position of the tile agrees with the oracle: the count equals it, and
+/// the support bit is set exactly where the count is positive. Returns the
+/// number of positions with a derivation.
+fn agrees(
+    fx: &Fixture,
+    table: &MapTable,
+    frame: &Frame,
+    law: Law,
+    t: (u32, u32),
+    native: &(Vec<u64>, Vec<i64>),
+) -> usize {
+    let map = table.map(frame, TILE).expect("tile");
+    let (support, bag) = native;
+    let mut hit = 0;
+    for (p, &count) in bag.iter().enumerate().take(map.len()) {
+        let m = map.global(p as u8).expect("held position") as u32;
+        let want = oracle_count(fx, law, t, m);
+        assert_eq!(count, want, "{} {law:?}: count at term {m}", fx.name);
+        assert_eq!(
+            bit(support, p),
+            want > 0,
+            "{} {law:?}: support at term {m}",
+            fx.name
+        );
+        hit += usize::from(want > 0);
     }
-    (0..64u16)
-        .filter(|&m| match law {
-            Law::Deduction => has(target.s, m) && has(m, target.p),
-            Law::Abduction => has(target.s, m) && has(target.p, m),
-            Law::Induction => has(m, target.s) && has(m, target.p),
-            Law::Analogy => false,
-        })
-        .map(u64::from)
-        .collect()
+    hit
 }
 
 // ---------------------------------------------------------------------------
@@ -268,8 +289,15 @@ const THOUGHT: ThoughtRef = ThoughtRef {
     generation: 1,
 };
 
-/// The middles of the derivations `warrant::fire` admits for `target`.
-fn planner_middles(fx: &Fixture, choice: TacticChoice, target: CStmt) -> BTreeSet<u64> {
+/// Every derivation `warrant::fire` admits for the target goes through a
+/// middle whose support bit is set. Returns how many it admitted.
+fn planner_through_support(
+    fx: &Fixture,
+    choice: TacticChoice,
+    table: &MapTable,
+    frame: &Frame,
+    support: &[u64],
+) -> u32 {
     let mut decl = Epi5Declarations::new();
     decl.declare(
         CLASS,
@@ -279,15 +307,19 @@ fn planner_middles(fx: &Fixture, choice: TacticChoice, target: CStmt) -> BTreeSe
         },
     );
     let mut ledger = DerivationLedger::new();
-    for &(stmt, f, c, src) in &fx.premises {
-        ledger.observe(stmt, TruthValue::new(f, c), src);
+    for (&(s, p), &(f, c, src)) in fx.edges.iter().zip(fx.truth) {
+        ledger.observe(inh(s, p), TruthValue::new(f, c), src);
     }
     let raw5 =
         EpistemicState5::new(Epi5Gen::V1, Topology2::Direct, Certification3::Associated).raw();
-    let stmts: BTreeSet<(u16, u16)> = fx.premises.iter().map(|o| (o.0.s, o.0.p)).collect();
-    let markers: Vec<Marker> = stmts
-        .into_iter()
-        .map(|(s, p)| {
+    // One marker per statement: an edge repeated at a later ordinal is the
+    // same statement, which the ledger has already pooled.
+    let markers: Vec<Marker> = fx
+        .edges
+        .iter()
+        .enumerate()
+        .filter(|&(i, e)| !fx.edges[..i].contains(e))
+        .map(|(_, &(s, p))| {
             let declared = Declared {
                 declarations: &decl,
                 class: CLASS,
@@ -298,138 +330,169 @@ fn planner_middles(fx: &Fixture, choice: TacticChoice, target: CStmt) -> BTreeSe
             Marker::ground(&ledger, inh(s, p), declared, THOUGHT).expect("premise grounds")
         })
         .collect();
+    let target = inh(fx.target.0, fx.target.1);
     let step = match choice {
         TacticChoice::Rcr => Step::Rcr,
         TacticChoice::Cas => Step::Cas(target.s),
         other => panic!("{other:?} has no executable step"),
     };
     let judgments = fire(&mut ledger, ChainId(1), THOUGHT, step, &markers).expect("fire");
-    judgments
-        .iter()
-        .filter(|j| j.stmt == target)
-        .map(|j| {
-            let d = ledger.derivations()[j.derivation.0 as usize];
-            // The middle is the term the two premises share that is neither
-            // end of the conclusion.
-            let [a, b] = d.premises;
-            let shared: BTreeSet<u16> = [a.s, a.p]
-                .into_iter()
-                .filter(|t| *t == b.s || *t == b.p)
-                .filter(|t| *t != target.s && *t != target.p)
-                .collect();
-            assert_eq!(shared.len(), 1, "one middle per derivation: {d:?}");
-            u64::from(*shared.iter().next().unwrap())
-        })
-        .collect()
+    let map = table.map(frame, TILE).expect("tile");
+    let mut admitted = 0;
+    for j in judgments.iter().filter(|j| j.stmt == target) {
+        let d = ledger.derivations()[j.derivation.0 as usize];
+        let [a, b] = d.premises;
+        // The middle is the term both premises name that is neither end of
+        // the conclusion.
+        let middle = [a.s, a.p]
+            .into_iter()
+            .find(|&t| (t == b.s || t == b.p) && t != target.s && t != target.p)
+            .expect("a middle term");
+        let p = map.local(u64::from(middle)).expect("middle is held") as usize;
+        assert!(
+            bit(support, p),
+            "{}: planner middle {middle} has no support bit",
+            fx.name
+        );
+        admitted += 1;
+    }
+    admitted
 }
 
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
 
-/// The selected figure, run natively, finds exactly the middles the
-/// independent decode finds and the planner derivation used.
+/// The selected figure, run on the cube, agrees with the oracle at every
+/// position and with every derivation the planner admits.
 #[test]
 fn the_selected_figure_runs_natively_and_matches_both_references() {
-    for (fx, want_choice, want_middles) in [
-        (explore_frontier(), TacticChoice::Rcr, [9u64]),
-        (balanced_chain(), TacticChoice::Cas, [2u64]),
+    for (fx, want_choice, want_middle) in [
+        (explore_frontier(), TacticChoice::Rcr, 9u64),
+        (balanced_chain(), TacticChoice::Cas, 2u64),
     ] {
         let choice = selected(&fx);
         assert_eq!(choice, want_choice, "{}", fx.name);
         let law = figure(choice).expect("supported figure");
+        let (table, frame, mut cube) = intake(&fx);
+        let native = run_native(&mut cube, &table, law, fx.target);
 
-        let native = run_native(&fx, law, fx.target);
-        let oracle = oracle_middles(&fx, law, fx.target);
-        let planner = planner_middles(&fx, choice, fx.target);
-
-        assert_eq!(native.middles, want_middles.into(), "{}", fx.name);
-        assert_eq!(native.middles, oracle, "{}: native vs oracle", fx.name);
-        assert_eq!(native.middles, planner, "{}: native vs planner", fx.name);
         assert_eq!(
-            native.counts,
-            [(want_middles[0], 1)],
-            "{}: one derivation through the middle",
+            agrees(&fx, &table, &frame, law, fx.target, &native),
+            1,
+            "{}",
+            fx.name
+        );
+        let map = table.map(&frame, TILE).unwrap();
+        let p = map.local(want_middle).unwrap() as usize;
+        assert!(bit(&native.0, p), "{}: middle {want_middle}", fx.name);
+        assert_eq!(native.1[p], 1, "{}: one derivation", fx.name);
+        assert_eq!(
+            planner_through_support(&fx, choice, &table, &frame, &native.0),
+            popcount(&native.0),
+            "{}: one planner derivation per supported middle",
             fx.name
         );
     }
 }
 
-/// The figure is load-bearing: the operands the OTHER tactic would choose
-/// find nothing for the target, natively and in the oracle alike.
+/// The figure is load-bearing: the columns the OTHER tactic would read find
+/// nothing for the target.
 #[test]
 fn the_wrong_figure_finds_no_middle() {
     for (fx, wrong) in [
         (explore_frontier(), Law::Deduction),
         (balanced_chain(), Law::Abduction),
     ] {
-        let native = run_native(&fx, wrong, fx.target);
-        assert!(native.middles.is_empty(), "{}: {native:?}", fx.name);
-        assert!(oracle_middles(&fx, wrong, fx.target).is_empty());
+        let (table, frame, mut cube) = intake(&fx);
+        let native = run_native(&mut cube, &table, wrong, fx.target);
+        assert_eq!(popcount(&native.0), 0, "{}", fx.name);
+        assert_eq!(agrees(&fx, &table, &frame, wrong, fx.target, &native), 0);
     }
 }
 
-/// Induction, the third #2295 figure, runs on the same path: from `1→9` and
-/// `1→5` it reaches `9→5` through middle 1.
+/// Induction, the third #2295 figure, is the same relation read through the
+/// other column: from `1→9` and `1→5` it reaches `9→5` through middle 1.
 #[test]
-fn induction_runs_on_the_same_native_path() {
+fn induction_reads_the_same_relation_through_the_other_column() {
     let fx = explore_frontier();
-    let t = inh(9, 5);
-    let native = run_native(&fx, Law::Induction, t);
-    assert_eq!(native.middles, [1u64].into());
-    assert_eq!(native.middles, oracle_middles(&fx, Law::Induction, t));
+    let (table, frame, mut cube) = intake(&fx);
+    let t = (9, 5);
+    let native = run_native(&mut cube, &table, Law::Induction, t);
+    assert_eq!(agrees(&fx, &table, &frame, Law::Induction, t, &native), 1);
+    let p = table.map(&frame, TILE).unwrap().local(1).unwrap() as usize;
+    assert!(bit(&native.0, p));
 }
 
-/// Two middles derive one target: the native bag count reports one
-/// derivation through each, and the planner admits a derivation through each.
+/// Two middles derive one target: one derivation through each, and the
+/// planner admits one through each.
 #[test]
 fn several_middles_are_counted_not_collapsed() {
     let fx = two_middles();
     let choice = selected(&fx);
     assert_eq!(choice, TacticChoice::Cas);
-    let native = run_native(&fx, Law::Deduction, fx.target);
-    assert_eq!(native.middles, [2u64, 3].into());
-    assert_eq!(native.counts, [(2, 1), (3, 1)]);
+    let (table, frame, mut cube) = intake(&fx);
+    let native = run_native(&mut cube, &table, Law::Deduction, fx.target);
     assert_eq!(
-        native.middles,
-        oracle_middles(&fx, Law::Deduction, fx.target)
+        agrees(&fx, &table, &frame, Law::Deduction, fx.target, &native),
+        2
     );
-    assert_eq!(native.middles, planner_middles(&fx, choice, fx.target));
+    assert_eq!(native.1.iter().sum::<i64>(), 2);
+    assert_eq!(
+        planner_through_support(&fx, choice, &table, &frame, &native.0),
+        2
+    );
 }
 
-/// No figure reaches the target: the native answer is empty for every
-/// figure, so nothing is derived and the target stays open.
+/// A repeated premise is a second row of the bag: the cube counts two
+/// derivations through its middle. The planner's ledger pools the two
+/// observations into one premise, so it admits one derivation there; that
+/// difference is the ledger's pooling, recorded here, not hidden.
+#[test]
+fn a_repeated_premise_counts_twice_in_the_bag() {
+    let fx = contradicted();
+    let (table, frame, mut cube) = intake(&fx);
+    let native = run_native(&mut cube, &table, Law::Deduction, fx.target);
+    assert_eq!(
+        agrees(&fx, &table, &frame, Law::Deduction, fx.target, &native),
+        1
+    );
+    let p = table.map(&frame, TILE).unwrap().local(2).unwrap() as usize;
+    assert_eq!(native.1[p], 2, "1→2 held twice, 2→3 once");
+    assert_eq!(
+        planner_through_support(&fx, TacticChoice::Cas, &table, &frame, &native.0),
+        1,
+        "the ledger pools the repeated statement"
+    );
+}
+
+/// No figure reaches the target: the support is empty under every figure.
 #[test]
 fn an_unresolvable_target_has_no_native_middle() {
     let fx = unresolvable();
     for law in [Law::Deduction, Law::Abduction, Law::Induction] {
-        assert!(
-            run_native(&fx, law, fx.target).middles.is_empty(),
+        let (table, frame, mut cube) = intake(&fx);
+        let native = run_native(&mut cube, &table, law, fx.target);
+        assert_eq!(popcount(&native.0), 0, "{law:?}");
+        assert_eq!(
+            agrees(&fx, &table, &frame, law, fx.target, &native),
+            0,
             "{law:?}"
         );
-        assert!(oracle_middles(&fx, law, fx.target).is_empty(), "{law:?}");
     }
 }
 
-/// Where S8 selects CR, no figure is executed natively: the selection is
-/// reported as unsupported rather than run as some other figure. The
-/// native path would find the deduction middle if asked; it is not asked.
+/// Where S8 selects CR, no figure is executed: the selection is reported as
+/// unsupported rather than run as another figure.
 #[test]
 fn an_unsupported_selection_runs_no_native_figure() {
     let fx = contradicted();
     let choice = selected(&fx);
     assert_eq!(choice, TacticChoice::Cr);
     assert_eq!(figure(choice), None);
-    // The population a fixed order would reason through is there: the
-    // contested premise is one relationship, not two.
-    assert_eq!(pairs(&fx), [(1, 2), (2, 3)]);
-    assert_eq!(
-        run_native(&fx, Law::Deduction, fx.target).middles,
-        [2u64].into()
-    );
 }
 
-/// Cost of the native composition per target, reported, not asserted.
+/// Cost of the native fold per target, reported, not asserted.
 /// `--release -- --ignored --nocapture` for representative numbers.
 #[test]
 #[ignore = "measurement report; run explicitly"]
@@ -440,37 +503,22 @@ fn native_cost_report() {
         (balanced_chain(), Law::Deduction),
         (two_middles(), Law::Deduction),
     ] {
-        let r = pairs(&fx);
-        let rt = transposed(&r);
-        let (left, right) = match law {
-            Law::Abduction => (&r, &rt),
-            _ => (&r, &r),
-        };
         let t = Instant::now();
         for _ in 0..N {
-            std::hint::black_box(middle_map(&fx));
+            std::hint::black_box(intake(&fx));
         }
-        let map_ns = t.elapsed().as_nanos() / u128::from(N);
-        let mid = middle_map(&fx);
-        let q = Bounds {
-            left: Some(u32::from(fx.target.s)),
-            right: Some(u32::from(fx.target.p)),
-        };
+        let intake_ns = t.elapsed().as_nanos() / u128::from(N);
+        let (table, _frame, mut cube) = intake(&fx);
         let t = Instant::now();
         for _ in 0..N {
-            std::hint::black_box(support(q, left, right, &mid).expect("support"));
+            std::hint::black_box(run_native(&mut cube, &table, law, fx.target));
         }
-        let support_ns = t.elapsed().as_nanos() / u128::from(N);
-        let t = Instant::now();
-        for _ in 0..N {
-            std::hint::black_box(bag_count(q, left, right, &mid).expect("bag count"));
-        }
-        let count_ns = t.elapsed().as_nanos() / u128::from(N);
+        let query_ns = t.elapsed().as_nanos() / u128::from(N);
         println!(
-            "{} {law:?}: {} tuples, {} terms | map {map_ns} ns, support {support_ns} ns, bag count {count_ns} ns",
+            "{} {law:?}: {} rows, {} terms | intake {intake_ns} ns, view + support + bag count {query_ns} ns",
             fx.name,
-            r.len(),
-            lance_graph_xlog::MidMap::len(&mid)
+            fx.edges.len(),
+            fx.terms.len(),
         );
     }
 }
