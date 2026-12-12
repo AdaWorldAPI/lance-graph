@@ -92,13 +92,15 @@ jobs:
           echo "RUSTFLAGS=$flags" >> "$GITHUB_ENV"
           hash=$(printf %s "$flags" | sha256sum | cut -c1-16)
           echo "flags=$hash" >> "$GITHUB_OUTPUT"
-          echo "native is `$(.github/scripts/resolve-native-rustflags.sh --cpu)`, features $hash, job `$GITHUB_JOB`" >> "$GITHUB_STEP_SUMMARY"
+          echo "native is \`$(.github/scripts/resolve-native-rustflags.sh --cpu)\`, features $hash, job \`$GITHUB_JOB\`" >> "$GITHUB_STEP_SUMMARY"
       - uses: Swatinem/rust-cache@v2
         with:
           key: cpu-${{ steps.cpu.outputs.flags }}
           shared-key: "lance-graph-deps"
+          # The root workspace: crates/lance-graph is a member, so its builds
+          # go to lance-graph/target, not crates/lance-graph/target.
           workspaces: |
-            lance-graph/crates/lance-graph
+            lance-graph
       - name: Install dependencies
         run: .github/scripts/install-protoc.sh
       - name: Build tests
@@ -257,13 +259,15 @@ jobs:
           echo "RUSTFLAGS=$flags" >> "$GITHUB_ENV"
           hash=$(printf %s "$flags" | sha256sum | cut -c1-16)
           echo "flags=$hash" >> "$GITHUB_OUTPUT"
-          echo "native is `$(.github/scripts/resolve-native-rustflags.sh --cpu)`, features $hash, job `$GITHUB_JOB`" >> "$GITHUB_STEP_SUMMARY"
+          echo "native is \`$(.github/scripts/resolve-native-rustflags.sh --cpu)\`, features $hash, job \`$GITHUB_JOB\`" >> "$GITHUB_STEP_SUMMARY"
       - uses: Swatinem/rust-cache@v2
         with:
           key: cpu-${{ steps.cpu.outputs.flags }}
           shared-key: "lance-graph-deps-b"
+          # The root workspace: crates/lance-graph is a member, so its builds
+          # go to lance-graph/target, not crates/lance-graph/target.
           workspaces: |
-            lance-graph/crates/lance-graph
+            lance-graph
       - name: Install dependencies
         run: .github/scripts/install-protoc.sh
       # lance-graph-codegraph is workspace-EXCLUDED (own [workspace], as
@@ -547,7 +551,7 @@ jobs:
           echo "RUSTFLAGS=$flags" >> "$GITHUB_ENV"
           hash=$(printf %s "$flags" | sha256sum | cut -c1-16)
           echo "flags=$hash" >> "$GITHUB_OUTPUT"
-          echo "native is `$(.github/scripts/resolve-native-rustflags.sh --cpu)`, features $hash, job `$GITHUB_JOB`" >> "$GITHUB_STEP_SUMMARY"
+          echo "native is \`$(.github/scripts/resolve-native-rustflags.sh --cpu)\`, features $hash, job \`$GITHUB_JOB\`" >> "$GITHUB_STEP_SUMMARY"
       - uses: Swatinem/rust-cache@v2
         with:
           key: cpu-${{ steps.cpu.outputs.flags }}
@@ -691,7 +695,7 @@ jobs:
           echo "RUSTFLAGS=$flags" >> "$GITHUB_ENV"
           hash=$(printf %s "$flags" | sha256sum | cut -c1-16)
           echo "flags=$hash" >> "$GITHUB_OUTPUT"
-          echo "native is `$(.github/scripts/resolve-native-rustflags.sh --cpu)`, features $hash, job `$GITHUB_JOB`" >> "$GITHUB_STEP_SUMMARY"
+          echo "native is \`$(.github/scripts/resolve-native-rustflags.sh --cpu)\`, features $hash, job \`$GITHUB_JOB\`" >> "$GITHUB_STEP_SUMMARY"
       - uses: Swatinem/rust-cache@v2
         with:
           key: cpu-${{ steps.cpu.outputs.flags }}
@@ -812,7 +816,7 @@ jobs:
           echo "RUSTFLAGS=$flags" >> "$GITHUB_ENV"
           hash=$(printf %s "$flags" | sha256sum | cut -c1-16)
           echo "flags=$hash" >> "$GITHUB_OUTPUT"
-          echo "native is `$(.github/scripts/resolve-native-rustflags.sh --cpu)`, features $hash, job `$GITHUB_JOB`" >> "$GITHUB_STEP_SUMMARY"
+          echo "native is \`$(.github/scripts/resolve-native-rustflags.sh --cpu)\`, features $hash, job \`$GITHUB_JOB\`" >> "$GITHUB_STEP_SUMMARY"
       - uses: Swatinem/rust-cache@v2
         with:
           key: cpu-${{ steps.cpu.outputs.flags }}
@@ -821,8 +825,10 @@ jobs:
           # jobs landed on the same CPU they shared one key: an existing key
           # is never overwritten, so one job restored the other's target/.
           shared-key: "lance-graph-coverage"
+          # The root workspace: crates/lance-graph is a member, so its builds
+          # go to lance-graph/target, not crates/lance-graph/target.
           workspaces: |
-            lance-graph/crates/lance-graph
+            lance-graph
       - name: Install dependencies
         run: .github/scripts/install-protoc.sh
       - name: Install cargo-llvm-cov
