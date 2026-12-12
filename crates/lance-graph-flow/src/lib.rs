@@ -32,6 +32,8 @@ use lance_graph_dt64::{AlgebraRef, Arg, BindStore, MethodId, MethodRef, Refusal}
 #[cfg(feature = "rig")]
 pub mod teacher;
 
+pub mod overlay;
+
 /// The demonstrator question (P2's "smallest first executable probe"). It
 /// names the registered method's address, which a capability search would
 /// return; it does not state the outcome.

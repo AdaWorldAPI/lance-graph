@@ -14,6 +14,10 @@ description = "LG-COG-001 (#2077/#2078) P2: the cold teacher boundary. A model's
 [dependencies]
 lance-graph-contract = { path = "../lance-graph-contract" }
 lance-graph-dt64 = { path = "../lance-graph-dt64" }
+# P4: the resident thought overlay. Only its slot pool is used (W1..=63
+# over W0, generation-checked handles, lineage, FIFO / least-used
+# pressure); no thought table, no `land`, no oracle feature.
+lance-graph-thought-git = { path = "../lance-graph-thought-git", default-features = false }
 # The AdaWorldAPI fork, as rs-graph-llm uses it (package `rig-core`, lib
 # `rig_core`, imported as `rig`). Cold transport only: nothing it returns
 # crosses the boundary except the text `parse_candidate` reads.
