@@ -89,10 +89,13 @@ const KEYS: [&str; 6] = [
     "claim",
 ];
 
-/// Parse the teacher's text once, at the cold boundary. Exactly one line must
-/// start with `CANDIDATE `; every key appears once; unknown keys and values
-/// are refused by name, never guessed.
-pub fn parse_candidate(text: &str) -> Result<Candidate, ParseRefusal> {
+/// The values of `keys` in the one `CANDIDATE ` line of `text`. Exactly one
+/// line must start with `CANDIDATE `; every key appears exactly once; an
+/// unknown key is refused by name, never guessed.
+fn candidate_fields<'t, const N: usize>(
+    text: &'t str,
+    keys: &[&'static str; N],
+) -> Result<[&'t str; N], ParseRefusal> {
     let mut lines = text
         .lines()
         .filter_map(|l| l.trim().strip_prefix("CANDIDATE "));
@@ -100,33 +103,53 @@ pub fn parse_candidate(text: &str) -> Result<Candidate, ParseRefusal> {
     if lines.next().is_some() {
         return Err(ParseRefusal::SeveralCandidates);
     }
-    let mut vals: [Option<&str>; 6] = [None; 6];
+    let mut vals: [Option<&str>; N] = [None; N];
     for tok in line.split_whitespace() {
         let (k, v) = tok
             .split_once('=')
             .ok_or_else(|| ParseRefusal::UnknownKey(tok.to_string()))?;
-        let i = KEYS
+        let i = keys
             .iter()
             .position(|&key| key == k)
             .ok_or_else(|| ParseRefusal::UnknownKey(k.to_string()))?;
         if vals[i].replace(v).is_some() {
-            return Err(ParseRefusal::DuplicateKey(KEYS[i]));
+            return Err(ParseRefusal::DuplicateKey(keys[i]));
         }
     }
-    let get = |i: usize| vals[i].ok_or(ParseRefusal::MissingKey(KEYS[i]));
-    let bad = |i: usize, v: &str| ParseRefusal::BadValue {
-        key: KEYS[i],
-        value: v.to_string(),
-    };
+    let mut out = [""; N];
+    for (i, v) in vals.into_iter().enumerate() {
+        out[i] = v.ok_or(ParseRefusal::MissingKey(keys[i]))?;
+    }
+    Ok(out)
+}
 
-    let c = get(0)?;
-    let class = c
-        .strip_prefix("0x")
+fn bad(key: &'static str, v: &str) -> ParseRefusal {
+    ParseRefusal::BadValue {
+        key,
+        value: v.to_string(),
+    }
+}
+
+fn class_of(v: &str) -> Result<u32, ParseRefusal> {
+    v.strip_prefix("0x")
         .map(|h| h.replace('_', ""))
         .and_then(|h| u32::from_str_radix(&h, 16).ok())
-        .ok_or_else(|| bad(0, c))?;
-    let m = get(1)?;
-    let method = MethodId(m.parse().map_err(|_| bad(1, m))?);
+        .ok_or_else(|| bad("class", v))
+}
+
+fn method_of(v: &str) -> Result<MethodId, ParseRefusal> {
+    Ok(MethodId(v.parse().map_err(|_| bad("method", v))?))
+}
+
+/// Parse the teacher's text once, at the cold boundary
+/// ([`candidate_fields`]'s rules), into a Rubicon [`Candidate`].
+pub fn parse_candidate(text: &str) -> Result<Candidate, ParseRefusal> {
+    let v = candidate_fields(text, &KEYS)?;
+    let get = |i: usize| Ok::<&str, ParseRefusal>(v[i]);
+    let bad = |i: usize, v: &str| bad(KEYS[i], v);
+
+    let class = class_of(get(0)?)?;
+    let method = method_of(get(1)?)?;
     let p = get(2)?;
     let phase = column(p).ok_or_else(|| bad(2, p))?;
     let e = get(3)?;
@@ -157,6 +180,39 @@ pub fn parse_candidate(text: &str) -> Result<Candidate, ParseRefusal> {
             counterfactual,
         },
         claim,
+    })
+}
+
+/// P3: a teacher's choice of the registered method that answers a question.
+/// The substrate computes the answer; the teacher only names the address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MethodCandidate {
+    pub class: u32,
+    pub method: MethodId,
+}
+
+/// The P3 question: `ask` in words, the class, and the registered methods by
+/// id and source name (what a capability search returns). It does not state
+/// the answer.
+pub fn method_question(ask: &str, class: u32, catalog: &[(MethodId, String)]) -> String {
+    let mut q = format!("{ask}\nThe registered methods of class 0x{class:08X} are:\n");
+    for (id, name) in catalog {
+        q.push_str(&format!("  method={} : {name}\n", id.0));
+    }
+    q.push_str(&format!(
+        "Which one method answers the question? Answer with exactly one line and nothing \
+         else, in this form:\nCANDIDATE class=0x{class:08X} method=<ID>"
+    ));
+    q
+}
+
+/// Parse a P3 answer, `CANDIDATE class=0x… method=<id>`, by the same rules
+/// as [`parse_candidate`].
+pub fn parse_method_candidate(text: &str) -> Result<MethodCandidate, ParseRefusal> {
+    let [c, m] = candidate_fields(text, &["class", "method"])?;
+    Ok(MethodCandidate {
+        class: class_of(c)?,
+        method: method_of(m)?,
     })
 }
 

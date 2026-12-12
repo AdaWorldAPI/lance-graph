@@ -20,9 +20,20 @@ lance-graph-dt64 = { path = "../lance-graph-dt64" }
 rig = { git = "https://github.com/AdaWorldAPI/rig", branch = "main", package = "rig-core", optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros"], optional = true }
 
+[dev-dependencies]
+# P3 only: a real bag. The lab's 64-store network owns its lanes and lends
+# them positionally through DT64's borrow_all (the #2160 read); its CanCook
+# methods are registered DT64 methods whose WHEN guard relalg lowers once into
+# a mask-RISC program. A lab, so never a normal dependency of this crate.
+foundry-parity-lab = { path = "../foundry-parity-lab" }
+
 [features]
 rig = ["dep:rig", "dep:tokio"]
 
 [[example]]
 name = "teacher_p2"
+required-features = ["rig"]
+
+[[example]]
+name = "teacher_p3"
 required-features = ["rig"]
