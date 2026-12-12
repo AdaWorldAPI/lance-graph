@@ -19,6 +19,12 @@ lance-graph-dt64 = { path = "../lance-graph-dt64" }
 # crosses the boundary except the text `parse_candidate` reads.
 rig = { git = "https://github.com/AdaWorldAPI/rig", branch = "main", package = "rig-core", optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros"], optional = true }
+# The microcode's wire form (tool use) only, at the cold boundary: the
+# schema Rig's `submit` tool carries and the arguments it returns. Never in
+# the typed core, which is serde-free.
+serde = { version = "1", features = ["derive"], optional = true }
+serde_json = { version = "1", optional = true }
+schemars = { version = "1", optional = true }
 
 [dev-dependencies]
 # P3 only: a real bag. The lab's 64-store network owns its lanes and lends
@@ -28,7 +34,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros"], optional = tr
 foundry-parity-lab = { path = "../foundry-parity-lab" }
 
 [features]
-rig = ["dep:rig", "dep:tokio"]
+rig = ["dep:rig", "dep:tokio", "dep:serde", "dep:serde_json", "dep:schemars"]
 
 [[example]]
 name = "teacher_p2"
@@ -36,4 +42,8 @@ required-features = ["rig"]
 
 [[example]]
 name = "teacher_p3"
+required-features = ["rig"]
+
+[[example]]
+name = "teacher_modes"
 required-features = ["rig"]

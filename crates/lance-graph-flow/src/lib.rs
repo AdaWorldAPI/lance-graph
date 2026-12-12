@@ -216,6 +216,76 @@ pub fn parse_method_candidate(text: &str) -> Result<MethodCandidate, ParseRefusa
     })
 }
 
+/// The most method plans one microcode turn may carry.
+pub const MAX_PLANS: usize = 4;
+
+/// A teacher's microcode, validated: the method plans it proposes, or an
+/// explicit abstention. Built once at the cold boundary from the tool-use
+/// arguments; nothing past here reads text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Microcode {
+    Plans(Vec<MethodCandidate>),
+    Abstain,
+}
+
+/// Why a teacher's tool-use turn did not become [`Microcode`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MicrocodeRefusal {
+    /// The model did not call the `submit` tool.
+    NoSubmit,
+    /// It called it more than once.
+    SeveralSubmits,
+    /// The arguments do not match the declared schema.
+    Schema(String),
+    /// A plan names a class that is not `0x…` hex.
+    BadClass(String),
+    /// Neither a plan nor an abstention.
+    Empty,
+    /// Plans and an abstention together.
+    AbstainWithPlans,
+    TooManyPlans(usize),
+}
+
+/// Validate the tool-use arguments, already split into fields:
+/// `(class, method)` per plan and the abstain flag.
+pub fn validate_microcode(
+    plans: &[(&str, u32)],
+    abstain: bool,
+) -> Result<Microcode, MicrocodeRefusal> {
+    match (plans.len(), abstain) {
+        (0, true) => return Ok(Microcode::Abstain),
+        (0, false) => return Err(MicrocodeRefusal::Empty),
+        (_, true) => return Err(MicrocodeRefusal::AbstainWithPlans),
+        (n, false) if n > MAX_PLANS => return Err(MicrocodeRefusal::TooManyPlans(n)),
+        _ => {}
+    }
+    plans
+        .iter()
+        .map(|&(c, m)| {
+            Ok(MethodCandidate {
+                class: class_of(c).map_err(|_| MicrocodeRefusal::BadClass(c.to_string()))?,
+                method: MethodId(m),
+            })
+        })
+        .collect::<Result<_, _>>()
+        .map(Microcode::Plans)
+}
+
+/// The teacher's prose, kept as it came and never parsed: a cold artifact for
+/// the record, not an input to anything on the substrate side.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ColdArtifact {
+    pub prose: String,
+}
+
+/// One tool-use turn: the microcode (or why it was refused) and the prose
+/// beside it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TeacherTurn {
+    pub microcode: Result<Microcode, MicrocodeRefusal>,
+    pub cold: ColdArtifact,
+}
+
 fn column(s: &str) -> Option<KanbanColumn> {
     Some(match s {
         "Planning" => KanbanColumn::Planning,
@@ -353,6 +423,30 @@ mod tests {
         assert_eq!(
             candidate_fields("CANDIDATE class=1", &TWO),
             Err(ParseRefusal::MissingKey("method"))
+        );
+    }
+
+    #[test]
+    fn microcode_is_plans_or_an_abstention_and_nothing_else() {
+        use super::{validate_microcode, Microcode, MicrocodeRefusal, MAX_PLANS};
+        let Ok(Microcode::Plans(p)) = validate_microcode(&[("0x2", 3), ("0x2", 4)], false) else {
+            panic!("two plans");
+        };
+        assert_eq!(p.len(), 2);
+        assert_eq!(validate_microcode(&[], true), Ok(Microcode::Abstain));
+        assert_eq!(validate_microcode(&[], false), Err(MicrocodeRefusal::Empty));
+        assert_eq!(
+            validate_microcode(&[("0x2", 3)], true),
+            Err(MicrocodeRefusal::AbstainWithPlans)
+        );
+        let many = vec![("0x2", 1); MAX_PLANS + 1];
+        assert_eq!(
+            validate_microcode(&many, false),
+            Err(MicrocodeRefusal::TooManyPlans(MAX_PLANS + 1))
+        );
+        assert_eq!(
+            validate_microcode(&[("two", 3)], false),
+            Err(MicrocodeRefusal::BadClass("two".into()))
         );
     }
 
