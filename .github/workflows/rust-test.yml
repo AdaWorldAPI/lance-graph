@@ -195,6 +195,77 @@ jobs:
       # takes an unwitnessed reader scope), so the plain run covers it.
       - name: Run report tests
         run: cargo test --manifest-path crates/lance-graph-report/Cargo.toml
+
+
+  # ── Split out of `test`, 2026-12-12 ───────────────────────────────────────
+  #
+  # `test` ran 26.5 of its 30 minutes on 276e18497 (#2347): 12 min building
+  # the lance-graph test binaries, then ~14 min of per-crate steps, most of
+  # them workspace-EXCLUDED crates that each build their own graph. The same
+  # slow-runner drift that took `member-tests` past its limit would take
+  # `test` past it next. The excluded-crate steps (codegraph onward) move here
+  # unchanged, on their own runner and cache key; `test` keeps the lance-graph
+  # build and the workspace-member steps.
+  test-b:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      # Same as `test`: debuginfo off for build scripts and proc-macros too.
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    defaults:
+      run:
+        working-directory: lance-graph
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: lance-graph
+      - name: Checkout AdaWorldAPI/ndarray (sibling dependency)
+        uses: actions/checkout@v4
+        with:
+          repository: AdaWorldAPI/ndarray
+          # ndarray master now exports wht_f32, kmeans, squared_l2,
+          # dequantize_i8_to_f32, quantize_f32_to_i2, dequantize_i2_to_f32
+          # publicly (ndarray PR #115, merged 2026-04-30). Pin retired.
+          path: ndarray
+      - name: Checkout AdaWorldAPI/OGAR (sibling dependency, NO-PIN path deps)
+        uses: actions/checkout@v4
+        with:
+          repository: AdaWorldAPI/OGAR
+          path: OGAR
+      # Toolchain comes from `rust-toolchain.toml` (channel + components), NOT
+      # from a version restated here. `rustup show` installs and activates
+      # whatever that file pins — so a bump is ONE edit in ONE file, which is
+      # exactly what that file's own comment asks for ("a bump edits `channel`
+      # and leaves the prose behind"). Previously this installed `stable` and
+      # set it as default; inside the repo the toolchain file won anyway, so
+      # these jobs already ran on the pin while the workflow said otherwise.
+      - name: Setup rust toolchain (pinned by rust-toolchain.toml)
+        run: rustup show
+      - name: Setup mold linker
+        # Heavy lance+datafusion integration-test binaries OOM the default GNU `ld`
+        # at the `cargo test --no-run` link step (intermittent). mold links them
+        # fast + low-memory (already used by release.yml / rust-publish.yml).
+        uses: rui314/setup-mold@9c9c13bf4c3f1adef0cc596abc155580bcb04444 # v1
+      # Never a named CPU level on a hosted runner: the fleet is mixed (one
+      # worker has AVX-512, the next stops at AVX2), so each job detects its own
+      # CPU and builds for exactly that. The flags are spelled out as a feature
+      # list so cargo and the cache see a different CPU as different flags.
+      - name: Resolve target-cpu=native for this runner
+        id: cpu
+        run: |
+          flags=$(.github/scripts/resolve-native-rustflags.sh -C debuginfo=0)
+          echo "RUSTFLAGS=$flags" >> "$GITHUB_ENV"
+          hash=$(printf %s "$flags" | sha256sum | cut -c1-16)
+          echo "flags=$hash" >> "$GITHUB_OUTPUT"
+          echo "native is `$(.github/scripts/resolve-native-rustflags.sh --cpu)`, features $hash, job `$GITHUB_JOB`" >> "$GITHUB_STEP_SUMMARY"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: cpu-${{ steps.cpu.outputs.flags }}
+          shared-key: "lance-graph-deps-b"
+          workspaces: |
+            lance-graph/crates/lance-graph
+      - name: Install dependencies
+        run: .github/scripts/install-protoc.sh
       # lance-graph-codegraph is workspace-EXCLUDED (own [workspace], as
       # sag-ra-probe), so no line above reaches it. Its suites pin the atomic
       # refresh (a refused refresh changes nothing; a retry equals the refresh
