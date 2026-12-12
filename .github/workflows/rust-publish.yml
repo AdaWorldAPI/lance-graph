@@ -56,7 +56,7 @@ jobs:
         run: |
           flags=$(.github/scripts/resolve-native-rustflags.sh -C debuginfo=0)
           echo "RUSTFLAGS=$flags" >> "$GITHUB_ENV"
-          echo "native is `$(.github/scripts/resolve-native-rustflags.sh --cpu)`, job `$GITHUB_JOB`" >> "$GITHUB_STEP_SUMMARY"
+          echo "native is \`$(.github/scripts/resolve-native-rustflags.sh --cpu)\`, job \`$GITHUB_JOB\`" >> "$GITHUB_STEP_SUMMARY"
 
       - uses: rui314/setup-mold@v1
 

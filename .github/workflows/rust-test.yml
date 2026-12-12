@@ -92,13 +92,15 @@ jobs:
           echo "RUSTFLAGS=$flags" >> "$GITHUB_ENV"
           hash=$(printf %s "$flags" | sha256sum | cut -c1-16)
           echo "flags=$hash" >> "$GITHUB_OUTPUT"
-          echo "native is `$(.github/scripts/resolve-native-rustflags.sh --cpu)`, features $hash, job `$GITHUB_JOB`" >> "$GITHUB_STEP_SUMMARY"
+          echo "native is \`$(.github/scripts/resolve-native-rustflags.sh --cpu)\`, features $hash, job \`$GITHUB_JOB\`" >> "$GITHUB_STEP_SUMMARY"
       - uses: Swatinem/rust-cache@v2
         with:
           key: cpu-${{ steps.cpu.outputs.flags }}
           shared-key: "lance-graph-deps"
+          # The root workspace: crates/lance-graph is a member, so its builds
+          # go to lance-graph/target, not crates/lance-graph/target.
           workspaces: |
-            lance-graph/crates/lance-graph
+            lance-graph
       - name: Install dependencies
         run: .github/scripts/install-protoc.sh
       - name: Build tests
@@ -195,6 +197,79 @@ jobs:
       # takes an unwitnessed reader scope), so the plain run covers it.
       - name: Run report tests
         run: cargo test --manifest-path crates/lance-graph-report/Cargo.toml
+
+
+  # ── Split out of `test`, 2026-12-12 ───────────────────────────────────────
+  #
+  # `test` ran 26.5 of its 30 minutes on 276e18497 (#2347): 12 min building
+  # the lance-graph test binaries, then ~14 min of per-crate steps, most of
+  # them workspace-EXCLUDED crates that each build their own graph. The same
+  # slow-runner drift that took `member-tests` past its limit would take
+  # `test` past it next. The excluded-crate steps (codegraph onward) move here
+  # unchanged, on their own runner and cache key; `test` keeps the lance-graph
+  # build and the workspace-member steps.
+  test-b:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      # Same as `test`: debuginfo off for build scripts and proc-macros too.
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    defaults:
+      run:
+        working-directory: lance-graph
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: lance-graph
+      - name: Checkout AdaWorldAPI/ndarray (sibling dependency)
+        uses: actions/checkout@v4
+        with:
+          repository: AdaWorldAPI/ndarray
+          # ndarray master now exports wht_f32, kmeans, squared_l2,
+          # dequantize_i8_to_f32, quantize_f32_to_i2, dequantize_i2_to_f32
+          # publicly (ndarray PR #115, merged 2026-04-30). Pin retired.
+          path: ndarray
+      - name: Checkout AdaWorldAPI/OGAR (sibling dependency, NO-PIN path deps)
+        uses: actions/checkout@v4
+        with:
+          repository: AdaWorldAPI/OGAR
+          path: OGAR
+      # Toolchain comes from `rust-toolchain.toml` (channel + components), NOT
+      # from a version restated here. `rustup show` installs and activates
+      # whatever that file pins — so a bump is ONE edit in ONE file, which is
+      # exactly what that file's own comment asks for ("a bump edits `channel`
+      # and leaves the prose behind"). Previously this installed `stable` and
+      # set it as default; inside the repo the toolchain file won anyway, so
+      # these jobs already ran on the pin while the workflow said otherwise.
+      - name: Setup rust toolchain (pinned by rust-toolchain.toml)
+        run: rustup show
+      - name: Setup mold linker
+        # Heavy lance+datafusion integration-test binaries OOM the default GNU `ld`
+        # at the `cargo test --no-run` link step (intermittent). mold links them
+        # fast + low-memory (already used by release.yml / rust-publish.yml).
+        uses: rui314/setup-mold@9c9c13bf4c3f1adef0cc596abc155580bcb04444 # v1
+      # Never a named CPU level on a hosted runner: the fleet is mixed (one
+      # worker has AVX-512, the next stops at AVX2), so each job detects its own
+      # CPU and builds for exactly that. The flags are spelled out as a feature
+      # list so cargo and the cache see a different CPU as different flags.
+      - name: Resolve target-cpu=native for this runner
+        id: cpu
+        run: |
+          flags=$(.github/scripts/resolve-native-rustflags.sh -C debuginfo=0)
+          echo "RUSTFLAGS=$flags" >> "$GITHUB_ENV"
+          hash=$(printf %s "$flags" | sha256sum | cut -c1-16)
+          echo "flags=$hash" >> "$GITHUB_OUTPUT"
+          echo "native is \`$(.github/scripts/resolve-native-rustflags.sh --cpu)\`, features $hash, job \`$GITHUB_JOB\`" >> "$GITHUB_STEP_SUMMARY"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: cpu-${{ steps.cpu.outputs.flags }}
+          shared-key: "lance-graph-deps-b"
+          # The root workspace: crates/lance-graph is a member, so its builds
+          # go to lance-graph/target, not crates/lance-graph/target.
+          workspaces: |
+            lance-graph
+      - name: Install dependencies
+        run: .github/scripts/install-protoc.sh
       # lance-graph-codegraph is workspace-EXCLUDED (own [workspace], as
       # sag-ra-probe), so no line above reaches it. Its suites pin the atomic
       # refresh (a refused refresh changes nothing; a retry equals the refresh
@@ -476,7 +551,7 @@ jobs:
           echo "RUSTFLAGS=$flags" >> "$GITHUB_ENV"
           hash=$(printf %s "$flags" | sha256sum | cut -c1-16)
           echo "flags=$hash" >> "$GITHUB_OUTPUT"
-          echo "native is `$(.github/scripts/resolve-native-rustflags.sh --cpu)`, features $hash, job `$GITHUB_JOB`" >> "$GITHUB_STEP_SUMMARY"
+          echo "native is \`$(.github/scripts/resolve-native-rustflags.sh --cpu)\`, features $hash, job \`$GITHUB_JOB\`" >> "$GITHUB_STEP_SUMMARY"
       - uses: Swatinem/rust-cache@v2
         with:
           key: cpu-${{ steps.cpu.outputs.flags }}
@@ -620,7 +695,7 @@ jobs:
           echo "RUSTFLAGS=$flags" >> "$GITHUB_ENV"
           hash=$(printf %s "$flags" | sha256sum | cut -c1-16)
           echo "flags=$hash" >> "$GITHUB_OUTPUT"
-          echo "native is `$(.github/scripts/resolve-native-rustflags.sh --cpu)`, features $hash, job `$GITHUB_JOB`" >> "$GITHUB_STEP_SUMMARY"
+          echo "native is \`$(.github/scripts/resolve-native-rustflags.sh --cpu)\`, features $hash, job \`$GITHUB_JOB\`" >> "$GITHUB_STEP_SUMMARY"
       - uses: Swatinem/rust-cache@v2
         with:
           key: cpu-${{ steps.cpu.outputs.flags }}
@@ -741,22 +816,44 @@ jobs:
           echo "RUSTFLAGS=$flags" >> "$GITHUB_ENV"
           hash=$(printf %s "$flags" | sha256sum | cut -c1-16)
           echo "flags=$hash" >> "$GITHUB_OUTPUT"
-          echo "native is `$(.github/scripts/resolve-native-rustflags.sh --cpu)`, features $hash, job `$GITHUB_JOB`" >> "$GITHUB_STEP_SUMMARY"
+          echo "native is \`$(.github/scripts/resolve-native-rustflags.sh --cpu)\`, features $hash, job \`$GITHUB_JOB\`" >> "$GITHUB_STEP_SUMMARY"
       - uses: Swatinem/rust-cache@v2
         with:
           key: cpu-${{ steps.cpu.outputs.flags }}
-          shared-key: "lance-graph-deps"
+          # Its own entry. With "lance-graph-deps" its key differed from
+          # `test`'s only by the runner's CPU feature hash, so whenever both
+          # jobs landed on the same CPU they shared one key: an existing key
+          # is never overwritten, so one job restored the other's target/.
+          shared-key: "lance-graph-coverage"
+          # The root workspace: crates/lance-graph is a member, so its builds
+          # go to lance-graph/target, not crates/lance-graph/target.
           workspaces: |
-            lance-graph/crates/lance-graph
+            lance-graph
       - name: Install dependencies
         run: .github/scripts/install-protoc.sh
       - name: Install cargo-llvm-cov
         uses: taiki-e/install-action@cargo-llvm-cov
-      - name: Run tests with coverage
+      # One `cargo llvm-cov --lib --lcov` run, split into build, run and
+      # report so each phase has its own time and log. `show-env` prints the
+      # environment cargo-llvm-cov would set (instrumenting rustc wrapper,
+      # LLVM_PROFILE_FILE); it goes into GITHUB_ENV with the shell quotes
+      # stripped, so the plain cargo steps below build and run instrumented,
+      # and `report` merges the .profraw files the run wrote.
+      - name: Coverage environment
+        run: |
+          cargo llvm-cov show-env --manifest-path crates/lance-graph/Cargo.toml \
+            | sed "s/^\([A-Za-z_][A-Za-z0-9_]*\)='\(.*\)'$/\1=\2/" >> "$GITHUB_ENV"
+          # Drop .profraw files a restored cache may carry (cargo llvm-cov
+          # clean --profraw-only left them in place when tried locally).
+          rm -f target/*.profraw
+      - name: Build instrumented tests
         env:
           CARGO_BUILD_JOBS: "2"
-        run: |
-          cargo llvm-cov --manifest-path crates/lance-graph/Cargo.toml --lib --lcov --output-path lcov.info
+        run: cargo test --manifest-path crates/lance-graph/Cargo.toml --lib --no-run
+      - name: Run instrumented tests
+        run: cargo test --manifest-path crates/lance-graph/Cargo.toml --lib
+      - name: Coverage report
+        run: cargo llvm-cov report --manifest-path crates/lance-graph/Cargo.toml --lcov --output-path lcov.info
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@v4
         # `fail_ci_if_error: false` only covers errors the uploader reports. A
