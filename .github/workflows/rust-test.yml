@@ -827,11 +827,27 @@ jobs:
         run: .github/scripts/install-protoc.sh
       - name: Install cargo-llvm-cov
         uses: taiki-e/install-action@cargo-llvm-cov
-      - name: Run tests with coverage
+      # One `cargo llvm-cov --lib --lcov` run, split into build, run and
+      # report so each phase has its own time and log. `show-env` prints the
+      # environment cargo-llvm-cov would set (instrumenting rustc wrapper,
+      # LLVM_PROFILE_FILE); it goes into GITHUB_ENV with the shell quotes
+      # stripped, so the plain cargo steps below build and run instrumented,
+      # and `report` merges the .profraw files the run wrote.
+      - name: Coverage environment
+        run: |
+          cargo llvm-cov show-env --manifest-path crates/lance-graph/Cargo.toml \
+            | sed "s/^\([A-Za-z_][A-Za-z0-9_]*\)='\(.*\)'$/\1=\2/" >> "$GITHUB_ENV"
+          # Drop .profraw files a restored cache may carry (cargo llvm-cov
+          # clean --profraw-only left them in place when tried locally).
+          rm -f target/*.profraw
+      - name: Build instrumented tests
         env:
           CARGO_BUILD_JOBS: "2"
-        run: |
-          cargo llvm-cov --manifest-path crates/lance-graph/Cargo.toml --lib --lcov --output-path lcov.info
+        run: cargo test --manifest-path crates/lance-graph/Cargo.toml --lib --no-run
+      - name: Run instrumented tests
+        run: cargo test --manifest-path crates/lance-graph/Cargo.toml --lib
+      - name: Coverage report
+        run: cargo llvm-cov report --manifest-path crates/lance-graph/Cargo.toml --lcov --output-path lcov.info
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@v4
         # `fail_ci_if_error: false` only covers errors the uploader reports. A
