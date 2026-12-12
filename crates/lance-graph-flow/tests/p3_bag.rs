@@ -124,3 +124,20 @@ fn the_question_lists_the_catalog_and_does_not_answer() {
         assert!(world.store.method_ref(CLASS, *id).is_ok());
     }
 }
+
+#[test]
+fn a_malformed_method_answer_is_refused_by_name() {
+    let class_only = format!("CANDIDATE class=0x{CLASS:08X}");
+    assert_eq!(
+        parse_method_candidate(&class_only),
+        Err(ParseRefusal::MissingKey("method"))
+    );
+    assert!(matches!(
+        parse_method_candidate(&format!("{class_only} method=two")),
+        Err(ParseRefusal::BadValue { key: "method", .. })
+    ));
+    assert_eq!(
+        parse_method_candidate("method 515"),
+        Err(ParseRefusal::NoCandidate)
+    );
+}
