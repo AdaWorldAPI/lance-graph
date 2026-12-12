@@ -32,6 +32,8 @@ use lance_graph_dt64::{AlgebraRef, Arg, BindStore, MethodId, MethodRef, Refusal}
 #[cfg(feature = "rig")]
 pub mod teacher;
 
+pub mod overlay;
+
 /// The demonstrator question (P2's "smallest first executable probe"). It
 /// names the registered method's address, which a capability search would
 /// return; it does not state the outcome.
@@ -89,10 +91,13 @@ const KEYS: [&str; 6] = [
     "claim",
 ];
 
-/// Parse the teacher's text once, at the cold boundary. Exactly one line must
-/// start with `CANDIDATE `; every key appears once; unknown keys and values
-/// are refused by name, never guessed.
-pub fn parse_candidate(text: &str) -> Result<Candidate, ParseRefusal> {
+/// The values of `keys` in the one `CANDIDATE ` line of `text`. Exactly one
+/// line must start with `CANDIDATE `; every key appears exactly once; an
+/// unknown key is refused by name, never guessed.
+fn candidate_fields<'t, const N: usize>(
+    text: &'t str,
+    keys: &[&'static str; N],
+) -> Result<[&'t str; N], ParseRefusal> {
     let mut lines = text
         .lines()
         .filter_map(|l| l.trim().strip_prefix("CANDIDATE "));
@@ -100,33 +105,53 @@ pub fn parse_candidate(text: &str) -> Result<Candidate, ParseRefusal> {
     if lines.next().is_some() {
         return Err(ParseRefusal::SeveralCandidates);
     }
-    let mut vals: [Option<&str>; 6] = [None; 6];
+    let mut vals: [Option<&str>; N] = [None; N];
     for tok in line.split_whitespace() {
         let (k, v) = tok
             .split_once('=')
             .ok_or_else(|| ParseRefusal::UnknownKey(tok.to_string()))?;
-        let i = KEYS
+        let i = keys
             .iter()
             .position(|&key| key == k)
             .ok_or_else(|| ParseRefusal::UnknownKey(k.to_string()))?;
         if vals[i].replace(v).is_some() {
-            return Err(ParseRefusal::DuplicateKey(KEYS[i]));
+            return Err(ParseRefusal::DuplicateKey(keys[i]));
         }
     }
-    let get = |i: usize| vals[i].ok_or(ParseRefusal::MissingKey(KEYS[i]));
-    let bad = |i: usize, v: &str| ParseRefusal::BadValue {
-        key: KEYS[i],
-        value: v.to_string(),
-    };
+    let mut out = [""; N];
+    for (i, v) in vals.into_iter().enumerate() {
+        out[i] = v.ok_or(ParseRefusal::MissingKey(keys[i]))?;
+    }
+    Ok(out)
+}
 
-    let c = get(0)?;
-    let class = c
-        .strip_prefix("0x")
+fn bad(key: &'static str, v: &str) -> ParseRefusal {
+    ParseRefusal::BadValue {
+        key,
+        value: v.to_string(),
+    }
+}
+
+fn class_of(v: &str) -> Result<u32, ParseRefusal> {
+    v.strip_prefix("0x")
         .map(|h| h.replace('_', ""))
         .and_then(|h| u32::from_str_radix(&h, 16).ok())
-        .ok_or_else(|| bad(0, c))?;
-    let m = get(1)?;
-    let method = MethodId(m.parse().map_err(|_| bad(1, m))?);
+        .ok_or_else(|| bad("class", v))
+}
+
+fn method_of(v: &str) -> Result<MethodId, ParseRefusal> {
+    Ok(MethodId(v.parse().map_err(|_| bad("method", v))?))
+}
+
+/// Parse the teacher's text once, at the cold boundary
+/// ([`candidate_fields`]'s rules), into a Rubicon [`Candidate`].
+pub fn parse_candidate(text: &str) -> Result<Candidate, ParseRefusal> {
+    let v = candidate_fields(text, &KEYS)?;
+    let get = |i: usize| Ok::<&str, ParseRefusal>(v[i]);
+    let bad = |i: usize, v: &str| bad(KEYS[i], v);
+
+    let class = class_of(get(0)?)?;
+    let method = method_of(get(1)?)?;
     let p = get(2)?;
     let phase = column(p).ok_or_else(|| bad(2, p))?;
     let e = get(3)?;
@@ -158,6 +183,109 @@ pub fn parse_candidate(text: &str) -> Result<Candidate, ParseRefusal> {
         },
         claim,
     })
+}
+
+/// P3: a teacher's choice of the registered method that answers a question.
+/// The substrate computes the answer; the teacher only names the address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MethodCandidate {
+    pub class: u32,
+    pub method: MethodId,
+}
+
+/// The P3 question: `ask` in words, the class, and the registered methods by
+/// id and source name (what a capability search returns). It does not state
+/// the answer.
+pub fn method_question(ask: &str, class: u32, catalog: &[(MethodId, String)]) -> String {
+    let mut q = format!("{ask}\nThe registered methods of class 0x{class:08X} are:\n");
+    for (id, name) in catalog {
+        q.push_str(&format!("  method={} : {name}\n", id.0));
+    }
+    q.push_str(&format!(
+        "Which one method answers the question? Answer with exactly one line and nothing \
+         else, in this form:\nCANDIDATE class=0x{class:08X} method=<ID>"
+    ));
+    q
+}
+
+/// Parse a P3 answer, `CANDIDATE class=0x… method=<id>`, by the same rules
+/// as [`parse_candidate`].
+pub fn parse_method_candidate(text: &str) -> Result<MethodCandidate, ParseRefusal> {
+    let [c, m] = candidate_fields(text, &["class", "method"])?;
+    Ok(MethodCandidate {
+        class: class_of(c)?,
+        method: method_of(m)?,
+    })
+}
+
+/// The most method plans one microcode turn may carry.
+pub const MAX_PLANS: usize = 4;
+
+/// A teacher's microcode, validated: the method plans it proposes, or an
+/// explicit abstention. Built once at the cold boundary from the tool-use
+/// arguments; nothing past here reads text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Microcode {
+    Plans(Vec<MethodCandidate>),
+    Abstain,
+}
+
+/// Why a teacher's tool-use turn did not become [`Microcode`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MicrocodeRefusal {
+    /// The model did not call the `submit` tool.
+    NoSubmit,
+    /// It called it more than once.
+    SeveralSubmits,
+    /// The arguments do not match the declared schema.
+    Schema(String),
+    /// A plan names a class that is not `0x…` hex.
+    BadClass(String),
+    /// Neither a plan nor an abstention.
+    Empty,
+    /// Plans and an abstention together.
+    AbstainWithPlans,
+    TooManyPlans(usize),
+}
+
+/// Validate the tool-use arguments, already split into fields:
+/// `(class, method)` per plan and the abstain flag.
+pub fn validate_microcode(
+    plans: &[(&str, u32)],
+    abstain: bool,
+) -> Result<Microcode, MicrocodeRefusal> {
+    match (plans.len(), abstain) {
+        (0, true) => return Ok(Microcode::Abstain),
+        (0, false) => return Err(MicrocodeRefusal::Empty),
+        (_, true) => return Err(MicrocodeRefusal::AbstainWithPlans),
+        (n, false) if n > MAX_PLANS => return Err(MicrocodeRefusal::TooManyPlans(n)),
+        _ => {}
+    }
+    plans
+        .iter()
+        .map(|&(c, m)| {
+            Ok(MethodCandidate {
+                class: class_of(c).map_err(|_| MicrocodeRefusal::BadClass(c.to_string()))?,
+                method: MethodId(m),
+            })
+        })
+        .collect::<Result<_, _>>()
+        .map(Microcode::Plans)
+}
+
+/// The teacher's prose, kept as it came and never parsed: a cold artifact for
+/// the record, not an input to anything on the substrate side.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ColdArtifact {
+    pub prose: String,
+}
+
+/// One tool-use turn: the microcode (or why it was refused) and the prose
+/// beside it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TeacherTurn {
+    pub microcode: Result<Microcode, MicrocodeRefusal>,
+    pub cold: ColdArtifact,
 }
 
 fn column(s: &str) -> Option<KanbanColumn> {
@@ -248,4 +376,96 @@ pub fn judge(store: &BindStore, c: &Candidate) -> Result<Judged, FlowRefusal> {
         next,
         claim_held: c.claim == next,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{candidate_fields, ParseRefusal};
+
+    const TWO: [&str; 2] = ["class", "method"];
+
+    #[test]
+    fn the_one_candidate_line_yields_every_key_in_key_order() {
+        let text = "prose before\n  CANDIDATE method=7 class=0x1\nprose after";
+        assert_eq!(candidate_fields(text, &TWO), Ok(["0x1", "7"]));
+        let six = super::KEYS;
+        let line = "CANDIDATE claim=Plan counterfactual=NotRun effect=NoIncrease \
+                    phase=Evaluation method=0 class=0x2";
+        assert_eq!(
+            candidate_fields(line, &six),
+            Ok(["0x2", "0", "Evaluation", "NoIncrease", "NotRun", "Plan"])
+        );
+    }
+
+    #[test]
+    fn the_boundary_refuses_by_name() {
+        assert_eq!(
+            candidate_fields("no line", &TWO),
+            Err(ParseRefusal::NoCandidate)
+        );
+        assert_eq!(
+            candidate_fields(
+                "CANDIDATE class=1 method=2\nCANDIDATE class=1 method=2",
+                &TWO
+            ),
+            Err(ParseRefusal::SeveralCandidates)
+        );
+        assert_eq!(
+            candidate_fields("CANDIDATE class=1 method=2 class=3", &TWO),
+            Err(ParseRefusal::DuplicateKey("class"))
+        );
+        assert_eq!(
+            candidate_fields("CANDIDATE class=1 method=2 extra=3", &TWO),
+            Err(ParseRefusal::UnknownKey("extra".into()))
+        );
+        assert_eq!(
+            candidate_fields("CANDIDATE class=1 bare", &TWO),
+            Err(ParseRefusal::UnknownKey("bare".into()))
+        );
+        assert_eq!(
+            candidate_fields("CANDIDATE class=1", &TWO),
+            Err(ParseRefusal::MissingKey("method"))
+        );
+    }
+
+    #[test]
+    fn microcode_is_plans_or_an_abstention_and_nothing_else() {
+        use super::{validate_microcode, Microcode, MicrocodeRefusal, MAX_PLANS};
+        let Ok(Microcode::Plans(p)) = validate_microcode(&[("0x2", 3), ("0x2", 4)], false) else {
+            panic!("two plans");
+        };
+        assert_eq!(p.len(), 2);
+        assert_eq!(validate_microcode(&[], true), Ok(Microcode::Abstain));
+        assert_eq!(validate_microcode(&[], false), Err(MicrocodeRefusal::Empty));
+        assert_eq!(
+            validate_microcode(&[("0x2", 3)], true),
+            Err(MicrocodeRefusal::AbstainWithPlans)
+        );
+        let many = vec![("0x2", 1); MAX_PLANS + 1];
+        assert_eq!(
+            validate_microcode(&many, false),
+            Err(MicrocodeRefusal::TooManyPlans(MAX_PLANS + 1))
+        );
+        assert_eq!(
+            validate_microcode(&[("two", 3)], false),
+            Err(MicrocodeRefusal::BadClass("two".into()))
+        );
+    }
+
+    #[test]
+    fn malformed_numbers_are_refused() {
+        assert!(matches!(
+            super::class_of("12"),
+            Err(ParseRefusal::BadValue { key: "class", .. })
+        ));
+        assert!(matches!(
+            super::class_of("0xZZ"),
+            Err(ParseRefusal::BadValue { key: "class", .. })
+        ));
+        assert_eq!(super::class_of("0xFFFF_F601"), Ok(0xFFFF_F601));
+        assert!(matches!(
+            super::method_of("-1"),
+            Err(ParseRefusal::BadValue { key: "method", .. })
+        ));
+    }
 }

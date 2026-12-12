@@ -1,5 +1,6 @@
 //! LG-COG-001 P2, live: ask Claude through Rig, then parse, resolve, admit,
-//! run and judge. Needs `ANTHROPIC_API_KEY`; one call per verdict case.
+//! run and judge. Needs `ANTHROPIC_API_KEY` or `CLAUDE_API_KEY` (the first
+//! wins when both are set); one call per verdict case.
 //!
 //! cargo run --manifest-path crates/lance-graph-flow/Cargo.toml \
 //!     --features rig --example teacher_p2 [model]

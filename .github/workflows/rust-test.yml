@@ -567,6 +567,68 @@ jobs:
           cargo test --manifest-path crates/cognitive-shader-driver/Cargo.toml
           --features with-engine,mailbox-thoughtspace
           --example streamdto_circuit_probe --test w2_differential --test mailbox_cutover
+
+  # The second half of `member-tests`, split off 2026-12-12. The single job had
+  # grown past its 30-minute limit: a passing run took 22 minutes, and on a
+  # slower runner (workspace build 11 min instead of 8) it was cut off in the
+  # hydrate step on every PR and on main (runs on 3128fcb46, 6c1adfa10,
+  # 89e705305). The steps below moved here unchanged; none was removed or
+  # skipped. This job does not need the workspace build first: each step
+  # compiles what it tests. Its own runner and its own cache key, for the same
+  # reason `member-tests` has one.
+  member-tests-b:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      # Same reason as `test`: CI never opens a debugger, and debug info is
+      # what pushes the link over the partition. See that job's env block.
+      # debuginfo=0 and the CPU features are set by the "Resolve
+      # target-cpu=native" step below; this keeps debug info off for build
+      # scripts and proc-macros as well.
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    defaults:
+      run:
+        working-directory: lance-graph
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: lance-graph
+      - name: Checkout AdaWorldAPI/ndarray (sibling dependency)
+        uses: actions/checkout@v4
+        with:
+          repository: AdaWorldAPI/ndarray
+          path: ndarray
+      - name: Checkout AdaWorldAPI/OGAR (sibling dependency, NO-PIN path deps)
+        uses: actions/checkout@v4
+        with:
+          repository: AdaWorldAPI/OGAR
+          path: OGAR
+      - name: Setup rust toolchain (pinned by rust-toolchain.toml)
+        run: rustup show
+      - name: Setup mold linker
+        uses: rui314/setup-mold@9c9c13bf4c3f1adef0cc596abc155580bcb04444 # v1
+      # Its OWN cache key. Sharing `lance-graph-deps` with `test` would have two
+      # jobs writing different contents under one key and thrashing it.
+      # Never a named CPU level on a hosted runner: the fleet is mixed (one
+      # worker has AVX-512, the next stops at AVX2), so each job detects its own
+      # CPU and builds for exactly that. The flags are spelled out as a feature
+      # list so cargo and the cache see a different CPU as different flags.
+      - name: Resolve target-cpu=native for this runner
+        id: cpu
+        run: |
+          flags=$(.github/scripts/resolve-native-rustflags.sh -C debuginfo=0)
+          echo "RUSTFLAGS=$flags" >> "$GITHUB_ENV"
+          hash=$(printf %s "$flags" | sha256sum | cut -c1-16)
+          echo "flags=$hash" >> "$GITHUB_OUTPUT"
+          echo "native is `$(.github/scripts/resolve-native-rustflags.sh --cpu)`, features $hash, job `$GITHUB_JOB`" >> "$GITHUB_STEP_SUMMARY"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: cpu-${{ steps.cpu.outputs.flags }}
+          shared-key: "lance-graph-members-b"
+          workspaces: |
+            lance-graph
+      - name: Install dependencies
+        run: .github/scripts/install-protoc.sh
       # lance-graph-benches carries NO tests — it is a benches-only crate with
       # one `harness = false` target (`graph_execution`). `cargo test` on it
       # runs zero tests and would be a gate that cannot fail; the meaningful

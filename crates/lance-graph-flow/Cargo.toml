@@ -14,15 +14,44 @@ description = "LG-COG-001 (#2077/#2078) P2: the cold teacher boundary. A model's
 [dependencies]
 lance-graph-contract = { path = "../lance-graph-contract" }
 lance-graph-dt64 = { path = "../lance-graph-dt64" }
+# P4: the resident thought overlay. Only its slot pool is used (W1..=63
+# over W0, generation-checked handles, lineage, FIFO / least-used
+# pressure); no thought table, no `land`, no oracle feature.
+lance-graph-thought-git = { path = "../lance-graph-thought-git", default-features = false }
 # The AdaWorldAPI fork, as rs-graph-llm uses it (package `rig-core`, lib
 # `rig_core`, imported as `rig`). Cold transport only: nothing it returns
 # crosses the boundary except the text `parse_candidate` reads.
 rig = { git = "https://github.com/AdaWorldAPI/rig", branch = "main", package = "rig-core", optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros"], optional = true }
+# The microcode's wire form (tool use) only, at the cold boundary: the
+# schema Rig's `submit` tool carries and the arguments it returns. Never in
+# the typed core, which is serde-free.
+serde = { version = "1", features = ["derive"], optional = true }
+serde_json = { version = "1", optional = true }
+schemars = { version = "1", optional = true }
+
+[dev-dependencies]
+# P3 only: a real bag. The lab's 64-store network owns its lanes and lends
+# them positionally through DT64's borrow_all (the #2160 read); its CanCook
+# methods are registered DT64 methods whose WHEN guard relalg lowers once into
+# a mask-RISC program. A lab, so never a normal dependency of this crate.
+foundry-parity-lab = { path = "../foundry-parity-lab" }
 
 [features]
-rig = ["dep:rig", "dep:tokio"]
+rig = ["dep:rig", "dep:tokio", "dep:serde", "dep:serde_json", "dep:schemars"]
 
 [[example]]
 name = "teacher_p2"
+required-features = ["rig"]
+
+[[example]]
+name = "teacher_p3"
+required-features = ["rig"]
+
+[[example]]
+name = "teacher_modes"
+required-features = ["rig"]
+
+[[example]]
+name = "teacher_p4"
 required-features = ["rig"]

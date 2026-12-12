@@ -25,10 +25,11 @@ index row, (3) no duplicate entry id. Checks 1 and 2 are deliberately
 opposite directions; the stranding this convention prevents shows up in
 exactly one of them, never both.
 
-757 entries, 2026-08-06 .. 2026-12-12.
+758 entries, 2026-08-06 .. 2026-12-12.
 
 | date | entry id | finding | file |
 |---|---|---|---|
+| 2026-12-12 | `lgcog-p3-method-over-borrowed-bag` |  | [2026-12-12-lgcog-p3-method-over-borrowed-bag.md](2026-12-12-lgcog-p3-method-over-borrowed-bag.md) |
 | 2026-12-12 | `lgcog-p2-rubicon-lifecycle-0xf6` |  | [2026-12-12-lgcog-p2-rubicon-lifecycle-0xf6.md](2026-12-12-lgcog-p2-rubicon-lifecycle-0xf6.md) |
 | 2026-12-08 | `exo555-write-path-convergence` |  | [2026-12-08-exo555-write-path-convergence.md](2026-12-08-exo555-write-path-convergence.md) |
 | 2026-12-08 | `exo555-commuting-witness` |  | [2026-12-08-exo555-commuting-witness.md](2026-12-08-exo555-commuting-witness.md) |
