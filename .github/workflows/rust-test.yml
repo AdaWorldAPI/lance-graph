@@ -20,7 +20,6 @@ env:
   CARGO_INCREMENTAL: "0"
 
 # Least-privilege: these jobs only read the repo (checkout + build + test).
-# Codecov upload uses its own token secret and is non-fatal (fail_ci_if_error: false).
 permissions:
   contents: read
 
@@ -854,14 +853,3 @@ jobs:
         run: cargo test --manifest-path crates/lance-graph/Cargo.toml --lib
       - name: Coverage report
         run: cargo llvm-cov report --manifest-path crates/lance-graph/Cargo.toml --lcov --output-path lcov.info
-      - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@v4
-        # `fail_ci_if_error: false` only covers errors the uploader reports. A
-        # TLS failure inside the action itself (seen as `EPROTO … SSL alert
-        # number 40` on #1327 and #1328) throws before the uploader runs and
-        # failed the job anyway. Test failures surface in the step above.
-        continue-on-error: true
-        with:
-          files: lcov.info
-          flags: rust-unittests
-          fail_ci_if_error: false
