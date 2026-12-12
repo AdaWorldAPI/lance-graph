@@ -1,7 +1,7 @@
 //! LG-COG-001 P4: the teacher's alternatives as resident thoughts over the
 //! P3 bag. Each alternative is a ThoughtGit thought (W1..=63 over W0); a
-//! receipt is its slot and MethodRef; a replay re-admits, re-borrows and
-//! re-runs; stale receipts are refused; nothing lands.
+//! thought is its slot and MethodRef; a replay re-admits, re-borrows and
+//! re-runs; stale thoughts are refused; nothing lands.
 
 use foundry_parity_lab::bind::{World, CLASS};
 use foundry_parity_lab::fixture::{self as fx, STORES};
@@ -10,7 +10,7 @@ use foundry_parity_lab::oracle::{Cook, Oracle};
 use foundry_parity_lab::source::{Network, Order};
 use lance_graph_contract::thought_lane::ThoughtLane;
 use lance_graph_dt64::MethodRef;
-use lance_graph_flow::overlay::{Overlay, Receipt};
+use lance_graph_flow::overlay::{Overlay, Thought};
 use lance_graph_thought_git::slots::{Eviction, Pressure, Stale};
 
 fn oracle_set(m: usize, q: i32) -> u64 {
@@ -40,7 +40,7 @@ fn mref(world: &World, m: usize, q: i32) -> MethodRef {
 
 /// The teacher's alternatives for "which stores can make 3 of item m":
 /// every registered quantity of that item, one thought each.
-fn place_alternatives(o: &mut Overlay, world: &World, m: usize) -> Vec<(i32, Receipt)> {
+fn place_alternatives(o: &mut Overlay, world: &World, m: usize) -> Vec<(i32, Thought)> {
     QS.iter()
         .enumerate()
         .map(|(i, &q)| {
@@ -88,7 +88,7 @@ fn a_replay_is_a_full_recompute_with_the_same_answer() {
         .unwrap();
     assert_eq!(runs, 1, "the runner ran: nothing was served from a cache");
     assert_eq!(first, second);
-    // A fresh store and a fresh bag in another row order agree: the receipt
+    // A fresh store and a fresh bag in another row order agree: the thought
     // names a computation, not a stored result.
     let other = Network::ingest(Order::Reversed);
     assert_eq!(run(&world, &other)(&r.method), first);
@@ -133,10 +133,10 @@ fn a_refinement_branches_from_the_plan_it_refines() {
 }
 
 #[test]
-fn a_full_pool_makes_room_and_the_displaced_receipt_goes_stale() {
+fn a_full_pool_makes_room_and_the_displaced_thought_goes_stale() {
     let (world, net) = (World::new(), Network::ingest(Order::Identity));
     let mut o = Overlay::new(Eviction::Fifo);
-    let receipts: Vec<Receipt> = (0..63)
+    let thoughts: Vec<Thought> = (0..63)
         .map(|i| o.place(i, None, mref(&world, 0, 1)).unwrap().0)
         .collect();
     assert_eq!(o.live(), 63);
@@ -144,8 +144,8 @@ fn a_full_pool_makes_room_and_the_displaced_receipt_goes_stale() {
     let Some(Pressure::Evicted { slot, .. }) = pressure else {
         panic!("the oldest independent thought gives way: {pressure:?}");
     };
-    assert_eq!(slot, receipts[0].slot, "FIFO: the oldest");
+    assert_eq!(slot, thoughts[0].slot, "FIFO: the oldest");
     assert_eq!(o.live(), 63);
-    assert!(o.replay(&receipts[0], run(&world, &net)).is_err());
-    assert!(o.replay(&receipts[1], run(&world, &net)).is_ok());
+    assert!(o.replay(&thoughts[0], run(&world, &net)).is_err());
+    assert!(o.replay(&thoughts[1], run(&world, &net)).is_ok());
 }

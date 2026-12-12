@@ -63,7 +63,7 @@ async fn main() {
                 continue;
             }
         };
-        let mut receipts = Vec::new();
+        let mut thoughts = Vec::new();
         for (i, c) in plans.iter().enumerate() {
             match world.store.method_ref(c.class, c.method) {
                 Ok(r) => match overlay.place(i as u32, None, r) {
@@ -73,14 +73,14 @@ async fn main() {
                             c.method.0,
                             rec.slot.lane().index()
                         );
-                        receipts.push(rec);
+                        thoughts.push(rec);
                     }
                     Err(e) => println!("  plan {i}: not placed {e:?}"),
                 },
                 Err(e) => println!("  plan {i}: refused by the store {e:?}"),
             }
         }
-        for rec in &receipts {
+        for rec in &thoughts {
             let got = overlay.replay(rec, |r| {
                 PreparedMethod::prepare(&world, &net, r, true)
                     .and_then(|p| p.run())
@@ -95,7 +95,7 @@ async fn main() {
                 Ok(Err(e)) => {
                     println!("  W{}: refused at execution {e:?}", rec.slot.lane().index())
                 }
-                Err(stale) => println!("  stale receipt {stale:?}"),
+                Err(stale) => println!("  stale thought {stale:?}"),
             }
             overlay.discard(rec).expect("discarded once");
         }

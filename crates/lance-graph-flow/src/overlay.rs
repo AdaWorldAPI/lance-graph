@@ -6,7 +6,7 @@
 //! another branches from it, so [`Overlay::lineage`] reads the W1 → W2 path
 //! back to main. Nothing else is kept:
 //!
-//! - a [`Receipt`] is an address, the thought's generation-checked [`Slot`]
+//! - a [`Thought`] is an address, the thought's generation-checked [`Slot`]
 //!   and the store-issued [`MethodRef`]; it holds no result;
 //! - [`Overlay::replay`] checks the slot's generation, then hands the
 //!   `MethodRef` to the caller's runner, which re-admits it, re-borrows the
@@ -16,11 +16,11 @@
 //!
 //! When all 63 lanes are live, the pool makes room by its own policy (FIFO
 //! or least used, squashing a dependency chain instead of losing it); a
-//! receipt whose slot gave way is refused as [`Stale`] from then on.
+//! thought whose slot gave way is refused as [`Stale`] from then on.
 //!
-//! Not here: the thought's `CausalEdge64` belief. The pool keeps one per
-//! thought with W = its lane, and nothing writes a verification result into
-//! it; choosing that encoding is a separate decision.
+//! The slot is the state. Nothing is written about a thought: no receipt, no
+//! witness, no verification result in its `CausalEdge64` (the pool sets that,
+//! W = its lane). What a thought answers is what replaying it computes.
 
 use lance_graph_contract::thought_lane::ThoughtLane;
 use lance_graph_dt64::MethodRef;
@@ -28,7 +28,7 @@ use lance_graph_thought_git::slots::{Eviction, Pressure, Slot, SlotPool, Stale};
 
 /// One placed alternative: where it lives and what it runs. An address only.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Receipt {
+pub struct Thought {
     pub slot: Slot,
     pub method: MethodRef,
 }
@@ -55,7 +55,7 @@ impl Overlay {
     }
 
     /// Place alternative `plan` as a thought, from main or from the thought it
-    /// refines. Returns its receipt and, when the pool was full, how it made
+    /// refines. Returns the thought and, when the pool was full, how it made
     /// room.
     ///
     /// # Errors
@@ -63,21 +63,21 @@ impl Overlay {
     pub fn place(
         &mut self,
         plan: u32,
-        refines: Option<&Receipt>,
+        refines: Option<&Thought>,
         method: MethodRef,
-    ) -> Result<(Receipt, Option<Pressure>), Stale> {
+    ) -> Result<(Thought, Option<Pressure>), Stale> {
         let (slot, pressure) = self.pool.branch(plan, refines.map(|r| r.slot))?;
-        Ok((Receipt { slot, method }, pressure))
+        Ok((Thought { slot, method }, pressure))
     }
 
-    /// Replay the thought: refuse a stale receipt, record the use, and run
+    /// Replay the thought: refuse a stale thought, record the use, and run
     /// its method through `run` (a full recompute).
     ///
     /// # Errors
-    /// [`Stale`] when the receipt's slot was freed, squashed or evicted.
+    /// [`Stale`] when the thought's slot was freed, squashed or evicted.
     pub fn replay<T>(
         &mut self,
-        r: &Receipt,
+        r: &Thought,
         run: impl FnOnce(&MethodRef) -> T,
     ) -> Result<T, Stale> {
         self.pool.touch(r.slot)?;
@@ -88,7 +88,7 @@ impl Overlay {
     ///
     /// # Errors
     /// [`Stale`] as for [`replay`](Self::replay).
-    pub fn lineage(&self, r: &Receipt) -> Result<Vec<ThoughtLane>, Stale> {
+    pub fn lineage(&self, r: &Thought) -> Result<Vec<ThoughtLane>, Stale> {
         self.pool.lineage(r.slot)
     }
 
@@ -96,7 +96,7 @@ impl Overlay {
     ///
     /// # Errors
     /// [`Stale`] as for [`replay`](Self::replay).
-    pub fn discard(&mut self, r: &Receipt) -> Result<(), Stale> {
+    pub fn discard(&mut self, r: &Thought) -> Result<(), Stale> {
         self.pool.free(r.slot)
     }
 }
