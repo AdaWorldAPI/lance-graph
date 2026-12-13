@@ -144,7 +144,14 @@ no rule (empty head; rung `observed` or `compiled`). Columns: file, literal
 index, head, rung, host_loop, oracle, xlog_ref, nonempty_seeds, reason,
 datafrog, datafrog_reason, reference, reference_nonempty, reference_reason,
 route (empty, `set` or `reach`).
-The census is committed as `census-b64dfb4.tsv` (2026-12-13). It was taken at XLOG
+The census is committed as `census-0e36e3d.tsv` (2026-12-13). It was taken at XLOG
+`0e36e3d` (xlog#19: `xlog-cube` keeps no second copy of the cube's relations; a single-relation
+body reads the cube through `Cube::materialize_view`, lance-graph#2355). Apart from the revision
+label it is byte-identical to `census-b64dfb4.tsv` (below, now in git history), row for row in
+the same order: 243 rules, 122 oracle-agrees, 72 refused, 49 refused-on-data, 0
+oracle-disagrees; routes unchanged (29 set, 2 reach).
+
+The previous census, `census-b64dfb4.tsv` (2026-12-13). It was taken at XLOG
 `b64dfb4`: the fork's `main` after it was reset to upstream and the fork's changes were
 replayed (xlog#17), plus backward Reach for one-column recursion (xlog#18, EXO-463), against
 the native Cube at lance-graph `c88cb6d` (lance-graph#2351: `ReachDir`). Against
