@@ -12,10 +12,9 @@ by field position, source basis witnessed, no string on bind or check); `registe
 
 All of XLOG runs on lance-graph's register read. No CUDA, no second executor:
 
-- every relation is lanes owned once, in DR coordinates, read in place through a DT64 binding;
-- every rule body is a cube view or a recipe over those lanes, folded to masks and counts;
-- a derived relation is a virtual tuple bag: one position list per side into lanes that already
-  exist, never rows;
+- every relation lives once, in the resident cube, read in place through its own reference;
+- every rule body is a composed cube view or a recipe, folded to masks and counts;
+- a derived relation is the continued view that answers it (a virtual tuple bag), never rows;
 - the only rows built are the cells a caller downloads;
 - XLOG's behaviour words (`functor/3`, `arg/3`, `=../2`, aggregates, arithmetic heads) are `F###`
   methods on the register read, not executor branches;
@@ -35,45 +34,58 @@ All of XLOG runs on lance-graph's register read. No CUDA, no second executor:
   (`Store::add`); recursive SCCs fold `full`/`delta` as row sets;
 - magic seeds checked as sorted `Vec`s (xlog#16).
 
-`crates/lance-graph-xlog/src/cube.rs`: the cube owns every relation (`Rel { cols, live }`) and takes it
-as `&[(u32, u32)]` (`Cube::new`, `add_relation`). It already lends its lanes outward (`CubeLanes`,
-`RelationSource`), but it cannot read a relation it does not own.
+`crates/lance-graph-xlog/src/cube.rs`: the cube owns every relation (`Rel { cols, live }`) and lends it
+(`CubeLanes`, `RelationSource`). The adapter above it keeps second copies instead of reading that
+reference.
 
 ## 3. The shape (decisions)
 
-- **D1 — one owner.** XLOG's relation store owns each relation's lanes, in the cube's DR coordinates,
-  placed once by `MapTable` at intake. It is a `LaneSource + PresenceSource`: class = the relation's
-  codebook label, fields = column positions, basis witnessed by `BasisDigest`. No `String` key after
-  intake; the name exists only at the boundary (`Codebook::intern` / `label`).
-- **D2 — the cube references, it does not copy.** A referenced relation in the cube holds only a
-  `LaneBinding` (addresses, no data). A terminal over it takes the store and the source and borrows the
-  lanes per call (`borrow_all_present_bound`), checked once per call, exactly as `Reader::open_at` does.
-  `Cube` gains no lifetime; nothing is cached past the call. Owned relations stay as they are for
-  existing callers.
-- **D3 — derived relations are virtual tuple bags.** A join's result is `(selL, selR)` position lists
-  into the two sides' lanes, row `i = (laneA[selL[i]], laneB[selR[i]])`, held by the store as a
-  selection (`SelectionSource`), read through the pointer table. A non-recursive head is its recipe
-  (P2). Set semantics where XLOG needs a set is the presence plane (`PairPlane`), never a `BTreeSet`.
-- **D4 — recursion folds over planes.** A recursive SCC's `full` and `delta` are presence planes;
-  `delta' = new ∧¬ full` is a mask fold. Generic monotone SCC is P4 (EXO-73).
-- **D5 — egress.** `relation()` decodes cells only at the edge, through the cube's named row builders.
+One population, one native reference. The resident `Cube` (with its `MapTable` and frame) is the only
+owner. Every driver (XLOG, internal callers, graph-flow / Rig, z8run) reads the same population through
+the same reference; none keeps a copy.
 
-## 4. Waves (each a PR or PR pair; merge when CI is green)
+- **D1 — the resident cube owns.** Host facts enter the cube once, at its intake (DR places each id
+  once). XLOG keeps no store of its own: no `Store::rows`, no `base` / `sets` maps after intake, no
+  `String` key after the codebook boundary.
+- **D2 — reads go through the cube's own reference.** A relation is read through `CubeLanes`
+  (`LaneSource + PresenceSource`, positional, basis witnessed) and DT64's `LaneBinding::borrow_all` /
+  `borrow_all_at`, or through a cube `View` folded by a terminal. Nothing is cached past the call.
+- **D3 — a rule is a composed `Cube::View`; its head is the continued `View`.** No reconstruction and no
+  second population: a derived relation is the view (or recipe) that answers it, and a reader composes
+  on it. View-facing admission (`bag_count_view_admitted`, `bag_count_view_prepared`, D-COGFLOW-0) is the
+  method-admitted terminal; the continuation `internal View → admitted composition → continued View`
+  is OPEN there (`docs/research/d-cogflow0-view-admission-delta-v2.md` §3) and is exactly what chaining
+  XLOG SCCs needs. Set semantics where XLOG needs a set is the presence plane, never a `BTreeSet`.
+- **D4 — recursion is propagation over the resident population.** A recursive SCC's `full` / `delta`
+  are presence planes, `delta' = new ∧¬ full` a mask fold: a Pregel superstep (EXO-585; min-label
+  witness #2339, parity witnesses #2340) rather than a new driver.
+- **D5 — egress only.** `relation()` decodes cells at the edge through the cube's named row builders.
+
+## 4. Synergies (existing work this reuses instead of rebuilding)
+
+| existing | what XLOG gets from it |
+|---|---|
+| D-COGFLOW-0 view admission (#2324-#2326, `prepared.rs`) | rule bodies as method-admitted view terminals; the open view continuation is shared work, built once |
+| co-addressed bag at the law address `x · n + y` (`Cube::mults`, `bag_count`, `restrict`) | `GroupBy count` / sums as weight folds per pair (`W_ab = Σ w_e`), closing the aggregate refusal class without row enumeration |
+| Pregel witnesses (EXO-585) | the semi-naive SCC loop as supersteps over active populations (D4) |
+| RAP witnesses (EXO-586), ON / WHEN / DO, `0xFFFF :: 0xF###` | XLOG behaviour words (`functor/3`, `arg/3`, `=../2`, arithmetic heads) as registered `F###` methods |
+| ThoughtGit `SlotPool`, 64 slots (#2347 P4) | each magic-set demand or alternative derivation as a slot over W0, replayed by recompute; the "seed of another demand" state of EXO-462 is a foreign slot |
+| ahead-firing fabric (EXO-584), `BatchWriter` cast / seal | derived heads persist by a cast while computation continues, never by re-ingesting rows |
+| Codegraph (#2000) as a resident population | W3's behaviour map of `xlog-runtime` is queried with the same views and XLOG rules (D-REASONING-CODEGRAPH-0), so the parity tool dogfoods the engine |
+
+## 5. Waves (each a PR or PR pair; merge when CI is green)
 
 | wave | repo | change | gate |
 |---|---|---|---|
-| W1a | lance-graph | `Cube` referenced relations (D2): reference by binding; `scan`/`bind`/`join`/`support`/`bag_count`/`materialize_rows` over them with the source passed per call | referenced ≡ owned on random bags; stale frame, changed basis, foreign space refused; disable runs |
-| W1b | xlog | `xlog-cube` store as the owner (D1); drop `Store::rows`, `String` keys, pair copies; single bodies read through the binding | census: same agree/refuse counts, 0 disagree |
-| W1c | lance-graph | coverage probe follows W1b's API | probe tests green |
-| W2 | xlog + lance-graph | derived heads as virtual tuple bags and planes (D3, D4); magic seeds as store lanes | census unchanged or better, 0 disagree |
+| W1 | xlog (+ lance-graph egress terminal if missing) | `xlog-cube` keeps no second population: drop `Store::rows`, the `String` maps and pair copies after intake; single bodies read through the cube | census: same agree/refuse counts, 0 disagree |
+| W1c | lance-graph | coverage probe follows W1's API | probe tests green |
+| W2 | lance-graph + xlog | the view continuation (D3): a head as a continued `View`, magic seeds as slots | census unchanged or better, 0 disagree |
 | W3 | lance-graph | Codegraph over `xlog-runtime` (rust-analyzer; Charon needs CUDA to compile): one row per node kind, its behaviour and its native answer | coverage table committed |
-| W4… | both | refused classes closed from the W3 map, largest first (n-ary heads, filters, negation, aggregates, union/diff); behaviour words as `F###` | per-class oracle gate + disable run |
+| W4… | both | refused classes closed from the W3 map, largest first (n-ary heads, filters, negation, aggregates via weight folds, union/diff); behaviour words as `F###` | per-class oracle gate + disable run |
 | W5 | lance-graph | CI convergence: census programs against naive, Datafrog, Ascent (virtual form), Crepe; rewrites certified by egglog/DialEgg | all arms agree in CI |
 | W6 | xlog | remove a CUDA node kind once its census rows are all native | census |
 
-## 5. Open
+## 6. Open
 
 - DialEgg: no crate or CI job found in lance-graph (search not exhaustive).
-- Whether the store's coordinate lanes or the cube's own lanes should carry the delta log
-  (`add_edge`/`retire_edge`) for referenced relations. W1a refuses edge logging on a referenced
-  relation by name until decided.
+- The view continuation's admission (D-COGFLOW-0 v2 §3) has no design yet.
