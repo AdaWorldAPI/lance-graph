@@ -35,12 +35,25 @@ fn fold_allocations(n: u32) -> u64 {
     let (e1, e2, e3) = (edges(1), edges(2), edges(3));
     let ids: Vec<u64> = (0..u64::from(n)).collect();
     let mut t = MapTable::new(1, 1);
-    t.advance(1, 1, vec![(0, Some(LocalMap::prepare(Width::W256, &ids).unwrap()))]);
+    t.advance(
+        1,
+        1,
+        vec![(0, Some(LocalMap::prepare(Width::W256, &ids).unwrap()))],
+    );
     let cube = Cube::new(&t, &t.seal(), 0, &[&e1, &e2, &e3]).unwrap();
     let body = [
-        Atom { rel: 0, vars: [0, 1] },
-        Atom { rel: 1, vars: [1, 2] },
-        Atom { rel: 2, vars: [0, 2] },
+        Atom {
+            rel: 0,
+            vars: [0, 1],
+        },
+        Atom {
+            rel: 1,
+            vars: [1, 2],
+        },
+        Atom {
+            rel: 2,
+            vars: [0, 2],
+        },
     ];
     // Builds the lazily cached pair planes, so they are not counted below.
     let warm = cube.body_pair(&t, &body, 3, &[], [0, 2]).unwrap();
@@ -58,5 +71,8 @@ fn fold_allocations(n: u32) -> u64 {
 fn a_fold_allocates_the_same_at_64_and_256_positions() {
     let small = fold_allocations(64);
     let large = fold_allocations(256);
-    assert_eq!(small, large, "64 positions: {small}, 256 positions: {large}");
+    assert_eq!(
+        small, large,
+        "64 positions: {small}, 256 positions: {large}"
+    );
 }
