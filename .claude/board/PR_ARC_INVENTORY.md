@@ -1,3 +1,23 @@
+## 2026-12-13 — lance-graph PR #2365 (merged `47400cf`) — halfka Part B: grade the ranking against moves players chose
+
+- **Added:** `crates/halfka-feature-index/examples/common/mod.rs` (the Part B arms shared by both probes: nnue, mvv-lva, random, generation order, exact chance); `examples/part_b_games.rs` (PGN reader; the teacher is the move played; the ranker reads each game only through `TemporalPov::at(v, 0)`, with refused and admitted future reads asserted; intervals clustered by game); `part_b.rs` reduced to a bench driver. Board entry `entries/2026-12-13-halfka-part-b-recall-against-teachers.md`.
+- **Locked (measured):** played-move teacher, 2,000 games each: masters 31,702 positions, nnue r@1/r@3/r@8 0.224/0.523/0.844 against mvv-lva 0.159/0.265/0.404; lichess 2300+ 31,182 positions, 0.232/0.490/0.762 against 0.182/0.298/0.447. nnue − mvv-lva r@1 +0.065 ± 0.005 and +0.050 ± 0.005. Gate: about 31k future reads refused, 0 admitted per run. Bench depth 4 and 6 (44 positions); depth 8 stopped at the time limit with no output. 11 distinct example tests; review fixes (`;` inside a brace comment, NaN with fewer than two games or none) each disable-verified or run. 13 CI checks green.
+- **Deferred:** PGN files are read whole into memory (CodeRabbit, optional). Training overlap of the net is not established; the bench teacher uses the same net. Part C (thought-budget economics) is planned on EXO-536, not started.
+- **Confidence:** merged; ranking evidence only, no Elo and no compute claim.
+
+## 2026-12-13 — lance-graph PR #2359 (merged `aaddb1f`) — rank candidate moves from the accumulator into Thought-Git slots
+
+- **Added:** `halfka_feature_index::rank::{rank_and_branch, eval_belief, Ranked, RankError, Parent, Table}`. Each candidate's accumulators come from `update` on the parent's (refresh on an own-king move); `eval_belief` makes the score a `CausalEdge64` belief (F = 128 + eval/8, C = 127, plasticity hot, Epi5 `Direct`/`Open`); candidates sort in the resolver's integer order (`certification_rank`, `expectation_key`) and the best `min(budget, free slots)` are branched into `SlotPool`. `examples/part_b.rs` with dense-rank `mvv_step` (Codex P2).
+- **Locked (measured):** an evaluation certifies nothing (`certified_evidence_outranks_an_evaluation_in_the_resolver`); ranking never evicts a live thought; a stale parent is refused before anything is branched. Bench Part B, depth 6 teacher, 44 positions: nnue r@1/r@3/r@8 0.295/0.614/0.864.
+- **Deferred:** threat features still come from the reference; no native threat path.
+- **Confidence:** merged.
+
+## 2026-12-13 — lance-graph PR #2356 (merged `83b55ff`) — halfka-feature-index: HalfKAv2_hm index and accumulator wiring
+
+- **Added:** crate `halfka-feature-index` (workspace-excluded, no normal dependency on stockfish-rs): `feature_index` as three closed formulas (king bucket, eleven piece planes, oriented square; `DIMENSIONS` = 22,528); `accumulate::{active_features, refresh, update}` over `ndarray::hpc::feature_accumulator`, with `NeedsRefresh` when the perspective's own king moved. Board entry `entries/2026-12-13-halfka-feature-index-behaviour-oracle.md`.
+- **Locked (measured):** the index equals `stockfish-rs` `half_ka::make_index` on all 98,304 valid inputs and covers all 22,528 features; on the pinned net the wiring equals `HalfKaAccumulator::refresh` over 6 positions and every legal move (314 deltas, 18 refreshes). Two disable runs (bucket file order, plane order) fail the oracle.
+- **Confidence:** merged.
+
 ## 2026-12-10 — lance-graph PR #2337 (merged `8c21eda`) — LG flow × ON/WHEN/DO behaviour architecture map (D-LGF-0)
 
 - **Added:**
