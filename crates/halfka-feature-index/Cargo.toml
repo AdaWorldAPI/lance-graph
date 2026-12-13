@@ -2,6 +2,12 @@
 # checked by behaviour against an external reference implementation.
 # Isolated, test-only crate: NOT a workspace member, NOT a runtime. Verify with
 #   cargo test --manifest-path crates/halfka-feature-index/Cargo.toml
+#
+# Prerequisites: sibling checkouts next to lance-graph, i.e. ../ndarray,
+# ../stockfish-rs and ../shakmaty (path dependencies and [patch] below; the
+# test build fails without them). The real-net test also needs a net file,
+# read from STOCKFISH_NET or ../networks/nn-1b6a82263149.nnue; without one it
+# prints SKIPPED and returns.
 [package]
 name = "halfka-feature-index"
 version = "0.0.0"
