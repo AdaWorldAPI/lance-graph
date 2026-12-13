@@ -2158,6 +2158,55 @@ impl Cube {
         self.stats.set(s);
         Ok(out)
     }
+
+    /// The cells of a single-relation view (a scan or a bind): the egress
+    /// for a body that reads one relation, as [`Cube::materialize_rows`] is
+    /// for a join. Rows are read in place from the relation's effective
+    /// lanes, in row order, and each coordinate is decoded to its key only
+    /// here, through DR's tile view, so a tiled cube answers like a
+    /// single-tile one. A pair held twice comes back twice: the relation is
+    /// a bag. A bind to an id no tile holds answers no rows.
+    ///
+    /// A restricted view is [`CubeRefusal::RestrictedMaterialize`]: keeping
+    /// its rows would read each row's value as an address into the set,
+    /// which ADMISSION B does not admit. A join is [`CubeRefusal::NotASide`];
+    /// use [`Cube::materialize_rows`].
+    pub fn materialize_view(
+        &self,
+        table: &MapTable,
+        view: View,
+    ) -> Result<Vec<(u64, u64)>, CubeRefusal> {
+        let side = self.side_of(view)?;
+        if side.only.iter().any(Option::is_some) {
+            return Err(CubeRefusal::RestrictedMaterialize);
+        }
+        self.check_frame(table)?;
+        let views = self.views_under(table, &self.frame)?;
+        let rel = self.lanes(side.rel)?;
+        let key = |x: u32| {
+            let x = x as usize;
+            views[x / BLOCK_POSITIONS]
+                .global((x % BLOCK_POSITIONS) as u8)
+                .expect("coordinate placed under this frame")
+        };
+        let out: Vec<(u64, u64)> = match side.bound {
+            Some((_, None)) => Vec::new(),
+            Some((col, Some(v))) => {
+                let c = &rel.cols[col as usize];
+                (0..rel.n)
+                    .filter(|&i| c[i] == v)
+                    .map(|i| (key(rel.cols[0][i]), key(rel.cols[1][i])))
+                    .collect()
+            }
+            None => (0..rel.n)
+                .map(|i| (key(rel.cols[0][i]), key(rel.cols[1][i])))
+                .collect(),
+        };
+        let mut s = self.stats.get();
+        s.rows_materialized += out.len() as u64;
+        self.stats.set(s);
+        Ok(out)
+    }
 }
 
 /// The `(join value, free value)` pairs of one side's effective lanes whose
