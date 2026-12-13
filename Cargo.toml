@@ -88,6 +88,8 @@ exclude = [
     # NSL neighbor selection vs a frozen NSL oracle: zero deps, own [workspace].
     "crates/lance-graph-nsl",
     "crates/nnue-dr64-probe",
+    # HalfKAv2_hm feature index vs an external reference; own [workspace].
+    "crates/halfka-feature-index",
     "crates/lance-graph-osint",
     "crates/reader-lm",
     "crates/bge-m3",
