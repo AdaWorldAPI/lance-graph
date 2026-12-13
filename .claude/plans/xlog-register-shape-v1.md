@@ -89,3 +89,9 @@ the same reference; none keeps a copy.
 
 - DialEgg: no crate or CI job found in lance-graph (search not exhaustive).
 - The view continuation's admission (D-COGFLOW-0 v2 §3) has no design yet.
+- Host intake still copies rows into the executor (`put_relation` / `put_set`) before the cube is
+  built per plan. Borrowing them instead (W1, tried 2026-12-13) puts a lifetime on `CubeExecutor` and on
+  every caller for a copy that ends when the cube is built; the copy goes away when host facts enter
+  one persistent resident cube instead of a per-plan cube (W2).
+- W3: `crates/sag-ra-probe` no longer compiles (`ra_ap_hir_ty`, E0061; it tracks no lockfile, so its
+  `ra_ap_*` 0.0.358 dependencies resolved to incompatible versions). Pin or bump before W3.
