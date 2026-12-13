@@ -231,14 +231,32 @@ fn load_games(
 }
 
 /// Ratio estimate `Σa / Σn` with a 95% half-width clustered by game.
-fn clustered(per_game: &[(f64, f64)]) -> (f64, f64) {
-    let n: f64 = per_game.iter().map(|g| g.1).sum();
-    let a: f64 = per_game.iter().map(|g| g.0).sum();
+/// Ratio estimate and its 95% half-width, clustered by game. Games with no
+/// graded position are left out. `None` when no game contributes; the
+/// half-width is `None` when only one does (the variance needs two).
+fn clustered(per_game: &[(f64, f64)]) -> Option<(f64, Option<f64>)> {
+    let games: Vec<(f64, f64)> = per_game.iter().copied().filter(|g| g.1 > 0.0).collect();
+    let n: f64 = games.iter().map(|g| g.1).sum();
+    if games.is_empty() {
+        return None;
+    }
+    let a: f64 = games.iter().map(|g| g.0).sum();
     let p = a / n;
-    let g = per_game.len() as f64;
-    let ss: f64 = per_game.iter().map(|(a, n)| (a - p * n).powi(2)).sum();
+    if games.len() < 2 {
+        return Some((p, None));
+    }
+    let g = games.len() as f64;
+    let ss: f64 = games.iter().map(|(a, n)| (a - p * n).powi(2)).sum();
     let se = (g / (g - 1.0) * ss).sqrt() / n;
-    (p, 1.96 * se)
+    Some((p, Some(1.96 * se)))
+}
+
+/// `±` half-width, or a note that one game cannot give an interval.
+fn interval(hw: Option<f64>) -> String {
+    hw.map_or_else(
+        || "(one game: no interval)".to_string(),
+        |h| format!("± {h:.3}"),
+    )
 }
 
 fn main() {
@@ -329,15 +347,21 @@ fn main() {
             .collect()
     };
     for (i, name) in common::NAMES.iter().enumerate() {
-        let (p, hw) = clustered(&recall1(i));
-        println!("recall@1 {name:<11} {p:.3} ± {hw:.3}");
+        if let Some((p, hw)) = clustered(&recall1(i)) {
+            println!("recall@1 {name:<11} {p:.3} {}", interval(hw));
+        }
     }
     let diff: Vec<(f64, f64)> = per_game
         .iter()
         .map(|g| (g.arms[0].hits[0] - g.arms[1].hits[0], g.arms[0].runs))
         .collect();
-    let (d, hw) = clustered(&diff);
-    println!("recall@1 nnue − mvv-lva {d:+.3} ± {hw:.3} (95%, clustered by game)");
+    match clustered(&diff) {
+        Some((d, hw)) => println!(
+            "recall@1 nnue − mvv-lva {d:+.3} {} (95%, clustered by game)",
+            interval(hw)
+        ),
+        None => println!("no graded position: nothing to report"),
+    }
 }
 
 #[cfg(test)]
@@ -399,9 +423,24 @@ mod tests {
     fn clustered_interval_shrinks_with_more_games() {
         let few: Vec<(f64, f64)> = (0..10).map(|i| ((i % 2) as f64, 1.0)).collect();
         let many: Vec<(f64, f64)> = (0..1000).map(|i| ((i % 2) as f64, 1.0)).collect();
-        let (p1, h1) = clustered(&few);
-        let (p2, h2) = clustered(&many);
+        let (p1, h1) = clustered(&few).unwrap();
+        let (p2, h2) = clustered(&many).unwrap();
+        let (h1, h2) = (h1.unwrap(), h2.unwrap());
         assert!((p1 - 0.5).abs() < 1e-9 && (p2 - 0.5).abs() < 1e-9);
         assert!(h2 < h1 / 5.0, "{h1} vs {h2}");
+    }
+
+    #[test]
+    fn fewer_than_two_games_give_no_interval_and_no_nan() {
+        assert_eq!(clustered(&[]), None);
+        assert_eq!(
+            clustered(&[(0.0, 0.0), (0.0, 0.0)]),
+            None,
+            "games with no graded position"
+        );
+        assert_eq!(clustered(&[(1.0, 2.0)]), Some((0.5, None)));
+        assert_eq!(clustered(&[(1.0, 2.0), (0.0, 0.0)]), Some((0.5, None)));
+        let (_, hw) = clustered(&[(1.0, 2.0), (2.0, 2.0)]).unwrap();
+        assert!(hw.is_some_and(f64::is_finite));
     }
 }
