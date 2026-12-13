@@ -163,6 +163,14 @@ mod tests {
     }
 
     #[test]
+    fn a_defender_declines_a_losing_recapture() {
+        // PxN; the queen could take the pawn back, but the rook behind would
+        // then win the queen, so Black stops and White keeps the knight.
+        let p = pos("3qk3/8/8/3n4/4P3/8/8/3RK3 w - - 0 1");
+        assert_eq!(see(&p, &mv(&p, "e4d5")), 320);
+    }
+
+    #[test]
     fn a_quiet_move_onto_an_attacked_square_scores_the_loss() {
         // The knight steps onto a square a black pawn attacks, undefended.
         let p = pos("4k3/8/2p5/8/8/4N3/8/4K3 w - - 0 1");
