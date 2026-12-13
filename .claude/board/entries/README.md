@@ -36,6 +36,7 @@ exactly one of them, never both.
 | 2026-12-13 | `xlog-cov-census-b64dfb4` |  | [2026-12-13-xlog-cov-census-b64dfb4.md](2026-12-13-xlog-cov-census-b64dfb4.md) |
 | 2026-12-13 | `halfka-part-b-recall-against-teachers` |  | [2026-12-13-halfka-part-b-recall-against-teachers.md](2026-12-13-halfka-part-b-recall-against-teachers.md) |
 | 2026-12-13 | `halfka-feature-index-behaviour-oracle` |  | [2026-12-13-halfka-feature-index-behaviour-oracle.md](2026-12-13-halfka-feature-index-behaviour-oracle.md) |
+| 2026-12-13 | `ce64-46-52-legacy-reader-inventory` |  | [2026-12-13-ce64-46-52-legacy-reader-inventory.md](2026-12-13-ce64-46-52-legacy-reader-inventory.md) |
 | 2026-12-12 | `lgcog-p3-method-over-borrowed-bag` |  | [2026-12-12-lgcog-p3-method-over-borrowed-bag.md](2026-12-12-lgcog-p3-method-over-borrowed-bag.md) |
 | 2026-12-12 | `lgcog-p2-rubicon-lifecycle-0xf6` |  | [2026-12-12-lgcog-p2-rubicon-lifecycle-0xf6.md](2026-12-12-lgcog-p2-rubicon-lifecycle-0xf6.md) |
 | 2026-12-08 | `exo555-write-path-convergence` |  | [2026-12-08-exo555-write-path-convergence.md](2026-12-08-exo555-write-path-convergence.md) |
