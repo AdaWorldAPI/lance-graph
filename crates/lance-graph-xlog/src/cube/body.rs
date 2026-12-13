@@ -36,7 +36,7 @@
 //! built per call, as [`Cube::reach`] builds its edge rows), at most
 //! [`MAX_BODY_VARS`] variables, no repeated variable inside one atom.
 
-use lance_graph_dt64::dr::{Frame, MapTable, PairDir};
+use lance_graph_dt64::dr::{Frame, MapTable, PairDir, TileId};
 use ndarray::simd::{mask_and, mask_or_assign, mask_ternlog_popcount, ternlog, U64x4};
 
 use super::{Cube, CubeRefusal, RelId, SetExpr};
@@ -60,6 +60,26 @@ pub struct Atom {
 pub struct Restrict {
     pub var: u8,
     pub set: SetExpr,
+}
+
+/// `vars[0], vars[1]` read from a presence plane instead of a cube relation:
+/// a [`PairAnswer`] taken under this cube's frame (a body's demanded
+/// projection, a recursive delta, the full fixpoint so far). Bit `(x, y)` of
+/// the plane is the row `(x, y)` of the operand. Nothing is decoded: the
+/// terminal reads the plane's rows as it reads a relation's pair plane.
+#[derive(Clone, Copy, Debug)]
+pub struct PresenceAtom<'a> {
+    pub plane: &'a PairAnswer,
+    pub vars: [u8; 2],
+}
+
+/// A presence operand prepared for a walk: its rows at the walk's fixed row
+/// stride, forward and transposed. The walk reads both directions, as it
+/// does a relation's lent pair plane. Built per call; bounded by the tile.
+struct Prepared {
+    fwd: Vec<u64>,
+    bwd: Vec<u64>,
+    vars: [u8; 2],
 }
 
 /// Why a body did not run.
@@ -169,6 +189,17 @@ impl<'c> Plan<'c> {
         distinct_pairs: &[[u8; 2]],
         restrict: &[Restrict],
     ) -> Result<Self, BodyRefusal> {
+        Self::with_presence(cube, atoms, &[], k, distinct_pairs, restrict)
+    }
+
+    fn with_presence(
+        cube: &'c Cube,
+        atoms: &[Atom],
+        presence: &'c [Prepared],
+        k: usize,
+        distinct_pairs: &[[u8; 2]],
+        restrict: &[Restrict],
+    ) -> Result<Self, BodyRefusal> {
         if k == 0 || k > MAX_BODY_VARS {
             return Err(BodyRefusal::Arity(k));
         }
@@ -186,7 +217,12 @@ impl<'c> Plan<'c> {
             distinct[usize::from(b)] |= 1 << a;
         }
         let mut used = [false; MAX_BODY_VARS];
-        for (i, a) in atoms.iter().enumerate() {
+        let all_vars = atoms
+            .iter()
+            .map(|a| a.vars)
+            .chain(presence.iter().map(|p| p.vars));
+        for (i, vars) in all_vars.enumerate() {
+            let a = Atom { rel: 0, vars };
             for &v in &a.vars {
                 if usize::from(v) >= k {
                     return Err(BodyRefusal::VarOutOfRange { atom: i, var: v });
@@ -279,13 +315,68 @@ impl<'c> Plan<'c> {
                 });
             }
         }
+        // The presence operands: their rows are the operand's pairs, so the
+        // column projections are read off the forward rows (column 0: the
+        // rows with a bit; column 1: the OR of the rows).
+        for (j, op) in presence.iter().enumerate() {
+            let i = atoms.len() + j;
+            let (fwd, bwd) = (i * 2, i * 2 + 1);
+            blocks.push(&op.fwd);
+            blocks.push(&op.bwd);
+            let mut c0 = vec![0u64; words];
+            let mut c1 = vec![0u64; words];
+            for (x, row) in op.fwd[..n * words].chunks_exact(words).enumerate() {
+                if row.iter().any(|&w| w != 0) {
+                    c0[x / 64] |= 1 << (x % 64);
+                }
+                for (d, &w) in c1.iter_mut().zip(row) {
+                    *d |= w;
+                }
+            }
+            for (side, c) in [(0usize, &c0), (1, &c1)] {
+                let v = usize::from(op.vars[side]);
+                let p = &mut proj[v * words..(v + 1) * words];
+                for (dst, &m) in p.iter_mut().zip(c) {
+                    *dst &= m;
+                }
+            }
+            let (u, w) = (usize::from(op.vars[0]), usize::from(op.vars[1]));
+            let sel = |base: usize| {
+                let (mut bits, mut live) = (0u64, 0u64);
+                for row in blocks[base][..n * words].chunks_exact(words) {
+                    let c: u32 = row.iter().map(|x| x.count_ones()).sum();
+                    bits += u64::from(c);
+                    live += u64::from(c > 0);
+                }
+                if live == 0 {
+                    0.0
+                } else {
+                    bits as f64 / live as f64 / n as f64
+                }
+            };
+            adj[w].push((u, fwd, sel(fwd)));
+            adj[u].push((w, bwd, sel(bwd)));
+            nbr[u] |= 1 << w;
+            nbr[w] |= 1 << u;
+            if u < w {
+                checks[w].push(Check {
+                    base: fwd,
+                    earlier: u,
+                });
+            } else {
+                checks[u].push(Check {
+                    base: bwd,
+                    earlier: w,
+                });
+            }
+        }
         // The semijoins: `proj[v] &= set`, before the walk is planned.
         let set_words = n.div_ceil(64);
         for (i, r) in restrict.iter().enumerate() {
             let v = usize::from(r.var);
             if v >= k {
                 return Err(BodyRefusal::VarOutOfRange {
-                    atom: atoms.len() + i,
+                    atom: atoms.len() + presence.len() + i,
                     var: r.var,
                 });
             }
@@ -714,11 +805,33 @@ impl Cube {
         distinct: &[[u8; 2]],
         restrict: &[Restrict],
     ) -> Result<Vec<u64>, BodyRefusal> {
+        self.materialize_witnesses_over(table, atoms, &[], k, distinct, restrict)
+    }
+
+    /// [`Cube::materialize_restricted_witnesses`] with operands read from
+    /// presence planes ([`PresenceAtom`]) besides the cube relations. The
+    /// edge: the witnesses as global ids, `k` per witness.
+    ///
+    /// # Errors
+    ///
+    /// As [`Cube::body_answer_restricted`]; [`BodyRefusal::ForeignAnswer`]
+    /// when a plane was taken under another frame issue, from another tile
+    /// or over another extent.
+    pub fn materialize_witnesses_over(
+        &self,
+        table: &MapTable,
+        atoms: &[Atom],
+        presence: &[PresenceAtom<'_>],
+        k: usize,
+        distinct: &[[u8; 2]],
+        restrict: &[Restrict],
+    ) -> Result<Vec<u64>, BodyRefusal> {
         if self.tiled {
             return Err(CubeRefusal::Tiled.into());
         }
         let map = self.map(table)?;
-        let plan = Plan::new(self, atoms, k, distinct, restrict)?;
+        let prepared = self.prepare(presence)?;
+        let plan = Plan::with_presence(self, atoms, &prepared, k, distinct, restrict)?;
         let mut locals = Vec::new();
         if plan.n > 0 {
             Walk::new(&plan).emit(0, &mut locals);
@@ -738,9 +851,11 @@ impl Cube {
 /// body as presence over the tile's local positions. Row `x` (`words` words)
 /// holds the `v` positions that occur in a witness with `u` at `x`.
 ///
-/// The answer keeps the frame issue it was taken under, as [`Closure`]
-/// reuse does: two answers combine only when their positions are one
-/// coordinate domain.
+/// The answer keeps the coordinate domain it was taken in: the frame issue,
+/// as [`Closure`] reuse does, and the tile whose local positions its rows
+/// index. One frame can hold several tiles of equal size, so frame and
+/// extent alone do not name the domain. Two answers combine, and an answer
+/// is read as an operand, only within one domain.
 ///
 /// [`Closure`]: super::Closure
 #[derive(Clone, Debug)]
@@ -750,6 +865,7 @@ pub struct PairAnswer {
     rows: Vec<u64>,
     pairs: u64,
     frame: Frame,
+    tile: TileId,
 }
 
 impl PairAnswer {
@@ -788,14 +904,98 @@ impl PairAnswer {
     /// # Errors
     ///
     /// [`BodyRefusal::ForeignAnswer`] when `other` was taken under another
-    /// frame issue or over another extent; `self` is left unchanged.
+    /// frame issue, from another tile or over another extent; `self` is left
+    /// unchanged.
     pub fn or_assign(&mut self, other: &PairAnswer) -> Result<(), BodyRefusal> {
-        if self.positions != other.positions || !self.frame.same_issue(&other.frame) {
+        if !self.same_domain(other) {
             return Err(BodyRefusal::ForeignAnswer);
         }
         mask_or_assign(&mut self.rows, &other.rows);
         self.pairs = self.rows.iter().map(|w| u64::from(w.count_ones())).sum();
         Ok(())
+    }
+}
+
+impl PairAnswer {
+    /// `self &= !other` on the planes: the pairs of `self` not in `other`.
+    /// The semi-naive difference `delta = new ∧¬ full`. Nothing is decoded.
+    ///
+    /// # Errors
+    ///
+    /// [`BodyRefusal::ForeignAnswer`], as [`PairAnswer::or_assign`]; `self`
+    /// is left unchanged.
+    pub fn andnot_assign(&mut self, other: &PairAnswer) -> Result<(), BodyRefusal> {
+        if !self.same_domain(other) {
+            return Err(BodyRefusal::ForeignAnswer);
+        }
+        for (a, &b) in self.rows.iter_mut().zip(&other.rows) {
+            *a &= !b;
+        }
+        self.pairs = self.rows.iter().map(|w| u64::from(w.count_ones())).sum();
+        Ok(())
+    }
+
+    /// Whether the projection holds no pair.
+    pub fn is_empty(&self) -> bool {
+        self.pairs == 0
+    }
+
+    /// The tile whose local positions the rows index.
+    pub fn tile(&self) -> TileId {
+        self.tile
+    }
+
+    /// Whether the answer's coordinates are positions of `tile` under the
+    /// frame issue `frame`, over `positions` positions per axis.
+    fn in_domain(&self, frame: &Frame, tile: TileId, positions: usize) -> bool {
+        self.tile == tile && self.positions == positions && self.frame.same_issue(frame)
+    }
+
+    /// Whether `other` was taken in this answer's coordinate domain.
+    fn same_domain(&self, other: &PairAnswer) -> bool {
+        other.in_domain(&self.frame, self.tile, self.positions)
+    }
+}
+
+impl Cube {
+    /// Each presence operand at the walk's row stride, forward and
+    /// transposed, after checking that it was taken under this cube's frame
+    /// issue, from its tile and over its extent. Counted in [`CubeStats::operands_prepared`]
+    /// and [`CubeStats::operand_words`].
+    fn prepare(&self, presence: &[PresenceAtom<'_>]) -> Result<Vec<Prepared>, BodyRefusal> {
+        let n = self.n;
+        let w = ROW_WORDS;
+        let mut out = Vec::with_capacity(presence.len());
+        for p in presence {
+            let a = p.plane;
+            if !a.in_domain(&self.frame, self.tile, n) {
+                return Err(BodyRefusal::ForeignAnswer);
+            }
+            let mut fwd = vec![0u64; n * w];
+            let mut bwd = vec![0u64; n * w];
+            for x in 0..n {
+                let row = &a.rows[x * a.words..(x + 1) * a.words];
+                fwd[x * w..x * w + a.words].copy_from_slice(row);
+                for (wi, &word) in row.iter().enumerate() {
+                    let mut bits = word;
+                    while bits != 0 {
+                        let y = wi * 64 + bits.trailing_zeros() as usize;
+                        bits &= bits - 1;
+                        bwd[y * w + x / 64] |= 1 << (x % 64);
+                    }
+                }
+            }
+            out.push(Prepared {
+                fwd,
+                bwd,
+                vars: p.vars,
+            });
+        }
+        let mut s = self.stats.get();
+        s.operands_prepared += out.len() as u64;
+        s.operand_words += (out.len() * 2 * n * w) as u64;
+        self.stats.set(s);
+        Ok(out)
     }
 }
 
@@ -833,17 +1033,42 @@ impl Cube {
         k: usize,
         distinct: &[[u8; 2]],
         restrict: &[Restrict],
+        demand: [u8; 2],
+    ) -> Result<PairAnswer, BodyRefusal> {
+        self.body_pair_over(table, atoms, &[], k, distinct, restrict, demand)
+    }
+
+    /// [`Cube::body_pair_restricted`] with operands read from presence
+    /// planes ([`PresenceAtom`]) besides the cube relations: the step of a
+    /// semi-naive fixpoint whose recursive operand is the previous delta,
+    /// kept as presence over the cube's coordinates and never decoded.
+    ///
+    /// # Errors
+    ///
+    /// As [`Cube::body_pair_restricted`]; [`BodyRefusal::ForeignAnswer`]
+    /// when a plane was taken under another frame issue, from another tile
+    /// or over another extent.
+    #[allow(clippy::too_many_arguments)]
+    pub fn body_pair_over(
+        &self,
+        table: &MapTable,
+        atoms: &[Atom],
+        presence: &[PresenceAtom<'_>],
+        k: usize,
+        distinct: &[[u8; 2]],
+        restrict: &[Restrict],
         [u, v]: [u8; 2],
     ) -> Result<PairAnswer, BodyRefusal> {
         if self.tiled {
             return Err(CubeRefusal::Tiled.into());
         }
         self.check_frame(table)?;
-        let mut plan = Plan::new(self, atoms, k, distinct, restrict)?;
+        let prepared = self.prepare(presence)?;
+        let mut plan = Plan::with_presence(self, atoms, &prepared, k, distinct, restrict)?;
         for x in [u, v] {
             if usize::from(x) >= k {
                 return Err(BodyRefusal::VarOutOfRange {
-                    atom: atoms.len(),
+                    atom: atoms.len() + presence.len(),
                     var: x,
                 });
             }
@@ -888,6 +1113,7 @@ impl Cube {
             rows,
             pairs,
             frame: self.frame.clone(),
+            tile: self.tile,
         })
     }
 }

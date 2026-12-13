@@ -221,6 +221,9 @@ impl Cube {
                 cols[c].push(self.coord(table, id)?);
             }
         }
+        let mut st = self.stats.get();
+        st.nary_relations_added += 1;
+        self.stats.set(st);
         self.naries.push(NaryRel {
             cols,
             axes: vec![None; arity],
@@ -275,6 +278,9 @@ impl Cube {
                 cols[c].push(self.coord_on(table, &placed[c].0, id)?);
             }
         }
+        let mut st = self.stats.get();
+        st.nary_relations_added += 1;
+        self.stats.set(st);
         self.naries.push(NaryRel {
             cols,
             axes: placed.into_iter().map(Some).collect(),

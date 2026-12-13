@@ -99,6 +99,9 @@ fn gated_fold(g: &mut Codegraph, k: &[u32], c: &[u32]) -> (Vec<i64>, i128, Vec<u
             programs: after.programs - before.programs,
             rows_materialized: after.rows_materialized - before.rows_materialized,
             relations_added: after.relations_added - before.relations_added,
+            nary_relations_added: after.nary_relations_added - before.nary_relations_added,
+            operands_prepared: after.operands_prepared - before.operands_prepared,
+            operand_words: after.operand_words - before.operand_words,
         },
     )
 }
