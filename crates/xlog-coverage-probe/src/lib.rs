@@ -787,7 +787,7 @@ fn integer_rows(atoms: &[&Atom]) -> Option<Vec<Vec<i128>>> {
             a.terms
                 .iter()
                 .map(|t| match t {
-                    Term::Integer(n) => Some(i128::from(*n)),
+                    Term::Integer(n) => Some(*n),
                     _ => None,
                 })
                 .collect()
