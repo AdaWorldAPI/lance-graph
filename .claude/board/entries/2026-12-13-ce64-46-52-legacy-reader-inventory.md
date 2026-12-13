@@ -1,16 +1,24 @@
 # CE64 bits 46..52: legacy reader/writer inventory against the canonical meanings
 
-**Status:** VERIFIED-IN-CODE (census of `crates/` production sources at
-`origin/main` `e1ecdea34`; every cited line below was read, the citations in
-the spot-check row were re-read by the orchestrator). No code change, no
-layout change, no new decision.
+**Status:** VERIFIED-IN-CODE for the sites the orchestrator re-read
+(`wire.rs:875-976`, `syllogism.rs:224-227`, `p64-bridge/src/lib.rs:63`,
+`mailbox_soa.rs:391`, `moore_tenant.rs:206-207`, `nnue-dr64-probe/src/lib.rs:248`,
+`edge.rs:1087-1133`, `maturation_ladder.rs` in full); the remaining rows come
+from a census agent's reads of `crates/` production sources at `origin/main`
+`e1ecdea34` and are spot-checked, not all re-read. No code change, no layout
+change, no new decision.
 
 ## Canonical meanings (decided, not new)
 
 - **46..49 = activation**, signed i4 −8…+7, semantic pressure (decision of
   2026-10-17, C40; `2026-10-17-epistemic-frontier-clicks.md` O1, D-HL-1).
-- **50..52 = Staunen → Wisdom maturation rung**, 0…7 (WIRE-50 A,
-  `2026-10-20-six-decisions.md` §3).
+- **50..52 = eight stages of cognitive maturation**, pyramid order
+  7 Staunen / Astonishment, 6 Anomaly, 5 DogEar, 4 Candidates, 3 Mechanism,
+  2 Falsification, 1 Integration, 0 Wisdom (WIRE-50 A,
+  `2026-10-20-six-decisions.md` §3; codebook in
+  `lance-graph-planner/tests/maturation_ladder.rs`). Presence lives outside
+  the three bits; a raw zero is not admitted Wisdom. Not the historical S/P/O
+  plasticity flags.
 - Neither is a presence plane, neither names an executing opcode, neither
   stands in for `EpistemicState5` (59..63). Physical layout unchanged.
 
@@ -100,12 +108,56 @@ Mostly legacy accessors. Canonical readers only in
 tests. `Option<Maturation3>` appears only in
 `lance-graph-planner/tests/maturation_ladder.rs`.
 
-## Two conflicts recorded, not decided
+## Classification of each production site
 
-- WIRE-50 A orders the rung 7 = Astonishment … 0 = Wisdom; the
-  `novelty_wisdom()` doc says 0 = not on the ladder, 1 = Staunen … 7 = wisdom.
-- WIRE-50 A puts presence outside the three bits; the code reserves 0 inside
-  the field.
+Categories: **CA** canonical activation, **CM** canonical maturation, **LO**
+legacy opcode, **LP** legacy per-plane plasticity, **AMB** ambiguous reading,
+**UNK** unknown provenance. Classification only; no migration is proposed.
+
+| site | 46..49 | 50..52 | note |
+|---|---|---|---|
+| `deepnsm-v2/src/wire.rs:896, :975-976` | CA | AMB | activation is a frequency delta in eighths, canonical. The rung is a seven-step corroboration counter (`:897-901`: 1 on first sighting, +1 per resolved, admitted, positively balanced observation), written through the canonical accessor but not earned by the codebook's conditions; it cannot be converted by reversing its value |
+| `causal-edge` `pack` / `pack_v2` / `inference()` / `set_inference` / `inference_mantissa` / `direction` / `rule_index` / `with_` + `set_inference_mantissa` | LO | LP | the layout's own legacy accessors |
+| `causal-edge/src/edge.rs` forward `:656`, execute `:789-796` | LO | LP | `Opcode::decode` on the operand edge; result packs `op.inference_type()` and passes `rhs.plasticity()` |
+| `causal-edge/src/edge.rs` learn `:808/846/859`, `is_frozen` `:889` | — | LP | gates S/P/O adoption; D-CE64-STAUNEN-0 measured that another meaning here changes `learn` |
+| `causal-edge/src/isa.rs` | LO | LP | `Opcode::encoding/decode/decode_v1`; `Field::Inference` (46,4), `Field::Plasticity` (50,3) |
+| `causal-edge/src/syllogism.rs:213-227` | LO | LP | `figure.rule()`, `PlasticityState::ALL_HOT` (not admitted Staunen) |
+| `causal-edge/src/network.rs` | LO | LP | |
+| `causal-edge/src/edge_v3.rs:127-128, :277-292` | LO | LP | carries both raw; provenance dropped by `from_v1` |
+| planner `cache/nars_engine.rs:560-593` | LO | LP | pack with `infer_type`, `0b111` |
+| planner `cache/stage26_v3_parity.rs:130` | LO | — | |
+| planner `chain_counterfactual.rs:70-74, :252` + contract `counterfactual.rs:153` | LO | — | −6 Counterfactual tag on a replay arm |
+| `lance-graph-tflite/src/certify.rs:221` | LO | — | Revision mantissa |
+| `p64-bridge/src/lib.rs:63` | LO | — | `edge.inference() as u8` selects a layer mask |
+| `cognitive-shader-driver/src/driver.rs:523-533` | LO | LP | `style_ord_to_inference`; plasticity 0 (not admitted Wisdom) |
+| `thinking-engine/src/layered.rs:215-233` | LO | LP | `ALL_FROZEN` (bit pattern 0b000, not admitted Wisdom) |
+| `halfka-feature-index/src/rank.rs:52` | — | LP | `ALL_HOT` |
+| `nnue-dr64-probe/src/lib.rs:239, :248` | — | LP | admission gate reads `plasticity().o_hot()` |
+| `cognitive-shader-driver/src/mailbox_soa.rs:391` | AMB | — | reads `inference_mantissa() / 8.0` as signed energy pressure: activation semantics through the legacy accessor |
+| `lance-graph-contract/src/moore_tenant.rs:206-219` | AMB | AMB | raw shifts; own names `energy()` and a plasticity triad |
+| any edge whose writer is not known (rehydrated, `from_v1`, external) | UNK | UNK | refuse rather than interpret, as `maturation_ladder.rs` refuses every existing `EdgeProvenance` |
+
+No site is **CM** today: the only canonical-accessor writer of 50..52 does not
+write the codebook.
+
+## What an eventual migration must keep apart
+
+Raw zero vs admitted Wisdom; legacy `ALL_HOT` vs admitted Staunen; activation
+vs an opcode with the same numeric encoding; mature knowledge vs epistemic
+certification (59..63); genuine reopening (a violation) vs arbitrary scheduler
+progression. No stage advances because another execution pass ran
+(`maturation_ladder.rs` T2). Where source evidence is insufficient, keep the
+reading unknown or refused.
+
+## Presence: what existing authority can establish (OPEN)
+
+- A class-level declaration keyed `(classid, rail)` (the `BandDeclarations` /
+  `Epi5Declarations` pattern) can establish the vocabulary for a class.
+- `EdgeProvenance` is a caller assertion of the layout epoch, "never an
+  inference", not stored per edge (`band_reading.rs:182-199`).
+- Neither establishes that a given edge was initialized by a maturation
+  writer. Which existing authority establishes that per-edge condition is not
+  decided. No new bit, sidecar or owner is implied.
 
 ## Search space and caveats
 
@@ -120,6 +172,7 @@ tests. `Option<Maturation3>` appears only in
 ## Open
 
 Migrating these sites is `ISS-SIX-DECISIONS-NOT-EXECUTED-WIRE50-ISA-LEGACY`
-(Linear EXO-146). Files in the halfka/NNUE (`halfka-feature-index`,
+(Linear EXO-146). The `novelty_wisdom()` doc comment (0 = not on the ladder,
+1 = Staunen … 7 = wisdom) is an implementation divergence; WIRE-50 A governs. Files in the halfka/NNUE (`halfka-feature-index`,
 `nnue-dr64-probe`), planner NARS cache and `deepnsm-v2` areas belong to other
 active work; any change there goes through EXO-50 first.

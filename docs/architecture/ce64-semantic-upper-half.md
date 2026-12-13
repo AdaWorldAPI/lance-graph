@@ -25,7 +25,7 @@ as current behaviour and the diagram's name as a proposed interpretation.
 | 40..42 | Pearl ladder: asks the causal question | `CausalMask` (`pearl.rs`): `SO` association, `PO` intervention, `SPO` counterfactual, `SP` confounder detection, plus the marginals `None`, `O`, `P`, `S` | same. The diagram's "ablation" row has no mask of its own: ablation is the counterfactual edit (a cut), as the diagram's reasoning loop also says |
 | 43..45 | orientation / syntax: which way the relation is read | `orientation()` → `Orientation` (`orientation.rs`): 0 `Core`, then the seven Haspelmath dative-map functions (Direction, Recipient, Experiencer, Purpose, Beneficiary, Predicative possessor, External possessor) | same (D-CGW-1). The old S/P/O "pathological" sign triad was removed: nothing in production wrote it. A Moore lane writes `Core`; its direction is its slot and polarity |
 | 46..49 | activation i4: +7 excitation … −8 inhibition | canonical: `activation()` / `with_activation()` (signed i4, −8…+7, semantic pressure). These alias `inference_mantissa()` / `with_inference_mantissa()`, so the legacy reading (sign = chain direction, magnitude = NARS rule index; +6 Intervention, −6 Counterfactual) still reads the same bits, and most writers still use it | same meaning since 2026-10-17 (C40). The code has the canonical accessor; it does not yet keep legacy opcode readers away from activation-written edges. See § Current governing interpretation |
-| 50..52 | entropy / novelty: how unresolved or surprising | canonical: `novelty_wisdom()` / `with_novelty_wisdom()` (the Staunen → Wisdom maturation rung, 0…7). These read the same three bits as the legacy `plasticity()` / `set_plasticity()` (`PlasticityState`: one bit per S, P, O plane), which most writers still use | same meaning since 2026-10-20 (WIRE-50 A). The presence condition WIRE-50 requires is not built, and the rung order in code differs from the ruling (see § Current governing interpretation) |
+| 50..52 | entropy / novelty: how unresolved or surprising | canonical: the eight-stage maturation code of WIRE-50 A (7 Staunen / Astonishment … 0 Wisdom), presence outside the field. Code: `novelty_wisdom()` / `with_novelty_wisdom()` read the same three bits as the legacy `plasticity()` / `set_plasticity()` (`PlasticityState`: one flag per S, P, O plane), which most writers still use | same meaning since 2026-10-20 (WIRE-50 A). The `novelty_wisdom()` doc (0 = not on the ladder, 1 = Staunen … 7 = wisdom) diverges from the decision; see § Current governing interpretation |
 | 53..58 | belief-state update: witness / G breadcrumb | `w_slot()`: the thought-git lane, `lance_graph_contract::thought_lane::ThoughtLane`. 0 = main (the givens, thought-git W0), 1..=63 = the live thoughts of thought-git's slot pool. Every live thought owns one edge (`SlotPool::edge`) whose W the pool sets to its lane. The G-slot was dropped in v2 (L-3) | same, since 2026-12-04. The W1 → W2 → W3 history is not stored in the edge: `SlotPool::lineage` reads it from the pool |
 | 59..63 | epistemic state: co-correlation → related / support → candidate → causality | `EpistemicState5 = Topology2 × Certification3`. Certification: 0 Open, 1 Associated, 2 Related, 3 Supports, 4 CausalCandidate, 5 Causes. Topology: Direct, IndirectKnown, IndirectUnknown, Unknown | same ladder. The diagram omits `Open` and the topology coordinate (bits 59..60) |
 
@@ -62,46 +62,97 @@ Three things are kept apart:
 
 ## Current governing interpretation of bits 46..52 (2026-12-13)
 
-**CURRENT-CONTRACT** (decisions of 2026-10-17, C40, and 2026-10-20, WIRE-50 A;
-no new decision here):
+**CURRENT-CONTRACT** (decisions of 2026-10-17, C40 / D-HL-1, and 2026-10-20,
+WIRE-50 A, preserved as decided; nothing here amends them):
 
 - **46..49 = activation**, a signed i4 (−8…+7): semantic pressure on a
-  statement. **50..52 = the Staunen → Wisdom maturation rung**, 0…7: where the
-  statement currently stands.
+  statement. The executing operation belongs to the running thought or a
+  registered behavior and is never reconstructed from this value. The old
+  opcode reading survives only as an explicitly declared legacy ISA reading
+  (D-HL-1); renaming `inference_mantissa` to `activation` at call sites would
+  hide the conflict, not resolve it.
+- **50..52 = eight stages of cognitive maturation**, pyramid order:
+
+  | code | stage |
+  |---|---|
+  | 7 | Staunen / Astonishment |
+  | 6 | Anomaly |
+  | 5 | DogEar |
+  | 4 | Candidates |
+  | 3 | Mechanism |
+  | 2 | Falsification |
+  | 1 | Integration |
+  | 0 | Wisdom |
+
+  Staunen is plasticity in the cognitive sense: openness to discovering and
+  revising an explanation. Wisdom is consolidated, reusable knowledge. This
+  scalar code is **not** the historical three independent S/P/O plasticity
+  flags (`PlasticityState`).
+- **Presence lives outside the three bits.** All eight bit patterns are valid
+  codes under an admitted reading, and a zero-initialized edge does not
+  thereby hold Wisdom. Four cases stay distinct: no admitted maturation
+  reading; admitted code 0 (Wisdom); admitted codes 1..7; the legacy
+  plasticity reading. The typed boundary may express this as
+  `Option<Maturation3>`.
 - Neither field is an arithmetic presence plane, neither names an executing
-  opcode (the operation lives in the running thought, never in the result
-  edge), and neither stands in for the `EpistemicState5` certification in
-  59..63.
-- The physical layout is unchanged: `layout.rs` still calls the shifts
-  `INFER_SHIFT` and `PLAST_SHIFT`, and `_LAYOUT_COVERAGE` still holds.
+  opcode, neither stands in for `EpistemicState5` (59..63): mature knowledge
+  is not epistemic certification. The physical layout is unchanged.
 
 Six things are kept apart for these two fields:
 
 | | 46..49 | 50..52 |
 |---|---|---|
 | physical encoding | 4 bits at `INFER_SHIFT` | 3 bits at `PLAST_SHIFT` |
-| canonical meaning | activation i4 | maturation rung |
+| canonical meaning | activation i4 | eight-stage maturation code |
 | legacy reading | signed inference mantissa / opcode (`inference()`, `Opcode::decode`) | per-plane `PlasticityState` (`plasticity()`) |
-| canonical accessor | `activation()` / `with_activation()` | `novelty_wisdom()` / `with_novelty_wisdom()` |
-| execution mechanics | `isa.rs` decodes the legacy reading for FORWARD / LEARN / SYLLOGIZE | `learn` sets hot/frozen planes |
-| semantic authority | the 2026-10-17 decision | WIRE-50 A (2026-10-20) |
+| canonical accessor | `activation()` / `with_activation()` | `novelty_wisdom()` / `with_novelty_wisdom()` (doc diverges from WIRE-50 A) |
+| execution mechanics | `isa.rs` decodes the legacy reading for FORWARD / LEARN / SYLLOGIZE | `learn` gates S/P/O adoption on the plasticity flags |
+| semantic authority | 2026-10-17 decision, C40 / D-HL-1 | WIRE-50 A, 2026-10-20 |
 
 **The accessors exist; the migration does not.** The canonical accessors are
 aliases over the same bits as the legacy ones (`edge.rs`: `activation()`
-returns `self.inference_mantissa()`), so the reading is chosen only by which
-accessor a caller names. Nothing records which reading wrote an edge, and no
-declared legacy reader exists. On 2026-12-13 one production site writes the
-canonical readings (`deepnsm-v2/src/wire.rs`); the legacy readers and writers
-are listed in `.claude/board/entries/2026-12-13-ce64-46-52-legacy-reader-inventory.md`.
-That migration is tracked as `ISS-SIX-DECISIONS-NOT-EXECUTED-WIRE50-ISA-LEGACY`.
+returns `self.inference_mantissa()`). Nothing records which reading wrote an
+edge, and no declared legacy reader exists. The inventory, with each site
+classified, is
+`.claude/board/entries/2026-12-13-ce64-46-52-legacy-reader-inventory.md`;
+the migration is `ISS-SIX-DECISIONS-NOT-EXECUTED-WIRE50-ISA-LEGACY`.
 
-**Two points this document records but does not decide:**
+**Implementation divergences (not authority):**
 
-- WIRE-50 A orders the rung 7 = Astonishment … 0 = Wisdom. The doc comment on
-  `novelty_wisdom()` says 0 = not on the ladder, 1 = Staunen … 7 = wisdom.
-- WIRE-50 A requires presence outside the three bits (`Option<Maturation3>` at
-  the typed boundary, a raw zero never meaning Wisdom). The code reserves 0
-  inside the field instead.
+- The `novelty_wisdom()` doc comment reads 0 = not on the ladder, 1 = Staunen
+  … 7 = wisdom, and reserves 0 inside the field. WIRE-50 A governs.
+- `deepnsm-v2/src/wire.rs` writes a seven-step corroboration counter (rung 1
+  on first sighting, +1 per resolved, admitted, positively balanced
+  observation). It is not the eight-stage codebook: its steps are not earned
+  by the codebook's conditions (Mechanism needs an executed hydration,
+  Falsification a discriminating test, Wisdom an ablation with impact), so it
+  cannot be converted by reversing its value.
+- A legacy `PlasticityState` value is not evidence that any maturation stage
+  was earned: `ALL_HOT` is not admitted Staunen, `ALL_FROZEN` (0b000) is not
+  admitted Wisdom.
+
+**Existing witnesses (reuse, do not rebuild):**
+`crates/lance-graph-planner/tests/maturation_ladder.rs` (D-MATURATION3-0,
+EXPERIMENTAL) holds the codebook, the one transition `mature` (moves only on
+an executed result; repeated passes are not progress; a forward result never
+moves a state backward; only a violation reopens), lineage and self-support
+guards, the T1 field-isolation test, and a reader that refuses every existing
+`EdgeProvenance`. D-CE64-STAUNEN-0
+(`entries/2026-10-07-ce64-staunen-0-surprisal-scheduler.md`) measured that
+writing another meaning into 50..52 changes what `CausalEdge64::learn` does.
+
+**OPEN: how presence is realized.** No new bit, sidecar or owner is implied.
+The existing mechanisms establish only part of it:
+
+- A class-level declaration keyed `(classid, rail)` (the pattern of
+  `BandDeclarations` / `Epi5Declarations` in `lance-graph-contract`) can
+  establish that a class uses the maturation vocabulary.
+- `EdgeProvenance` is a caller assertion of the layout epoch, explicitly never
+  an inference from the bits, and is not stored per edge.
+- Neither establishes that a given edge was initialized by a maturation
+  writer. Which existing authority (a writer provenance at the typed boundary,
+  thought-git lineage, or another) establishes that second condition is not
+  decided here.
 
 ## Open
 
@@ -114,10 +165,10 @@ That migration is tracked as `ISS-SIX-DECISIONS-NOT-EXECUTED-WIRE50-ISA-LEGACY`.
 > interpretation above.
 
 - Bits 43..45 are settled as the orientation (D-CGW-1).
-- Bits 46..52: the canonical meanings are decided; the legacy readers and
-  writers are not migrated and the WIRE-50 presence condition is not built.
-  The rung-order and zero-reservation points above need a ruling before that
-  migration.
+- Bits 46..52: the canonical meanings are decided (WIRE-50 A governs the
+  code order and presence). The legacy readers and writers are not migrated,
+  no declared legacy ISA reading exists, and how per-edge presence is
+  established is an open design question.
 - Where a belief-update history longer than one witness handle lives. It is
   not in the edge.
 

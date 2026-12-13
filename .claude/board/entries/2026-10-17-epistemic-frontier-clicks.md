@@ -61,7 +61,7 @@ entry).
 | O2 | 50..52: plasticity (`learn`) vs novelty → wisdom (`wire`) still needs a ruling |
 
 > ⊘ **2026-12-13 (no new decision):** O2 was ruled on 2026-10-20 (WIRE-50 A:
-> 50..52 = the Staunen → Wisdom maturation rung, presence outside the field;
+> 50..52 = the eight-stage maturation code, 7 Staunen … 0 Wisdom, presence outside the field;
 > `2026-10-20-six-decisions.md` §3). D-HL-1 is still open: `activation()` and
 > `novelty_wisdom()` exist but alias the legacy bits, and no declared legacy
 > reader exists. Remaining readers and writers:
