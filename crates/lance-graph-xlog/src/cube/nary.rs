@@ -21,16 +21,22 @@
 //! [`Cube::materialize_rows`] uses for its join key. Rows with one prefix
 //! form one contiguous bucket. It is built per call and dropped.
 //!
-//! Scope of this step: every column is placed in the cube's one shared map,
-//! so every digit has the same radix `n` (the cube's positions). Placing each
-//! column on its own DR axis, DR64 or DR256, changes only the radix per digit
-//! and is a later step of the plan.
+//! Axes (D-XLOG-NARY-2). [`Cube::add_nary_relation`] places every column in
+//! the cube's one shared map, so every digit has the radix `n`, the cube's
+//! positions. [`Cube::add_nary_relation_on`] places each column on its own
+//! DR axis: a list of the cube's own tiles. A one-tile axis holds the tile's
+//! local position and has the tile's width as its radix (64 for DR64, 256 for
+//! DR256); a several-tile axis holds `ordinal · 256 + local`, the cube's wide
+//! coordinate restricted to the axis, with radix `256 · tiles`. The law's
+//! digit `j` then has weight `Π_{l>j} n_order[l]`. Because an axis is made
+//! of the cube's own tiles, [`Cube::rebase`] and [`Cube::commit`] already
+//! guard every coordinate an axis holds.
 //!
 //! The address law takes `k` lanes as input, so it is not a `lane_law` (which
 //! is single-lane by its own text); it lives here, beside `x · n + y`.
 
 use super::{Cube, CubeRefusal, BLOCK_POSITIONS};
-use lance_graph_dt64::dr::MapTable;
+use lance_graph_dt64::dr::{MapTable, TileId};
 
 /// An n-ary relation in a [`Cube`]; issued by [`Cube::add_nary_relation`].
 pub type NaryId = u32;
@@ -39,6 +45,10 @@ pub type NaryId = u32;
 /// coordinate in the cube's shared map.
 pub(super) struct NaryRel {
     cols: Vec<Vec<u32>>,
+    /// Per column, its axis: `None` for the cube's shared map, otherwise the
+    /// cube tiles the column is placed on, in coordinate order, with the
+    /// axis's radix (fixed: a tile's width does not change under rebase).
+    axes: Vec<Option<(Vec<TileId>, usize)>>,
 }
 
 impl NaryRel {
@@ -48,6 +58,14 @@ impl NaryRel {
 
     fn rows(&self) -> usize {
         self.cols.first().map_or(0, Vec::len)
+    }
+
+    /// Each column's radix; a shared column has the cube's `n`.
+    fn radix(&self, n: usize) -> Vec<usize> {
+        self.axes
+            .iter()
+            .map(|a| a.as_ref().map_or(n, |(_, r)| *r))
+            .collect()
     }
 }
 
@@ -59,10 +77,14 @@ impl NaryRel {
 pub struct CartesianLaw {
     order: Vec<u8>,
     weights: Vec<u64>,
+    /// Each column's radix the weights were computed from; a law is read
+    /// only against a relation whose radices are still these.
+    radix: Vec<usize>,
 }
 
 impl CartesianLaw {
-    fn new(order: &[u8], k: usize, n: usize) -> Result<Self, CubeRefusal> {
+    fn new(order: &[u8], radix: &[usize]) -> Result<Self, CubeRefusal> {
+        let k = radix.len();
         let mut seen = vec![false; k];
         if order.len() != k {
             return Err(CubeRefusal::NaryOrder);
@@ -73,20 +95,24 @@ impl CartesianLaw {
                 _ => return Err(CubeRefusal::NaryOrder),
             }
         }
-        let n = n as u128;
-        // The space holds n^k cells; addresses run 0 .. n^k, so n^k may be
-        // 2^64 exactly and still fit a `u64` address.
-        let cells = (0..k).try_fold(1u128, |acc, _| acc.checked_mul(n));
+        // The space holds Π n_c cells; addresses run 0 .. Π n_c, so the
+        // product may be 2^64 exactly and still fit a `u64` address.
+        let cells = radix
+            .iter()
+            .try_fold(1u128, |acc, &n| acc.checked_mul(n as u128));
         if cells.is_none_or(|c| c > 1u128 << 64) {
             return Err(CubeRefusal::AddressOverflow);
         }
+        // Weights in digit order: digit j weighs the product of the radices
+        // of the digits after it.
         let mut weights = vec![0u64; k];
         let mut w: u128 = 1;
         for j in (0..k).rev() {
             weights[j] = w as u64;
-            w = w.saturating_mul(n);
+            w = w.saturating_mul(radix[usize::from(order[j])] as u128);
         }
         Ok(Self {
+            radix: radix.to_vec(),
             order: order.to_vec(),
             weights,
         })
@@ -100,11 +126,15 @@ impl CartesianLaw {
     /// The address of the first `p` digits of a row whose columns hold
     /// `coords` (indexed by column, not by digit), as a number of `p` digits.
     fn prefix_address(&self, coords: impl Fn(usize) -> u32, p: usize) -> u64 {
-        let k = self.order.len();
+        // A p-digit prefix drops digits p.., so digit j weighs the product
+        // of the radices of digits j+1 .. p: its full weight divided by the
+        // weight of the last prefix digit (an exact division, the weights
+        // are products of the same radices).
+        let unit = self.weights[p - 1];
         let mut a: u64 = 0;
         for j in 0..p {
             let x = u64::from(coords(usize::from(self.order[j])));
-            a += x * self.weights[k - p + j];
+            a += x * (self.weights[j] / unit);
         }
         a
     }
@@ -183,20 +213,89 @@ impl Cube {
                 found: arity,
             });
         }
+        check_row_count(rows.len())?;
         let mut cols = vec![Vec::with_capacity(rows.len()); arity];
         for row in rows {
-            if row.len() != arity {
-                return Err(CubeRefusal::Arity {
-                    expected: arity,
-                    found: row.len(),
-                });
-            }
+            check_row(row, arity)?;
             for (c, &id) in row.iter().enumerate() {
                 cols[c].push(self.coord(table, id)?);
             }
         }
-        self.naries.push(NaryRel { cols });
+        self.naries.push(NaryRel {
+            cols,
+            axes: vec![None; arity],
+        });
         Ok((self.naries.len() - 1) as NaryId)
+    }
+
+    /// Add an n-ary relation whose column `c` is placed on its own axis
+    /// `axes[c]`: a non-empty list of distinct tiles of this cube (see the
+    /// module docs; refused as [`CubeRefusal::NaryAxis`] otherwise). An id is
+    /// placed once on its column's axis, under the cube's frame: a one-tile
+    /// axis by that tile's map (an id outside it is [`CubeRefusal::Domain`]),
+    /// a several-tile axis by [`MapTable::locate`] over the axis's tiles (an
+    /// id held by none or by two is [`CubeRefusal::Locate`]).
+    pub fn add_nary_relation_on(
+        &mut self,
+        table: &MapTable,
+        axes: &[&[TileId]],
+        rows: &[&[u32]],
+    ) -> Result<NaryId, CubeRefusal> {
+        let arity = axes.len();
+        if arity == 0 || arity > usize::from(u8::MAX) {
+            return Err(CubeRefusal::Arity {
+                expected: arity,
+                found: arity,
+            });
+        }
+        let mut placed = Vec::with_capacity(arity);
+        for (c, tiles) in axes.iter().enumerate() {
+            let distinct = tiles
+                .iter()
+                .enumerate()
+                .all(|(i, t)| !tiles[..i].contains(t));
+            if tiles.is_empty() || !distinct || !tiles.iter().all(|t| self.tiles.contains(t)) {
+                return Err(CubeRefusal::NaryAxis(c as u8));
+            }
+            let radix = match tiles {
+                [t] => table
+                    .map(&self.frame, *t)
+                    .map_err(CubeRefusal::Map)?
+                    .width()
+                    .positions(),
+                _ => BLOCK_POSITIONS * tiles.len(),
+            };
+            placed.push((tiles.to_vec(), radix));
+        }
+        check_row_count(rows.len())?;
+        let mut cols = vec![Vec::with_capacity(rows.len()); arity];
+        for row in rows {
+            check_row(row, arity)?;
+            for (c, &id) in row.iter().enumerate() {
+                cols[c].push(self.coord_on(table, &placed[c].0, id)?);
+            }
+        }
+        self.naries.push(NaryRel {
+            cols,
+            axes: placed.into_iter().map(Some).collect(),
+        });
+        Ok((self.naries.len() - 1) as NaryId)
+    }
+
+    /// An id's coordinate on an axis of the cube's tiles.
+    fn coord_on(&self, table: &MapTable, tiles: &[TileId], id: u32) -> Result<u32, CubeRefusal> {
+        if let [t] = tiles {
+            let l = table
+                .map(&self.frame, *t)
+                .map_err(CubeRefusal::Map)?
+                .local(u64::from(id))
+                .map_err(CubeRefusal::Domain)?;
+            return Ok(u32::from(l));
+        }
+        let (ordinal, local) = table
+            .locate(&self.frame, tiles, u64::from(id))
+            .map_err(CubeRefusal::Locate)?;
+        Ok(ordinal * BLOCK_POSITIONS as u32 + u32::from(local))
     }
 
     fn nary(&self, rel: NaryId) -> Result<&NaryRel, CubeRefusal> {
@@ -215,10 +314,16 @@ impl Cube {
         Ok(self.nary(rel)?.rows())
     }
 
-    /// The Cartesian address law of `rel`'s columns in `order` over the
-    /// cube's current positions.
+    /// The Cartesian address law of `rel`'s columns in `order`, each digit
+    /// with its column's radix (the cube's current positions for a shared
+    /// column, the axis's otherwise).
     pub fn cartesian_law(&self, rel: NaryId, order: &[u8]) -> Result<CartesianLaw, CubeRefusal> {
-        CartesianLaw::new(order, self.nary(rel)?.arity(), self.n)
+        CartesianLaw::new(order, &self.nary(rel)?.radix(self.n))
+    }
+
+    /// Each column's radix of `rel`.
+    pub fn nary_radix(&self, rel: NaryId) -> Result<Vec<usize>, CubeRefusal> {
+        Ok(self.nary(rel)?.radix(self.n))
     }
 
     /// The cell of row `row` of `rel` under `law`.
@@ -231,6 +336,12 @@ impl Cube {
         let r = self.nary(rel)?;
         if law.order.len() != r.arity() {
             return Err(CubeRefusal::NaryOrder);
+        }
+        // A shared column's radix is the cube's `n`, which `rebase` and a
+        // growing `commit` change: a law computed before would weigh the
+        // digits by the old radix and could give two tuples one address.
+        if law.radix != r.radix(self.n) {
+            return Err(CubeRefusal::StaleLaw);
         }
         if row >= r.rows() {
             return Err(CubeRefusal::NoSuchRow(row));
@@ -251,19 +362,22 @@ impl Cube {
     ) -> Result<NaryGroups, CubeRefusal> {
         self.check_frame(table)?;
         let r = self.nary(rel)?;
-        let law = CartesianLaw::new(order, r.arity(), self.n)?;
+        let radix = r.radix(self.n);
+        let law = CartesianLaw::new(order, &radix)?;
         if prefix == 0 || prefix > r.arity() {
             return Err(CubeRefusal::NaryPrefix(prefix));
         }
         let rows = r.rows();
-        let n = self.n;
         // LSD: the last prefix digit first, so the first digit ends up major.
         let mut perm: Vec<u32> = (0..rows as u32).collect();
         let mut next = vec![0u32; rows];
-        let mut offsets = vec![0u32; n + 1];
+        let mut offsets = Vec::new();
         for j in (0..prefix).rev() {
-            let col = &r.cols[usize::from(order[j])];
-            offsets.iter_mut().for_each(|o| *o = 0);
+            let c = usize::from(order[j]);
+            let col = &r.cols[c];
+            let n = radix[c];
+            offsets.clear();
+            offsets.resize(n + 1, 0u32);
             for &i in &perm {
                 offsets[col[i as usize] as usize + 1] += 1;
             }
@@ -313,19 +427,66 @@ impl Cube {
         self.check_frame(table)?;
         let views = self.views_under(table, &self.frame)?;
         let r = self.nary(rel)?;
-        let key = |x: u32| {
+        // Per column, the views of its axis in axis order: every cube tile
+        // for a shared column, the axis's tiles otherwise. A coordinate is
+        // `ordinal · 256 + local` over those views (a one-tile axis holds a
+        // local below its width, so its ordinal is 0).
+        let at = |t: &TileId| {
+            let i = self
+                .tiles
+                .iter()
+                .position(|x| x == t)
+                .expect("an axis holds cube tiles");
+            &views[i]
+        };
+        let axis_views: Vec<Vec<_>> = r
+            .axes
+            .iter()
+            .map(|a| match a {
+                None => views.iter().collect(),
+                Some((tiles, _)) => tiles.iter().map(at).collect(),
+            })
+            .collect();
+        let key = |c: usize, x: u32| {
             let x = x as usize;
-            views[x / BLOCK_POSITIONS]
+            axis_views[c][x / BLOCK_POSITIONS]
                 .global((x % BLOCK_POSITIONS) as u8)
                 .expect("coordinate placed under this frame")
         };
         let out: Vec<Vec<u64>> = (0..r.rows())
-            .map(|i| r.cols.iter().map(|c| key(c[i])).collect())
+            .map(|i| {
+                r.cols
+                    .iter()
+                    .enumerate()
+                    .map(|(c, col)| key(c, col[i]))
+                    .collect()
+            })
             .collect();
         let mut s = self.stats.get();
         s.rows_materialized += out.len() as u64;
         self.stats.set(s);
         Ok(out)
+    }
+}
+
+/// Row ordinals are `u32` in [`NaryGroups`], so a relation holds at most
+/// `u32::MAX` rows.
+fn check_row_count(rows: usize) -> Result<(), CubeRefusal> {
+    if rows > u32::MAX as usize {
+        Err(CubeRefusal::NaryRows(rows))
+    } else {
+        Ok(())
+    }
+}
+
+fn check_row(row: &[u32], arity: usize) -> Result<(), CubeRefusal> {
+    if row.len() == arity {
+        Ok(())
+    } else {
+        Err(CubeRefusal::Arity {
+            expected: arity,
+            found: row.len(),
+        })
     }
 }
 
@@ -555,15 +716,241 @@ mod tests {
         assert_eq!(cube.nary_arity(9), Err(CubeRefusal::UnknownNary(9)));
     }
 
+    const A: TileId = 10;
+    const B: TileId = 11;
+    const C: TileId = 12;
+
+    /// Three tiles: A is DR64 (ids 1..=40), B and C are DR256 (ids
+    /// 1000..1200 and 2000..2200). Every id is in exactly one tile.
+    fn three_tiles() -> MapTable {
+        let a: Vec<u64> = (1..=40).collect();
+        let b: Vec<u64> = (1000..1200).collect();
+        let c: Vec<u64> = (2000..2200).collect();
+        let mut t = MapTable::new(1, 1);
+        t.advance(
+            1,
+            1,
+            vec![
+                (A, Some(LocalMap::prepare(Width::W64, &a).unwrap())),
+                (B, Some(LocalMap::prepare(Width::W256, &b).unwrap())),
+                (C, Some(LocalMap::prepare(Width::W256, &c).unwrap())),
+            ],
+        );
+        t
+    }
+
+    /// Rows over axes `[A]`, `[B, C]`, `[B]`, with repeats and shared prefixes.
+    fn axis_rows(seed: u64) -> Vec<Vec<u32>> {
+        let mut g = Lcg(seed);
+        let len = 1 + g.next(80);
+        (0..len)
+            .map(|_| {
+                let x = 1 + g.next(5);
+                let y = if g.next(2) == 0 { 1000 } else { 2000 } + g.next(4);
+                let z = 1000 + g.next(3);
+                vec![x, y, z]
+            })
+            .collect()
+    }
+
+    #[test]
+    fn each_column_has_its_axis_radix_and_the_law_reads_it() {
+        let t = three_tiles();
+        let mut cube = Cube::new_tiled(&t, &t.seal(), &[A, B, C], &[]).unwrap();
+        let rows = axis_rows(1);
+        let id = cube
+            .add_nary_relation_on(&t, &[&[A], &[B, C], &[B]], &refs(&rows))
+            .unwrap();
+        // DR64 tile, two DR256 tiles, one DR256 tile.
+        assert_eq!(cube.nary_radix(id).unwrap(), vec![64, 512, 256]);
+        let law = cube.cartesian_law(id, &[0, 1, 2]).unwrap();
+        let frame = t.seal();
+        for (i, r) in rows.iter().enumerate() {
+            // The oracle places each id itself, independently of the cube.
+            let x = u64::from(t.map(&frame, A).unwrap().local(u64::from(r[0])).unwrap());
+            let (o, l) = t.locate(&frame, &[B, C], u64::from(r[1])).unwrap();
+            let y = u64::from(o) * 256 + u64::from(l);
+            let z = u64::from(t.map(&frame, B).unwrap().local(u64::from(r[2])).unwrap());
+            assert_eq!(
+                cube.nary_address(id, &law, i).unwrap(),
+                x * 512 * 256 + y * 256 + z
+            );
+        }
+        // Another order weighs the digits by their own radices.
+        let law = cube.cartesian_law(id, &[2, 0, 1]).unwrap();
+        let r = &rows[0];
+        let x = u64::from(t.map(&frame, A).unwrap().local(u64::from(r[0])).unwrap());
+        let (o, l) = t.locate(&frame, &[B, C], u64::from(r[1])).unwrap();
+        let y = u64::from(o) * 256 + u64::from(l);
+        let z = u64::from(t.map(&frame, B).unwrap().local(u64::from(r[2])).unwrap());
+        assert_eq!(
+            cube.nary_address(id, &law, 0).unwrap(),
+            z * 64 * 512 + x * 512 + y
+        );
+    }
+
+    #[test]
+    fn axis_buckets_and_egress_equal_the_oracle() {
+        let orders: [[u8; 3]; 3] = [[0, 1, 2], [1, 2, 0], [2, 1, 0]];
+        let mut multi = 0;
+        for seed in 0..30 {
+            let t = three_tiles();
+            let mut cube = Cube::new_tiled(&t, &t.seal(), &[A, B, C], &[]).unwrap();
+            let rows = axis_rows(seed);
+            let id = cube
+                .add_nary_relation_on(&t, &[&[A], &[B, C], &[B]], &refs(&rows))
+                .unwrap();
+            let want: Vec<Vec<u64>> = rows
+                .iter()
+                .map(|r| r.iter().map(|&x| u64::from(x)).collect())
+                .collect();
+            assert_eq!(cube.materialize_nary(&t, id).unwrap(), want, "seed {seed}");
+            for order in &orders {
+                for p in 1..=3 {
+                    let mut oracle: BTreeMap<Vec<u32>, Vec<u32>> = BTreeMap::new();
+                    for (i, r) in rows.iter().enumerate() {
+                        let key: Vec<u32> = order[..p].iter().map(|&c| r[c as usize]).collect();
+                        oracle.entry(key).or_default().push(i as u32);
+                    }
+                    let g = cube.nary_groups(&t, id, order, p).unwrap();
+                    let mut got: Vec<Vec<u32>> = (0..g.len())
+                        .map(|b| g.bucket(b).unwrap().1.to_vec())
+                        .collect();
+                    let mut want: Vec<Vec<u32>> = oracle.into_values().collect();
+                    got.sort();
+                    want.sort();
+                    assert_eq!(got, want, "seed {seed} order {order:?} p {p}");
+                    multi += got.iter().filter(|b| b.len() > 1).count();
+                }
+            }
+        }
+        assert!(multi > 100, "{multi}");
+    }
+
+    #[test]
+    fn dr64_and_dr256_axes_give_the_same_answers() {
+        // The same 40 ids on a DR64 tile and on a DR256 tile.
+        let ids: Vec<u64> = (1..=40).collect();
+        let mut t = MapTable::new(1, 1);
+        t.advance(
+            1,
+            1,
+            vec![
+                (A, Some(LocalMap::prepare(Width::W64, &ids).unwrap())),
+                (B, Some(LocalMap::prepare(Width::W256, &ids).unwrap())),
+            ],
+        );
+        let mut g = Lcg(9);
+        let rows: Vec<Vec<u32>> = (0..60)
+            .map(|_| (0..3).map(|_| 1 + g.next(6)).collect())
+            .collect();
+        let buckets = |tile: TileId| {
+            let mut cube = Cube::new(&t, &t.seal(), tile, &[]).unwrap();
+            let id = cube
+                .add_nary_relation_on(&t, &[&[tile], &[tile], &[tile]], &refs(&rows))
+                .unwrap();
+            let radix = cube.nary_radix(id).unwrap();
+            let g = cube.nary_groups(&t, id, &[0, 1, 2], 2).unwrap();
+            let mut b: Vec<Vec<u32>> = (0..g.len())
+                .map(|x| g.bucket(x).unwrap().1.to_vec())
+                .collect();
+            b.sort();
+            (radix, cube.nary_support(&t, id).unwrap(), b)
+        };
+        let (r64, s64, b64) = buckets(A);
+        let (r256, s256, b256) = buckets(B);
+        assert_eq!((r64, r256), (vec![64; 3], vec![256; 3]));
+        assert_eq!(s64, s256);
+        assert_eq!(b64, b256);
+    }
+
+    #[test]
+    fn bad_axes_are_refused() {
+        let t = three_tiles();
+        let mut cube = Cube::new_tiled(&t, &t.seal(), &[A, B], &[]).unwrap();
+        let row: &[u32] = &[1, 1000];
+        assert_eq!(
+            cube.add_nary_relation_on(&t, &[&[A], &[C]], &[row]),
+            Err(CubeRefusal::NaryAxis(1)),
+            "C is not one of the cube's tiles"
+        );
+        assert_eq!(
+            cube.add_nary_relation_on(&t, &[&[], &[B]], &[row]),
+            Err(CubeRefusal::NaryAxis(0))
+        );
+        assert_eq!(
+            cube.add_nary_relation_on(&t, &[&[A], &[B, B]], &[row]),
+            Err(CubeRefusal::NaryAxis(1))
+        );
+        assert!(matches!(
+            cube.add_nary_relation_on(&t, &[&[A], &[A]], &[row]),
+            Err(CubeRefusal::Domain(_))
+        ));
+        assert!(matches!(
+            cube.add_nary_relation_on(&t, &[&[A, B], &[B]], &[&[2000, 1000][..]]),
+            Err(CubeRefusal::Locate(_))
+        ));
+        assert_eq!(
+            cube.add_nary_relation_on(&t, &[&[A], &[B]], &[&[1][..]]),
+            Err(CubeRefusal::Arity {
+                expected: 2,
+                found: 1
+            })
+        );
+    }
+
+    #[test]
+    fn a_law_from_before_the_map_grew_is_refused() {
+        // A two-id map, so the shared radix is 2.
+        let small: Vec<u64> = vec![10, 11];
+        let mut t = MapTable::new(1, 1);
+        t.advance(
+            1,
+            1,
+            vec![(TILE, Some(LocalMap::prepare(Width::W256, &small).unwrap()))],
+        );
+        let before = t.seal();
+        let mut cube = Cube::new(&t, &before, TILE, &[]).unwrap();
+        let id = cube.add_nary_relation(&t, 2, &[&[10, 11][..]]).unwrap();
+        let old = cube.cartesian_law(id, &[0, 1]).unwrap();
+        assert_eq!(cube.nary_address(id, &old, 0).unwrap(), 1);
+        // Grow the map to three ids; the radix becomes 3.
+        let grown: Vec<u64> = vec![10, 11, 12];
+        t.advance(
+            2,
+            2,
+            vec![(TILE, Some(LocalMap::prepare(Width::W256, &grown).unwrap()))],
+        );
+        let after = t.seal();
+        cube.rebase(&t, &after).unwrap();
+        assert_eq!(cube.nary_radix(id).unwrap(), vec![3, 3]);
+        assert_eq!(cube.nary_address(id, &old, 0), Err(CubeRefusal::StaleLaw));
+        let new = cube.cartesian_law(id, &[0, 1]).unwrap();
+        assert_eq!(cube.nary_address(id, &new, 0).unwrap(), 1);
+        // A law is checked by its radices, so another relation with the same
+        // radices reads under it.
+        let three = cube.add_nary_relation(&t, 2, &[&[12, 10][..]]).unwrap();
+        assert_eq!(cube.nary_address(three, &new, 0).unwrap(), 2 * 3);
+    }
+
+    #[test]
+    fn a_row_count_past_u32_is_refused() {
+        assert_eq!(check_row_count(u32::MAX as usize), Ok(()));
+        assert_eq!(
+            check_row_count(u32::MAX as usize + 1),
+            Err(CubeRefusal::NaryRows(u32::MAX as usize + 1))
+        );
+    }
+
     #[test]
     fn a_space_past_two_to_the_sixty_four_is_refused() {
         // 256^8 = 2^64 cells fit a u64 address exactly; 257^8 does not.
-        assert!(CartesianLaw::new(&[0, 1, 2, 3, 4, 5, 6, 7], 8, 256).is_ok());
+        assert!(CartesianLaw::new(&[0, 1, 2, 3, 4, 5, 6, 7], &[256; 8]).is_ok());
         assert_eq!(
-            CartesianLaw::new(&[0, 1, 2, 3, 4, 5, 6, 7], 8, 257),
+            CartesianLaw::new(&[0, 1, 2, 3, 4, 5, 6, 7], &[257; 8]),
             Err(CubeRefusal::AddressOverflow)
         );
-        let top = CartesianLaw::new(&[0, 1, 2, 3, 4, 5, 6, 7], 8, 256).unwrap();
+        let top = CartesianLaw::new(&[0, 1, 2, 3, 4, 5, 6, 7], &[256; 8]).unwrap();
         assert_eq!(top.address(&[255; 8]), u64::MAX);
     }
 }

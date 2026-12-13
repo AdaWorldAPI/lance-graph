@@ -6,7 +6,7 @@ Plan: `.claude/plans/xlog-nary-dr-presence-v1.md` (merged #2361). Linear: EXO-37
 |---|---|---|
 | D-XLOG-NARY-0 | Design: k key lanes at one ordinal, Cartesian law address, trie withdrawn | Shipped (#2361, merged `627fde2`), docs only |
 | D-XLOG-NARY-1 | Cube n-ary relation, `CartesianLaw`, per-call prefix groups; `k = 2` equals `x · n + y` | In PR: `lance-graph-xlog/src/cube/nary.rs`, 8 tests, 4 disable runs red; one shared map for every column |
-| D-XLOG-NARY-2 | Per-column DR64/DR256 axes; xlog-cube admits n-ary heads | Queued |
+| D-XLOG-NARY-2 | Per-column DR64/DR256 axes; xlog-cube admits n-ary heads | In PR (part A, axes): `add_nary_relation_on`, 4 tests, 3 disable runs red; part B (xlog-cube) queued on part A merging |
 | D-XLOG-NARY-3 | Recursion over n-ary heads (semi-naive delta per row presence) | Queued |
 | D-XLOG-NARY-4 | DR64 vs DR256 measurement on the corpus | Queued |
 
