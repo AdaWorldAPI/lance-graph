@@ -26,6 +26,11 @@
 //! b1 = 1, …, h8 = 63; colours White = 0, Black = 1; piece codes
 //! `colour · 8 + kind`, kinds pawn = 1, knight = 2, bishop = 3, rook = 4,
 //! queen = 5, king = 6.
+//!
+//! [`accumulate`] wires the index to the `i16` feature accumulator over a
+//! borrowed weight table.
+
+pub mod accumulate;
 
 /// Squares per plane.
 const SQUARES: u32 = 64;
