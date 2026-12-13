@@ -144,7 +144,16 @@ no rule (empty head; rung `observed` or `compiled`). Columns: file, literal
 index, head, rung, host_loop, oracle, xlog_ref, nonempty_seeds, reason,
 datafrog, datafrog_reason, reference, reference_nonempty, reference_reason,
 route (empty, `set` or `reach`).
-The census is committed as `census-0e36e3d.tsv` (2026-12-13). It was taken at XLOG
+The census is committed as `census-2bcb918.tsv` (2026-12-13). It was taken at XLOG
+`2bcb918` (xlog#20: `xlog-cube` holds heads wider than two as cube n-ary relations,
+`Cube::add_nary_relation`, lance-graph#2362). Against `census-0e36e3d.tsv` (below, now in git
+history), all 49 refused-on-data rules now agree with the oracle (`tri`, `echo`, `cyc`,
+`clique5` and their SCCs): 243 rules, 171 oracle-agrees, 72 refused, 0 refused-on-data, 0
+oracle-disagrees; Datafrog agrees on all 171. These 49 run with the host loop (`host_loop` true).
+One refused rule (`local_order`) changed only its reason, to the new `WideAtom` refusal. Routes
+unchanged (29 set, 2 reach).
+
+The previous census, `census-0e36e3d.tsv` (2026-12-13). It was taken at XLOG
 `0e36e3d` (xlog#19: `xlog-cube` keeps no second copy of the cube's relations; a single-relation
 body reads the cube through `Cube::materialize_view`, lance-graph#2355). Apart from the revision
 label it is byte-identical to `census-b64dfb4.tsv` (below, now in git history), row for row in

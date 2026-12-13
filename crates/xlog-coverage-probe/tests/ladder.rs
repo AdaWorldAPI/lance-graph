@@ -222,18 +222,20 @@ fn an_agreement_over_only_empty_answers_is_not_oracle_agrees() {
 }
 
 /// A recursive SCC with a ternary member (shape from
-/// test_cross_mode_determinism.rs literal 1). Over empty bases the seed delta
-/// is empty, the loop ends before a ternary row is stored, and admission
-/// reports the rules as ran; over non-empty bases the cube refuses them. The
-/// census must not count them as admitted.
+/// test_cross_mode_determinism.rs literal 1). Until xlog#20 the cube held only
+/// binary relations, so over non-empty bases it refused these rules and this
+/// test pinned them as refused-on-data. The cube now holds wide heads as n-ary
+/// relations, so they are judged over data and agree with the oracle. No
+/// census fixture is refused only over data any more; the refused-on-data
+/// rung has no witness here (open item on the board entry).
 #[test]
-fn a_rule_refused_only_over_data_is_refused_on_data() {
+fn a_ternary_recursive_scc_is_judged_over_data() {
     let src = "tri(X,Y,Z) :- e(X,Y), e(Y,Z), e(Z,X). echo(X,Y,Z) :- tri(X,Y,Z). tri(X,Y,Z) :- echo(X,Y,Z).";
     let rec = reconcile(src, &DEFAULT_SEEDS);
     assert!(!rec.rules.is_empty(), "{rec:?}");
     for r in &rec.rules {
-        assert_eq!(r.rung, Rung::RefusedOnData, "{r:?}");
-        assert!(r.reason.contains("non-empty bases"), "{r:?}");
+        assert_eq!(r.rung, Rung::OracleAgrees, "{r:?}");
+        assert!(r.nonempty_seeds > 0, "{r:?}");
     }
 }
 
