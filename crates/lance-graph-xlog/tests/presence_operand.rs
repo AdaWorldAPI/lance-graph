@@ -328,3 +328,177 @@ fn a_semi_naive_fixpoint_over_presence_equals_the_naive_one() {
     }
     assert!(multi_round > 5, "the fixtures recurse: {multi_round}");
 }
+
+// ---------------------------------------------------------------------------
+// Coordinate domain: frame issue AND tile.
+//
+// One frame can hold several tiles of equal size. A plane's rows index one
+// tile's local positions, so a plane from another tile of the same frame is
+// another coordinate domain even though its frame and extent match.
+// ---------------------------------------------------------------------------
+
+const TILE_A: TileId = 0;
+const TILE_B: TileId = 1;
+const SIDE: u32 = 12;
+
+/// Tile A's ids are `100 + x`, tile B's `9000 + 5x`: the same local
+/// positions name different global identities.
+fn id_a(x: u32) -> u32 {
+    100 + x
+}
+fn id_b(x: u32) -> u32 {
+    9000 + 5 * x
+}
+
+/// One frame over two tiles of `SIDE` positions each, and one cube on each
+/// tile over the same local edge pattern `x -> x + 1`.
+fn two_tiles() -> (MapTable, Cube, Cube) {
+    let a: Vec<u64> = (0..SIDE).map(|x| u64::from(id_a(x))).collect();
+    let b: Vec<u64> = (0..SIDE).map(|x| u64::from(id_b(x))).collect();
+    let mut t = MapTable::new(1, 1);
+    t.advance(
+        1,
+        1,
+        vec![
+            (TILE_A, Some(LocalMap::prepare(Width::W256, &a).unwrap())),
+            (TILE_B, Some(LocalMap::prepare(Width::W256, &b).unwrap())),
+        ],
+    );
+    let frame = t.seal();
+    let ea: Vec<(u32, u32)> = (0..SIDE - 1).map(|x| (id_a(x), id_a(x + 1))).collect();
+    let eb: Vec<(u32, u32)> = (0..SIDE - 1).map(|x| (id_b(x), id_b(x + 1))).collect();
+    let ca = Cube::new(&t, &frame, TILE_A, &[&ea]).unwrap();
+    let cb = Cube::new(&t, &frame, TILE_B, &[&eb]).unwrap();
+    (t, ca, cb)
+}
+
+/// The fixture is what the tests below need it to be: one frame issue, equal
+/// extents, the same local pattern, and different global identities.
+#[test]
+fn the_two_tile_fixture_shares_frame_extent_and_pattern_but_not_identity() {
+    let (t, ca, cb) = two_tiles();
+    let pa = plane_of(&ca, &t, 0);
+    let pb = plane_of(&cb, &t, 0);
+    assert_eq!(pa.positions(), pb.positions());
+    assert_eq!(pa.rows(), pb.rows(), "same local pattern");
+    assert_ne!(pa.tile(), pb.tile());
+    let frame = t.seal();
+    let ga = t.map(&frame, TILE_A).unwrap().globals().to_vec();
+    let gb = t.map(&frame, TILE_B).unwrap().globals().to_vec();
+    assert_eq!(ga.len(), gb.len());
+    assert!(
+        ga.iter().zip(&gb).all(|(a, b)| a != b),
+        "local x names different ids"
+    );
+}
+
+/// FAILS IF: a plane from another tile of the same frame, at equal extent and
+/// with the same local pattern, is read as an operand or combined, instead of
+/// refused before anything is read or changed.
+#[test]
+fn a_plane_from_another_tile_of_the_same_frame_is_refused() {
+    let (t, ca, cb) = two_tiles();
+    let rest = [Atom {
+        rel: 0,
+        vars: [1, 2],
+    }];
+    let own = plane_of(&ca, &t, 0);
+    let foreign = plane_of(&cb, &t, 0);
+
+    // Same tile and frame: admitted.
+    let p = [PresenceAtom {
+        plane: &own,
+        vars: [0, 1],
+    }];
+    let ans = ca
+        .body_pair_over(&t, &rest, &p, 3, &[], &[], [0, 2])
+        .unwrap();
+    assert!(!ans.is_empty(), "the admitted path answers something");
+    assert!(ca
+        .materialize_witnesses_over(&t, &rest, &p, 3, &[], &[])
+        .is_ok());
+
+    // Another tile: refused as an operand and at egress.
+    let before = ca.stats().operands_prepared;
+    let p = [PresenceAtom {
+        plane: &foreign,
+        vars: [0, 1],
+    }];
+    assert_eq!(
+        ca.body_pair_over(&t, &rest, &p, 3, &[], &[], [0, 2])
+            .unwrap_err(),
+        BodyRefusal::ForeignAnswer
+    );
+    assert_eq!(
+        ca.materialize_witnesses_over(&t, &rest, &p, 3, &[], &[])
+            .unwrap_err(),
+        BodyRefusal::ForeignAnswer
+    );
+    assert_eq!(
+        ca.stats().operands_prepared,
+        before,
+        "refused before preparing"
+    );
+
+    // Another tile: refused by both plane updates, destination unchanged.
+    let mut dst = own.clone();
+    assert_eq!(dst.or_assign(&foreign), Err(BodyRefusal::ForeignAnswer));
+    assert_eq!((dst.rows(), dst.pairs()), (own.rows(), own.pairs()));
+    assert_eq!(dst.andnot_assign(&foreign), Err(BodyRefusal::ForeignAnswer));
+    assert_eq!((dst.rows(), dst.pairs()), (own.rows(), own.pairs()));
+
+    // Same tile: both updates admitted, and andnot actually clears.
+    dst.andnot_assign(&own).unwrap();
+    assert!(dst.is_empty());
+    dst.or_assign(&own).unwrap();
+    assert_eq!(dst.rows(), own.rows());
+}
+
+/// FAILS IF: a plane from another frame, or one taken before the cube was
+/// rebased onto a newer frame, is combined or read; a refused update changes
+/// its destination.
+#[test]
+fn foreign_and_stale_frames_are_refused_and_leave_the_destination_unchanged() {
+    let (mut t, mut ca, _) = two_tiles();
+    let rest = [Atom {
+        rel: 0,
+        vars: [1, 2],
+    }];
+    let own = plane_of(&ca, &t, 0);
+
+    // Foreign frame: another table, same tile id and extent.
+    let (t2, ca2, _) = two_tiles();
+    let foreign = plane_of(&ca2, &t2, 0);
+    let mut dst = own.clone();
+    assert_eq!(dst.or_assign(&foreign), Err(BodyRefusal::ForeignAnswer));
+    assert_eq!(dst.andnot_assign(&foreign), Err(BodyRefusal::ForeignAnswer));
+    assert_eq!((dst.rows(), dst.pairs()), (own.rows(), own.pairs()));
+
+    // Stale frame: the table re-seals, the cube rebases, the old plane is
+    // refused by the rebased cube.
+    t.advance(1, 1, vec![]);
+    let fresh = t.seal();
+    ca.rebase(&t, &fresh).unwrap();
+    let p = [PresenceAtom {
+        plane: &own,
+        vars: [0, 1],
+    }];
+    assert_eq!(
+        ca.body_pair_over(&t, &rest, &p, 3, &[], &[], [0, 2])
+            .unwrap_err(),
+        BodyRefusal::ForeignAnswer
+    );
+    let current = plane_of(&ca, &t, 0);
+    let mut dst = current.clone();
+    assert_eq!(dst.or_assign(&own), Err(BodyRefusal::ForeignAnswer));
+    assert_eq!(dst.andnot_assign(&own), Err(BodyRefusal::ForeignAnswer));
+    assert_eq!((dst.rows(), dst.pairs()), (current.rows(), current.pairs()));
+    // The current plane is read.
+    let p = [PresenceAtom {
+        plane: &current,
+        vars: [0, 1],
+    }];
+    assert!(ca
+        .body_pair_over(&t, &rest, &p, 3, &[], &[], [0, 2])
+        .is_ok());
+}

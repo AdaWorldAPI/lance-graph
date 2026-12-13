@@ -36,7 +36,7 @@
 //! built per call, as [`Cube::reach`] builds its edge rows), at most
 //! [`MAX_BODY_VARS`] variables, no repeated variable inside one atom.
 
-use lance_graph_dt64::dr::{Frame, MapTable, PairDir};
+use lance_graph_dt64::dr::{Frame, MapTable, PairDir, TileId};
 use ndarray::simd::{mask_and, mask_or_assign, mask_ternlog_popcount, ternlog, U64x4};
 
 use super::{Cube, CubeRefusal, RelId, SetExpr};
@@ -815,8 +815,8 @@ impl Cube {
     /// # Errors
     ///
     /// As [`Cube::body_answer_restricted`]; [`BodyRefusal::ForeignAnswer`]
-    /// when a plane was taken under another frame issue or over another
-    /// extent.
+    /// when a plane was taken under another frame issue, from another tile
+    /// or over another extent.
     pub fn materialize_witnesses_over(
         &self,
         table: &MapTable,
@@ -851,9 +851,11 @@ impl Cube {
 /// body as presence over the tile's local positions. Row `x` (`words` words)
 /// holds the `v` positions that occur in a witness with `u` at `x`.
 ///
-/// The answer keeps the frame issue it was taken under, as [`Closure`]
-/// reuse does: two answers combine only when their positions are one
-/// coordinate domain.
+/// The answer keeps the coordinate domain it was taken in: the frame issue,
+/// as [`Closure`] reuse does, and the tile whose local positions its rows
+/// index. One frame can hold several tiles of equal size, so frame and
+/// extent alone do not name the domain. Two answers combine, and an answer
+/// is read as an operand, only within one domain.
 ///
 /// [`Closure`]: super::Closure
 #[derive(Clone, Debug)]
@@ -863,6 +865,7 @@ pub struct PairAnswer {
     rows: Vec<u64>,
     pairs: u64,
     frame: Frame,
+    tile: TileId,
 }
 
 impl PairAnswer {
@@ -901,9 +904,10 @@ impl PairAnswer {
     /// # Errors
     ///
     /// [`BodyRefusal::ForeignAnswer`] when `other` was taken under another
-    /// frame issue or over another extent; `self` is left unchanged.
+    /// frame issue, from another tile or over another extent; `self` is left
+    /// unchanged.
     pub fn or_assign(&mut self, other: &PairAnswer) -> Result<(), BodyRefusal> {
-        if self.positions != other.positions || !self.frame.same_issue(&other.frame) {
+        if !self.same_domain(other) {
             return Err(BodyRefusal::ForeignAnswer);
         }
         mask_or_assign(&mut self.rows, &other.rows);
@@ -921,7 +925,7 @@ impl PairAnswer {
     /// [`BodyRefusal::ForeignAnswer`], as [`PairAnswer::or_assign`]; `self`
     /// is left unchanged.
     pub fn andnot_assign(&mut self, other: &PairAnswer) -> Result<(), BodyRefusal> {
-        if self.positions != other.positions || !self.frame.same_issue(&other.frame) {
+        if !self.same_domain(other) {
             return Err(BodyRefusal::ForeignAnswer);
         }
         for (a, &b) in self.rows.iter_mut().zip(&other.rows) {
@@ -935,12 +939,28 @@ impl PairAnswer {
     pub fn is_empty(&self) -> bool {
         self.pairs == 0
     }
+
+    /// The tile whose local positions the rows index.
+    pub fn tile(&self) -> TileId {
+        self.tile
+    }
+
+    /// Whether the answer's coordinates are positions of `tile` under the
+    /// frame issue `frame`, over `positions` positions per axis.
+    fn in_domain(&self, frame: &Frame, tile: TileId, positions: usize) -> bool {
+        self.tile == tile && self.positions == positions && self.frame.same_issue(frame)
+    }
+
+    /// Whether `other` was taken in this answer's coordinate domain.
+    fn same_domain(&self, other: &PairAnswer) -> bool {
+        other.in_domain(&self.frame, self.tile, self.positions)
+    }
 }
 
 impl Cube {
     /// Each presence operand at the walk's row stride, forward and
     /// transposed, after checking that it was taken under this cube's frame
-    /// issue and over its extent. Counted in [`CubeStats::operands_prepared`]
+    /// issue, from its tile and over its extent. Counted in [`CubeStats::operands_prepared`]
     /// and [`CubeStats::operand_words`].
     fn prepare(&self, presence: &[PresenceAtom<'_>]) -> Result<Vec<Prepared>, BodyRefusal> {
         let n = self.n;
@@ -948,7 +968,7 @@ impl Cube {
         let mut out = Vec::with_capacity(presence.len());
         for p in presence {
             let a = p.plane;
-            if a.positions != n || !a.frame.same_issue(&self.frame) {
+            if !a.in_domain(&self.frame, self.tile, n) {
                 return Err(BodyRefusal::ForeignAnswer);
             }
             let mut fwd = vec![0u64; n * w];
@@ -1026,8 +1046,8 @@ impl Cube {
     /// # Errors
     ///
     /// As [`Cube::body_pair_restricted`]; [`BodyRefusal::ForeignAnswer`]
-    /// when a plane was taken under another frame issue or over another
-    /// extent.
+    /// when a plane was taken under another frame issue, from another tile
+    /// or over another extent.
     #[allow(clippy::too_many_arguments)]
     pub fn body_pair_over(
         &self,
@@ -1093,6 +1113,7 @@ impl Cube {
             rows,
             pairs,
             frame: self.frame.clone(),
+            tile: self.tile,
         })
     }
 }
