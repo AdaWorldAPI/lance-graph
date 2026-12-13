@@ -3,7 +3,7 @@
 ### Current Contract Inventory — net delta
 
 - `lance_graph_xlog::cube::PresenceAtom<'a> { plane: &'a PairAnswer, vars: [u8; 2] }` (new) and `Cube::{body_pair_over, materialize_witnesses_over}` (new): a frame-checked `PairAnswer` stands in a body atom beside the relation atoms. `body_pair_restricted` and `materialize_restricted_witnesses` delegate to them with no presence atoms. A plane from another frame issue or extent is `BodyRefusal::ForeignAnswer`.
-- `PairAnswer::{andnot_assign, is_empty}` (new), so a semi-naive round ends on the planes.
+- `PairAnswer::{andnot_assign, is_empty, tile}` (new), so a semi-naive round ends on the planes. A `PairAnswer` records the tile it was taken on; operand preparation, `or_assign` and `andnot_assign` refuse a plane from another frame issue, another tile of the same frame, or another extent (`ForeignAnswer`).
 - `CubeStats::{nary_relations_added, operands_prepared, operand_words}` (new).
 - Entry: [2026-12-13-xlog-presence-continuation](entries/2026-12-13-xlog-presence-continuation.md).
 

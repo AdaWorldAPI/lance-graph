@@ -39,6 +39,12 @@ identical to `census-2bcb918.tsv` apart from the file label.
   negative controls each fail all four tests: the continuation dropped after one round, and
   the full plane not carried.
 
+## Coordinate domain (review fix)
+
+Frame issue and extent did not name a plane's coordinate domain: one frame can hold several tiles of equal size. `PairAnswer` now records its tile and every consumer checks frame, tile and extent (`89bc4e5`). The two-tile falsifier fails with the tile comparison removed. The gap predated this PR in `or_assign`.
+
+Integration-order deviation, not an architectural failure: xlog #21 merged (`f42c852`) before this PR, so xlog `main` pins lance-graph `25d7f3f` until a repin lands. The branch must stay available until then.
+
 ## Open
 
 - Seam A (borrowed intake from a source `LaneSource`): the cube still copies host pairs. Do not
