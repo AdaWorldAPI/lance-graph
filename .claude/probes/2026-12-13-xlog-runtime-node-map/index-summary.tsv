@@ -1,0 +1,11 @@
+load_workspace_ms	2766
+local_crates	336
+bodies	16659
+mir_ok	16529
+mir_err	130
+mir_err_kind	UnresolvedName	58
+mir_err_kind	UnresolvedMethod	33
+mir_err_kind	UnresolvedField	1
+mir_err_kind	NotSupported	26
+mir_err_kind	MissingFunctionDefinition	5
+mir_err_kind	HasErrors	7

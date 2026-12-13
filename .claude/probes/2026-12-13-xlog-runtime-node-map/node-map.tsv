@@ -1,0 +1,13 @@
+node_kind	direct_callees	reached_fns	reached_crates	cuda_symbols_reached	direct
+Unit	1	271	cudarc,xlog_core,xlog_cuda,xlog_runtime	262	get_or_create_unit_buffer().
+Scan	7	261	cudarc,xlog_core,xlog_cuda,xlog_runtime,xlog_stats	240	num_rows(). allocated_bytes(). memory(). execute_scan(). record_op(). record_peak_memory().
+Filter	1	394	cudarc,xlog_core,xlog_cuda,xlog_runtime	338	execute_filter_chain().
+Project	1	449	cudarc,xlog_core,xlog_cuda,xlog_runtime,xlog_stats	377	execute_project_chain().
+Join	19	576	cudarc,xlog_core,xlog_cuda,xlog_runtime,xlog_stats	506	resolved_persistent_hash_indexes(). Kernel# arity(). num_rows(). schema(). allocated_bytes().
+GroupBy	9	568	cudarc,xlog_core,xlog_cuda,xlog_runtime	519	num_rows(). allocated_bytes(). memory(). execute_groupby(). record_wcoj_groupby_fallback(). try_dispatch_wcoj_groupby_root_agg().
+Union	7	439	cudarc,xlog_core,xlog_cuda,xlog_runtime	420	num_rows(). allocated_bytes(). memory(). execute_union(). record_op(). record_peak_memory().
+Distinct	7	422	cudarc,xlog_core,xlog_cuda,xlog_runtime	410	num_rows(). allocated_bytes(). memory(). execute_distinct(). record_op(). record_peak_memory().
+Diff	12	442	cudarc,xlog_core,xlog_cuda,xlog_runtime	414	num_rows(). schema(). allocated_bytes(). memory(). buffer_row_count(). create_empty_buffer().
+Fixpoint	1	460	cudarc,xlog_core,xlog_cuda,xlog_runtime,xlog_stats	423	execute_fixpoint().
+TensorMaskedJoin	1	632	cudarc,xlog_core,xlog_cuda,xlog_ir,xlog_runtime	564	execute_tensor_masked_join().
+MultiWayJoin	1	1	xlog_runtime	0	record_wcoj_body_fallback().
