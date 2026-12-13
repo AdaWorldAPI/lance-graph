@@ -3720,3 +3720,11 @@ Plan: [registered-source-profiles-v1](../plans/registered-source-profiles-v1.md)
 | D-RSP-8 | `source-profile-probe` vertical slice (arms A–D, Quack and VRL, measured separately) | Queued |
 | D-RSP-9 | report-rs license report on a registered subscribedSku profile (absent seats UNKNOWN, not 0) | Queued (report-rs) |
 
+
+## D-INDRA-POLYFILL (2026-12-13, `.claude/harvest/indra-polyfill-crosswalk.md`)
+
+| D-id | Deliverable | Status |
+|---|---|---|
+| D-INDRA-POLYFILL-0 | INDRA semantic polyfill crosswalk: 24 rows classified (COMPOSE 5, ADAPTER 5, GAP 1, REFUSE 2, UNVERIFIED 11), upstream INDRA executed as oracle at `7ae3337` | In PR — crosswalk + one executed gate |
+| D-INDRA-POLYFILL-P03 | IND-P03 duplicate combination over the cube's n-ary bag (`tests/indra_p03_dedup.rs`) | In PR — 4/4 pass, disable run turns 3 red; identity coordinates are an upstream ADAPTER |
+| D-INDRA-POLYFILL-P10 | Run the composition through a registered `class :: F###` binding | Blocked — GAP G1, needs a register-owner allocation decision |

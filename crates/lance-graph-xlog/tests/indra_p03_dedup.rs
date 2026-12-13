@@ -72,7 +72,10 @@ fn table() -> MapTable {
 }
 
 fn rows() -> Vec<[u32; 2]> {
-    FIXTURE.iter().map(|&(_, s, e)| [STMT + s, EV + e]).collect()
+    FIXTURE
+        .iter()
+        .map(|&(_, s, e)| [STMT + s, EV + e])
+        .collect()
 }
 
 /// The fixture's statement id of a raw occurrence.
@@ -133,7 +136,11 @@ fn duplicate_combination_matches_upstream_indra() {
             .map(|f| f.0)
             .collect();
         assert_eq!(occ, &all, "statement {stmt}: occurrences, intake order");
-        assert_eq!(*distinct, expected_count(stmt), "statement {stmt}: evidence");
+        assert_eq!(
+            *distinct,
+            expected_count(stmt),
+            "statement {stmt}: evidence"
+        );
     }
 }
 
@@ -171,7 +178,11 @@ fn global_evidence_deduplication_disagrees_with_upstream() {
 #[test]
 fn occurrences_are_not_evidence() {
     let got = run([0, 1]);
-    let s0 = got.groups.iter().find(|(occ, _)| stmt_of(occ[0]) == 0).unwrap();
+    let s0 = got
+        .groups
+        .iter()
+        .find(|(occ, _)| stmt_of(occ[0]) == 0)
+        .unwrap();
     assert_eq!(s0.0.len(), 6);
     assert_eq!(s0.1, 5);
     assert_ne!(s0.0.len(), expected_count(0));
