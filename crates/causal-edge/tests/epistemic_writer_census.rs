@@ -46,11 +46,6 @@ const AUTHORIZED: &[(&str, &str, &str)] = &[
         "lab probe (publish = false): stores the code its caller passes, minting none; only the crate's own tests call it",
     ),
     (
-        "halfka-feature-index/src/rank.rs",
-        "eval_belief",
-        "lab crate (publish = false, workspace-excluded): writes only topology Direct with certification Open; an evaluation certifies nothing, so certified evidence outranks it in resolve::decide",
-    ),
-    (
         "lance-graph-tflite/src/certify.rs",
         "record",
         "lab probe (publish = false): opens a W lane's word as Open on its first tally; Supports needs bit-identical cells on every stratum, Causes an observed intervention (certify::intervene)",
@@ -84,10 +79,6 @@ const TEST_FIXTURES: &[(&str, &str)] = &[
         "the_role_reports_the_cut_edges_own_coordinate_not_a_bare_boolean",
     ),
     ("lance-graph-planner/src/nars/scent_learn.rs", "edge"),
-    (
-        "halfka-feature-index/src/rank.rs",
-        "certified_evidence_outranks_an_evaluation_in_the_resolver",
-    ),
     ("lance-graph-thought-git/src/resolve.rs", "belief"),
     ("lance-graph-planner/src/nars/scent.rs", "edge"),
     ("lance-graph-planner/src/nars/mediator.rs", "edge"),

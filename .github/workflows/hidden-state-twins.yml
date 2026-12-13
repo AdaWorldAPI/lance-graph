@@ -27,12 +27,6 @@ jobs:
           repository: AdaWorldAPI/ndarray
           path: ndarray
 
-      - name: Checkout AdaWorldAPI shakmaty fork as sibling (test-only chess authority)
-        uses: actions/checkout@v4
-        with:
-          repository: AdaWorldAPI/shakmaty
-          path: shakmaty
-
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@master
         with:
@@ -45,5 +39,5 @@ jobs:
       - name: clippy
         run: cargo clippy --manifest-path lance-graph/crates/hidden-state-twins-probe/Cargo.toml --all-targets -- -D warnings
 
-      - name: Execute both arms
+      - name: Execute the source arm (the chess arm runs in stockfish-rs)
         run: cargo test --manifest-path lance-graph/crates/hidden-state-twins-probe/Cargo.toml -- --nocapture

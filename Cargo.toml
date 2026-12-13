@@ -88,8 +88,6 @@ exclude = [
     # NSL neighbor selection vs a frozen NSL oracle: zero deps, own [workspace].
     "crates/lance-graph-nsl",
     "crates/nnue-dr64-probe",
-    # HalfKAv2_hm feature index vs an external reference; own [workspace].
-    "crates/halfka-feature-index",
     "crates/lance-graph-osint",
     "crates/reader-lm",
     "crates/bge-m3",
@@ -174,10 +172,10 @@ exclude = [
     # D-GRAMMAR-CONSTRAINTS-0 lab probe; own workspace root.
     # `cargo test --manifest-path crates/grammar-constraints-probe/Cargo.toml`.
     "crates/grammar-constraints-probe",
-    # D-TWINS-0: one guarded-candidate rule shape in two domains (chess state,
-    # Rust source sites). Own workspace root. Its TEST binaries link shakmaty
-    # (GPL-3.0-or-later) as the chess authority; the library does not. Verify
-    # via `cargo test --manifest-path crates/hidden-state-twins-probe/Cargo.toml`.
+    # D-TWINS-0: one guarded-candidate rule shape in two domains. Own workspace
+    # root. The source arm lives here; the chess arm moved to stockfish-rs
+    # (crates/twins-chess), because chess is never a dependency of lance-graph.
+    # Verify via `cargo test --manifest-path crates/hidden-state-twins-probe/Cargo.toml`.
     "crates/hidden-state-twins-probe",
     "crates/symbiont",
     # OGAR (Open Graph of Active Record) activation crate — re-exports OGAR's full

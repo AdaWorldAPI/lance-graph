@@ -20,11 +20,9 @@ lance-graph-contract = { path = "../lance-graph-contract" }
 # The relational description (Filter) and its lowering.
 lance-graph-quack = { path = "../lance-graph-quack" }
 
-[dev-dependencies]
-# The chess authority, tests only: legal moves and FIDE position equality.
-# shakmaty is GPL-3.0-or-later. It is linked into this crate's TEST binaries
-# only; the library above does not depend on it and nothing here is published.
-shakmaty = { path = "../../../shakmaty/shakmaty" }
+# The chess arm (tests/chess.rs, judged by shakmaty) moved to stockfish-rs
+# `crates/twins-chess` on 2026-12-13: chess is never a dependency of
+# lance-graph. The source arm (tests/source.rs) stays here.
 
 [patch."https://github.com/AdaWorldAPI/ndarray"]
 ndarray = { path = "../../../ndarray" }
