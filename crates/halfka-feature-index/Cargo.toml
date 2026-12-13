@@ -1,0 +1,26 @@
+# HalfKAv2_hm sparse feature index, written from the format description and
+# checked by behaviour against an external reference implementation.
+# Isolated, test-only crate: NOT a workspace member, NOT a runtime. Verify with
+#   cargo test --manifest-path crates/halfka-feature-index/Cargo.toml
+[package]
+name = "halfka-feature-index"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.99.0"
+publish = false
+description = "HalfKAv2_hm feature index: king bucket x piece-square, perspective-oriented, horizontally mirrored."
+
+[workspace]
+
+[dependencies]
+
+[dev-dependencies]
+# Behavioural reference only: the oracle the index is compared against over
+# every input. Never a normal dependency.
+stockfish-rs = { path = "../../../stockfish-rs" }
+
+[patch."https://github.com/AdaWorldAPI/ndarray"]
+ndarray = { path = "../../../ndarray" }
+
+[patch."https://github.com/AdaWorldAPI/lance-graph"]
+lance-graph-contract = { path = "../lance-graph-contract" }
