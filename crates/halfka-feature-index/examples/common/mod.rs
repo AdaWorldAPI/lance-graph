@@ -16,6 +16,8 @@
 
 #![allow(dead_code)] // each example uses a different subset
 
+pub mod pgn;
+
 use halfka_feature_index::accumulate::refresh;
 use halfka_feature_index::rank::{EVAL_PER_FREQUENCY_STEP, Parent, Ranked, Table, rank_and_branch};
 use halfka_feature_index::{BLACK, WHITE};
