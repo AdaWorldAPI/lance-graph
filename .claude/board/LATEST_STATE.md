@@ -1,3 +1,9 @@
+## 2026-12-13 — n-ary relations on per-column DR axes (D-XLOG-NARY-2, part A)
+
+### Current Contract Inventory — net delta
+
+- `lance_graph_xlog::cube::Cube::{add_nary_relation_on, nary_radix}` (new). Column `c` is placed on its own axis, a list of the cube's own tiles: one tile holds the local position with the tile's width as radix (64 DR64, 256 DR256); several tiles hold `ordinal · 256 + local` with radix `256 · tiles`. `CartesianLaw` weighs each digit by the radices of the digits after it. New `CubeRefusal::NaryAxis(col)`. Axes are cube tiles, so `rebase` / `commit` already guard them.
+
 ## 2026-12-13 — n-ary relations in the cube (D-XLOG-NARY-1)
 
 ### Current Contract Inventory — net delta

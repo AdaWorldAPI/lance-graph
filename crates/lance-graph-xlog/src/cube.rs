@@ -417,6 +417,9 @@ pub enum CubeRefusal {
     AddressOverflow,
     /// No row with this ordinal.
     NoSuchRow(usize),
+    /// An n-ary column's axis is empty, names a tile twice, or names a tile
+    /// that is not one of the cube's. Carries the column.
+    NaryAxis(u8),
 }
 
 /// Why an admitted view fold did not run
