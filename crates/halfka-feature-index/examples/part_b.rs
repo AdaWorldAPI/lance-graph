@@ -97,6 +97,22 @@ fn mvv_lva(m: &Move) -> i32 {
     capture + promotion
 }
 
+/// Score `scores[i]` as its dense rank among this position's distinct MVV-LVA
+/// scores, one frequency step apart, centred on zero.
+///
+/// `eval_belief` divides by `EVAL_PER_FREQUENCY_STEP`, so the raw MVV-LVA
+/// values (which differ by 1-2 between attackers) would collapse onto one
+/// frequency byte and fall back to generation order. A position has far fewer
+/// than 127 distinct scores, so the ranks stay inside the byte range.
+fn mvv_step(scores: &[i32], i: usize) -> i32 {
+    let mut distinct = scores.to_vec();
+    distinct.sort_unstable();
+    distinct.dedup();
+    let rank = distinct.binary_search(&scores[i]).expect("own score") as i32;
+    let mid = (distinct.len() as i32 - 1) / 2;
+    (rank - mid) * EVAL_PER_FREQUENCY_STEP
+}
+
 fn splitmix(mut x: u64) -> u64 {
     x = x.wrapping_add(0x9E37_79B9_7F4A_7C15);
     x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
@@ -207,7 +223,8 @@ fn main() {
 
         // Every ordering is fixed before the teacher runs.
         let nnue = rank_with(&mut |i, acc| nnue_score(&net, &afters[i], acc));
-        let mvv = rank_with(&mut |i, _| mvv_lva(&moves[i]));
+        let mvv_scores: Vec<i32> = moves.iter().map(mvv_lva).collect();
+        let mvv = rank_with(&mut |i, _| mvv_step(&mvv_scores, i));
         let generation = rank_with(&mut |_, _| 0);
         let randoms: Vec<Vec<Ranked<usize>>> = (0..RANDOM_SEEDS)
             .map(|seed| {
@@ -265,4 +282,43 @@ fn main() {
         row(name, t);
     }
     row("chance", &chance);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use halfka_feature_index::rank::eval_belief;
+
+    /// Pawn, knight and rook takes queen: MVV-LVA 143, 141, 139, plus a quiet move.
+    const QUEEN_CAPTURES: [i32; 4] = [143, 141, 139, 0];
+
+    #[test]
+    fn raw_mvv_lva_scores_collapse_onto_one_frequency() {
+        // The defect this arm works around: dividing by the frequency step
+        // erases the cheaper-attacker ordering.
+        let f = |s| eval_belief(s).frequency_u8();
+        assert_eq!(f(143), f(141));
+        assert_eq!(f(141), f(139));
+    }
+
+    #[test]
+    fn mvv_step_keeps_every_distinct_score_on_its_own_frequency() {
+        let freq: Vec<u8> = (0..QUEEN_CAPTURES.len())
+            .map(|i| eval_belief(mvv_step(&QUEEN_CAPTURES, i)).frequency_u8())
+            .collect();
+        assert!(
+            freq[0] > freq[1] && freq[1] > freq[2] && freq[2] > freq[3],
+            "{freq:?}"
+        );
+        assert!(
+            freq.iter().all(|&f| f > 0 && f < 255),
+            "saturated: {freq:?}"
+        );
+    }
+
+    #[test]
+    fn mvv_step_gives_equal_scores_equal_frequency() {
+        let scores = [143, 143, 0];
+        assert_eq!(mvv_step(&scores, 0), mvv_step(&scores, 1));
+    }
 }
