@@ -25,7 +25,7 @@ index row, (3) no duplicate entry id. Checks 1 and 2 are deliberately
 opposite directions; the stranding this convention prevents shows up in
 exactly one of them, never both.
 
-767 entries, 2026-08-06 .. 2026-12-13.
+769 entries, 2026-08-06 .. 2026-12-13.
 
 | date | entry id | finding | file |
 |---|---|---|---|
@@ -36,6 +36,7 @@ exactly one of them, never both.
 | 2026-12-13 | `xlog-fold-scratch-orientation` |  | [2026-12-13-xlog-fold-scratch-orientation.md](2026-12-13-xlog-fold-scratch-orientation.md) |
 | 2026-12-13 | `xlog-cov-census-b64dfb4` |  | [2026-12-13-xlog-cov-census-b64dfb4.md](2026-12-13-xlog-cov-census-b64dfb4.md) |
 | 2026-12-13 | `halfka-part-c-verification-economics` |  | [2026-12-13-halfka-part-c-verification-economics.md](2026-12-13-halfka-part-c-verification-economics.md) |
+| 2026-12-13 | `halfka-part-c-see-influence-arms` |  | [2026-12-13-halfka-part-c-see-influence-arms.md](2026-12-13-halfka-part-c-see-influence-arms.md) |
 | 2026-12-13 | `halfka-part-b-recall-against-teachers` |  | [2026-12-13-halfka-part-b-recall-against-teachers.md](2026-12-13-halfka-part-b-recall-against-teachers.md) |
 | 2026-12-13 | `halfka-feature-index-behaviour-oracle` |  | [2026-12-13-halfka-feature-index-behaviour-oracle.md](2026-12-13-halfka-feature-index-behaviour-oracle.md) |
 | 2026-12-13 | `ce64-46-52-legacy-reader-inventory` |  | [2026-12-13-ce64-46-52-legacy-reader-inventory.md](2026-12-13-ce64-46-52-legacy-reader-inventory.md) |

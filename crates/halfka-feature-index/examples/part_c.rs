@@ -24,7 +24,10 @@
 //! ## Arms
 //!
 //! `nnue` (the harness scorer of Part B), `nnue-plain` (`evaluate` per child,
-//! checked equal to `nnue` on every candidate), `mvv-lva`, `generation`,
+//! checked equal to `nnue` on every candidate), `mvv-lva`, `see` (static
+//! exchange evaluation, the tactical score), `influence` (the change in the
+//! square-control balance, the positional score), `see+infl` (exchange first,
+//! influence breaking ties), `generation`,
 //! 16-seed `random`, and exact `chance` for a uniformly random `W`-subset.
 //! Certification is UNBOUND: no source certifies a chess move today.
 //!
@@ -52,6 +55,7 @@
 
 mod common;
 
+use common::heuristic::{influence_gain, see};
 use common::pgn::{Census, STRICT_RUNG, Stream, clustered, env_usize, interval, load_games};
 use common::{RANDOM_SEEDS, load_net, mvv_lva, mvv_step, nnue_score, pieces, splitmix};
 use halfka_feature_index::accumulate::refresh;
@@ -84,7 +88,18 @@ fn wlabel(w: usize) -> String {
 }
 /// Arms with their own ordering, in report order. `random` is averaged over
 /// [`RANDOM_SEEDS`] orderings.
-const ARMS: [&str; 5] = ["nnue", "nnue-plain", "mvv-lva", "generation", "random"];
+const ARMS: [&str; 8] = [
+    "nnue",
+    "nnue-plain",
+    "mvv-lva",
+    "see",
+    "influence",
+    "see+infl",
+    "generation",
+    "random",
+];
+/// Index of the averaged `random` arm, always last.
+const RANDOM: usize = ARMS.len() - 1;
 
 fn micros(t: Instant) -> f64 {
     t.elapsed().as_nanos() as f64 / 1000.0
@@ -217,9 +232,32 @@ fn record(
     let mvv = belief_order(&mvv_scores);
     rank_us[2] = micros(t);
 
+    // see: static exchange evaluation, the tactical score.
+    let t = Instant::now();
+    let see_raw: Vec<i32> = moves.iter().map(|m| see(pos, m)).collect();
+    let see_order = belief_order(&(0..n).map(|i| mvv_step(&see_raw, i)).collect::<Vec<_>>());
+    rank_us[3] = micros(t);
+
+    // influence: change in the square-control balance, the positional score.
+    let t = Instant::now();
+    let infl_raw: Vec<i32> = afters.iter().map(|a| influence_gain(pos, a)).collect();
+    let infl_order = belief_order(&(0..n).map(|i| mvv_step(&infl_raw, i)).collect::<Vec<_>>());
+    rank_us[4] = micros(t);
+
+    // see+infl: exchange first, influence breaks ties (both computed again,
+    // so the arm pays for both).
+    let t = Instant::now();
+    let combo_raw: Vec<i32> = moves
+        .iter()
+        .zip(&afters)
+        .map(|(m, a)| see(pos, m) * 1000 + influence_gain(pos, a).clamp(-499, 499))
+        .collect();
+    let combo_order = belief_order(&(0..n).map(|i| mvv_step(&combo_raw, i)).collect::<Vec<_>>());
+    rank_us[5] = micros(t);
+
     let t = Instant::now();
     let generation: Vec<usize> = (0..n).collect();
-    rank_us[3] = micros(t);
+    rank_us[6] = micros(t);
 
     let t = Instant::now();
     let random: Vec<Vec<usize>> = (0..RANDOM_SEEDS)
@@ -231,7 +269,7 @@ fn record(
             belief_order(&scores)
         })
         .collect();
-    rank_us[4] = micros(t) / RANDOM_SEEDS as f64;
+    rank_us[RANDOM] = micros(t) / RANDOM_SEEDS as f64;
 
     // Branch work alone: W slots branched from main, each holding a belief.
     let mut branch_us = [0.0; WS.len()];
@@ -284,7 +322,15 @@ fn record(
         verify_nodes,
         oracle_us,
         oracle_nodes,
-        orders: vec![nnue, plain_order, mvv, generation],
+        orders: vec![
+            nnue,
+            plain_order,
+            mvv,
+            see_order,
+            infl_order,
+            combo_order,
+            generation,
+        ],
         random,
         rank_us,
         branch_us,
@@ -702,7 +748,7 @@ fn report(
 
     // Part B teacher rank, on all positions and on complete ones (selection check).
     println!("\nplayed-move rank in each arm's order (mean / median), all vs complete positions:");
-    for (a, name) in ARMS.iter().enumerate().take(4) {
+    for (a, name) in ARMS.iter().enumerate().take(RANDOM) {
         let ranks = |complete: bool| -> Vec<usize> {
             records
                 .iter()
@@ -734,7 +780,7 @@ fn report(
         for (k, &w0) in WS.iter().enumerate() {
             let w = w0.min(n);
             for a in 0..ARMS.len() {
-                let (orders, weight): (Vec<&Vec<usize>>, f64) = if a == 4 {
+                let (orders, weight): (Vec<&Vec<usize>>, f64) = if a == RANDOM {
                     (r.random.iter().collect(), 1.0 / RANDOM_SEEDS as f64)
                 } else {
                     (vec![&r.orders[a]], 1.0)
@@ -897,7 +943,7 @@ fn report(
                     wlabel(w),
                     lo.a / lo.n,
                     hi.a / hi.n,
-                    if a == 4 {
+                    if a == RANDOM {
                         u / RANDOM_SEEDS as usize
                     } else {
                         *u
