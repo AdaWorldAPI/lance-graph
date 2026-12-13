@@ -1,3 +1,23 @@
+## 2026-12-13 — lance-graph PR #2373 (merged `15b519d`) — halfka Part C: land the SEE and influence arms on main
+
+- **Added:** #2372's content on `main`. #2372 merged into #2370's branch 30 s after #2370 had merged, so its commits had not reached `main` (the stack-tail trap). This PR is #2370's branch at that point plus `main` and a regenerated entries index. Also fixes the Codex P2 finding on #2372: SEE now counts the promotion when a pawn recaptures on the first or eighth rank (`a_recapture_that_promotes_counts_the_promotion`, disable-verified).
+- **Locked (measured):** a rerun of all four preregistered settings gave identical numbers; no sampled position has a promoting recapture.
+- **Confidence:** merged; CI on the final commit (the promotion fix) had not finished when it merged; the previous head was green.
+
+## 2026-12-13 — lance-graph PR #2372 (merged `28925a1` into #2370's branch, not `main`; landed by #2373) — halfka Part C: SEE, influence and SEE+influence ordering arms
+
+- **Added:** `crates/halfka-feature-index/examples/common/heuristic.rs` (`see`: exact swap on the target square, least valuable attacker first, x-rays, either side may stop; `influence` and `influence_gain`: attacked squares with king-zone attacks counted twice); arms `see`, `influence`, `see+infl` in `part_c.rs`. Board entry `entries/2026-12-13-halfka-part-c-see-influence-arms.md`.
+- **Locked (measured):** Experiment B, plain NNUE vs the best non-net arm: masters d=1 13,750 vs 26,418 µs (48%), lichess d=1 21,158 vs 21,351 µs (1%), masters d=2 100,814 vs 227,386 µs (56%), lichess d=2 148,011 vs 156,183 µs (5%). see+infl is the best cheap arm at every W ≤ 16 (masters d=1, W=8 value-full 0.585 vs MVV-LVA 0.390, NNUE 0.920). SEE admits captures, which cost about 2× the nodes to verify at d=2, so no SEE arm reaches the target below full width on masters d=2. 7 heuristic tests; 3 disable runs red.
+- **Deferred:** a verifier independent of the net; an ordering that accounts for verification cost.
+- **Confidence:** merged (via #2373).
+
+## 2026-12-13 — lance-graph PR #2370 (merged `1f287cd`) — halfka Part C: verification saved by NNUE admission at matched quality
+
+- **Added:** `examples/common/pgn.rs` (PGN loader and clustered intervals moved out of `part_b_games.rs`); `examples/part_c.rs` (arms nnue, nnue-plain, mvv-lva, generation, seeded random, exact chance; a shared verification oracle reported apart from arm costs; node cap with unresolved results kept and bounded; Experiment A per W, Experiment B, Pareto frontier); `examples/part_c_cost.rs` (cost probe). Board entry `entries/2026-12-13-halfka-part-c-verification-economics.md`.
+- **Locked (measured):** NNUE reaches value-full ≥ 0.95 at W=16 (masters) and W=32 (lichess 2300+) in both depths; no control reaches it below full width. Plain `evaluate` and the halfka path give identical scores on all candidates, so the halfka path is dominated on cost. 0 unresolved at the 200,000-node cap. Review fixes (6, all resolved): full width = every legal move (W=all), actual oracle cost, chance-control mates (`chance_dist`) and nodes, NNUE preparation charged to its ranking. #2372's rerun supersedes this PR's numbers.
+- **Deferred:** the verifier shares the net with the NNUE arm, so value-full partly measures self-agreement; certification arm unbound; Epi5 stays `Open`.
+- **Confidence:** merged.
+
 ## 2026-12-13 — lance-graph PR #2365 (merged `47400cf`) — halfka Part B: grade the ranking against moves players chose
 
 - **Added:** `crates/halfka-feature-index/examples/common/mod.rs` (the Part B arms shared by both probes: nnue, mvv-lva, random, generation order, exact chance); `examples/part_b_games.rs` (PGN reader; the teacher is the move played; the ranker reads each game only through `TemporalPov::at(v, 0)`, with refused and admitted future reads asserted; intervals clustered by game); `part_b.rs` reduced to a bench driver. Board entry `entries/2026-12-13-halfka-part-b-recall-against-teachers.md`.

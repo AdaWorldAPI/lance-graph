@@ -1,3 +1,9 @@
+## 2026-12-13 — halfka Part C verification economics (merged #2370); SEE and influence arms (merged #2372, landed by #2373)
+
+### Current Contract Inventory — net delta
+
+- None. #2370, #2372 and #2373 add examples only to `halfka-feature-index` (`part_c`, `part_c_cost`, shared `common::{pgn, heuristic}`), no library surface. Entries: [2026-12-13-halfka-part-c-verification-economics](entries/2026-12-13-halfka-part-c-verification-economics.md), [2026-12-13-halfka-part-c-see-influence-arms](entries/2026-12-13-halfka-part-c-see-influence-arms.md).
+
 ## 2026-12-13 — ACTION-GATE fails closed: explicit `ActionAccess`, one gate (EXO-144, in PR)
 
 ### Current Contract Inventory — net delta
