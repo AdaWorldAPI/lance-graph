@@ -1,3 +1,12 @@
+## 2026-12-13 — ACTION-GATE fails closed: explicit `ActionAccess`, one gate (EXO-144, in PR)
+
+### Current Contract Inventory — net delta
+
+- `contract::action::ActionAccess { Public, Restricted(&'static str) }` (NEW, no `Default`). `ActionDef.required_role: Option<&str>` is replaced by `ActionDef.access: ActionAccess`, so an undeclared action does not compile. Breaking for every `ActionDef` literal.
+- `ActionInvocation::commit_via` is the one gate (decision ACTION-GATE A, `entries/2026-10-20-six-decisions.md` §4). `Public` skips the role requirement only; `Restricted(role)` needs the role held and granted by `ClassRbac`; `Restricted("")` is refused.
+- `ActionInvocation::commit` is deprecated and delegates into `commit_via` with a registry that grants nothing, so it never authorizes a `Restricted` action.
+- Open: companion changes in rs-graph-llm (`graph-flow-action`, `-action-ogar`, `-kanban`) and durable-rs (`probes/d2r-gate`) must land with it; `Committed` stays admission only (EXO-506).
+
 ## 2026-12-13 — halfka Part B against played moves (merged #2365); ranking (merged #2359); feature index (merged #2356)
 
 ### Current Contract Inventory — net delta
