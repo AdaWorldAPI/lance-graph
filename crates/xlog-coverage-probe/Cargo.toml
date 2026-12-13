@@ -19,13 +19,14 @@ description = "Reconciles XLOG's compiled rules on lance-graph's cube against XL
 [workspace]
 
 # Pinned by rev: the committed census is named after the xlog tree it was
-# taken over (`d6de529` = merge of xlog#15: correlated magic demand, two-key joins as recipes). A
+# taken over (`b64dfb4` = xlog main after the replay onto upstream, xlog#17,
+# and backward reach, xlog#18). A
 # branch dependency would let the input move under a fixed file name.
 [dependencies]
-xlog-cube = { git = "https://github.com/AdaWorldAPI/xlog", rev = "d6de529b1bfe89270c16d2d7ce03484ebb8579ba" }
-xlog-logic = { git = "https://github.com/AdaWorldAPI/xlog", rev = "d6de529b1bfe89270c16d2d7ce03484ebb8579ba" }
-xlog-ir = { git = "https://github.com/AdaWorldAPI/xlog", rev = "d6de529b1bfe89270c16d2d7ce03484ebb8579ba" }
-xlog-core = { git = "https://github.com/AdaWorldAPI/xlog", rev = "d6de529b1bfe89270c16d2d7ce03484ebb8579ba" }
+xlog-cube = { git = "https://github.com/AdaWorldAPI/xlog", rev = "b64dfb46cea6f0050a6aecab28caff20ae7b15f8" }
+xlog-logic = { git = "https://github.com/AdaWorldAPI/xlog", rev = "b64dfb46cea6f0050a6aecab28caff20ae7b15f8" }
+xlog-ir = { git = "https://github.com/AdaWorldAPI/xlog", rev = "b64dfb46cea6f0050a6aecab28caff20ae7b15f8" }
+xlog-core = { git = "https://github.com/AdaWorldAPI/xlog", rev = "b64dfb46cea6f0050a6aecab28caff20ae7b15f8" }
 # Independent Datalog comparator (D-XLOG-KNOWLEDGE-G1), test-side only; the AdaWorldAPI fork, per the fork-first rule.
 datafrog = { git = "https://github.com/AdaWorldAPI/datafrog", rev = "edd7cfc0f5ad3b93ce5bbe6a17848db9376b13c0" }
 

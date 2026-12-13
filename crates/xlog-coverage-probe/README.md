@@ -144,7 +144,19 @@ no rule (empty head; rung `observed` or `compiled`). Columns: file, literal
 index, head, rung, host_loop, oracle, xlog_ref, nonempty_seeds, reason,
 datafrog, datafrog_reason, reference, reference_nonempty, reference_reason,
 route (empty, `set` or `reach`).
-The census is committed as `census-d6de529.tsv` (2026-11-25, EXO-457). It was taken at XLOG
+The census is committed as `census-b64dfb4.tsv` (2026-12-13). It was taken at XLOG
+`b64dfb4`: the fork's `main` after it was reset to upstream and the fork's changes were
+replayed (xlog#17), plus backward Reach for one-column recursion (xlog#18, EXO-463), against
+the native Cube at lance-graph `c88cb6d` (lance-graph#2351: `ReachDir`). Against
+`census-d6de529.tsv` (below, now in git history) none of the 438 earlier rows changed. The
+13 new rows come from upstream's new integration tests: 8 oracle-agrees in
+`executor_config_tests.rs` and 5 refused in `test_ground_term_encoding.rs` (two `Project over
+Project`, three reading a refused relation). Totals: 243 rules, 122 oracle-agrees,
+72 refused, 49 refused-on-data, 0 oracle-disagrees; routes unchanged (29 set, 2 reach). No
+corpus program has a backward one-column recursion, a recursion step without a filter, or a
+one-column projection of a recipe head, so the cube changes since `d6de529` move no row here.
+
+The previous census, `census-d6de529.tsv` (2026-11-25, EXO-457). It was taken at XLOG
 `d6de529` (xlog#15: correlated two-bound magic demand as a binary seed relation; a `Project`
 over a multi-key `Join` runs through the recipe flattening instead of being refused) against
 the native Cube at lance-graph `fc90ba1`. Against `census-dff3270.tsv` (below, now in git
