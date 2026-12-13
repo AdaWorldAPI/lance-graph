@@ -77,6 +77,9 @@ impl NaryRel {
 pub struct CartesianLaw {
     order: Vec<u8>,
     weights: Vec<u64>,
+    /// Each column's radix the weights were computed from; a law is read
+    /// only against a relation whose radices are still these.
+    radix: Vec<usize>,
 }
 
 impl CartesianLaw {
@@ -109,6 +112,7 @@ impl CartesianLaw {
             w = w.saturating_mul(radix[usize::from(order[j])] as u128);
         }
         Ok(Self {
+            radix: radix.to_vec(),
             order: order.to_vec(),
             weights,
         })
@@ -209,6 +213,7 @@ impl Cube {
                 found: arity,
             });
         }
+        check_row_count(rows.len())?;
         let mut cols = vec![Vec::with_capacity(rows.len()); arity];
         for row in rows {
             check_row(row, arity)?;
@@ -262,6 +267,7 @@ impl Cube {
             };
             placed.push((tiles.to_vec(), radix));
         }
+        check_row_count(rows.len())?;
         let mut cols = vec![Vec::with_capacity(rows.len()); arity];
         for row in rows {
             check_row(row, arity)?;
@@ -330,6 +336,12 @@ impl Cube {
         let r = self.nary(rel)?;
         if law.order.len() != r.arity() {
             return Err(CubeRefusal::NaryOrder);
+        }
+        // A shared column's radix is the cube's `n`, which `rebase` and a
+        // growing `commit` change: a law computed before would weigh the
+        // digits by the old radix and could give two tuples one address.
+        if law.radix != r.radix(self.n) {
+            return Err(CubeRefusal::StaleLaw);
         }
         if row >= r.rows() {
             return Err(CubeRefusal::NoSuchRow(row));
@@ -454,6 +466,16 @@ impl Cube {
         s.rows_materialized += out.len() as u64;
         self.stats.set(s);
         Ok(out)
+    }
+}
+
+/// Row ordinals are `u32` in [`NaryGroups`], so a relation holds at most
+/// `u32::MAX` rows.
+fn check_row_count(rows: usize) -> Result<(), CubeRefusal> {
+    if rows > u32::MAX as usize {
+        Err(CubeRefusal::NaryRows(rows))
+    } else {
+        Ok(())
     }
 }
 
@@ -874,6 +896,49 @@ mod tests {
                 expected: 2,
                 found: 1
             })
+        );
+    }
+
+    #[test]
+    fn a_law_from_before_the_map_grew_is_refused() {
+        // A two-id map, so the shared radix is 2.
+        let small: Vec<u64> = vec![10, 11];
+        let mut t = MapTable::new(1, 1);
+        t.advance(
+            1,
+            1,
+            vec![(TILE, Some(LocalMap::prepare(Width::W256, &small).unwrap()))],
+        );
+        let before = t.seal();
+        let mut cube = Cube::new(&t, &before, TILE, &[]).unwrap();
+        let id = cube.add_nary_relation(&t, 2, &[&[10, 11][..]]).unwrap();
+        let old = cube.cartesian_law(id, &[0, 1]).unwrap();
+        assert_eq!(cube.nary_address(id, &old, 0).unwrap(), 1);
+        // Grow the map to three ids; the radix becomes 3.
+        let grown: Vec<u64> = vec![10, 11, 12];
+        t.advance(
+            2,
+            2,
+            vec![(TILE, Some(LocalMap::prepare(Width::W256, &grown).unwrap()))],
+        );
+        let after = t.seal();
+        cube.rebase(&t, &after).unwrap();
+        assert_eq!(cube.nary_radix(id).unwrap(), vec![3, 3]);
+        assert_eq!(cube.nary_address(id, &old, 0), Err(CubeRefusal::StaleLaw));
+        let new = cube.cartesian_law(id, &[0, 1]).unwrap();
+        assert_eq!(cube.nary_address(id, &new, 0).unwrap(), 1);
+        // A law is checked by its radices, so another relation with the same
+        // radices reads under it.
+        let three = cube.add_nary_relation(&t, 2, &[&[12, 10][..]]).unwrap();
+        assert_eq!(cube.nary_address(three, &new, 0).unwrap(), 2 * 3);
+    }
+
+    #[test]
+    fn a_row_count_past_u32_is_refused() {
+        assert_eq!(check_row_count(u32::MAX as usize), Ok(()));
+        assert_eq!(
+            check_row_count(u32::MAX as usize + 1),
+            Err(CubeRefusal::NaryRows(u32::MAX as usize + 1))
         );
     }
 

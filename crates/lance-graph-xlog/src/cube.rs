@@ -420,6 +420,11 @@ pub enum CubeRefusal {
     /// An n-ary column's axis is empty, names a tile twice, or names a tile
     /// that is not one of the cube's. Carries the column.
     NaryAxis(u8),
+    /// A [`CartesianLaw`] computed for other radices than the relation has
+    /// now (the cube's map grew, or the law is of another relation).
+    StaleLaw,
+    /// An n-ary relation of more rows than its `u32` row ordinals hold.
+    NaryRows(usize),
 }
 
 /// Why an admitted view fold did not run
