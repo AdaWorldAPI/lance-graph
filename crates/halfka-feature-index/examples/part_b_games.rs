@@ -338,7 +338,11 @@ fn main() {
         gate.future_admitted, 0,
         "the ranker could read a future ply"
     );
-    total.print();
+    // With no graded position every tally divides by zero; the reports
+    // below say so instead.
+    if total.positions > 0 {
+        total.print();
+    }
 
     let recall1 = |arm: usize| -> Vec<(f64, f64)> {
         per_game
