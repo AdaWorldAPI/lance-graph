@@ -7,6 +7,12 @@
 - `CubeStats::{nary_relations_added, operands_prepared, operand_words}` (new).
 - Entry: [2026-12-13-xlog-presence-continuation](entries/2026-12-13-xlog-presence-continuation.md).
 
+## 2026-12-13 — halfka Part B against played moves (merged #2365); ranking (merged #2359); feature index (merged #2356)
+
+### Current Contract Inventory — net delta
+
+- `halfka_feature_index` (crate, workspace-excluded): `feature_index`, `DIMENSIONS`, `accumulate::{active_features, refresh, update, Update, WireError}` (#2356); `rank::{rank_and_branch, eval_belief, Ranked, RankError, Parent, Table, EVAL_PER_FREQUENCY_STEP, ONE_PLY_CONFIDENCE}` (#2359). #2365 adds examples only (`part_b`, `part_b_games`, shared `common`), no library surface.
+
 ## 2026-12-13 — n-ary relations on per-column DR axes (D-XLOG-NARY-2, part A)
 
 ### Current Contract Inventory — net delta
