@@ -38,9 +38,11 @@
 
 mod body;
 mod lend;
+mod nary;
 mod prepared;
 pub use body::{Atom, BodyAnswer, BodyRefusal, PairAnswer, Restrict, MAX_BODY_VARS};
 pub use lend::CubeLanes;
+pub use nary::{CartesianLaw, NaryGroups, NaryId};
 pub use prepared::PreparedRefusal;
 
 use std::cell::{Cell, OnceCell};
@@ -396,6 +398,25 @@ pub enum CubeRefusal {
     /// Counts over the same view ([`Cube::join_size`], [`Cube::bag_count`])
     /// are answered.
     RestrictedMaterialize,
+    /// No n-ary relation with this id.
+    UnknownNary(nary::NaryId),
+    /// An n-ary row with the wrong number of ids, or an arity outside
+    /// `1 ..= 255`.
+    Arity {
+        /// The relation's arity.
+        expected: usize,
+        /// The row's length.
+        found: usize,
+    },
+    /// A column order that is not a permutation of the relation's columns.
+    NaryOrder,
+    /// A prefix length outside `1 ..= arity`.
+    NaryPrefix(usize),
+    /// The Cartesian space of the relation's columns holds more than `2^64`
+    /// cells, so a cell has no `u64` address.
+    AddressOverflow,
+    /// No row with this ordinal.
+    NoSuchRow(usize),
 }
 
 /// Why an admitted view fold did not run
@@ -546,6 +567,9 @@ pub struct Cube {
     /// A set may be shorter than the current map after a commit or rebase
     /// grew it; the missing words read as zero.
     sets: Vec<Vec<u64>>,
+    /// n-ary relations ([`Cube::add_nary_relation`]): `k` coordinate lanes
+    /// at one row ordinal, placed in the shared map like `rels`.
+    naries: Vec<nary::NaryRel>,
     stats: Cell<CubeStats>,
 }
 
@@ -578,6 +602,7 @@ impl Cube {
             rels,
             nodes: Vec::new(),
             sets: Vec::new(),
+            naries: Vec::new(),
             stats: Cell::new(CubeStats::default()),
         })
     }
@@ -630,6 +655,7 @@ impl Cube {
             rels,
             nodes: Vec::new(),
             sets: Vec::new(),
+            naries: Vec::new(),
             stats: Cell::new(CubeStats::default()),
         })
     }

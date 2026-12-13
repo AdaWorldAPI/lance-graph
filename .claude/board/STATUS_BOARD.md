@@ -1,3 +1,15 @@
+## D-XLOG-NARY: n-ary relations as key lanes under a Cartesian law (2026-12-13)
+
+Plan: `.claude/plans/xlog-nary-dr-presence-v1.md` (merged #2361). Linear: EXO-377 (W4).
+
+| D-id | Deliverable | Status |
+|---|---|---|
+| D-XLOG-NARY-0 | Design: k key lanes at one ordinal, Cartesian law address, trie withdrawn | Shipped (#2361, merged `627fde2`), docs only |
+| D-XLOG-NARY-1 | Cube n-ary relation, `CartesianLaw`, per-call prefix groups; `k = 2` equals `x · n + y` | In PR: `lance-graph-xlog/src/cube/nary.rs`, 8 tests, 4 disable runs red; one shared map for every column |
+| D-XLOG-NARY-2 | Per-column DR64/DR256 axes; xlog-cube admits n-ary heads | Queued |
+| D-XLOG-NARY-3 | Recursion over n-ary heads (semi-naive delta per row presence) | Queued |
+| D-XLOG-NARY-4 | DR64 vs DR256 measurement on the corpus | Queued |
+
 ## D-LGF: LG flow × ON/WHEN/DO behaviour architecture map (2026-12-10)
 
 Plan: `.claude/plans/lg-flow-behaviour-architecture-map-v1.md`. Documentation only. Linear: EXO-582 (A2A), decisions EXO-573..577, DECISION NEEDED EXO-578..581.
