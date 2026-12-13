@@ -1,3 +1,9 @@
+## 2026-12-13 — n-ary relations in the cube (D-XLOG-NARY-1)
+
+### Current Contract Inventory — net delta
+
+- `lance_graph_xlog::cube::{NaryId, CartesianLaw, NaryGroups}` (new) and `Cube::{add_nary_relation, nary_arity, nary_rows, cartesian_law, nary_address, nary_groups, nary_support, materialize_nary}` (new). An n-ary relation is `k` coordinate lanes at one row ordinal, placed in the cube's shared map, a bag. `CartesianLaw` is the mixed-radix address `Σ x_j · n^(k-1-j)` over a column order, never stored; at `k = 2` in order `[0, 1]` it equals `x · n + y`. `nary_groups` buckets row ordinals by a prefix address with per-call counting passes (XLOG's free-join probe, no stored trie). New `CubeRefusal` variants: `UnknownNary`, `Arity`, `NaryOrder`, `NaryPrefix`, `AddressOverflow`, `NoSuchRow`. Every column shares the cube's one map; per-column DR axes are later.
+
 ## 2026-12-13 — `Cube::materialize_view`: egress of a single-relation view (xlog-register-shape-v1 W1)
 
 ### Current Contract Inventory — net delta
