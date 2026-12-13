@@ -1,30 +1,66 @@
-//! Thought-Git branch ranking from the incrementally maintained accumulator.
+//! Thought-Git branch ranking from the incrementally maintained accumulator,
+//! evaluated through `CausalEdge64`.
 //!
 //! From one position, each candidate (a move and the position it leads to)
 //! gets its accumulators by an [`update`](crate::accumulate::update) from the
 //! parent's, or by a refresh when the perspective's own king moved. A caller
-//! supplied scorer turns those accumulators into a score; the candidates are
-//! ranked by score, and the best ones are branched as live Thought-Git
-//! thoughts.
+//! supplied scorer turns those accumulators into an evaluation (integer, side
+//! to move after the move is the opponent, so the scorer returns the mover's
+//! view). [`eval_belief`] turns that evaluation into a `CausalEdge64` belief,
+//! integers only:
 //!
-//! The score only chooses which candidates get a thought, and in which order.
-//! It is never written into the thought's belief: a branched slot keeps the
-//! pool's empty `CausalEdge64` (no frequency, no confidence, no
-//! certification), so the divergence resolver cannot land anything on a score.
-//! Ranking also never makes room: it branches at most as many candidates as
-//! there are free slots, so no live thought is squashed or evicted for it.
+//! - **F** (frequency byte): `128 + eval / EVAL_PER_FREQUENCY_STEP`, clamped to
+//!   `0..=255`. Above 128 leans for the move, below leans against.
+//! - **C** (confidence byte): [`ONE_PLY_CONFIDENCE`]: one static evaluation is
+//!   one unit of evidence.
+//! - **Plasticity** (bits 50..52): all planes hot, a new and revisable belief.
+//! - **Epi5** (bits 59..63): topology `Direct` (one move from the parent),
+//!   certification `Open`. An evaluation certifies nothing, so any certified
+//!   evidence outranks it in the divergence resolver.
+//!
+//! Candidates are ranked in the resolver's own order, with its integer keys
+//! ([`certification_rank`], then [`expectation_key`] = `c·(2f − 255)`), ties in
+//! input order. The best are branched as live thoughts and each branched slot
+//! holds its candidate's belief (W is the slot's lane, set by the pool).
+//! Ranking never makes room: it branches at most as many candidates as there
+//! are free slots, so no live thought is squashed or evicted for it.
 
 use crate::accumulate::{Update, WireError, refresh, update};
 use crate::{BLACK, WHITE};
+use causal_edge::{CausalEdge64, PlasticityState};
+use lance_graph_contract::epistemic_state5::{Certification3, Epi5Gen, EpistemicState5, Topology2};
+use lance_graph_thought_git::resolve::{certification_rank, expectation_key};
 use lance_graph_thought_git::slots::{LIVE_SLOTS, Slot, SlotPool, Stale};
+
+/// Evaluation units per step of the frequency byte. Policy pin: with the
+/// reference net's internal units, ±1016 spans the whole byte.
+pub const EVAL_PER_FREQUENCY_STEP: i32 = 8;
+
+/// Confidence byte of one static evaluation: one unit of evidence, `w/(w+k)`
+/// with `w = k = 1`, scaled to a byte.
+pub const ONE_PLY_CONFIDENCE: u8 = 127;
+
+/// The `CausalEdge64` belief for an evaluation, integers only. See the module
+/// documentation for each field.
+#[must_use]
+pub fn eval_belief(eval: i32) -> CausalEdge64 {
+    let f = (128 + eval / EVAL_PER_FREQUENCY_STEP).clamp(0, 255) as u8;
+    let state = EpistemicState5::new(Epi5Gen::V1, Topology2::Direct, Certification3::Open);
+    let mut edge = CausalEdge64::ZERO;
+    edge.set_frequency_u8(f);
+    edge.set_confidence_u8(ONE_PLY_CONFIDENCE);
+    edge.set_plasticity(PlasticityState::ALL_HOT);
+    edge.with_epistemic_raw5(state.raw())
+}
 
 /// One candidate after ranking.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ranked<M> {
     /// The caller's label for the candidate (a move, an index).
     pub label: M,
-    /// The scorer's value; higher ranks first.
-    pub score: i32,
+    /// The candidate's belief, from [`eval_belief`]. Its W bits are zero here;
+    /// a branched slot holds the same belief with its own lane.
+    pub belief: CausalEdge64,
     /// The live thought it was branched as, if it was within the budget.
     pub slot: Option<Slot>,
 }
@@ -55,13 +91,21 @@ pub struct Table<'a> {
     pub weights: &'a [i16],
 }
 
-/// Ranks `candidates` by `score` and branches up to `budget` of them, best
-/// first, as live thoughts under `from` (`None`: from main).
+/// The resolver's order for a belief, best first when sorted ascending.
+fn order_key(edge: CausalEdge64) -> (std::cmp::Reverse<u8>, std::cmp::Reverse<i64>) {
+    (
+        std::cmp::Reverse(certification_rank(edge)),
+        std::cmp::Reverse(expectation_key(edge)),
+    )
+}
+
+/// Ranks `candidates` by their beliefs and branches up to `budget` of them,
+/// best first, as live thoughts under `from` (`None`: from main).
 ///
-/// `score` receives the candidate's label, its position and its two
-/// accumulators (`[White, Black]`), each equal to a refresh of that position.
-/// Ties keep the input order. The thought id of each branch is the
-/// candidate's index in `candidates`.
+/// `evaluate` receives the candidate's label, its position and its two
+/// accumulators (`[White, Black]`), each equal to a refresh of that position,
+/// and returns the mover's evaluation. The thought id of each branch is the
+/// candidate's index in `candidates`; its slot holds the candidate's belief.
 ///
 /// # Errors
 ///
@@ -74,7 +118,7 @@ pub fn rank_and_branch<M: Clone>(
     parent: &Parent<'_>,
     candidates: &[(M, Vec<(u8, u8)>)],
     budget: usize,
-    mut score: impl FnMut(&M, &[(u8, u8)], [&[i16]; 2]) -> i32,
+    mut evaluate: impl FnMut(&M, &[(u8, u8)], [&[i16]; 2]) -> i32,
 ) -> Result<Vec<Ranked<M>>, RankError> {
     if let Some(slot) = from {
         pool.thought(slot).map_err(RankError::Stale)?;
@@ -90,26 +134,27 @@ pub fn rank_and_branch<M: Clone>(
                 refresh(acc, table.bias, table.weights, after, persp).map_err(RankError::Wire)?;
             }
         }
-        let value = score(label, after, [&accs[0], &accs[1]]);
-        scored.push((value, index, label.clone()));
+        let belief = eval_belief(evaluate(label, after, [&accs[0], &accs[1]]));
+        scored.push((belief, index, label.clone()));
     }
-    // Highest score first; the index keeps ties in input order.
-    scored.sort_by_key(|&(value, index, _)| (std::cmp::Reverse(value), index));
+    // The resolver's order; the index keeps ties in input order.
+    scored.sort_by_key(|&(belief, index, _)| (order_key(belief), index));
 
     let room = budget.min(LIVE_SLOTS - pool.live());
     let mut out = Vec::with_capacity(scored.len());
-    for (rank, (value, index, label)) in scored.into_iter().enumerate() {
+    for (rank, (belief, index, label)) in scored.into_iter().enumerate() {
         let slot = if rank < room {
             let thought = u32::try_from(index).unwrap_or(u32::MAX);
             let (slot, pressure) = pool.branch(thought, from).map_err(RankError::Stale)?;
             debug_assert!(pressure.is_none(), "ranking branches only into free slots");
+            pool.set_edge(slot, belief).map_err(RankError::Stale)?;
             Some(slot)
         } else {
             None
         };
         out.push(Ranked {
             label,
-            score: value,
+            belief,
             slot,
         });
     }
@@ -120,6 +165,7 @@ pub fn rank_and_branch<M: Clone>(
 mod tests {
     use super::*;
     use crate::DIMENSIONS;
+    use lance_graph_thought_git::resolve::{Decision, decide};
     use lance_graph_thought_git::slots::Eviction;
 
     fn table(dim: usize) -> (Vec<i16>, Vec<i16>) {
@@ -159,7 +205,30 @@ mod tests {
     }
 
     #[test]
-    fn candidates_are_ranked_by_score_and_branched_without_beliefs() {
+    fn eval_belief_writes_every_field_in_integers() {
+        let edge = eval_belief(80);
+        assert_eq!(edge.frequency_u8(), 138);
+        assert_eq!(edge.confidence_u8(), ONE_PLY_CONFIDENCE);
+        assert_eq!(edge.plasticity(), PlasticityState::ALL_HOT);
+        let state = EpistemicState5::new(Epi5Gen::V1, Topology2::Direct, Certification3::Open);
+        assert_eq!(edge.epistemic_raw5(), state.raw());
+        assert_eq!(
+            certification_rank(edge),
+            0,
+            "an evaluation certifies nothing"
+        );
+        // Clamped at both ends, monotone in between.
+        assert_eq!(eval_belief(1_000_000).frequency_u8(), 255);
+        assert_eq!(eval_belief(-1_000_000).frequency_u8(), 0);
+        assert!(expectation_key(eval_belief(200)) > expectation_key(eval_belief(40)));
+        assert!(
+            expectation_key(eval_belief(-40)) < 0,
+            "a losing move leans against"
+        );
+    }
+
+    #[test]
+    fn candidates_are_ranked_by_belief_and_slots_hold_it() {
         let dim = 32;
         let (bias, weights) = table(dim);
         let t = Table {
@@ -174,8 +243,8 @@ mod tests {
         };
         let mut pool = SlotPool::new(Eviction::Fifo);
 
-        // Score: the white accumulator's first lane. Every accumulator the
-        // scorer sees must equal a refresh of the candidate position.
+        // Evaluation: the white accumulator's first lane (100, 108, 212 here),
+        // centred and scaled to stay inside the frequency byte. Every accumulator handed over must equal a refresh.
         let ranked = rank_and_branch(
             &mut pool,
             None,
@@ -187,30 +256,58 @@ mod tests {
                 let fresh = parent_accs(&t, after, dim);
                 assert_eq!(acc[0], &fresh[0][..]);
                 assert_eq!(acc[1], &fresh[1][..]);
-                i32::from(acc[0][0])
+                (i32::from(acc[0][0]) - 150) * 4
             },
         )
         .unwrap();
 
-        let scores: Vec<i32> = ranked.iter().map(|r| r.score).collect();
-        let mut sorted = scores.clone();
-        sorted.sort_unstable_by(|a, b| b.cmp(a));
-        assert_eq!(scores, sorted, "ranked best first");
-        // Anti-vacuity: the scores differ, so the order is not the input order by accident.
-        assert!(scores.windows(2).any(|w| w[0] != w[1]));
+        let keys: Vec<i64> = ranked.iter().map(|r| expectation_key(r.belief)).collect();
+        assert!(
+            keys.windows(2).all(|w| w[0] >= w[1]),
+            "ranked best first: {keys:?}"
+        );
+        // Anti-vacuity: the beliefs differ, so the order is not the input order by accident.
+        assert!(keys.windows(2).any(|w| w[0] != w[1]));
 
-        let branched: Vec<&Ranked<&str>> = ranked.iter().filter(|r| r.slot.is_some()).collect();
-        assert_eq!(branched.len(), 2, "budget 2");
         assert!(ranked[..2].iter().all(|r| r.slot.is_some()) && ranked[2].slot.is_none());
         assert_eq!(pool.live(), 2);
-        for r in branched {
-            let edge = pool.edge(r.slot.unwrap()).unwrap();
+        for r in &ranked[..2] {
+            let slot = r.slot.unwrap();
+            let held = pool.edge(slot).unwrap();
             assert_eq!(
-                (edge.frequency_u8(), edge.confidence_u8()),
-                (0, 0),
-                "the score is not a belief"
+                (held.frequency_u8(), held.confidence_u8()),
+                (r.belief.frequency_u8(), r.belief.confidence_u8())
             );
+            assert_eq!(held.epistemic_raw5(), r.belief.epistemic_raw5());
+            assert_eq!(held.plasticity(), r.belief.plasticity());
         }
+    }
+
+    #[test]
+    fn certified_evidence_outranks_an_evaluation_in_the_resolver() {
+        // A move with an excellent evaluation but no certification, against a
+        // weaker but certified belief: the resolver prefers the certified one.
+        let evaluation = eval_belief(1000);
+        let state = EpistemicState5::new(Epi5Gen::V1, Topology2::Direct, Certification3::Supports);
+        let mut certified = CausalEdge64::ZERO;
+        certified.set_frequency_u8(170);
+        certified.set_confidence_u8(100);
+        let certified = certified.with_epistemic_raw5(state.raw());
+        assert!(
+            expectation_key(evaluation) > expectation_key(certified),
+            "fixture: the evaluation is the stronger lean"
+        );
+        let d = decide([
+            ("eval", 1u8, Some(evaluation)),
+            ("certified", 2u8, Some(certified)),
+        ]);
+        assert_eq!(
+            d,
+            Decision::Lands {
+                value: "certified",
+                by: vec![2]
+            }
+        );
     }
 
     #[test]

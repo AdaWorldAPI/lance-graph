@@ -1,8 +1,9 @@
 //! Thought-Git branch ranking on a real net. Every legal move is a candidate;
 //! the scorer evaluates the position after the move from the accumulator the
 //! ranking maintained incrementally (HalfKA part), completed with the net's
-//! threat part from the reference. The score must equal the reference's own
-//! evaluation, so a wrong incremental accumulator changes the ranking.
+//! threat part from the reference. The evaluation must equal the reference's
+//! own, so a wrong incremental accumulator changes the ranking. Ranking then
+//! runs on the `CausalEdge64` beliefs the evaluations become.
 //!
 //! The net is read from `STOCKFISH_NET`, else from the sibling `networks`
 //! checkout. Without a net the test says so loudly and returns.
@@ -10,6 +11,7 @@
 use halfka_feature_index::accumulate::refresh;
 use halfka_feature_index::rank::{Parent, Table, rank_and_branch};
 use halfka_feature_index::{BLACK, WHITE};
+use lance_graph_thought_git::resolve::{certification_rank, expectation_key};
 use lance_graph_thought_git::slots::{Eviction, SlotPool};
 use shakmaty::fen::Fen;
 use shakmaty::{CastlingMode, Chess, Position};
@@ -129,28 +131,44 @@ fn ranking_scores_every_legal_move_from_the_incremental_accumulator() {
         .unwrap();
 
         assert_eq!(ranked.len(), moves.len());
+        // Ranked in the resolver's integer order: certification, then
+        // expectation c·(2f − 255). Every evaluation is uncertified.
+        assert!(ranked.iter().all(|r| certification_rank(r.belief) == 0));
         assert!(
-            ranked.windows(2).all(|w| w[0].score >= w[1].score),
+            ranked
+                .windows(2)
+                .all(|w| expectation_key(w[0].belief) >= expectation_key(w[1].belief)),
             "best first"
         );
         assert_eq!(
             ranked.iter().filter(|r| r.slot.is_some()).count(),
             8.min(moves.len())
         );
-        for r in ranked.iter().filter_map(|r| r.slot) {
-            let edge = pool.edge(r).unwrap();
+        for r in ranked.iter().filter(|r| r.slot.is_some()) {
+            let held = pool.edge(r.slot.unwrap()).unwrap();
             assert_eq!(
-                (edge.frequency_u8(), edge.confidence_u8()),
-                (0, 0),
-                "the score is not a belief"
+                (
+                    held.frequency_u8(),
+                    held.confidence_u8(),
+                    held.epistemic_raw5()
+                ),
+                (
+                    r.belief.frequency_u8(),
+                    r.belief.confidence_u8(),
+                    r.belief.epistemic_raw5()
+                ),
+                "the slot holds the candidate's belief"
             );
         }
         // Anti-vacuity: the evaluation separates the moves.
-        assert!(ranked.first().unwrap().score > ranked.last().unwrap().score);
+        assert!(
+            expectation_key(ranked.first().unwrap().belief)
+                > expectation_key(ranked.last().unwrap().belief)
+        );
         let top: Vec<String> = ranked
             .iter()
             .take(3)
-            .map(|r| format!("{} {}", moves[r.label], r.score))
+            .map(|r| format!("{} f={}", moves[r.label], r.belief.frequency_u8()))
             .collect();
         eprintln!("rank_net {fen}: {} moves, top {top:?}", moves.len());
         total += moves.len();

@@ -22,9 +22,14 @@ description = "HalfKAv2_hm feature index and its accumulator wiring: king bucket
 # The accumulator the indices select weight columns for:
 # `ndarray::hpc::feature_accumulator` (refresh + exact delta, I16x32 lanes).
 ndarray = { git = "https://github.com/AdaWorldAPI/ndarray", branch = "master", default-features = false, features = ["std"] }
-# Live thought slots for branch ranking (`rank`): the score orders which
-# candidates are branched; it never becomes a thought's belief.
+# Live thought slots for branch ranking (`rank`): each branched slot holds
+# its candidate's evaluation as a CausalEdge64 belief.
 lance-graph-thought-git = { path = "../lance-graph-thought-git" }
+# The belief each ranked candidate carries: F/C bytes, plasticity, Epi5
+# (default v2 layout, the same one lance-graph-thought-git builds against).
+causal-edge = { path = "../causal-edge" }
+# EpistemicState5: the declared encoder for the Epi5 bits.
+lance-graph-contract = { path = "../lance-graph-contract" }
 
 [dev-dependencies]
 # Behavioural reference only: the oracle the index and the accumulator are
