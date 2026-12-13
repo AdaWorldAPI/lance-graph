@@ -25,7 +25,7 @@ index row, (3) no duplicate entry id. Checks 1 and 2 are deliberately
 opposite directions; the stranding this convention prevents shows up in
 exactly one of them, never both.
 
-768 entries, 2026-08-06 .. 2026-12-13.
+769 entries, 2026-08-06 .. 2026-12-13.
 
 | date | entry id | finding | file |
 |---|---|---|---|
