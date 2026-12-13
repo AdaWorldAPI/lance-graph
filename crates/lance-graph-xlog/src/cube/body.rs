@@ -521,11 +521,14 @@ impl<'c> Plan<'c> {
 }
 
 /// The walk's state: one bound position per variable, allocated once per
-/// call. Candidates live in a 4-word stack buffer per level (a tile is at
-/// most 256 positions).
+/// call, and the row bases [`Walk::bind_leaves`] reads at its bound
+/// variable, kept across its calls so a fold does not allocate per bound
+/// position. Candidates live in a 4-word stack buffer per level (a tile is
+/// at most 256 positions).
 struct Walk<'p> {
     plan: &'p Plan<'p>,
     bound: Vec<usize>,
+    at_v: Vec<usize>,
 }
 
 impl<'p> Walk<'p> {
@@ -533,6 +536,7 @@ impl<'p> Walk<'p> {
         Self {
             plan,
             bound: vec![0; plan.k],
+            at_v: Vec::new(),
         }
     }
 
@@ -630,7 +634,10 @@ impl<'p> Walk<'p> {
         // per atom between the leaf and `v`, so as many as the body repeats
         // that atom): `at_v[span[i].0..span[i].1]`.
         let mut fixed = [[0u64; 4]; MAX_BODY_VARS];
-        let mut at_v: Vec<usize> = Vec::new();
+        // The walk's buffer, refilled here; its contents depend only on
+        // `comps` and `v`, never on an earlier call.
+        let mut at_v = std::mem::take(&mut self.at_v);
+        at_v.clear();
         let mut span = [(0usize, 0usize); MAX_BODY_VARS];
         let mut var = [0usize; MAX_BODY_VARS];
         for i in 0..m {
@@ -679,6 +686,7 @@ impl<'p> Walk<'p> {
             let u = var[i];
             mask_or_assign(&mut support[u * w..(u + 1) * w], &sup[i].to_array());
         }
+        self.at_v = at_v;
         Ok(total)
     }
 
