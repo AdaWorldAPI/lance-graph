@@ -1,3 +1,9 @@
+## 2026-12-13 — `Cube::materialize_view`: egress of a single-relation view (xlog-register-shape-v1 W1)
+
+### Current Contract Inventory — net delta
+
+- `lance_graph_xlog::cube::Cube::materialize_view(&self, table, view) -> Result<Vec<(u64, u64)>, CubeRefusal>` (new): the cells of a scan or bind, read in place in row order, repeats kept, decoded only at the edge (tiled cubes too). A restricted view is `RestrictedMaterialize`; a join is `NotASide`.
+
 ## 2026-12-10 — LG flow behaviour architecture map (merged #2337, D-LGF-0)
 
 ### Current Contract Inventory — net delta

@@ -122,7 +122,12 @@ fn a_tiled_scan_decodes_through_every_tile() {
         ],
     );
     let rows: Vec<(u32, u32)> = (0..120)
-        .map(|_| (ids[g.next(300) as usize] as u32, ids[g.next(300) as usize] as u32))
+        .map(|_| {
+            (
+                ids[g.next(300) as usize] as u32,
+                ids[g.next(300) as usize] as u32,
+            )
+        })
         .collect();
     let mut cube = Cube::new_tiled(&t, &t.seal(), &[4, 5], &[&rows]).unwrap();
     assert!(rows.iter().any(|&(a, _)| u64::from(a) >= second[0]));
