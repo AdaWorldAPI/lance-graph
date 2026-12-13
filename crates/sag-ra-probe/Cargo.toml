@@ -28,6 +28,14 @@ ra_ap_syntax = "0.0.358"
 # resolution (this crate tracks no lockfile) picks unicode-properties 0.1.5
 # (Unicode 18) and the lexer fails to build (2026-11-02).
 unicode-properties = "=0.1.4"
+# Not used directly: pins. ra_ap 0.0.358 asks for salsa ^0.28.5, but salsa
+# 0.28.6 passes the previous value to `cycle_initial` callbacks, which
+# ra_ap_hir_ty 0.0.358 does not take (`variances_of_cycle_initial`, E0061).
+# All three salsa crates are pinned together: pinning only `salsa` lets
+# `salsa-macro-rules` float ahead and breaks ra_ap_span instead (2026-12-13).
+salsa = "=0.28.5"
+salsa-macros = "=0.28.5"
+salsa-macro-rules = "=0.28.5"
 
 [profile.dev]
 debug = 0
