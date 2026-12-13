@@ -137,7 +137,7 @@ type Binding = BTreeMap<String, i128>;
 
 fn value(t: &Term, b: &Binding) -> Option<i128> {
     match t {
-        Term::Integer(n) => Some(i128::from(*n)),
+        Term::Integer(n) => Some(*n),
         Term::Variable(v) => b.get(v).copied(),
         _ => None,
     }
@@ -153,7 +153,7 @@ fn unify(terms: &[Term], row: &[i128], b: &Binding) -> Option<Binding> {
         match t {
             Term::Anonymous => {}
             Term::Integer(n) => {
-                if i128::from(*n) != v {
+                if *n != v {
                     return None;
                 }
             }
