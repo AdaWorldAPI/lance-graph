@@ -214,7 +214,7 @@ operator decision (raised on EXO-50 by session 01G22 /036).
 
 ## ISS-SIX-DECISIONS-NOT-EXECUTED-ACTION-GATE — `commit` still fails open where the decision says fail closed (2026-10-23)
 
-**Status:** OPEN. **Basis:** VERIFIED-IN-CODE (`crates/lance-graph-contract/src/action.rs:266` `pub fn commit`, `:328` `pub fn commit_via`; read at `main` `19c1324a`).
+**Status:** IN PR (2026-12-13, EXO-144): `ActionAccess` + one gate on branch `claude/blissful-dijkstra-9yymwm`; merge waits on the rs-graph-llm and durable-rs companion changes. **Basis:** VERIFIED-IN-CODE (`crates/lance-graph-contract/src/action.rs`, `pub fn commit` and `pub fn commit_via`; read at `main` `19c1324a`).
 **Fruit:** High-signal
 
 - DECISION ACTION-GATE A (`entries/2026-10-20-six-decisions.md`): `commit_via` canonical, fail closed, a `Public` / `Restricted` declaration on every action.
