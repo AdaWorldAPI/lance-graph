@@ -64,7 +64,7 @@ use halfka_feature_index::rank::{
 };
 use halfka_feature_index::{BLACK, WHITE};
 use lance_graph_contract::temporal_pov::TemporalPov;
-use lance_graph_thought_git::slots::{Eviction, SlotPool};
+use lance_graph_thought_git::slots::{Eviction, LIVE_SLOTS, SlotPool};
 use shakmaty::{Chess, Move, Position};
 use std::path::Path;
 use std::time::Instant;
@@ -72,7 +72,20 @@ use stockfish_rs::eval::network_eval::evaluate;
 use stockfish_rs::net::loader::Network;
 use stockfish_rs::search::{MATE_THRESHOLD, search};
 
-const WS: [usize; 7] = [1, 2, 4, 8, 16, 32, 63];
+/// The W grid. The last entry, `FULL`, admits every legal move: the
+/// full-width reference, which differs from W=63 only on positions with more
+/// than 63 legal moves.
+const WS: [usize; 8] = [1, 2, 4, 8, 16, 32, 63, FULL];
+const FULL: usize = usize::MAX;
+
+/// How a W prints: `all` for the full-width reference.
+fn wlabel(w: usize) -> String {
+    if w == FULL {
+        "all".to_string()
+    } else {
+        w.to_string()
+    }
+}
 /// Arms with their own ordering, in report order. `random` is averaged over
 /// [`RANDOM_SEEDS`] orderings.
 const ARMS: [&str; 8] = [
@@ -105,8 +118,14 @@ struct Record {
     game: usize,
     played: usize,
     verdicts: Vec<Verdict>,
+    /// Per-candidate verification cost charged to an arm: an unresolved
+    /// search is charged at the node cap.
     verify_us: Vec<f64>,
     verify_nodes: Vec<u64>,
+    /// What each search actually cost, cap or not: the shared oracle's
+    /// construction cost.
+    oracle_us: Vec<f64>,
+    oracle_nodes: Vec<u64>,
     /// `orders[a]` best first; `random` holds one per seed.
     orders: Vec<Vec<usize>>,
     random: Vec<Vec<usize>>,
@@ -143,6 +162,9 @@ fn record(
         .iter()
         .map(|m| pos.clone().play(*m).unwrap())
         .collect();
+    // The nnue arm's preparation: piece lists and the parent refresh. Charged
+    // to its ranking cost below.
+    let t = Instant::now();
     let candidates: Vec<(usize, Vec<(u8, u8)>)> = afters
         .iter()
         .enumerate()
@@ -164,6 +186,7 @@ fn record(
         pieces: &root,
         acc: [&accs[0], &accs[1]],
     };
+    let prep_us = micros(t);
     let rank = |scorer: &mut dyn FnMut(usize, [&[i16]; 2]) -> i32| {
         let mut pool = SlotPool::new(Eviction::Fifo);
         rank_and_branch(
@@ -188,7 +211,7 @@ fn record(
         harness[i] = s;
         s
     }));
-    rank_us[0] = micros(t);
+    rank_us[0] = prep_us + micros(t);
 
     // nnue-plain: `evaluate` per child (one full refresh), the same belief
     // order without the halfka accumulators.
@@ -251,7 +274,9 @@ fn record(
     // Branch work alone: W slots branched from main, each holding a belief.
     let mut branch_us = [0.0; WS.len()];
     for (k, &w) in WS.iter().enumerate() {
-        let w = w.min(n);
+        // The pool holds at most LIVE_SLOTS lanes; the full-width row is
+        // charged the branch cost of the widest pool.
+        let w = w.min(n).min(LIVE_SLOTS);
         let t = Instant::now();
         let mut pool = SlotPool::new(Eviction::Fifo);
         for &i in &nnue[..w] {
@@ -266,10 +291,14 @@ fn record(
     let mut verdicts = Vec::with_capacity(n);
     let mut verify_us = Vec::with_capacity(n);
     let mut verify_nodes = Vec::with_capacity(n);
+    let mut oracle_us = Vec::with_capacity(n);
+    let mut oracle_nodes = Vec::with_capacity(n);
     for a in &afters {
         let t = Instant::now();
         let r = search(net, a, depth);
         let us = micros(t);
+        oracle_us.push(us);
+        oracle_nodes.push(r.nodes);
         if r.nodes > cap {
             verdicts.push(Verdict::Unresolved);
             verify_us.push(us * cap as f64 / r.nodes as f64);
@@ -291,6 +320,8 @@ fn record(
         verdicts,
         verify_us,
         verify_nodes,
+        oracle_us,
+        oracle_nodes,
         orders: vec![
             nnue,
             plain_order,
@@ -405,6 +436,26 @@ fn binom(n: usize, k: usize) -> f64 {
     }
     let k = k.min(n - k);
     (0..k).fold(1.0, |acc, i| acc * (n - i) as f64 / (i + 1) as f64)
+}
+
+/// `P(the chosen move is j)` for every j, for a uniform `w`-subset with the
+/// best value chosen and ties broken uniformly.
+fn chance_dist(vals: &[i32], w: usize) -> Vec<f64> {
+    let n = vals.len();
+    let total = binom(n, w);
+    vals.iter()
+        .map(|&v| {
+            let higher = vals.iter().filter(|&&x| x > v).count();
+            let equal = vals.iter().filter(|&&x| x == v).count();
+            let lower = n - higher - equal;
+            (0..equal)
+                .map(|t| {
+                    binom(equal - 1, t) * binom(lower, (w - 1).wrapping_sub(t)) / (t + 1) as f64
+                })
+                .sum::<f64>()
+                / total
+        })
+        .collect()
 }
 
 /// `P(the chosen move is `target`)` for a uniform `w`-subset, the best value
@@ -645,8 +696,8 @@ fn report(
         })
         .sum();
     let incomplete = records.iter().filter(|r| values(r).is_none()).count();
-    let oracle_us: f64 = records.iter().flat_map(|r| &r.verify_us).sum();
-    let oracle_nodes: u64 = records.iter().flat_map(|r| &r.verify_nodes).sum();
+    let oracle_us: f64 = records.iter().flat_map(|r| &r.oracle_us).sum();
+    let oracle_nodes: u64 = records.iter().flat_map(|r| &r.oracle_nodes).sum();
     let parity: usize = records.iter().map(|r| r.parity_mismatch).sum();
     println!(
         "candidates {cand} (mean {:.1} per position); unresolved {unresolved} in {incomplete} positions; complete positions {}",
@@ -684,7 +735,15 @@ fn report(
     }
     for (k, &w) in WS.iter().enumerate() {
         let us: f64 = records.iter().map(|r| r.branch_us[k]).sum::<f64>() / n_pos as f64;
-        println!("branch cost W={w:<2} {us:>7.2} µs per position");
+        let note = if w == FULL {
+            " (pool capped at 63 lanes)"
+        } else {
+            ""
+        };
+        println!(
+            "branch cost W={:<3} {us:>7.2} µs per position{note}",
+            wlabel(w)
+        );
     }
 
     // Part B teacher rank, on all positions and on complete ones (selection check).
@@ -790,10 +849,25 @@ fn report(
                 if let Some(reg) = chance_regret(vals, w) {
                     s[4].add(reg, 1.0);
                 }
+                // Mate outcomes, apart from regret: expected over the chosen move.
+                let mut mates = [0.0; 3];
+                for (j, p) in chance_dist(vals, w).into_iter().enumerate() {
+                    if p > 0.0 {
+                        let o = outcome(vals, r.played, j);
+                        mates[0] += p * o.mate_missed;
+                        mates[1] += p * o.mate_slower;
+                        mates[2] += p * o.walked_into_mate;
+                    }
+                }
+                for (m, x) in mates.into_iter().enumerate() {
+                    s[5 + m].add(x, 1.0);
+                }
                 // A uniform subset's verification cost: w/n of all candidates.
                 let mean_v = r.verify_us.iter().sum::<f64>() / n as f64;
+                let mean_nodes = r.verify_nodes.iter().sum::<u64>() as f64 / n as f64;
                 s[9].add(w as f64 * mean_v, 1.0);
                 c.verifications += w as f64;
+                c.nodes += w as f64 * mean_nodes;
                 c.verify_us += w as f64 * mean_v;
                 c.decisions += 1.0;
             }
@@ -805,7 +879,11 @@ fn report(
         "\nExperiment A — matched budget (complete positions; 95% intervals clustered by game)"
     );
     for (k, &w) in WS.iter().enumerate() {
-        println!("\nW = {w} (capped by legal moves)");
+        if w == FULL {
+            println!("\nW = all (every legal move: the full-width reference)");
+        } else {
+            println!("\nW = {w} (capped by legal moves)");
+        }
         println!(
             "{:<11} {:>15} {:>15} {:>15} {:>15} {:>15} {:>9} {:>9} {:>9} {:>8} {:>10} {:>10} {:>9} {:>9} {:>11}",
             "arm",
@@ -861,7 +939,8 @@ fn report(
             .map(|(k, &w)| {
                 let (lo, hi, u) = &bounds[a][k];
                 format!(
-                    "W{w}:[{:.3},{:.3}] u{}",
+                    "W{}:[{:.3},{:.3}] u{}",
+                    wlabel(w),
                     lo.a / lo.n,
                     hi.a / hi.n,
                     if a == RANDOM {
@@ -893,7 +972,8 @@ fn report(
             Some((k, &w)) => {
                 let c = &cells[a][k];
                 println!(
-                    "  {name:<11} W={w:<2} value-full {} exact-played {} verifications {:.2} nodes {:.0} total {} µs (rank {:.1}, branch {:.2}, verify {:.0})",
+                    "  {name:<11} W={:<3} value-full {} exact-played {} verifications {:.2} nodes {:.0} total {} µs (rank {:.1}, branch {:.2}, verify {:.0})",
+                    wlabel(w),
                     fmt(c.metric(3), 3),
                     fmt(c.metric(0), 3),
                     c.verifications / c.decisions,
@@ -909,8 +989,12 @@ fn report(
         }
     }
     let full = &cells[0][full_k];
+    let wide = records
+        .iter()
+        .filter(|r| values(r).is_some() && r.verdicts.len() > 63)
+        .count();
     println!(
-        "  full width: {:.2} verifications, {:.0} µs verification per decision",
+        "  full width (every legal move): {:.2} verifications, {:.0} µs verification per decision; complete positions with more than 63 legal moves: {wide}",
         full.verifications / full.decisions,
         full.verify_us / full.decisions
     );
@@ -919,14 +1003,14 @@ fn report(
     println!(
         "\nQuality-cost Pareto frontier (value-full vs total µs per decision; * = non-dominated):"
     );
-    let mut pts: Vec<(String, usize, f64, f64)> = Vec::new();
+    let mut pts: Vec<(String, String, f64, f64)> = Vec::new();
     for (a, name) in names.iter().enumerate() {
         for (k, &w) in WS.iter().enumerate() {
             let c = &cells[a][k];
             if c.decisions > 0.0 {
                 pts.push((
                     name.to_string(),
-                    w,
+                    wlabel(w),
                     c.cost(),
                     c.metric(3).map_or(0.0, |x| x.0),
                 ));
@@ -940,7 +1024,7 @@ fn report(
         if *q > best_q {
             best_q = *q;
         }
-        println!("  {star} {name:<11} W={w:<2} {cost:>10.0} µs  value-full {q:.3}");
+        println!("  {star} {name:<11} W={w:<3} {cost:>10.0} µs  value-full {q:.3}");
     }
 }
 
@@ -993,6 +1077,39 @@ mod tests {
             }
             assert!((chance_value(&vals, target, w) - pv / subsets).abs() < 1e-12);
         }
+    }
+
+    #[test]
+    fn chance_dist_is_chance_exact_for_every_move_and_sums_to_one() {
+        for (vals, w) in [
+            (vec![5, 3, 5, 1, 3], 3),
+            (vec![2, 2, 2], 2),
+            (vec![9, 1], 1),
+        ] {
+            let d = chance_dist(&vals, w);
+            for (j, p) in d.iter().enumerate() {
+                assert!(
+                    (p - chance_exact(&vals, j, w)).abs() < 1e-12,
+                    "{vals:?} {j}"
+                );
+            }
+            assert!((d.iter().sum::<f64>() - 1.0).abs() < 1e-12);
+        }
+    }
+
+    #[test]
+    fn chance_misses_a_winning_mate_half_the_time_at_w1() {
+        // Two moves, one mates: a uniform single pick misses it half the time,
+        // and that miss is a mate outcome, never numeric regret.
+        let vals = [MATE_THRESHOLD + 5, 0];
+        let d = chance_dist(&vals, 1);
+        let missed: f64 = d
+            .iter()
+            .enumerate()
+            .map(|(j, p)| p * outcome(&vals, 0, j).mate_missed)
+            .sum();
+        assert!((missed - 0.5).abs() < 1e-12, "{missed}");
+        assert_eq!(chance_regret(&vals, 1), None);
     }
 
     #[test]
@@ -1055,6 +1172,8 @@ mod tests {
             ],
             verify_us: vec![0.0; 4],
             verify_nodes: vec![0; 4],
+            oracle_us: vec![0.0; 4],
+            oracle_nodes: vec![0; 4],
             orders: vec![],
             random: vec![],
             rank_us: [0.0; ARMS.len()],
