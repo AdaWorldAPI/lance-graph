@@ -9,6 +9,9 @@ Plan: `.claude/plans/xlog-nary-dr-presence-v1.md` (merged #2361). Linear: EXO-37
 | D-XLOG-NARY-2 | Per-column DR64/DR256 axes; xlog-cube admits n-ary heads | Shipped: axes #2363 `6b83870`; xlog#20 `2bcb918` holds wide heads as n-ary relations; census 122 → 171 oracle-agrees, 0 refused-on-data |
 | D-XLOG-NARY-3 | Recursion over n-ary heads (semi-naive delta per row presence) | Queued |
 | D-XLOG-NARY-4 | DR64 vs DR256 measurement on the corpus | Queued |
+| D-XLOG-CONT-1 | A `PairAnswer` as a body operand (`PresenceAtom`, `body_pair_over`), `andnot_assign`, operand counters | In PR (lance-graph, branch `ccr-85acaff0-oszq40-w2-operand`) |
+| D-XLOG-CONT-2 | xlog-cube: a recursive SCC with one binary member keeps its delta/full as planes; no round decodes or adds a relation | In PR (xlog, branch `ccr-85acaff0-oszq40-w2-continuation`) |
+| D-XLOG-CONT-3 | Borrowed intake from a source `LaneSource` into the cube (seam A) | Open; the cube still copies host pairs at intake |
 
 ## D-LGF: LG flow × ON/WHEN/DO behaviour architecture map (2026-12-10)
 

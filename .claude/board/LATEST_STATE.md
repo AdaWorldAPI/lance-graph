@@ -1,3 +1,12 @@
+## 2026-12-13 — A presence plane as a body operand (D-XLOG-CONT-1, in PR)
+
+### Current Contract Inventory — net delta
+
+- `lance_graph_xlog::cube::PresenceAtom<'a> { plane: &'a PairAnswer, vars: [u8; 2] }` (new) and `Cube::{body_pair_over, materialize_witnesses_over}` (new): a frame-checked `PairAnswer` stands in a body atom beside the relation atoms. `body_pair_restricted` and `materialize_restricted_witnesses` delegate to them with no presence atoms. A plane from another frame issue or extent is `BodyRefusal::ForeignAnswer`.
+- `PairAnswer::{andnot_assign, is_empty}` (new), so a semi-naive round ends on the planes.
+- `CubeStats::{nary_relations_added, operands_prepared, operand_words}` (new).
+- Entry: [2026-12-13-xlog-presence-continuation](entries/2026-12-13-xlog-presence-continuation.md).
+
 ## 2026-12-13 — n-ary relations on per-column DR axes (D-XLOG-NARY-2, part A)
 
 ### Current Contract Inventory — net delta
