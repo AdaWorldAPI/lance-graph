@@ -20,7 +20,7 @@ All of XLOG runs on lance-graph's register read. No CUDA, no second executor:
   methods on the register read, not executor branches;
 - Datafrog, Ascent, Crepe, the naive AST oracle and egglog/DialEgg converge in CI as oracles and
   rewrite certifiers, never as runtimes;
-- `xlog-runtime`'s CUDA executor is removed only per node kind, once the census shows that kind fully
+- same interface above, different physics below: `xlog-runtime`'s `Executor` API stays, its CUDA physics is replaced only per node kind, once the census shows that kind fully
   answered natively. Codegraph (#2000) maps each node kind's behaviour from XLOG's source.
 
 ## 2. What is wrong today (VERIFIED-IN-CODE, xlog `b64dfb4`)
@@ -83,7 +83,7 @@ the same reference; none keeps a copy.
 | W3 | lance-graph | Codegraph over `xlog-runtime` (rust-analyzer; Charon needs CUDA to compile): one row per node kind, its behaviour and its native answer | coverage table committed |
 | W4… | both | refused classes closed from the W3 map, largest first (n-ary heads, filters, negation, aggregates via weight folds, union/diff); behaviour words as `F###` | per-class oracle gate + disable run |
 | W5 | lance-graph | CI convergence: census programs against naive, Datafrog, Ascent (virtual form), Crepe; rewrites certified by egglog/DialEgg | all arms agree in CI |
-| W6 | xlog | remove a CUDA node kind once its census rows are all native | census |
+| W6 | xlog | the reactor swap: `xlog-runtime`'s `Executor` surface (and pyxlog, xlog-cli above it) stays; a node kind's CUDA physics is replaced by the cube's once its census rows are all native | census; the executor's own tests unchanged |
 
 ## 6. Open
 
