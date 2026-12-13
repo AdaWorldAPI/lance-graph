@@ -99,13 +99,36 @@ pub enum SetExpr {
     /// the other operators inside one terminal (`reach ∧ blocked`), so a
     /// recursive head is never stored and handed back as a mask.
     Reach {
-        /// The binary relation stepped along, column 0 to column 1.
+        /// The binary relation stepped along.
         rel: RelId,
+        /// Which way a step goes: column 0 to column 1, or back.
+        dir: ReachDir,
         /// Where the walk starts.
         seed: Box<SetExpr>,
         /// Where each step may land.
         target: Box<SetExpr>,
     },
+}
+
+/// The direction a [`SetExpr::Reach`] steps along its relation.
+///
+/// Both read the relation's one pair plane, in its forward or its backward
+/// rows; neither builds a reversed relation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReachDir {
+    /// From column 0 to column 1: `h(Y) :- h(X), e(X, Y)`.
+    Forward,
+    /// From column 1 to column 0: `h(X) :- e(X, Y), h(Y)` (EXO-463).
+    Backward,
+}
+
+impl ReachDir {
+    fn pair(self) -> PairDir {
+        match self {
+            Self::Forward => PairDir::Forward,
+            Self::Backward => PairDir::Backward,
+        }
+    }
 }
 
 impl SetExpr {
@@ -125,10 +148,22 @@ impl SetExpr {
     pub fn and_not(a: SetExpr, b: SetExpr) -> Self {
         Self::AndNot(Box::new(a), Box::new(b))
     }
-    /// `seed ∪ reach(seed)` along `rel`, steps landing in `target`.
+    /// `seed ∪ reach(seed)` along `rel`, column 0 to column 1, steps
+    /// landing in `target`.
     pub fn reach(rel: RelId, seed: SetExpr, target: SetExpr) -> Self {
+        Self::reach_dir(rel, ReachDir::Forward, seed, target)
+    }
+    /// `seed ∪ reach(seed)` along `rel` read backwards, column 1 to
+    /// column 0, steps landing in `target`: the positions from which `rel`
+    /// reaches `seed`.
+    pub fn reach_back(rel: RelId, seed: SetExpr, target: SetExpr) -> Self {
+        Self::reach_dir(rel, ReachDir::Backward, seed, target)
+    }
+    /// `seed ∪ reach(seed)` along `rel` in direction `dir`.
+    pub fn reach_dir(rel: RelId, dir: ReachDir, seed: SetExpr, target: SetExpr) -> Self {
         Self::Reach {
             rel,
+            dir,
             seed: Box::new(seed),
             target: Box::new(target),
         }
@@ -678,10 +713,15 @@ impl Cube {
                 }
                 out
             }
-            SetExpr::Reach { rel, seed, target } => {
+            SetExpr::Reach {
+                rel,
+                dir,
+                seed,
+                target,
+            } => {
                 let seed = self.eval(seed, words)?;
                 let target = self.eval(target, words)?;
-                self.reach_from(*rel, seed, &target, words)?.0
+                self.reach_from(*rel, *dir, seed, &target, words)?.0
             }
         })
     }
@@ -719,13 +759,15 @@ impl Cube {
         let words = self.n.div_ceil(64);
         let seed = self.eval(seed, words)?;
         let target = self.eval(target, words)?;
-        self.reach_from(rel, seed, &target, words)
+        self.reach_from(rel, ReachDir::Forward, seed, &target, words)
     }
 
-    /// The semi-naive loop of [`Cube::reach`] over evaluated masks.
+    /// The semi-naive loop of [`Cube::reach`] over evaluated masks, stepping
+    /// along `rel` in `dir`.
     fn reach_from(
         &self,
         rel: RelId,
+        dir: ReachDir,
         seed: Vec<u64>,
         target: &[u64],
         words: usize,
@@ -734,7 +776,8 @@ impl Cube {
         // rebuilt per call. The plane spans every reserved position, so the
         // cube's masks are widened to it and the answer narrowed back.
         let plane = self.plane(rel)?;
-        let w = plane.words_per_row(PairDir::Forward);
+        let dir = dir.pair();
+        let w = plane.words_per_row(dir);
         let widen = |m: &[u64]| {
             let mut out = vec![0u64; w];
             out[..m.len()].copy_from_slice(m);
@@ -742,13 +785,13 @@ impl Cube {
         };
         let (seed, target) = (widen(&seed), widen(target));
         let mut full = vec![0u64; w];
-        let mut hop = vec![0u16; plane.rows_in(PairDir::Forward)];
+        let mut hop = vec![0u16; plane.rows_in(dir)];
         let mut scratch = vec![0u64; 2 * w];
         let done = relation_reach(
             self,
             rel,
             &self.frame,
-            PairDir::Forward,
+            dir,
             &seed,
             Some(&target),
             &mut ReachBuf {

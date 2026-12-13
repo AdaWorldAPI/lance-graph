@@ -294,3 +294,78 @@ fn reach_composes_as_an_expression() {
     );
     assert_eq!(f.cube.stats().programs, 0);
 }
+
+/// FAILS IF: a backward Reach steps forwards, or builds anything but the
+/// reverse walk (EXO-463). Over random graphs it must equal a breadth-first
+/// search along reversed edges (`a` joins when some `(a, b)` has `b` already
+/// reached and `a` in the target), and on a chain the two directions must
+/// differ, so the direction is read and not ignored.
+#[test]
+fn a_backward_reach_walks_the_edges_in_reverse() {
+    // Chain 1 -> 2 -> 3 and a separate 7 -> 8; seed {3, 8}.
+    let edge: &[(u32, u32)] = &[(1, 2), (2, 3), (7, 8)];
+    let t = table(&[1, 2, 3, 7, 8]);
+    let mut cube = Cube::new(&t, &t.seal(), TILE, &[edge]).unwrap();
+    let seed = SetExpr::Set(cube.add_set(&t, &[3, 8]).unwrap());
+    let any = SetExpr::column(0, 0);
+    let back = cube
+        .set_mask(&t, &SetExpr::reach_back(0, seed.clone(), any.clone()))
+        .unwrap();
+    assert_eq!(ids(&t, &back), vec![1, 2, 3, 7, 8]);
+    let fwd = cube
+        .set_mask(&t, &SetExpr::reach(0, seed, SetExpr::column(0, 1)))
+        .unwrap();
+    assert_eq!(
+        ids(&t, &fwd),
+        vec![3, 8],
+        "forward from the sinks finds nothing new"
+    );
+
+    let mut grew = 0;
+    for seed_val in 1..=40u64 {
+        let mut next = rng(seed_val.wrapping_mul(0xD1B5_4A32_D192_ED03));
+        let n = 2 + (next() % 63) as u32;
+        let all: Vec<u32> = (0..n).collect();
+        let t = table(&all);
+        let m = (next() % (3 * u64::from(n))) as usize;
+        let edges: Vec<(u32, u32)> = (0..m)
+            .map(|_| {
+                (
+                    (next() % u64::from(n)) as u32,
+                    (next() % u64::from(n)) as u32,
+                )
+            })
+            .collect();
+        let seed: Vec<u32> = all
+            .iter()
+            .copied()
+            .filter(|_| next().is_multiple_of(5))
+            .collect();
+        let target: Vec<u32> = all
+            .iter()
+            .copied()
+            .filter(|_| !next().is_multiple_of(3))
+            .collect();
+        let mut want = seed.clone();
+        let mut frontier = seed.clone();
+        while let Some(y) = frontier.pop() {
+            for &(a, b) in &edges {
+                if b == y && target.contains(&a) && !want.contains(&a) {
+                    want.push(a);
+                    frontier.push(a);
+                }
+            }
+        }
+        want.sort_unstable();
+        if want.len() > seed.len() {
+            grew += 1;
+        }
+        let mut cube = Cube::new(&t, &t.seal(), TILE, &[&edges]).unwrap();
+        let s = SetExpr::Set(cube.add_set(&t, &seed).unwrap());
+        let tg = SetExpr::Set(cube.add_set(&t, &target).unwrap());
+        let got = cube.set_mask(&t, &SetExpr::reach_back(0, s, tg)).unwrap();
+        let want64: Vec<u64> = want.iter().map(|&x| u64::from(x)).collect();
+        assert_eq!(ids(&t, &got), want64, "reverse bfs, seed {seed_val}");
+    }
+    assert!(grew >= 20, "only {grew} graphs grew past the seed");
+}
