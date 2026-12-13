@@ -120,15 +120,12 @@ fn strip_comments(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut depth = 0usize;
     for line in text.lines() {
-        let line = if depth == 0 {
-            line.split(';').next().unwrap_or("")
-        } else {
-            line
-        };
         for c in line.chars() {
             match c {
                 '{' => depth += 1,
                 '}' => depth = depth.saturating_sub(1),
+                // A `;` comment runs to the end of the line, but only outside braces.
+                ';' if depth == 0 => break,
                 _ if depth == 0 => out.push(c),
                 _ => {}
             }
@@ -375,6 +372,15 @@ mod tests {
             strip_comments("1. e4 {best by test} e5 2.Nf3 Nc6!? 3. Bb5 a6 ; Ruy\n4. Ba4 1-0");
         let moves = parse_moves(&text).expect("parses");
         assert_eq!(moves.len(), 7);
+    }
+
+    #[test]
+    fn a_semicolon_inside_a_brace_comment_does_not_end_the_game() {
+        let text = strip_comments("1. e4 {note; still comment} e5 2. Nf3 Nc6");
+        assert_eq!(parse_moves(&text).map(|m| m.len()), Some(4));
+        // and a real `;` comment still runs to the end of its line
+        let text = strip_comments("1. e4 e5 ; 2. Nf3\n2. Nc3");
+        assert_eq!(parse_moves(&text).map(|m| m.len()), Some(3));
     }
 
     #[test]
