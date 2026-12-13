@@ -511,19 +511,29 @@ const fn is_canon_storage_domain(classid: u16) -> bool {
     matches!(classid, 0x0701 | 0x0A01 | 0x0E01 | 0x0101 | 0x0202)
 }
 
-/// A canon storage domain that the capability join does not serve, so it is
-/// plugged for its reading alone (codex P1 on #1465). The join answers
-/// `UnknownClassid` for a concept outside the capability codebook and
-/// `NoCapabilitiesFor` for one with no action table; either way there is no
-/// capability side, and routing it to the join would refuse the whole plug.
+/// A canon storage domain that the capability join does not serve FOR THIS
+/// CONSUMER, so it is plugged for its reading alone (codex P1 on #1465). The
+/// join answers `UnknownClassid` for a concept outside the capability codebook,
+/// `NoCapabilitiesFor` for one with no action table, and `UnexpectedConsumer`
+/// for one whose action tables name other executors: in each case this
+/// consumer has no capability side there, and routing the id to the join would
+/// refuse the whole plug. The third case is what lets `commercial_document`
+/// (`0x0202`) carry another consumer's behaviour while erp-rs keeps plugging
+/// it for its reading. A consumer that lists such a domain's capability in
+/// `covered` without being its executor is still refused: the name reaches the
+/// join with no id that declares it (`Undeclared`).
+///
 /// Probed per id rather than listed, so a domain that later gains actions
-/// goes back through the join and its capabilities are not dropped.
+/// goes back through the join for its executors and their capabilities are
+/// not dropped.
 fn is_reading_only_canon_domain(consumer: &str, classid: u16) -> bool {
     use ogar_vocab::capability_registry::{resolve_hotplug, HotplugDrift};
     is_canon_storage_domain(classid)
         && matches!(
             resolve_hotplug(consumer, &[classid], &[]),
-            Err(HotplugDrift::UnknownClassid(_) | HotplugDrift::NoCapabilitiesFor(_))
+            Err(HotplugDrift::UnknownClassid(_)
+                | HotplugDrift::NoCapabilitiesFor(_)
+                | HotplugDrift::UnexpectedConsumer(_))
         )
 }
 
