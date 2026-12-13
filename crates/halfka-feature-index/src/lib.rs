@@ -29,8 +29,11 @@
 //!
 //! [`accumulate`] wires the index to the `i16` feature accumulator over a
 //! borrowed weight table.
+//! [`rank`] scores candidate moves from those accumulators and branches the
+//! best as live Thought-Git thoughts.
 
 pub mod accumulate;
+pub mod rank;
 
 /// Squares per plane.
 const SQUARES: u32 = 64;
