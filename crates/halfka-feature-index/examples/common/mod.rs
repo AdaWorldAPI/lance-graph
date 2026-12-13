@@ -16,6 +16,7 @@
 
 #![allow(dead_code)] // each example uses a different subset
 
+pub mod heuristic;
 pub mod pgn;
 
 use halfka_feature_index::accumulate::refresh;
