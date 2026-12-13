@@ -25,6 +25,12 @@
 
 `rows_materialized` on the presence path is n + 1: one seed read plus the egress witnesses.
 
+## Census
+
+Re-run with xlog at the continuation branch and lance-graph at this branch: 243 rules,
+171 agree with the oracle, 72 refused, 0 disagree; Datafrog agrees on 171. The rows are
+identical to `census-2bcb918.tsv` apart from the file label.
+
 ## Falsifiers
 
 - lance-graph `tests/presence_operand.rs`. Each of three disables fails its test: no transpose,
@@ -37,6 +43,5 @@
 
 - Seam A (borrowed intake from a source `LaneSource`): the cube still copies host pairs. Do not
   call the path zero-copy end to end.
-- Census re-run against the continuation: pending at the time of writing.
 - The synchronized-reachability rule `t(X,Y,Z) :- t(X,W,V), e(W,Y), e(V,Z)` (wide recursive
   state) stays a future witness. This path admits only a binary recursive state.
