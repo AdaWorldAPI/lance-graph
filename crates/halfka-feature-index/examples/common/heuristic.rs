@@ -6,7 +6,7 @@
 //! advantage. Values are centipawn-like integers; the arms rank them through
 //! `mvv_step`, so only their order matters.
 
-use shakmaty::{Bitboard, Board, Chess, Color, Move, Position, Role, Square, attacks};
+use shakmaty::{Bitboard, Board, Chess, Color, Move, Position, Rank, Role, Square, attacks};
 
 /// Piece values for exchanges. The king is large so it is captured last and
 /// never traded.
@@ -78,9 +78,21 @@ pub fn see(pos: &Chess, m: &Move) -> i32 {
             break;
         };
         d += 1;
-        gain[d] = on_square - gain[d - 1];
+        // A pawn recapturing on the first or eighth rank promotes: its side
+        // gains the promotion material, and a queen is left on the square.
+        let promotes = role == Role::Pawn && matches!(to.rank(), Rank::First | Rank::Eighth);
+        let bonus = if promotes {
+            piece_value(Role::Queen) - piece_value(Role::Pawn)
+        } else {
+            0
+        };
+        gain[d] = on_square + bonus - gain[d - 1];
         occupied ^= Bitboard::from_square(sq);
-        on_square = piece_value(role);
+        on_square = if promotes {
+            piece_value(Role::Queen)
+        } else {
+            piece_value(role)
+        };
         side = side.other();
         if d + 1 >= gain.len() {
             break;
@@ -130,6 +142,14 @@ mod tests {
 
     fn mv(p: &Chess, uci: &str) -> Move {
         uci.parse::<UciMove>().unwrap().to_move(p).unwrap()
+    }
+
+    #[test]
+    fn a_recapture_that_promotes_counts_the_promotion() {
+        // The rook steps to b1, where the a2 pawn takes it and promotes:
+        // White loses the rook and Black gains a queen for a pawn.
+        let p = pos("7k/8/7K/8/8/8/pR6/8 w - - 0 1");
+        assert_eq!(see(&p, &mv(&p, "b2b1")), -(500 + 900 - 100));
     }
 
     #[test]
