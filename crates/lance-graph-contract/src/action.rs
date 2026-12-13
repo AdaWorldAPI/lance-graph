@@ -21,13 +21,23 @@
 //! # The commit gate (RBAC + MUL) — why an action does not fire freely
 //!
 //! A DO action mutates an external domain consumer (odoo-rs / openproject /
-//! woa-rs / tesseract-rs), so it is high-stakes: [`ActionInvocation::commit`]
-//! advances `Pending → Committed` **only if** (a) the actor is RBAC-authorized
-//! for the action's [`ActionDef::required_role`] ([`crate::auth::ActorContext`]),
-//! AND (b) the MUL impact assessment ([`crate::mul::GateDecision`]) is `Flow`.
-//! A `Hold` keeps it `Pending` (escalate / re-assess), a `Block` `Cancelled`,
-//! and an unauthorized actor `Failed`. This IS the "commit to the external
-//! consumer after the cycle decides the result sound" egress.
+//! woa-rs / tesseract-rs), so it is high-stakes. [`ActionInvocation::commit_via`]
+//! is the one gate (decision ACTION-GATE, 2026-10-20: option A, fail closed).
+//! It advances `Pending → Committed` **only if** the definition matches the
+//! invocation, the action's [`ActionAccess`] is satisfied (`Public`, or
+//! `Restricted(role)` with that role held AND granted by the [`ClassRbac`]
+//! registry), the state guard holds, AND the MUL impact assessment
+//! ([`crate::mul::GateDecision`]) is `Flow`. A `Hold` keeps it `Pending`
+//! (escalate / re-assess), a `Block` `Cancelled`, and an unauthorized actor
+//! `Failed`.
+//!
+//! Every [`ActionDef`] declares its access explicitly: there is no default,
+//! and no absent value that could mean "everyone". [`ActionInvocation::commit`]
+//! is a legacy entry point that delegates into `commit_via` with no grant
+//! registry, so it can never authorize a `Restricted` action.
+//!
+//! `Committed` means the gate admitted the action. It says nothing about
+//! whether the effect executed or durably landed.
 
 use crate::auth::ActorContext;
 use crate::canonical_node::NodeGuid;
@@ -71,6 +81,43 @@ pub struct StateGuard {
     pub value: &'static str,
 }
 
+/// Who may invoke an [`ActionDef`] — declared explicitly on every definition.
+///
+/// There is deliberately no `Default`: an action whose authority was never
+/// declared does not compile. `Public` skips the role requirement only; the
+/// definition match, state guard and MUL impact checks still apply.
+///
+/// A definition with no declared access is refused by the type system:
+///
+/// ```compile_fail
+/// use lance_graph_contract::action::{ActionDef, ActionAccess};
+/// use lance_graph_contract::kanban::ExecTarget;
+/// const UNDECLARED: ActionDef = ActionDef {
+///     predicate: "action_cancel",
+///     object_class: 0x0A1E_0001,
+///     exec: ExecTarget::Native,
+///     guard: None,
+///     overrides: None,
+/// };
+/// ```
+///
+/// and there is no permissive default to fall back on:
+///
+/// ```compile_fail
+/// use lance_graph_contract::action::ActionAccess;
+/// let _ = ActionAccess::default();
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ActionAccess {
+    /// Declared open to every actor. Still subject to the definition match,
+    /// the state guard and the MUL impact gate.
+    Public,
+    /// Requires the named role, held by the actor AND granted on the class for
+    /// this action by the [`ClassRbac`] registry. An empty role name is
+    /// contradictory metadata and is refused.
+    Restricted(&'static str),
+}
+
 /// DO arm — **static** action declaration (one per handler / transition), the
 /// Perdurant sibling of [`crate::codegen_manifest::MethodSig`]. All fields are
 /// `&'static`/`Copy` so a generated `const ACTIONS: &[ActionDef] = &[..]`
@@ -85,9 +132,9 @@ pub struct ActionDef {
     pub exec: ExecTarget,
     /// Optional `KausalSpec::StateGuard`: fire only when `field == value`.
     pub guard: Option<StateGuard>,
-    /// RBAC role required to invoke this action (`None` = unguarded).
-    /// Checked against [`crate::auth::ActorContext`] at commit.
-    pub required_role: Option<&'static str>,
+    /// Who may invoke this action, declared explicitly. Checked by
+    /// [`ActionInvocation::commit_via`] against the [`ClassRbac`] registry.
+    pub access: ActionAccess,
     /// Fully-qualified parent-class action this overrides (OGAR `classid →
     /// ClassView` inheritance), if any. `None` = a fresh action.
     pub overrides: Option<&'static str>,
@@ -240,29 +287,21 @@ impl ActionInvocation {
         }
     }
 
-    /// Adjudicate a `Pending` action against its `ActionDef` (match), RBAC, the
-    /// state guard, and the MUL impact gate, in that order. Returns the
-    /// resulting [`ActionState`].
+    /// Legacy entry point: delegates into [`ActionInvocation::commit_via`]
+    /// with **no grant registry**.
     ///
-    /// `guard_field_value` is the current value of `def.guard.field` on the
-    /// target instance, supplied by the caller (the Core holds no object state —
-    /// `I-VSA-IDENTITIES`); `None` when unknown. It is consulted ONLY when
-    /// `def.guard` is `Some`.
+    /// Decision ACTION-GATE (2026-10-20) makes `commit_via` the only
+    /// authoritative path. An [`ActorContext`] carries role names but no
+    /// grants, so this method cannot establish authority: every
+    /// [`ActionAccess::Restricted`] action is refused (`Failed`), whatever
+    /// roles `actor` claims. An [`ActionAccess::Public`] action goes through
+    /// the same definition, guard and MUL checks as in `commit_via`.
     ///
-    /// Order and outcomes:
-    /// - `def` does not identify THIS invocation (`object_class`/`predicate`
-    ///   mismatch) → `Failed` — authorization is NEVER applied against an
-    ///   unrelated definition's `required_role`.
-    /// - unauthorized actor (lacks [`ActionDef::required_role`]) → `Failed`. Admin
-    ///   is an ordinary role here: it passes only where the action requires it.
-    /// - state guard present and unsatisfied (`guard_field_value != Some(value)`)
-    ///   → `Cancelled` — the action is not eligible in the current state.
-    /// - MUL `Flow`  → `Committed` (dispatched; `emitted_at_millis` stamped)
-    /// - MUL `Hold`  → stays `Pending` (escalate / re-assess next cycle)
-    /// - MUL `Block` → `Cancelled`
-    ///
-    /// Terminal states are sticky (a committed/failed/cancelled action is not
-    /// re-adjudicated). The `def`-match is checked FIRST, before RBAC/guard/MUL.
+    /// `actor` is kept only so existing callers compile; it confers nothing.
+    /// Migrate callers to `commit_via` with the real [`ClassRbac`] registry.
+    #[deprecated(
+        note = "ACTION-GATE: commit_via is the only authoritative gate; this refuses every Restricted action"
+    )]
     pub fn commit(
         &mut self,
         def: &ActionDef,
@@ -271,55 +310,59 @@ impl ActionInvocation {
         guard_field_value: Option<&str>,
         now_millis: u64,
     ) -> ActionState {
-        if self.state.is_terminal() {
-            return self.state; // sticky
-        }
-        // The `def` MUST identify THIS invocation — otherwise RBAC/guard/MUL
-        // would adjudicate against an unrelated action's policy (P1).
-        if def.object_class != self.object_class || def.predicate != self.predicate {
-            self.state = ActionState::Failed;
-            return self.state;
-        }
-        // RBAC — authority before eligibility/impact.
-        if let Some(role) = def.required_role {
-            let authorized = actor.roles.iter().any(|r| r == role);
-            if !authorized {
-                self.state = ActionState::Failed;
-                return self.state;
-            }
-        }
-        // State guard — fire only when `field == value` (P2). An unsatisfied (or
-        // unknown) guarded state refuses the fire; a fresh invocation runs when
-        // the instance re-enters the eligible state.
-        if let Some(g) = def.guard {
-            if guard_field_value != Some(g.value) {
-                self.state = ActionState::Cancelled;
-                return self.state;
-            }
-        }
-        // MUL impact assessment.
-        self.state = match impact {
-            GateDecision::Flow => {
-                self.emitted_at_millis = Some(now_millis);
-                ActionState::Committed
-            }
-            GateDecision::Hold { .. } => ActionState::Pending,
-            GateDecision::Block { .. } => ActionState::Cancelled,
-        };
-        self.state
+        self.commit_via(
+            def,
+            &NoGrantRegistry,
+            &actor.actor_id,
+            impact,
+            guard_field_value,
+            now_millis,
+        )
+    }
+}
+
+/// The registry the legacy [`ActionInvocation::commit`] hands to `commit_via`:
+/// it knows no actor and grants nothing, so it can never authorize a
+/// `Restricted` action. It is not a policy, only the absence of one.
+struct NoGrantRegistry;
+
+impl ClassRbac for NoGrantRegistry {
+    fn actor_roles(&self, _actor: ActorId<'_>) -> &[crate::rbac::RoleId] {
+        &[]
+    }
+    fn grant_permits(&self, _role: crate::rbac::RoleId, _class: u32, _op: &Operation) -> bool {
+        false
     }
 }
 
 use crate::rbac::{ActorId, ClassRbac, Operation};
 
 impl ActionInvocation {
-    /// ClassRbac convergence of [`ActionInvocation::commit`]'s inline RBAC gate.
+    /// The action gate: adjudicate a `Pending` action against its
+    /// [`ActionDef`], its declared [`ActionAccess`], the state guard and the
+    /// MUL impact gate, in that order.
     ///
-    /// Identical lifecycle order to `commit` (sticky-terminal → def-match → RBAC →
-    /// state guard → MUL impact), but RBAC is resolved through the [`ClassRbac`]
-    /// trait instead of an [`crate::auth::ActorContext`] value.
+    /// `guard_field_value` is the current value of `def.guard.field` on the
+    /// target instance, supplied by the caller (the Core holds no object state
+    /// — `I-VSA-IDENTITIES`); `None` when unknown. It is consulted only when
+    /// `def.guard` is `Some`.
     ///
-    /// **No `is_admin` bypass**, the same as `commit`: this method does NOT grant
+    /// Order and outcomes:
+    /// - terminal state → returned unchanged (sticky; not re-adjudicated).
+    /// - `def` does not identify THIS invocation (`object_class`/`predicate`
+    ///   mismatch) → `Failed`; authority is never judged against an unrelated
+    ///   definition.
+    /// - access: `Public` → no role needed. `Restricted(role)` → the actor must
+    ///   hold `role` AND the registry must grant `Act { predicate }` on the
+    ///   class for it, else `Failed`. `Restricted("")` → `Failed`
+    ///   (contradictory metadata).
+    /// - state guard present and unsatisfied or unknown → `Cancelled`.
+    /// - MUL `Flow` → `Committed` (`emitted_at_millis` stamped); `Hold` → stays
+    ///   `Pending`; `Block` → `Cancelled`.
+    ///
+    /// `Committed` is admission only, not a durable landing.
+    ///
+    /// **No `is_admin` bypass**: this method does NOT grant
     /// unconditional access to admins. An actor claiming administrative privilege
     /// must hold a role whose grant explicitly permits
     /// `Operation::Act { action: def.predicate }` on `def.object_class`. This is
@@ -339,27 +382,32 @@ impl ActionInvocation {
             return self.state;
         }
         // Def-match: the def MUST identify THIS invocation before any policy check.
-        // Applying an unrelated def's required_role would authorize via the wrong policy.
+        // Judging an unrelated def's access would authorize via the wrong policy.
         if def.object_class != self.object_class || def.predicate != self.predicate {
             self.state = ActionState::Failed;
             return self.state;
         }
-        // RBAC — resolve `ok` to bool BEFORE mutating `self.state` (borrow hygiene).
-        if let Some(required_role) = def.required_role {
-            let ok = rbac.actor_roles(actor_id).iter().any(|&r| {
-                r == required_role
-                    && rbac.grant_permits(
-                        r,
-                        def.object_class,
-                        &Operation::Act {
-                            action: def.predicate,
-                        },
-                    )
-            });
-            if !ok {
-                self.state = ActionState::Failed;
-                return self.state;
+        // Access — explicit on every def. Resolve `ok` to bool BEFORE mutating
+        // `self.state` (borrow hygiene).
+        let ok = match def.access {
+            ActionAccess::Public => true,
+            ActionAccess::Restricted(required_role) => {
+                !required_role.is_empty()
+                    && rbac.actor_roles(actor_id).iter().any(|&r| {
+                        r == required_role
+                            && rbac.grant_permits(
+                                r,
+                                def.object_class,
+                                &Operation::Act {
+                                    action: def.predicate,
+                                },
+                            )
+                    })
             }
+        };
+        if !ok {
+            self.state = ActionState::Failed;
+            return self.state;
         }
         // State guard — fire only when `field == value` (P2).
         // An unsatisfied or unknown guarded state refuses the fire (Cancelled, not Failed).
@@ -384,14 +432,20 @@ impl ActionInvocation {
 
 #[cfg(test)]
 mod commit_via_tests {
+    //! ACTION-GATE acceptance matrix (decision 2026-10-20 §4). Every case runs
+    //! through `commit_via`, the one gate; the legacy `commit` cases at the end
+    //! show it cannot authorize a `Restricted` action.
     use super::*;
     use crate::mul::{FlowState, TrustTexture};
 
+    const CLASS: u32 = 0x0A1E_0001;
+    const OTHER_CLASS: u32 = 0x0A1E_0002;
+
     // Minimal ClassRbac test double: a fixed grant table.
     struct TestRbac {
-        // triples of (role, object_class, action_predicate) that are permitted
+        // (role, object_class, action_predicate) triples that are permitted
         grants: Vec<(&'static str, u32, &'static str)>,
-        // pairs of actor_id -> roles
+        // actor_id -> roles
         actor_roles_map: Vec<(&'static str, Vec<&'static str>)>,
     }
 
@@ -416,165 +470,361 @@ mod commit_via_tests {
     }
 
     fn inst(identity: u32) -> NodeGuid {
-        NodeGuid::new(0x0A1E_0001, 0, 0, 0, 0, identity)
+        NodeGuid::new(CLASS, 0, 0, 0, 0, identity)
     }
 
-    const DEF_WITH_ROLE: ActionDef = ActionDef {
+    /// Restricted, guarded on `state == draft`.
+    const CONFIRM: ActionDef = ActionDef {
         predicate: "action_confirm",
-        object_class: 0x0A1E_0001,
+        object_class: CLASS,
         exec: ExecTarget::SurrealQl,
         guard: Some(StateGuard {
             field: "state",
             value: "draft",
         }),
-        required_role: Some("sales_manager"),
+        access: ActionAccess::Restricted("sales_manager"),
         overrides: None,
     };
 
-    const DEF_NO_ROLE: ActionDef = ActionDef {
+    /// Explicitly Public, unguarded.
+    const CANCEL: ActionDef = ActionDef {
         predicate: "action_cancel",
-        object_class: 0x0A1E_0001,
+        object_class: CLASS,
         exec: ExecTarget::SurrealQl,
         guard: None,
-        required_role: None,
+        access: ActionAccess::Public,
         overrides: None,
     };
 
-    fn rbac_granting(role: &'static str) -> TestRbac {
-        TestRbac {
-            grants: vec![(role, 0x0A1E_0001, "action_confirm")],
-            actor_roles_map: vec![("u1", vec![role])],
+    /// Explicitly Public, guarded on `state == draft`.
+    const PUBLIC_GUARDED: ActionDef = ActionDef {
+        predicate: "action_draft_note",
+        object_class: CLASS,
+        exec: ExecTarget::SurrealQl,
+        guard: Some(StateGuard {
+            field: "state",
+            value: "draft",
+        }),
+        access: ActionAccess::Public,
+        overrides: None,
+    };
+
+    fn hold() -> GateDecision {
+        GateDecision::Hold {
+            texture: TrustTexture::Overconfident,
+            flow: FlowState::Transition,
         }
     }
 
-    fn rbac_denying() -> TestRbac {
-        TestRbac {
-            grants: vec![("sales_manager", 0x0A1E_0001, "action_confirm")],
-            actor_roles_map: vec![("u1", vec!["viewer"])],
+    fn block() -> GateDecision {
+        GateDecision::Block {
+            texture: TrustTexture::Uncertain,
+            flow: FlowState::Transition,
         }
     }
 
-    fn actor(id: &'static str) -> ActorId<'static> {
-        id
+    /// u1 holds sales_manager, granted action_confirm on CLASS.
+    fn granted() -> TestRbac {
+        TestRbac {
+            grants: vec![("sales_manager", CLASS, "action_confirm")],
+            actor_roles_map: vec![("u1", vec!["sales_manager"])],
+        }
     }
 
-    /// Authorized actor (holds a role whose grant permits Act) + guard satisfied + Flow
-    /// → Committed, emitted_at_millis stamped. Terminal sticky on re-call.
+    fn run(
+        def: &ActionDef,
+        rbac: &TestRbac,
+        actor: &str,
+        guard: Option<&str>,
+    ) -> (ActionState, ActionInvocation) {
+        let mut inv = ActionInvocation::pending(CLASS, def.predicate, inst(1), 5, 1, 1);
+        let state = inv.commit_via(def, rbac, actor, &GateDecision::Flow, guard, 2000);
+        (state, inv)
+    }
+
+    // ── Restricted ──────────────────────────────────────────────────────────
+
     #[test]
-    fn commit_via_authorized_flow_commits() {
-        let rbac = rbac_granting("sales_manager");
-        let mut inv = ActionInvocation::pending(0x0A1E_0001, "action_confirm", inst(1), 5, 1, 1);
-        let state = inv.commit_via(
-            &DEF_WITH_ROLE,
-            &rbac,
-            actor("u1"),
-            &GateDecision::Flow,
-            Some("draft"),
-            2000,
-        );
+    fn restricted_with_role_and_grant_commits() {
+        let (state, inv) = run(&CONFIRM, &granted(), "u1", Some("draft"));
         assert_eq!(state, ActionState::Committed);
         assert_eq!(inv.emitted_at_millis, Some(2000));
-        // sticky: re-adjudication is a no-op even with Block
-        let state2 = inv.commit_via(
-            &DEF_WITH_ROLE,
-            &rbac,
-            actor("u1"),
-            &GateDecision::Block {
-                texture: TrustTexture::Uncertain,
-                flow: FlowState::Transition,
-            },
-            Some("draft"),
-            3000,
-        );
-        assert_eq!(state2, ActionState::Committed);
-        assert_eq!(
-            inv.emitted_at_millis,
-            Some(2000),
-            "stamp must not be overwritten on sticky re-call"
-        );
     }
 
-    /// Ungranted actor (role present but grant does not permit Act) → Failed before guard/MUL.
     #[test]
-    fn commit_via_ungranted_actor_fails() {
-        let rbac = rbac_denying();
-        let mut inv = ActionInvocation::pending(0x0A1E_0001, "action_confirm", inst(2), 5, 2, 2);
-        let state = inv.commit_via(
-            &DEF_WITH_ROLE,
-            &rbac,
-            actor("u1"),
-            &GateDecision::Flow,
-            Some("draft"),
-            2000,
-        );
+    fn restricted_actor_without_any_role_fails() {
+        let (state, inv) = run(&CONFIRM, &granted(), "stranger", Some("draft"));
         assert_eq!(state, ActionState::Failed);
-        assert_eq!(inv.emitted_at_millis, None, "failed action must not emit");
+        assert_eq!(inv.emitted_at_millis, None);
     }
 
-    /// required_role: None → proceeds regardless of rbac content (parity with commit).
-    /// No role check means even an actor with no roles can proceed to MUL/guard.
     #[test]
-    fn commit_via_no_required_role_proceeds_regardless_of_rbac() {
-        let rbac = rbac_denying(); // rbac grants nothing useful for this actor
-        let mut inv = ActionInvocation::pending(0x0A1E_0001, "action_cancel", inst(3), 5, 3, 3);
-        // DEF_NO_ROLE has no guard and no required_role → reaches MUL directly
-        let state = inv.commit_via(
-            &DEF_NO_ROLE,
-            &rbac,
-            actor("u1"),
-            &GateDecision::Flow,
-            None,
-            1000,
-        );
-        assert_eq!(
-            state,
-            ActionState::Committed,
-            "no required_role means rbac is not consulted"
-        );
-    }
-
-    /// Admin-as-role: an actor explicitly granted "admin" role whose grant permits Act passes.
-    /// Bare `is_admin` does NOT bypass — there is no `ActorContext` here, no backdoor.
-    #[test]
-    fn commit_via_admin_must_be_granted_role_not_bypass() {
-        // Actor "admin_user" is explicitly granted "admin" role with the required permission.
+    fn restricted_role_held_but_not_granted_fails() {
         let rbac = TestRbac {
-            grants: vec![("admin", 0x0A1E_0001, "action_confirm")],
+            grants: vec![],
+            actor_roles_map: vec![("u1", vec!["sales_manager"])],
+        };
+        assert_eq!(
+            run(&CONFIRM, &rbac, "u1", Some("draft")).0,
+            ActionState::Failed
+        );
+    }
+
+    #[test]
+    fn restricted_grant_for_another_action_fails() {
+        let rbac = TestRbac {
+            grants: vec![("sales_manager", CLASS, "action_cancel")],
+            actor_roles_map: vec![("u1", vec!["sales_manager"])],
+        };
+        assert_eq!(
+            run(&CONFIRM, &rbac, "u1", Some("draft")).0,
+            ActionState::Failed
+        );
+    }
+
+    #[test]
+    fn restricted_grant_on_another_class_fails() {
+        let rbac = TestRbac {
+            grants: vec![("sales_manager", OTHER_CLASS, "action_confirm")],
+            actor_roles_map: vec![("u1", vec!["sales_manager"])],
+        };
+        assert_eq!(
+            run(&CONFIRM, &rbac, "u1", Some("draft")).0,
+            ActionState::Failed
+        );
+    }
+
+    #[test]
+    fn restricted_granted_role_other_than_the_required_one_fails() {
+        // u1 holds a granted role, but not the one the action names.
+        let rbac = TestRbac {
+            grants: vec![("viewer", CLASS, "action_confirm")],
+            actor_roles_map: vec![("u1", vec!["viewer"])],
+        };
+        assert_eq!(
+            run(&CONFIRM, &rbac, "u1", Some("draft")).0,
+            ActionState::Failed
+        );
+    }
+
+    /// Contradictory metadata reachable at run time: an empty role name. A
+    /// registry that holds an empty role and grants it must still not admit.
+    #[test]
+    fn restricted_with_empty_role_name_is_refused() {
+        let def = ActionDef {
+            access: ActionAccess::Restricted(""),
+            ..CONFIRM
+        };
+        let rbac = TestRbac {
+            grants: vec![("", CLASS, "action_confirm")],
+            actor_roles_map: vec![("u1", vec![""])],
+        };
+        assert_eq!(run(&def, &rbac, "u1", Some("draft")).0, ActionState::Failed);
+    }
+
+    /// Admin is an ordinary role: granted admin passes only where the action
+    /// requires admin; an actor id of "admin" confers nothing.
+    #[test]
+    fn admin_is_a_role_not_a_bypass() {
+        let def = ActionDef {
+            access: ActionAccess::Restricted("admin"),
+            ..CONFIRM
+        };
+        let rbac = TestRbac {
+            grants: vec![("admin", CLASS, "action_confirm")],
             actor_roles_map: vec![("admin_user", vec!["admin"])],
         };
-        let admin_def = ActionDef {
-            required_role: Some("admin"),
-            ..DEF_WITH_ROLE
-        };
-        let mut inv = ActionInvocation::pending(0x0A1E_0001, "action_confirm", inst(4), 5, 4, 4);
-        let state = inv.commit_via(
-            &admin_def,
-            &rbac,
-            actor("admin_user"),
-            &GateDecision::Flow,
-            Some("draft"),
-            1000,
+        assert_eq!(
+            run(&def, &rbac, "admin_user", Some("draft")).0,
+            ActionState::Committed
         );
-        assert_eq!(state, ActionState::Committed, "admin-as-granted-role works");
-
-        // Actor whose id is literally "admin" but holds a role with no grant → fails (no bypass).
         let rbac_no_grants = TestRbac {
             grants: vec![],
             actor_roles_map: vec![("admin", vec!["admin"])],
         };
-        let mut inv2 = ActionInvocation::pending(0x0A1E_0001, "action_confirm", inst(5), 5, 5, 5);
-        let state2 = inv2.commit_via(
-            &DEF_WITH_ROLE,
-            &rbac_no_grants,
-            actor("admin"),
-            &GateDecision::Flow,
-            Some("draft"),
-            1000,
+        assert_eq!(
+            run(&CONFIRM, &rbac_no_grants, "admin", Some("draft")).0,
+            ActionState::Failed
+        );
+    }
+
+    // ── Public ──────────────────────────────────────────────────────────────
+
+    /// Public skips the role requirement only: an actor unknown to the
+    /// registry is admitted when the remaining checks pass.
+    #[test]
+    fn public_admits_an_actor_unknown_to_the_registry() {
+        let empty = TestRbac {
+            grants: vec![],
+            actor_roles_map: vec![],
+        };
+        assert_eq!(
+            run(&CANCEL, &empty, "stranger", None).0,
+            ActionState::Committed
+        );
+    }
+
+    #[test]
+    fn public_still_applies_the_state_guard() {
+        let empty = TestRbac {
+            grants: vec![],
+            actor_roles_map: vec![],
+        };
+        assert_eq!(
+            run(&PUBLIC_GUARDED, &empty, "stranger", Some("sent")).0,
+            ActionState::Cancelled
         );
         assert_eq!(
-            state2,
-            ActionState::Failed,
-            "no grant → fails; bare is_admin does not bypass"
+            run(&PUBLIC_GUARDED, &empty, "stranger", None).0,
+            ActionState::Cancelled
+        );
+        assert_eq!(
+            run(&PUBLIC_GUARDED, &empty, "stranger", Some("draft")).0,
+            ActionState::Committed
+        );
+    }
+
+    #[test]
+    fn public_still_applies_the_definition_match() {
+        // An action_confirm invocation adjudicated against the Public cancel def.
+        let mut inv = ActionInvocation::pending(CLASS, "action_confirm", inst(1), 5, 1, 1);
+        let empty = TestRbac {
+            grants: vec![],
+            actor_roles_map: vec![],
+        };
+        let state = inv.commit_via(&CANCEL, &empty, "stranger", &GateDecision::Flow, None, 1);
+        assert_eq!(state, ActionState::Failed);
+        assert_eq!(inv.emitted_at_millis, None);
+    }
+
+    #[test]
+    fn public_still_applies_the_mul_gate() {
+        let empty = TestRbac {
+            grants: vec![],
+            actor_roles_map: vec![],
+        };
+        let mut held = ActionInvocation::pending(CLASS, "action_cancel", inst(1), 5, 1, 1);
+        assert_eq!(
+            held.commit_via(&CANCEL, &empty, "x", &hold(), None, 1),
+            ActionState::Pending
+        );
+        let mut blocked = ActionInvocation::pending(CLASS, "action_cancel", inst(1), 5, 1, 1);
+        assert_eq!(
+            blocked.commit_via(&CANCEL, &empty, "x", &block(), None, 1),
+            ActionState::Cancelled
+        );
+    }
+
+    // ── Guard, MUL, sticky ──────────────────────────────────────────────────
+
+    #[test]
+    fn restricted_and_granted_still_needs_the_guard() {
+        assert_eq!(
+            run(&CONFIRM, &granted(), "u1", Some("sent")).0,
+            ActionState::Cancelled
+        );
+        assert_eq!(
+            run(&CONFIRM, &granted(), "u1", None).0,
+            ActionState::Cancelled
+        );
+    }
+
+    #[test]
+    fn mul_hold_stays_pending_and_block_cancels() {
+        let rbac = granted();
+        let mut held = ActionInvocation::pending(CLASS, "action_confirm", inst(1), 5, 1, 1);
+        assert_eq!(
+            held.commit_via(&CONFIRM, &rbac, "u1", &hold(), Some("draft"), 1),
+            ActionState::Pending
+        );
+        assert_eq!(held.emitted_at_millis, None);
+        let mut blocked = ActionInvocation::pending(CLASS, "action_confirm", inst(1), 5, 1, 1);
+        assert_eq!(
+            blocked.commit_via(&CONFIRM, &rbac, "u1", &block(), Some("draft"), 1),
+            ActionState::Cancelled
+        );
+    }
+
+    #[test]
+    fn terminal_states_are_sticky() {
+        let rbac = granted();
+        let (_, mut inv) = run(&CONFIRM, &rbac, "u1", Some("draft"));
+        assert_eq!(
+            inv.commit_via(&CONFIRM, &rbac, "u1", &block(), Some("draft"), 3000),
+            ActionState::Committed
+        );
+        assert_eq!(inv.emitted_at_millis, Some(2000), "stamp not overwritten");
+
+        // A failed invocation stays failed even when later presented with a grant.
+        let (_, mut failed) = run(&CONFIRM, &rbac, "stranger", Some("draft"));
+        assert_eq!(
+            failed.commit_via(
+                &CONFIRM,
+                &rbac,
+                "u1",
+                &GateDecision::Flow,
+                Some("draft"),
+                3000
+            ),
+            ActionState::Failed
+        );
+        assert_eq!(failed.emitted_at_millis, None);
+    }
+
+    // ── Legacy `commit` ─────────────────────────────────────────────────────
+
+    fn actor_with(roles: &[&str]) -> ActorContext {
+        // TenantId = u64 (crate::sla); 0 = default tenant.
+        ActorContext::new(
+            "u1".to_string(),
+            0,
+            roles.iter().map(|s| s.to_string()).collect(),
+        )
+    }
+
+    /// The legacy path cannot authorize a Restricted action: an `ActorContext`
+    /// claiming exactly the required role is still refused, because no grant
+    /// registry stands behind it.
+    #[test]
+    #[allow(deprecated)]
+    fn legacy_commit_never_authorizes_restricted() {
+        let mut inv = ActionInvocation::pending(CLASS, "action_confirm", inst(1), 5, 1, 1);
+        let state = inv.commit(
+            &CONFIRM,
+            &actor_with(&["sales_manager", "admin"]),
+            &GateDecision::Flow,
+            Some("draft"),
+            1,
+        );
+        assert_eq!(state, ActionState::Failed);
+        assert_eq!(inv.emitted_at_millis, None);
+    }
+
+    /// Through the legacy path a Public action is judged by the same remaining
+    /// checks as in `commit_via`.
+    #[test]
+    #[allow(deprecated)]
+    fn legacy_commit_runs_public_through_the_same_gate() {
+        let any = actor_with(&[]);
+        let mut ok = ActionInvocation::pending(CLASS, "action_cancel", inst(1), 5, 1, 1);
+        assert_eq!(
+            ok.commit(&CANCEL, &any, &GateDecision::Flow, None, 1),
+            ActionState::Committed
+        );
+        let mut guarded = ActionInvocation::pending(CLASS, "action_draft_note", inst(1), 5, 1, 1);
+        assert_eq!(
+            guarded.commit(&PUBLIC_GUARDED, &any, &GateDecision::Flow, Some("sent"), 1),
+            ActionState::Cancelled
+        );
+        let mut held = ActionInvocation::pending(CLASS, "action_cancel", inst(1), 5, 1, 1);
+        assert_eq!(
+            held.commit(&CANCEL, &any, &hold(), None, 1),
+            ActionState::Pending
+        );
+        let mut mismatched = ActionInvocation::pending(CLASS, "action_confirm", inst(1), 5, 1, 1);
+        assert_eq!(
+            mismatched.commit(&CANCEL, &any, &GateDecision::Flow, None, 1),
+            ActionState::Failed
         );
     }
 }
@@ -582,7 +832,6 @@ mod commit_via_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mul::{FlowState, TrustTexture};
 
     /// `const`-constructibility — the exact shape a generated
     /// `const ACTIONS: &[ActionDef]` emits (mirrors the `MethodSig` guard).
@@ -595,7 +844,7 @@ mod tests {
                 field: "state",
                 value: "draft",
             }),
-            required_role: Some("sales_manager"),
+            access: ActionAccess::Restricted("sales_manager"),
             overrides: None,
         },
         ActionDef {
@@ -603,7 +852,7 @@ mod tests {
             object_class: 0x0A1E_0001,
             exec: ExecTarget::SurrealQl,
             guard: None,
-            required_role: None,
+            access: ActionAccess::Public,
             overrides: None,
         },
     ];
@@ -631,7 +880,7 @@ mod tests {
                 object_class: 0x01,
                 exec: ExecTarget::Native,
                 guard: None,
-                required_role: None,
+                access: ActionAccess::Public,
                 overrides: None,
             },
             ActionDef {
@@ -639,7 +888,7 @@ mod tests {
                 object_class: 0x01,
                 exec: ExecTarget::Native,
                 guard: None,
-                required_role: None,
+                access: ActionAccess::Public,
                 overrides: None,
             },
         ];
@@ -650,7 +899,7 @@ mod tests {
                 object_class: 0x02,
                 exec: ExecTarget::SurrealQl,
                 guard: None,
-                required_role: Some("sales_manager"),
+                access: ActionAccess::Restricted("sales_manager"),
                 overrides: Some("parent::action_confirm"),
             },
             // net-new
@@ -659,7 +908,7 @@ mod tests {
                 object_class: 0x02,
                 exec: ExecTarget::SurrealQl,
                 guard: None,
-                required_role: None,
+                access: ActionAccess::Public,
                 overrides: None,
             },
         ];
@@ -673,212 +922,12 @@ mod tests {
             confirm.object_class, 0x02,
             "child's action_confirm overrides the parent's"
         );
-        assert_eq!(confirm.required_role, Some("sales_manager"));
+        assert_eq!(confirm.access, ActionAccess::Restricted("sales_manager"));
         // inherited unchanged
         assert!(eff
             .iter()
             .any(|a| a.predicate == "message_post" && a.object_class == 0x01));
         // net-new appended
         assert!(eff.iter().any(|a| a.predicate == "action_done"));
-    }
-
-    fn actor_with(roles: &[&str]) -> ActorContext {
-        // TenantId = u64 (crate::sla); 0 = default tenant.
-        ActorContext::new(
-            "u1".to_string(),
-            0,
-            roles.iter().map(|s| s.to_string()).collect(),
-        )
-    }
-
-    /// A target instance GUID whose classid matches the sale_order actions
-    /// (0x0A1E_0001), default basin, `identity` discriminating.
-    fn inst(identity: u32) -> NodeGuid {
-        NodeGuid::new(0x0A1E_0001, 0, 0, 0, 0, identity)
-    }
-
-    #[test]
-    fn commit_requires_rbac_then_mul_flow() {
-        let def = &SALE_ORDER_ACTIONS[0]; // required_role = "sales_manager"
-
-        // authorized + guard satisfied (state==draft) + Flow → Committed, stamped.
-        let mut inv = ActionInvocation::pending(0x0A1E_0001, "action_confirm", inst(7), 3, 1, 1);
-        assert_eq!(
-            inv.commit(
-                def,
-                &actor_with(&["sales_manager"]),
-                &GateDecision::Flow,
-                Some("draft"),
-                1000
-            ),
-            ActionState::Committed
-        );
-        assert_eq!(inv.emitted_at_millis, Some(1000));
-        assert_eq!(inv.cycle, 3, "cycle stamp preserved");
-
-        // committed is sticky — re-adjudication is a no-op.
-        assert_eq!(
-            inv.commit(
-                def,
-                &actor_with(&["sales_manager"]),
-                &GateDecision::Block {
-                    texture: TrustTexture::Uncertain,
-                    flow: FlowState::Transition,
-                },
-                Some("draft"),
-                2000
-            ),
-            ActionState::Committed
-        );
-    }
-
-    /// Admin is an ordinary role: it passes only where an action requires it
-    /// (decision 2026-10-14; `commit_via` already had no bypass).
-    #[test]
-    fn commit_admin_is_a_role_not_a_bypass() {
-        let def = &SALE_ORDER_ACTIONS[0]; // required_role = "sales_manager"
-        let mut inv = ActionInvocation::pending(0x0A1E_0001, "action_confirm", inst(7), 3, 1, 1);
-        assert_eq!(
-            inv.commit(
-                def,
-                &actor_with(&["admin"]),
-                &GateDecision::Flow,
-                Some("draft"),
-                1000
-            ),
-            ActionState::Failed,
-            "admin without the required role is refused"
-        );
-        let mut both = ActionInvocation::pending(0x0A1E_0001, "action_confirm", inst(7), 3, 1, 1);
-        assert_eq!(
-            both.commit(
-                def,
-                &actor_with(&["admin", "sales_manager"]),
-                &GateDecision::Flow,
-                Some("draft"),
-                1000
-            ),
-            ActionState::Committed,
-            "the required role still admits, admin or not"
-        );
-    }
-
-    #[test]
-    fn commit_unauthorized_fails_before_impact() {
-        let def = &SALE_ORDER_ACTIONS[0];
-        let mut inv = ActionInvocation::pending(0x0A1E_0001, "action_confirm", inst(7), 3, 1, 1);
-        // wrong role, even with a Flow gate + satisfied guard → Failed (RBAC first).
-        assert_eq!(
-            inv.commit(
-                def,
-                &actor_with(&["viewer"]),
-                &GateDecision::Flow,
-                Some("draft"),
-                1000
-            ),
-            ActionState::Failed
-        );
-        assert_eq!(inv.emitted_at_millis, None, "failed action never emitted");
-    }
-
-    #[test]
-    fn mul_hold_keeps_pending_block_cancels() {
-        let def = &SALE_ORDER_ACTIONS[1]; // no required_role
-        let any = actor_with(&[]);
-
-        // action_cancel has no guard → guard_field_value is ignored (None).
-        let mut held = ActionInvocation::pending(0x0A1E_0001, "action_cancel", inst(7), 3, 1, 1);
-        assert_eq!(
-            held.commit(
-                def,
-                &any,
-                &GateDecision::Hold {
-                    texture: TrustTexture::Overconfident,
-                    flow: FlowState::Transition,
-                },
-                None,
-                1000
-            ),
-            ActionState::Pending,
-            "Hold escalates — stays Pending for re-assessment"
-        );
-
-        let mut blocked = ActionInvocation::pending(0x0A1E_0001, "action_cancel", inst(7), 3, 1, 1);
-        assert_eq!(
-            blocked.commit(
-                def,
-                &any,
-                &GateDecision::Block {
-                    texture: TrustTexture::Uncertain,
-                    flow: FlowState::Transition,
-                },
-                None,
-                1000
-            ),
-            ActionState::Cancelled
-        );
-    }
-
-    /// P1 (codex #538): `commit` must reject a `def` that does not identify this
-    /// invocation BEFORE applying RBAC — else passing the unguarded, no-role
-    /// `action_cancel` def to an `action_confirm` invocation would reach
-    /// `Committed` under `Flow` without the confirm role.
-    #[test]
-    fn commit_rejects_mismatched_def() {
-        let confirm_inv_with_cancel_def = || {
-            let mut inv =
-                ActionInvocation::pending(0x0A1E_0001, "action_confirm", inst(7), 3, 1, 1);
-            // SALE_ORDER_ACTIONS[1] is action_cancel (no required_role, no guard).
-            let state = inv.commit(
-                &SALE_ORDER_ACTIONS[1],
-                &actor_with(&[]),
-                &GateDecision::Flow,
-                None,
-                1000,
-            );
-            (inv, state)
-        };
-        let (inv, state) = confirm_inv_with_cancel_def();
-        assert_eq!(
-            state,
-            ActionState::Failed,
-            "a def whose predicate/object_class mismatch the invocation must NOT authorize"
-        );
-        assert_eq!(inv.emitted_at_millis, None, "mismatched def never emits");
-    }
-
-    /// P2 (codex #538): a guarded action (`state == draft`) must NOT commit when
-    /// the target instance is in a non-eligible state, even with role + `Flow`.
-    #[test]
-    fn guarded_action_refused_in_wrong_state() {
-        let def = &SALE_ORDER_ACTIONS[0]; // guard: state == "draft"
-        let mut inv = ActionInvocation::pending(0x0A1E_0001, "action_confirm", inst(7), 3, 1, 1);
-        let state = inv.commit(
-            def,
-            &actor_with(&["sales_manager"]),
-            &GateDecision::Flow,
-            Some("sent"), // wrong state
-            1000,
-        );
-        assert_eq!(
-            state,
-            ActionState::Cancelled,
-            "guarded action in a non-eligible state is refused, not committed"
-        );
-        assert_eq!(inv.emitted_at_millis, None, "refused action never emits");
-
-        // unknown state (None) with a guard present is also refused.
-        let mut inv2 = ActionInvocation::pending(0x0A1E_0001, "action_confirm", inst(7), 3, 1, 1);
-        assert_eq!(
-            inv2.commit(
-                def,
-                &actor_with(&["sales_manager"]),
-                &GateDecision::Flow,
-                None,
-                1000
-            ),
-            ActionState::Cancelled,
-            "unknown guarded state is refused"
-        );
     }
 }
