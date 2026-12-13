@@ -12,35 +12,37 @@
 //! [`contract::action::effective_actions`].
 //!
 //! The pin (operator, "OGAR der Türsteher mit Köpfchen"): each action's
-//! [`required_role`](ActionDef::required_role) is a **compile-time `const` on the
-//! class manifest**, not a runtime policy row. RBAC is *baked into the structure*
-//! — a compliance reviewer reads the class's grant surface off the source, and an
-//! action with no role is structurally `None` (audited), never an accidental open
-//! door. Containment is by **structure**, not by trust: whatever cognition sits
+//! [`access`](ActionDef::access) is a **compile-time `const` on the class
+//! manifest**, not a runtime policy row. RBAC is *baked into the structure* — a
+//! compliance reviewer reads the class's grant surface off the source, and every
+//! action states `Public` or `Restricted(role)` explicitly, so none is an
+//! accidental open door. Containment is by **structure**, not by trust: whatever cognition sits
 //! *above* (the Rung-1-9 Flughöhe in the hot path) cannot widen a class's DO
 //! surface, because the surface is fixed in the Core and the
-//! [`commit`](contract::action::ActionInvocation::commit) gate reads
-//! `required_role` from *here*, not from the caller. "Ogar kriegt sie alle."
+//! [`commit_via`](contract::action::ActionInvocation::commit_via) gate reads
+//! `access` from *here*, not from the caller. "Ogar kriegt sie alle."
 //!
 //! # The cold-path gate this feeds
 //!
 //! These manifests are the `def` half of the cold path: a consumer resolves
 //! `actions_for(classid)`, matches an [`ActionInvocation`] to its [`ActionDef`] by
-//! `predicate`, then [`commit`](contract::action::ActionInvocation::commit)s —
-//! which enforces `required_role` (RBAC) → the [`StateGuard`] (Libet do/don't) →
+//! `predicate`, then runs [`commit_via`](contract::action::ActionInvocation::commit_via),
+//! which enforces `access` (RBAC grant) → the [`StateGuard`] (Libet do/don't) →
 //! the MUL [`GateDecision`](contract::mul::GateDecision) (the Rubicon crossing).
 //! The kgV executor that runs the committed action is `graph-flow-action`'s
 //! `ActionHandler` in rs-graph-llm; the outer cycle envelope is
 //! `graph-flow-kanban`. This crate supplies the *authorized DO surface* both sit
 //! over.
 
-use contract::action::{actions_for, effective_actions, ActionDef, ClassActions, StateGuard};
+use contract::action::{
+    actions_for, effective_actions, ActionAccess, ActionDef, ClassActions, StateGuard,
+};
 use contract::kanban::ExecTarget;
 use lance_graph_contract as contract;
 
 // ── Role identities, hardcoded into the manifests below (the Türsteher's keys).
-// These are the `required_role` literals the cold-path `commit` checks against an
-// `ActorContext`; an OIDC `auth_store` profile (§7) resolves token claims to them.
+// These are the `ActionAccess::Restricted` roles `commit_via` checks against the
+// `ClassRbac` registry; an OIDC `auth_store` profile (§7) resolves token claims to them.
 const ROLE_AUTH_USER: &str = "auth_user";
 const ROLE_AUTH_ADMIN: &str = "auth_admin";
 
@@ -54,7 +56,7 @@ const AUTH_STORE_ACTIONS: &[ActionDef] = &[
         object_class: AUTH_STORE_CID,
         exec: ExecTarget::Native,
         guard: None,
-        required_role: Some(ROLE_AUTH_USER),
+        access: ActionAccess::Restricted(ROLE_AUTH_USER),
         overrides: None,
     },
     // Revoke a token — admin only.
@@ -63,7 +65,7 @@ const AUTH_STORE_ACTIONS: &[ActionDef] = &[
         object_class: AUTH_STORE_CID,
         exec: ExecTarget::Native,
         guard: None,
-        required_role: Some(ROLE_AUTH_ADMIN),
+        access: ActionAccess::Restricted(ROLE_AUTH_ADMIN),
         overrides: None,
     },
     // Rotate the signing secret — admin only, and only while the store is active
@@ -76,7 +78,7 @@ const AUTH_STORE_ACTIONS: &[ActionDef] = &[
             field: "status",
             value: "active",
         }),
-        required_role: Some(ROLE_AUTH_ADMIN),
+        access: ActionAccess::Restricted(ROLE_AUTH_ADMIN),
         overrides: None,
     },
 ];
@@ -85,7 +87,7 @@ const AUTH_STORE_ACTIONS: &[ActionDef] = &[
 /// `auth_store` (§7 provider profile), so its *effective* actions are the base's
 /// plus these — and `issue_token` is **overridden** to run the Zitadel
 /// org-role-aware path (an Elixir low-code template; the JITson ↔ Elixir ↔
-/// SurrealQL exec seam). Same `required_role` is restated to keep the override's
+/// SurrealQL exec seam). Same `Restricted` role is restated to keep the override's
 /// grant surface explicit (an override must not silently widen access).
 const AUTH_ZITADEL_ACTIONS: &[ActionDef] = &[
     ActionDef {
@@ -93,7 +95,7 @@ const AUTH_ZITADEL_ACTIONS: &[ActionDef] = &[
         object_class: AUTH_ZITADEL_CID,
         exec: ExecTarget::Elixir,
         guard: None,
-        required_role: Some(ROLE_AUTH_USER),
+        access: ActionAccess::Restricted(ROLE_AUTH_USER),
         overrides: Some("auth_store::issue_token"),
     },
     // Sync org→role grants from Zitadel — admin only, low-code template.
@@ -102,7 +104,7 @@ const AUTH_ZITADEL_ACTIONS: &[ActionDef] = &[
         object_class: AUTH_ZITADEL_CID,
         exec: ExecTarget::Elixir,
         guard: None,
-        required_role: Some(ROLE_AUTH_ADMIN),
+        access: ActionAccess::Restricted(ROLE_AUTH_ADMIN),
         overrides: None,
     },
 ];
@@ -210,14 +212,25 @@ mod tests {
         let p = OgarActionProvider::new();
         let acts = p.actions_for(AUTH_STORE_CID);
         assert_eq!(acts.len(), 3);
-        // Every action carries a required_role — RBAC is baked into the class,
-        // there is no roleless mutating action (the Türsteher invariant).
-        assert!(acts.iter().all(|a| a.required_role.is_some()));
+        // Every action is Restricted — RBAC is baked into the class, there is
+        // no Public mutating action (the Türsteher invariant).
+        assert!(acts
+            .iter()
+            .all(|a| matches!(a.access, ActionAccess::Restricted(_))));
         // issue_token is auth_user; revoke/rotate are admin.
         let by = |name: &str| acts.iter().find(|a| a.predicate == name).unwrap();
-        assert_eq!(by("issue_token").required_role, Some(ROLE_AUTH_USER));
-        assert_eq!(by("revoke_token").required_role, Some(ROLE_AUTH_ADMIN));
-        assert_eq!(by("rotate_secret").required_role, Some(ROLE_AUTH_ADMIN));
+        assert_eq!(
+            by("issue_token").access,
+            ActionAccess::Restricted(ROLE_AUTH_USER)
+        );
+        assert_eq!(
+            by("revoke_token").access,
+            ActionAccess::Restricted(ROLE_AUTH_ADMIN)
+        );
+        assert_eq!(
+            by("rotate_secret").access,
+            ActionAccess::Restricted(ROLE_AUTH_ADMIN)
+        );
         // rotate_secret guards on status==active (Libet do/don't).
         assert_eq!(
             by("rotate_secret").guard,
@@ -247,7 +260,7 @@ mod tests {
         // the grant (still auth_user, never silently elevated).
         let issue = eff.iter().find(|a| a.predicate == "issue_token").unwrap();
         assert_eq!(issue.exec, ExecTarget::Elixir);
-        assert_eq!(issue.required_role, Some(ROLE_AUTH_USER));
+        assert_eq!(issue.access, ActionAccess::Restricted(ROLE_AUTH_USER));
         assert!(issue.is_override());
         // Every effective action — inherited ones included — must carry the
         // CHILD classid, else commit's def-match rejects it before RBAC.
