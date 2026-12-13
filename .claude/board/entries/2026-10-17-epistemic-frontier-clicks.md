@@ -59,3 +59,11 @@ entry).
 | D-HL-1 | wire W at merge / materialization from the layered view |
 | — | `witness_table.rs` carries a VIOLATION banner (this PR); removal or rewrite later |
 | O2 | 50..52: plasticity (`learn`) vs novelty → wisdom (`wire`) still needs a ruling |
+
+> ⊘ **2026-12-13 (no new decision):** O2 was ruled on 2026-10-20 (WIRE-50 A:
+> 50..52 = the Staunen → Wisdom maturation rung, presence outside the field;
+> `2026-10-20-six-decisions.md` §3). D-HL-1 is still open: `activation()` and
+> `novelty_wisdom()` exist but alias the legacy bits, and no declared legacy
+> reader exists. Remaining readers and writers:
+> `2026-12-13-ce64-46-52-legacy-reader-inventory.md`; tracking:
+> `ISS-SIX-DECISIONS-NOT-EXECUTED-WIRE50-ISA-LEGACY`.

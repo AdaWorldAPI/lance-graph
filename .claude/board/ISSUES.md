@@ -232,14 +232,16 @@ operator decision (raised on EXO-50 by session 01G22 /036).
 - **Overlap (2026-11-22):** the same optional-OGAR edit closes `TD-FROZEN-POLYFILL-NAMED-BY-R2IL`; land both in one PR. Re-read 2026-11-22: `crates/lance-graph/Cargo.toml:58` still unconditional.
 - **What closes it:** first a census of every `lance_graph::fold` import in the workspace and sibling repos (Haiku `harvest-scout`, a closed search space), then the `fold` feature, with the default build checked to no longer resolve OGAR.
 
-## ISS-SIX-DECISIONS-NOT-EXECUTED-WIRE50-ISA-LEGACY — CE64 50..52 presence and the 46..49 legacy reading have no code (2026-10-23)
+## ISS-SIX-DECISIONS-NOT-EXECUTED-WIRE50-ISA-LEGACY — CE64 46..49 activation and 50..52 maturation rung: canonical accessors exist, legacy opcode/plasticity readers and writers not migrated, no declared legacy reader, WIRE-50 presence condition not built (2026-10-23; heading regraded 2026-12-13)
+
+> ⊘ **Heading regraded 2026-12-13** (no new decision). It read "CE64 50..52 presence and the 46..49 legacy reading have no code". That wording put presence in 50..52; WIRE-50 A gives 50..52 to the Staunen → Wisdom rung and puts presence **outside** the field. The canonical accessors (`activation`, `novelty_wisdom`) do exist; they alias the legacy bits, so they are not the migration. Source-backed inventory of the remaining readers and writers: `entries/2026-12-13-ce64-46-52-legacy-reader-inventory.md`. The work stays OPEN.
 
 **Status:** OPEN. **Basis:** VERIFIED-IN-CODE (`Option<Maturation3>` only in `crates/lance-graph-planner/tests/maturation_ladder.rs`, EXPERIMENTAL; no `ISA_LEGACY` / `legacy_opcode` / `LegacyRead` in `crates/`, scout over the named patterns; `causal-edge/src/edge.rs` has `fn activation(self) -> i8`).
 **Fruit:** High-signal
 
 - DECISIONS WIRE-50 A (pyramid order; presence outside 50..52) and C40 (46..49 = activation i4; `isa.rs`'s opcode reading behind a declared legacy reader).
 - Both touch `causal-edge` and the same field-isolation tests (I-LEGACY-API-FEATURE-GATED), so they belong in ONE test-first PR, not two.
-- **Receipt (2026-10-23, from `session_019fbZ92dFKQ5BJHrA3YcH9A/010`, re-read at `5f1df420`):** `crates/causal-edge/src/syllogism.rs:185` `syllogize` packs `PlasticityState::ALL_HOT` into every derived edge. Under `causal-edge-v2-layout` that lands in bits 50..52 (`layout.rs:38` `PLAST_SHIFT = 50`, `edge.rs:265`), the bits WIRE-50 A gives to presence. `pack` writes nothing into the epistemic field (bits 59..63, `layout.rs:72` `TRUTH_SHIFT = 59`), so every derived edge reads epistemic code 0. Same PR, same field-isolation tests.
+- **Receipt (2026-10-23, from `session_019fbZ92dFKQ5BJHrA3YcH9A/010`, re-read at `5f1df420`):** `crates/causal-edge/src/syllogism.rs:185` `syllogize` packs `PlasticityState::ALL_HOT` into every derived edge. Under `causal-edge-v2-layout` that lands in bits 50..52 (`layout.rs:38` `PLAST_SHIFT = 50`, `edge.rs:265`), the bits WIRE-50 A gives to presence. ⊘ 2026-12-13: WIRE-50 A gives these bits to the maturation rung, with presence outside them; the receipt stands, the gloss is corrected. `pack` writes nothing into the epistemic field (bits 59..63, `layout.rs:72` `TRUTH_SHIFT = 59`), so every derived edge reads epistemic code 0. Same PR, same field-isolation tests.
 
 ## ISS-SUPERVISOR-DISPATCH-CAPACITY-DRAIN — Health-only dispatch, unread mailbox capacity, unbounded drain (2026-10-23)
 

@@ -94,6 +94,12 @@ stage **only when a separate presence condition is true**.
 - **REVISIT WHEN:** the storage layout offers a better lossless location for
   maturation presence.
 
+> ⊘ **2026-12-13 status (no new decision):** the migration PR named above has
+> not landed. `with_novelty_wisdom` exists but keeps 0 = "not on the ladder"
+> inside the field and orders 1 = Staunen … 7 = wisdom, which differs from this
+> ruling on both points; neither is decided here. Inventory:
+> `2026-12-13-ce64-46-52-legacy-reader-inventory.md`.
+
 ## 4. ACTION-GATE — option A, fail closed
 
 **DECISION:** `commit_via` is the only authoritative commit path.
