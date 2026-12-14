@@ -270,6 +270,26 @@ The data is real cosines from the blendshape model on the myth fixture, in two p
 2. **Sign-magnitude Codec9 is the wrong code shape for a one-signed comparison value.** On bunched data every z is positive, so a zero-centred ±range wastes about half the codes. helix9 falls below helix8 (86.6 % vs 98.5 %), and lin9 collapses to 13 %.
 3. **The ninth bit pays only when it refines the data range.** 512 buckets over [lo, hi] reach 96.9 % and 100 %.
 
+**Width ladder** (operator: "Helix is normally 24 bit; 8 vs 9 bit must be extremely coarse"). Helix's 24 bits are the three bytes of a `ResidueEdge` (`residue.rs:20-27`, read): `start_idx` (place anchor), `end_idx` (the Fisher-z residue) and `floor_version`. The *value* is therefore one byte of z, and the 8-bit row above is today's helix value precision. Widening z gives (scratchpad `probes/p_helix_ladder.py`):
+
+| z width | spread: top-5 / order flips (range-floor · sign-magnitude) | bunched (range-floor · sign-magnitude) |
+|---|---|---|
+| 8 | 94.85 / 1.04 % · 87.63 / 1.97 % | 98.51 / 1.25 % · 71.64 / 5.26 % |
+| 9 | 96.91 / 0.51 % · 94.85 / 0.97 % | 100 / 0.63 % · 86.57 / 2.60 % |
+| 10 | 96.91 / 0.25 % · 95.88 / 0.47 % | 100 / 0.31 % · 92.54 / 1.29 % |
+| 12 | 98.97 / 0.065 % · 97.94 / 0.12 % | 100 / 0.073 % · 100 / 0.32 % |
+| 14 | 100 / 0.016 % · 98.97 / 0.033 % | 100 / 0.015 % · 100 / 0.080 % |
+| 16 | 100 / 0.0025 % · 100 / 0.0083 % | 100 / 0.0053 % · 100 / 0.020 % |
+| 20 | 100 / 0 · 100 / 0 | 100 / 0.0005 % · 100 / 0.0010 % |
+| 24 | 100 / 0 · 100 / 0 | 100 / 0 · 100 / 0 |
+
+What the ladder shows:
+
+- Order flips roughly halve per added bit.
+- At 20–24 bits no pair changes order on this data.
+- The range-floor code is ahead at every width. On one-signed bunched data the gap is about 2 bits (12-bit range-floor ≈ 14-bit sign-magnitude).
+- A 16-bit `end_idx` would cut order flips about 200× against today's 8-bit helix value.
+
 Consequence for the comparison lane (rows 18 and 34): a 9-bit comparison code should be an *offset* 9-bit code over the calibrated range, not Arithmetic511 sign-magnitude. Sign-magnitude stays right for the signed, zero-centred *compute* lanes (activations, LayerNorm outputs), where P×M arithmetic needs it.
 
 ## Not searched
