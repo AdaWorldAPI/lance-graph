@@ -363,6 +363,13 @@ fn main() {
     let mut ic8 = Vec::with_capacity(N_QUERIES);
     let mut rc8 = Vec::with_capacity(N_QUERIES);
     let mut sp4 = Vec::with_capacity(N_QUERIES);
+    // 9-bit arm (512 levels, same shared affine): the 8-vs-9 lab comparison.
+    let mut sp9 = Vec::with_capacity(N_QUERIES);
+    let mut pr9 = Vec::with_capacity(N_QUERIES);
+    let mut ic9 = Vec::with_capacity(N_QUERIES);
+    let mut rc9 = Vec::with_capacity(N_QUERIES);
+    let mut sp8_t = Vec::with_capacity(N_QUERIES);
+    let mut sp9_t = Vec::with_capacity(N_QUERIES);
     let mut sp_sdc = Vec::with_capacity(N_QUERIES);
     let mut pr_sdc = Vec::with_capacity(N_QUERIES);
     let mut ic_sdc = Vec::with_capacity(N_QUERIES);
@@ -453,6 +460,24 @@ fn main() {
             .collect();
         ns_sdc += t2.elapsed().as_nanos();
         let sdc_f: Vec<f64> = sdc.iter().map(|&d| f64::from(d)).collect();
+        // 9-bit arm: the same tables on 512 levels, integer-summed.
+        let (lut9, _, _) = quantize(&tables, 512);
+        let after9: Vec<f64> = db_codes
+            .iter()
+            .map(|code| {
+                let mut s = 0u32;
+                for (sub, t) in lut9.iter().enumerate() {
+                    s += u32::from(t[code[sub] as usize]);
+                }
+                f64::from(s)
+            })
+            .collect();
+        sp9.push(spearman(&before, &after9));
+        pr9.push(pearson(&before, &after9));
+        ic9.push(icc_2_1(&before, &after9));
+        rc9.push(recall_at_k(&before, &after9, TOP_K));
+        sp8_t.push(spearman(&exact, &after));
+        sp9_t.push(spearman(&exact, &after9));
         sp_adc_t.push(spearman(&exact, &before));
         rc_adc_t.push(recall_at_k(&exact, &before, TOP_K));
         sp_sdc_t.push(spearman(&exact, &sdc_f));
@@ -543,6 +568,16 @@ fn main() {
     );
     println!("(the RATIO and the byte counts are the point, not absolute ns)");
 
+    let (s9_m, s9_lo, s9_hi) = stats(&sp9);
+    let (p9_m, _, _) = stats(&pr9);
+    let (i9_m, _, _) = stats(&ic9);
+    let (r9_m, r9_lo, _) = stats(&rc9);
+    let (s8t_m, s8t_lo, _) = stats(&sp8_t);
+    let (s9t_m, s9t_lo, _) = stats(&sp9_t);
+    println!("\n== 8-bit vs 9-bit [a,b] table code (vs f32 tables) ==");
+    println!("8-bit 256  Spearman mean {sp_m:.4} min {sp_lo:.4} | Pearson {pr_m:.4} | ICC {ic_m:.4} | recall@{TOP_K} {rc_m:.4} (min {rc_lo:.4})");
+    println!("9-bit 512  Spearman mean {s9_m:.4} min {s9_lo:.4} max {s9_hi:.4} | Pearson {p9_m:.4} | ICC {i9_m:.4} | recall@{TOP_K} {r9_m:.4} (min {r9_lo:.4})");
+    println!("vs EXACT cosine: 8-bit Spearman {s8t_m:.4} (min {s8t_lo:.4})  9-bit {s9t_m:.4} (min {s9t_lo:.4})  f32 tables {at_m:.4}");
     println!("\nablation 4-bit Spearman mean {s4_m:.4} (max {s4_hi:.4})");
     println!(
         "timing: f32 {} ns/cand   u8 {} ns/cand",

@@ -281,6 +281,29 @@ Each scout names its read coverage, including the files it skipped (`sh.rs`, `pl
 - The "Fisher z earns its place" reading of the cosine stand-in was measured on top-5 neighbours, a rim metric. It does not license Fisher z as a general value codec.
 - The `fisher_z_i8` edge-weight error also carries `FamilyGamma`'s truncation; the rounding twin halves it.
 
+**palette256 leaf [a, b] at 8 vs 9 bits** (operator: "measure palette256 leaf [a,b] at 8 vs 9 bit. To my memory it's 0.9972 exact").
+
+**Source of the number.** `0.9973` is the operator's palette256 exactness band, "mean Spearman ρ ≥ 0.9973" (band 0.9973–0.9995), in `crates/lance-graph-planner/examples/probe_adc_cosine_head_to_head.rs:5-6` (read in full). That probe ranks 4 096 candidates by an ADC cosine distance summed over 6 subspace tables × 256 centroids. Each per-query table is an [a, b] code with one shared (min, span).
+
+**Setup.** The probe gained a 512-level (9-bit) arm and an all-arms-vs-exact Spearman. It ran on the real `bge-m3-f16.bgz7` shard (release v0.1.0-bgz-data, SHA-256 `970daa4d…` equals `crates/bgz-tensor/data/manifest.json:114`): 64 queries × 4 096 candidates.
+
+| table code [a, b] | Spearman vs f32 tables (mean / min) | recall@10 vs f32 (mean / min) | Spearman vs exact cosine |
+|---|---|---|---|
+| 4 bits, 16 levels (falsifier) | **0.9978** (max 0.9989) | — | — |
+| 8 bits, 256 | 1.0000 / 0.9999 | 0.9781 / 0.90 | 0.8717 |
+| 9 bits, 512 | 1.0000 / 1.0000 | **0.9953** / 0.90 | 0.8719 |
+| f32 tables | — | — | 0.8718 |
+
+**Reading (MEASURED).**
+
+1. The remembered 0.9972 matches the **4-bit** regime here: the 16-level falsifier sits at 0.9978. 8 bits already saturates Spearman at 4 dp, so the band passes with wide margin.
+2. The ninth bit shows only in the top of the ranking: recall@10 against the f32 tables goes 0.978 → 0.995.
+3. Against exact cosine the table width is irrelevant (0.8717 / 0.8719 / 0.8718). The 6×256 codebook error dominates.
+
+The same leaf code measured on single values (scratchpad `probes/p_leaf.py`: face cosines, a palette256 pair LUT, edge weights) gives Pearson ≥ 0.99996 at 8 bits and ≥ 0.99999 at 9 bits. The 9th bit halves the max error exactly.
+
+The probe also prints a pre-existing "ms of table-building" economics line. It is not reported here (no-ms rule) and was left untouched.
+
 **Row 34 verdict:** the comparison lane on Codec9 is sound for the loss in the residual form. For edge weights it needs the calibrated z-range code, not fixed-scale SM9.
 
 **helix8 vs helix9 — lab comparison on the real helix pipeline** (operator: "If you are brutal you can measure helix8 vs helix9"; "We only want lab comparison helix8 vs helix9. Hemisphere is fisher2z").
