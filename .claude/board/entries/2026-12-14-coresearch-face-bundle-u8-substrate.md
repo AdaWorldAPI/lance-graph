@@ -244,6 +244,34 @@ Each scout names its read coverage, including the files it skipped (`sh.rs`, `pl
 - That loss is a comparison lane by construction. L1 and L2 on Codec9 codes are the exact sign-magnitude distance law (`dr512-epistemic-pm-invariant.md` §[-a,+b]: same P → |m_x − m_y|, opposite P → m_x + m_y). The dot behind cosine is the existing exact SM9 pair or B scan. A LUT8/LUT9 table can stand in for a precomputed distance.
 - **New row 34: Codec9 / LUT9 comparison lane for `lance-graph-nsl`'s graph loss. Verdict PROBE**, outside the face graphs. The probe: the same loss on Codec9-encoded embeddings vs the f64 loss on the NSL golden fixture, measured as loss relative error and neighbour-ranking agreement.
 
+**helix8 vs helix9** (operator: "If you are brutal you can measure helix8 vs helix9").
+
+No artifact by either name exists in the searched space (lance-graph, ndarray, myth and turbovec trees). The comparison was therefore built from what exists:
+
+- **helix8:** `crates/helix` as built. Fisher z = atanh(r), then `RollingFloor`'s 256-bucket unsigned floor quantiser over [lo, hi], decoded at the bucket centre (`quantize.rs`, read in full).
+- **helix9:** the same z on a Codec9 sign-magnitude code (±255, round half away, odd, z = 0 exact).
+- **Controls:** linear 8/9-bit codes on r itself (no Fisher z), a 4-bit can-fire and an f64 stay-silent.
+
+The data is real cosines from the blendshape model on the myth fixture, in two populations. **Spread:** the 97 tokens of one face after LayerNorm-0, 4656 pairs, r −0.46…1.0. **Bunched:** the 67 faces' class-token embeddings, 2211 pairs, r 0.90…0.99. The script is scratchpad `probes/p_helix.py`.
+
+| top-5 neighbour sets equal (order flips among pairs) | spread | bunched |
+|---|---|---|
+| helix8, Fisher z + 256-bucket floor (as built) | 94.85 % (1.04 %) | 98.51 % (1.25 %) |
+| helix9 as Codec9 sign-magnitude | 94.85 % (0.97 %) | **86.57 %** (2.60 %) |
+| 512 floor buckets over the data range [lo, hi] | **96.91 %** (0.51 %) | **100.00 %** (0.63 %) |
+| lin8, r on a 256-bucket floor, no z | 45.36 % (1.65 %) | 89.55 % (2.02 %) |
+| lin9, r on Codec9 sign-magnitude, no z | 58.76 % (1.11 %) | **13.43 %** (21.6 %) |
+| can-fire: 16 buckets | 38.14 % (16.3 %) | 32.84 % (19.4 %) |
+| stay-silent: f64 | 100 % (0 %) | 100 % (0 %) |
+
+**Reading (MEASURED, one model, 67 near-identical faces; it shows the shape of the effect, not general recall):**
+
+1. **Fisher z earns its place.** On spread data it doubles top-5 agreement (45 % → 95 %).
+2. **Sign-magnitude Codec9 is the wrong code shape for a one-signed comparison value.** On bunched data every z is positive, so a zero-centred ±range wastes about half the codes. helix9 falls below helix8 (86.6 % vs 98.5 %), and lin9 collapses to 13 %.
+3. **The ninth bit pays only when it refines the data range.** 512 buckets over [lo, hi] reach 96.9 % and 100 %.
+
+Consequence for the comparison lane (rows 18 and 34): a 9-bit comparison code should be an *offset* 9-bit code over the calibrated range, not Arithmetic511 sign-magnitude. Sign-magnitude stays right for the signed, zero-centred *compute* lanes (activations, LayerNorm outputs), where P×M arithmetic needs it.
+
 ## Not searched
 
 - BRECQ and QAT-for-PTQ literature were not read.
