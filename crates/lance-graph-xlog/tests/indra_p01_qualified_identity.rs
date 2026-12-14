@@ -201,11 +201,6 @@ const ORACLE: [(&str, bool, bool); 21] = [
     ("W16", false, true),
 ];
 
-fn oracle(case: &str) -> (bool, bool) {
-    let (_, up, st) = ORACLE.iter().find(|c| c.0 == case).unwrap();
-    (*up, *st)
-}
-
 /// The native verdict for every case.
 fn native(case: &str) -> bool {
     let mek = agent(MEK, vec![]);
@@ -243,13 +238,13 @@ fn native(case: &str) -> bool {
             &agent(ERK, vec![]),
         ),
         "W05" => same_bag(
-            &agent(ERK, bound_rows(&[mek.clone()], &[(0, ON)])),
-            &agent(ERK, bound_rows(&[mek.clone()], &[(0, OFF)])),
+            &agent(ERK, bound_rows(std::slice::from_ref(&mek), &[(0, ON)])),
+            &agent(ERK, bound_rows(std::slice::from_ref(&mek), &[(0, OFF)])),
         ),
         // Binding unknown (no BOUND row) vs explicitly unbound.
         "W06" => same_bag(
             &agent(ERK, vec![]),
-            &agent(ERK, bound_rows(&[mek.clone()], &[(0, OFF)])),
+            &agent(ERK, bound_rows(std::slice::from_ref(&mek), &[(0, OFF)])),
         ),
         "W07" => same_bag(&agent(ERK, vec![]), &agent(ERK_OTHER, vec![])),
         // Same grounding, different surface names: one entity id.
