@@ -222,6 +222,7 @@ fn the_registered_path_is_bit_exact_on_the_corpus() {
             .expect("every site admitted")
             .expect("run");
         let y = outs[0].f32().expect("f32");
+        assert_eq!(y.len(), 52, "row {i}: 52 scores, no more, no fewer");
         exact += y
             .iter()
             .zip(&want[i * 52..(i + 1) * 52])

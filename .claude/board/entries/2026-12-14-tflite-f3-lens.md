@@ -39,6 +39,16 @@ int8 output, float axes, and a model-level int8 site at `(0, 1)` are refused (th
 test is red with the check removed from `admit_model`). Can stay silent: all 182 Blendshape V2
 sites are still admitted and the registered path is still 3484/3484 bit-exact.
 
+## Reference-lane gate (2026-12-14, CodeRabbit on #2385)
+
+The lens is certified on LiteRT `BUILTIN_REF` only, but `RegisteredF32::run` executed whatever
+`Prepared::config.math` held, so an `Improved` run would have passed as registered while
+differing from the certified reference. `run` now refuses `NonReferenceMath { math }` before
+any kernel; it reads the public `config` at run time, so a change after `Prepared::new` is
+caught too. Test: the parity lane runs (`NEG 2 = -2`), `Improved` and `ImprovedSequentialSum`
+set after construction are refused; red with the check disabled. The corpus test also asserts
+52 scores per row before comparing.
+
 ## OPEN
 
 - Plan Q1 (OGAR mint versus DT64 registration) not reconciled.

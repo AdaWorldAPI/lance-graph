@@ -21,7 +21,7 @@ use lance_graph_dt64::tflite::{declare_tflite_f32, position_of_builtin, TFLITE_F
 use lance_graph_dt64::{AlgebraRef, BindStore};
 
 use crate::exec::{Hook, Prepared, Site};
-use crate::kernels::Operand;
+use crate::kernels::{Math, Operand};
 use crate::model::{Builtin, DType, Model, Op, Tensor};
 use crate::value::{err, KResult, Value};
 
@@ -79,6 +79,9 @@ pub enum RegisteredRefusal {
     },
     /// The site names a tensor the subgraph does not have.
     MissingTensor { builtin: Builtin, tensor: i32 },
+    /// The lens is certified on the LiteRT `BUILTIN_REF` kernels only; a run
+    /// configured for another float arithmetic is refused before any kernel.
+    NonReferenceMath { math: Math },
     /// The lens could not be declared.
     Declare(String),
     /// A site of the model was refused.
@@ -212,14 +215,23 @@ impl RegisteredF32 {
     /// Run `prepared` on `inputs` only after the whole model is admitted; each
     /// site then evaluates through a [`RegisteredHook`] that checks its word.
     ///
+    /// The lens's semantics are the LiteRT `BUILTIN_REF` float32 kernels, so
+    /// `prepared.config.math` must be [`Math::LiteRtParity`]. It is checked
+    /// here, at run time, because `Prepared::config` is a public field.
+    ///
     /// # Errors
-    /// The outer error is a refused model (nothing ran); the inner is a
-    /// kernel or interpreter error.
+    /// The outer error is a refused model or a non-reference configuration
+    /// (nothing ran); the inner is a kernel or interpreter error.
     pub fn run(
         &self,
         prepared: &Prepared<'_>,
         inputs: Vec<Value>,
     ) -> Result<KResult<RunOutput>, RegisteredRefusal> {
+        if prepared.config.math != Math::LiteRtParity {
+            return Err(RegisteredRefusal::NonReferenceMath {
+                math: prepared.config.math,
+            });
+        }
         let admitted = self.admit_model(prepared.model)?;
         let mut hook = RegisteredHook {
             reg: self,
@@ -420,6 +432,45 @@ mod tests {
             r.admit_model(&graph(vec![add, add8])),
             Err(RegisteredRefusal::Site { site: (0, 1), .. })
         ));
+    }
+
+    #[test]
+    fn run_refuses_a_non_reference_math_lane() {
+        use crate::exec::Prepared;
+        use crate::kernels::{Config, Rounding};
+        use crate::model::Subgraph;
+        use crate::value::Data;
+        let mut neg = op(Builtin::Neg, &[0]);
+        neg.outputs = vec![1];
+        let model = Model {
+            subgraphs: vec![Subgraph {
+                name: String::new(),
+                tensors: vec![t(DType::F32), t(DType::F32)],
+                inputs: vec![0],
+                outputs: vec![1],
+                ops: vec![neg],
+            }],
+            buffers: Vec::new(),
+        };
+        let r = RegisteredF32::new().unwrap();
+        let x = || {
+            vec![Value {
+                shape: vec![1],
+                data: Data::F32(vec![2.0]),
+            }]
+        };
+        // Can stay silent: the reference lane runs.
+        let mut p = Prepared::new(&model, Config::parity(Rounding::Double)).unwrap();
+        let (outs, _) = r.run(&p, x()).unwrap().unwrap();
+        assert_eq!(outs[0].f32().unwrap(), [-2.0]);
+        // Can fire, also after construction: the public config is checked at run time.
+        for math in [Math::Improved, Math::ImprovedSequentialSum] {
+            p.config.math = math;
+            assert!(matches!(
+                r.run(&p, x()),
+                Err(RegisteredRefusal::NonReferenceMath { math: m }) if m == math
+            ));
+        }
     }
 
     #[test]
