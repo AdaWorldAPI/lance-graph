@@ -24,5 +24,6 @@ description = "Lab probe D-TFLP: the EasyOCR TFLite recognizer on native kernels
 [dependencies]
 ndarray = { git = "https://github.com/AdaWorldAPI/ndarray", branch = "master", default-features = false, features = ["std"] }
 causal-edge = { path = "../causal-edge" }
+lance-graph-onnx = { path = "../lance-graph-onnx" }
 lance-graph-contract = { path = "../lance-graph-contract" }
 serde_json = "1"
