@@ -244,7 +244,39 @@ Each scout names its read coverage, including the files it skipped (`sh.rs`, `pl
 - That loss is a comparison lane by construction. L1 and L2 on Codec9 codes are the exact sign-magnitude distance law (`dr512-epistemic-pm-invariant.md` §[-a,+b]: same P → |m_x − m_y|, opposite P → m_x + m_y). The dot behind cosine is the existing exact SM9 pair or B scan. A LUT8/LUT9 table can stand in for a precomputed distance.
 - **New row 34: Codec9 / LUT9 comparison lane for `lance-graph-nsl`'s graph loss. Verdict PROBE**, outside the face graphs. The probe: the same loss on Codec9-encoded embeddings vs the f64 loss on the NSL golden fixture, measured as loss relative error and neighbour-ranking agreement.
 
-**helix8 vs helix9** (operator: "If you are brutal you can measure helix8 vs helix9").
+**helix8 vs helix9 — lab comparison on the real helix pipeline** (operator: "If you are brutal you can measure helix8 vs helix9"; "We only want lab comparison helix8 vs helix9. Hemisphere is fisher2z").
+
+**Setup.** Lab example `crates/helix/examples/helix8_vs_helix9.rs` (committed). It changes nothing in the crate; helix9 exists only inside the example. The pipeline uses the crate's own public pieces, as in `residue.rs:148-153`:
+
+- hemisphere lift r = √u, with u = (n + ½)/N;
+- Fisher-2z, z = arctanh(r);
+- Euler hand-off, a = z·STRIDE + γ·(n/N − ln 17);
+- quantisation: **helix8** is `RollingFloor` with 256 buckets (the shipped `end_idx`); **helix9** is 512 buckets over the same floor bounds.
+
+**Fidelity gate.** Before any metric, the example asserts that its helix8 index equals `ResidueEncoder::encode(place, n).end_idx` for every residue at every N. It passes.
+
+| N | variant | distinct codes | adjacent residues apart | max err (aligned units) | pair ties | pair flips |
+|---|---|---|---|---|---|---|
+| 1024 | helix8 (shipped) | 215 | 20.92 % | 0.0266 | 0.840 % | 0.156 % |
+| 1024 | helix9 (lab) | 379 | 36.95 % | 0.0133 | 0.426 % | 0.117 % |
+| 4096 | helix8 | 245 | 5.96 % | 0.0269 | 0.840 % | 0.144 % |
+| 4096 | helix9 | 465 | 11.33 % | 0.0135 | 0.414 % | 0.110 % |
+| 65536 | helix8 | 245 | 0.37 % | 0.0269 | 0.852 % | 0.142 % |
+| 65536 | helix9 | 489 | 0.74 % | 0.0135 | 0.426 % | 0.106 % |
+| all | can-fire: 16 buckets | 16 | ≤ 1.5 % | 0.43 | 12.6 % | 1.24 % |
+| all | stay-silent: 2^24 buckets | ≈ N | 99.3 % | 0 | 0 % | **0.072–0.080 %** |
+
+**Reading (MEASURED, lab):**
+
+1. **helix9 halves every quantisation term and nothing more:** distinct codes ×1.9–2.0, max error ÷2, pair ties ÷2.
+2. **The flips have a floor no width removes.** The 2^24-bucket arm still flips 0.07–0.08 %. That floor is the floor's designed rim saturation: the encoder's upper bound sits at the 99 % point, so about 0.75 % of residues clamp into the top bucket. The quantisation-attributable flips are about 0.07 pp for helix8 and about 0.03–0.04 pp for helix9, again a halving.
+3. **Neither code separates adjacent residues at large N** (0.37 % vs 0.74 % at N = 65 536). Helix's fine resolution lives in the regenerated template, not in the index byte; helix9 does not change that picture.
+
+**Build note.** `cargo clippy` on the helix library fails on pre-existing `approx_constant` lints in `src/constants.rs` (literal `EULER_GAMMA` / `GOLDEN_RATIO`). That predates this work and the example does not touch it.
+
+**Superseded.** The cosine-based "helix8/helix9" tables below are a stand-in built before the real pipeline was in scope. They are kept as the record of what the Fisher-z step does to embedding cosines, not as the helix comparison. Their "widen `end_idx`" consequence is withdrawn (operator: lab comparison only).
+
+**Earlier stand-in, recorded but superseded:**
 
 No artifact by either name exists in the searched space (lance-graph, ndarray, myth and turbovec trees). The comparison was therefore built from what exists:
 
@@ -288,7 +320,7 @@ What the ladder shows:
 - Order flips roughly halve per added bit.
 - At 20–24 bits no pair changes order on this data.
 - The range-floor code is ahead at every width. On one-signed bunched data the gap is about 2 bits (12-bit range-floor ≈ 14-bit sign-magnitude).
-- A 16-bit `end_idx` would cut order flips about 200× against today's 8-bit helix value.
+- (A proposal to widen `end_idx` stood here. It is withdrawn: the operator asked for a lab comparison only.)
 
 Consequence for the comparison lane (rows 18 and 34): a 9-bit comparison code should be an *offset* 9-bit code over the calibrated range, not Arithmetic511 sign-magnitude. Sign-magnitude stays right for the signed, zero-centred *compute* lanes (activations, LayerNorm outputs), where P×M arithmetic needs it.
 
