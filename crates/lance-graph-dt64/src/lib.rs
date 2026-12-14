@@ -112,6 +112,7 @@ pub use dr::{
 pub mod lane;
 pub mod relation;
 pub mod rubicon;
+pub mod tflite;
 use dr::{RouteLog, RouteRefusal};
 pub use lane::{
     BoundLanes, CoordSpace, LaneAddr, LaneBinding, LaneRefusal, LaneRequest, LaneSource, LawId,
