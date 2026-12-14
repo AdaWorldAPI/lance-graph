@@ -481,3 +481,22 @@ observation, not a diagnosis.
 Grounding comes first because every later row (refinement, contradiction,
 belief) compares grounded identities, and G01 shows those are unstable
 upstream.
+
+### 9.4 IND-P02 widened to three layers (2026-12-14)
+
+The three-repository census (`.claude/harvest/indra-three-repo-census.md`)
+found grounding decided in three places, each independently written:
+
+- INDRA `get_grounding`: first element of a list wins (G01).
+- CoGEx: lowercase bioregistry CURIE normalisation of node ids
+  (`representation.py:281-301`).
+- indra_agent: a single-term gate rejects a top score below 0.5, or any of
+  the top 5 within 0.3 of it (`autoclient_tools.py:430-454`); batch grounding
+  takes the first match with no gate (`:1308-1326`).
+
+IND-P02 therefore uses one candidate fixture for all three. The native
+decision must be independent of list order and of single versus batch mode,
+and it must report ambiguity, never resolve it silently. Upstream behaviour is
+recorded per layer: parity where it is order-free, refused where it depends
+on order or mode. Only the INDRA layer has been executed so far (G01–G08);
+the CoGEx and indra_agent arms come from reading the code.
