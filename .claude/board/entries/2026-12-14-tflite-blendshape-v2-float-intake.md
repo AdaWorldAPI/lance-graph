@@ -1,4 +1,4 @@
-# D-TFLP: Blendshape V2 float-graph intake in lance-graph-tflite (EXO-628, PR C)
+# D-TFLP-BSV2-1: Blendshape V2 float-graph intake in lance-graph-tflite (EXO-628, PR C)
 
 **Date** 2026-12-14 · **Status** SHIPPED-IN-PR (draft) · **Crate** `crates/lance-graph-tflite` (lab) · **Consumer** EXO-628 · **Claim** EXO-152 comment 2026-12-14
 
