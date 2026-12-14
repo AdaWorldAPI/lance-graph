@@ -265,6 +265,22 @@ Each scout names its read coverage, including the files it skipped (`sh.rs`, `pl
 2. For near-duplicate neighbours, which NSL graphs are full of, quantising both endpoints at any of these widths destroys the residual the loss measures. **Residual coding** fixes it even in int8.
 3. **Codec9 at a fixed unit scale is the wrong code for one-signed, bunched edge weights.** This is the same finding as helix8/helix9 above: a zero-centred sign-magnitude code wastes its range there, and a calibrated offset code over the Fisher-z range is the right shape.
 
+**Operator correction** ("Doesn't palette256 focus literally everything on leaf [a,b]? If you do fisherz for any reason other than hemisphere you double the error by cosine roundtrip"). The data already measured agrees. Two restatements follow.
+
+**1. The "calibrated offset code" is palette256's leaf window [a, b], not a new code.** Every recommendation above for a "calibrated 9-bit code over the range" reads as palette256's leaf [a, b] at 9 bits.
+
+**2. Fisher z belongs to the hemisphere (the rim), not to value coding.** Decoding goes code → z → tanh → cosine, and a z bucket is stretched by 1/(1 − c²) away from the rim. Measured, from the NSL probes above:
+
+| measurement | Fisher z | linear on [a, b] |
+|---|---|---|
+| palette256 pair LUT, max abs error, all pairs | 1.46e-2 / 1.04e-2 | 3.21e-3 / 3.16e-3 (3–4.5× better) |
+| same LUT, cos > 0.9 only | 2.2e-3 / 1.9e-3 | 3.2e-3 / 3.2e-3 |
+| uniform edge weights, mean abs error | 1.41e-3 (`fisher_z_i8`, which also truncates) | `zlin_8` with rounding: 7.1e-4 |
+
+- Fisher z wins only where the task is ordering values near cosine 1: top-k neighbours, i.e. the rim, which is the hemisphere's own job.
+- The "Fisher z earns its place" reading of the cosine stand-in was measured on top-5 neighbours, a rim metric. It does not license Fisher z as a general value codec.
+- The `fisher_z_i8` edge-weight error also carries `FamilyGamma`'s truncation; the rounding twin halves it.
+
 **Row 34 verdict:** the comparison lane on Codec9 is sound for the loss in the residual form. For edge weights it needs the calibrated z-range code, not fixed-scale SM9.
 
 **helix8 vs helix9 — lab comparison on the real helix pipeline** (operator: "If you are brutal you can measure helix8 vs helix9"; "We only want lab comparison helix8 vs helix9. Hemisphere is fisher2z").
