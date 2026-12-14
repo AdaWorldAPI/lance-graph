@@ -1,0 +1,39 @@
+# D-TFLP-F3-1: TFLite float32 builtins as behaviour lens 0xFFFF_F301 (EXO-628, PR D)
+
+**Date** 2026-12-14 · **Status** SHIPPED-IN-PR (draft) · **Crates** `crates/lance-graph-dt64`, `crates/lance-graph-tflite` (lab), census in `crates/lance-graph-r2il` · **Consumer** EXO-628
+
+## What
+
+The 17 float builtins certified in PR C (D-TFLP-BSV2-1) are registered as the hardcoded
+behaviour lens `0xFFFF :: 0xF301` (`lance_graph_dt64::tflite`), concern range `0xF3__` =
+TensorFlow family (plan `d-dt64-7-behaviour-addressing-registration-v1.md`, O7). `0xF300`
+is not used: `tests/bind_store.rs` uses `0xFFFF_F300` as its unknown-lens fixture.
+Position binds, labels alias (schema name and `Builtin` variant name); the builtin code is
+evidence, not identity. Datatype belongs to the lens: an int8 lens would be another classid.
+Arities: `2,2,2,2,2,1,1,1,1,2,2,3,1,2,2,4,2`.
+
+`lance-graph-tflite::registered` routes execution through it: `RegisteredF32::admit_site`
+and `admit_model` refuse `Unregistered` / `ArityMismatch`, and `run` executes only after
+the whole subgraph 0 is admitted, with a hook that re-checks each site's word. Kernels are
+unchanged. Census row `TFLITE_F32_LENS` added (CANONICAL).
+
+## Evidence
+
+- Blendshape V2: 182/182 sites admitted over 17 words; registered path 3484/3484 bit-exact.
+- `tests/tflite.rs` (dt64): range, idempotent declare, arity per word, `AlgebraImmutable` on
+  a changed vector, unique alias resolution, no alias under two positions (red on a
+  deliberately duplicated alias), census row equals the live declaration.
+- Unit tests in `registered.rs` (no fixtures): Tanh / MaxPool2d refused `Unregistered`,
+  ADD with 3 inputs refused `ArityMismatch`.
+
+## OPEN
+
+- Plan Q1 (OGAR mint versus DT64 registration) not reconciled.
+- The D-DT64-7 gate "when a TFLite surface lands" is undefined.
+- Plan Q2 (a model graph as a registered method) open: no class or method registered.
+- `resolve_algebra` does not detect a swap of two equal-arity words (known finding).
+
+## Not done
+
+No ONNX (`F2__`) word sharing claimed; no int8 lens; WHILE bodies are not admitted; no class
+or method registered; the lab crate stays excluded from the workspace.

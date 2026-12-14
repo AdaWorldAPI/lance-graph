@@ -174,3 +174,91 @@ fn the_norm_epsilon_is_the_stored_float16_constant() {
         .count();
     assert_eq!(adds, 8);
 }
+
+#[test]
+#[ignore = "needs fixtures/blendshape_v2 (tools/blendshape_oracle.py)"]
+fn every_site_is_admitted_by_the_registered_f32_lens() {
+    use lance_graph_tflite::registered::RegisteredF32;
+    let bytes = std::fs::read(root().join("model.tflite")).expect("model");
+    let model = decode(&bytes).expect("decode");
+    let words = RegisteredF32::new()
+        .expect("lens declares")
+        .admit_model(&model)
+        .expect("all sites admit");
+    assert_eq!(words.len(), 182);
+    let mut per_word: BTreeMap<u8, usize> = BTreeMap::new();
+    for w in &words {
+        *per_word.entry(w.word).or_default() += 1;
+    }
+    for (word, n) in &per_word {
+        let code = lance_graph_dt64::tflite::TFLITE_F32_WORDS[usize::from(*word)];
+        println!("word {word:>2} {:<20} {n:>3} sites", code.aliases[0]);
+    }
+    println!(
+        "admitted: {}/182 sites, {} words",
+        words.len(),
+        per_word.len()
+    );
+}
+
+#[test]
+#[ignore = "needs fixtures/blendshape_v2 (tools/blendshape_oracle.py)"]
+fn the_registered_path_is_bit_exact_on_the_corpus() {
+    use lance_graph_tflite::registered::RegisteredF32;
+    let bytes = std::fs::read(root().join("model.tflite")).expect("model");
+    let model = decode(&bytes).expect("decode");
+    let p = Prepared::new(&model, CFG).expect("prepare");
+    let reg = RegisteredF32::new().expect("lens declares");
+    let x = f32s(&root().join("inputs_67x146x2.f32"));
+    let want = f32s(&root().join("litert_67x52.f32"));
+    let mut exact = 0;
+    for i in 0..67 {
+        let v = Value {
+            shape: vec![1, 146, 2],
+            data: Data::F32(x[i * 292..(i + 1) * 292].to_vec()),
+        };
+        let (outs, _) = reg
+            .run(&p, vec![v])
+            .expect("every site admitted")
+            .expect("run");
+        let y = outs[0].f32().expect("f32");
+        exact += y
+            .iter()
+            .zip(&want[i * 52..(i + 1) * 52])
+            .filter(|(a, b)| a.to_bits() == b.to_bits())
+            .count();
+    }
+    println!("registered path bit-exact outputs: {exact}/3484");
+    assert_eq!(exact, 67 * 52);
+}
+
+#[test]
+#[ignore = "needs fixtures/blendshape_v2 (tools/blendshape_oracle.py)"]
+fn the_registered_path_refuses_what_the_lens_does_not_hold() {
+    use lance_graph_tflite::model::{Op, Options};
+    use lance_graph_tflite::registered::{RegisteredF32, RegisteredRefusal};
+    let reg = RegisteredF32::new().expect("lens declares");
+    let mk = |b, inputs: Vec<i32>| Op {
+        op: b,
+        version: 1,
+        inputs,
+        outputs: vec![0],
+        options: Options::None,
+    };
+    assert_eq!(
+        reg.admit_site(&mk(Builtin::MaxPool2d, vec![0])),
+        Err(RegisteredRefusal::Unregistered {
+            builtin: Builtin::MaxPool2d
+        })
+    );
+    assert_eq!(
+        reg.admit_site(&mk(Builtin::Tanh, vec![0])),
+        Err(RegisteredRefusal::Unregistered {
+            builtin: Builtin::Tanh
+        })
+    );
+    assert!(matches!(
+        reg.admit_site(&mk(Builtin::Add, vec![0, 1, 2])),
+        Err(RegisteredRefusal::ArityMismatch { found: 3, .. })
+    ));
+}
