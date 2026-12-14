@@ -300,6 +300,23 @@ Each scout names its read coverage, including the files it skipped (`sh.rs`, `pl
 2. The ninth bit shows only in the top of the ranking: recall@10 against the f32 tables goes 0.978 → 0.995.
 3. Against exact cosine the table width is irrelevant (0.8717 / 0.8719 / 0.8718). The 6×256 codebook error dominates.
 
+**SDC static pair LUT at 8 vs 9 bits** (operator: "measure the 8 vs 9 bit SDC pair LUT too"). In the SDC arm the query is palette-coded too, and the distance is read from static 256×256 pair tables, shipped as u16 (65 536 levels) over each subspace's [a, b]. The probe now keeps the raw f32 pair tables and builds the same tables at 16 / 256 / 512 / 65 536 levels with the same per-plane [a, b]. Same shard, queries and candidates:
+
+| pair-table width | Spearman vs f32 pair-table SDC (mean / min) | recall@10 vs f32 SDC (mean / min) | Spearman vs exact cosine |
+|---|---|---|---|
+| 4 bits, 16 | **0.997808** / 0.996631 | 0.833 / 0.10 | 0.8461 |
+| 8 bits, 256 | 0.999990 / 0.999984 | 0.981 / 0.90 | 0.8492 |
+| 9 bits, 512 | 0.999998 / 0.999996 | **0.992** / 0.90 | 0.8494 |
+| 16 bits, 65 536 (shipped) | 1.000000 / 1.000000 | 1.000 / 1.00 | 0.8494 |
+| f32 pair tables | — | — | 0.8494 |
+
+**Reading (MEASURED).**
+
+1. The 0.9973 band again matches 4 bits (0.9978).
+2. Going from 8 to 9 bits moves recall@10 against the f32 tables 0.981 → 0.992. Against exact cosine it moves 0.8492 → 0.8494, which equals f32: on this data the 9-bit pair table is already lossless against the truth.
+3. The shipped u16 table is lossless but 768 KB. An 8-bit table is 384 KB; 9 bits packed would be 432 KB, but 768 KB if stored in u16.
+4. The SDC-vs-ADC gap comes from coding the query, not from the table width: 0.849 vs 0.872 against exact cosine, whatever the table width.
+
 The same leaf code measured on single values (scratchpad `probes/p_leaf.py`: face cosines, a palette256 pair LUT, edge weights) gives Pearson ≥ 0.99996 at 8 bits and ≥ 0.99999 at 9 bits. The 9th bit halves the max error exactly.
 
 The probe also prints a pre-existing "ms of table-building" economics line. It is not reported here (no-ms rule) and was left untouched.
