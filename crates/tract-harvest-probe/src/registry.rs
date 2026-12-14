@@ -1110,16 +1110,26 @@ fn axis_of(a: &[&Value], n: &SourceNode, rank: usize) -> Result<usize, Refusal> 
     }
 }
 
-/// `ReduceMean` (keepdims 1) over one axis: `ndarray`'s `mean_axis`. The
-/// float sum reassociates, so the method is Bounded.
+/// `ReduceMean` (keepdims 1) over one axis: `lance_graph_onnx::nn::reduce_mean_f32`
+/// (f64 accumulator, one narrowing; not `ndarray`'s f32 `mean_axis`).
 fn do_reduce_mean(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
     let x = f32_arg(a, 0, n)?;
-    let ax = Axis(axis_of(a, n, x.ndim())?);
-    let m = x.mean_axis(ax).ok_or_else(|| Refusal::Runtime {
-        node: n.name.clone(),
-        what: "empty axis".into(),
-    })?;
-    Ok(vec![Value::F32(m.insert_axis(ax))])
+    let ax = axis_of(a, n, x.ndim())?;
+    reduce_mean_shared(x.view(), ax, n)
+}
+
+/// Shared `ReduceMean` over one axis, keepdims 1.
+fn reduce_mean_shared(
+    x: ndarray::ArrayViewD<'_, f32>,
+    ax: usize,
+    n: &SourceNode,
+) -> Result<Vec<Value>, Refusal> {
+    let xs = x.as_standard_layout();
+    let flat = xs
+        .as_slice()
+        .ok_or_else(|| runtime(n, "input is not contiguous"))?;
+    let m = lance_graph_onnx::nn::reduce_mean_f32(flat, x.shape(), &[ax as i64], true)?;
+    Ok(vec![Value::F32(lance_graph_onnx::nn::to_array(m))])
 }
 
 fn reduce_sum_i32(a: &[&Value], n: &SourceNode, keepdims: i64) -> Result<Vec<Value>, Refusal> {
@@ -2215,23 +2225,17 @@ fn do_reduce_mean_attr(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refus
         Some(Attr::Ints(v)) if v.len() == 1 => v[0],
         _ => return Err(runtime(n, "axes is not a single integer")),
     };
-    let ax = Axis(
-        norm_axis(axis, x.ndim())
-            .ok_or_else(|| runtime(n, format!("axis {axis} out of rank {}", x.ndim())))?,
-    );
-    let m = x.mean_axis(ax).ok_or_else(|| runtime(n, "empty axis"))?;
-    Ok(vec![Value::F32(m.insert_axis(ax))])
+    let ax = norm_axis(axis, x.ndim())
+        .ok_or_else(|| runtime(n, format!("axis {axis} out of rank {}", x.ndim())))?;
+    reduce_mean_shared(x.view(), ax, n)
 }
 
-/// `Relu`: `max(x, 0)` with NaN kept and `-0.0` read as `0.0`.
+/// `Relu`: `lance_graph_onnx::nn::relu` with `NanPolicy::Keep` (`max(x, 0)`,
+/// NaN kept, `-0.0` read as `0.0`).
 fn do_relu(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
     let x = f32_arg(a, 0, n)?;
     Ok(vec![Value::F32(x.mapv(|v| {
-        if v.is_nan() || v > 0.0 {
-            v
-        } else {
-            0.0
-        }
+        lance_graph_onnx::nn::relu_scalar(v, lance_graph_onnx::nn::NanPolicy::Keep)
     }))])
 }
 
@@ -2524,11 +2528,11 @@ fn guard_conv2d(v: &NodeView) -> K3 {
     }
 }
 
-/// 2-D `Conv` by im2col and GEMM, per image and per group: the columns
-/// `[C/group * kH * kW, OH * OW]` hold zero for padding, the group's weight
-/// rows `[M/group, C/group * kH * kW]` multiply them with
-/// `simd::matmul_f32_batched`, and the bias is added after the product.
-/// Depthwise is the same path with one weight row per group.
+/// 2-D `Conv` by `lance_graph_onnx::nn::conv2d` (NCHW / OIHW, `group`,
+/// dilations, explicit pads): every product exact in f64, f64
+/// `ndarray::simd::add_mul_f64` accumulation, the bias added in f64, one
+/// narrowing to f32. Replaces the f32 im2col + sgemm path, which rounded at
+/// every accumulation step.
 fn do_conv2d_f32(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
     let x = f32_arg(a, 0, n)?;
     let wt = f32_arg(a, 1, n)?;
@@ -2570,7 +2574,7 @@ fn do_conv2d_f32(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
         .ok_or_else(|| runtime(n, "no output row"))?;
     let ow = window_count(w, pads[1] + pads[3], dil[1] * (kw - 1) + 1, strides[1])
         .ok_or_else(|| runtime(n, "no output column"))?;
-    let (mg, kk, ohow) = (m / group, cg * kh * kw, oh * ow);
+    let _ = (oh, ow);
     let xs = x.as_standard_layout();
     let xf = xs
         .as_slice()
@@ -2579,57 +2583,28 @@ fn do_conv2d_f32(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
     let wf = ws
         .as_slice()
         .ok_or_else(|| runtime(n, "weight is not contiguous"))?;
-    let mut out = vec![0.0f32; nb * m * ohow];
-    let mut cols = vec![0.0f32; kk * ohow];
-    for b in 0..nb {
-        for g in 0..group {
-            cols.fill(0.0);
-            for ci in 0..cg {
-                let plane = &xf[((b * c + g * cg + ci) * h) * w..][..h * w];
-                for ky in 0..kh {
-                    for kx in 0..kw {
-                        let row = &mut cols[((ci * kh + ky) * kw + kx) * ohow..][..ohow];
-                        for oy in 0..oh {
-                            let iy = (oy * strides[0] + ky * dil[0]) as isize - pads[0] as isize;
-                            if !(0..h as isize).contains(&iy) {
-                                continue;
-                            }
-                            for ox in 0..ow {
-                                let ix =
-                                    (ox * strides[1] + kx * dil[1]) as isize - pads[1] as isize;
-                                if (0..w as isize).contains(&ix) {
-                                    row[oy * ow + ox] = plane[iy as usize * w + ix as usize];
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            let lhs = ndarray::ArrayView3::from_shape((1, mg, kk), &wf[g * mg * kk..][..mg * kk])
-                .map_err(|e| runtime(n, e.to_string()))?;
-            let rhs = ndarray::ArrayView3::from_shape((1, kk, ohow), &cols[..])
-                .map_err(|e| runtime(n, e.to_string()))?;
-            let mut prod = ndarray::Array3::<f32>::zeros((1, mg, ohow));
-            ndarray::simd::matmul_f32_batched(lhs, rhs, prod.view_mut())
-                .map_err(|e| runtime(n, format!("{e:?}")))?;
-            let dst = &mut out[(b * m + g * mg) * ohow..][..mg * ohow];
-            for (d, s) in dst.iter_mut().zip(prod.iter()) {
-                *d = *s;
-            }
-        }
-    }
-    if let Some(bv) = bias {
-        let bv: Vec<f32> = bv.iter().copied().collect();
-        for (i, plane) in out.chunks_exact_mut(ohow.max(1)).enumerate() {
-            let add = bv[i % m];
-            for v in plane {
-                *v += add;
-            }
-        }
-    }
-    let out = ArrayD::from_shape_vec(IxDyn(&[nb, m, oh, ow]), out)
-        .map_err(|e| runtime(n, e.to_string()))?;
-    Ok(vec![Value::F32(out)])
+    let bs = bias.map(|b| b.as_standard_layout().into_owned());
+    let bslice = bs
+        .as_ref()
+        .map(|b| b.as_slice().expect("owned standard layout"));
+    let spec = lance_graph_onnx::nn::Conv2d {
+        layout: lance_graph_onnx::nn::Layout::Nchw,
+        filter: lance_graph_onnx::nn::FilterLayout::Oihw,
+        group,
+        stride: strides,
+        dilation: dil,
+        pads: [pads[0], pads[1], pads[2], pads[3]],
+        activation: lance_graph_onnx::nn::Activation::None,
+    };
+    let out = lance_graph_onnx::nn::conv2d(
+        &spec,
+        xf,
+        [nb, c, h, w],
+        lance_graph_onnx::nn::Floats::F32(wf),
+        [m, cg, kh, kw],
+        bslice.map(lance_graph_onnx::nn::Floats::F32),
+    )?;
+    Ok(vec![Value::F32(lance_graph_onnx::nn::to_array(out))])
 }
 
 const REDUCE_MEAN_AXES_ATTR: &[AttrRule] = &[
@@ -2947,14 +2922,14 @@ pub fn registry() -> Registry {
                 Exact
             ),
             reg!(
-                "ndarray mean_axis, keepdims 1",
+                "nn::reduce_mean_f32, keepdims 1",
                 "ReduceMean",
                 Some(0),
                 F32,
                 KEEPDIMS_1,
                 guard_single_axis,
                 do_reduce_mean,
-                Bounded("float sum over the reduced axis; order is the implementation's")
+                Bounded("f64 sum in input order, one narrowing")
             ),
             reg!(
                 "lance_graph_onnx::ReduceSum::sum_i32, keepdims 0",
@@ -3322,12 +3297,12 @@ pub fn registry() -> Registry {
         reg!("identity: the input value", "Identity", Some(0), F32, NO_ATTRS, guard_true, do_identity, Exact),
         reg!("identity: the input value", "Identity", Some(0), I64, NO_ATTRS, guard_true, do_identity, Exact),
         reg!("identity: the input value", "Identity", Some(0), Bool, NO_ATTRS, guard_true, do_identity, Exact),
-        reg!("ndarray mean_axis over the axes attribute, keepdims 1", "ReduceMean", Some(0), F32, REDUCE_MEAN_AXES_ATTR, guard_axes_attr_single, do_reduce_mean_attr,
-            Bounded("float sum over the reduced axis; order is the implementation's")),
+        reg!("nn::reduce_mean_f32 over the axes attribute, keepdims 1", "ReduceMean", Some(0), F32, REDUCE_MEAN_AXES_ATTR, guard_axes_attr_single, do_reduce_mean_attr,
+            Bounded("f64 sum in input order, one narrowing")),
         reg!("ndarray slice_each_axis, positive steps", "Slice", Some(0), I64, NO_ATTRS, guard_slice, do_slice, Exact),
         reg!("ndarray reshape: drop size-1 axes", "Squeeze", Some(0), I64, NO_ATTRS, guard_squeeze, do_squeeze, Exact),
         reg!("ndarray reshape to [prod(..axis), prod(axis..)]", "Flatten", Some(0), F32, FLATTEN_AXIS, guard_flatten, do_flatten, Exact),
-        reg!("max(x, 0), NaN kept", "Relu", Some(0), F32, NO_ATTRS, guard_true, do_relu, Exact),
+        reg!("nn::relu, NanPolicy::Keep: max(x, 0), NaN kept", "Relu", Some(0), F32, NO_ATTRS, guard_true, do_relu, Exact),
         reg!("clamp(alpha * x + beta, 0, 1), multiply then add", "HardSigmoid", Some(0), F32, HARD_SIGMOID_ATTRS, guard_hard_sigmoid, do_hard_sigmoid,
             Bounded("mul then add; a fused multiply-add in the reference may differ by 1 ulp before the clamp")),
         reg!("per-channel affine, inference mode", "BatchNormalization", Some(0), F32, BATCHNORM_ATTRS, guard_batchnorm, do_batchnorm,
@@ -3336,8 +3311,8 @@ pub fn registry() -> Registry {
             Bounded("float sum order")),
         reg!("2-D average pooling, ceil_mode 0", "AveragePool", Some(0), F32, AVG_POOL_ATTRS, guard_avg_pool2d, do_avg_pool2d,
             Bounded("float sum order")),
-        reg!("2-D convolution: im2col and simd::matmul_f32_batched per group", "Conv", Some(0), F32, CONV_ATTRS, guard_conv2d, do_conv2d_f32,
-            Bounded("GEMM accumulation order")),
+        reg!("nn::conv2d NCHW/OIHW: exact f64 products, add_mul_f64 sum, one narrowing", "Conv", Some(0), F32, CONV_ATTRS, guard_conv2d, do_conv2d_f32,
+            Bounded("f64 add_mul accumulation, about k*2^-53 relative before the single f32 narrowing")),
     ];
     drafts.extend(crate::generated::drafts());
     Registry::build(ONNX_LENS, 8, drafts)

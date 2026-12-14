@@ -4,6 +4,9 @@
 
 use std::path::Path;
 
+use lance_graph_onnx::compare::{
+    compare9, exact_match_rates, identity_table, signed_codes, sqrt_table, Agreement, MatchRates,
+};
 use lance_graph_tflite::exec::{Prepared, Reference};
 use lance_graph_tflite::kernels::{Config, Math, Rounding};
 use lance_graph_tflite::model::Model;
@@ -85,6 +88,41 @@ pub struct GateRow {
     pub improved: (f64, f64),
     pub seqsum: (f64, f64),
     pub parity_bit_exact: (usize, usize),
+    /// Comparison lane (reported next to the float64 gate, never instead of
+    /// it): Codec9 sign-magnitude codes through `ndarray::simd::lut9`, each
+    /// lane against the float64 truth. Tables: identity and sqrt compander.
+    pub c9: C9Rows,
+    pub c9_match: C9Match,
+}
+
+type C9Rows = Vec<(&'static str, Agreement, Agreement)>;
+type C9Match = Vec<(&'static str, MatchRates)>;
+
+fn widen(x: &[f32]) -> Vec<f64> {
+    x.iter().map(|&v| f64::from(v)).collect()
+}
+
+/// lut9 comparison of each lane against the float64 truth.
+fn codec9(litert: &[f32], parity: &[f32], improved: &[f32], truth: &[f64]) -> (C9Rows, C9Match) {
+    let (id, sq) = (identity_table(), sqrt_table());
+    let rows = [
+        ("litert", litert),
+        ("parity", parity),
+        ("improved", improved),
+    ]
+    .into_iter()
+    .map(|(n, v)| {
+        let v = widen(v);
+        (n, compare9(&v, truth, &id), compare9(&v, truth, &sq))
+    })
+    .collect();
+    let max = truth.iter().fold(0f64, |m, v| m.max(v.abs()));
+    let codes = signed_codes(truth, if max > 0.0 { max / 255.0 } else { 1.0 });
+    let rates = vec![
+        ("identity", exact_match_rates(&codes, &id)),
+        ("sqrt", exact_match_rates(&codes, &sq)),
+    ];
+    (rows, rates)
 }
 
 impl GateRow {
@@ -108,6 +146,22 @@ impl GateRow {
             self.seqsum.1,
             if self.pass() { "PASS" } else { "FAIL" },
         );
+        for (n, i, q) in &self.c9 {
+            println!(
+                "  lut9 codes vs float64 truth [{n:<8}] identity: equal {}/{} maxdiff {} pearson {:.6} | sqrt: equal {}/{} maxdiff {} pearson {:.6}",
+                i.equal, i.lanes, i.max_code_diff, i.pearson, q.equal, q.lanes, q.max_code_diff, q.pearson
+            );
+        }
+        for (t, m) in &self.c9_match {
+            println!(
+                "  table {t}: exact-match vs generator over {} truth codes: lut9 {} ({:.1}%), lut_u8 {} ({:.1}%)",
+                m.population,
+                m.lut9,
+                100.0 * m.lut9 as f64 / m.population as f64,
+                m.lut8,
+                100.0 * m.lut8 as f64 / m.population as f64
+            );
+        }
     }
 }
 
@@ -126,20 +180,25 @@ pub fn gate(
         by(Math::ImprovedSequentialSum),
     );
     (0..truth.len())
-        .map(|j| GateRow {
-            name: format!("{name}/o{j}"),
-            litert: abs_err(&litert[j], &truth[j]),
-            parity: abs_err(&parity[j], &truth[j]),
-            improved: abs_err(&improved[j], &truth[j]),
-            seqsum: abs_err(&seq[j], &truth[j]),
-            parity_bit_exact: (
-                parity[j]
-                    .iter()
-                    .zip(&litert[j])
-                    .filter(|(a, b)| a.to_bits() == b.to_bits())
-                    .count(),
-                litert[j].len(),
-            ),
+        .map(|j| {
+            let (c9, c9_match) = codec9(&litert[j], &parity[j], &improved[j], &truth[j]);
+            GateRow {
+                c9,
+                c9_match,
+                name: format!("{name}/o{j}"),
+                litert: abs_err(&litert[j], &truth[j]),
+                parity: abs_err(&parity[j], &truth[j]),
+                improved: abs_err(&improved[j], &truth[j]),
+                seqsum: abs_err(&seq[j], &truth[j]),
+                parity_bit_exact: (
+                    parity[j]
+                        .iter()
+                        .zip(&litert[j])
+                        .filter(|(a, b)| a.to_bits() == b.to_bits())
+                        .count(),
+                    litert[j].len(),
+                ),
+            }
         })
         .collect()
 }
