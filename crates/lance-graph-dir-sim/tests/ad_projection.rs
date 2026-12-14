@@ -31,13 +31,19 @@ impl Rule for Propose {
     }
 }
 
-fn cloud_store() -> (VersionStore, VersionId, OuDictionary, Vec<Guid128>) {
+fn cloud_store() -> (
+    VersionStore,
+    VersionId,
+    OuDictionary,
+    Vec<Guid128>,
+    Vec<Guid128>,
+) {
     let mut dict = OuDictionary::new();
     let mut pool = ValuePool::new();
     let body = format!(
         r#"{{"value":[
         {{"id":"{HYBRID}","userPrincipalName":"erika@example.de","accountEnabled":true,
-          "mail":"erika@example.de","onPremisesDistinguishedName":"CN=Erika,OU=Exchange,OU=Infrastructure,DC=example,DC=de",
+          "mail":"erika@example.de","onPremisesSyncEnabled":true,"onPremisesDistinguishedName":"CN=Erika,OU=Exchange,OU=Infrastructure,DC=example,DC=de",
           "proxyAddresses":["SMTP:erika@example.de","smtp:emueller@example.mail.onmicrosoft.com"]}},
         {{"id":"{CLOUD}","userPrincipalName":"cloud@example.de","accountEnabled":false}}]}}"#
     );
@@ -47,16 +53,17 @@ fn cloud_store() -> (VersionStore, VersionId, OuDictionary, Vec<Guid128>) {
     let out = from_graph(DirectoryScope(g(TENANT)), &recs, &[], &pool, &mut dict).unwrap();
     let mut st = VersionStore::new();
     let v = st.observe("graph", 0, out.observation).unwrap();
-    (st, v, dict, out.synthetic)
+    (st, v, dict, out.synthetic, out.native)
 }
 
 #[test]
 fn a_cloud_read_is_shown_mirrored_and_synthetic() {
-    let (st, v, dict, synthetic) = cloud_store();
+    let (st, v, dict, synthetic, native) = cloud_store();
     let p = project(
         &st.view(v).unwrap(),
         Source::Cloud {
             synthetic: &synthetic,
+            native: &native,
         },
         NC,
         &dict,
@@ -243,12 +250,13 @@ fn ldif_is_rfc_2849() {
     ] {
         assert_eq!(base64(raw.as_bytes()), want);
     }
-    let (st, v, dict, synthetic) = cloud_store();
+    let (st, v, dict, synthetic, native) = cloud_store();
     let ldif = to_ldif(
         &project(
             &st.view(v).unwrap(),
             Source::Cloud {
                 synthetic: &synthetic,
+                native: &native,
             },
             NC,
             &dict,
@@ -381,4 +389,48 @@ fn a_location_reads_as_its_ou_names() {
     assert_eq!(names(&Dn128::new(&unknown).unwrap()), None);
     // Deeper than the dictionary can hold.
     assert_eq!(names(&Dn128::new(&[0; 9]).unwrap()), None);
+}
+
+const NATIVE: &str = "7a3c9e11-2b44-4c6d-9e8f-0123456789af";
+
+// A user at a native DN without synchronization is projected at that DN but
+// marked `native`, never `mirrored`; the synchronized user beside it stays
+// `mirrored`.
+#[test]
+fn a_native_dn_without_sync_is_projected_native_not_mirrored() {
+    let mut dict = OuDictionary::new();
+    let mut pool = ValuePool::new();
+    let body = format!(
+        r#"{{"value":[
+        {{"id":"{HYBRID}","userPrincipalName":"erika@example.de","onPremisesSyncEnabled":true,
+          "onPremisesDistinguishedName":"CN=Erika,OU=Exchange,OU=Infrastructure,DC=example,DC=de"}},
+        {{"id":"{NATIVE}","userPrincipalName":"lab@example.de","onPremisesSyncEnabled":null,
+          "onPremisesDistinguishedName":"CN=Lab,OU=Exchange,OU=Infrastructure,DC=example,DC=de"}}]}}"#
+    );
+    let recs = ogar_az::ingest_page(&body, g(TENANT), &mut dict, &mut pool, 0)
+        .unwrap()
+        .records;
+    let out = from_graph(DirectoryScope(g(TENANT)), &recs, &[], &pool, &mut dict).unwrap();
+    assert_eq!(out.native, vec![g(NATIVE)]);
+    let mut st = VersionStore::new();
+    let v = st.observe("graph", 0, out.observation).unwrap();
+    let p = project(
+        &st.view(v).unwrap(),
+        Source::Cloud {
+            synthetic: &out.synthetic,
+            native: &out.native,
+        },
+        NC,
+        &dict,
+    )
+    .unwrap();
+    let origin_of = |id: &str| p.entries.iter().find(|e| e.node == Some(g(id))).unwrap();
+    let lab = origin_of(NATIVE);
+    assert_eq!(lab.origin, Origin::Native);
+    assert_eq!(lab.text("dirSimOrigin"), ["native"]);
+    assert_eq!(
+        lab.dn,
+        format!("CN={NATIVE},OU=Exchange,OU=Infrastructure,{NC}")
+    );
+    assert_eq!(origin_of(HYBRID).origin, Origin::Mirrored);
 }
