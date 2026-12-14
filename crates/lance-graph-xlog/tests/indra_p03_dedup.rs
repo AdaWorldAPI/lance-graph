@@ -172,6 +172,94 @@ fn global_evidence_deduplication_disagrees_with_upstream() {
     assert_ne!(wrong.groups.len(), upstream);
 }
 
+/// Upstream surviving evidence per statement, by evidence id, permutation
+/// invariant over 200 shuffled inputs (crosswalk §3, extended oracle).
+const EXPECTED_MEMBERS: [(u32, &[u32]); 6] = [
+    (0, &[0, 1, 2, 3, 4]),
+    (1, &[0]),
+    (2, &[5]),
+    (3, &[6]),
+    (4, &[7, 8]),
+    (5, &[9]),
+];
+
+/// The (statement, evidence) buckets of the relation built from the raw rows
+/// in `perm` order, each with its occurrences mapped back to the original
+/// ordinals, sorted.
+fn pair_buckets(perm: &[usize]) -> Vec<(u32, u32, Vec<u32>)> {
+    let t = table();
+    let mut cube = Cube::new(&t, &t.seal(), TILE, &[]).unwrap();
+    let all = rows();
+    let r: Vec<[u32; 2]> = perm.iter().map(|&i| all[i]).collect();
+    let refs: Vec<&[u32]> = r.iter().map(|x| x.as_slice()).collect();
+    let id = cube.add_nary_relation(&t, 2, &refs).unwrap();
+    let pairs = cube.nary_groups(&t, id, &[0, 1], 2).unwrap();
+    let mut out: Vec<(u32, u32, Vec<u32>)> = (0..pairs.len())
+        .map(|b| {
+            let (_, ords) = pairs.bucket(b).unwrap();
+            let mut occ: Vec<u32> = ords.iter().map(|&o| perm[o as usize] as u32).collect();
+            occ.sort_unstable();
+            let f = FIXTURE[occ[0] as usize];
+            (f.1, f.2, occ)
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+/// Equal cardinalities are not equal populations: the surviving evidence of
+/// each statement, by identity, equals upstream's.
+#[test]
+fn surviving_evidence_membership_matches_upstream() {
+    let identity: Vec<usize> = (0..FIXTURE.len()).collect();
+    let buckets = pair_buckets(&identity);
+    for &(stmt, members) in &EXPECTED_MEMBERS {
+        let got: Vec<u32> = buckets
+            .iter()
+            .filter(|b| b.0 == stmt)
+            .map(|b| b.1)
+            .collect();
+        assert_eq!(got, members, "statement {stmt}");
+        // Every occurrence in a bucket carries that bucket's identities.
+        for b in buckets.iter().filter(|b| b.0 == stmt) {
+            assert!(b
+                .2
+                .iter()
+                .all(|&o| FIXTURE[o as usize].1 == b.0 && FIXTURE[o as usize].2 == b.1));
+        }
+    }
+}
+
+/// Duplicate provenance. Upstream records, per surviving evidence, only the
+/// statement it survived on (`annotations['prior_uuids']`); for the evidence
+/// raw occurrences r0 and r3 share, which one is recorded depends on input
+/// order (it varied across shuffled runs). The native bucket keeps both,
+/// independent of order. Parity holds on membership; the provenance choice
+/// is a recorded difference, not reproduced.
+#[test]
+fn duplicate_provenance_keeps_every_occurrence() {
+    let identity: Vec<usize> = (0..FIXTURE.len()).collect();
+    let buckets = pair_buckets(&identity);
+    let dup = buckets.iter().find(|b| b.0 == 0 && b.1 == 0).unwrap();
+    assert_eq!(dup.2, vec![0, 3]);
+    let singles = buckets.iter().filter(|b| b.2.len() == 1).count();
+    assert_eq!(singles, 10, "every other pair is a single occurrence");
+}
+
+/// Input order does not change the groups: a permuted intake gives the same
+/// (statement, evidence, occurrences) buckets once ordinals are mapped back.
+#[test]
+fn permuted_input_gives_the_same_groups() {
+    let identity: Vec<usize> = (0..FIXTURE.len()).collect();
+    let base = pair_buckets(&identity);
+    for perm in [
+        vec![11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0],
+        vec![3, 7, 0, 10, 5, 1, 8, 11, 2, 9, 6, 4],
+    ] {
+        assert_eq!(pair_buckets(&perm), base, "{perm:?}");
+    }
+}
+
 /// Negative control: counting a statement's occurrences instead of its
 /// distinct evidence over-counts statement 0 (six occurrences, five
 /// evidences upstream), so the prefix-2 step is load-bearing.
