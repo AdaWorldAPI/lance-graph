@@ -25,10 +25,11 @@ index row, (3) no duplicate entry id. Checks 1 and 2 are deliberately
 opposite directions; the stranding this convention prevents shows up in
 exactly one of them, never both.
 
-770 entries, 2026-08-06 .. 2026-12-13.
+772 entries, 2026-08-06 .. 2026-12-14.
 
 | date | entry id | finding | file |
 |---|---|---|---|
+| 2026-12-14 | `halfka-algebra-returns` |  | [2026-12-14-halfka-algebra-returns.md](2026-12-14-halfka-algebra-returns.md) |
 | 2026-12-13 | `xlog-register-shape-w3` |  | [2026-12-13-xlog-register-shape-w3.md](2026-12-13-xlog-register-shape-w3.md) |
 | 2026-12-13 | `xlog-register-shape-w1` |  | [2026-12-13-xlog-register-shape-w1.md](2026-12-13-xlog-register-shape-w1.md) |
 | 2026-12-13 | `xlog-presence-continuation` |  | [2026-12-13-xlog-presence-continuation.md](2026-12-13-xlog-presence-continuation.md) |

@@ -1,0 +1,36 @@
+# HalfKAv2_hm sparse feature index and its accumulator wiring: the algebra
+# only. Its library and unit tests depend on ndarray and lance-graph crates and
+# nothing else, so no GPL code enters lance-graph. The behavioural oracle tests
+# against Stockfish and the Part B/C examples (which need stockfish-rs and
+# shakmaty, both GPL-3.0) live in stockfish-rs `crates/halfka-oracle` and
+# depend on this crate by path.
+# Isolated crate: NOT a workspace member. Verify with
+#   cargo test --manifest-path crates/halfka-feature-index/Cargo.toml
+[package]
+name = "halfka-feature-index"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.99.0"
+publish = false
+description = "HalfKAv2_hm feature index and its accumulator wiring: king bucket x piece-square, perspective-oriented, horizontally mirrored."
+
+[workspace]
+
+[dependencies]
+# The accumulator the indices select weight columns for:
+# `ndarray::hpc::feature_accumulator` (refresh + exact delta, I16x32 lanes).
+ndarray = { git = "https://github.com/AdaWorldAPI/ndarray", branch = "master", default-features = false, features = ["std"] }
+# Live thought slots for branch ranking (`rank`): each branched slot holds
+# its candidate's evaluation as a CausalEdge64 belief.
+lance-graph-thought-git = { path = "../lance-graph-thought-git" }
+# The belief each ranked candidate carries: F/C bytes, plasticity, Epi5
+# (default v2 layout, the same one lance-graph-thought-git builds against).
+causal-edge = { path = "../causal-edge" }
+# EpistemicState5: the declared encoder for the Epi5 bits.
+lance-graph-contract = { path = "../lance-graph-contract" }
+
+[patch."https://github.com/AdaWorldAPI/ndarray"]
+ndarray = { path = "../../../ndarray" }
+
+[patch."https://github.com/AdaWorldAPI/lance-graph"]
+lance-graph-contract = { path = "../lance-graph-contract" }
