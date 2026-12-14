@@ -1,0 +1,171 @@
+# Coresearch: MediaPipe face bundle on the u8 / Codec9 substrate — purpose census and exploration map (EXO-628, EXO-631)
+
+**Date:** 2026-12-14 · **Status:** OPEN — exploration map; ratifies nothing, nothing built · **D-id:** D-MYTH-FACE-0 · **Crate:** `crates/lance-graph-tflite` (lab) · **Council:** premise gate (twice: on the question, then on the map), 5 scouts (code cartographer, internal prior art, literature, systems, concepts), crosswalk, 3 co-architects (bridge, firewall and fit, falsifier). All on Opus. Direction: Linear EXO-630 (DECISION, operator). Brief: EXO-631.
+
+## Question
+
+For the three models of the MediaPipe Face Landmarker bundle (face_detector, face_landmarks_detector, face_blendshapes V2): how is each op's PURPOSE realised in u8 / Codec9 (DR512 P×M) without float, and where must a value genuinely leave the substrate, and why?
+
+**Premise gate: PREMISE-SPLIT.** The question was asked as five separate questions:
+
+- **Q1, weight width.** One byte, or limbs?
+- **Q2, activations between ops.** Linear Codec9 with one requant per layer.
+- **Q3, the comparison lane.**
+- **Q4, the precision gate.** Task metrics on real faces.
+- **Q5, a factual correction:**
+  - TFLite int8 is affine and uniform. tanh appears only in its TANH/LOGISTIC table kernels.
+  - TFLite has no Fisher-z step.
+  - This bundle has no int8 path: it is FP16 weights with f32 activations.
+
+The direction's "never lose mantissa bits" means one thing for weights, an offline frame, and another for activations, where each requant rounds once.
+
+## Re-verified facts (MEASURED here; scripts in the session scratchpad, not committed)
+
+- **The bundle.** `face_landmarker/float16/1/face_landmarker.task`, from the public MediaPipe model store. Its three `.tflite` files match the SHA-256 pins in `tools/face_models_oracle.py:27-31` (PR #2382).
+- **Op census:**
+
+  | model | ops | breakdown |
+  |---|---|---|
+  | detector | 164 | DEQUANTIZE 74, CONV 21, RELU 17, DEPTHWISE 16, ADD 16, PAD 11, RESHAPE 4, MAX_POOL 3, CONCAT 2 |
+  | landmarks | 471 | DEQUANTIZE 251, CONV 72, PRELU 69, DEPTHWISE 34, ADD 34, MAX_POOL 6, PAD 3, LOGISTIC 1, RESHAPE 1 |
+  | blendshape | 182 | 8 LayerNorms (MEAN 18, SQUARED_DIFFERENCE 8, RSQRT 8, …), CONV 19 (1×1), LOGISTIC 1 |
+
+- **Exact integer weight width.** On a per-output-channel integer grid holding every FP16 weight exactly, the signed bits needed are, as p50 / p99 / max:
+
+  | model | p50 | p99 | max |
+  |---|---|---|---|
+  | detector | 20 | 25.75 | 28 |
+  | landmarks | 20 | 28 | 29 |
+  | blendshape | 19 | 23 | 25 |
+
+  Only 2–4 % of channels fit in 16 bits. Lossless therefore means ~3 u8 limbs plus a per-channel exponent. One Codec9 byte drops bits by construction.
+- **PReLU slopes.** 4672 channels: 18.2 % negative α, 73.5 % in [0, 1), 9.4 % with |α| > 1, max 19.8. It is a general two-slope gate, not a ReLU, and it is non-monotone where α < 0. This independently reproduces the old session's census.
+- **The earlier "idealised Codec9" errors are not decision-grade** (detector max 17.2, landmarks 49.2, from D-TFLP-IMPROVED-1). The sim's inputs were seeded uniform noise and its activation scale was max-abs on that noise (`face_models_oracle.py:218-243, 329-335`). The error is raw tensor max-abs, not a task metric.
+- **"LUT9 ~99 % vs LUT8 ~84 %": no source found.** The search covered lance-graph, ndarray and thinking-engine `.claude` docs and code, using a stated regex space. Entry `2026-12-04-tflite-easyocr-ce64-certified-lanes.md:62` already records the same failure to find it. The PR F hand-back on EXO-631 reports that it did not reproduce. **OPEN.** Do not cite it.
+
+## Purpose census (per op)
+
+| op | purpose | realisation without float | roundings |
+|---|---|---|---|
+| input affine | detector `(p−127.5)/127.5`, landmarks `p/255`: affine of a **u8 pixel** (oracle assumption; the real value in TFLITE_METADATA is not decoded) | fold into conv #1's weights and bias offline; the pixel byte is the code (use `2p−255` for the half-integer offset) | 0 |
+| DEQUANTIZE (74/251/49) | FP16 constant unpack: storage, not compute | offline cold bake to weight codes (Q1) | per Q1 |
+| CONV_2D, 1×1 dense | weighted sum | `Resident9::dot` (SM9 masked pair) → i32 + int32 bias → one requant into a Codec9 lane | 1 |
+| DEPTHWISE | per-channel spatial filter | `PmMac` element-wise over the taps, one shared scale per lane → requant | 1 |
+| RELU | rectification | the requant clamp | 0 |
+| PRELU | two-slope gate | per-sign multiplier chosen by the sign plane, α folded offline into the negative one | 1 |
+| ADD (residual) | carry information past a block | lift both inputs into i32 at a common scale with an exact ratio, or fold the skip into the consumer's accumulator, then requant once | 1 |
+| PAD | spatial and channel zero-extension | write **+0** (P1M0), never the sentinel | 0 |
+| MAX_POOL | downsample the skip path | `max_pm` (order is invariant under the code) | 0 |
+| CONCAT, RESHAPE, TRANSPOSE, SLICE | layout | views; CONCAT needs the producers' scales unified offline | 0 |
+| LayerNorm ×8, radius norm | remove scale: a per-token calibration | exact N, S, Q (`PowerSums`); V = N·Q − S² exact (`jc::stats`); y = round(a/√b) correctly rounded by an integer sqrt plus one exact square comparison | 1 |
+| LOGISTIC (B: 52 scores; L: 1) | bounded score | a monotone boundary table on the i32 logit (255 thresholds, read by compare) gives the score code; the *decision* needs no σ (compare the logit with logit(t)) | 1 |
+| detector classificators | rank and threshold 896 anchors | `cmp_pm` against an offline threshold code | 0 |
+| regression heads (boxes, 478×3 landmarks) | sub-pixel coordinates on a 128/256 grid | **keep the i32 accumulator as the exit**; a lens reads (acc, scale) in place; at most one conversion at the consumer | 0 in-graph |
+
+**Where a value genuinely leaves u8, and why:**
+
+1. **The accumulator.** "Accumulation may widen", and the next requant restores the u8 code.
+2. **Regression heads.** A u8 code is too coarse (~1 px steps) for the task's sub-pixel coordinates.
+3. **The data-dependent 1/σ of LayerNorm and the radius norm.** Its argument spans many octaves. It stays in integers, but as a value with a mantissa and an exponent.
+4. **The consumer boundary.** At most one conversion, at the end.
+5. **The offline bake.** Cold, out of the fold, reported in µs, not gated.
+
+No cosine, atanh or Fisher z occurs in any of the three graphs. Comparing in Fisher-z space belongs to the comparison lane (helix `DistanceLut`), not to these graphs' compute.
+
+## Crosswalk and exploration map
+
+Grades: `V` VERIFIED-IN-CODE, `C` CLAIMED, outside grades as given. Bridge verdict: OPP / WE / DROP. Firewall verdict: PASS / CONFLICT (seam named) / TRAP.
+
+| # | idea | inside surface | outside | bridge | firewall | **verdict** |
+|---|---|---|---|---|---|---|
+| 1 | resident Codec9 activations, one requant per layer, zero point 0, ±255 | `resident.rs:240-338`, `simd_fixedpoint.rs:95-217` (V); EasyOCR 38/38 exact, 1 encode + 2 decodes (entries 2026-12-05) | Jacob 1712.05877 (SECTION-READ) | OPP | PASS: the clamp writes via `encode_touched` | **ADOPT-AFTER-Q1** (today's lane reads one-byte i8 weights, `resident.rs:273`; gated on P5/P20) |
+| 2 | depthwise conv on `PmMac` | `pm.rs:1082-1307` (V); depthwise kernel ABSENT | DFQ 1906.04721 (SECTION-READ) | OPP | PASS | **ADOPT-AFTER-Q1** (`PmMac` multiplies u8 magnitudes, i.e. one-byte weights) |
+| 3 | per-channel weights + bias correction; CLE across plain ReLU only | offline | DFQ (SECTION-READ) | WE | PASS | **PROBE** P3 |
+| 4 | MSE/percentile clip instead of max-abs | offline | ACIQ 1810.05723, AdaRound 2004.10568 (SECTION-READ) | WE | PASS | **PROBE** P4 |
+| 5 | weight width: one byte vs 3 limbs (+ i64 epilogue) | SM9 pair, B scan (V); limbs ABSENT | BFP/MX (SECONDHAND) | WE | CONFLICT: one byte needs a named operator DECISION per layer; limbs comply | **PROBE** P5, then operator decision |
+| 6 | blendshape ±255 weight floor (0.027 max score error) | old-session sim (C) | — | WE | CONFLICT: not re-run | **PARK**, folded into P5 |
+| 7 | PReLU as a per-sign multiplier epilogue | `mul_pm`, `lift_xor` (V); kernel ABSENT | TFLite activations.cc (SECTION-READ, Apache-2.0) | OPP | PASS in the fused form only | **PROBE** P7 |
+| 8 | residual ADD, one rounding | `add_sub_i8` (V, not resident) | TFLite add.h (SECTION-READ) | OPP | CONFLICT: TFLite rounds 3×; seam = exact-ratio common scale or fold into the consumer | **PROBE** P8 |
+| 9 | CONCAT / MAXPOOL shared scale | `max_pm` pool (V) | LiteRT spec (SECTION-READ) | OPP | MAXPOOL PASS; CONCAT seam = unify scales offline | **PROBE** (inside P8) |
+| 10 | PAD as +0 lanes | `codec9.rs:175-185` (V) | — | OPP | PASS; a memset would write the sentinel | **ADOPT-NOW** |
+| 11 | integer LayerNorm | `PowerSums` `simd_masking_ops.rs:2325-2386`, `jc::stats` `stats.rs:1240-1285`, `isqrt` `rolling_floor.rs:89-127` (V); integer rsqrt → multiplier ABSENT (`quantize_multiplier(f64)`, `simd_fixedpoint.rs:196`, V) | I-BERT 2101.01321, I-ViT 2207.01405 (SECTION-READ) | OPP | CONFLICT: SRDHM + shift rounds 2×; seam = correctly rounded a/√b | **PROBE** P11: the mechanism is ALREADY-HAVE (see the amendment below); only the table contents and the rounding count are open |
+| 12 | radius normalisation (blendshape entry) | as row 11 | — | OPP (collapses into 11) | as row 11 | **PROBE** P12 |
+| 13 | LOGISTIC score as a table | `lut9` W5, `lut_u8` W3 (V); int8 LOGISTIC ABSENT | TFLite LUTPopulate (SECTION-READ) | OPP | CONFLICT: requant then table = 2×; seam = boundary table in the accumulator domain | **PROBE** P13 |
+| 14 | decisions on codes (logit threshold, argmax); IoU by integer cross-multiply | `cmp_pm` `pm.rs:726-787` (V), not wired | Stevens/Krantz (SECONDHAND); BlazeFace 1907.05047 (READ-IN-FULL) | OPP | PASS | **ADOPT-NOW** |
+| 15 | regression heads exit as i32 accumulator + lens | resident conv always requants (V); exit ABSENT | LiteRT I/O (ABSTRACT-ONLY) | OPP | CONFLICT: allowed as a named terminal, read through a lens; an f32 buffer is oracle-only | **PROBE** P15 |
+| 16 | fold the input affine; decode TFLITE_METADATA | — | Jacob BN folding (SECTION-READ) | OPP | PASS, blocked on the decode | **PROBE** P16 |
+| 17 | companded (tanh / μ-law) codes in the compute lane | PmMac shared-scale contract (V) | Miyashita 1603.01025 (SECTION-READ) | DROP | TRAP | **SKIP** (conflicts with the anchor) |
+| 18 | Fisher z / LUT distance as a comparison lane | helix `DistanceLut` (read in full) | PQ ADC (SECONDHAND) | DROP here | PASS out of graph | **SKIP** (not in these graphs) |
+| 19 | "LUT9 99 % / LUT8 84 %" | none | none | DROP as evidence | TRAP | **SKIP** as evidence; kill probe P19 |
+| 20 | task-metric gate on real faces with a naive-u8 floor | `run_f64` oracle (V); no face images | BlazeFace metric (READ-IN-FULL) | OPP (gate) | CONFLICT: licence and biometric data seam (below) | **PROBE** P20 (gates P3/P4/P5) |
+| 21 | published int8 face models as comparator | — | MediaPipe models page (SECTION-READ); Qualcomm card unread | WE | PASS, lead only | **PARK** |
+
+**Counts:** ADOPT-NOW 2 (10, 14) · ADOPT-AFTER-Q1 2 (1, 2) · PROBE 12 (3, 4, 5, 7, 8, 9, 11, 12, 13, 15, 16, 20) · PARK 2 (6, 21) · SKIP 3 (17, 18, 19). "ADOPT-NOW" here means firewall PASS and small; nothing is built until the operator chooses.
+
+### The convergent shape (bridge architect)
+
+Corrected by the second premise gate (PREMISE-SPLIT on the map), which found three signatures under one name:
+
+- **Rows 7, 8 and 9 are one requant epilogue.** Its multiplier is fixed offline and selected by channel, sign (PReLU) or input (ADD/CONCAT). Row 1 joins once Q1 is decided. The smallest adoption lifts the inline epilogue in `resident.rs:294-297` into one function taking that selector and the clamp, with zero point 0 and ±255.
+- **Rows 11 and 12 are a separate run-time operator.** The correctly rounded integer a/√b *replaces* the requant step for LayerNorm and the radius norm, with its own single rounding. It does not feed a data-dependent multiplier into the epilogue: that route would bring back the double rounding row 11 rejects.
+- **Row 15 is a terminal, not an epilogue.** The value leaves u8 there.
+
+**Amendment (operator correction relayed by the parent session, both precedents read here):** "one scalar per row, read from a table, feeding the multiplier" is not a new mechanism. It is built twice:
+
+- the closure matrix §13 magic-table divisor (`⌈2^16/d⌉` is one `lut_u8` read indexed by the divisor's own code, feeding `mul_high` and rounding; `codec9-closure-matrix.md` §13);
+- the D-TFLP-4 softmax per-row reciprocal (row sum → `GetReciprocal` → `RoundingDivideByPOT`; `d-tflp-tflite-palette-polyfill-capstone-v2.md:64-80`).
+
+Integer LayerNorm is the same pattern with 1/√V in the table instead of 1/d. γ, the output scale and the ReLU clamp fold into the same requantization, as ReLU already does (`clamp(mbqm(acc)+zo)−zo`, entry 2026-12-05 resident). Row 11's mechanism is therefore **ALREADY-HAVE**. What is new is the table contents and their exhaustive f64 check.
+
+**OPEN, not settled by the precedent: the rounding count.** The precedent route rounds the stored reciprocal and then rounds again at the requantization (twice). The firewall seam above (correctly rounded a/√b) rounds once. P11 measures whether the difference ever moves an output code.
+
+The offline bake is the second collapse: rows 3, 4, 5 and 16 are one cold calibration pass. **Q1 is a decision about the bake, the frame:** the bake fixes the weight width (one byte, ±255, or limbs), and the lane only consumes it.
+
+### Pre-registered probes (falsifier designer; truth = `run_f64`; LSB = one output code)
+
+| id | measurement | kill | cost |
+|---|---|---|---|
+| P16 | decode NormalizationOptions from the three TFLITE_METADATA buffers; fold check on conv #1 | decoded ≠ assumed affine → every noise-input sim premise is void | S |
+| P19 | `git log -S/-G` "99%"/"84%" across lance-graph, ndarray, thinking-engine; recompute "% codes equal to f64" for lut9 vs lut_u8 on the blendshape corpus | 0 hits and not within ±2 pp → claim REJECTED | S |
+| P7 | 69 PReLU sites, per-sign multiplier vs f64 per channel | any channel > 1 LSB | S |
+| P8 | 50 residual ADDs (+CONCAT), one-rounding seam vs f64 | > 1 LSB or any headroom saturation | S |
+| P13 | logistic boundary table vs requant→table | table max error > 1/256 + 1e-6 | S |
+| P14 / P15 | flips of logit-code threshold; px error of i32 exit vs u8 exit | a flip > 1 LSB from threshold; i32 exit mean error > 0.05 px above f64, or a u8 exit within 0.1 px (then the exit idea is unneeded) | S |
+| P12 | radius norm: relative scale error | > 2^-15, or score error > 0.005 | S |
+| P11 | 8 LNs × 67 rows: integer LN vs f64; eps inertness (scale the input by 2^-k until eps moves a code) | any output > 1 LSB or score > 0.01; eps must change a code at some k | M |
+| P3 / P4 | P20 metrics: per-channel ± CLE + bias correction; max-abs vs MSE clip | < 10 % of the gap closed; improvement below the spread of 3 calibration splits | M |
+| P5 | per layer: only that layer at 1 byte (rest f64), P20 delta | if every 1-byte layer passes P20, drop limbs; else limbs where a layer fails | L |
+| P20 | ≥ 50 licence-checked faces through the cascade detect → crop → landmarks → blendshapes. Gates: IoU ≥ 0.95, same winner; landmarks ≤ 0.5 px mean / ≤ 2 px max; blendshape ≤ 0.01. Floor: naive per-tensor max-abs u8 PTQ | any lane worse than the floor on any metric is rejected; if the floor passes everything, the gates are too loose | L |
+
+Every probe carries a can-fire / can-stay-silent pair in the falsifier record (e.g. P20: a 4-bit naive floor must fail at least one gate; an f32 re-ordered lane must pass every gate).
+
+Order: P16 and P19 (no images), then the S probes, then P11 once the fixture is present, then P20.
+
+## Seams and blockers
+
+- **Face images (P20).** Use a set with a permissive licence and model releases. CelebA, 300W and FFHQ are non-commercial or research-only. Images are biometric data, so:
+  - they stay in the scratchpad only;
+  - they are never committed, uploaded or sent to an external service;
+  - only SHA-256 hashes and metrics are committed.
+
+  Report accuracy plus ns per op. A whole-cascade wall time would come out in ms, which is a failed gate.
+- **The blendshape fixture (P11, P12, P6) is not in this container.** `tests/blendshape_v2.rs` expects `fixtures/blendshape_v2/`, which `tools/blendshape_oracle.py` generates from the myth repository's oracle fixture. A `find` across the filesystem found 0 copies. Synthetic point clouds may not stand in for it. **Source located** (relayed by the parent session, not yet fetched): AdaWorldAPI/myth main, `tests/fixtures/blendshape-v2-oracle/` (inputs, LiteRT and numpy outputs, `generate.py`) and `tests/fixtures/blendshape-v2-bridge/` (with SHA receipts in `IMPORT.md`).
+- **The sentinel law.** Every write site (rows 1, 10, 13, 16) needs a test that a touched zero never becomes P0M0.
+- **Licence.** TFLite and gemmlowp concepts are Apache-2.0: reimplement them from the spec, never paste code. No new crate is needed.
+
+## PRs
+
+- **#2380, #2381, #2382 and #2383** stay as the oracle and evidence lanes (EXO-630). They are not extended.
+- `face_models_oracle.py run_f64` is the truth for every probe.
+
+## Not searched
+
+- BRECQ and QAT-for-PTQ literature were not read.
+- The model cards were not opened. The Qualcomm W8A8 face-detector card returned 401.
+- The MediaPipe calculators (anchors, NMS, metadata branch) were read by the old session only.
+- Linear was not searched for the LUT9/LUT8 figure.
+- The old session's ablation scripts were not re-run here; they sit in the old container.
+
+## Closeout
+
+`STATUS: open | OUTCOME: purpose census + exploration map; 2 ADOPT-NOW, 2 ADOPT-AFTER-Q1, 12 PROBE, 2 PARK, 3 SKIP; two operators (an offline-multiplier requant epilogue; a run-time correctly rounded a/√b) plus an i32 Exit terminal | OPEN: weight width (operator decision after P5/P20); real face images and the blendshape fixture; TFLITE_METADATA normalisation; LUT9/LUT8 figure unsourced`
