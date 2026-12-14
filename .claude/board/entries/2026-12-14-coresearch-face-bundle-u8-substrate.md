@@ -1,6 +1,6 @@
 # Coresearch: MediaPipe face bundle on the u8 / Codec9 substrate — purpose census and exploration map (EXO-628, EXO-631)
 
-**Date:** 2026-12-14 · **Status:** OPEN — exploration map; ratifies nothing, nothing built · **D-id:** D-MYTH-FACE-0 · **Crate:** `crates/lance-graph-tflite` (lab) · **Council:** premise gate, 5 scouts (code cartographer, internal prior art, literature, systems, concepts), crosswalk, 3 co-architects (bridge, firewall and fit, falsifier). All on Opus. Direction: Linear EXO-630 (DECISION, operator). Brief: EXO-631.
+**Date:** 2026-12-14 · **Status:** OPEN — exploration map; ratifies nothing, nothing built · **D-id:** D-MYTH-FACE-0 · **Crate:** `crates/lance-graph-tflite` (lab) · **Council:** premise gate (twice: on the question, then on the map), 5 scouts (code cartographer, internal prior art, literature, systems, concepts), crosswalk, 3 co-architects (bridge, firewall and fit, falsifier). All on Opus. Direction: Linear EXO-630 (DECISION, operator). Brief: EXO-631.
 
 ## Question
 
@@ -78,8 +78,8 @@ Grades: `V` VERIFIED-IN-CODE, `C` CLAIMED, outside grades as given. Bridge verdi
 
 | # | idea | inside surface | outside | bridge | firewall | **verdict** |
 |---|---|---|---|---|---|---|
-| 1 | resident Codec9 activations, one requant per layer, zero point 0, ±255 | `resident.rs:240-338`, `simd_fixedpoint.rs:95-217` (V); EasyOCR 38/38 exact, 1 encode + 2 decodes (entries 2026-12-05) | Jacob 1712.05877 (SECTION-READ) | OPP | PASS: the clamp writes via `encode_touched` | **ADOPT-NOW** |
-| 2 | depthwise conv on `PmMac` | `pm.rs:1082-1307` (V); depthwise kernel ABSENT | DFQ 1906.04721 (SECTION-READ) | OPP | PASS | **ADOPT-NOW** |
+| 1 | resident Codec9 activations, one requant per layer, zero point 0, ±255 | `resident.rs:240-338`, `simd_fixedpoint.rs:95-217` (V); EasyOCR 38/38 exact, 1 encode + 2 decodes (entries 2026-12-05) | Jacob 1712.05877 (SECTION-READ) | OPP | PASS: the clamp writes via `encode_touched` | **ADOPT-AFTER-Q1** (today's lane reads one-byte i8 weights, `resident.rs:273`; gated on P5/P20) |
+| 2 | depthwise conv on `PmMac` | `pm.rs:1082-1307` (V); depthwise kernel ABSENT | DFQ 1906.04721 (SECTION-READ) | OPP | PASS | **ADOPT-AFTER-Q1** (`PmMac` multiplies u8 magnitudes, i.e. one-byte weights) |
 | 3 | per-channel weights + bias correction; CLE across plain ReLU only | offline | DFQ (SECTION-READ) | WE | PASS | **PROBE** P3 |
 | 4 | MSE/percentile clip instead of max-abs | offline | ACIQ 1810.05723, AdaRound 2004.10568 (SECTION-READ) | WE | PASS | **PROBE** P4 |
 | 5 | weight width: one byte vs 3 limbs (+ i64 epilogue) | SM9 pair, B scan (V); limbs ABSENT | BFP/MX (SECONDHAND) | WE | CONFLICT: one byte needs a named operator DECISION per layer; limbs comply | **PROBE** P5, then operator decision |
@@ -100,13 +100,17 @@ Grades: `V` VERIFIED-IN-CODE, `C` CLAIMED, outside grades as given. Bridge verdi
 | 20 | task-metric gate on real faces with a naive-u8 floor | `run_f64` oracle (V); no face images | BlazeFace metric (READ-IN-FULL) | OPP (gate) | CONFLICT: licence and biometric data seam (below) | **PROBE** P20 (gates P3/P4/P5) |
 | 21 | published int8 face models as comparator | — | MediaPipe models page (SECTION-READ); Qualcomm card unread | WE | PASS, lead only | **PARK** |
 
-**Counts:** ADOPT-NOW 4 (1, 2, 10, 14) · PROBE 12 (3, 4, 5, 7, 8, 9, 11, 12, 13, 15, 16, 20) · PARK 2 (6, 21) · SKIP 3 (17, 18, 19). "ADOPT-NOW" here means firewall PASS and small; nothing is built until the operator chooses.
+**Counts:** ADOPT-NOW 2 (10, 14) · ADOPT-AFTER-Q1 2 (1, 2) · PROBE 12 (3, 4, 5, 7, 8, 9, 11, 12, 13, 15, 16, 20) · PARK 2 (6, 21) · SKIP 3 (17, 18, 19). "ADOPT-NOW" here means firewall PASS and small; nothing is built until the operator chooses.
 
 ### The convergent shape (bridge architect)
 
-Rows 1, 5, 7, 8, 9, 11, 12, 13 and 15 are **one requant epilogue whose multiplier is selected per element**: PerChannel, PerSign (PReLU), PerInput (ADD/CONCAT), PerToken (LayerNorm, radius) or Exit (no requant). The smallest adoption lifts the inline epilogue in `resident.rs:294-297` into one function taking that selector and the clamp, with zero point 0 and ±255.
+Corrected by the second premise gate (PREMISE-SPLIT on the map), which found three signatures under one name:
 
-The one new arithmetic word is the **correctly rounded integer a/√b** that rows 11 and 12 share. The offline bake is the second collapse: rows 3, 4, 5 and 16 are one cold calibration pass.
+- **Rows 7, 8 and 9 are one requant epilogue.** Its multiplier is fixed offline and selected by channel, sign (PReLU) or input (ADD/CONCAT). Row 1 joins once Q1 is decided. The smallest adoption lifts the inline epilogue in `resident.rs:294-297` into one function taking that selector and the clamp, with zero point 0 and ±255.
+- **Rows 11 and 12 are a separate run-time operator.** The correctly rounded integer a/√b *replaces* the requant step for LayerNorm and the radius norm, with its own single rounding. It does not feed a data-dependent multiplier into the epilogue: that route would bring back the double rounding row 11 rejects.
+- **Row 15 is a terminal, not an epilogue.** The value leaves u8 there.
+
+The offline bake is the second collapse: rows 3, 4, 5 and 16 are one cold calibration pass. **Q1 is a decision about the bake, the frame:** the bake fixes the weight width (one byte, ±255, or limbs), and the lane only consumes it.
 
 ### Pre-registered probes (falsifier designer; truth = `run_f64`; LSB = one output code)
 
@@ -155,4 +159,4 @@ Order: P16 and P19 (no images), then the S probes, then P11 once the fixture is 
 
 ## Closeout
 
-`STATUS: open | OUTCOME: purpose census + exploration map; 4 ADOPT-NOW, 12 PROBE, 2 PARK, 3 SKIP; one convergent shape (multiplier-selector requant epilogue + correctly rounded integer a/√b) | OPEN: weight width (operator decision after P5/P20); real face images and the blendshape fixture; TFLITE_METADATA normalisation; LUT9/LUT8 figure unsourced`
+`STATUS: open | OUTCOME: purpose census + exploration map; 2 ADOPT-NOW, 2 ADOPT-AFTER-Q1, 12 PROBE, 2 PARK, 3 SKIP; two operators (an offline-multiplier requant epilogue; a run-time correctly rounded a/√b) plus an i32 Exit terminal | OPEN: weight width (operator decision after P5/P20); real face images and the blendshape fixture; TFLITE_METADATA normalisation; LUT9/LUT8 figure unsourced`
