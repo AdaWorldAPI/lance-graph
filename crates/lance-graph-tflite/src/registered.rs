@@ -9,6 +9,11 @@
 //! each site that the evaluated operator still maps to the admitted word.
 //! Kernels are untouched: the registered path computes the same bits.
 //!
+//! The datatype belongs to the lens: [`RegisteredF32::admit_model`] also checks
+//! each site's present inputs and its output against the word's signature
+//! ([`F32_SIGNATURES`]), so a quantized operator with the same builtin code is
+//! refused rather than authorized by the float32 registration.
+//!
 //! Not done: WHILE bodies (subgraphs other than 0) are not admitted; this lens
 //! has no WHILE word and the Blendshape graph has none.
 
@@ -17,8 +22,39 @@ use lance_graph_dt64::{AlgebraRef, BindStore};
 
 use crate::exec::{Hook, Prepared, Site};
 use crate::kernels::Operand;
-use crate::model::{Builtin, Model, Op, Tensor};
+use crate::model::{Builtin, DType, Model, Op, Tensor};
 use crate::value::{err, KResult, Value};
+
+/// The float32 lens's operand and output types, by word position (the same
+/// positions as [`lance_graph_dt64::tflite::TFLITE_F32_WORDS`]). Data operands are `F32` (`F16` only for
+/// DEQUANTIZE, whose input this lens defines as binary16); auxiliary operands
+/// (MEAN/SUM axes, TRANSPOSE permutation, RESHAPE shape, STRIDED_SLICE
+/// begin/end/strides) are `I32`. Every output is `F32`.
+pub const F32_SIGNATURES: [&[DType]; 17] = {
+    use DType::{F16, F32, I32};
+    [
+        &[F32, F32],           // ADD
+        &[F32, F32],           // SUB
+        &[F32, F32],           // MUL
+        &[F32, F32],           // DIV
+        &[F32, F32],           // SQUARED_DIFFERENCE
+        &[F32],                // NEG
+        &[F32],                // SQRT
+        &[F32],                // RSQRT
+        &[F32],                // LOGISTIC
+        &[F32, I32],           // MEAN (input, axes)
+        &[F32, I32],           // SUM (input, axes)
+        &[F32, F32, F32],      // CONV_2D (input, filter, bias)
+        &[F16],                // DEQUANTIZE (float16 -> float32)
+        &[F32, I32],           // TRANSPOSE (input, perm)
+        &[F32, I32],           // RESHAPE (input, shape)
+        &[F32, I32, I32, I32], // STRIDED_SLICE (input, begin, end, strides)
+        &[F32, F32],           // CONCATENATION (binary)
+    ]
+};
+
+/// The output type of every word of the float32 lens.
+pub const F32_OUTPUT: DType = DType::F32;
 
 /// Why a site was not admitted.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,6 +68,17 @@ pub enum RegisteredRefusal {
         declared: u8,
         found: usize,
     },
+    /// An operand or output does not have the type the word declares.
+    /// `operand` is the present-input position, or `None` for the output.
+    DtypeMismatch {
+        builtin: Builtin,
+        word: AlgebraRef,
+        operand: Option<usize>,
+        found: DType,
+        expected: DType,
+    },
+    /// The site names a tensor the subgraph does not have.
+    MissingTensor { builtin: Builtin, tensor: i32 },
     /// The lens could not be declared.
     Declare(String),
     /// A site of the model was refused.
@@ -88,8 +135,60 @@ impl RegisteredF32 {
         Ok(word)
     }
 
-    /// Admit every site of subgraph 0, in order; the first refusal is
-    /// reported with its site.
+    /// [`Self::admit_site`], then the site's types against the word's
+    /// signature: each present input in order against [`F32_SIGNATURES`], and
+    /// every output against [`F32_OUTPUT`].
+    ///
+    /// # Errors
+    /// `Unregistered`, `ArityMismatch`, `DtypeMismatch` or `MissingTensor`.
+    pub fn admit_typed_site(
+        &self,
+        op: &Op,
+        tensors: &[Tensor],
+    ) -> Result<AlgebraRef, RegisteredRefusal> {
+        let word = self.admit_site(op)?;
+        let dtype = |t: i32| {
+            usize::try_from(t)
+                .ok()
+                .and_then(|i| tensors.get(i))
+                .map(|t| t.dtype)
+                .ok_or(RegisteredRefusal::MissingTensor {
+                    builtin: op.op,
+                    tensor: t,
+                })
+        };
+        let sig = F32_SIGNATURES[usize::from(word.word)];
+        let present = op.inputs.iter().copied().filter(|&i| i != -1);
+        for (k, (t, &expected)) in present.zip(sig).enumerate() {
+            let found = dtype(t)?;
+            if found != expected {
+                return Err(RegisteredRefusal::DtypeMismatch {
+                    builtin: op.op,
+                    word,
+                    operand: Some(k),
+                    found,
+                    expected,
+                });
+            }
+        }
+        for &t in &op.outputs {
+            let found = dtype(t)?;
+            if found != F32_OUTPUT {
+                return Err(RegisteredRefusal::DtypeMismatch {
+                    builtin: op.op,
+                    word,
+                    operand: None,
+                    found,
+                    expected: F32_OUTPUT,
+                });
+            }
+        }
+        Ok(word)
+    }
+
+    /// Admit every site of subgraph 0, in order, by builtin, arity and types
+    /// ([`Self::admit_typed_site`]); the first refusal is reported with its
+    /// site.
     ///
     /// # Errors
     /// The first refused site.
@@ -101,10 +200,11 @@ impl RegisteredF32 {
             .iter()
             .enumerate()
             .map(|(oi, op)| {
-                self.admit_site(op).map_err(|why| RegisteredRefusal::Site {
-                    site: (0, oi),
-                    why: Box::new(why),
-                })
+                self.admit_typed_site(op, &g.tensors)
+                    .map_err(|why| RegisteredRefusal::Site {
+                        site: (0, oi),
+                        why: Box::new(why),
+                    })
             })
             .collect()
     }
@@ -203,6 +303,123 @@ mod tests {
                 Err(RegisteredRefusal::Unregistered { builtin: b })
             );
         }
+    }
+
+    fn t(dtype: DType) -> Tensor {
+        Tensor {
+            name: String::new(),
+            dtype,
+            shape: vec![1],
+            buffer: 0,
+            quant: None,
+        }
+    }
+
+    #[test]
+    fn every_signature_has_its_words_arity() {
+        use lance_graph_dt64::tflite::TFLITE_F32_WORDS;
+        for (p, (sig, w)) in F32_SIGNATURES.iter().zip(&TFLITE_F32_WORDS).enumerate() {
+            assert_eq!(sig.len(), usize::from(w.arity), "word {p} {}", w.aliases[0]);
+        }
+    }
+
+    #[test]
+    fn quantized_sites_are_refused_by_the_float32_lens() {
+        use DType::{F16, F32, I32, I8};
+        let r = RegisteredF32::new().unwrap();
+        // tensors: 0 f32, 1 f32, 2 f32, 3 i8, 4 i8, 5 i32 (bias), 6 f16, 7 i32
+        let ts = [t(F32), t(F32), t(F32), t(I8), t(I8), t(I32), t(F16), t(I32)];
+        let mismatch = |o: Op| r.admit_typed_site(&o, &ts);
+        // int8 DEQUANTIZE (Codex P2 on #2385): admitted before, refused now.
+        let mut dq = op(Builtin::Dequantize, &[3]);
+        dq.outputs = vec![0];
+        assert!(matches!(
+            mismatch(dq),
+            Err(RegisteredRefusal::DtypeMismatch {
+                operand: Some(0),
+                found: I8,
+                expected: F16,
+                ..
+            })
+        ));
+        // int8 ADD.
+        let mut add = op(Builtin::Add, &[3, 4]);
+        add.outputs = vec![4];
+        assert!(matches!(
+            mismatch(add),
+            Err(RegisteredRefusal::DtypeMismatch {
+                operand: Some(0),
+                ..
+            })
+        ));
+        // int8 CONV_2D with an int32 bias.
+        let mut conv = op(Builtin::Conv2d, &[3, 4, 5]);
+        conv.outputs = vec![4];
+        assert!(mismatch(conv).is_err());
+        // An f32 site with an int8 output is refused on the output.
+        let mut out8 = op(Builtin::Mul, &[0, 1]);
+        out8.outputs = vec![3];
+        assert!(matches!(
+            mismatch(out8),
+            Err(RegisteredRefusal::DtypeMismatch { operand: None, .. })
+        ));
+        // Can stay silent: the float32 forms are admitted, auxiliary I32 included.
+        let mut ok = op(Builtin::Add, &[0, 1]);
+        ok.outputs = vec![2];
+        assert!(mismatch(ok).is_ok());
+        let mut mean = op(Builtin::Mean, &[0, 7]);
+        mean.outputs = vec![2];
+        assert!(mismatch(mean).is_ok());
+        let mut dq16 = op(Builtin::Dequantize, &[6]);
+        dq16.outputs = vec![0];
+        assert!(mismatch(dq16).is_ok());
+        // An f32 MEAN with float axes is refused on the auxiliary operand.
+        let mut mean_f = op(Builtin::Mean, &[0, 1]);
+        mean_f.outputs = vec![2];
+        assert!(matches!(
+            mismatch(mean_f),
+            Err(RegisteredRefusal::DtypeMismatch {
+                operand: Some(1),
+                expected: I32,
+                ..
+            })
+        ));
+        // A tensor index outside the subgraph is refused, not a panic.
+        assert!(matches!(
+            mismatch(op(Builtin::Neg, &[99])),
+            Err(RegisteredRefusal::MissingTensor { tensor: 99, .. })
+        ));
+    }
+
+    #[test]
+    fn admit_model_refuses_an_int8_site_with_its_position() {
+        use crate::model::Subgraph;
+        let mut add = op(Builtin::Add, &[0, 1]);
+        add.outputs = vec![2];
+        let mut add8 = op(Builtin::Add, &[3, 4]);
+        add8.outputs = vec![4];
+        let graph = |ops: Vec<Op>| Model {
+            subgraphs: vec![Subgraph {
+                name: String::new(),
+                tensors: vec![
+                    t(DType::F32),
+                    t(DType::F32),
+                    t(DType::F32),
+                    t(DType::I8),
+                    t(DType::I8),
+                ],
+                inputs: vec![0],
+                outputs: vec![2],
+                ops,
+            }],
+            buffers: Vec::new(),
+        };
+        let r = RegisteredF32::new().unwrap();
+        assert_eq!(r.admit_model(&graph(vec![add.clone()])).unwrap().len(), 1);
+        assert!(matches!(
+            r.admit_model(&graph(vec![add, add8])),
+            Err(RegisteredRefusal::Site { site: (0, 1), .. })
+        ));
     }
 
     #[test]

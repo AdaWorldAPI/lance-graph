@@ -26,6 +26,19 @@ unchanged. Census row `TFLITE_F32_LENS` added (CANONICAL).
 - Unit tests in `registered.rs` (no fixtures): Tanh / MaxPool2d refused `Unregistered`,
   ADD with 3 inputs refused `ArityMismatch`.
 
+## Datatype gate (2026-12-14, Codex P2 on #2385)
+
+Admission checked only the builtin and the present-input count, so int8 DEQUANTIZE / ADD /
+MUL / CONV_2D sites were admitted under the float32 lens. `admit_model` now calls
+`admit_typed_site`: each present input against `F32_SIGNATURES` (by word position; `F16` for
+DEQUANTIZE's input, `I32` for axes / perm / shape / slice bounds) and every output against
+`F32`, refusing `DtypeMismatch { operand }` or `MissingTensor`. The signatures live in
+`lance-graph-tflite::registered` next to the kernels that define them; a unit test pins each
+signature's length to its word's DT64 arity. Can fire: int8 DEQUANTIZE / ADD / CONV_2D, an
+int8 output, float axes, and a model-level int8 site at `(0, 1)` are refused (the model-level
+test is red with the check removed from `admit_model`). Can stay silent: all 182 Blendshape V2
+sites are still admitted and the registered path is still 3484/3484 bit-exact.
+
 ## OPEN
 
 - Plan Q1 (OGAR mint versus DT64 registration) not reconciled.
