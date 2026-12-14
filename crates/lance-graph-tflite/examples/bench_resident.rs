@@ -72,13 +72,7 @@ fn main() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/easyocr");
     let bytes = std::fs::read(root.join("recognizer.tflite")).expect("model");
     let model = decode(&bytes).expect("decode");
-    let p = Prepared::new(
-        &model,
-        Config {
-            rounding: Rounding::Double,
-        },
-    )
-    .expect("prepare");
+    let p = Prepared::new(&model, Config::parity(Rounding::Double)).expect("prepare");
     let g = &model.subgraphs[0];
     let want = std::env::args().nth(1).unwrap_or_else(|| "line1".into());
     let dir = strata_dirs(&root)

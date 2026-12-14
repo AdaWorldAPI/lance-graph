@@ -260,7 +260,7 @@ impl Hook for CertifiedPlan {
         } else {
             Rounding::Double
         };
-        Some(kernels::eval(op, ins, outs, Config { rounding }))
+        Some(kernels::eval(op, ins, outs, Config::parity(rounding)))
     }
 }
 
