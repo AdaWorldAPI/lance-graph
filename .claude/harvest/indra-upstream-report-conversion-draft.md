@@ -1,7 +1,11 @@
 # DRAFT upstream report (not submitted): Conversion identity collision
 
-> **Status: DRAFT FOR OPERATOR REVIEW.** Destination proposed: a new issue on
-> `gyorilab/indra` (public tracker). Nothing has been posted. The text below
+> **Status: FINAL TEXT, PUBLICATION PENDING** (was: draft for operator
+> review; the operator approved filing on 2026-12-14). Destination: a new issue
+> on `gyorilab/indra` (public tracker). Nothing has been posted from this
+> workspace; publication is pending until an actual upstream issue URL exists.
+> Reproducer executed as written: `True`, `True`, `1`, `2`.
+> Companion report: `.claude/harvest/indra-upstream-report-r3-draft.md`. The text below
 > is limited to upstream behaviour and contains no AdaWorldAPI detail.
 > Verified at gyorilab/indra `7ae3337dcae88baed918d7ae6af2ddc21f9946fa`,
 > which is also current `master` (fetched 2026-12-14).

@@ -383,6 +383,20 @@ review, not submitted. Its reproducer was run as written at the pin (outputs
 non-reproducible Conversion hash and names no role-boundary cause; no report
 of this collision was found in the searched issues and PRs.
 
+### 8.5a Report status (2026-12-14)
+
+Both reports are final and publication is pending until actual upstream issue
+URLs exist:
+
+- R1: `.claude/harvest/indra-upstream-report-conversion-draft.md`
+  (reproducer executed: `True`, `True`, `1`, `2`).
+- R3: `.claude/harvest/indra-upstream-report-r3-draft.md`
+  (reproducer executed: `False`, `False`, `2`).
+
+Both were verified at `7ae3337`, the commit of the fork `AdaWorldAPI/indra`
+and of upstream `HEAD`. All execution in this workspace runs against the
+fork checkout.
+
 ### 8.6 Boundaries restated
 
 - **Evidence independence:** IND-P03 deduplicates by INDRA's
@@ -399,3 +413,71 @@ of this collision was found in the searched issues and PRs.
   It is not unification, a qualified state is not a variable binding, and a
   stored bag is not a computed bag of substitutions. No HY-Q gate is
   claimed.
+
+## 9. IND-P02 proposal: grounding identity, alternatives and ambiguity
+
+**Status:** PROPOSAL. The upstream probe below was executed against the fork
+checkout at `7ae3337`; no native witness exists yet.
+
+### 9.1 Upstream behaviour, executed
+
+`get_grounding` (`indra/statements/agent.py:695-723` at the pin) walks
+`default_ns_order` (FPLX, UPPRO, HGNC, UP, CHEBI, GO, MESH, MIRBASE, DOID, HP,
+EFO), skips missing or empty ids, takes the **first element** when the value
+is a list, and otherwise falls back to the agent name.
+
+| case | upstream result |
+|---|---|
+| G01 a namespace holding a list, in two orders | **identity changes** (first element wins) |
+| G02 lower-priority alternative differs | ignored (identity equal) |
+| G03 extra lower-priority namespace | ignored |
+| G04 FPLX present with HGNC | FPLX wins |
+| G05 namespace outside the order | name fallback |
+| G06 empty id in a higher namespace | skipped, next namespace used |
+| G07 only `TEXT` | name fallback; `TEXT` never enters identity |
+| G08 grounded vs ungrounded, same name | differ |
+
+G01 is a third input-order dependence in upstream identity, after R1 and R3.
+Upstream issue #659 (a Conversion hash that did not reproduce, whose agents
+carry multi-element CHEBI lists) is consistent with it. That is an
+observation, not a diagnosis.
+
+### 9.2 Proposed native witness (no shared substrate change)
+
+- **Law:** an agent's grounding is a bag of candidate rows
+  `(namespace rank, namespace, id, list position)`. Identity reads one
+  preferred grounding, chosen by the lowest rank, then by a stated tie rule
+  within a list. The other candidates are carried as incidence and never
+  dropped. Ambiguity is a list of more than one element under the preferred
+  namespace: it is reported, not silently resolved.
+- **Executable path:** the preferred-rank selection is `MIN` over a rank lane
+  under the agent's row mask, an F000 word already executable through a
+  registered method (IND-P03 used `KEY_RUNS` the same way). Comparison of
+  identities reuses IND-P01's bag comparator. No new hash, no entity minted
+  per grounding, no F### allocation.
+- **Oracle:** the fork's `get_grounding`, executed, plus an independent
+  structural oracle. Parity is refused on G01: a native preferred grounding
+  must not depend on list order. It reports the ambiguity instead.
+- **Cases:** G01–G08 plus the native ambiguity flag. Negative controls: set
+  instead of bag for alternatives, ignoring rank, and ignoring the empty-id
+  skip.
+- **Disable runs:** replace `MIN` with first-row, and drop the ambiguity
+  report.
+
+### 9.3 Remaining UNVERIFIED rows, ordered for later milestones
+
+1. B7 contradiction: detection only upstream, over exact class pairs; a
+   native fold over IND-P01 identities with a polarity column.
+2. B6 refinement: needs an entity is-a relation (ogar-obo saturation covers
+   MONDO/HP/UBERON/PATO/RO, not HGNC/FPLX). Ask the ontology owner before
+   anything is proposed.
+3. B8 belief arithmetic: float probabilities, while F000 is integer. Likely
+   REFUSE inside F000. A reference arm against `test_belief_engine.py` would
+   decide it.
+4. A7 / A8 Influence and Event identity: small extensions of the IND-P01 law.
+5. C1 / C2 IndraNet and signed model checking: blocked on signed path search
+   (none native).
+
+Grounding comes first because every later row (refinement, contradiction,
+belief) compares grounded identities, and G01 shows those are unstable
+upstream.
