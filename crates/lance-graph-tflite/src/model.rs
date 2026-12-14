@@ -72,6 +72,14 @@ pub enum Builtin {
     ReverseV2,
     Quantize,
     While,
+    // Float graph builtins (D-TFLP Blendshape V2 intake, EXO-628).
+    Mean,
+    Div,
+    Neg,
+    Sum,
+    Sqrt,
+    Rsqrt,
+    SquaredDifference,
 }
 
 impl Builtin {
@@ -101,10 +109,17 @@ impl Builtin {
             Builtin::ReverseV2 => 105,
             Builtin::Quantize => 114,
             Builtin::While => 119,
+            Builtin::Mean => 40,
+            Builtin::Div => 42,
+            Builtin::Neg => 59,
+            Builtin::Sum => 74,
+            Builtin::Sqrt => 75,
+            Builtin::Rsqrt => 76,
+            Builtin::SquaredDifference => 99,
         }
     }
 
-    pub const ALL: [Builtin; 22] = [
+    pub const ALL: [Builtin; 29] = [
         Builtin::Add,
         Builtin::AveragePool2d,
         Builtin::Concatenation,
@@ -127,6 +142,13 @@ impl Builtin {
         Builtin::ReverseV2,
         Builtin::Quantize,
         Builtin::While,
+        Builtin::Mean,
+        Builtin::Div,
+        Builtin::Neg,
+        Builtin::Sum,
+        Builtin::Sqrt,
+        Builtin::Rsqrt,
+        Builtin::SquaredDifference,
     ];
 
     fn from_code(code: i32) -> Option<Self> {
@@ -138,6 +160,8 @@ impl Builtin {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DType {
     F32,
+    /// IEEE binary16 storage (constants only; widened by DEQUANTIZE).
+    F16,
     I32,
     U8,
     Bool,
@@ -148,6 +172,7 @@ impl DType {
     fn from_code(c: i8) -> Result<Self, Refusal> {
         Ok(match c {
             0 => DType::F32,
+            1 => DType::F16,
             2 => DType::I32,
             3 => DType::U8,
             6 => DType::Bool,
@@ -229,10 +254,16 @@ pub enum Options {
     StridedSlice {
         begin_mask: i32,
         end_mask: i32,
+        /// Axes taken at `begin` only and removed from the output shape.
+        shrink_axis_mask: i32,
     },
     While {
         cond: usize,
         body: usize,
+    },
+    /// MEAN / SUM (`ReducerOptions`): the axes come from input 1.
+    Reducer {
+        keep_dims: bool,
     },
 }
 
@@ -326,6 +357,10 @@ mod opt_tag {
     pub const REVERSE_V2: u8 = 81;
     pub const QUANTIZE: u8 = 89;
     pub const WHILE: u8 = 93;
+    pub const REDUCER: u8 = 27;
+    pub const DIV: u8 = 29;
+    pub const NEG: u8 = 42;
+    pub const SQUARED_DIFFERENCE: u8 = 76;
 }
 
 /// The options table, checked against the union tag the operator expects.
@@ -357,7 +392,11 @@ fn options(
         Builtin::Slice => g::SLICE,
         Builtin::ReverseV2 => g::REVERSE_V2,
         Builtin::Quantize => g::QUANTIZE,
-        Builtin::Logistic | Builtin::Tanh => g::NONE,
+        Builtin::Mean | Builtin::Sum => g::REDUCER,
+        Builtin::Div => g::DIV,
+        Builtin::Neg => g::NEG,
+        Builtin::SquaredDifference => g::SQUARED_DIFFERENCE,
+        Builtin::Logistic | Builtin::Tanh | Builtin::Sqrt | Builtin::Rsqrt => g::NONE,
     };
     if tag != g::NONE && tag != expect {
         return Err(Refusal::UnsupportedOption {
@@ -383,9 +422,10 @@ fn options(
                 act: Act::None,
                 keep_num_dims: false,
             }),
-            Builtin::Add | Builtin::Mul | Builtin::Sub => {
+            Builtin::Add | Builtin::Mul | Builtin::Sub | Builtin::Div => {
                 Ok(Options::Elementwise { act: Act::None })
             }
+            Builtin::Mean | Builtin::Sum => Ok(Options::Reducer { keep_dims: false }),
             Builtin::Concatenation => Ok(Options::Concatenation {
                 axis: 0,
                 act: Act::None,
@@ -394,6 +434,7 @@ fn options(
             Builtin::StridedSlice => Ok(Options::StridedSlice {
                 begin_mask: 0,
                 end_mask: 0,
+                shrink_axis_mask: 0,
             }),
             _ => Ok(Options::None),
         };
@@ -437,6 +478,14 @@ fn options(
         Builtin::Add | Builtin::Mul | Builtin::Sub => Options::Elementwise {
             act: act(op, t.i8_or(0, 0)?)?,
         },
+        // DivOptions: act 0.
+        Builtin::Div => Options::Elementwise {
+            act: act(op, t.i8_or(0, 0)?)?,
+        },
+        // ReducerOptions: keep_dims 0.
+        Builtin::Mean | Builtin::Sum => Options::Reducer {
+            keep_dims: t.bool_or(0, false)?,
+        },
         Builtin::Concatenation => Options::Concatenation {
             axis: t.i32_or(0, 0)?,
             act: act(op, t.i8_or(1, 0)?)?,
@@ -457,11 +506,7 @@ fn options(
         },
         Builtin::StridedSlice => {
             // begin 0, end 1, ellipsis 2, new_axis 3, shrink_axis 4, offset 5.
-            for (slot, what) in [
-                (2u16, "ellipsis_mask"),
-                (3, "new_axis_mask"),
-                (4, "shrink_axis_mask"),
-            ] {
+            for (slot, what) in [(2u16, "ellipsis_mask"), (3, "new_axis_mask")] {
                 let v = t.i32_or(slot, 0)?;
                 require(op, what, v.into(), v == 0)?;
             }
@@ -470,6 +515,7 @@ fn options(
             Options::StridedSlice {
                 begin_mask: t.i32_or(0, 0)?,
                 end_mask: t.i32_or(1, 0)?,
+                shrink_axis_mask: t.i32_or(4, 0)?,
             }
         }
         Builtin::While => {
