@@ -3728,3 +3728,5 @@ Plan: [registered-source-profiles-v1](../plans/registered-source-profiles-v1.md)
 | D-INDRA-POLYFILL-0 | INDRA semantic polyfill crosswalk: 24 rows classified (COMPOSE 5, ADAPTER 5, GAP 1, REFUSE 2, UNVERIFIED 11), upstream INDRA executed as oracle at `7ae3337` | In PR — crosswalk + one executed gate |
 | D-INDRA-POLYFILL-P03 | IND-P03 duplicate combination over the cube's n-ary bag (`tests/indra_p03_dedup.rs`) | In PR — 4/4 pass, disable run turns 3 red; identity coordinates are an upstream ADAPTER |
 | D-INDRA-POLYFILL-P10 | Run the composition through a registered `class :: F###` binding | Blocked — GAP G1, needs a register-owner allocation decision |
+| D-INDRA-POLYFILL-P01 | IND-P01 qualified identity as a bag of incidences over one entity (`xlog tests/indra_p01_qualified_identity.rs`) | In PR — 5/5; 21/21 vs structural oracle, 19/21 vs upstream (R1, R3 refused); disable runs red |
+| D-INDRA-POLYFILL-P03b | IND-P03 extended (membership, provenance, permutation) + distinct counts through a registered `KEY_RUNS` method (`r2il tests/integration/indra_key_runs.rs`) | In PR — 7/7 and 4/4; disable runs red |

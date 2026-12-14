@@ -75,7 +75,7 @@ The harvest's status claims are pinned observations of lance-graph `06061fe`
 | # | upstream (file:line at pin) | contract (short) | native candidate | class | witness |
 |---|---|---|---|---|---|
 | A1 | `Agent.entity_matches_key` `agent.py:72-92` | preferred grounding `(ns,id)` by `default_ns_order`, else name | OGAR namespace + `MapTable` id | ADAPTER | consumed as coordinates in IND-P03 |
-| A2 | `Agent.state_matches_key` `agent.py:94-107` | mods, mutations (sorted, duplicates kept), activity, location, bound conditions (sorted by name) participate in identity | none native; state reaches the cube only inside an upstream-derived coordinate | UNVERIFIED (native derivation) | IND-P03 r6 shows state changes statement identity under the adapter |
+| A2 | `Agent.state_matches_key` `agent.py:94-107` | mods, mutations (sorted, duplicates kept), activity, location, bound conditions (sorted by name) participate in identity | ⊘ was UNVERIFIED (2026-12-13). Now: bag of incidence rows over one entity identity, compared by n-ary grouping (§8.2) | **COMPOSE** (entity grounding itself stays ADAPTER, A1) | IND-P01, executed: agrees with the structural oracle on 21/21 cases |
 | A3 | `Statement.get_hash(shallow=True)` `statements.py:340-345`, `make_hash` `util.py:7-11` | md5 of `matches_key`, first 14 hex digits, signed | consumed as a coordinate; no hash-identity word; hash-keyed reuse forbidden | ADAPTER | IND-P03 |
 | A4 | `get_hash(shallow=False)` `statements.py:346-359` | adds sorted evidence matches keys, 16 hex digits | same | ADAPTER | none run |
 | A5 | `Complex.matches_key` (members sorted) | member order not significant | ADAPTER (sorted upstream) | ADAPTER | IND-P03 r9/r10 |
@@ -118,6 +118,13 @@ The harvest's status claims are pinned observations of lance-graph `06061fe`
 (A1, A3, A4, A5, and A9 in part) · GAP 1 (D1) · REFUSE 2 (A6 parity, C3) ·
 UNVERIFIED 11. Executed witnesses: 1 gate (IND-P03, four tests) plus one
 executed upstream falsifier (R1). Every other row is unexecuted.
+
+> ⊘ Updated 2026-12-14 (§8): A2 moves UNVERIFIED → COMPOSE (IND-P01), and
+> W16 adds a third REFUSE (bound-condition order). Counts now (rows A1–D1
+> plus R3, 25): ALIAS 0 · COMPOSE 6 · ADAPTER 5 · GAP 1 · REFUSE 3 ·
+> UNVERIFIED 10. D1 is split into typed sub-gaps in §8.1. Executed: IND-P03
+> (7 tests), IND-P03 registered part (4 tests), IND-P01 (5 tests), and three
+> executed upstream observations (R1, R3, cycle).
 
 ## 3. IND-P03: the executed composition
 
@@ -225,3 +232,170 @@ not exist yet (`metta-datalog-assimilation-v1-council-v3.md:261-268`).
    or also reported upstream.
 3. Whether IND-P01 (native identity derivation for qualified agents) is in
    scope at all, given that agent state has no native coordinate scheme (A2).
+
+## 8. Round 2 (2026-12-14): grouped admission, IND-P01, IND-P03 extended
+
+Main at `4aba32027` (#2376 merged). Upstream INDRA `master` is still
+`7ae3337`, the pin.
+
+### 8.1 Why grouping is not a registered method yet: six questions, kept apart
+
+Read at lance-graph `f5c0a3a4d` and ndarray `9d45957`.
+
+- The binding seam translates only words that push exactly one value. The
+  comment on `EXECUTABLE` (`crates/lance-graph-r2il/src/binding.rs:96-105`)
+  reads: "`GROUP_SUM` and `KEEP` write a sink and push nothing; everything
+  else is unimplemented in the dialect. They are refused by name".
+  `run_steps` refuses any step that does not leave exactly one value
+  (`:733-738`, `ResultArity`). The native path returns at most
+  `MAX_NATIVE_OUTPUTS = 8` scalars (`binding_native.rs:62`).
+- The grouped maths exists below the binding: ndarray
+  `masked_group_count_u32`, `masked_group_power_sums_i32`
+  (`simd_masking_ops.rs:1987, 2376`); mask-risc `GroupReduce`,
+  `GroupPowerSumsI32`, `GroupCrossPowerSumsI32` (`ir.rs:463-506`), all
+  writing a caller-owned sink of K groups. Quack's grouped aggregates lower
+  onto them and depend on neither dt64 nor r2il.
+- `KEY_RUNS` (`ir.rs:390-410`) counts runs of equal keys that contain a
+  selected row, on a lane that must be non-decreasing over every row; an
+  unordered lane is refused (`LaneNotOrdered`). It pushes one scalar.
+- XLOG `nary_groups` runs its own per-call counting sort over row ordinals
+  and calls none of the above.
+
+| sub-demand | class | evidence |
+|---|---|---|
+| (a) number of distinct statements | **E, already met** | executed through a registered method: `KEY_RUNS` over the statement lane = 6 (`r2il tests/integration/indra_key_runs.rs`) |
+| (a′) number of distinct (statement, evidence) pairs | **B** (needs a stored key-ordered pair projection) | intake order is refused (`LaneNotOrdered`); over a key-ordered projection the method gives 11 |
+| (b) per-group cardinality vector | **C + D** (+ E: no F000 word names grouped COUNT) | maths exists (mask-risc `GroupReduce Count`); a binding returns scalars only and sinks are refused by name |
+| (c) per-group distinct secondary count | **B** over (b) | pair-key grouped count, then non-zero slots per statement block; no named step does the last part |
+| (d) per-group membership (row ordinals) | **A at the executor layer** | no mask-risc terminal, Quack aggregate or ndarray kernel returns it; only XLOG's host-side `nary_groups` |
+| (e) grouped sufficient state (PowerSums per group) | **B / F** | terminal and kernel exist; no Quack aggregate, dialect arm or opcode |
+| (f) returning any of (b)–(e) from a registered binding | **C + D** | scalar-only result shape; no lawful grouped sink |
+
+The shared demand (INDRA grouping, conditional-entropy counts, XLOG grouped
+body results, Hyperon binding multiplicity) is a grouped terminal with a
+per-group result shape. It is not an INDRA operation, and no address is
+proposed here: the register owner proposes the representation, the operator
+approves an allocation. Repeating a scalar method once per key is named only
+as a reference arm and was not run.
+
+### 8.2 IND-P01: qualified identity
+
+**Native authorities** (identity census): `NodeGuid` (16 bytes, byte
+equality) is the entity key; OBO grounding maps namespace → classid high half
+and CURIE → family:identity rail, for MONDO, HP, UBERON, PATO and RO only.
+Fields are `(classid, SchemaRev, position)`. No scheme for modifications,
+mutations, activity, location or bound conditions exists in ogar-obo,
+ogar-ro, ogar-vocab or the lance-graph crates searched; the contracts argue
+against minting an entity per state (fresh slot, never re-minted key).
+Nothing composes the parts into a qualified-agent key, and no unordered
+n-ary role multiset exists as a contract.
+
+**Law tested:** qualified identity = the bag of incidence rows
+`(dimension, a, b, c, d)` over one entity row: MOD and MUT as bags (order
+free, repeats kept), ACT and LOC at most one with absence meaning unknown,
+BOUND as a bag of (partner class, bound) with the partner classified first.
+Equality = equal bags, decided by `nary_groups` at prefix 5 (incidence) and
+prefix 6 (incidence, owner). No hash. Statements use role rows; a Complex is
+a bag of MEMBER rows, a Conversion has SUBJ, FROM and TO rows.
+
+**Upstream behaviour recovered** (`indra/statements/agent.py` at the pin):
+entity key = first grounding in `default_ns_order` (FPLX, UPPRO, HGNC, UP,
+CHEBI, GO, MESH, MIRBASE, DOID, HP, EFO), else the name (`:78-92`, `:15`);
+state key = sorted mod keys (type, residue, position, is_modified) with
+repeats kept, sorted mutation keys (position, from, to), activity (type,
+active) or None, location, the number of bound conditions, and the bound
+conditions as (partner `matches_key()`, is_bound) **sorted by partner name
+only** (`:94-107`).
+
+**Cases** (21 discriminating pairs, upstream executed; independent
+structural oracle from constructor arguments):
+
+| case | upstream equal | structural equal | native equal |
+|---|---|---|---|
+| W01 mods in two orders | yes | yes | yes |
+| W02 different modification type | no | no | no |
+| W03 / W03b different residue / position | no | no | no |
+| W04 active vs inactive | no | no | no |
+| W04b inactive vs activity unknown | no | no | no |
+| W05 bound vs unbound | no | no | no |
+| W06 binding unknown vs explicitly unbound | no | no | no |
+| W07 same name, different grounding | no | no | no |
+| W08 same grounding, different surface name | yes | yes | yes |
+| W08b ungrounded, name fallback | yes | yes | yes |
+| W09 two qualified states of one entity | no | no | no |
+| W09b duplicate modification | no | no | no |
+| W09c nested partner state | no | no | no |
+| W10 Complex member permutation | yes | yes | yes |
+| W11 Complex multiplicity change | no | no | no |
+| W12 Conversion role reversal | no | no | no |
+| **W13 Conversion role-boundary collision** | **yes** | no | no — parity refused (R1) |
+| W14 different evidence, same statement | yes | yes | yes |
+| W15 identical evidence, different statements | no | no | no |
+| **W16 two same-name partners, two orders** | **no** | yes | yes — parity refused (R3) |
+
+Evidence identity (W14/W15) is covered by IND-P03: evidence keys differ for
+different evidence and are equal across statements, and deduplication is
+statement-scoped.
+
+**Witness:** `crates/lance-graph-xlog/tests/indra_p01_qualified_identity.rs`,
+5/5. Disable runs: comparing presence instead of counts (set, not bag) fails
+both oracle tests; removing the cycle guard fails the refusal test.
+
+**Scope decisions:**
+- Grounding choice (which namespace wins) stays ADAPTER (A1).
+- Nesting is two levels, bottom-up; a cyclic bound description is refused
+  (upstream raises `RecursionError` on one, executed).
+- The incidence rows are hand-written per case; no ingestion path produces
+  them, and nothing here is a production relation owner.
+
+### 8.3 IND-P03 extended
+
+- **Exact surviving evidence membership per statement** equals upstream's,
+  by evidence identity, not only by count; upstream's membership was
+  invariant over 200 shuffled inputs.
+- **Duplicate provenance:** upstream keeps one `prior_uuids` entry for the
+  evidence shared by r0 and r3, and which one depends on input order; the
+  native (statement, evidence) bucket holds both occurrences, independent of
+  order. Membership parity holds; the provenance choice is a recorded
+  difference, not reproduced.
+- **Permuted intake** gives the same buckets once ordinals are mapped back.
+- Merged annotations (`annotations['agents']`, `prior_uuids`) are Python
+  object mutation and are not reproduced on the native path.
+- Disable runs: grouping pairs at prefix 1 fails membership and provenance;
+  dropping the ordinal map-back fails the permutation test.
+- Still a stored n-ary relation grouped by the cube, not borrowed execution
+  over a virtual correlated body.
+
+### 8.4 Register additions
+
+| id | kind | statement | falsifier |
+|---|---|---|---|
+| R3 | REFUSE (parity) | Upstream sorts bound conditions by partner name only, so an agent bound to two same-name partners in different states gets two keys depending on input order. The native bag gives one identity. | executed at the pin (W16) |
+| G1a–G1f | GAP (typed) | §8.1 table replaces the single G1. | sources cited there |
+| O2 | OPEN | Recursive identity beyond two levels: neither supported nor refused by any native contract found; IND-P01 refuses cycles by construction. | — |
+
+### 8.5 Upstream report
+
+A draft report for the Conversion collision is at
+`.claude/harvest/indra-upstream-report-conversion-draft.md`, for operator
+review, not submitted. Its reproducer was run as written at the pin (outputs
+`True`, `True`, `1`, `2`). Upstream issue #659 (closed 2020) concerns a
+non-reproducible Conversion hash and names no role-boundary cause; no report
+of this collision was found in the searched issues and PRs.
+
+### 8.6 Boundaries restated
+
+- **Evidence independence:** IND-P03 deduplicates by INDRA's
+  statement-scoped evidence key. That is evidence identity, not NARS source
+  independence (EXO-138; CogFlow G5-W is INDRA sub-check P.1). Each boundary
+  — raw extraction → evidence identity → statement association → independent
+  root admission → sufficient-state accumulation → terminal F/C projection —
+  keeps its own obligation.
+- **EXO-146:** stays Todo and unclaimed. Migration tests must show legacy
+  verdict preservation, canonical maturation interpretation, refusal of the
+  wrong reading, unbound presence, explicit admitted zero and legacy
+  plasticity; the two readings need not return the same value.
+- **Hyperon:** IND-P01 is structural equality over grounded identities.
+  It is not unification, a qualified state is not a variable binding, and a
+  stored bag is not a computed bag of substitutions. No HY-Q gate is
+  claimed.
