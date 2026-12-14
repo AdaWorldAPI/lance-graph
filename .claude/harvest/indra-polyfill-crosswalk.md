@@ -376,9 +376,9 @@ both oracle tests; removing the cycle guard fails the refusal test.
 
 ### 8.5 Upstream report
 
-A draft report for the Conversion collision is at
-`.claude/harvest/indra-upstream-report-conversion-draft.md`, for operator
-review, not submitted. Its reproducer was run as written at the pin (outputs
+The report for the Conversion collision is at
+`.claude/harvest/indra-upstream-report-conversion-draft.md`. Its text is
+final; publication is pending until an upstream issue URL exists (§8.5a). Its reproducer was run as written at the pin (outputs
 `True`, `True`, `1`, `2`). Upstream issue #659 (closed 2020) concerns a
 non-reproducible Conversion hash and names no role-boundary cause; no report
 of this collision was found in the searched issues and PRs.
@@ -421,10 +421,16 @@ checkout at `7ae3337`; no native witness exists yet.
 
 ### 9.1 Upstream behaviour, executed
 
-`get_grounding` (`indra/statements/agent.py:695-723` at the pin) walks
-`default_ns_order` (FPLX, UPPRO, HGNC, UP, CHEBI, GO, MESH, MIRBASE, DOID, HP,
-EFO), skips missing or empty ids, takes the **first element** when the value
-is a list, and otherwise falls back to the agent name.
+Two calls, kept apart:
+
+- `get_grounding` (`indra/statements/agent.py:695-723` at the pin; the
+  `Agent.get_grounding` method at `:110-121` delegates to it) walks
+  `default_ns_order` (FPLX, UPPRO, HGNC, UP, CHEBI, GO, MESH, MIRBASE, DOID,
+  HP, EFO), skips missing or empty ids, and takes the **first element** when
+  the value is a list. With no match it returns `(None, None)`.
+- `Agent.entity_matches_key` (`:78-92`) uses that result when present and
+  otherwise falls back to the **agent name**. The name fallback in the table
+  below belongs to this call, not to `get_grounding`.
 
 | case | upstream result |
 |---|---|
@@ -500,3 +506,169 @@ and it must report ambiguity, never resolve it silently. Upstream behaviour is
 recorded per layer: parity where it is order-free, refused where it depends
 on order or mode. Only the INDRA layer has been executed so far (G01–G08);
 the CoGEx and indra_agent arms come from reading the code.
+
+### 9.5 Grounding is not identity (refinement, 2026-12-14; supersedes the §9 and §9.4 framing)
+
+> ⊘ §9 and §9.4 proposed that "`MIN` over a rank lane selects the preferred
+> grounding" and that IND-P02 compares *identity* on the result. That joined
+> four separate things. The text stays as written; read it through this
+> section. EXO-50 /010 asked its questions in the same framing and is
+> corrected by /011.
+
+**Four layers, kept apart:**
+
+| layer | question it answers | where it lives natively (proposed) |
+|---|---|---|
+| entity identity | what the thing is | the resolved entity id; IND-P01's incidence bag over it |
+| grounding candidate | what a mention might refer to | a candidate mask over (mention, candidate) incidence rows; every alternative kept |
+| preference | which reading is currently favoured | an order or rank over candidates; `MIN` reads it |
+| evidence | why that reading is favoured | the score, source and context rows behind each candidate |
+
+`MIN` over a rank lane gives the **preferred namespace or candidate rank**.
+It does not make two candidates the same entity, and it does not make a
+candidate biologically correct. An authoritative mapping states equivalence
+(for example HGNC ↔ UniProt). Disambiguation narrows the candidate mask from
+evidence. When evidence does not separate the candidates, the mask keeps all
+of them and reports the ambiguity. Nothing picks a winner just to produce a
+unique identity.
+
+**What the identity comparator reads.** IND-P01's bag comparator receives
+only **resolved entity identities**: no candidate rows, no list positions, no
+preference ranks, no scores. Candidates, preference and evidence are incidence
+rows outside that comparison. So two agents with the same resolved entity and
+different alternatives compare equal (matching upstream G02/G03), and
+reordered candidates cannot change the result. If a mention is not resolved
+(its candidate mask holds more than one entity), the identity comparison
+refuses and reports the ambiguity. It does not fall back to the preferred
+candidate, because a preference is not an identity.
+
+**What list position means in the three pinned repositories (read and
+executed, not inferred):**
+
+- **INDRA, biology agents.** No in-tree biology producer writes a list into
+  `db_refs`. The producers either reduce to one value or refuse:
+  - ontology standardization keeps `sorted(mapped_db_ids)[0]` for a
+    one-to-many mapping (`ontology/standardize.py:111`). This is a
+    lexicographic minimum: deterministic, but it carries no meaning, and the
+    other targets are dropped;
+  - BioPAX drops any multi-valued xref entirely (`biopax/processor.py:1035-1040`);
+  - Gilda and Adeft write the single top result into `db_refs`. Gilda keeps
+    the full scored list in `evidence[0].annotations['agents']['gilda']`
+    (`grounding_mapper/disambiguate.py:209`).
+
+  So `Agent.get_grounding`'s `db_id[0]` (`agent.py:720-721`, G01) acts on a
+  shape that only arrives from outside, such as deserialised JSON, with no
+  declared contract. G01 shows order dependence. Without a declared contract
+  it does not show an error. Status: **UNDECLARED CONTRACT**, no longer
+  "defect".
+- **INDRA, concepts (world-modelling).** Scored lists `[(id, score), …]` are
+  real and produced in-tree. `Concept.get_grounding` sorts by score
+  (`concept.py:65-72`), and upstream's own test pins the result as
+  independent of order (`test_statements.py:1755-1762`, d5/d6). The sort is
+  stable, so **equal scores are broken by list position**. Two consumers also
+  disagree about what position means:
+  - preassembler grounding normalisation treats index 0 as "the top
+    grounding" for its polarity flip (`preassembler/__init__.py:512-522`);
+  - `get_grounding` re-sorts by score instead.
+- **INDRA, contextual disambiguation.** Adeft and Gilda disambiguate from
+  **text** context, taken from `stmt.evidence[0]` only, so the choice depends
+  on evidence order. Adeft refuses below precision 0.5 and removes the
+  grounding (`disambiguate.py:137-146`). Using other agents in the statement
+  as context is an open NOTE in the source (`:81`, `:190`), not implemented.
+- **CoGEx.** Grounding happens at ingestion, before the graph exists:
+  - every Gilda call takes `matches[0]`, with no score gate
+    (`cellmarker.py:195-200`, `gwas/__init__.py:120-128`,
+    `odinson/document.py:268-274`, `cbioportal/__init__.py:185-191`; the last
+    also keeps the first *name* that grounds);
+  - `indra_db/__init__.py:464-467` re-implements the namespace walk without
+    INDRA's list branch or its empty-value skip, so the two implementations
+    disagree on those inputs;
+  - SIDER keeps every scored candidate, but only in an off-graph curation TSV
+    (`sider/__init__.py:212-226`).
+
+  Queries then match exact CURIEs. **No graph-constraint disambiguation
+  exists.**
+- **indra_agent.**
+  - The single-term gate is the only place in the three repositories that
+    keeps ambiguity explicitly. Below 0.5, or with another top-5 candidate
+    within 0.3, it returns the candidate list to the caller and grounds
+    nothing (`autoclient_tools.py:430-454`).
+  - It does not collapse candidates that name the same entity in two
+    namespaces before that check (`:1225-1236`), so equivalent candidates can
+    count as ambiguous (from reading; whether Gilda merges them first is
+    UNVERIFIED).
+  - Batch mode takes the first candidate after the namespace filter
+    (`:1308-1326`).
+  - The graph-context enrichment was removed as "minimal value"
+    (`enrichment.py:239-241`).
+
+**Consequence for the proposed loop** (grounding → refinement → contradiction
+→ mechanistic path → evidence aggregation → contextual disambiguation, fed
+back into grounding): none of the three repositories closes it. INDRA
+disambiguates from text, and lists graph context as a to-do. CoGEx grounds
+before it has a graph. indra_agent defers to an external caller. The loop is
+therefore an **architectural hypothesis with no reference implementation**.
+The parity witnesses below cover the open links one at a time; the loop
+itself would be a native-only experiment, checked only by the structural
+oracle.
+
+**Revised IND-P02 witnesses.** Upstream values below were executed at
+`7ae3337` (`oracle/ind_p02_refined.py`, `ind_p02_e.py`). The structural
+column is the native law to be pinned.
+
+| id | case | upstream (executed) | structural law |
+|---|---|---|---|
+| P2-01 | unranked candidates, permuted (`HGNC: [1,2]` vs `[2,1]`) | `1` vs `2`: depends on order | candidate mask {1,2} for both; preference undefined; ambiguity reported |
+| P2-02 | explicitly ranked (scored), permuted | `a` both: independent of order | same mask; preference = max score = `a`; identical across permutations |
+| P2-03 | equal-rank tie (`a`,`b` both 0.9), permuted | `a` vs `b`: tie broken by position | mask {a,b}; preference tie → ambiguity reported, no winner |
+| P2-04 | duplicate occurrence (`[1,1]`) vs single (`[1]`) | `1` both | mask {1} for both (candidate identity is a set); occurrence count kept as evidence multiplicity |
+| P2-05 | conflicting namespace preference (HGNC and FPLX present) | `ns_order` decides: FPLX default, HGNC when reordered | both candidates kept; preference is a parameter, never stored as identity |
+| P2-06 | ungrounded mention | refinement key `('NAME', name)`: identity from a string, case-sensitive | no entity identity; the mention stays unresolved; no candidate is minted |
+| P2-07 | same entity in two namespaces with an authoritative mapping (HGNC:6840 / UP:Q02750) | different groundings, `matches_key` differs | equivalent only through the stated mapping; with no mapping, two candidates |
+| P2-08 | one-to-many mapping (standardization) | lexicographic minimum kept, others dropped | all mapped targets kept as candidates |
+| P2-09 | single vs batch mode (indra_agent) | single: refuse with options; batch: first match | one decision, the same in both modes |
+| P2-10 | context narrows the candidates (text or graph) | text only, from `evidence[0]` | narrowing is a mask AND with evidence-supported candidates; an empty result is reported, never filled |
+
+P2-08 needs INDRA's ontology resources, P2-09 needs Gilda results, and P2-10
+needs a context fixture. Those three use recorded inputs, not live services.
+No reference implementation demonstrates graph-constraint narrowing (P2-10
+with graph context). That half has only the structural oracle and is labelled
+**native-only, no parity claim**.
+
+**Boundaries:** test-only; test-local integer ids unless an owner names an
+authority (EXO-50 /010 is unanswered). `MIN` only reads a rank lane that
+already exists. No F### allocation, identity hash, entity per candidate,
+registry entry or graph engine.
+
+**Reference oracle (executed at `7ae3337`, upstream INDRA importable from the fork checkout):**
+
+```python
+import sys; sys.path.insert(0, '/home/user/indra')
+from indra.statements import Agent, Concept
+from indra.statements.agent import get_grounding
+from indra.preassembler.refinement import get_agent_key
+P = print
+# W-A unranked permutation on Agent (no score) -> position decides
+P('A1', Agent('x', db_refs={'HGNC': ['1', '2']}).get_grounding(), Agent('x', db_refs={'HGNC': ['2', '1']}).get_grounding())
+# W-B explicitly ranked (Concept scored list): permutation-invariant (upstream test d5/d6)
+P('B1', Concept('c', db_refs={'WM': [('a', 1.0), ('b', 0.8)]}).get_grounding(), Concept('c', db_refs={'WM': [('b', 0.8), ('a', 1.0)]}).get_grounding())
+# W-C equal-rank ambiguity: tie resolved by position (stable sort)
+P('C1', Concept('c', db_refs={'WM': [('a', 0.9), ('b', 0.9)]}).get_grounding(), Concept('c', db_refs={'WM': [('b', 0.9), ('a', 0.9)]}).get_grounding())
+# W-B' scored list given to an Agent (not Concept): no re-sort
+P('B2', Agent('x', db_refs={'WM': [('b', 0.8), ('a', 1.0)]}).get_grounding())
+# W-D duplicate occurrence vs distinct identity
+P('D1', Agent('x', db_refs={'HGNC': ['1', '1']}).get_grounding(), Agent('x', db_refs={'HGNC': ['1']}).get_grounding())
+# W-E conflicting namespace preference: ns_order decides
+ag = Agent('x', db_refs={'HGNC': '6871', 'FPLX': 'MEK'})
+P('E1', ag.get_grounding(), ag.get_grounding(ns_order=['FPLX','HGNC']))
+# W-F ungrounded mention: refinement key falls back to NAME
+P('F1', get_agent_key(Agent('p53', db_refs={'TEXT': 'p53'})), get_agent_key(Agent('p53', db_refs={'TEXT': 'TP53'})), get_agent_key(Agent('P53', db_refs={})))
+# empty string grounding skipped
+P('F2', Agent('x', db_refs={'HGNC': '', 'UP': 'P1'}).get_grounding())
+ag = Agent('x', db_refs={'HGNC': '6871', 'FPLX': 'MEK'})
+print('E1', ag.get_grounding(), ag.get_grounding(ns_order=['HGNC','FPLX']))
+a=Agent('MAP2K1', db_refs={'HGNC':'6840'}); b=Agent('MAP2K1', db_refs={'UP':'Q02750'})
+print('G1', a.get_grounding(), b.get_grounding(), a.matches_key()==b.matches_key())
+```
+
+Output: `A1 (HGNC,1) (HGNC,2)` · `B1 (WM,a) (WM,a)` · `C1 (WM,a) (WM,b)` · `B2 (None,None)` (WM is outside the default order) · `D1 (HGNC,1) (HGNC,1)` · `E1 (FPLX,MEK)` default, `(HGNC,6871)` with HGNC first · `F1 (NAME,p53) (NAME,p53) (NAME,P53)` · `F2 (UP,P1)` · `G1 (HGNC,6840) (UP,Q02750) False`.

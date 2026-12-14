@@ -31,7 +31,9 @@ Not read:
 
 ```
 INDRA Statement (+ Evidence[], belief from an imported assembly)
-  → CoGEx processor: one Neo4j edge per statement, keyed by stmt_hash
+  → CoGEx processor: one Neo4j edge per statement, except a Complex of ≤3
+    members, which becomes one edge per ordered member pair, all with the same
+    stmt_hash (so stmt_hash is not a unique edge key)
   → Neo4j graph: BioEntity nodes (lowercase bioregistry CURIEs), indra_rel edges
   → CoGEx client: Cypher one-hop / intersection / closure / two-hop subnetwork
   → indra_agent: MCP tool server exposing ~112 CoGEx callables + GILDA grounding
@@ -64,7 +66,7 @@ Covered by the crosswalk:
 
 ### 2.2 CoGEx (graph execution)
 
-- **Statement → graph.** Each statement becomes one `indra_rel` edge carrying
+- **Statement → graph.** Each statement becomes `indra_rel` edges carrying
   `stmt_hash`, `belief`, `source_counts` (a JSON string) and `evidence_count`
   (`sources/indra_db/__init__.py:165-217`).
   - A Complex of 3 or fewer members becomes one edge per **ordered pair** of
@@ -75,8 +77,10 @@ Covered by the crosswalk:
     edge connects them.
 - **Queries:**
   - One-hop projections, multi-target intersections, and transitive
-    `isa|partof` closures. The closures use `*1..`, so a term is never its own
-    parent.
+    `isa|partof` closures. The closures use `*1..`, which excludes only the
+    zero-length path; a cycle (A→B→A) can still return a term as its own
+    ancestor, because Cypher allows a path to revisit a node over distinct
+    relationships. No other self-exclusion rule was found in the queries read.
   - **Bag versus set is inconsistent between endpoints:** some return bags
     (`get_mesh_annotated_evidence`, drug-target functions), others sets.
   - Several source filters are **substring matches on JSON strings**
@@ -129,7 +133,7 @@ Covered by the crosswalk:
 | statement → edges incl. Complex expansion | COMPOSE | binary cube relations; ordered-pair expansion is a stated law; Conversion is dropped upstream and kept natively as an n-ary relation (refuse parity) |
 | one-hop source/target/has-relation | NATIVE (candidate) | cube relation projection and presence |
 | multi-target intersection | COMPOSE | presence-plane AND; note Cypher's relationship-uniqueness quirk on repeated targets |
-| `isa`/`partof` closure | COMPOSE | `Cube::reach` / closure; irreflexive per upstream `*1..` |
+| `isa`/`partof` closure | COMPOSE | `Cube::reach` / closure; reflexivity follows the data (a cycle returns the start), not `*1..` |
 | two-hop induced subnetwork | COMPOSE | body join; upstream's intermediate exclusion is a no-op (defect) |
 | bag vs set endpoints | COMPOSE | cube keeps set and bag readings apart |
 | JSON-substring source filters | REFUSE (parity) | a native filter compares keys, not substrings |
@@ -178,3 +182,23 @@ for the three layers is now narrower than first stated:
   algebra, apart from signed paths and float statistics.
 - indra_agent supplies **no** reasoning contract. Its testable part is the
   grounding gate and result handling.
+
+## 6. Grounding: producers, consumers and what list position means (2026-12-14)
+
+Full trace and the revised IND-P02 witness table:
+`.claude/harvest/indra-polyfill-crosswalk.md` §9.5. Summary:
+
+- No in-tree INDRA biology producer writes a list into `db_refs`. Standardization
+  keeps the lexicographic minimum of a one-to-many mapping; BioPAX drops
+  multi-valued xrefs; Gilda and Adeft write one top result and keep the scored
+  list only in evidence annotations. G01 is therefore an undeclared contract,
+  not an established defect.
+- World-modelling concepts carry real scored lists. Upstream sorts them by
+  score and pins that as independent of order, but equal scores fall back to
+  list position.
+- Contextual disambiguation exists only in INDRA, from text, from
+  `evidence[0]`. CoGEx grounds at ingestion with `matches[0]` and no gate.
+  indra_agent's single-term gate is the only place that keeps ambiguity, by
+  returning candidates to its caller. No repository narrows candidates with
+  graph knowledge, so the proposed grounding ↔ graph feedback loop has no
+  reference implementation.
