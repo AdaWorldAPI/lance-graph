@@ -204,6 +204,38 @@ Each scout names its read coverage, including the files it skipped (`sh.rs`, `pl
 - Pillar-7.5's 1e-3 constant against its documented 1e-5 (`koestenberger.rs:17,44,214`, scout-read).
 - Pillar-15 and Pillar-16 return `passed = true` as DEFERRED placeholders. Only `certified()` should be trusted.
 
+## Image-free probe results (operator: "run the image-free probes first")
+
+**Setup.** The probes run in the session scratchpad and nothing is committed (`probes/harness.py`, `p_cnn.py`, `p_bs.py`).
+
+- **Truth:** the PR #2382 float64 oracle (`face_models_oracle.py run_f64`), loaded with the LiteRT import stubbed out.
+- **Inputs:**
+  - Detector and landmarks use the oracle's seeded uniform-noise images. These give op-level LSB checks only and support no task metric.
+  - The blendshape model uses the myth fixture `tests/fixtures/blendshape-v2-oracle/inputs_67x146x2.f32`: 67 real landmark vectors, SHA-256 `6d84a57a…` (verified).
+- **Integer requant:** a reimplementation of the gemmlowp/TFLM double-rounding contract (`SaturatingRoundingDoublingHighMul` + `RoundingDivideByPOT`), with codes at zero point 0 and ±255.
+- **Activation scales:** max-abs over the probe inputs.
+
+| probe | result | kill | can-fire / stay-silent | verdict |
+|---|---|---|---|---|
+| **P16** input normalisation | `TFLITE_METADATA` decoded: detector `NormalizationOptions` mean 127.5 / std 127.5 (range −1..1); landmarks mean 0 / std 255 (0..1). Outputs are named `face_landmarks`, `presence`, `tongue_out` (order 0/1/2). The blendshape model has no metadata | decoded ≠ assumed | — | **matches the assumed affine**; the old "input normalisation OPEN" and "which output is tongue_out" are closed |
+| P16 fold check | conv #1 on integer pixel codes (detector `c = 2p − 255` at scale 1/255; landmarks `c = p`), zero padding = code 0: max rel err vs f64 **2.2e-16 / 2.5e-16** | > 1e-12 | can-fire: folding the offset into the bias while zero-padding raw pixels gives **0.62** rel err (pads x = −1 instead of 0) | **PASS**. The fold is exact only with the centred code. Raw u8 pixels plus zero padding are wrong at the borders |
+| **P7** PReLU per-sign multiplier | 4672 channels × 69 sites × 3 inputs: max **1 code** vs the single-rounding ideal on the same codes | > 1 | can-fire: one shared multiplier (α ignored) is off by up to **510** codes | **PASS** |
+| **P8** residual ADD | TFLite-style (two per-input multipliers, left shift 20, output multiplier): max **1 code** (detector, 16 sites) / **0** (landmarks, 34 sites) vs single rounding. Input-scale ratios 1.00–6.21; **0 % are powers of two** under max-abs calibration | > 1 or saturation | — | **PASS** for the TFLite form. The "exact-ratio" seam would need power-of-two scales chosen offline, which max-abs calibration never produces; at ≤ 1 code it buys little |
+| **P14** threshold on codes | detector classificators, 2688 anchors: 0 flips. **The off-by-one can-fire also gave 0 flips**: on noise inputs no logit sits near the threshold | flip > 1 LSB from threshold | can-fire did **not** fire | **INCONCLUSIVE**: needs inputs with logits near the threshold (faces) |
+| **P15** head exit | as a u8 code the 478×3 landmark head has step 0.86 px, mean error **0.21 px**, max 0.43 px (output range ±220 on noise); detector regressors step 0.55 | u8 exit within 0.1 px → exit idea unneeded | — | **i32 exit needed**: a u8 exit alone spends 0.21 px of a 0.5 px mean budget |
+| **P11** integer LayerNorm (8 sites, 17 rows, 844 288 values) | A, correctly rounded a/√b (one rounding): max **1 code**, 0.074 % differ. B1, per-token Q31 multiplier + `mbqm` (precedent, two roundings): **identical to A**. B2, 8-bit-mantissa rsqrt table: max 1 code, **5.3 %** differ | > 1 | can-fire: L1-deviation LayerNorm is off by **16** codes | **PASS** (A, B1). **The one-vs-two-rounding OPEN is closed: no code moved.** The 0.074 % comes from folding γ offline (K = 8), not from the rsqrt. The table route needs more than 8 index bits |
+| P11 eps inertness | the stored eps (1.0132789612e-6) **already moves a code at the model's own input scale** | must change at some k | — | eps is load-bearing: carry it as an offline integer constant. The routes above did |
+| **P12** radius norm | coordinates in 1/64 px fixed point; exact centroid, exact d², `isqrt`, one integer division: relative radius error **3.2e-9**, normalised codes max **1** | > 2^-15 (3.05e-5) or score > 0.005 | — | **PASS** |
+| **P13** logistic head (3484 scores, logits −15.92..3.63) | requant to an 8-bit logit code then a table: max err **0.0096**, mean 0.0015; boundary table on the accumulator (one rounding): max **0.0020** (= half a code, 1/510); 859/3484 codes differ between them | table route max err > 1/256 + 1e-6 | can-fire: a table shifted by one code gives 0.0059 | **requant→table is killed**; the boundary table on the accumulator is the head |
+| **P19** "LUT9 ~99 % vs LUT8 ~84 %" | two candidates (paragraph below): SM9 vs i8 tanh-table coverage **100.00 % vs 95.19 %** (MEASURED here); TurboVec staged-search id agreement **99.1 % vs 84.4 %** (a different quantity) | not within ±2 pp of 99/84 → claim REJECTED as a codec figure | — | **no codec measurement reproduces 99/84**; the only 99/84 pair is TurboVec search agreement |
+
+**P19, where the figure might come from** (operator: "might also be turbovec9"). Searched: ndarray (current tree), the lance-graph `main` history back to 2025-09-29 (11 086 commits, a regex pickaxe for LUT8/LUT9/TFLite9 within 80 characters of 99/98/84/83 %), and the AdaWorldAPI/turbovec fork (current tree).
+
+- The lance-graph pickaxe found only this entry's own commit. Its known-string can-fire check also returned 0, so the pickaxe result is not evidence of absence.
+- **Candidate A: TurboVec staged search on MedCPT** (`turbovec/docs/api.md:248`, read). 4-bit: **99.1 %** at k=10 and **84.4 %** at k=100 of queries return exactly the whole-index scan's ids. The CHANGELOG (`:57-74`, read) records **82.6 % → 99.1 %** at k=10 from a fix that pulls the query halfway toward the coordinates' centre (a centring / normalisation step). These are **id-agreement fractions of a search**, not codec precision.
+- **Candidate B: ndarray `examples/sm9_presence_probe.rs:324-366`** (read). This is a 3σ coverage gate on a **tanh table**: the fraction of 200 000 inputs whose table error is ≤ 0.010. SM9 (the 9-bit sign-magnitude, LUT9-shaped table) must reach 0.9973; i8 (the LUT8-shaped table) must fall below 0.99. **Run here** (`cargo test --release --example sm9_presence_probe three_sigma -- --nocapture`, ndarray `main` shallow clone): `sm9 1.0000, i8 0.9519, paired z 246.9`.
+- **Reading.** The direction holds: the 9-bit sign-magnitude tanh table is more exact than the 8-bit one, here 100 % against 95.2 % coverage at a 0.010 tolerance. But no codec measurement found reproduces "99 % vs 84 %". The only 99/84 pair in the searched space is TurboVec's search-agreement figure (Candidate A), which measures which ids a staged search returns, not table precision. Unless the operator names the source, the figure stays a recollection: **do not cite it**; cite the SM9/i8 coverage instead.
+
 ## Not searched
 
 - BRECQ and QAT-for-PTQ literature were not read.
@@ -214,4 +246,4 @@ Each scout names its read coverage, including the files it skipped (`sh.rs`, `pl
 
 ## Closeout
 
-`STATUS: open | OUTCOME: purpose census + exploration map; 2 ADOPT-NOW, 2 ADOPT-AFTER-Q1, 12 PROBE, 2 PARK, 3 SKIP; two operators (an offline-multiplier requant epilogue; a run-time correctly rounded a/√b) plus an i32 Exit terminal; wave 2 (splat3d / pillar / jc / blasgraph) adds 12 rows, all f32/f64, changing no verdict and contributing certification and gate statistics | OPEN: weight width (operator decision after P5/P20); real face images and the blendshape fixture; TFLITE_METADATA normalisation; LUT9/LUT8 figure unsourced`
+`STATUS: open | OUTCOME: purpose census + exploration map; 2 ADOPT-NOW, 2 ADOPT-AFTER-Q1, 12 PROBE, 2 PARK, 3 SKIP; two operators (an offline-multiplier requant epilogue; a run-time correctly rounded a/√b) plus an i32 Exit terminal; wave 2 (splat3d / pillar / jc / blasgraph) adds 12 rows, all f32/f64, changing no verdict and contributing certification and gate statistics; image-free probes: P16 / P7 / P8 / P11 / P12 PASS, P13 kills requant→table in favour of the boundary table, P15 keeps the i32 exit, P14 inconclusive on noise, P11's one-vs-two rounding closed (no code moved), P19 not reproduced (SM9 vs i8 tanh coverage 100 % vs 95.2 %) | OPEN: weight width (operator decision after P5/P20); real face images (P14, P20, and P3/P4/P5 behind them)`
