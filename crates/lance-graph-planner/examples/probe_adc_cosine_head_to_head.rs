@@ -262,6 +262,24 @@ fn main() {
         ("9-bit 512", pair_lut_at(512)),
         ("16-bit 65536", pair_lut_at(65536)),
     ];
+    // 9-bit PACKED pair table: low byte plane + one u64 bit plane for bit 8.
+    // 6 × (65 536 B + 8 192 B) = 432 KB, against 768 KB (u16) and 384 KB (u8).
+    let pair9 = pair_lut_at(512);
+    let lut8_u8: Vec<u8> = pair_lut_at(256).iter().map(|&v| v as u8).collect();
+    let packed_lo: Vec<u8> = pair9.iter().map(|&v| (v & 0xFF) as u8).collect();
+    let mut packed_hi: Vec<u64> = vec![0u64; pair9.len().div_ceil(64)];
+    for (i, &v) in pair9.iter().enumerate() {
+        if v & 0x100 != 0 {
+            packed_hi[i >> 6] |= 1u64 << (i & 63);
+        }
+    }
+    let unpack9 = |i: usize| -> u32 {
+        u32::from(packed_lo[i]) | ((((packed_hi[i >> 6] >> (i & 63)) & 1) as u32) << 8)
+    };
+    for (i, &v) in pair9.iter().enumerate() {
+        assert_eq!(unpack9(i), u32::from(v), "packed 9-bit decode at {i}");
+    }
+    let packed_bytes = packed_lo.len() + packed_hi.len() * 8;
     for s in 0..6 {
         let plane: Vec<u16> = {
             let cb = &codebook[s];
@@ -408,6 +426,7 @@ fn main() {
     // (table quantisation only) and Spearman vs exact cosine.
     let mut sdc_w: Vec<[Vec<f64>; 3]> = (0..4).map(|_| [vec![], vec![], vec![]]).collect();
     let mut sdc_f32_t = Vec::with_capacity(N_QUERIES);
+    let (mut ns_p9, mut ns_u8t, mut ns_u16t) = (0u128, 0u128, 0u128);
     let mut sp8_t = Vec::with_capacity(N_QUERIES);
     let mut sp9_t = Vec::with_capacity(N_QUERIES);
     let mut sp_sdc = Vec::with_capacity(N_QUERIES);
@@ -532,6 +551,40 @@ fn main() {
             })
             .collect();
         sdc_f32_t.push(spearman(&exact, &sdc_ref));
+        // Packed 9-bit SDC: bit-exact against the 9-bit u16 table, timed
+        // against an 8-bit u8 table and the 9-bit u16 table on the same work.
+        let plane = N_CENTROIDS * N_CENTROIDS;
+        let row = |sub: usize, code: &[u8; 6]| {
+            sub * plane + q_code[sub] as usize * N_CENTROIDS + code[sub] as usize
+        };
+        let tp9 = Instant::now();
+        let s_p9: Vec<u32> = db_codes
+            .iter()
+            .map(|code| (0..6).map(|sub| unpack9(row(sub, code))).sum::<u32>())
+            .collect();
+        ns_p9 += tp9.elapsed().as_nanos();
+        let tu8 = Instant::now();
+        let s_u8: Vec<u32> = db_codes
+            .iter()
+            .map(|code| {
+                (0..6)
+                    .map(|sub| u32::from(lut8_u8[row(sub, code)]))
+                    .sum::<u32>()
+            })
+            .collect();
+        ns_u8t += tu8.elapsed().as_nanos();
+        let tu16 = Instant::now();
+        let s_u16: Vec<u32> = db_codes
+            .iter()
+            .map(|code| {
+                (0..6)
+                    .map(|sub| u32::from(pair9[row(sub, code)]))
+                    .sum::<u32>()
+            })
+            .collect();
+        ns_u16t += tu16.elapsed().as_nanos();
+        assert_eq!(s_p9, s_u16, "packed 9-bit SDC sums differ from u16 9-bit");
+        std::hint::black_box(&s_u8);
         for (w, (_, lut)) in sdc_luts.iter().enumerate() {
             let v: Vec<f64> = db_codes
                 .iter()
@@ -664,6 +717,20 @@ fn main() {
             "{name:13} Spearman {s_m:.6} (min {s_lo:.6}) | recall@{TOP_K} {r_m:.4} (min {r_lo:.4}) | vs EXACT {e_m:.4} (min {e_lo:.4})"
         );
     }
+    println!("\n== 9-bit PACKED pair table (low byte plane + bit-8 plane) ==");
+    println!(
+        "bytes: packed 9-bit {} KB | u8 8-bit {} KB | u16 {} KB",
+        packed_bytes / 1024,
+        lut8_u8.len() / 1024,
+        pair9.len() * 2 / 1024
+    );
+    println!("decode: every entry == 9-bit u16 table; SDC sums == u16 sums on every candidate (asserted)");
+    println!(
+        "SDC lookup ns/cand: packed 9-bit {} | u8 8-bit {} | u16 9-bit {}",
+        ns_p9 / per_cand,
+        ns_u8t / per_cand,
+        ns_u16t / per_cand
+    );
     println!("\nablation 4-bit Spearman mean {s4_m:.4} (max {s4_hi:.4})");
     println!(
         "timing: f32 {} ns/cand   u8 {} ns/cand",

@@ -318,6 +318,24 @@ Each scout names its read coverage, including the files it skipped (`sh.rs`, `pl
 3. The shipped u16 table is lossless but 768 KB. An 8-bit table is 384 KB; 9 bits packed would be 432 KB, but 768 KB if stored in u16.
 4. The SDC-vs-ADC gap comes from coding the query, not from the table width: 0.849 vs 0.872 against exact cosine, whatever the table width.
 
+**9-bit packed pair table** (operator: "measure palette256 leaf [a,b] SDC with 9-bit packed").
+
+**Layout.** Per subspace, a low-byte plane (65 536 B) plus a bit-8 plane of u64 words (8 192 B). 6 × 73 728 B = 432 KB.
+
+**Checks.** The probe asserts that every packed entry decodes equal to the 9-bit u16 table, and that every candidate's SDC sum equals the u16 sum. Both hold. Same shard, two runs:
+
+| pair table | bytes | accuracy | SDC lookup, ns per candidate (run 1 / run 2) |
+|---|---|---|---|
+| 9-bit packed | **432 KB** | = 9-bit (asserted bit-exact) | 7 / 6 |
+| 8-bit u8 | 384 KB | the 8-bit row above | 3 / 3 |
+| 9-bit in u16 | 768 KB | the 9-bit row above | 3 / 3 |
+
+**Reading (MEASURED, lab).**
+
+1. Packing is lossless. It keeps the 9-bit accuracy (recall@10 0.992 vs f32 tables; 0.8494 vs exact = f32) at 56 % of the u16 bytes, and costs 48 KB over u8.
+2. In this scalar probe loop the bit-plane read doubles the lookup cost (6–7 vs 3 ns per candidate). That is one host and not a SIMD kernel, so it is a lab number.
+3. At these sizes every table is cache-resident, so u16 loses nothing on speed here. The byte saving pays only where the tables stop fitting in cache.
+
 The same leaf code measured on single values (scratchpad `probes/p_leaf.py`: face cosines, a palette256 pair LUT, edge weights) gives Pearson ≥ 0.99996 at 8 bits and ≥ 0.99999 at 9 bits. The 9th bit halves the max error exactly.
 
 The probe also prints a pre-existing "ms of table-building" economics line. It is not reported here (no-ms rule) and was left untouched.
