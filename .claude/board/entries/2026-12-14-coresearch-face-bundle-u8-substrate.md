@@ -242,7 +242,28 @@ Each scout names its read coverage, including the files it skipped (`sh.rs`, `pl
 - Row 18 (Fisher z / LUT distance as a comparison lane) was SKIP only because no op *inside the three face graphs* is a distance. It does have a real in-repo consumer.
 - `crates/lance-graph-nsl/src/loss.rs` (read in full) implements NSL's graph regularisation loss: weighted L2, L1, cosine and KL/JS-after-softmax between neighbour embeddings, all accumulated in f64 today.
 - That loss is a comparison lane by construction. L1 and L2 on Codec9 codes are the exact sign-magnitude distance law (`dr512-epistemic-pm-invariant.md` §[-a,+b]: same P → |m_x − m_y|, opposite P → m_x + m_y). The dot behind cosine is the existing exact SM9 pair or B scan. A LUT8/LUT9 table can stand in for a precomputed distance.
-- **New row 34: Codec9 / LUT9 comparison lane for `lance-graph-nsl`'s graph loss. Verdict PROBE**, outside the face graphs. The probe: the same loss on Codec9-encoded embeddings vs the f64 loss on the NSL golden fixture, measured as loss relative error and neighbour-ranking agreement.
+- **New row 34: Codec9 / LUT9 comparison lane for `lance-graph-nsl`'s graph loss, outside the face graphs.**
+  - **Correction:** the probe already exists. `crates/lance-graph-nsl/src/eval.rs` (read in full) carries an SM9 lane mirroring `hpc::codec9` (magnitude u8 + presence, +0 canonical, ties away, ±255), with ignored report-probes against the frozen TF golden cases and seeded sweeps. Row 34 is **ALREADY-HAVE**.
+  - **Run here** (operator: "Probe the NSL graph loss on Codec9"): `cargo test --release --manifest-path crates/lance-graph-nsl/Cargo.toml -- --include-ignored --nocapture --test-threads=1`, 36/36 pass. The f32 reference matches TF within 1–3 ULP.
+
+| measurement | Codec9 (SM9) | int8 | note |
+|---|---|---|---|
+| golden `cos_axis_d32`, rel err | **6.4e-5** | 2.9e-3 | |
+| golden L2/L1 d32–d128, rel err | 2e-4 – 2e-3 | 6e-4 – 2.4e-3 | |
+| sweep, distinct neighbours (noise ≥ 0.05), median rel err | 4e-4 – 1.4e-2 | 1e-3 – 5.5e-2 | Codec9 ≈ 2–4× better |
+| sweep, **near-duplicate** neighbours (noise 0.01 / 0.001), median | **0.26 / 8.9** | 1.0 / 19 | both endpoint codings fail |
+| int8 source + int8 **residual** (tgt − src) | — | **2–7e-4 at every noise** | the representation, not the width, is the lever |
+| KL/JS on quantised logits, median | 2e-3 – 2e-2 | 4e-3 – 5e-2 | an int8 *output* grid (TFLM o256) is catastrophic; o32768 is harmless |
+| gradient cosine p05, L2 noise 0.14 | 0.999 | 0.996 | |
+| edge weights, sim ≥ 0.95, top-1 neighbour order changed | SM9 at fixed 1/255: **20.6 %** (14 distinct codes) | Fisher-z i8: 0.6 % | calibrated 9-bit z-range (`zlin_9`) best: 0.3–0.4 % top-1 on the sim ≥ 0.8 arms |
+
+**Reading.**
+
+1. Codec9 beats int8 by about 2–4× on the graph loss wherever neighbours differ.
+2. For near-duplicate neighbours, which NSL graphs are full of, quantising both endpoints at any of these widths destroys the residual the loss measures. **Residual coding** fixes it even in int8.
+3. **Codec9 at a fixed unit scale is the wrong code for one-signed, bunched edge weights.** This is the same finding as helix8/helix9 above: a zero-centred sign-magnitude code wastes its range there, and a calibrated offset code over the Fisher-z range is the right shape.
+
+**Row 34 verdict:** the comparison lane on Codec9 is sound for the loss in the residual form. For edge weights it needs the calibrated z-range code, not fixed-scale SM9.
 
 **helix8 vs helix9 — lab comparison on the real helix pipeline** (operator: "If you are brutal you can measure helix8 vs helix9"; "We only want lab comparison helix8 vs helix9. Hemisphere is fisher2z").
 
