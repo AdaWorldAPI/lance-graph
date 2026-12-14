@@ -399,7 +399,7 @@ fn resident_eval(
         // does not need (inside a WHILE body, one per loop step).
         Builtin::Dequantize if is_resident(x) => one(resident::dequantize(x?)),
         Builtin::Transpose | Builtin::Reshape if is_resident(x) => {
-            kernels::eval(op, ins, outs, Config { rounding: r })
+            kernels::eval(op, ins, outs, Config::parity(r))
         }
         _ => return None,
     })
@@ -469,9 +469,7 @@ impl Hook for LaneHook {
         ins: &[Option<Operand>],
         outs: &[&Tensor],
     ) -> Option<KResult<Vec<Value>>> {
-        let cfg = Config {
-            rounding: self.lane.rounding(),
-        };
+        let cfg = Config::parity(self.lane.rounding());
         if self.lane.is_resident() {
             if let Some(r) = resident_eval(op, ins, outs, cfg.rounding, &mut self.transitions) {
                 self.specific += 1;
