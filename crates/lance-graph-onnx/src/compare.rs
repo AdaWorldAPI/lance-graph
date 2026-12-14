@@ -118,14 +118,20 @@ pub struct Agreement {
 }
 
 /// Compare `a` against the reference `b` in the code space: both are encoded at
-/// `scale = max|b| / 255`, mapped through `table` with `lut9`, and read as
-/// signed codes. f32 operands widen to f64 exactly before the call.
+/// `scale = max|b| / 255` over the **finite** values of `b`, mapped through
+/// `table` with `lut9`, and read as signed codes. f32 operands widen to f64
+/// exactly before the call.
+///
+/// An infinite value never sets the scale: it would make the scale infinite,
+/// encode every finite value as `+0` and `inf / inf` as NaN, so an overflow
+/// would read as perfect agreement. Against the finite scale `±inf`
+/// saturates to `±255`, which a finite value only matches if it saturates too.
 #[must_use]
 pub fn compare9(a: &[f64], b: &[f64], table: &[u8; 256]) -> Agreement {
     assert_eq!(a.len(), b.len(), "compare9: lengths differ");
     let max = b
         .iter()
-        .filter(|v| !v.is_nan())
+        .filter(|v| v.is_finite())
         .fold(0f64, |m, v| m.max(v.abs()));
     let scale = if max > 0.0 { max / 255.0 } else { 1.0 };
     let (la, lb) = (
@@ -140,8 +146,15 @@ pub fn compare9(a: &[f64], b: &[f64], table: &[u8; 256]) -> Agreement {
             continue;
         };
         n += 1;
-        equal += usize::from(x == y);
-        max_diff = max_diff.max(x.abs_diff(y));
+        // An infinity agrees only with the same infinity, even where a large
+        // finite value saturates to the same code.
+        let inf_mismatch = (a[i].is_infinite() || b[i].is_infinite()) && a[i] != b[i];
+        equal += usize::from(x == y && !inf_mismatch);
+        max_diff = max_diff.max(if inf_mismatch {
+            x.abs_diff(y).max(1)
+        } else {
+            x.abs_diff(y)
+        });
         let (x, y) = (f64::from(x), f64::from(y));
         sa += x;
         sb += y;
@@ -287,5 +300,24 @@ mod tests {
         w[10] = -w[10] - 0.9;
         let a = compare9(&w, &v, &identity_table());
         assert!(a.equal < 200 && a.max_code_diff > 0);
+    }
+
+    #[test]
+    fn an_infinite_reference_never_reads_as_agreement() {
+        let inf = f64::INFINITY;
+        // Codex P2 on #2383: [1, 2] vs [inf, 2] reported 2/2 equal.
+        let a = compare9(&[1.0, 2.0], &[inf, 2.0], &identity_table());
+        assert_eq!((a.lanes, a.equal), (2, 1));
+        assert!(a.max_code_diff > 0);
+        // A finite value that saturates to the same code still disagrees.
+        let a = compare9(&[2.0, 2.0], &[inf, 2.0], &identity_table());
+        assert_eq!(a.equal, 1, "finite 2 is not +inf");
+        assert!(a.max_code_diff >= 1);
+        // Can stay silent: the same infinity on both sides agrees.
+        let a = compare9(&[inf, 2.0, -inf], &[inf, 2.0, -inf], &sqrt_table());
+        assert_eq!((a.lanes, a.equal, a.max_code_diff), (3, 3, 0));
+        // An all-infinite reference keeps a finite scale.
+        let a = compare9(&[1.0], &[inf], &identity_table());
+        assert_eq!(a.equal, 0);
     }
 }

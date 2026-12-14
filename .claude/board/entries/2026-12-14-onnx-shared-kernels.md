@@ -50,3 +50,16 @@ what is half-done; it is not a direction for further float work.
   all-NaN window gives `-inf`); CONV_2D accepts `group = c / filter_c`; depthwise accepts a
   depth multiplier from the filter shape.
 - ndarray #453: `lut9`/`lut_u8` are 2.1-2.5x slower (outlined `[u8; 16]` map); not worked around.
+
+## Landing on main (2026-12-14)
+
+#2383 merged into `claude/tflite-face-models` after that branch's own PR (#2382) had merged, so
+this work was not on `main`; it lands through `claude/onnx-shared-kernels-main`, with the two
+Codex P2 findings on #2383 fixed (each regression test is red with its fix disabled):
+
+- `compare9`: the scale is taken over finite reference values only, and an infinity agrees only
+  with the same infinity (before, `[1, 2]` against `[inf, 2]` read as 2/2 equal).
+- `nn::broadcast_pair`: the broadcast extent is the one that is not 1 (before, `[0]` against `[1]`
+  became `[1]` and was refused).
+
+Status of the direction is unchanged: oracle/evidence lane only (EXO-630).

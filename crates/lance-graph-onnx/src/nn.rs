@@ -705,8 +705,17 @@ pub(crate) fn broadcast_pair<'a>(
             s[d - lead]
         }
     };
+    // numpy rule: the extent is the one that is not 1. `max` would turn a
+    // valid `0` against `1` into `1` and refuse an empty operand.
     let out: Vec<usize> = (0..rank)
-        .map(|d| dim(a.shape(), d).max(dim(b.shape(), d)))
+        .map(|d| {
+            let (x, y) = (dim(a.shape(), d), dim(b.shape(), d));
+            if x == 1 {
+                y
+            } else {
+                x
+            }
+        })
         .collect();
     let bad = || Refusal::Broadcast {
         lhs: a.shape().to_vec(),

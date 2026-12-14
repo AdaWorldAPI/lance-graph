@@ -110,6 +110,24 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_operand_broadcasts_against_a_singleton() {
+        // Codex P2 on #2383: [0] vs [1] took max(0, 1) = 1 and was refused.
+        let e = ArrayViewD::from_shape(ndarray::IxDyn(&[0]), &[] as &[f32]).unwrap();
+        let one = ArrayViewD::from_shape(ndarray::IxDyn(&[1]), &[2.0f32]).unwrap();
+        let d = squared_difference_f32(e.clone(), one.clone()).unwrap();
+        assert_eq!(d.shape(), [0]);
+        let d = squared_difference_f32(one, e.clone()).unwrap();
+        assert_eq!(d.shape(), [0]);
+        // [2, 0] against [1]: the zero extent survives on its own axis.
+        let e2 = ArrayViewD::from_shape(ndarray::IxDyn(&[2, 0]), &[] as &[f32]).unwrap();
+        let s = ArrayViewD::from_shape(ndarray::IxDyn(&[1]), &[3.0f32]).unwrap();
+        assert_eq!(squared_difference_f32(e2, s).unwrap().shape(), [2, 0]);
+        // Can still refuse: [0] against [2] is not broadcastable.
+        let two = ArrayViewD::from_shape(ndarray::IxDyn(&[2]), &[1.0f32; 2]).unwrap();
+        assert!(squared_difference_f32(e, two).is_err());
+    }
+
+    #[test]
     fn logistic_stays_within_one_ulp_of_an_independent_formula() {
         // Independent formula: exp(x) / (1 + exp(x)) for x < 0, the other
         // branch for x >= 0, in f64.
