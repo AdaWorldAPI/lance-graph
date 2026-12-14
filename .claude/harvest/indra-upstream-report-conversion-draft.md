@@ -93,5 +93,6 @@ enough for `combine_duplicate_stmts`.
   does not cause the Conversion collision.
 - `Agent.state_matches_key` sorts bound conditions by partner `name` only, so
   two bound partners with the same name but different states give an
-  order-dependent key. This is a possible second report, after the operator
-  decides.
+  order-dependent key. It has its own report,
+  `.claude/harvest/indra-upstream-report-r3-draft.md`: final text,
+  publication pending.
