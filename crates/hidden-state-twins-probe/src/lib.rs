@@ -17,8 +17,10 @@
 //!   `SetExpr::Sym`, so a method bound against one producer of the lanes
 //!   does not compose against another.
 //!
-//! The crate has no chess and no Rust-syntax knowledge. The two arms live in
-//! `tests/`, each with its own authority.
+//! The crate has no chess and no Rust-syntax knowledge. Each arm has its own
+//! authority: the source arm is `tests/source.rs`; the chess arm, judged by
+//! shakmaty, lives in stockfish-rs `crates/twins-chess`, because chess is
+//! never a dependency of lance-graph.
 //!
 //! # What a rule here cannot say
 //!

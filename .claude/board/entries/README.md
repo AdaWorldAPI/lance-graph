@@ -25,7 +25,7 @@ index row, (3) no duplicate entry id. Checks 1 and 2 are deliberately
 opposite directions; the stranding this convention prevents shows up in
 exactly one of them, never both.
 
-769 entries, 2026-08-06 .. 2026-12-13.
+770 entries, 2026-08-06 .. 2026-12-13.
 
 | date | entry id | finding | file |
 |---|---|---|---|
@@ -39,6 +39,7 @@ exactly one of them, never both.
 | 2026-12-13 | `halfka-part-c-see-influence-arms` |  | [2026-12-13-halfka-part-c-see-influence-arms.md](2026-12-13-halfka-part-c-see-influence-arms.md) |
 | 2026-12-13 | `halfka-part-b-recall-against-teachers` |  | [2026-12-13-halfka-part-b-recall-against-teachers.md](2026-12-13-halfka-part-b-recall-against-teachers.md) |
 | 2026-12-13 | `halfka-feature-index-behaviour-oracle` |  | [2026-12-13-halfka-feature-index-behaviour-oracle.md](2026-12-13-halfka-feature-index-behaviour-oracle.md) |
+| 2026-12-13 | `chess-moves-to-stockfish-rs` |  | [2026-12-13-chess-moves-to-stockfish-rs.md](2026-12-13-chess-moves-to-stockfish-rs.md) |
 | 2026-12-13 | `ce64-46-52-legacy-reader-inventory` |  | [2026-12-13-ce64-46-52-legacy-reader-inventory.md](2026-12-13-ce64-46-52-legacy-reader-inventory.md) |
 | 2026-12-12 | `lgcog-p3-method-over-borrowed-bag` |  | [2026-12-12-lgcog-p3-method-over-borrowed-bag.md](2026-12-12-lgcog-p3-method-over-borrowed-bag.md) |
 | 2026-12-12 | `lgcog-p2-rubicon-lifecycle-0xf6` |  | [2026-12-12-lgcog-p2-rubicon-lifecycle-0xf6.md](2026-12-12-lgcog-p2-rubicon-lifecycle-0xf6.md) |
