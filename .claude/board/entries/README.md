@@ -25,12 +25,13 @@ index row, (3) no duplicate entry id. Checks 1 and 2 are deliberately
 opposite directions; the stranding this convention prevents shows up in
 exactly one of them, never both.
 
-775 entries, 2026-08-06 .. 2026-12-14.
+777 entries, 2026-08-06 .. 2026-12-14.
 
 | date | entry id | finding | file |
 |---|---|---|---|
 | 2026-12-14 | `D-TFLP-IMPROVED-1` |  | [2026-12-14-tflite-improved-math.md](2026-12-14-tflite-improved-math.md) |
 | 2026-12-14 | `D-TFLP-BSV2-1` |  | [2026-12-14-tflite-blendshape-v2-float-intake.md](2026-12-14-tflite-blendshape-v2-float-intake.md) |
+| 2026-12-14 | `indra-polyfill-p02-grounding` |  | [2026-12-14-indra-polyfill-p02-grounding.md](2026-12-14-indra-polyfill-p02-grounding.md) |
 | 2026-12-14 | `indra-polyfill-p01-grouped-admission` |  | [2026-12-14-indra-polyfill-p01-grouped-admission.md](2026-12-14-indra-polyfill-p01-grouped-admission.md) |
 | 2026-12-14 | `halfka-algebra-returns` |  | [2026-12-14-halfka-algebra-returns.md](2026-12-14-halfka-algebra-returns.md) |
 | 2026-12-14 | `coresearch-face-bundle-u8-substrate` |  | [2026-12-14-coresearch-face-bundle-u8-substrate.md](2026-12-14-coresearch-face-bundle-u8-substrate.md) |

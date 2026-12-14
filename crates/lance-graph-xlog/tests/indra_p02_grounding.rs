@@ -276,7 +276,11 @@ fn p2_02_ranked_preference_is_order_free_but_is_not_identity() {
     let a = [cand(2, WM_A, WM, 1), cand(2, WM_B, WM, 2)];
     let b = [cand(2, WM_B, WM, 2), cand(2, WM_A, WM, 1)];
     for w in [&a[..], &b[..]] {
-        assert_eq!(preference(w, 2), Preference::One(WM_A), "parity: upstream a");
+        assert_eq!(
+            preference(w, 2),
+            Preference::One(WM_A),
+            "parity: upstream a"
+        );
         assert_eq!(
             identity(w, 2).identity,
             Identity::Ambiguous(set(&[WM_A, WM_B]))
@@ -299,7 +303,10 @@ fn p2_03_equal_rank_tie_is_reported_never_broken_by_position() {
 /// Upstream (executed): `[1,1]` and `[1]` both give 1. Parity.
 #[test]
 fn p2_04_duplicate_occurrence_is_multiplicity_not_identity() {
-    let dup = [cand(4, HGNC_1, HGNC, UNRANKED), cand(4, HGNC_1, HGNC, UNRANKED)];
+    let dup = [
+        cand(4, HGNC_1, HGNC, UNRANKED),
+        cand(4, HGNC_1, HGNC, UNRANKED),
+    ];
     let one = [cand(4, HGNC_1, HGNC, UNRANKED)];
     assert_eq!(candidates(&dup, 4), vec![(HGNC_1, 2)]);
     assert_eq!(candidates(&one, 4), vec![(HGNC_1, 1)]);
@@ -360,7 +367,10 @@ fn p2_07_equivalence_comes_from_a_stated_mapping_only() {
         map(MAP2K1_HGNC, CLASS_MAP2K1),
         map(MAP2K1_UP, CLASS_MAP2K1),
     ];
-    assert_eq!(identity(&both, 72).identity, Identity::Resolved(CLASS_MAP2K1));
+    assert_eq!(
+        identity(&both, 72).identity,
+        Identity::Resolved(CLASS_MAP2K1)
+    );
 }
 
 /// P2-08: a one-to-many mapping. Upstream (from reading
@@ -370,7 +380,10 @@ fn p2_07_equivalence_comes_from_a_stated_mapping_only() {
 #[test]
 fn p2_08_one_to_many_mapping_keeps_every_target() {
     let w = [cand(8, T1, HGNC, UNRANKED), cand(8, T2, HGNC, UNRANKED)];
-    assert_eq!(identity(&w, 8).identity, Identity::Ambiguous(set(&[T1, T2])));
+    assert_eq!(
+        identity(&w, 8).identity,
+        Identity::Ambiguous(set(&[T1, T2]))
+    );
 }
 
 /// P2-09: single vs batch grounding. Upstream (indra_agent, from reading

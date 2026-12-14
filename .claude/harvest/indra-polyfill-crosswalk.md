@@ -672,3 +672,11 @@ print('G1', a.get_grounding(), b.get_grounding(), a.matches_key()==b.matches_key
 ```
 
 Output: `A1 (HGNC,1) (HGNC,2)` · `B1 (WM,a) (WM,a)` · `C1 (WM,a) (WM,b)` · `B2 (None,None)` (WM is outside the default order) · `D1 (HGNC,1) (HGNC,1)` · `E1 (FPLX,MEK)` default, `(HGNC,6871)` with HGNC first · `F1 (NAME,p53) (NAME,p53) (NAME,P53)` · `F2 (UP,P1)` · `G1 (HGNC,6840) (UP,Q02750) False`.
+
+**Executed (2026-12-14).** `crates/lance-graph-xlog/tests/indra_p02_grounding.rs`
+pins P2-01..P2-10 plus two cross-checks (an ambiguous mention is refused, not
+compared by its preference; every answer is independent of row order): 12
+tests pass, and five disable runs (preference decides identity, empty context
+fills, tie broken by position, mapping ignored, occurrences counted as
+candidates) each go red. Board entry
+`entries/2026-12-14-indra-polyfill-p02-grounding.md`.
