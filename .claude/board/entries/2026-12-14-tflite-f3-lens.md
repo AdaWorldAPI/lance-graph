@@ -47,7 +47,11 @@ differing from the certified reference. `run` now refuses `NonReferenceMath { ma
 any kernel; it reads the public `config` at run time, so a change after `Prepared::new` is
 caught too. Test: the parity lane runs (`NEG 2 = -2`), `Improved` and `ImprovedSequentialSum`
 set after construction are refused; red with the check disabled. The corpus test also asserts
-52 scores per row before comparing.
+52 scores per row before comparing. The reverse change is refused too (CodeRabbit follow-up): a
+`Prepared` built with improved math forwards FP16 DEQUANTIZE sites at prepare time, which then
+never reach the hook, so `run` refuses `ImprovedPreparation { skipped }` whenever
+`skipped_ops() != 0`, even with `config.math` set back to parity (test red with the check
+disabled; a parity-prepared DEQUANTIZE runs and gives 1.0).
 
 ## OPEN
 

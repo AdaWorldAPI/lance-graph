@@ -82,6 +82,11 @@ pub enum RegisteredRefusal {
     /// The lens is certified on the LiteRT `BUILTIN_REF` kernels only; a run
     /// configured for another float arithmetic is refused before any kernel.
     NonReferenceMath { math: Math },
+    /// `Prepared::new` ran with improved math and forwarded `skipped` FP16
+    /// DEQUANTIZE sites at prepare time. Those sites never reach the hook, so
+    /// switching `config.math` back to parity afterwards is refused as well;
+    /// re-prepare with [`Math::LiteRtParity`].
+    ImprovedPreparation { skipped: usize },
     /// The lens could not be declared.
     Declare(String),
     /// A site of the model was refused.
@@ -231,6 +236,12 @@ impl RegisteredF32 {
             return Err(RegisteredRefusal::NonReferenceMath {
                 math: prepared.config.math,
             });
+        }
+        // The reverse change: prepared improved, then set to parity. The
+        // forwarded sites would be skipped, never evaluated or checked.
+        let skipped = prepared.skipped_ops();
+        if skipped != 0 {
+            return Err(RegisteredRefusal::ImprovedPreparation { skipped });
         }
         let admitted = self.admit_model(prepared.model)?;
         let mut hook = RegisteredHook {
@@ -471,6 +482,46 @@ mod tests {
                 Err(RegisteredRefusal::NonReferenceMath { math: m }) if m == math
             ));
         }
+    }
+
+    #[test]
+    fn run_refuses_a_value_prepared_with_improved_math() {
+        use crate::exec::Prepared;
+        use crate::kernels::{Config, Rounding};
+        use crate::model::Subgraph;
+        // DEQUANTIZE of an FP16 constant 1.0 (0x3C00): an improved
+        // preparation forwards it, so the site would never run or be checked.
+        let mut dq = op(Builtin::Dequantize, &[0]);
+        dq.outputs = vec![1];
+        let mut c16 = t(DType::F16);
+        c16.buffer = 1;
+        let one: &[u8] = &[0x00, 0x3C];
+        let model = Model {
+            subgraphs: vec![Subgraph {
+                name: String::new(),
+                tensors: vec![c16, t(DType::F32)],
+                inputs: vec![],
+                outputs: vec![1],
+                ops: vec![dq],
+            }],
+            buffers: vec![&[], one],
+        };
+        let r = RegisteredF32::new().unwrap();
+        // Can stay silent: prepared and run as parity, DEQUANTIZE executes.
+        let p = Prepared::new(&model, Config::parity(Rounding::Double)).unwrap();
+        assert_eq!(p.skipped_ops(), 0);
+        let (outs, _) = r.run(&p, vec![]).unwrap().unwrap();
+        assert_eq!(outs[0].f32().unwrap(), [1.0]);
+        // Can fire: prepared improved, then switched to parity (CodeRabbit on #2385).
+        let mut cfg = Config::parity(Rounding::Double);
+        cfg.math = Math::Improved;
+        let mut p = Prepared::new(&model, cfg).unwrap();
+        assert_eq!(p.skipped_ops(), 1);
+        p.config.math = Math::LiteRtParity;
+        assert_eq!(
+            r.run(&p, vec![]).err(),
+            Some(RegisteredRefusal::ImprovedPreparation { skipped: 1 })
+        );
     }
 
     #[test]
