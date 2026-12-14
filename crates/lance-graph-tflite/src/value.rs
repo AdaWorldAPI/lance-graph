@@ -32,7 +32,70 @@ pub fn err<T>(msg: impl Into<String>) -> KResult<T> {
     Err(KernelError(msg.into()))
 }
 
+/// A float operand read in place: f32 as stored, or IEEE binary16 bit patterns
+/// that widen to f32 (exactly, one direction, never narrowed back) at the
+/// point of use. This is how the improved lane consumes FP16 constants without
+/// a per-inference DEQUANTIZE copy.
+#[derive(Debug, Clone, Copy)]
+pub enum F32Src<'a> {
+    F32(&'a [f32]),
+    F16(&'a [u16]),
+}
+
+impl F32Src<'_> {
+    #[must_use]
+    pub fn len(&self) -> usize {
+        match self {
+            F32Src::F32(v) => v.len(),
+            F32Src::F16(v) => v.len(),
+        }
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Element `i` as f32 (binary16 widens exactly).
+    #[inline]
+    #[must_use]
+    pub fn get(&self, i: usize) -> f32 {
+        match self {
+            F32Src::F32(v) => v[i],
+            F32Src::F16(v) => ndarray::hpc::quantized::F16(v[i]).to_f32(),
+        }
+    }
+}
+
 impl Value {
+    /// The float elements in place (f32 or binary16 storage).
+    pub fn float_src(&self) -> KResult<F32Src<'_>> {
+        match &self.data {
+            Data::F32(v) => Ok(F32Src::F32(v)),
+            Data::F16(v) => Ok(F32Src::F16(v)),
+            _ => err(format!("expected f32 or f16, got {:?}", self.dtype())),
+        }
+    }
+
+    /// Binary16 storage widened exactly into an f32 value; other types are
+    /// cloned. Used only where an operator has no binary16-aware kernel.
+    #[must_use]
+    pub fn widened(&self) -> Self {
+        match &self.data {
+            Data::F16(v) => {
+                let src: Vec<ndarray::hpc::quantized::F16> =
+                    v.iter().map(|&b| ndarray::hpc::quantized::F16(b)).collect();
+                let mut out = vec![0f32; src.len()];
+                ndarray::simd::cast_f16_to_f32_batch(&src, &mut out);
+                Self {
+                    shape: self.shape.clone(),
+                    data: Data::F32(out),
+                }
+            }
+            _ => self.clone(),
+        }
+    }
+
     #[must_use]
     pub fn len(&self) -> usize {
         self.shape.iter().product()

@@ -32,13 +32,7 @@ fn main() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/easyocr");
     let bytes = std::fs::read(root.join("recognizer.tflite")).expect("model");
     let model = decode(&bytes).expect("decode");
-    let p = Prepared::new(
-        &model,
-        Config {
-            rounding: Rounding::Double,
-        },
-    )
-    .expect("prepare");
+    let p = Prepared::new(&model, Config::parity(Rounding::Double)).expect("prepare");
     let n = model.subgraphs[0].tensors.len();
     let dirs = strata_dirs(&root);
     let strata: Vec<_> = dirs.iter().map(|d| load_stratum(d, n).1).collect();

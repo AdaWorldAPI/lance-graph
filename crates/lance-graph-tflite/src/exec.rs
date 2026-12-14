@@ -7,7 +7,7 @@
 
 use crate::kernels::{self, Config, Operand};
 use crate::model::{Builtin, Model, Op, Options};
-use crate::value::{err, KResult, KernelError, Value};
+use crate::value::{err, Data, KResult, KernelError, Value};
 
 /// Upper bound on WHILE iterations.
 pub const MAX_TRIPS: usize = 1 << 16;
@@ -48,6 +48,9 @@ pub struct Prepared<'m> {
     pub model: &'m Model<'m>,
     pub config: Config,
     constants: Vec<Vec<Option<Value>>>,
+    /// Operators that do not run: in an improved lane, a DEQUANTIZE of a
+    /// binary16 constant is folded at prepare time into an alias (below).
+    skip: Vec<Vec<bool>>,
 }
 
 impl<'m> Prepared<'m> {
@@ -56,7 +59,7 @@ impl<'m> Prepared<'m> {
     /// # Errors
     /// A constant whose bytes do not fit its shape and type.
     pub fn new(model: &'m Model<'m>, config: Config) -> KResult<Self> {
-        let constants = model
+        let mut constants = model
             .subgraphs
             .iter()
             .map(|g| {
@@ -71,11 +74,52 @@ impl<'m> Prepared<'m> {
                     .collect::<KResult<Vec<_>>>()
             })
             .collect::<KResult<Vec<_>>>()?;
+        // Improved lanes: DEQUANTIZE of a binary16 constant is not run. Its
+        // output tensor *is* the binary16 constant; the consumers widen in
+        // place at use (see `improved`). Once, here, not per inference. The
+        // alias holds the same 16-bit patterns (no widening, no copy of f32).
+        let mut skip: Vec<Vec<bool>> = model
+            .subgraphs
+            .iter()
+            .map(|g| vec![false; g.ops.len()])
+            .collect();
+        if config.math.is_improved() {
+            for (si, g) in model.subgraphs.iter().enumerate() {
+                for (oi, op) in g.ops.iter().enumerate() {
+                    if op.op != Builtin::Dequantize {
+                        continue;
+                    }
+                    let (Some(&i), Some(&o)) = (op.inputs.first(), op.outputs.first()) else {
+                        continue;
+                    };
+                    if i < 0 {
+                        continue;
+                    }
+                    if let Some(
+                        v @ Value {
+                            data: Data::F16(_), ..
+                        },
+                    ) = &constants[si][i as usize]
+                    {
+                        constants[si][o as usize] = Some(v.clone());
+                        skip[si][oi] = true;
+                    }
+                }
+            }
+        }
         Ok(Self {
             model,
             config,
             constants,
+            skip,
         })
+    }
+
+    /// How many operators are forwarded at prepare time instead of run (the
+    /// DEQUANTIZEs of FP16 constants in an improved lane).
+    #[must_use]
+    pub fn skipped_ops(&self) -> usize {
+        self.skip.iter().flatten().filter(|&&s| s).count()
     }
 
     /// Run the main subgraph on `inputs`; returns its outputs and the final
@@ -88,7 +132,22 @@ impl<'m> Prepared<'m> {
         inputs: Vec<Value>,
         hook: &mut dyn Hook,
     ) -> KResult<(Vec<Value>, Vec<Option<Value>>)> {
-        self.subgraph(0, inputs, hook)
+        let (outs, mut vals) = self.subgraph(0, inputs, hook)?;
+        for (v, c) in vals.iter_mut().zip(&self.constants[0]) {
+            if v.is_none() {
+                v.clone_from(c);
+            }
+        }
+        Ok((outs, vals))
+    }
+
+    /// [`Self::run`] without the per-tensor dump: the outputs only, with no
+    /// copy of any constant.
+    ///
+    /// # Errors
+    /// Any kernel or interpreter error.
+    pub fn infer(&self, inputs: Vec<Value>, hook: &mut dyn Hook) -> KResult<Vec<Value>> {
+        Ok(self.subgraph(0, inputs, hook)?.0)
     }
 
     fn subgraph(
@@ -105,11 +164,16 @@ impl<'m> Prepared<'m> {
                 inputs.len()
             ));
         }
-        let mut vals: Vec<Option<Value>> = self.constants[si].clone();
+        // Constants are read in place (`eval_site` falls back to them), so a
+        // run copies no constant tensor; `run` fills them in for inspection.
+        let mut vals: Vec<Option<Value>> = vec![None; g.tensors.len()];
         for (&ti, v) in g.inputs.iter().zip(inputs) {
             vals[ti as usize] = Some(v);
         }
         for (oi, op) in g.ops.iter().enumerate() {
+            if self.skip[si][oi] {
+                continue;
+            }
             let outs = self.eval_site(si, oi, &vals, hook)?;
             for (&ti, v) in op.outputs.iter().zip(outs) {
                 vals[ti as usize] = Some(v);
@@ -121,6 +185,7 @@ impl<'m> Prepared<'m> {
             .map(|&i| {
                 vals[i as usize]
                     .clone()
+                    .or_else(|| self.constants[si][i as usize].clone())
                     .ok_or_else(|| KernelError(format!("subgraph {si} output {i} unset")))
             })
             .collect::<KResult<Vec<_>>>()?;

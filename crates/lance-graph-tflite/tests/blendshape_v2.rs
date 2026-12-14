@@ -12,6 +12,8 @@
 //! cargo test --release --test blendshape_v2 -- --ignored --nocapture
 //! ```
 
+mod common;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -37,9 +39,7 @@ fn f32s(p: &Path) -> Vec<f32> {
         .collect()
 }
 
-const CFG: Config = Config {
-    rounding: Rounding::Double,
-};
+const CFG: Config = Config::parity(Rounding::Double);
 
 #[test]
 #[ignore = "needs fixtures/blendshape_v2 (tools/blendshape_oracle.py)"]
@@ -261,4 +261,32 @@ fn the_registered_path_refuses_what_the_lens_does_not_hold() {
         reg.admit_site(&mk(Builtin::Add, vec![0, 1, 2])),
         Err(RegisteredRefusal::ArityMismatch { found: 3, .. })
     ));
+}
+
+#[test]
+#[ignore = "needs fixtures/blendshape_v2 incl. truth_67x52.f64 (tools/face_models_oracle.py blendshape)"]
+fn improved_lane_passes_the_accuracy_gate_against_float64_truth() {
+    let bytes = std::fs::read(root().join("model.tflite")).expect("model");
+    let model = decode(&bytes).expect("decode");
+    // The improved lane forwards every DEQUANTIZE of an FP16 constant at
+    // prepare time: none of them runs.
+    let p = Prepared::new(
+        &model,
+        common::cfg(lance_graph_tflite::kernels::Math::Improved),
+    )
+    .expect("prepare");
+    assert_eq!(p.skipped_ops(), 49, "49 FP16 constants are forwarded");
+    let x = f32s(&root().join("inputs_67x146x2.f32"));
+    let litert = vec![f32s(&root().join("litert_67x52.f32"))];
+    let truth = vec![common::f64s(&root().join("truth_67x52.f64"))];
+    let rows = common::gate("blendshape_v2", &model, &[1, 146, 2], &x, &litert, &truth);
+    for r in &rows {
+        r.print();
+        assert_eq!(
+            r.parity_bit_exact,
+            (67 * 52, 67 * 52),
+            "parity lane is 3484/3484 bit-exact"
+        );
+        assert!(r.pass(), "accuracy gate");
+    }
 }

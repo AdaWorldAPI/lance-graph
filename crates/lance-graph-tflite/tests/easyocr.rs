@@ -22,13 +22,7 @@ fn the_certified_plan_reproduces_the_reference_and_each_choice_is_load_bearing()
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/easyocr");
     let bytes = std::fs::read(root.join("recognizer.tflite")).expect("model");
     let model = decode(&bytes).expect("decode");
-    let p = Prepared::new(
-        &model,
-        Config {
-            rounding: Rounding::Double,
-        },
-    )
-    .expect("prepare");
+    let p = Prepared::new(&model, Config::parity(Rounding::Double)).expect("prepare");
     let dirs = strata_dirs(&root);
     assert!(
         dirs.len() >= 2,

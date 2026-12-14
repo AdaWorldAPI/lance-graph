@@ -19,6 +19,7 @@ pub mod easyocr;
 pub mod exec;
 pub mod fb;
 pub mod fixtures;
+pub mod improved;
 pub mod kernels;
 pub mod lanes;
 pub mod model;
