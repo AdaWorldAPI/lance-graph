@@ -49,13 +49,7 @@ fn main() {
     };
     let bytes = std::fs::read(&args[0]).expect("model");
     let model = decode(&bytes).expect("decode");
-    let p = Prepared::new(
-        &model,
-        Config {
-            rounding: Rounding::Double,
-        },
-    )
-    .expect("prepare");
+    let p = Prepared::new(&model, Config::parity(Rounding::Double)).expect("prepare");
     for path in &args[1..] {
         let (w, h, img) = read_pgm(&std::fs::read(path).expect("pgm")).expect("parse");
         let text = recognize_line(&p, w, h, &img, overlap).expect("run");
