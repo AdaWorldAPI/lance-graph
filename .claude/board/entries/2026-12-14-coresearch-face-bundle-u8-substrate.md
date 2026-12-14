@@ -158,6 +158,52 @@ Order: P16 and P19 (no images), then the S probes, then P11 once the fixture is 
 - **#2380, #2381, #2382 and #2383** stay as the oracle and evidence lanes (EXO-630). They are not extended.
 - `face_models_oracle.py run_f64` is the truth for every probe.
 
+## Wave 2 addendum: splat3d, pillar, jc and blasgraph (operator input relayed by the parent session)
+
+The operator asked: "our gaussian splat spatial blasgraph 3dgs and JC crate and ndarray pillars have more math". Three more read-only Opus scouts harvested it:
+
+- ndarray `hpc/splat3d/*` and `hpc/pillar/*`;
+- lance-graph `crates/jc/src/*` and `graph/blasgraph/*`;
+- four ndarray knowledge docs (3DGS, jc consolidation, bgz/jc synergies, splat cascade).
+
+Each scout names its read coverage, including the files it skipped (`sh.rs`, `ply.rs`, `lattice_signature`, `tree_balance`, `ogit_lattice`, `sparse.rs` bodies, the second half of `ops.rs`, and the t-test bodies).
+
+**Headline.** All of this math is f32 or f64. The scouts found no integer, fixed-point or Codec9 version of the EWA sandwich, of the SPD inverse square root, of temporal smoothing, of requantisation, of depthwise, of PReLU, or of NMS or box blending. No crosswalk verdict changes. The new rows below concern certification and the gate statistics.
+
+| # | idea | inside surface (grade) | numeric domain | bears on | relation / verdict |
+|---|---|---|---|---|---|
+| 22 | exact integer variance numerator | `jc::stats` `anova_from_power_sums` / `eta_squared_from_power_sums` (`stats.rs:1223-1291`, V): `n·Σx² − (Σx)²` in checked i128 | i32 in, i128 exact | row 11 | ALREADY-HAVE (confirms row 11's sums step) |
+| 23 | per-layer scale and bias from one fold | `jc::stats` cross-moment slope, intercept and R² (`stats.rs:1318-1408`, V) | i32 in, f64 ratio | P5 | PARTIAL: regress lane codes on the oracle requantised to the same grid. Slope ≠ 1 is scale error, intercept ≠ 0 is bias. No rows are decoded. **PROBE** inside P5 |
+| 24 | outlier-dominated channel flag | `extreme_deviation_from_power_sums` (`stats.rs:1501-1541`, V) | exact compares, f64 G | P4 | PARTIAL: flags channels where max-abs calibration is driven by one outlier. **PROBE** inside P4 |
+| 25 | bias-aware agreement of the lane and the oracle | `jc::reliability` ICC(2,1) / ICC(3,1) / Spearman (`reliability.rs:94-292`, V) | f64 | P20 | PARTIAL: ICC(2,1) counts systematic bias as disagreement. It is a companion to the px gates, never a substitute. **PROBE** inside P20 |
+| 26 | independent-twin certification pattern | ndarray Pillar-12 `splat_invariants` (independent re-derivation, point-by-point CI comparison, closed-form invariants) and `prove_runner` (`SplitMix64`, `PillarReport`, `certified()`), V | f32 | P7, P11, P13, P20 | ALREADY-HAVE as a pattern. Swap in `run_f64` as the twin and use an exact-integer invariant (e.g. V = N·Q − S²). Its pass-*rate* semantics do **not** transfer: a u8 lane gates on "max \|code − oracle code\| ≤ 1 over all inputs". Pillar-12 has no can-fire test; ours must |
+| 27 | separate-term error ledger | ndarray `depth_cert::RenderDepthCertificate` (seven separate error terms, `repr(C)`), V | f32 | P20 | NEW use: one term per requant rounding along the cascade. Its default total bound is `INFINITY`, which passes everything until set |
+| 28 | encode/decode idempotence harness | `jc::drift::reencode_drift` / `delta_summary` (`drift.rs:96-257`, V) | f32 closure, f64 error | rows 1 and 10, sentinel law | PARTIAL: ready harness for encode(decode(encode(x))) == encode(x) |
+| 29 | non-greedy NMS as a mask fold | blasgraph has a Boolean semiring, but `GrBMatrix` holds only 16-Kbit `BitVec` and clones per product (`matrix.rs:16-222`, V); greedy NMS is sequential | — | row 14 | NEW, outside blasgraph: "suppress i if some higher-scoring j has IoU > t" is an OR-reduce over u64 mask words, with IoU by integer cross-multiply. **PROBE** (new P29) |
+| 30 | landmark geometry (crop→frame affine, ROI rotation from the eye corners, 1.5× expansion) | splat3d `project.rs` has only a perspective pinhole with J Σ Jᵀ, f32 (V); 2D affine, rotation from two points and box scaling ABSENT (closed scope) | — | MediaPipe calculators outside the three graphs | NEW, out of graph: **PARK** |
+| 31 | SPD inverse square root (Köstenberger) | jc `koestenberger.rs:134-196`, private, f64 `powf` (V); ndarray Pillar-7.5 has sqrt only | f64 | rows 11 and 12 | **SKIP**: LayerNorm and the radius norm need a scalar 1/σ, not matrix whitening |
+| 32 | temporal landmark smoothing (one-euro) | ndarray `temporal_sandwich` is a covariance sandwich over motion bands, not a filter; jc `drift` is codec round-trip drift (V) | — | out of graph | ABSENT: **PARK** as NEW work |
+| 33 | weighting on a dependent sample | jc `jirak.rs` is `prove()` only; no exported bound (V); the stats t-test p-values assume independence (module doc `stats.rs:44-53`, read) | — | P20, P3/P4 | PARTIAL: p-values are valid per face, not across the 478 dependent landmarks of one face. Jirak is the citation, but no API exists |
+
+**Consequences for the map.** None of the existing 21 verdicts changes.
+
+- Rows 1, 2, 7, 8, 11, 12, 13 and 15 gain no integer-valued code from this scope.
+- Row 17 (SKIP) is strengthened. The workspace's own u8 splat proposal, `SigmaCodebook` (`open-ideas-fetch-v1.md:170-190`), went the codebook-index route, so it cannot enter PmMac lanes.
+- **Wave-2 counts:** ALREADY-HAVE 2 (22, 26) · PROBE-inside-existing 4 (23, 24, 25, 28) · PROBE new 1 (29) · NEW use 1 (27) · PARK 2 (30, 32) · SKIP 1 (31) · PARTIAL note 1 (33).
+
+**Lessons carried from prior art** (not new rows):
+
+- The P20 gates (IoU ≥ 0.95, ≤ 0.5 px, ≤ 0.01) are pre-registered and **uncalibrated**. A documented-arbitrary threshold that is enforced is not documented-arbitrary (PP-13 verdict, ndarray `pp13-brutally-honest-tester-verdict.md:23-30`).
+- An absolute-eps gate on a shrinking scale fails structurally. Pillar-6 and Pillar-8 measured this (ndarray PP-13 verdict, `:14-30`). It bears on P11's eps-inertness check.
+- "EXACT" labels on the f32 splat substrate are contradicted by a measured 9.76e-5 route disagreement. Exactness is claimed here only for the integer paths.
+
+**Pre-existing defects seen in ndarray** (outside this work, recorded so they are not copied):
+
+- `PILLAR_8_PSD_THRESHOLD = 0.0` (`pillar/temporal_sandwich.rs:59`, read here): the gate cannot fail.
+- Pillar-6's PSD-rate constant 0.10 against its documented ≥ 0.999 (`ewa_sandwich_2d.rs:38,53,157`, scout-read).
+- Pillar-7.5's 1e-3 constant against its documented 1e-5 (`koestenberger.rs:17,44,214`, scout-read).
+- Pillar-15 and Pillar-16 return `passed = true` as DEFERRED placeholders. Only `certified()` should be trusted.
+
 ## Not searched
 
 - BRECQ and QAT-for-PTQ literature were not read.
@@ -168,4 +214,4 @@ Order: P16 and P19 (no images), then the S probes, then P11 once the fixture is 
 
 ## Closeout
 
-`STATUS: open | OUTCOME: purpose census + exploration map; 2 ADOPT-NOW, 2 ADOPT-AFTER-Q1, 12 PROBE, 2 PARK, 3 SKIP; two operators (an offline-multiplier requant epilogue; a run-time correctly rounded a/√b) plus an i32 Exit terminal | OPEN: weight width (operator decision after P5/P20); real face images and the blendshape fixture; TFLITE_METADATA normalisation; LUT9/LUT8 figure unsourced`
+`STATUS: open | OUTCOME: purpose census + exploration map; 2 ADOPT-NOW, 2 ADOPT-AFTER-Q1, 12 PROBE, 2 PARK, 3 SKIP; two operators (an offline-multiplier requant epilogue; a run-time correctly rounded a/√b) plus an i32 Exit terminal; wave 2 (splat3d / pillar / jc / blasgraph) adds 12 rows, all f32/f64, changing no verdict and contributing certification and gate statistics | OPEN: weight width (operator decision after P5/P20); real face images and the blendshape fixture; TFLITE_METADATA normalisation; LUT9/LUT8 figure unsourced`
