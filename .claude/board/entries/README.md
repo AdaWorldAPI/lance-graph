@@ -34,6 +34,7 @@ exactly one of them, never both.
 | 2026-12-14 | `D-NAM-SHARED-1` |  | [2026-12-14-onnx-shared-kernels.md](2026-12-14-onnx-shared-kernels.md) |
 | 2026-12-14 | `indra-polyfill-p01-grouped-admission` |  | [2026-12-14-indra-polyfill-p01-grouped-admission.md](2026-12-14-indra-polyfill-p01-grouped-admission.md) |
 | 2026-12-14 | `halfka-algebra-returns` |  | [2026-12-14-halfka-algebra-returns.md](2026-12-14-halfka-algebra-returns.md) |
+| 2026-12-14 | `coresearch-face-bundle-u8-substrate` |  | [2026-12-14-coresearch-face-bundle-u8-substrate.md](2026-12-14-coresearch-face-bundle-u8-substrate.md) |
 | 2026-12-13 | `xlog-register-shape-w3` |  | [2026-12-13-xlog-register-shape-w3.md](2026-12-13-xlog-register-shape-w3.md) |
 | 2026-12-13 | `xlog-register-shape-w1` |  | [2026-12-13-xlog-register-shape-w1.md](2026-12-13-xlog-register-shape-w1.md) |
 | 2026-12-13 | `xlog-presence-continuation` |  | [2026-12-13-xlog-presence-continuation.md](2026-12-13-xlog-presence-continuation.md) |
