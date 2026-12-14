@@ -44,6 +44,14 @@ pub fn load_stratum(dir: &Path, tensors: usize) -> (String, Stratum) {
                     .map(|c| le4(c) as i32)
                     .collect(),
             ),
+            "float16" => Data::F16(
+                bytes
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|c| u16::from_le_bytes(*c))
+                    .collect(),
+            ),
             "int8" => Data::I8(bytes.iter().map(|&b| b as i8).collect()),
             "uint8" => Data::U8(bytes),
             "bool" => Data::Bool(bytes.iter().map(|&b| b != 0).collect()),

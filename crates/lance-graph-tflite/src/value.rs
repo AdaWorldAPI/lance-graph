@@ -6,6 +6,8 @@ use crate::resident::Resident9;
 #[derive(Debug, Clone, PartialEq)]
 pub enum Data {
     F32(Vec<f32>),
+    /// IEEE binary16 bit patterns, as stored; only DEQUANTIZE reads them.
+    F16(Vec<u16>),
     I32(Vec<i32>),
     U8(Vec<u8>),
     I8(Vec<i8>),
@@ -45,6 +47,7 @@ impl Value {
     pub fn dtype(&self) -> DType {
         match self.data {
             Data::F32(_) => DType::F32,
+            Data::F16(_) => DType::F16,
             Data::I32(_) => DType::I32,
             Data::U8(_) => DType::U8,
             Data::I8(_) | Data::C9(_) => DType::I8,
@@ -116,6 +119,7 @@ impl Value {
         let n: usize = shape.iter().product();
         let width = match t.dtype {
             DType::F32 | DType::I32 => 4,
+            DType::F16 => 2,
             DType::U8 | DType::I8 | DType::Bool => 1,
         };
         if bytes.len() != n * width {
@@ -144,6 +148,14 @@ impl Value {
                     .map(|c| le4(c) as i32)
                     .collect(),
             ),
+            DType::F16 => Data::F16(
+                bytes
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|c| u16::from_le_bytes(*c))
+                    .collect(),
+            ),
             DType::U8 => Data::U8(bytes.to_vec()),
             DType::I8 => Data::I8(bytes.iter().map(|&b| b as i8).collect()),
             DType::Bool => Data::Bool(bytes.iter().map(|&b| b != 0).collect()),
@@ -166,6 +178,7 @@ impl Value {
     pub fn take(&self, idx: &[usize], shape: Vec<usize>) -> Self {
         let data = match &self.data {
             Data::F32(v) => Data::F32(idx.iter().map(|&i| v[i]).collect()),
+            Data::F16(v) => Data::F16(idx.iter().map(|&i| v[i]).collect()),
             Data::I32(v) => Data::I32(idx.iter().map(|&i| v[i]).collect()),
             Data::U8(v) => Data::U8(idx.iter().map(|&i| v[i]).collect()),
             Data::I8(v) => Data::I8(idx.iter().map(|&i| v[i]).collect()),
@@ -196,6 +209,7 @@ impl Value {
             Data::I8(_) => cat!(I8, i8),
             Data::Bool(_) => cat!(Bool, bool),
             Data::C9(_) => return err("concatenation of resident lanes"),
+            Data::F16(_) => return err("concatenation of float16 storage (DEQUANTIZE first)"),
         };
         Ok(Self { shape, data })
     }
