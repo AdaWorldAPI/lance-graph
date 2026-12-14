@@ -88,7 +88,7 @@ Grades: `V` VERIFIED-IN-CODE, `C` CLAIMED, outside grades as given. Bridge verdi
 | 8 | residual ADD, one rounding | `add_sub_i8` (V, not resident) | TFLite add.h (SECTION-READ) | OPP | CONFLICT: TFLite rounds 3×; seam = exact-ratio common scale or fold into the consumer | **PROBE** P8 |
 | 9 | CONCAT / MAXPOOL shared scale | `max_pm` pool (V) | LiteRT spec (SECTION-READ) | OPP | MAXPOOL PASS; CONCAT seam = unify scales offline | **PROBE** (inside P8) |
 | 10 | PAD as +0 lanes | `codec9.rs:175-185` (V) | — | OPP | PASS; a memset would write the sentinel | **ADOPT-NOW** |
-| 11 | integer LayerNorm | `PowerSums` `simd_masking_ops.rs:2325-2386`, `jc::stats` `stats.rs:1240-1285`, `isqrt` `rolling_floor.rs:89-127` (V); integer rsqrt → multiplier ABSENT (`quantize_multiplier(f64)`, `simd_fixedpoint.rs:196`, V) | I-BERT 2101.01321, I-ViT 2207.01405 (SECTION-READ) | OPP | CONFLICT: SRDHM + shift rounds 2×; seam = correctly rounded a/√b | **PROBE** P11 |
+| 11 | integer LayerNorm | `PowerSums` `simd_masking_ops.rs:2325-2386`, `jc::stats` `stats.rs:1240-1285`, `isqrt` `rolling_floor.rs:89-127` (V); integer rsqrt → multiplier ABSENT (`quantize_multiplier(f64)`, `simd_fixedpoint.rs:196`, V) | I-BERT 2101.01321, I-ViT 2207.01405 (SECTION-READ) | OPP | CONFLICT: SRDHM + shift rounds 2×; seam = correctly rounded a/√b | **PROBE** P11: the mechanism is ALREADY-HAVE (see the amendment below); only the table contents and the rounding count are open |
 | 12 | radius normalisation (blendshape entry) | as row 11 | — | OPP (collapses into 11) | as row 11 | **PROBE** P12 |
 | 13 | LOGISTIC score as a table | `lut9` W5, `lut_u8` W3 (V); int8 LOGISTIC ABSENT | TFLite LUTPopulate (SECTION-READ) | OPP | CONFLICT: requant then table = 2×; seam = boundary table in the accumulator domain | **PROBE** P13 |
 | 14 | decisions on codes (logit threshold, argmax); IoU by integer cross-multiply | `cmp_pm` `pm.rs:726-787` (V), not wired | Stevens/Krantz (SECONDHAND); BlazeFace 1907.05047 (READ-IN-FULL) | OPP | PASS | **ADOPT-NOW** |
@@ -109,6 +109,15 @@ Corrected by the second premise gate (PREMISE-SPLIT on the map), which found thr
 - **Rows 7, 8 and 9 are one requant epilogue.** Its multiplier is fixed offline and selected by channel, sign (PReLU) or input (ADD/CONCAT). Row 1 joins once Q1 is decided. The smallest adoption lifts the inline epilogue in `resident.rs:294-297` into one function taking that selector and the clamp, with zero point 0 and ±255.
 - **Rows 11 and 12 are a separate run-time operator.** The correctly rounded integer a/√b *replaces* the requant step for LayerNorm and the radius norm, with its own single rounding. It does not feed a data-dependent multiplier into the epilogue: that route would bring back the double rounding row 11 rejects.
 - **Row 15 is a terminal, not an epilogue.** The value leaves u8 there.
+
+**Amendment (operator correction relayed by the parent session, both precedents read here):** "one scalar per row, read from a table, feeding the multiplier" is not a new mechanism. It is built twice:
+
+- the closure matrix §13 magic-table divisor (`⌈2^16/d⌉` is one `lut_u8` read indexed by the divisor's own code, feeding `mul_high` and rounding; `codec9-closure-matrix.md` §13);
+- the D-TFLP-4 softmax per-row reciprocal (row sum → `GetReciprocal` → `RoundingDivideByPOT`; `d-tflp-tflite-palette-polyfill-capstone-v2.md:64-80`).
+
+Integer LayerNorm is the same pattern with 1/√V in the table instead of 1/d. γ, the output scale and the ReLU clamp fold into the same requantization, as ReLU already does (`clamp(mbqm(acc)+zo)−zo`, entry 2026-12-05 resident). Row 11's mechanism is therefore **ALREADY-HAVE**. What is new is the table contents and their exhaustive f64 check.
+
+**OPEN, not settled by the precedent: the rounding count.** The precedent route rounds the stored reciprocal and then rounds again at the requantization (twice). The firewall seam above (correctly rounded a/√b) rounds once. P11 measures whether the difference ever moves an output code.
 
 The offline bake is the second collapse: rows 3, 4, 5 and 16 are one cold calibration pass. **Q1 is a decision about the bake, the frame:** the bake fixes the weight width (one byte, ±255, or limbs), and the lane only consumes it.
 
@@ -140,7 +149,7 @@ Order: P16 and P19 (no images), then the S probes, then P11 once the fixture is 
   - only SHA-256 hashes and metrics are committed.
 
   Report accuracy plus ns per op. A whole-cascade wall time would come out in ms, which is a failed gate.
-- **The blendshape fixture (P11, P12, P6) is not in this container.** `tests/blendshape_v2.rs` expects `fixtures/blendshape_v2/`, which `tools/blendshape_oracle.py` generates from the myth repository's oracle fixture. A `find` across the filesystem found 0 copies. Synthetic point clouds may not stand in for it.
+- **The blendshape fixture (P11, P12, P6) is not in this container.** `tests/blendshape_v2.rs` expects `fixtures/blendshape_v2/`, which `tools/blendshape_oracle.py` generates from the myth repository's oracle fixture. A `find` across the filesystem found 0 copies. Synthetic point clouds may not stand in for it. **Source located** (relayed by the parent session, not yet fetched): AdaWorldAPI/myth main, `tests/fixtures/blendshape-v2-oracle/` (inputs, LiteRT and numpy outputs, `generate.py`) and `tests/fixtures/blendshape-v2-bridge/` (with SHA receipts in `IMPORT.md`).
 - **The sentinel law.** Every write site (rows 1, 10, 13, 16) needs a test that a touched zero never becomes P0M0.
 - **Licence.** TFLite and gemmlowp concepts are Apache-2.0: reimplement them from the spec, never paste code. No new crate is needed.
 
