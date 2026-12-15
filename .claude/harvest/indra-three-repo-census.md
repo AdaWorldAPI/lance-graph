@@ -81,6 +81,10 @@ Covered by the crosswalk:
     zero-length path; a cycle (A→B→A) can still return a term as its own
     ancestor, because Cypher allows a path to revisit a node over distinct
     relationships. No other self-exclusion rule was found in the queries read.
+    **Executed 2026-12-15 (IND-P08, crosswalk §14)** on a local Neo4j 5.26
+    server: confirmed, and without `DISTINCT` the pattern is a bag with a
+    node once per path. INDRA's own `isa_or_partof` answers `x isa x` on a
+    cycle differently depending on whether its closure cache was built.
   - **Bag versus set is inconsistent between endpoints:** some return bags
     (`get_mesh_annotated_evidence`, drug-target functions), others sets.
   - Several source filters are **substring matches on JSON strings**

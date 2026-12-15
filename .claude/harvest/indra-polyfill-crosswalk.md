@@ -910,3 +910,67 @@ for name, q in [('{A,C}', Q('1','3')), ('{A,B,C}', Q('1','2','3'))]:
         rows = cl.query_tx(qq.replace('RETURN p','RETURN n1.id, n3.id, n2.id, r1.stmt_hash, r2.stmt_hash'))
         print('  PATHS', label, name, sorted((a.split(':')[1],c.split(':')[1],b.split(':')[1],inv[h1],inv[h2]) for a,c,b,h1,h2 in rows))
 ```
+
+## 14. IND-P08: `isa`/`partof` closure under cycles (2026-12-15)
+
+Census §3's `isa`/`partof` closure, executed in INDRA and in CoGEx on the
+local Neo4j server of §13. Witness
+`crates/lance-graph-xlog/tests/indra_p08_closure.rs`; board entry
+`.claude/board/entries/2026-12-15-indra-polyfill-p08-closure.md`.
+
+Fixture: A isa B, B isa C, C partof A, D isa B, D isa A, E isa E, D xref F.
+
+| reading | A | D | E |
+|---|---|---|---|
+| INDRA `get_parents` | B C | A B C | — |
+| CoGEx `get_successors` (`*1..`, distinct) | A B C | A B C | E |
+| CoGEx, no `DISTINCT` | — | A A A B B B C C | — |
+| INDRA `isa_or_partof(x, x)`, no closure | true | false | true |
+| INDRA `isa_or_partof(x, x)`, closure built | false | false | false |
+| native `Cube::closure` | A B C | A B C | E |
+
+The native law keeps one closure (`edge⁺`, reflexivity following the data)
+and names the irreflexive reading separately; it never changes with a cache.
+
+**Reference oracle** (Neo4j started as in §13):
+
+```python
+import sys, types, importlib
+sys.path[:0]=['/tmp/claude-0/s/550583585346/scratchpad/stubs','/home/user/adaworldapi/indra_cogex/src','/home/user/indra']
+from indra.ontology.ontology_graph import IndraOntology
+# A -isa-> B -isa-> C -partof-> A (cycle), D -isa-> B, D -isa-> A, E -isa-> E (self-loop), D -xref-> F
+EDGES = [('A','B','isa'),('B','C','isa'),('C','A','partof'),('D','B','isa'),('D','A','isa'),('E','E','isa'),('D','F','xref')]
+NUM = dict(A='1',B='2',C='3',D='4',E='5',F='6'); NAME = {v:k for k,v in NUM.items()}
+class Onto(IndraOntology):
+    def initialize(self):
+        for s,t,ty in EDGES:
+            self.add_edge(self.label('HGNC',NUM[s]), self.label('HGNC',NUM[t]), type=ty)
+        self._initialized = True
+nm = lambda xs: sorted(NAME[i] for _, i in xs)
+o = Onto()
+for n in 'ABCDE':
+    print('INDRA parents', n, nm(o.get_parents('HGNC',NUM[n])), 'children', nm(o.get_children('HGNC',NUM[n])))
+pairs = [('A','A'),('E','E'),('D','D'),('A','C'),('D','A'),('D','F')]
+print('INDRA isa_or_partof no-closure', {a+b: o.isa_or_partof('HGNC',NUM[a],'HGNC',NUM[b]) for a,b in pairs})
+o._build_transitive_closure()
+print('INDRA closure size', len(o.transitive_closure))
+print('INDRA isa_or_partof closure', {a+b: o.isa_or_partof('HGNC',NUM[a],'HGNC',NUM[b]) for a,b in pairs})
+
+import indra_cogex
+_pkg = types.ModuleType('indra_cogex.sources'); _pkg.__path__=['/home/user/adaworldapi/indra_cogex/src/indra_cogex/sources']
+sys.modules['indra_cogex.sources'] = _pkg
+from indra_cogex.client.neo4j_client import Neo4jClient
+cl = Neo4jClient('bolt://127.0.0.1:7687', auth=('x','y'))  # dummy pair: the server runs with auth off
+with cl.driver.session() as s:
+    s.run('MATCH (n) DETACH DELETE n')
+    for a,b,ty in EDGES:
+        s.run(f'MERGE (x:BioEntity {{id:$a}}) MERGE (y:BioEntity {{id:$b}}) CREATE (x)-[:{ty}]->(y)',
+              a='hgnc:'+NUM[a], b='hgnc:'+NUM[b])
+ids = lambda nodes: sorted(NAME[n.db_id] for n in nodes)
+for n in 'ABCDE':
+    print('COGEX successors', n, ids(cl.get_successors(('HGNC',NUM[n]), ['isa','partof'])),
+          'predecessors', ids(cl.get_predecessors(('HGNC',NUM[n]), ['isa','partof'])))
+# bag form: the same pattern without DISTINCT
+rows = cl.query_tx("MATCH (s:BioEntity {id:'hgnc:4'})-[:isa|partof*1..]->(t:BioEntity) RETURN t.id")
+print('COGEX bag D', sorted(NAME[r[0].split(':')[1]] for r in rows))
+```
