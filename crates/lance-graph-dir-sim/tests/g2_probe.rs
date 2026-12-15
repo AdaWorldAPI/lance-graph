@@ -272,15 +272,21 @@ fn p2_a_pair_reached_by_several_chains_is_returned_once() {
     let view = st.view(v).unwrap();
 
     let (mut by_user, mut by_group) = (0usize, 0usize);
-    for u in 0..U {
+    for (u, row) in o.bag.iter().enumerate() {
         let got = view.groups_transitive(&user(u));
-        let want: Vec<Guid128> = (0..G).filter(|&a| o.bag[u][a] > 0).map(group).collect();
+        let want: Vec<Guid128> = (0..G).filter(|&a| row[a] > 0).map(group).collect();
         assert_eq!(got, want, "groups of user {u}");
         by_user += got.len();
     }
     for a in 0..G {
         let got = view.members_transitive(&group(a));
-        let want: Vec<Guid128> = (0..U).filter(|&u| o.bag[u][a] > 0).map(user).collect();
+        let want: Vec<Guid128> = o
+            .bag
+            .iter()
+            .enumerate()
+            .filter(|(_, row)| row[a] > 0)
+            .map(|(u, _)| user(u))
+            .collect();
         assert_eq!(got, want, "members of group {a}");
         by_group += got.len();
     }
