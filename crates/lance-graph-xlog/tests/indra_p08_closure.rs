@@ -23,8 +23,8 @@
 //! cache-dependent change of the first. Edges of another type (`xref`) are a
 //! separate relation and never enter the closure.
 //!
-//! Fixture: A isa B, B isa C, C partof A (a cycle), D isa B, E isa E (a
-//! self-loop), D xref F. Nothing here mints an entity, a classid or a
+//! Fixture: A isa B, B isa C, C partof A (a cycle), D isa B and D isa A (two
+//! parents, so paths branch), E isa E (a self-loop), D xref F. Nothing here mints an entity, a classid or a
 //! registry entry.
 
 use std::collections::BTreeSet;
@@ -53,6 +53,7 @@ fn edges() -> Vec<(u32, u32, u8)> {
         (B, C, ISA),
         (C, A, PARTOF),
         (D, B, ISA),
+        (D, A, ISA),
         (E, E, ISA),
         (D, F, XREF),
     ]
@@ -245,12 +246,12 @@ fn a_node_reaches_itself_only_on_a_cycle() {
     }
 }
 
-/// The bag reading revisits a node once per path: D reaches B directly and
-/// again around the cycle.
+/// The bag reading counts paths: D has two parents on the cycle, and each
+/// branch goes around it, revisiting nodes.
 #[test]
 fn the_bag_reading_counts_paths_not_nodes() {
     let e = edges();
-    assert_eq!(cypher_bag(&e, D), vec![A, B, B, C]);
+    assert_eq!(cypher_bag(&e, D), vec![A, A, A, B, B, B, C, C]);
     let (_, c) = closure(&e);
     let distinct: BTreeSet<u32> = cypher_bag(&e, D).into_iter().collect();
     assert_eq!(distinct, up(&c, D));
