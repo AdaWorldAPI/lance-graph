@@ -28,3 +28,10 @@ ruff_python_spo = { git = "https://github.com/AdaWorldAPI/ruff", branch = "main"
 [[test]]
 name = "integration"
 path = "tests/integration/main.rs"
+
+# ONE contract source: ogar-loco git-deps lance-graph-contract (`main`) while
+# this crate and lance-graph-dt64 take it by path. Fold the git copy onto the
+# in-repo path copy so the graph holds one contract, as lance-graph-report-ogar
+# and dir-rmap-probe do.
+[patch."https://github.com/AdaWorldAPI/lance-graph"]
+lance-graph-contract = { path = "../lance-graph-contract" }
