@@ -102,6 +102,9 @@ Covered by the crosswalk:
 - **Defects, from reading the code (none executed: no Neo4j here):**
   - `subnetwork.py:283` has `NOT n3 IN [ids]`, comparing a node to id
     strings. It is always true, so intermediates are never excluded.
+    **Executed 2026-12-15 (IND-P07, crosswalk §13)** on a local Neo4j 5.26
+    server: confirmed. For query {A, B, C} upstream returns 28 paths, 27 of
+    them through a query node; the intended `NOT n3.id IN [ids]` returns 1.
   - `indra_subnetwork_go` passes `include_db_evidence` to the two-step
     wrappers, which don't accept it; this would raise a TypeError (`:388-408`).
   - `get_evidences_for_mesh` takes 25 hashes with no ORDER BY, so the subset is

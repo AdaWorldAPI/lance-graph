@@ -25,11 +25,12 @@ index row, (3) no duplicate entry id. Checks 1 and 2 are deliberately
 opposite directions; the stranding this convention prevents shows up in
 exactly one of them, never both.
 
-784 entries, 2026-08-06 .. 2026-12-15.
+785 entries, 2026-08-06 .. 2026-12-15.
 
 | date | entry id | finding | file |
 |---|---|---|---|
 | 2026-12-15 | `native-only-ou-origin` |  | [2026-12-15-native-only-ou-origin.md](2026-12-15-native-only-ou-origin.md) |
+| 2026-12-15 | `indra-polyfill-p07-subnetwork` |  | [2026-12-15-indra-polyfill-p07-subnetwork.md](2026-12-15-indra-polyfill-p07-subnetwork.md) |
 | 2026-12-15 | `indra-polyfill-p06-edges` |  | [2026-12-15-indra-polyfill-p06-edges.md](2026-12-15-indra-polyfill-p06-edges.md) |
 | 2026-12-15 | `indra-polyfill-p05-ora` |  | [2026-12-15-indra-polyfill-p05-ora.md](2026-12-15-indra-polyfill-p05-ora.md) |
 | 2026-12-15 | `indra-polyfill-p04-rcr` |  | [2026-12-15-indra-polyfill-p04-rcr.md](2026-12-15-indra-polyfill-p04-rcr.md) |

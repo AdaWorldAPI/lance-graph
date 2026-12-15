@@ -825,3 +825,88 @@ inv = {v: k for k, v in hashes.items()}
 for r in m.DbProcessor(d).get_relations():
     print('EDGE', inv[r.data['stmt_hash:int']], f'{r.source_ns}:{r.source_id}', '->', f'{r.target_ns}:{r.target_id}')
 ```
+
+## 13. IND-P07: CoGEx induced subnetworks (2026-12-15)
+
+Census candidate #2, the subnetwork half, which IND-P06 left as reading-only.
+It is now executed: a local Neo4j 5.26 community server (loopback, auth
+off) holds the edges the real `DbProcessor` yields, and the real
+`indra_cogex` client runs `indra_subnetwork` and `indra_mediated_subnetwork`
+against it. Witness `crates/lance-graph-xlog/tests/indra_p07_subnetwork.rs`;
+board entry `.claude/board/entries/2026-12-15-indra-polyfill-p07-subnetwork.md`.
+
+Fixture t1..t8: t1 A→B, t2 B→C, t3 A→X, t4 X→C, t5 A→D (binary), t6
+Complex(A, B, C) (six ordered pairs), t7 Complex(A, A) (A→A twice), t8 C→A.
+
+| query | upstream | intended `n3.id` | native |
+|---|---|---|---|
+| one-hop {A, B, C} | t1 t2 t6 t8 | — | same |
+| two-step {A, C}, paths | 12 (6 via a query node) | 6 | 4 |
+| two-step {A, C}, statements | t1 t2 t3 t4 t6 t7 t8 | t1 t2 t3 t4 t6 | t1 t2 t3 t4 t6 |
+| two-step {A, B, C}, paths | 28 (27 via a query node) | 1 | 1 |
+
+Native law: the intermediate is not a query node; the two hops are two
+different statements (the intended form still lets one Complex mediate
+itself through two of its ordered-pair edges); paths are a set.
+
+Run: unpack `neo4j-community-5.26.0-unix.tar.gz` (Java 21), append
+`dbms.security.auth_enabled=false` and
+`server.default_listen_address=127.0.0.1` to `conf/neo4j.conf`, then
+`bin/neo4j start`.
+
+**Reference oracle** (indra and indra_cogex on the path, the `trialsynth`
+stub as in §12):
+
+```python
+import sys, gzip, csv, json, pickle, tempfile, pathlib, types, importlib
+sys.path[:0]=['/tmp/claude-0/s/550583585346/scratchpad/stubs','/home/user/adaworldapi/indra_cogex/src','/home/user/indra']
+import indra_cogex
+_pkg = types.ModuleType('indra_cogex.sources'); _pkg.__path__=['/home/user/adaworldapi/indra_cogex/src/indra_cogex/sources']
+sys.modules['indra_cogex.sources'] = _pkg
+m = importlib.import_module('indra_cogex.sources.indra_db')
+from indra.statements import *
+from indra_cogex.client.neo4j_client import Neo4jClient
+from indra_cogex.client import subnetwork as sn
+def ag(n, i): return Agent(n, db_refs={'TEXT': n, 'HGNC': i})
+A,B,C,D,X = ag('A','1'),ag('B','2'),ag('C','3'),ag('D','4'),ag('X','9')
+ev = lambda: [Evidence(source_api='reach', text='t')]
+S = [('t1',Activation(A,B,evidence=ev())),('t2',Activation(B,C,evidence=ev())),
+     ('t3',Activation(A,X,evidence=ev())),('t4',Activation(X,C,evidence=ev())),
+     ('t5',Phosphorylation(A,D,evidence=ev())),('t6',Complex([A,B,C],evidence=ev())),
+     ('t7',Complex([A,A],evidence=ev())),('t8',Inhibition(C,A,evidence=ev()))]
+hashes = {k: s.get_hash() for k, s in S}
+inv = {v: k for k, v in hashes.items()}
+d = pathlib.Path(tempfile.mkdtemp())
+def write(name, rows):
+    with gzip.open(d/name,'wt') as f:
+        w = csv.writer(f, delimiter='\t'); [w.writerow(r) for r in rows]
+rows = [(hashes[k], json.dumps(s.to_json())) for k, s in S]
+write(m.unique_stmts_fname.name, rows); write(m.processed_stmts_fname.name, rows)
+pickle.dump({h:{'reach':1} for h in hashes.values()}, open(d/m.source_counts_fname.name,'wb'))
+pickle.dump({h:0.5 for h in hashes.values()}, open(d/m.belief_scores_pkl_fname.name,'wb'))
+rels = list(m.DbProcessor(d).get_relations())
+cl = Neo4jClient('bolt://127.0.0.1:7687', auth=('x','y'))  # dummy pair: the server runs with auth off
+with cl.driver.session() as s:
+    s.run('MATCH (n) DETACH DELETE n')
+    for r in rels:
+        props = {k.split(':')[0]: v for k, v in r.data.items()}
+        props['stmt_hash'] = int(props['stmt_hash'])
+        props['has_database_evidence'] = props.get('has_database_evidence') in (True,'true')
+        s.run('MERGE (a:BioEntity {id:$a}) MERGE (b:BioEntity {id:$b}) CREATE (a)-[r:indra_rel]->(b) SET r=$p',
+              a=f'{r.source_ns.lower()}:{r.source_id}', b=f'{r.target_ns.lower()}:{r.target_id}', p=props)
+    n = s.run('MATCH ()-[r]->() RETURN count(r)').single()[0]
+print('EDGES', n, sorted(inv[int(r.data['stmt_hash:int'])] for r in rels))
+tags = lambda stmts: sorted({inv[s.get_hash()] for s in stmts})
+Q = lambda *ns: [('HGNC', i) for i in ns]
+print('ONEHOP {A,B,C}', tags(sn.indra_subnetwork(Q('1','2','3'), client=cl)))
+for name, q in [('{A,C}', Q('1','3')), ('{A,B,C}', Q('1','2','3'))]:
+    print('MEDIATED upstream', name, tags(sn.indra_mediated_subnetwork(q, client=cl)))
+    ids = ', '.join("'%s'" % sn.norm_id(*x) for x in q)
+    fixed = f"""MATCH p=(n1:BioEntity)-[r1:indra_rel]->(n3:BioEntity)-[r2:indra_rel]->(n2:BioEntity)
+      WHERE n1.id IN [{ids}] AND n2.id IN [{ids}] AND n1.id <> n2.id AND NOT n3.id IN [{ids}] RETURN p"""
+    print('MEDIATED intended', name, tags(sn._paths_to_stmts(client=cl, query=fixed)))
+    # path-level: which (r1,r2) stmt pairs does each form return
+    for label, qq in [('upstream', fixed.replace('NOT n3.id IN','NOT n3 IN')), ('intended', fixed)]:
+        rows = cl.query_tx(qq.replace('RETURN p','RETURN n1.id, n3.id, n2.id, r1.stmt_hash, r2.stmt_hash'))
+        print('  PATHS', label, name, sorted((a.split(':')[1],c.split(':')[1],b.split(':')[1],inv[h1],inv[h2]) for a,c,b,h1,h2 in rows))
+```
