@@ -39,8 +39,6 @@ lance-graph-r2il = { path = "../lance-graph-r2il" }
 # The planes a FoldDialect folds over (`Planes`, `Foreign`).
 lance-graph-mask-risc = { path = "../lance-graph-mask-risc" }
 
-# Same patches as lance-graph-dir-sim: one ndarray identity, and the OGAR
-# sibling checkout so a paired OGAR change is tested before it merges.
 # The ClassView x DR demo (tests/classview_dr.rs): the class declares the
 # behavior through the contract's ClassView / compute_dag; nothing else from
 # the contract is used.
@@ -51,16 +49,13 @@ lance-graph-contract = { path = "../lance-graph-contract" }
 # mask-risc lowering. No evaluator of the probe's own.
 lance-graph-relalg = { path = "../lance-graph-relalg" }
 
+# Same ndarray patch as lance-graph-dir-sim: one ndarray identity. OGAR is not
+# patched, as in lance-graph-dir-sim: every OGAR crate resolves from its git
+# URL (`main`), one source, with no sibling directory named `OGAR`. To test an
+# OGAR change before it merges, override locally with
+# `--config 'patch."https://github.com/AdaWorldAPI/OGAR".<crate>.path="..."'`.
 [patch."https://github.com/AdaWorldAPI/ndarray"]
 ndarray = { path = "../../../ndarray" }
-
-[patch."https://github.com/AdaWorldAPI/OGAR"]
-ogar-dir-core = { path = "../../../OGAR/crates/ogar-dir-core" }
-ogar-dir-sim = { path = "../../../OGAR/crates/ogar-dir-sim" }
-ogar-ad = { path = "../../../OGAR/crates/ogar-ad" }
-ogar-az = { path = "../../../OGAR/crates/ogar-az" }
-ogar-loco = { path = "../../../OGAR/crates/ogar-loco" }
-ogar-r2il = { path = "../../../OGAR/crates/ogar-r2il" }
 
 # ogar-loco / ogar-r2il take the contract by git `main`; map it onto the
 # in-tree crate so the graph holds one contract (the lance-graph root does

@@ -35,13 +35,11 @@ tempfile = "3"
 ogar-dir-core = { git = "https://github.com/AdaWorldAPI/OGAR", branch = "main" }
 ogar-dir-sim = { git = "https://github.com/AdaWorldAPI/OGAR", branch = "main" }
 
-# The same patches as lance-graph-dir-sim: [patch] applies only at the
-# workspace root, so a crate that depends on dir-sim repeats them.
+# The same ndarray patch as lance-graph-dir-sim: [patch] applies only at the
+# workspace root, so a crate that depends on dir-sim repeats it. OGAR is not
+# patched, as in lance-graph-dir-sim: every OGAR crate resolves from its git
+# URL (`main`), one source, with no sibling directory named `OGAR`. To test an
+# OGAR change before it merges, override locally with
+# `--config 'patch."https://github.com/AdaWorldAPI/OGAR".<crate>.path="..."'`.
 [patch."https://github.com/AdaWorldAPI/ndarray"]
 ndarray = { path = "../../../ndarray" }
-
-[patch."https://github.com/AdaWorldAPI/OGAR"]
-ogar-dir-core = { path = "../../../OGAR/crates/ogar-dir-core" }
-ogar-dir-sim = { path = "../../../OGAR/crates/ogar-dir-sim" }
-ogar-ad = { path = "../../../OGAR/crates/ogar-ad" }
-ogar-az = { path = "../../../OGAR/crates/ogar-az" }
