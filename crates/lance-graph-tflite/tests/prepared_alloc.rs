@@ -112,9 +112,11 @@ fn report_heap_behaviour_of_one_infer() {
         };
         // warm-up
         drop(p.infer(inputs(), &mut ByOp::default()).expect("infer"));
-        let ins = inputs(); // built outside the measured window; `infer` consumes
-                            // and frees them, so retained is reported net of them
-        let in_bytes: usize = ins.iter().map(|v| v.len() * 4).sum();
+        // Retained is measured from before the inputs exist: `infer` consumes and
+        // frees them (data, shape vectors and the outer `Vec`), so live heap
+        // after the call minus this baseline is what the call leaves behind.
+        let l_pre = LIVE.load(Relaxed);
+        let ins = inputs(); // built outside the traffic and peak window
         let mut hook = ByOp::default();
         let (c0, b0, l0) = (CALLS.load(Relaxed), BYTES.load(Relaxed), LIVE.load(Relaxed));
         PEAK.store(l0, Relaxed);
@@ -129,13 +131,12 @@ fn report_heap_behaviour_of_one_infer() {
             .to_string_lossy();
         println!(
             "{name}: {} operators | allocations {} | cumulative {:.1} MB | peak live {:.1} MB | \
-             retained {} bytes (live delta {} + consumed input {in_bytes})",
+             retained {} bytes",
             g.ops.len(),
             c1 - c0,
             mb(b1 - b0),
             mb(peak.max(0) as usize),
-            l1 - l0 + in_bytes as isize,
-            l1 - l0
+            l1 - l_pre
         );
         let mut rows: Vec<_> = hook.per.into_iter().collect();
         rows.sort_by_key(|r| std::cmp::Reverse(r.1 .2));

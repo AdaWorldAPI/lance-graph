@@ -12,7 +12,7 @@ The first measurement came from a face-specific facade (`FaceDetector`, `FaceMes
   - **allocation count:** `alloc` + `realloc` calls;
   - **cumulative bytes:** bytes requested by those calls (allocation traffic);
   - **peak live:** highest live heap above the pre-call baseline;
-  - **retained:** live heap after the call (outputs dropped) minus before, net of the input `infer` consumes and frees.
+  - **retained:** live heap after the call (outputs dropped) minus live heap before the inputs were built, since `infer` consumes and frees them (data, shape vectors and the outer `Vec`). Corrected 2026-12-15 after review: the first version added back only the input data bytes and under-reported by about 110 B.
 - Per operator type: an observing `Hook` (no kernel replaced) takes the counter delta between consecutive `observe` calls. The first operator also carries the interpreter's set-up allocations.
 - Lane: `Config::parity(Rounding::Double)` (LiteRT `BUILTIN_REF` float, the oracle lane). One warm-up call, then the measured call. Two runs, identical numbers.
 - Witness models: the three face_landmarker float16/1 members (SHA-256 `b4578f35…`, `c7d54204…`, `4f36dded…`). They are conformance witnesses, not an API.
@@ -21,9 +21,9 @@ The first measurement came from a face-specific facade (`FaceDetector`, `FaceMes
 
 | model | operators | allocations | cumulative | peak live | retained |
 |---|---|---|---|---|---|
-| detector | 164 | 1,382 | 18.0 MB | 10.2 MB | 519 B |
-| FaceMesh V2 | 471 | 4,047 | 116.5 MB | 50.3 MB | 514 B |
-| Blendshape V2 | 182 | 1,859 | 10.7 MB | 4.4 MB | 1,781 B |
+| detector | 164 | 1,382 | 18.0 MB | 10.2 MB | 631 B |
+| FaceMesh V2 | 471 | 4,047 | 116.5 MB | 50.3 MB | 626 B |
+| Blendshape V2 | 182 | 1,859 | 10.7 MB | 4.4 MB | 1,885 B |
 
 By operator type (sites / allocations / cumulative):
 
@@ -35,7 +35,7 @@ The earlier facade figures (1,220 / 18.2 MB, 3,580 / 117.3 MB, 1,677 / 10.7 MB) 
 
 ## Reading
 
-- **This is traffic, not a leak:** retained is 0.5–1.8 KB per call; peak live is 41–57 % of the cumulative bytes.
+- **This is traffic, not a leak:** retained is 0.6–1.9 KB per call; peak live is 41–57 % of the cumulative bytes.
 - **Elementwise ops dominate the large model:** in FaceMesh V2, Add and Prelu make 76 % of the bytes (88.7 of 116.5 MB), roughly 1.3 MB per Add site and 0.6 MB per Prelu site, with 6–12 allocations per site.
 - **Dequantize runs on every call in the parity lane:** 74 / 251 / 49 sites re-widen FP16 constants each inference (0.65 / 7.32 / 2.72 MB). Its result is constant per model. `exec.rs` folds these at prepare time only for the improved lanes.
 - **Extrapolation, not measured:** the three models together make 7,288 allocations and 145.2 MB per pass. At 60 passes per second that would be about 437,000 allocations and 8.7 GB of allocation traffic per second.
@@ -61,7 +61,7 @@ This is a read of `exec.rs`, `kernels.rs`, `improved.rs`, `resident.rs`, `lanes.
   - It copies the binary16 bits into a new `Vec<F16>` only to change the type, then widens them (VERIFIED-IN-CODE, `kernels.rs:286-292`).
   - It runs on every call because the prepare-time fold applies only to improved lanes (`exec.rs:86`), and the registered parity run refuses any preparation that skipped sites (VERIFIED-IN-CODE, `registered.rs:240-245`).
   - Folding it in parity is therefore a question about that contract, not a code fix (OPEN).
-- **Retained:** the 0.5–1.8 KB is the measuring hook's own map, which is still alive at the measurement point. It grows with the number of operator types (9 for the detector, 17 for Blendshape). Nothing to fix in the interpreter.
+- **Retained:** the 0.6–1.9 KB is the measuring hook's own map, which is still alive at the measurement point. It grows with the number of operator types (9 for the detector, 17 for Blendshape). Nothing to fix in the interpreter.
 - **Existing resident and binding surfaces (subagent read):**
   - `Resident9` is an int8 storage format whose kernels still allocate their outputs, so it does nothing for these f32 models.
   - `Prepared.constants` and `LaneHook`'s cached transposed FC weights already keep prepared operands across calls.
