@@ -25,7 +25,7 @@ index row, (3) no duplicate entry id. Checks 1 and 2 are deliberately
 opposite directions; the stranding this convention prevents shows up in
 exactly one of them, never both.
 
-780 entries, 2026-08-06 .. 2026-12-15.
+781 entries, 2026-08-06 .. 2026-12-15.
 
 | date | entry id | finding | file |
 |---|---|---|---|
@@ -34,6 +34,7 @@ exactly one of them, never both.
 | 2026-12-14 | `D-TFLP-F3-1` |  | [2026-12-14-tflite-f3-lens.md](2026-12-14-tflite-f3-lens.md) |
 | 2026-12-14 | `D-TFLP-BSV2-1` |  | [2026-12-14-tflite-blendshape-v2-float-intake.md](2026-12-14-tflite-blendshape-v2-float-intake.md) |
 | 2026-12-14 | `D-NAM-SHARED-1` |  | [2026-12-14-onnx-shared-kernels.md](2026-12-14-onnx-shared-kernels.md) |
+| 2026-12-14 | `indra-polyfill-p02-grounding` |  | [2026-12-14-indra-polyfill-p02-grounding.md](2026-12-14-indra-polyfill-p02-grounding.md) |
 | 2026-12-14 | `indra-polyfill-p01-grouped-admission` |  | [2026-12-14-indra-polyfill-p01-grouped-admission.md](2026-12-14-indra-polyfill-p01-grouped-admission.md) |
 | 2026-12-14 | `halfka-algebra-returns` |  | [2026-12-14-halfka-algebra-returns.md](2026-12-14-halfka-algebra-returns.md) |
 | 2026-12-14 | `from-graph-dn-is-not-sync` |  | [2026-12-14-from-graph-dn-is-not-sync.md](2026-12-14-from-graph-dn-is-not-sync.md) |
