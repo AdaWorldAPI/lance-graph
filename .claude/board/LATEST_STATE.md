@@ -1,3 +1,9 @@
+## 2026-12-15 — dir-sim: `clippy --all-targets` clean (merged #2398)
+
+### Current Contract Inventory — net delta
+
+- None. Test-only: `tests/g2_probe.rs` no longer trips `clippy::needless_range_loop`, so `cargo clippy --all-targets -- -D warnings` in `crates/lance-graph-dir-sim` passes (default and `rbac`). Closes the clippy deferral carried by #2388 and #2392.
+
 ## 2026-12-15 — dir-sim: an OU with only native objects is projected native (merged #2392)
 
 ### Current Contract Inventory — net delta

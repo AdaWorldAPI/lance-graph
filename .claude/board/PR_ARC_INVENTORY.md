@@ -1,3 +1,10 @@
+## 2026-12-15 — lance-graph PR #2398 (merged `394ed67`, branch `claude/kind-brown-kelgsr`, head `f0aef04`, 1 commit) — dir-sim: g2_probe passes clippy::needless_range_loop
+
+- **Added:** `p2_transitive_closure`'s oracle comparison walks the `bag` rows instead of indexing `o.bag[u][a]` by loop counter (user loop via `enumerate()`, group loop builds members from the rows). Same assertions, same order; no library code touched.
+- **Locked (measured):** `cargo clippy --all-targets -- -D warnings` in `crates/lance-graph-dir-sim` failed with two `needless_range_loop` errors (lines 275, 281) before the change and passes after, also with `--features rbac`; `g2_probe` still 8 passed, 1 ignored; all 14 CI checks green on `f0aef04`.
+- **Deferred:** none from this PR. Also settles #2392's open CI line: every check on its head `e334207` finished green after the merge (CodeRabbit neutral, rate-limited). Found by D-ENTRA-SYNC-HARVEST-0 (EXO-623).
+- **Confidence:** merged.
+
 ## 2026-12-15 — lance-graph PR #2392 (merged `587053a`, branch `claude/kind-brown-kelgsr`, head `e334207`, 2 commits) — dir-sim: an OU with only native objects is projected native
 
 - **Added:** `ad::project` tracks, per OU path, whether every object placed under it is native; such an OU is emitted with `Origin::Native` (`dirSimOrigin: native`). Mixed OUs keep the base origin, the synthetic OU keeps `synthetic`. Closes the first deferral of #2388. The second commit merges `main` and regenerates the entries index.
