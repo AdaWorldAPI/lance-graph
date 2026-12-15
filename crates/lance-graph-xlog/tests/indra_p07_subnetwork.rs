@@ -22,9 +22,14 @@
 //!   one statement; upstream expands it into ordered pairs, so a path
 //!   through two of its edges reads one statement as mediating itself.
 //!
-//! Edges are a set: `Complex(A, A)` yields the self-edge A → A twice, and
-//! upstream returns every path over it twice. Distinct edges are grouped on
-//! the cube. Nothing here mints an entity, a classid or a registry entry.
+//! `Complex(A, A)` yields the self-edge A → A twice, and upstream returns
+//! every path over it twice. The edge set is grouped on the cube. The native
+//! two-step result does not depend on that grouping: a path over a self-loop
+//! has its loop node as intermediate and an end, so it is a query node and
+//! the native law excludes it. A disable run (raw rows instead of the
+//! grouped set) left every test green, which is why the native law reads
+//! the raw rows and the test asserts the result has no repeated path.
+//! Nothing here mints an entity, a classid or a registry entry.
 
 use std::collections::BTreeSet;
 
@@ -119,22 +124,22 @@ fn cypher_two_step(edges: &[Edge], q: &[u32], exclude_n3: bool) -> Vec<Path> {
     out
 }
 
-/// The native law: over distinct edges, an intermediate outside the query
-/// set, two different statements.
-fn native_two_step(edges: &[Edge], q: &[u32]) -> BTreeSet<Path> {
-    let edges = distinct(edges);
-    let mut out = BTreeSet::new();
-    for r1 in &edges {
-        for r2 in &edges {
+/// The native law over the edge rows: an intermediate outside the query
+/// set, two different statements. Returned as a bag so a repeat would show.
+fn native_two_step(edges: &[Edge], q: &[u32]) -> Vec<Path> {
+    let mut out = Vec::new();
+    for r1 in edges {
+        for r2 in edges {
             let (n1, n3, n2) = (r1[1], r1[2], r2[2]);
             if r2[1] != n3 || r1[0] == r2[0] {
                 continue;
             }
             if q.contains(&n1) && q.contains(&n2) && n1 != n2 && !q.contains(&n3) {
-                out.insert((n1, n3, n2, r1[0], r2[0]));
+                out.push((n1, n3, n2, r1[0], r2[0]));
             }
         }
     }
+    out.sort_unstable();
     out
 }
 
@@ -262,19 +267,16 @@ fn a_statement_does_not_mediate_itself() {
     assert!(native.iter().all(|p| p.3 != p.4));
     assert_eq!(
         native,
-        BTreeSet::from([
+        vec![
             (A, B, C, 1, 2),
             (A, B, C, 1, 6),
             (A, B, C, 6, 2),
             (A, X, C, 3, 4),
-        ])
+        ]
     );
     // Here the statement set happens to agree; the paths do not.
     assert_eq!(stmts(&native), stmts(&intended));
-    assert_eq!(
-        native_two_step(&e, &[A, B, C]),
-        BTreeSet::from([(A, X, C, 3, 4)])
-    );
+    assert_eq!(native_two_step(&e, &[A, B, C]), vec![(A, X, C, 3, 4)]);
 }
 
 /// The duplicated self-edge doubles every upstream path over it; native
@@ -288,6 +290,12 @@ fn a_repeated_edge_is_read_once() {
     let up = upstream_ac();
     let set: BTreeSet<Path> = up.iter().copied().collect();
     assert_eq!((up.len(), set.len()), (12, 9));
+    // The native bag over the raw rows repeats nothing, for every query.
+    for q in [&[A, C][..], &[A, B, C][..], &[A, X][..], &[B, C, X][..]] {
+        let n = native_two_step(&e, q);
+        let set: BTreeSet<Path> = n.iter().copied().collect();
+        assert_eq!(n.len(), set.len(), "{q:?}");
+    }
 }
 
 /// Off the two stated differences, native and the intended form agree.
@@ -299,7 +307,8 @@ fn native_agrees_with_the_intended_form_off_self_mediation() {
             .into_iter()
             .filter(|p| p.3 != p.4)
             .collect();
-        assert_eq!(native_two_step(&e, q), intended, "{q:?}");
+        let native: BTreeSet<Path> = native_two_step(&e, q).into_iter().collect();
+        assert_eq!(native, intended, "{q:?}");
     }
 }
 
