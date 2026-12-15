@@ -321,6 +321,53 @@ Projection and materialization happen only at a consumer boundary: landmark coor
   - per-channel unary tables 0.45.
 - **ADD as a scalar 64 KiB gather.** Failed gate (2.5 ms per 128×128×16 tensor). A missing polyfill (`gather_u16` / `palette_lookup_u8x8` are scalar loops in this ndarray backend), not a representational gap.
 
+## Historical transfer: #1336 / #1337 → Palette256 → #2417 (2026-12-15; read, nothing measured)
+
+**Sources read:**
+- the #1336 and #1337 PR bodies and file lists;
+- `palette_perturbation.rs` and `quad8.rs` in full;
+- `plans/2026-10-06-global-sudoku-replayable-orchestration-v1.md` §2–§4;
+- the entries `2026-10-06-affordance-measurement.md`, `2026-10-08-hhtl-nars-moore-value-tenants.md` and `2026-10-06-spofc-do-learn-as-compile-round6.md`;
+- `v3/soa_layout/tenants.md` rows 16–20;
+- `deepnsm-v2/src/space.rs:158-265` (`Cam96`).
+
+**What each source is:**
+
+| item | status | what it says |
+|---|---|---|
+| #1336 `palette_perturbation` (merged 2026-10-05, `4f1ac41b`) | SHIPPED contract | `PairAddress = (a<<8)\|b`, one 256×256×u8 law, native Palette256 output, `compose4` with two register bytes, `hops` with one live byte. Never reconstructs cosine or Fisher-Z. No 4D cross table. Not wired into `ShaderDriver::run()`. |
+| #1337 `Quad8` (merged 2026-10-05, `ecf29a16`) | SHIPPED contract | Four bytes, two zero-copy readings. The structural reading treats each byte as a set of 3-bit ordinals and enumerates only the occupied points of 8×8×8×8 as `ProductAddress12` (count = product of popcounts; 4,096 dense). The calibrated reading treats `[a:b][c:d]` as two #1336 pair addresses. No LUT and no allocation in the module. |
+| "Cartesian" for the 8⁴ product | SUPERSEDED (sudoku plan §2) | "Cartesian" is reserved for the HHTL16 spatial model. Quad8 is a finite bit-lane / ordinal product. |
+| 16-byte register reading (16×u8, 8×(8:8), 4×Quad8, Switch16) | SHIPPED as a view, later than #1337 | Register0/1 (D-LXC-29), read only when the slab declares `SlabReading::Register128`. Sudoku plan §4: "a view/schedule over resident state, not a second 16-byte storage owner". The ALU/ISA reading is this later extension. #1337 itself defines only the two readings. |
+| `MoorePalettePairs` tenant 19 | SHIPPED layout, semantics CANDIDATE | One `(u8:u8)` pair per Moore slot in the #1336 orientation: "two separate bytes, never one widened u16". |
+| CAM-PQ96 = `Cam96 = [u8;12]`, `6×(u8:u8)` | SHIPPED in deepnsm-v2 | Its distance sums 12 independent axis codebooks (`space.rs:253-265`). It reads each pair as two separately composable addresses, not as one 256×256 law address. The codebooks are trained, a different domain class from an immutable palette. |
+| "~174 derived distinctions" | UNVERIFIED | No source was found in every `*.md` and README in this repo. The repo's crates were not searched. |
+| SPOFC substrate synthesis visualization | NOT FOUND | The README at HEAD carries only `ce64-semantic-upper-half.png`. Commit `50a966c36` is the only README image commit. `docs/architecture/img/` holds two PNGs, neither SPOFC. The SPOFC cycle itself is #1359 (the Round 6 entry): counts fold into `arm_to_truth_u8`, then `GadamerRevision`. |
+
+**The answers:**
+1. **Address transformations versus derived readings.**
+   - Address transformations, where the output byte is an input byte or a constant: PAD (address 0), reshape, transpose, concat and slice (positions only, FACET STRIDE), and MaxPool (arg-extrema returns an existing address).
+   - Derived readings, where the output is a law value: PReLU (needle row), quantize and requantize (unary row), a conv tap (weight-needle row) and ADD (law).
+2. **Intermediates kept as pairwise addresses.** Under #1336 a pair exists only as the address of a law read; what crosses an operator boundary is one Palette256 byte (closure). The pair of an ADD or a conv tap is therefore exact, and nothing wider is stored. Where a consumer needs several readings of the same pair, the shipped storage shape is two adjacent bytes (`Quad8`, tenant 19), never a u16 value.
+3. **Several relational readings instead of more precision.** HYPOTHESIS, not measured on faces. My 12–14-bit widths measured one scalar code. The alternative keeps the two addresses and reads them through more than one law. The only shipped precedent is Cam96: point to distribution, ρ 0.624 → 0.766, by adding a second axis per rail instead of widening a codebook. That is additive and trained, so it does not transfer as is.
+4. **How #1337 relates to the existing contracts.** One set of bytes, with the view chosen by a declaration (`SlabReading`, `ClassView`), never by a copy:
+   - the structural view is mask enumeration and a fold, the mask-risc shape;
+   - the calibrated view is `PairAddress` into a law;
+   - Codec9 / `lut9` is a unary row in sign-magnitude form;
+   - a borrowed distribution is `LUT[a,:]` read in-register;
+   - the fold is `hops` / `fold_product`, one live byte of state.
+
+   FACET STRIDE is the in-place positional read underneath all of these.
+5. **Does p256r collapse two addresses into a scalar?** Yes. My coarse + residue arm decoded `centroid(coarse) + residue` as one value. That is exactly the widening tenant 19 forbids; it was withdrawn above. `PairAddress`'s u16 is an index into the law, ordered but not a magnitude.
+6. **Shared immutable domains across detector, landmark and Blendshape.** Shipped precedent: the same bytes take several readings (`Quad8`). For the face models this cannot be answered yet: the 211 / 52 / 109 domains counted above came from float ranges, not from immutable palettes. At the landmark → Blendshape boundary the domains must be equal for sharing; that holds by construction only once int8 domains exist. OPEN.
+7. **Where replay is preserved.**
+   - A palette is immutable within a version; reads never retrain the reference (`palette256_reference_contract.rs`).
+   - Per-observation change is activation addresses: a sparse per-slot `RowDelta` over a borrowed base (thought-git), read by version range through `QueryReference::at(v, rung)` in `temporal.rs`.
+   - A changed palette would be a new version identity, never a mutation.
+   - I did not find, and did not search for, a shipped type that names a palette version. OPEN.
+
+**Verdict:** the width / tanh / Lloyd census rediscovered an existing capability through the wrong abstraction. It measured how many bits one reconstructed scalar needs. The #1336 / #1337 contracts already carry the needed shapes: a closed law with one byte of state, needle rows, and bytes with several declared readings. No new substrate is called for. What stays open is the int8 domains, the fidelity of a closed fold at fan-in 512, and a SIMD path for varying-needle laws.
+
 ## Open
 
 - **Domain:** Palette256 / LUT8 / LUT9 Codec9 is mandatory (operator, 2026-12-15). Still open:
