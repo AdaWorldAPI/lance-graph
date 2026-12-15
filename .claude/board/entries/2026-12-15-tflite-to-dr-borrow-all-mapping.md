@@ -2,7 +2,61 @@
 
 **Date:** 2026-12-15 · **Status:** OPEN — mapping only; no implementation authorised · **Crates:** `lance-graph-tflite` (lab), `lance-graph-dt64`, `lance-graph-r2il`, `lance-graph-contract` · **Coordination:** Linear EXO-640, EXO-152 (D-NAM capstone, D-NAM-4). **Companion:** `2026-12-15-tflite-prepared-infer-allocation.md` (the allocation receipt; its measurements are the falsifier of convergence).
 
-> ⊘ **Under reconciliation (operator, 2026-12-15).** The G1–G5 framing below starts from the wrong ownership premise. G1 is not authorised as "DR lends writable tensor destinations": DR routes, DT interprets, Quack / mask-RISC / ndarray execute, and the source owns values. mask-risc `execute_into` already executes into caller-owned output. G2 conflates mapping validity with content validity, which EXO-220 already distinguishes. G3 is the native WHEN/DO execution witness that #2332 retired and recorded as a research requirement, not a TFLite-specific gap. G4 and G5 are DT logical shape and registered behaviour configuration, not DR extensions. A revised table, reconciled against #2160, #2332, #2345 and EXO-220/332/469/471/152/555/640, will replace this section. Until then, read the gap rows below as unreconciled claims, not findings.
+> ⊘ **Under reconciliation (operator, 2026-12-15).** The G1–G5 framing below starts from the wrong ownership premise. G1 is not authorised as "DR lends writable tensor destinations": DR routes, DT interprets, Quack / mask-RISC / ndarray execute, and the source owns values. mask-risc `execute_into` already executes into caller-owned output. G2 conflates mapping validity with content validity, which EXO-220 already distinguishes. G3 is the native WHEN/DO execution witness that #2332 retired and recorded as a research requirement, not a TFLite-specific gap. G4 and G5 are DT logical shape and registered behaviour configuration, not DR extensions. The reconciled table directly below supersedes the original gap rows, which are kept further down as history.
+
+## Reconciled G1–G5 (2026-12-15; supersedes the gap rows further down)
+
+**Read against:** lance-graph `04ab05c07`, #2160, #2332 and #2345, EXO-220/332/469/471/152/555/640 (descriptions only, not their comments), the five docs named by the operator, mask-risc `exec.rs` / `ir.rs`, `dt64/src/dr.rs` in full, and the retired `act.rs` at `719c575`. An Opus subagent did the read; the full report is in the session scratchpad. Rows marked VERIFIED were re-read at the source by the orchestrator.
+
+**Invariants:**
+- The #2160 register shape `identity[index].key : identity[index].value` holds.
+- DR routes, DT interprets, Quack / mask-RISC / ndarray execute, the source owns values, IAM authorises.
+- FACET STRIDE / native strided SIMD is the preferred realization; GEMM is an optional realization of an admitted contraction (DECISION, operator, 2026-12-15).
+
+| gap | classification | evidence | owner |
+|---|---|---|---|
+| G1 "no writable destination" | **incorrect architectural premise** | DR holds no value by design and execution is Quack's (VERIFIED `dr.rs:4-8, 18-20`). Caller-owned output already exists on the execution side: mask-risc `execute_into` / `Out` / `Scratch::over`, which allocate nothing (`exec.rs:222-259, 1371`); dense per-row `BlendI32` (`ir.rs:336-339`); ndarray `vsadd` / `vsmul` / `vsdiv` / `sigmoid_f32` / `conv2d_f32` into an `ArrayViewMut`; and a `borrow_all` → strided AMX → `&mut [f32]` path with no copy of A (`shape.rs:296-322, 744-792`). `_assign` aliasing routes exist for mask words only | execution side, caller memory |
+| G2 "a write kills every binding" | **incorrect premise for content writes** | Only an explicit `advance(&mut self, revisions)` moves a frame (VERIFIED `dr.rs:426-438`); nothing in `dr.rs` makes a content write advance. EXO-220: a pure address binding stays valid across a content change. The retired `act` changed data without moving its cycle, under one exclusive borrow (`act.rs@719c575:32-47`) | source owner pairs frame and bytes (`lane.rs:83-94`) |
+| G2′ (residual) | **open candidate inconsistency, not a finding** | One `FrameRevisions` seals source, relation map and coordinates together, and `check` is all-or-nothing: it refuses `SourceChanged` (VERIFIED `dr.rs:467-484`). The replay key says data version, DR reference and BindStore version move independently, and a resolved key position depends only on the DR reference (VERIFIED `register-contract-reconciliation.md:118-139`). Falsifier: advance only `source`, then `borrow_all` → `SourceChanged`, where EXO-220 predicts that a pure address binding stays valid | DR / replay-key owner; operator decision |
+| G3 "no f32 word executor" | **retired witness requiring native reconvergence** | #2332 removed `act` / `apply` / `cascade`, the only native WHEN/DO path, and records that as a research requirement. The F301 lens executes nothing (VERIFIED `tflite.rs:15-17`). mask-risc lane kinds are integer, mask and strided only (`ir.rs:16-41`); f32 lanes for the method ISA are open in EXO-471. Falsifier: nothing in the tree consumes a `(MethodRef, LaneBinding)` pair for an `F3__` word | native WHEN/DO reconvergence (EXO-471, EXO-152 D-NAM-4); not TFLite's to solve privately |
+| G4 "256-field cap, no n-d extent" | **incorrect premise** | `MAX_FIELDS` caps basis positions, which are `u8`, not elements (VERIFIED `lib.rs:291-292`). Elements are rows, whose length the socket does not know (`lane.rs:148-151`). `VirtualObject` keeps M = fields and K = identities apart (`shape.rs:18-29`). Open: no production DT64 type declares a lane's n-d logical shape; whether a graph is one class is Q2 (`tflite.rs:29-30`) | DT (logical shape), ndarray (strides) |
+| G5 "no slot for operator options" | **existing capability not composed** | `Arg::Const(i64)` exists (VERIFIED `lib.rs:176-177`). Arity is per-lens table content, and F301 already passes axes, perm, shape, begin / end / strides as inputs (`tflite.rs:78-89`). Fixed per-site configuration is not a runtime call parameter; where call parameters travel is open (`classid-on-do-call-shape.md:118-124`) | registered behaviour configuration (DT64 / lens) |
+
+**The five meanings of "write":**
+- **Writable numerical destination:** the execution side, in caller memory (`Out`, `Scratch`, `ArrayViewMut`, `&mut [f32]`).
+- **Registered effect target:** `Effect.target: u8`, a field position, never memory.
+- **Source-owner mutation authority:** the owner. Landing by address is open in the EXO-555 write-path entry (2026-12-08) §10.
+- **DR addressing:** `FrameStore`, `MapTable`, `LaneAddr`.
+- **Publication and landing:** downstream of the owner. IAM is separate.
+
+**Operators by mathematical purpose** (22 operators in the three face models and Blendshape):
+- **Element-wise:** Add, Mul, Div, Sqrt and Neg have ndarray `vml` primitives. Sub and SquaredDifference have no named primitive. Rsqrt is two operations.
+- **Masked selection:** Relu and Prelu. Only Pm / i32 versions exist (`relu_pm`, `BlendI32`).
+- **Neighbourhood fold:** Conv2d has `conv2d_f32`, but that is channel-first and TFLite is NHWC, so parity is open. DepthwiseConv2d has no primitive.
+- **Dense contraction:** only 1×1 convolution (`PmMac::fold`, strided AMX). GEMM is optional.
+- **Reductions:** Mean, Sum and MaxPool have i32 / Pm forms only.
+- **Coordinate reinterpretation:** Reshape, Transpose, StridedSlice, Pad (a boundary test inside the fold) and Concatenation (writes into sub-ranges).
+- **Law-derived:** Logistic (`sigmoid_f32` or an admitted LUT) and constant Dequantize (`cast_f16_to_f32` at prepare). `LawProgram` is integer-affine only (`lane_law.rs:17-27`).
+
+**Under native strided folds:** G1, G4 and G5 are not DR gaps. G2 is not one for content writes; only the residual G2′ stays open. G3 narrows to registered-DO dispatch plus missing ndarray f32 primitives and parity work, which are ndarray gaps, not DR gaps. Strided versus GEMM is unmeasured on these models. The #2417 FaceMesh receipt (4,047 allocations, 116.5 MB) remains the falsifier.
+
+**Intermediates (working model, not measured):**
+- **Must exist:** the outputs of a fold or contraction that feeds another fold, reductions that are broadcast again later, and tensors consumed at a different geometry. Owner: execution-side caller scratch, sized once and reused ("ALU state, never a result", `exec.rs:1358-1360`).
+- **Need not exist:** element-wise chains fused into their consumer, and every coordinate reinterpretation.
+- **Constants and graph inputs:** source-owned and lent.
+- **Graph outputs:** the caller's destination. Landing them as SoA lanes is the owner's open write path.
+
+**#2345 applies as a read-shape witness:** one relation with views, no copied lanes, the oracle compared in place, decoding only at the edge, differences recorded. It does not witness owner convergence: the Cube still copies its intake.
+
+**Open:**
+- G2′.
+- What executes registered DO for `F3__` words.
+- Where a lane's n-d logical shape is declared.
+- Whether a graph is one class or one method per site.
+- The missing f32 primitives and NHWC parity.
+- A measured strided-versus-GEMM comparison.
+
+**Not read:** `dr/pair.rs`; `lane.rs` past line 480; the #2160 / #2345 changed source apart from `lane_law.rs`; the Linear comments.
 
 ## Ruling this answers (DECISION, operator, 2026-12-15)
 
