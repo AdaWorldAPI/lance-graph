@@ -24,7 +24,7 @@ An Opus subagent read the ndarray checkout that lance-graph-tflite resolves (`d0
 - **Class 3:** Add, Sub, Neg, MaxPool and Relu, via the `*_pm` functions and the requant clamp.
 - **Class 5:** Pad, Reshape, Transpose, StridedSlice, Concat, the Dequantize bake and the constant MUL.
 - **Logistic:** LUT9 (class 1, passes at clip 6–6.5) or the boundary table on the accumulator (class 6 as an operator; measured 0.00098, the half-step optimum).
-- **Class 2 (LUT[a,b]) has no customer** while activations stay linear Codec9: every binary op acts on linear codes, and Logistic is unary. This is an inference from the census.
+- **Class 2 (LUT[a,b]) has no customer** while activations stay linear Codec9: every binary op acts on linear codes, and Logistic is unary. This is an inference from the census. **Scoped (myth hand-back below):** that holds only on the linear-activation branch. On a tanh-domain branch every binary activation op becomes a LUT[a,b] customer. The branch is OPEN, and no width measured so far discriminates between the two.
 - **Class 6, genuinely missing primitives:**
   - **No lane wider than 9 bits** (VERIFIED earlier this session; `abakus` and `codec9` read). The measured need is 12–14 bits in the landmark stem and 13 at the Blendshape entry; only a two-digit split in a scratch probe delivers it today.
   - **A boundary-table operator.** `lut9` takes a u8 magnitude.
@@ -122,7 +122,7 @@ BodyHelix decodes the whole surface into flat `Float32Array` / `Int8Array` / `Ui
 **Numerics of (b) and (c):**
 - The Blendshape output code is affine in the score, so `c_k·D_k` is a linear operand. That use is admissible; a nonlinear code would not be.
 - The product goes through widened PmMac, with one rounding at the admitted result, the position code.
-- The accumulator width is estimated at about 8 + 9 + ⌈log2 52⌉ = 23 bits (CONJECTURE, not measured; it fits i32).
+- The accumulator width was first estimated at about 8 + 9 + ⌈log2 52⌉ = 23 bits. **Corrected below:** that is one bit short, and it omits the canonical term and the scale ratios. The bound formula is in the myth hand-back.
 - **Orientation under deformation is OPEN.** A deformed surface invalidates a carried Signed360 code. The ver-8 precedent, a gradient over the address grid, works only on grid topology. The alternative is to carry orientation bases beside the displacement bases.
 - **Not measured:** the support sparsity of any face displacement basis. No basis is in the bundle as read.
 
@@ -134,8 +134,72 @@ BodyHelix decodes the whole surface into flat `Float32Array` / `Int8Array` / `Ui
 - A consumer maps names to positions once, at registration.
 - Gaps 1 and 2 (per-call allocation, parity Dequantize per call) stand as reconciled in the DR mapping entry.
 
+### Myth-session hand-back for EXO-631 (CLAIMED: derivation on paper plus code reading; nothing measured)
+
+The myth session (2026-12-15) sent a refinement of this entry. The orchestrator re-read the cited code and checked the algebra (marked VERIFIED). The rest is CLAIMED.
+
+**1. "No TANH op" does not resolve EXO-630.** These three are distinct:
+- linear Codec9 storage, x = s·c, a magnitude plus a polarity plane;
+- the tanh-domain calibration, c = Q(255·tanh(x/σ)), carried as data;
+- LUT[a,b] laws over two codes of the same calibrated domain.
+
+On the tanh branch, conv accumulation needs a tanh-code → linear-integer LUT8 map. That is no Fisher-z roundtrip, because nothing passes through float.
+
+**2. Coefficients stay in coded space.**
+- σ(x) = (1 + tanh(x/2))/2. So t = Q(255·tanh(x/2)) is at once the tanh-domain code of the logit and an affine code of the score: score = (255 + t)/510. Carry u = 255 + t ∈ [0, 510], one exact integer add. VERIFIED algebra.
+- **Fold:** A_i = 510·m_p·p_i + Σ_k u_k·m_k·c_k[i]. It is an exact integer, with scales aligned as integer multiples of one unit s_u (s_k = m_k·s_u, s_p = m_p·s_u).
+- **Consumption:** position = (s_u/510)·A_i, read as a fixed law. That costs zero roundings, or exactly one, round(A_i/510), taken from the exact A_i. VERIFIED algebra.
+- **Width bound:** bits(A) = 1 + ⌈log2(510·m_p·max|p| + 510·Σ_active m_k·max|c_k|)⌉.
+  - Illustration: common scale, 9-bit c, 52 active coefficients, |p| ≤ 850 gives 7,196,100, so 24 bits signed. VERIFIED arithmetic.
+  - It is a bound, not a result: no basis exists, so support overlap and simultaneous-active counts are unmeasured.
+- **Four zeros stay distinct:**
+
+  | zero | code | meaning |
+  |---|---|---|
+  | observed zero weight | t = −255, u = 0 | contributes exactly 0; skippable |
+  | zero signed code | t = 0, u = 255 | contributes ½·D_k; the tanh neutral, not the expression neutral, so never a default for a missing coefficient |
+  | polarity | sign of t | says which side of ½ the score is; direction comes only from c_k |
+  | NEVER_TOUCHED | !P ∧ M = 0 | excluded, never 0 or ½; carried absent in a presence mask that travels with the result |
+
+  A fifth, structural zero: i ∉ supp(D_k).
+- **Drift falsifier for shape (b):**
+  - Keep A_i exact and update it only by integer deltas.
+  - On a seeded random walk (saturations, sign crossings, NEVER_TOUCHED gaps), the incremental A must equal a from-scratch fold bit for bit every frame.
+  - After a return to all t = −255, the output must equal canonical exactly.
+  - Can-fire control: a per-step-rounding variant must drift on the same walk.
+  - Shape (c) is stateless; its falsifier is history independence.
+
+**3. Shape (c) already exists in f32 in Myth.**
+- `morphing.wgsl:18-46, :94-124` folds only the packed active (index, weight) pairs in the vertex shader (VERIFIED, read).
+  - Deltas are resident and target-major: the fetch is (target·vertex_count + vertex)·3.
+  - Nothing is written to a deformed store.
+  - "Active" means present in the packed list, not changed since the last frame. In the coded analogue that is u ≠ 0 and present.
+  - The 2,064 B of weights per frame (`mesh.rs:90-114`) is CLAIMED.
+- **Native analogue (described, not proposed):**
+  - The basis is source-owned, target-major SoA lanes with Codec9 planes.
+  - It is lent by `borrow_all_present_bound` (`lane.rs:758-769`) and read sparsely through `borrow_all_at` (positions held by the caller under a frame witness, `:862-879`) or `borrow_all_selected_present_bound` (`:884-`). VERIFIED.
+  - Evaluation goes into caller-owned execution scratch (reconciled G1: ALU state, never a result).
+  - It adds no deformed store, no new owner, no mutable DR API and no memory planner.
+- **Gaps:**
+  - A law lane cannot carry the fold: a law is "affine over keys, not over signed magnitudes" (VERIFIED `lane.rs:798-807`), so this is an executor fold.
+  - `TileLocalFrame` / `I16LocalTile` exist only as plan text.
+
+**4. Lighting is not reconstruction.**
+- splat3d EWA has no lighting term: its colour is SH radiance at the view direction (VERIFIED `project.rs:590-602`).
+- BodyHelix Gouraud is a pure shade law from the decoded normal.
+- **Reconciled with the framing above:** Gouraud triangles and EWA splats remain two coverage realizations of one coded record. The shade law is orthogonal to coverage. EWA coverage × resident appearance × a Signed360 shade law is one coherent composition, with every law over the same record.
+- A shade law must name the codec it consumes: `splat3d/helix_orient.rs` is the older codec that BodyHelix refuses to read as Signed360.
+
+**5. Requirements from ranges and gates.**
+- **t:** the LSB is 1/510 and half an LSB is 0.00098, about 10× under the 0.01 gate. The upstream 0.033–0.054 error binds.
+- **Coefficient error in the deformation:** ≤ Σ max|D_k|/1020; it does not bind.
+- **Displacement width w_d:** needs a registered deformation gate (a candidate is one derived from the landmark gate) and a real basis.
+- **Must be measured first:** a basis and its support, a registered gate, simultaneous-active statistics, and the tanh-branch widths.
+
 ## Open
 
+- **Branch:** whether activations are linear Codec9 or tanh-domain codes (EXO-630); no width so far discriminates.
+- **Gate and basis:** a registered deformation gate and the source of a displacement basis; presence-mask transport with the fold result.
 - **Main open question:** whether a fully coded path keeps task-level and visual precision end to end. Every width so far codes one layer or op class while the rest runs in f64; none has been composed on integer arithmetic.
 - **Calibration:** the headroom and scale rule, which must become a compile-time `Calibration`.
 - **Wide lanes:** how lanes wider than 9 bits are realized.
