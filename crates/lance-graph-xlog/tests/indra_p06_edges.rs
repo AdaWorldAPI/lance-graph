@@ -153,7 +153,6 @@ enum NoEdge {
     Conversion,
     FewerThanTwoAgents,
     Ungrounded,
-    OverCap,
 }
 
 /// Upstream's reading, reproduced: the parity adapter.
