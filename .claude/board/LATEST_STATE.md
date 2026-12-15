@@ -1,3 +1,9 @@
+## 2026-12-15 — dir-sim-lance and dir-rmap-probe resolve OGAR from its git URL (merged #2402)
+
+### Current Contract Inventory — net delta
+
+- No type or field changed. Manifests: `lance-graph-dir-sim-lance` and `dir-rmap-probe` no longer `[patch]` OGAR onto the `../../../OGAR` sibling; every OGAR crate resolves from its git URL (`main`), as in `lance-graph-dir-sim` since #2388. Their ndarray (and dir-rmap-probe's contract) patches stay. The `dir-sim persist` and `dir-rmap probe` workflows no longer check out OGAR.
+
 ## 2026-12-15 — dir-sim: `clippy --all-targets` clean (merged #2398)
 
 ### Current Contract Inventory — net delta
