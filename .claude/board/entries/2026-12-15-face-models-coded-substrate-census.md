@@ -194,11 +194,65 @@ On the tanh branch, conv accumulation needs a tanh-code → linear-integer LUT8 
 - **t:** the LSB is 1/510 and half an LSB is 0.00098, about 10× under the 0.01 gate. The upstream 0.033–0.054 error binds.
 - **Coefficient error in the deformation:** ≤ Σ max|D_k|/1020; it does not bind.
 - **Displacement width w_d:** needs a registered deformation gate (a candidate is one derived from the landmark gate) and a real basis.
-- **Must be measured first:** a basis and its support, a registered gate, simultaneous-active statistics, and the tanh-branch widths.
+- **Must be measured first:** a basis and its support, a registered gate, simultaneous-active statistics, and the tanh-branch widths (the stem is measured below).
+
+## Measured: tanh-branch widths on the landmark stem (2026-12-15)
+
+**Setup.**
+- **Ops:** the 14 stem convs (ops 2–60) and the four stem PReLU / ADD ops (4, 18, 16, 29), coded one op at a time; the rest of the graph runs in exact f64.
+- **Faces, calibration, gate:** as the earlier stem rows. Calibration on images 0–29; 65 held-out faces. Gate: every face mean ≤ 0.5 px and max ≤ 2 px over a 256-px crop.
+- **tanh code:**
+  - c = round(L·tanh(x/σ)), with σ = r·max|x| over the calibration crops.
+  - Decoded through the calibrated table D[c] = σ·atanh(c/L). The saturating code decodes to the top bucket's midpoint, a choice made in the probe.
+  - No value is clipped.
+- **Arms compared:**
+  - linear Codec9 at the same width (H 1.0);
+  - the tanh code mapped by a table to a linear integer of B = A+2 or A+3 bits, which is the operand a conv accumulator would read.
+- **What is coded:** convs code their activation input. PReLU / ADD code both inputs and the output, since a LUT[a,b] result is itself a tanh code.
+- **Held exact:** weights, α and bias. This isolates the activation domain, so these rows are not comparable to the earlier PmMac rows, which also coded weights.
+- Scratch probe; nothing implemented.
+
+**Results** (narrowest passing width A, among 9–14 bits; per-σ sweeps r ∈ {1/8, 1/4, 1/2, 1, 2}):
+
+| op | linear | tanh r=¼ | tanh r=½ | best tanh | tanh→linear operand B (r=¼, best of +2/+3) |
+|---|---|---|---|---|---|
+| conv 2 | 9 | 12 | 9 | 9 | 14 |
+| conv 7 | 14 | 12 | 13 | 11 | 15 |
+| conv 12 | 10 | 11 | 10 | 10 | 13 |
+| conv 15 | 10 | 9 | 9 | 9 | 12 |
+| conv 21 | 14 | 12 | 13 | 12 | 15 |
+| conv 25 | 12 | 10 | 11 | 10 | 13 |
+| conv 28 | 12 | 10 | 10 | 10 | 12 |
+| conv 34 | 12 | 10 | 11 | 10 | 13 |
+| conv 38 | 12 | 10 | 11 | 10 | 12 |
+| conv 41 | 11 | 9 | 10 | 9 | 11 |
+| conv 47 | 11 | 10 | 11 | 10 | 12 |
+| conv 51 | 9 | 9 | 9 | 9 | 11 |
+| conv 54 | 9 | 9 | 9 | 9 | 11 |
+| conv 60 | 10 | 9 | 9 | 9 | 11 |
+| PReLU 4 | 14 | 12 | 13 | 12 | (no linear operand needed) |
+| ADD 16 | 14 | 13 | 13 | 13 | (no linear operand needed) |
+| PReLU 18 | none ≤ 14 | 12 | 14 | 12 | (no linear operand needed) |
+| ADD 29 | 14 | 12 | 13 | 12 | (no linear operand needed) |
+
+**Reading (MEASURED unless marked):**
+- **One fixed σ = ¼·max|x| passes every one of the 18 ops at ≤ 13 bits.** Linear passes 17 at ≤ 14 bits, and PReLU 18 at none up to 14.
+  - This linear PReLU 18 row codes the output too. The earlier stem row (inputs only) passed at 14.
+  - The hard ops gain 1–2 bits: conv 7 and 21 go 14 → 12, the four PReLU / ADD ops 14+ → 12–13.
+  - "Best tanh" picks σ per op on the same 65 faces, so it is optimistic. The fixed-σ column is the fair claim.
+- **σ matters.** r = ⅛ fails 9 of 18 ops by 14 bits, and r = 2 fails 6. r = 1 behaves like linear, as the tanh is near-linear over the range.
+  - Conv 2 is the exception: at r = ¼ it needs 12 bits against linear 9. Its input is the image, whose values are not concentrated near zero.
+- **The storage width shrinks; the conv operand width does not.** A conv accumulates linear integers, so the tanh code must go through the table map first.
+  - That operand needs B = A+2 to A+3 bits. On the hard convs 7 and 21 it is 15 bits, one more than linear's 14.
+  - So on the stem, the tanh branch narrows what is stored and moved, not the PmMac operand.
+- **LUT[a,b] size (computed, not measured).** On the tanh branch, the four stem PReLU / ADD ops need 12–13-bit codes. A LUT[a,b] over two 12-bit codes has 2^24 entries (about 32 MiB at u16 per entry), and 2^26 at 13 bits. Today's lut9 stops at 9 bits (2^18). At these widths a binary table is not practical; the realization of those ops on the tanh branch is OPEN.
+- **Can-fire / stay-silent:**
+  - The identity substitution reproduces f64 exactly.
+  - Every op fails the gate at its narrow end on some arm, so the gate discriminates.
 
 ## Open
 
-- **Branch:** whether activations are linear Codec9 or tanh-domain codes (EXO-630); no width so far discriminates.
+- **Branch:** whether activations are linear Codec9 or tanh-domain codes (EXO-630). On the stem (measured above), the tanh code with σ = ¼·max narrows storage by up to 2 bits on the hard ops, but not the conv operand. Binary ops on 12–13-bit tanh codes have no practical LUT[a,b]. Not measured: the rest of the landmark model, the detector, Blendshape, and composed (all-ops-coded) paths.
 - **Gate and basis:** a registered deformation gate and the source of a displacement basis; presence-mask transport with the fold result.
 - **Main open question:** whether a fully coded path keeps task-level and visual precision end to end. Every width so far codes one layer or op class while the rest runs in f64; none has been composed on integer arithmetic.
 - **Calibration:** the headroom and scale rule, which must become a compile-time `Calibration`.
