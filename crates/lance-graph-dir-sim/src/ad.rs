@@ -49,6 +49,9 @@ pub enum Origin {
     /// Read from the cloud with no on-premises location; placed under
     /// [`SYNTHETIC_OU`].
     Synthetic,
+    /// Read from the cloud, located at its native `onPremisesDistinguishedName`
+    /// but not synchronized (`GraphObservation::native`).
+    Native,
     /// Created by a simulation; not observed anywhere.
     Simulated,
 }
@@ -60,6 +63,7 @@ impl Origin {
             Self::Observed => "observed",
             Self::Mirrored => "mirrored",
             Self::Synthetic => "synthetic",
+            Self::Native => "native",
             Self::Simulated => "simulated",
         }
     }
@@ -71,10 +75,13 @@ pub enum Source<'a> {
     /// An AD observation (`observe::from_ad`).
     Ad,
     /// A cloud observation (`observe::from_graph`), with the users it placed
-    /// synthetically (`GraphObservation::synthetic`, sorted).
+    /// synthetically (`GraphObservation::synthetic`, sorted) and at a native
+    /// DN without synchronization (`GraphObservation::native`, sorted).
     Cloud {
         /// The synthetically placed users.
         synthetic: &'a [Guid128],
+        /// The users at a native DN that are not synchronized.
+        native: &'a [Guid128],
     },
 }
 
@@ -227,9 +234,9 @@ pub fn project(
         .map(|r| format!("DC={}", escape_rdn_value(&r.value)))
         .collect::<Vec<_>>()
         .join(",");
-    let (cloud, synthetic) = match source {
-        Source::Ad => (false, &[][..]),
-        Source::Cloud { synthetic } => (true, synthetic),
+    let (cloud, synthetic, native) = match source {
+        Source::Ad => (false, &[][..], &[][..]),
+        Source::Cloud { synthetic, native } => (true, synthetic, native),
     };
     let base_origin = if cloud {
         Origin::Mirrored
@@ -242,6 +249,8 @@ pub fn project(
             Origin::Simulated
         } else if cloud && synthetic.binary_search(g).is_ok() {
             Origin::Synthetic
+        } else if cloud && native.binary_search(g).is_ok() {
+            Origin::Native
         } else {
             base_origin
         }

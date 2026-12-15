@@ -1,6 +1,7 @@
 //! Entra users read through Graph, shown as an Active Directory emulation:
-//! a synchronized user is mirrored at its on-premises OU, a cloud-only user
-//! is placed under the synthetic container.
+//! a synchronized user is mirrored at its on-premises OU, a user with a native
+//! DN but no sync flag is placed there as native, a cloud-only user without a
+//! DN is placed under the synthetic container.
 
 use lance_graph_dir_sim::observe::{from_graph, ObserveError, SYNTHETIC_OU};
 use ogar_dir_core::{DirectoryScope, Dn128, Guid128, OuDictionary, ValuePool};
@@ -28,8 +29,7 @@ fn ingest(
         .records
 }
 
-const HYBRID_DN: &str =
-    r#","onPremisesDistinguishedName":"CN=Erika,OU=Exchange,OU=Infrastructure,DC=example,DC=de""#;
+const HYBRID_DN: &str = r#","onPremisesSyncEnabled":true,"onPremisesDistinguishedName":"CN=Erika,OU=Exchange,OU=Infrastructure,DC=example,DC=de""#;
 
 #[test]
 fn a_synchronized_user_is_mirrored_and_a_cloud_only_user_is_synthetic() {
@@ -50,6 +50,10 @@ fn a_synchronized_user_is_mirrored_and_a_cloud_only_user_is_synthetic() {
     );
     let out = from_graph(DirectoryScope(g(TENANT)), &recs, &[], &pool, &mut dict).unwrap();
     assert_eq!(out.synthetic, vec![g(CLOUD)]);
+    assert!(
+        out.native.is_empty(),
+        "a synchronized user is mirrored, not native"
+    );
     let node = |id| {
         &out.observation
             .nodes
@@ -100,7 +104,7 @@ fn a_mirrored_user_inside_the_synthetic_container_is_refused() {
     let mut dict = OuDictionary::new();
     let mut pool = ValuePool::new();
     let dn = format!(
-        r#","onPremisesDistinguishedName":"CN=x,OU=Sub,OU={SYNTHETIC_OU},DC=example,DC=de""#
+        r#","onPremisesSyncEnabled":true,"onPremisesDistinguishedName":"CN=x,OU=Sub,OU={SYNTHETIC_OU},DC=example,DC=de""#
     );
     let recs = ingest(&[user(HYBRID, &dn)], &mut dict, &mut pool);
     assert_eq!(
@@ -116,13 +120,86 @@ fn an_unencoded_on_premises_dn_is_refused_not_made_synthetic() {
     let mut dict = OuDictionary::new();
     let mut pool = ValuePool::new();
     let recs = ingest(
-        &[user(HYBRID, r#","onPremisesDistinguishedName":"not a dn""#)],
+        &[user(
+            HYBRID,
+            r#","onPremisesSyncEnabled":true,"onPremisesDistinguishedName":"not a dn""#,
+        )],
         &mut dict,
         &mut pool,
     );
     assert_eq!(
         from_graph(DirectoryScope(g(TENANT)), &recs, &[], &pool, &mut dict).unwrap_err(),
         ObserveError::UnplacedMirror { node: g(HYBRID) }
+    );
+}
+
+const ENDED: &str = "7a3c9e11-2b44-4c6d-9e8f-0123456789ad";
+const LAB: &str = "7a3c9e11-2b44-4c6d-9e8f-0123456789ae";
+
+// A DN is location evidence, not proof of synchronization: users that carry a
+// native onPremisesDistinguishedName without onPremisesSyncEnabled true (sync
+// ended, or never synced with the attribute set through Graph) are placed at
+// that DN's OU path and reported as native, never as mirrored.
+#[test]
+fn a_native_dn_without_the_sync_flag_is_placed_but_not_mirrored() {
+    let mut dict = OuDictionary::new();
+    let mut pool = ValuePool::new();
+    let dn = |cn: &str| {
+        format!(
+            r#","onPremisesDistinguishedName":"CN={cn},OU=Exchange,OU=Infrastructure,DC=example,DC=de""#
+        )
+    };
+    let recs = ingest(
+        &[
+            user(HYBRID, HYBRID_DN),
+            user(
+                ENDED,
+                &format!(r#"{},"onPremisesSyncEnabled":false"#, dn("ended")),
+            ),
+            user(
+                LAB,
+                &format!(r#"{},"onPremisesSyncEnabled":null"#, dn("lab")),
+            ),
+            user(CLOUD, ""),
+        ],
+        &mut dict,
+        &mut pool,
+    );
+    let out = from_graph(DirectoryScope(g(TENANT)), &recs, &[], &pool, &mut dict).unwrap();
+    // Fires on both non-synchronized DN users, stays silent on the synced one
+    // and on the DN-less cloud user.
+    assert_eq!(out.native, vec![g(HYBRID), g(ENDED), g(LAB)][1..].to_vec());
+    assert_eq!(out.synthetic, vec![g(CLOUD)]);
+    let at = |id| {
+        out.observation
+            .nodes
+            .iter()
+            .find(|(n, _)| *n == g(id))
+            .unwrap()
+            .1
+            .dn
+    };
+    let ou = Dn128::from_ou_hhtl(&dict.intern(&["Infrastructure", "Exchange"]).unwrap()).unwrap();
+    for id in [HYBRID, ENDED, LAB] {
+        assert_eq!(at(id), Some(ou), "placed at the native DN's OU path");
+    }
+}
+
+// A native DN that cannot be encoded is refused like a synchronized one: it
+// has an on-premises location, so it is never demoted to the synthetic
+// container.
+#[test]
+fn an_unencoded_native_dn_is_refused_not_made_synthetic() {
+    let mut dict = OuDictionary::new();
+    let mut pool = ValuePool::new();
+    let recs = ingest(
+        &[user(LAB, r#","onPremisesDistinguishedName":"not a dn""#)],
+        &mut dict,
+        &mut pool,
+    );
+    assert_eq!(
+        from_graph(DirectoryScope(g(TENANT)), &recs, &[], &pool, &mut dict).unwrap_err(),
+        ObserveError::UnplacedMirror { node: g(LAB) }
     );
 }
 
@@ -157,6 +234,7 @@ fn mailbox_records_are_not_observed_as_users() {
     let out = from_graph(DirectoryScope(g(TENANT)), &[mbx], &[], &pool, &mut dict).unwrap();
     assert!(out.observation.nodes.is_empty());
     assert!(out.synthetic.is_empty());
+    assert!(out.native.is_empty());
 }
 
 const SEC: &str = "a1a1a1a1-0000-4000-8000-000000000001";
