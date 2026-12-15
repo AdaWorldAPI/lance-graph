@@ -1,3 +1,18 @@
+## D-DT64-XB: cross-basis reads, branch lenses and relation paths (2026-12-15)
+
+Plan: `.claude/plans/dt64-cross-basis-reads-v1.md`. Linear: EXO-619, EXO-634 (owner decisions).
+
+| D-id | Deliverable | Status |
+|---|---|---|
+| D-DT64-XB-0 | Design: branch lens `0xBBAA`, `Touch` on `MethodBinding`, reverse trigger lookup, RBAC by full classid, consumer resolver | In PR (docs only) |
+| D-DT64-XB-1 | Contract: `branch_classid`, `classid_branch`, `is_branch_lens`, OGAR mirror and drift test | Queued |
+| D-DT64-XB-2 | DT64: a branch basis read by full classid (`lens_fields`), never page 1 | Queued |
+| D-DT64-XB-3 | DT64: `MethodBinding::touches`, validation per final basis, literal migration | Queued |
+| D-DT64-XB-4 | DT64: `methods_triggered_by(basis, field)` across classes | Queued |
+| D-DT64-XB-5 | ogar-rbac: `field_mask_for(role, classid)`, page-1-compatible default | Queued |
+| D-DT64-XB-6 | OGAR converter: consumer `BasisResolver`, default reproduces today | Queued |
+| D-DT64-XB-7 | odoo-rs: page-2 `CodebookPage`, resolver, census re-measured | Queued |
+
 ## D-XLOG-NARY: n-ary relations as key lanes under a Cartesian law (2026-12-13)
 
 Plan: `.claude/plans/xlog-nary-dr-presence-v1.md` (merged #2361). Linear: EXO-377 (W4).
