@@ -133,11 +133,29 @@ pub fn compare9(a: &[f64], b: &[f64], table: &[u8; 256]) -> Agreement {
         .iter()
         .filter(|v| v.is_finite())
         .fold(0f64, |m, v| m.max(v.abs()));
-    let scale = if max > 0.0 { max / 255.0 } else { 1.0 };
-    let (la, lb) = (
-        Lanes9::encode(a, scale).mapped(table),
-        Lanes9::encode(b, scale).mapped(table),
-    );
+    // A subnormal `max` would make `max / 255` underflow (to 0, or to a
+    // subnormal that loses bits): every nonzero value would then saturate and
+    // different vectors would read as equal. Lift both vectors by an exact
+    // power of two first; the codes are scale-invariant, so nothing else
+    // changes. (Codex P2 on #2387.)
+    let lift = if max > 0.0 && !(max / 255.0).is_normal() {
+        2f64.powi(600)
+    } else {
+        1.0
+    };
+    let scale = if max > 0.0 { max * lift / 255.0 } else { 1.0 };
+    let lifted = |x: &[f64]| -> Vec<f64> { x.iter().map(|v| v * lift).collect() };
+    let (la, lb) = if lift == 1.0 {
+        (
+            Lanes9::encode(a, scale).mapped(table),
+            Lanes9::encode(b, scale).mapped(table),
+        )
+    } else {
+        (
+            Lanes9::encode(&lifted(a), scale).mapped(table),
+            Lanes9::encode(&lifted(b), scale).mapped(table),
+        )
+    };
     let (mut n, mut untouched, mut equal, mut max_diff) = (0usize, 0usize, 0usize, 0u32);
     let (mut sa, mut sb, mut saa, mut sbb, mut sab) = (0f64, 0f64, 0f64, 0f64, 0f64);
     for i in 0..a.len() {
@@ -319,5 +337,32 @@ mod tests {
         // An all-infinite reference keeps a finite scale.
         let a = compare9(&[1.0], &[inf], &identity_table());
         assert_eq!(a.equal, 0);
+    }
+
+    #[test]
+    fn a_subnormal_reference_keeps_its_magnitudes() {
+        // Codex P2 on #2387: max/255 underflowed to 0, every value saturated,
+        // and swapped subnormal vectors read as equal.
+        let (lo, hi) = (5e-324, 1e-323);
+        for t in [identity_table(), sqrt_table()] {
+            let a = compare9(&[hi, lo], &[lo, hi], &t);
+            assert_eq!(a.lanes, 2);
+            assert!(a.equal < 2 && a.max_code_diff > 0, "{a:?}");
+            // Can stay silent: identical subnormal vectors agree.
+            let a = compare9(&[hi, lo, -lo], &[hi, lo, -lo], &t);
+            assert_eq!((a.equal, a.max_code_diff), (3, 0));
+        }
+        // The lifted codes equal the codes of the same vectors at normal scale.
+        let s = 2f64.powi(600);
+        let small = compare9(&[1e-310, 3e-310], &[2e-310, 3e-310], &identity_table());
+        let big = compare9(
+            &[1e-310 * s, 3e-310 * s],
+            &[2e-310 * s, 3e-310 * s],
+            &identity_table(),
+        );
+        assert_eq!(
+            (small.equal, small.max_code_diff),
+            (big.equal, big.max_code_diff)
+        );
     }
 }
