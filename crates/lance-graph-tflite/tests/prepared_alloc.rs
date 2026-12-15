@@ -22,12 +22,11 @@
 //! ```
 
 use std::alloc::{GlobalAlloc, Layout, System};
-use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicIsize, AtomicUsize, Ordering::Relaxed};
 
 use lance_graph_tflite::exec::{Hook, Prepared, Reference, Site};
 use lance_graph_tflite::kernels::{Config, Rounding};
-use lance_graph_tflite::model::{decode, DType, Op};
+use lance_graph_tflite::model::{decode, Builtin, DType, Op};
 use lance_graph_tflite::value::{Data, Value};
 
 struct Counting;
@@ -65,19 +64,35 @@ unsafe impl GlobalAlloc for Counting {
 static A: Counting = Counting;
 
 /// Attributes allocation deltas to operator types between `observe` calls.
-#[derive(Default)]
+///
+/// Counters in a fixed register indexed by the builtin's position (its
+/// declaration index, the order of `Builtin::ALL`): no map, no name keys, no
+/// allocation. A name is read only when the register is printed.
 struct ByOp {
     last: (usize, usize),
-    per: BTreeMap<String, (usize, usize, usize)>, // sites, allocations, bytes
+    sites: [usize; Builtin::ALL.len()],
+    allocs: [usize; Builtin::ALL.len()],
+    bytes: [usize; Builtin::ALL.len()],
+}
+
+impl ByOp {
+    fn new(c0: usize, b0: usize) -> Self {
+        ByOp {
+            last: (c0, b0),
+            sites: [0; Builtin::ALL.len()],
+            allocs: [0; Builtin::ALL.len()],
+            bytes: [0; Builtin::ALL.len()],
+        }
+    }
 }
 
 impl Hook for ByOp {
     fn observe(&mut self, _site: Site, op: &Op, _outs: &[Value]) {
         let now = (CALLS.load(Relaxed), BYTES.load(Relaxed));
-        let e = self.per.entry(format!("{:?}", op.op)).or_default();
-        e.0 += 1;
-        e.1 += now.0 - self.last.0;
-        e.2 += now.1 - self.last.1;
+        let i = op.op as usize;
+        self.sites[i] += 1;
+        self.allocs[i] += now.0 - self.last.0;
+        self.bytes[i] += now.1 - self.last.1;
         self.last = (CALLS.load(Relaxed), BYTES.load(Relaxed));
     }
 }
@@ -111,24 +126,21 @@ fn report_heap_behaviour_of_one_infer() {
                 .collect()
         };
         // warm-up
-        drop(p.infer(inputs(), &mut ByOp::default()).expect("infer"));
-        // Retained, in its own pass with the non-allocating `Reference` hook (the
-        // attributing hook's map would otherwise count as retained). Measured from
-        // before the inputs exist: `infer` consumes and frees them (data, shape
-        // vectors and the outer `Vec`), so live heap after the call minus this
-        // baseline is what the call leaves behind.
-        let l_pre = LIVE.load(Relaxed);
         drop(p.infer(inputs(), &mut Reference).expect("infer"));
-        let retained = LIVE.load(Relaxed) - l_pre;
+        // Retained is measured from before the inputs exist: `infer` consumes and
+        // frees them (data, shape vectors and the outer `Vec`), so live heap after
+        // the call minus this baseline is what the call leaves behind. The hook's
+        // register lives on the stack, so it allocates nothing and is not counted.
+        let l_pre = LIVE.load(Relaxed);
         let ins = inputs(); // built outside the traffic and peak window
-        let mut hook = ByOp::default();
         let (c0, b0, l0) = (CALLS.load(Relaxed), BYTES.load(Relaxed), LIVE.load(Relaxed));
+        let mut hook = ByOp::new(c0, b0);
         PEAK.store(l0, Relaxed);
-        hook.last = (c0, b0);
         let outs = p.infer(ins, &mut hook).expect("infer");
         let peak = PEAK.load(Relaxed) - l0;
         drop(outs);
-        let (c1, b1) = (CALLS.load(Relaxed), BYTES.load(Relaxed));
+        let (c1, b1, l1) = (CALLS.load(Relaxed), BYTES.load(Relaxed), LIVE.load(Relaxed));
+        let retained = l1 - l_pre;
         let name = std::path::Path::new(path)
             .file_name()
             .unwrap()
@@ -142,12 +154,17 @@ fn report_heap_behaviour_of_one_infer() {
             mb(peak.max(0) as usize),
             retained
         );
-        let mut rows: Vec<_> = hook.per.into_iter().collect();
-        rows.sort_by_key(|r| std::cmp::Reverse(r.1 .2));
-        for (op, (sites, n, by)) in rows {
+        // Read the register in its own order; the name is resolved here only.
+        for (i, op) in Builtin::ALL.iter().enumerate() {
+            if hook.sites[i] == 0 {
+                continue;
+            }
             println!(
-                "  {op:<18} {sites:>4} sites  {n:>6} allocations  {:>8.2} MB",
-                mb(by)
+                "  {:<18} {:>4} sites  {:>6} allocations  {:>8.2} MB",
+                format!("{op:?}"),
+                hook.sites[i],
+                hook.allocs[i],
+                mb(hook.bytes[i])
             );
         }
     }

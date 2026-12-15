@@ -38,7 +38,7 @@
 - **Coordinate reinterpretation:** Reshape, Transpose, StridedSlice, Pad (a boundary test inside the fold) and Concatenation (writes into sub-ranges).
 - **Law-derived:** Logistic (`sigmoid_f32` or an admitted LUT) and constant Dequantize (`cast_f16_to_f32` at prepare). `LawProgram` is integer-affine only (`lane_law.rs:17-27`).
 
-**Under native strided folds:** G1, G4 and G5 are not DR gaps. G2 is not one for content writes; only the residual G2′ stays open. G3 narrows to registered-DO dispatch plus missing ndarray f32 primitives and parity work, which are ndarray gaps, not DR gaps. Strided versus GEMM is unmeasured on these models. The #2417 FaceMesh measurement (4,047 allocations, 116.5 MB) remains the falsifier.
+**Under native strided folds:** G1, G4 and G5 are not DR gaps. G2 is not one for content writes; only the residual G2′ stays open. G3 narrows to registered-DO dispatch plus missing ndarray f32 primitives and parity work, which are ndarray gaps, not DR gaps. Strided versus GEMM is unmeasured on these models. The #2417 FaceMesh measurement (3,575 allocations, 116.5 MB) remains the falsifier.
 
 **Intermediates (working model, not measured):**
 - **Must exist:** the outputs of a fold or contraction that feeds another fold, reductions that are broadcast again later, and tensors consumed at a different geometry. Owner: execution-side caller scratch, sized once and reused ("ALU state, never a result", `exec.rs:1358-1360`).

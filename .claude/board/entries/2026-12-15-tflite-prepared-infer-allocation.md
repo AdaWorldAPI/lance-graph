@@ -12,11 +12,15 @@ The first measurement came from a face-specific facade (`FaceDetector`, `FaceMes
   - **allocation count:** `alloc` + `realloc` calls;
   - **cumulative bytes:** bytes requested by those calls (allocation traffic);
   - **peak live:** highest live heap above the pre-call baseline;
-  - **retained:** live heap after the call (outputs dropped) minus live heap before the inputs were built, since `infer` consumes and frees them (data, shape vectors and the outer `Vec`). Measured in its own pass with the non-allocating `Reference` hook.
-  - **Corrected twice after review on 2026-12-15:**
-    - The first version added back only the input data bytes.
-    - The second still counted the attributing hook's map, so the 0.6–1.9 KB once reported here was that map, never the interpreter.
+  - **retained:** live heap after the call (outputs dropped) minus live heap before the inputs were built, since `infer` consumes and frees them (data, shape vectors and the outer `Vec`).
 - Per operator type: an observing `Hook` (no kernel replaced) takes the counter delta between consecutive `observe` calls. The first operator also carries the interpreter's set-up allocations.
+  - The deltas land in a fixed register indexed by the builtin's position: three `[usize; 33]` arrays on the stack. There is no map, no name key and no allocation; a name is resolved only when printing.
+  - Because the hook allocates nothing, all four totals are the interpreter's own.
+- **Corrected after review on 2026-12-15:**
+  - The first version keyed the deltas in a `BTreeMap` by a formatted name string. That is serialization, not the register shape (#2160 / #2332, which #2345 applies).
+  - Its allocations were counted in the totals: one string per operator site, plus map nodes. The counts were inflated by 165 / 472 / 185, and retained read 0.6–1.9 KB.
+  - An intermediate version also under-counted retained by adding back only the input data bytes.
+  - The per-operator rows were never affected, because the hook's allocations fell outside the measured deltas.
 - Lane: `Config::parity(Rounding::Double)` (LiteRT `BUILTIN_REF` float, the oracle lane). One warm-up call, then the measured call. Two runs, identical numbers.
 - Witness models: the three face_landmarker float16/1 members (SHA-256 `b4578f35…`, `c7d54204…`, `4f36dded…`). They are conformance witnesses, not an API.
 
@@ -24,9 +28,9 @@ The first measurement came from a face-specific facade (`FaceDetector`, `FaceMes
 
 | model | operators | allocations | cumulative | peak live | retained |
 |---|---|---|---|---|---|
-| detector | 164 | 1,382 | 18.0 MB | 10.2 MB | 0 B |
-| FaceMesh V2 | 471 | 4,047 | 116.5 MB | 50.3 MB | 0 B |
-| Blendshape V2 | 182 | 1,859 | 10.7 MB | 4.4 MB | 0 B |
+| detector | 164 | 1,217 | 18.0 MB | 10.2 MB | 0 B |
+| FaceMesh V2 | 471 | 3,575 | 116.5 MB | 50.3 MB | 0 B |
+| Blendshape V2 | 182 | 1,674 | 10.7 MB | 4.4 MB | 0 B |
 
 By operator type (sites / allocations / cumulative):
 
@@ -34,14 +38,14 @@ By operator type (sites / allocations / cumulative):
 - **FaceMesh V2:** **Add 34 / 408 / 45.00 MB · Prelu 69 / 690 / 43.66 MB** · Conv2d 72 / 432 / 14.58 MB · **Dequantize 251 / 1,758 / 7.32 MB** · DepthwiseConv2d 34 / 204 / 4.51 MB · Pad, MaxPool2d, Reshape, Logistic ≤ 0.9 MB.
 - **Blendshape V2:** Mul 26 / 311 / 3.00 MB · Dequantize 49 / 341 / 2.72 MB · Add 24 / 280 / 2.01 MB · SquaredDifference 8 / 112 / 1.20 MB · Conv2d 19 / 114 / 1.02 MB · Transpose 10 / 110 / 0.61 MB · the rest ≤ 0.1 MB.
 
-The earlier facade figures (1,220 / 18.2 MB, 3,580 / 117.3 MB, 1,677 / 10.7 MB) measured a different window: they included the facade's input and output copies and excluded allocations made before the first observe. They agree in magnitude.
+The earlier facade figures (1,220 / 18.2 MB, 3,580 / 117.3 MB, 1,677 / 10.7 MB) measured a different window: they included the facade's input and output copies and excluded allocations made before the first observe. They are within 0.3 % of the corrected counts.
 
 ## Reading
 
 - **This is traffic, not a leak:** retained is 0 B per call; peak live is 41–57 % of the cumulative bytes.
 - **Elementwise ops dominate the large model:** in FaceMesh V2, Add and Prelu make 76 % of the bytes (88.7 of 116.5 MB), roughly 1.3 MB per Add site and 0.6 MB per Prelu site, with 6–12 allocations per site.
 - **Dequantize runs on every call in the parity lane:** 74 / 251 / 49 sites re-widen FP16 constants each inference (0.65 / 7.32 / 2.72 MB). Its result is constant per model. `exec.rs` folds these at prepare time only for the improved lanes.
-- **Extrapolation, not measured:** the three models together make 7,288 allocations and 145.2 MB per pass. At 60 passes per second that would be about 437,000 allocations and 8.7 GB of allocation traffic per second.
+- **Extrapolation, not measured:** the three models together make 6,466 allocations and 145.2 MB per pass. At 60 passes per second that would be about 388,000 allocations and 8.7 GB of allocation traffic per second.
 
 ## Where the traffic comes from, and what existing surfaces cover it
 
