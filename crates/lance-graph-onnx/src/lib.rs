@@ -38,6 +38,13 @@
 //!   `Log`, `Sigmoid` and palette operations have no measured bound yet and
 //!   are not exported.
 //!
+//! - **Float network kernels** ([`nn`]): convolution, reductions, `Relu`,
+//!   `PRelu`, `Pad`, `MaxPool` and the f64-evaluated unary operators are the
+//!   one native method set shared by the ONNX and TFLite frontends. They are
+//!   slices plus an explicit layout, not graph nodes, and are written here
+//!   because `ndarray` has no NHWC/NCHW float convolution with bias, groups
+//!   and explicit padding, and no f64-accumulated float reduction.
+//!
 //! # Example
 //!
 //! ```
@@ -65,8 +72,10 @@ pub use ndarray::hpc::vml::vsabs as abs_f32;
 /// `Sqrt` (`float`). Alias of `ndarray::hpc::vml::vssqrt`.
 pub use ndarray::hpc::vml::vssqrt as sqrt_f32;
 
-/// ALIAS operators whose native kernel is within a measured ULP bound of the
-/// correctly rounded result, rather than exact.
+/// Operators whose result is within a stated ULP bound of the correctly
+/// rounded result, rather than exact: the ALIAS operators over native
+/// kernels with a measured bound, and the f64-evaluated float operators of
+/// [`nn`] (`Rsqrt`, `SquaredDifference`, `Sigmoid`) with their analytic one.
 ///
 /// The bound is relative to `f64` evaluation rounded once to `f32`. Special
 /// values are exact: `±0` keeps its sign, `NaN` stays `NaN`, and infinities
@@ -81,7 +90,13 @@ pub mod bounded {
     /// over all 2³² `f32` inputs (exhaustive, AVX-512; sampled on AVX2, the
     /// x86-64 baseline and NEON), odd, monotone and within `[-1, 1]`.
     pub use ndarray::hpc::vml::vstanh as tanh_f32;
+
+    pub use crate::nn_bounded::{logistic_f32, rsqrt_f32, squared_difference_f32};
 }
+
+pub mod compare;
+pub mod nn;
+mod nn_bounded;
 
 /// `Equal(X, T)`, scalar `T`. Alias of `ndarray::simd::eq_i32_to_mask`.
 pub use ndarray::simd::eq_i32_to_mask as equal_i32;
@@ -129,6 +144,39 @@ pub enum Refusal {
     /// The exact result does not fit `int32`. ONNX does not define integer
     /// overflow; this crate refuses instead of wrapping.
     OutOfDtypeRange(i64),
+    /// A float kernel in [`nn`] got a tensor of the wrong rank.
+    Rank {
+        what: &'static str,
+        expected: usize,
+        got: usize,
+    },
+    /// A float kernel in [`nn`] got a buffer whose length is not the product
+    /// of its stated shape.
+    Length {
+        what: &'static str,
+        expected: usize,
+        got: usize,
+    },
+    /// `group` does not divide the channel counts, or the filter's per-group
+    /// input channels do not match `channels / group`.
+    Group {
+        group: usize,
+        channels: usize,
+        filters: usize,
+        filter_channels: usize,
+    },
+    /// A stride, dilation, kernel extent or `group` of zero.
+    ZeroParameter(&'static str),
+    /// The padded input is smaller than one dilated window.
+    Window {
+        extent: usize,
+        padded: usize,
+        what: &'static str,
+    },
+    /// An axis outside `-rank..rank`.
+    AxisOutOfRange { axis: i64, rank: usize },
+    /// A mean over zero elements.
+    EmptyReduction,
 }
 
 // ── INLINE: element-wise float arithmetic with broadcasting ────────────────

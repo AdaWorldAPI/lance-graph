@@ -47,7 +47,7 @@ The direction's "never lose mantissa bits" means one thing for weights, an offli
 
 | op | purpose | realisation without float | roundings |
 |---|---|---|---|
-| input affine | detector `(p−127.5)/127.5`, landmarks `p/255`: affine of a **u8 pixel** (oracle assumption; the real value in TFLITE_METADATA is not decoded) | fold into conv #1's weights and bias offline; the pixel byte is the code (use `2p−255` for the half-integer offset) | 0 |
+| input affine | detector `(p−127.5)/127.5`, landmarks `p/255`: affine of a **u8 pixel**, confirmed by the decoded `TFLITE_METADATA` NormalizationOptions (P16, two runs) | fold into conv #1's weights and bias offline. Detector: the code is `c = 2p−255` at scale 1/255, so normalised 0 is the +0 code and SAME padding writes +0 lanes (row 10); padding with pixel 0 instead is wrong at the borders. Landmarks: mean 0, the pixel byte is the code | 0 |
 | DEQUANTIZE (74/251/49) | FP16 constant unpack: storage, not compute | offline cold bake to weight codes (Q1) | per Q1 |
 | CONV_2D, 1×1 dense | weighted sum | `Resident9::dot` (SM9 masked pair) → i32 + int32 bias → one requant into a Codec9 lane | 1 |
 | DEPTHWISE | per-channel spatial filter | `PmMac` element-wise over the taps, one shared scale per lane → requant | 1 |
@@ -87,20 +87,20 @@ Grades: `V` VERIFIED-IN-CODE, `C` CLAIMED, outside grades as given. Bridge verdi
 | 7 | PReLU as a per-sign multiplier epilogue | `mul_pm`, `lift_xor` (V); kernel ABSENT | TFLite activations.cc (SECTION-READ, Apache-2.0) | OPP | PASS in the fused form only | **PROBE** P7 |
 | 8 | residual ADD, one rounding | `add_sub_i8` (V, not resident) | TFLite add.h (SECTION-READ) | OPP | CONFLICT: TFLite rounds 3×; seam = exact-ratio common scale or fold into the consumer | **PROBE** P8 |
 | 9 | CONCAT / MAXPOOL shared scale | `max_pm` pool (V) | LiteRT spec (SECTION-READ) | OPP | MAXPOOL PASS; CONCAT seam = unify scales offline | **PROBE** (inside P8) |
-| 10 | PAD as +0 lanes | `codec9.rs:175-185` (V) | — | OPP | PASS; a memset would write the sentinel | **ADOPT-NOW** |
+| 10 | PAD as +0 lanes | `codec9.rs:175-185` (V) | — | OPP | PASS; a memset would write the sentinel. P16: with the centred input code, +0 padding is also what makes the conv #1 fold exact | **ADOPT-NOW** |
 | 11 | integer LayerNorm | `PowerSums` `simd_masking_ops.rs:2325-2386`, `jc::stats` `stats.rs:1240-1285`, `isqrt` `rolling_floor.rs:89-127` (V); integer rsqrt → multiplier ABSENT (`quantize_multiplier(f64)`, `simd_fixedpoint.rs:196`, V) | I-BERT 2101.01321, I-ViT 2207.01405 (SECTION-READ) | OPP | CONFLICT: SRDHM + shift rounds 2×; seam = correctly rounded a/√b | **PROBE** P11: the mechanism is ALREADY-HAVE (see the amendment below); only the table contents and the rounding count are open |
 | 12 | radius normalisation (blendshape entry) | as row 11 | — | OPP (collapses into 11) | as row 11 | **PROBE** P12 |
 | 13 | LOGISTIC score as a table | `lut9` W5, `lut_u8` W3 (V); int8 LOGISTIC ABSENT | TFLite LUTPopulate (SECTION-READ) | OPP | CONFLICT: requant then table = 2×; seam = boundary table in the accumulator domain | **PROBE** P13 |
 | 14 | decisions on codes (logit threshold, argmax); IoU by integer cross-multiply | `cmp_pm` `pm.rs:726-787` (V), not wired | Stevens/Krantz (SECONDHAND); BlazeFace 1907.05047 (READ-IN-FULL) | OPP | PASS | **ADOPT-NOW** |
 | 15 | regression heads exit as i32 accumulator + lens | resident conv always requants (V); exit ABSENT | LiteRT I/O (ABSTRACT-ONLY) | OPP | CONFLICT: allowed as a named terminal, read through a lens; an f32 buffer is oracle-only | **PROBE** P15 |
-| 16 | fold the input affine; decode TFLITE_METADATA | — | Jacob BN folding (SECTION-READ) | OPP | PASS, blocked on the decode | **PROBE** P16 |
+| 16 | fold the input affine; decode TFLITE_METADATA | — | Jacob BN folding (SECTION-READ) | OPP | PASS; the decode is done and matches (P16, two runs) | **ADOPT-NOW** (was PROBE P16; the fold is exact in code space with `c = 2p−255` and +0 padding) |
 | 17 | companded (tanh / μ-law) codes in the compute lane | PmMac shared-scale contract (V) | Miyashita 1603.01025 (SECTION-READ) | DROP | TRAP | **SKIP** (conflicts with the anchor) |
 | 18 | Fisher z / LUT distance as a comparison lane | helix `DistanceLut` (read in full) | PQ ADC (SECONDHAND) | DROP here | PASS out of graph | **SKIP** (not in these graphs) |
 | 19 | "LUT9 99 % / LUT8 84 %" | none | none | DROP as evidence | TRAP | **SKIP** as evidence; kill probe P19 |
 | 20 | task-metric gate on real faces with a naive-u8 floor | `run_f64` oracle (V); no face images | BlazeFace metric (READ-IN-FULL) | OPP (gate) | CONFLICT: licence and biometric data seam (below) | **PROBE** P20 (gates P3/P4/P5) |
 | 21 | published int8 face models as comparator | — | MediaPipe models page (SECTION-READ); Qualcomm card unread | WE | PASS, lead only | **PARK** |
 
-**Counts:** ADOPT-NOW 2 (10, 14) · ADOPT-AFTER-Q1 2 (1, 2) · PROBE 12 (3, 4, 5, 7, 8, 9, 11, 12, 13, 15, 16, 20) · PARK 2 (6, 21) · SKIP 3 (17, 18, 19). "ADOPT-NOW" here means firewall PASS and small; nothing is built until the operator chooses.
+**Counts:** ADOPT-NOW 3 (10, 14, 16; row 16 moved from PROBE after P16) · ADOPT-AFTER-Q1 2 (1, 2) · PROBE 11 (3, 4, 5, 7, 8, 9, 11, 12, 13, 15, 20) · PARK 2 (6, 21) · SKIP 3 (17, 18, 19). "ADOPT-NOW" here means firewall PASS and small; nothing is built until the operator chooses.
 
 ### The convergent shape (bridge architect)
 
@@ -158,6 +158,272 @@ Order: P16 and P19 (no images), then the S probes, then P11 once the fixture is 
 - **#2380, #2381, #2382 and #2383** stay as the oracle and evidence lanes (EXO-630). They are not extended.
 - `face_models_oracle.py run_f64` is the truth for every probe.
 
+## Wave 2 addendum: splat3d, pillar, jc and blasgraph (operator input relayed by the parent session)
+
+The operator asked: "our gaussian splat spatial blasgraph 3dgs and JC crate and ndarray pillars have more math". Three more read-only Opus scouts harvested it:
+
+- ndarray `hpc/splat3d/*` and `hpc/pillar/*`;
+- lance-graph `crates/jc/src/*` and `graph/blasgraph/*`;
+- four ndarray knowledge docs (3DGS, jc consolidation, bgz/jc synergies, splat cascade).
+
+Each scout names its read coverage, including the files it skipped (`sh.rs`, `ply.rs`, `lattice_signature`, `tree_balance`, `ogit_lattice`, `sparse.rs` bodies, the second half of `ops.rs`, and the t-test bodies).
+
+**Headline.** All of this math is f32 or f64. The scouts found no integer, fixed-point or Codec9 version of the EWA sandwich, of the SPD inverse square root, of temporal smoothing, of requantisation, of depthwise, of PReLU, or of NMS or box blending. No crosswalk verdict changes. The new rows below concern certification and the gate statistics.
+
+| # | idea | inside surface (grade) | numeric domain | bears on | relation / verdict |
+|---|---|---|---|---|---|
+| 22 | exact integer variance numerator | `jc::stats` `anova_from_power_sums` / `eta_squared_from_power_sums` (`stats.rs:1223-1291`, V): `n·Σx² − (Σx)²` in checked i128 | i32 in, i128 exact | row 11 | ALREADY-HAVE (confirms row 11's sums step) |
+| 23 | per-layer scale and bias from one fold | `jc::stats` cross-moment slope, intercept and R² (`stats.rs:1318-1408`, V) | i32 in, f64 ratio | P5 | PARTIAL: regress lane codes on the oracle requantised to the same grid. Slope ≠ 1 is scale error, intercept ≠ 0 is bias. No rows are decoded. **PROBE** inside P5 |
+| 24 | outlier-dominated channel flag | `extreme_deviation_from_power_sums` (`stats.rs:1501-1541`, V) | exact compares, f64 G | P4 | PARTIAL: flags channels where max-abs calibration is driven by one outlier. **PROBE** inside P4 |
+| 25 | bias-aware agreement of the lane and the oracle | `jc::reliability` ICC(2,1) / ICC(3,1) / Spearman (`reliability.rs:94-292`, V) | f64 | P20 | PARTIAL: ICC(2,1) counts systematic bias as disagreement. It is a companion to the px gates, never a substitute. **PROBE** inside P20 |
+| 26 | independent-twin certification pattern | ndarray Pillar-12 `splat_invariants` (independent re-derivation, point-by-point CI comparison, closed-form invariants) and `prove_runner` (`SplitMix64`, `PillarReport`, `certified()`), V | f32 | P7, P11, P13, P20 | ALREADY-HAVE as a pattern. Swap in `run_f64` as the twin and use an exact-integer invariant (e.g. V = N·Q − S²). Its pass-*rate* semantics do **not** transfer: a u8 lane gates on "max \|code − oracle code\| ≤ 1 over all inputs". Pillar-12 has no can-fire test; ours must |
+| 27 | separate-term error ledger | ndarray `depth_cert::RenderDepthCertificate` (seven separate error terms, `repr(C)`), V | f32 | P20 | NEW use: one term per requant rounding along the cascade. Its default total bound is `INFINITY`, which passes everything until set |
+| 28 | encode/decode idempotence harness | `jc::drift::reencode_drift` / `delta_summary` (`drift.rs:96-257`, V) | f32 closure, f64 error | rows 1 and 10, sentinel law | PARTIAL: ready harness for encode(decode(encode(x))) == encode(x) |
+| 29 | non-greedy NMS as a mask fold | blasgraph has a Boolean semiring, but `GrBMatrix` holds only 16-Kbit `BitVec` and clones per product (`matrix.rs:16-222`, V); greedy NMS is sequential | — | row 14 | NEW, outside blasgraph: "suppress i if some higher-scoring j has IoU > t" is an OR-reduce over u64 mask words, with IoU by integer cross-multiply. **PROBE** (new P29) |
+| 30 | landmark geometry (crop→frame affine, ROI rotation from the eye corners, 1.5× expansion) | splat3d `project.rs` has only a perspective pinhole with J Σ Jᵀ, f32 (V); 2D affine, rotation from two points and box scaling ABSENT (closed scope) | — | MediaPipe calculators outside the three graphs | NEW, out of graph: **PARK** |
+| 31 | SPD inverse square root (Köstenberger) | jc `koestenberger.rs:134-196`, private, f64 `powf` (V); ndarray Pillar-7.5 has sqrt only | f64 | rows 11 and 12 | **SKIP**: LayerNorm and the radius norm need a scalar 1/σ, not matrix whitening |
+| 32 | temporal landmark smoothing (one-euro) | ndarray `temporal_sandwich` is a covariance sandwich over motion bands, not a filter; jc `drift` is codec round-trip drift (V) | — | out of graph | ABSENT: **PARK** as NEW work |
+| 33 | weighting on a dependent sample | jc `jirak.rs` is `prove()` only; no exported bound (V); the stats t-test p-values assume independence (module doc `stats.rs:44-53`, read) | — | P20, P3/P4 | PARTIAL: p-values are valid per face, not across the 478 dependent landmarks of one face. Jirak is the citation, but no API exists |
+
+**Consequences for the map.** None of the existing 21 verdicts changes.
+
+- Rows 1, 2, 7, 8, 11, 12, 13 and 15 gain no integer-valued code from this scope.
+- Row 17 (SKIP) is strengthened. The workspace's own u8 splat proposal, `SigmaCodebook` (`open-ideas-fetch-v1.md:170-190`), went the codebook-index route, so it cannot enter PmMac lanes.
+- **Wave-2 counts:** ALREADY-HAVE 2 (22, 26) · PROBE-inside-existing 4 (23, 24, 25, 28) · PROBE new 1 (29) · NEW use 1 (27) · PARK 2 (30, 32) · SKIP 1 (31) · PARTIAL note 1 (33).
+
+**Lessons carried from prior art** (not new rows):
+
+- The P20 gates (IoU ≥ 0.95, ≤ 0.5 px, ≤ 0.01) are pre-registered and **uncalibrated**. A documented-arbitrary threshold that is enforced is not documented-arbitrary (PP-13 verdict, ndarray `pp13-brutally-honest-tester-verdict.md:23-30`).
+- An absolute-eps gate on a shrinking scale fails structurally. Pillar-6 and Pillar-8 measured this (ndarray PP-13 verdict, `:14-30`). It bears on P11's eps-inertness check.
+- "EXACT" labels on the f32 splat substrate are contradicted by a measured 9.76e-5 route disagreement. Exactness is claimed here only for the integer paths.
+
+**Pre-existing defects seen in ndarray** (outside this work, recorded so they are not copied):
+
+- `PILLAR_8_PSD_THRESHOLD = 0.0` (`pillar/temporal_sandwich.rs:59`, read here): the gate cannot fail.
+- Pillar-6's PSD-rate constant 0.10 against its documented ≥ 0.999 (`ewa_sandwich_2d.rs:38,53,157`, scout-read).
+- Pillar-7.5's 1e-3 constant against its documented 1e-5 (`koestenberger.rs:17,44,214`, scout-read).
+- Pillar-15 and Pillar-16 return `passed = true` as DEFERRED placeholders. Only `certified()` should be trusted.
+
+## Image-free probe results (operator: "run the image-free probes first")
+
+**Setup.** The probes run in the session scratchpad and nothing is committed (`probes/harness.py`, `p_cnn.py`, `p_bs.py`).
+
+- **Truth:** the PR #2382 float64 oracle (`face_models_oracle.py run_f64`), loaded with the LiteRT import stubbed out.
+- **Inputs:**
+  - Detector and landmarks use the oracle's seeded uniform-noise images. These give op-level LSB checks only and support no task metric.
+  - The blendshape model uses the myth fixture `tests/fixtures/blendshape-v2-oracle/inputs_67x146x2.f32`: 67 real landmark vectors, SHA-256 `6d84a57a…` (verified).
+- **Integer requant:** a reimplementation of the gemmlowp/TFLM double-rounding contract (`SaturatingRoundingDoublingHighMul` + `RoundingDivideByPOT`), with codes at zero point 0 and ±255.
+- **Activation scales:** max-abs over the probe inputs.
+
+| probe | result | kill | can-fire / stay-silent | verdict |
+|---|---|---|---|---|
+| **P16** input normalisation | `TFLITE_METADATA` decoded: detector `NormalizationOptions` mean 127.5 / std 127.5 (range −1..1); landmarks mean 0 / std 255 (0..1). Outputs are named `face_landmarks`, `presence`, `tongue_out` (order 0/1/2). The blendshape model has no metadata | decoded ≠ assumed | — | **matches the assumed affine**; the old "input normalisation OPEN" and "which output is tongue_out" are closed |
+| P16 fold check | conv #1 on integer pixel codes (detector `c = 2p − 255` at scale 1/255; landmarks `c = p`), zero padding = code 0: max rel err vs f64 **2.2e-16 / 2.5e-16** | > 1e-12 | can-fire: folding the offset into the bias while zero-padding raw pixels gives **0.62** rel err (pads x = −1 instead of 0) | **PASS**. The fold is exact only with the centred code. Raw u8 pixels plus zero padding are wrong at the borders |
+| P16 independent run (parent session; CLAIMED: scratch script, not in repo; numbers relayed on EXO-631) | same decode: detector mean 127.5 / std 127.5, stats [−1, 1], outputs `raw boxes/keypoints`, `scores`; landmarks mean 0 / std 255, stats [0, 1], outputs `face_landmarks`, `presence`, `tongue_out`; blendshapes no metadata. Output mapping: Identity_2 = `tongue_out` (the in-model LOGISTIC), Identity_1 = `presence` (a raw logit; MediaPipe applies the sigmoid outside the model). Detector conv #1 (5×5, stride 2, SAME): fold with pad = mean pixel exact (**2e-15**) | decoded ≠ assumed | can-fire: padding with pixel 0 is off by up to **2.55** on 252 of 4096 border outputs (127.5 is not an integer pixel) | **PASS, replicated.** In code space `c = 2p−255` puts normalised 0 on the +0 code, so SAME padding writing +0 lanes (row 10) is the exact fold. Landmarks (mean 0) has no border issue |
+| **P7** PReLU per-sign multiplier | 4672 channels × 69 sites × 3 inputs: max **1 code** vs the single-rounding ideal on the same codes | > 1 | can-fire: one shared multiplier (α ignored) is off by up to **510** codes | **PASS** |
+| **P8** residual ADD | TFLite-style (two per-input multipliers, left shift 20, output multiplier): max **1 code** (detector, 16 sites) / **0** (landmarks, 34 sites) vs single rounding. Input-scale ratios 1.00–6.21; **0 % are powers of two** under max-abs calibration | > 1 or saturation | — | **PASS** for the TFLite form. The "exact-ratio" seam would need power-of-two scales chosen offline, which max-abs calibration never produces; at ≤ 1 code it buys little |
+| P7 / P8 independent run (parent session; CLAIMED: script not in repo, numbers relayed on EXO-631) | run_f64 truth, calibrated on rows 0–7 and measured on held-out rows 8–11 of the synthetic detector / landmarks inputs; operator error only, same input codes. **P7** (69 PReLU sites, 14.5 M codes): no channel > 1 LSB. TFLite-style Q31 per-sign multipliers with 2 roundings put 5.2 % of codes 1 LSB off; with 1 rounding, 182 codes. The pow2-scale route is exact by construction, so its 0 is a consistency check, not a measurement. **P8** (50 residual ADDs, 10.8 M codes): TFLite add.h, 3 roundings, detector 0 / landmarks 6 codes off, worst 1 LSB | P7: > 1 LSB. P8: > 1 LSB **or any saturation** | P8 headroom criterion **fired** on held-out rows: detector 1 code (pow2 scales) / 2 (max-abs); landmarks 2 / 24 (ops 352, 365, 391) | **P7 survives.** **P8: the rounding seam passes, but P8 is killed on headroom as registered.** The cause is calibration margin (8 synthetic calibration rows, max-abs), so it must be re-measured on real faces with P20, together with the P4 clip choice. The CONCAT part of P8 is **not measured** |
+| **P14** threshold on codes | detector classificators, 2688 anchors: 0 flips. **The off-by-one can-fire also gave 0 flips**: on noise inputs no logit sits near the threshold | flip > 1 LSB from threshold | can-fire did **not** fire | **INCONCLUSIVE**: needs inputs with logits near the threshold (faces) |
+| **P15** head exit | as a u8 code the 478×3 landmark head has step 0.86 px, mean error **0.21 px**, max 0.43 px (output range ±220 on noise); detector regressors step 0.55 | u8 exit within 0.1 px → exit idea unneeded | — | **i32 exit needed**: a u8 exit alone spends 0.21 px of a 0.5 px mean budget |
+| **P11** integer LayerNorm (8 sites, 17 rows, 844 288 values) | A, correctly rounded a/√b (one rounding): max **1 code**, 0.074 % differ. B1, per-token Q31 multiplier + `mbqm` (precedent, two roundings): **identical to A**. B2, 8-bit-mantissa rsqrt table: max 1 code, **5.3 %** differ | > 1 | can-fire: L1-deviation LayerNorm is off by **16** codes | **PASS** (A, B1). **The one-vs-two-rounding OPEN is closed: no code moved.** The 0.074 % comes from folding γ offline (K = 8), not from the rsqrt. The table route needs more than 8 index bits |
+| P11 independent replication (parent session, full fixture; CLAIMED: script not in repo, numbers relayed on EXO-631) | 8 LNs × 67 rows × 97 tokens × 64 channels = 3 327 488 codes, f64 reference on the same input codes, γ not folded. Single-rounding route (exact N/S/Q, integer sqrt, exact square comparison): **0** codes off. Precedent route (Q31 rsqrt + `mbqm`, two roundings): **1** code off. Precedent route with an 8-bit-index table: 26 698 codes off (0.8 %), each ≤ 1 LSB. Eps moves 103 codes at LN0's real scale | > 1 | — | **row 11 survives its probe.** The rounding-count OPEN is answered on this corpus: the second rounding moved 1 code in 3.3 M, and the table's index resolution dominates. My 0.074 % above came from folding γ offline at K = 8, not from the rsqrt |
+| P11 eps inertness | the stored eps (1.0132789612e-6) **already moves a code at the model's own input scale** | must change at some k | — | eps is load-bearing: carry it as an offline integer constant. The routes above did |
+| **P12** radius norm | coordinates in 1/64 px fixed point; exact centroid, exact d², `isqrt`, one integer division: relative radius error **3.2e-9**, normalised codes max **1** | > 2^-15 (3.05e-5) or score > 0.005 | — | **PASS** |
+| **P13** logistic head (3484 scores, logits −15.92..3.63) | requant to an 8-bit logit code then a table: max err **0.0096**, mean 0.0015; boundary table on the accumulator (one rounding): max **0.0020** (= half a code, 1/510); 859/3484 codes differ between them | table route max err > 1/256 + 1e-6 | can-fire: a table shifted by one code gives 0.0059 | **requant→table is killed**; the boundary table on the accumulator is the head |
+| P13 independent replication (parent session; CLAIMED: script not in repo) | boundary table on the i32 accumulator: max err **0.0020–0.0024** at accumulator scales 2^-8 to 2^-18; requant→σ table: 0.0168 (logit on ±127), 0.0096 (±255) | > 1/256 = 0.003907 | can-fire: accumulator at scale 0.5 fails at 0.061 | **row 13 survives its probe** in the boundary-table form; requant→table killed (as above) |
+| P13 follow-up: a true **LUT9** stage | logit as a Codec9 code, odd table tanh(x/2) on the magnitude (`lut9` contract: table[0] = 0, sign kept), output Codec9 at scale 1/255, score = (1 + t)/2 (step 1/510). Max error **0.0084** at the max-abs clip (15.92), **0.0045** at clip 8, **0.0036** (p99 0.0027) at **clip 6** | table route max err > 1/256 (0.0039) | — | **revises the row above**: the killed route was the *unsigned 8-bit σ* table. A LUT9 stage with a tuned logit clip passes, so the head can stay on the existing `lut9` word. The boundary table (0.0020) remains the single-rounding optimum |
+| P13 at 9 bits: **boundary table** on the integer accumulator (operator: "measure the boundary table at 9 bits"; scratchpad `probes/p13_boundary9.py`) | acc = round(z/s), thresholds = ⌈logit-boundary/s⌉, code = count of thresholds ≤ acc (compare only, one rounding). Three output codes: **u8** 256 levels (255 thresholds, step 1/255); **u9** 512 levels (511 thresholds, step 1/511); **C9** Codec9 t ∈ −255..255, score = (1 + t/255)/2 (511 levels, step 1/510); tanh(z/2) is odd, so ONE 255-entry table on \|acc\| plus the sign serves all 511 levels. Max error by accumulator scale 2^-8 / 2^-10 / ≥ 2^-12: u8 0.00237 / 0.00202 / **0.00196**; u9 0.00138 / 0.00102 / **0.00098**; C9 0.00142 / 0.00109 / **0.00098**. Mean u8 0.00084, u9 0.00042, C9 0.00042 | max err > half a score step | can-fire: acc scale 0.5 gives 0.061 (all three). Stay-silent: thresholds on the f64 logit give exactly the half step (0.00196 / 0.00098) | **9 bits halves the head's error** (0.0020 → 0.00098, = the half-step optimum) once the accumulator scale is ≤ 2^-12; coarser accumulators add up to 1.4× the half step. **C9 matches u9 at half the table** (255 magnitude thresholds vs 511), and its output is already a Codec9 lane |
+| **P19** "LUT9 ~99 % vs LUT8 ~84 %" | two candidates (paragraph below): SM9 vs i8 tanh-table coverage **100.00 % vs 95.19 %** (MEASURED here); TurboVec staged-search id agreement **99.1 % vs 84.4 %** (a different quantity) | not within ±2 pp of 99/84 → claim REJECTED as a codec figure | — | **no codec measurement reproduces 99/84**; the only 99/84 pair is TurboVec search agreement |
+
+**P19, where the figure might come from** (operator: "might also be turbovec9"). Searched: ndarray (current tree), the lance-graph `main` history back to 2025-09-29 (11 086 commits, a regex pickaxe for LUT8/LUT9/TFLite9 within 80 characters of 99/98/84/83 %), and the AdaWorldAPI/turbovec fork (current tree).
+
+- The lance-graph pickaxe found only this entry's own commit. Its known-string can-fire check also returned 0, so the pickaxe result is not evidence of absence.
+- **Candidate A: TurboVec staged search on MedCPT** (`turbovec/docs/api.md:248`, read). 4-bit: **99.1 %** at k=10 and **84.4 %** at k=100 of queries return exactly the whole-index scan's ids. The CHANGELOG (`:57-74`, read) records **82.6 % → 99.1 %** at k=10 from a fix that pulls the query halfway toward the coordinates' centre (a centring / normalisation step). These are **id-agreement fractions of a search**, not codec precision.
+- **Candidate B: ndarray `examples/sm9_presence_probe.rs:324-366`** (read). This is a 3σ coverage gate on a **tanh table**: the fraction of 200 000 inputs whose table error is ≤ 0.010. SM9 (the 9-bit sign-magnitude, LUT9-shaped table) must reach 0.9973; i8 (the LUT8-shaped table) must fall below 0.99. **Run here** (`cargo test --release --example sm9_presence_probe three_sigma -- --nocapture`, ndarray `main` shallow clone): `sm9 1.0000, i8 0.9519, paired z 246.9`.
+- **Reading.** The direction holds: the 9-bit sign-magnitude tanh table is more exact than the 8-bit one, here 100 % against 95.2 % coverage at a 0.010 tolerance. But no codec measurement found reproduces "99 % vs 84 %". The only 99/84 pair in the searched space is TurboVec's search-agreement figure (Candidate A), which measures which ids a staged search returns, not table precision. Unless the operator names the source, the figure stays a recollection: **do not cite it**; cite the SM9/i8 coverage instead.
+
+**Row 18 revisited** (operator: "It's totally easy though to use LUT9 codec9 in lance-graph-nsl context").
+
+- Row 18 (Fisher z / LUT distance as a comparison lane) was SKIP only because no op *inside the three face graphs* is a distance. It does have a real in-repo consumer.
+- `crates/lance-graph-nsl/src/loss.rs` (read in full) implements NSL's graph regularisation loss: weighted L2, L1, cosine and KL/JS-after-softmax between neighbour embeddings, all accumulated in f64 today.
+- That loss is a comparison lane by construction. L1 and L2 on Codec9 codes are the exact sign-magnitude distance law (`dr512-epistemic-pm-invariant.md` §[-a,+b]: same P → |m_x − m_y|, opposite P → m_x + m_y). The dot behind cosine is the existing exact SM9 pair or B scan. A LUT8/LUT9 table can stand in for a precomputed distance.
+- **New row 34: Codec9 / LUT9 comparison lane for `lance-graph-nsl`'s graph loss, outside the face graphs.**
+  - **Correction:** the probe already exists. `crates/lance-graph-nsl/src/eval.rs` (read in full) carries an SM9 lane mirroring `hpc::codec9` (magnitude u8 + presence, +0 canonical, ties away, ±255), with ignored report-probes against the frozen TF golden cases and seeded sweeps. Row 34 is **ALREADY-HAVE**.
+  - **Run here** (operator: "Probe the NSL graph loss on Codec9"): `cargo test --release --manifest-path crates/lance-graph-nsl/Cargo.toml -- --include-ignored --nocapture --test-threads=1`, 36/36 pass. The f32 reference matches TF within 1–3 ULP.
+
+| measurement | Codec9 (SM9) | int8 | note |
+|---|---|---|---|
+| golden `cos_axis_d32`, rel err | **6.4e-5** | 2.9e-3 | |
+| golden L2/L1 d32–d128, rel err | 2e-4 – 2e-3 | 6e-4 – 2.4e-3 | |
+| sweep, distinct neighbours (noise ≥ 0.05), median rel err | 4e-4 – 1.4e-2 | 1e-3 – 5.5e-2 | Codec9 ≈ 2–4× better |
+| sweep, **near-duplicate** neighbours (noise 0.01 / 0.001), median | **0.26 / 8.9** | 1.0 / 19 | both endpoint codings fail |
+| int8 source + int8 **residual** (tgt − src) | — | **2–7e-4 at every noise** | the representation, not the width, is the lever |
+| KL/JS on quantised logits, median | 2e-3 – 2e-2 | 4e-3 – 5e-2 | an int8 *output* grid (TFLM o256) is catastrophic; o32768 is harmless |
+| gradient cosine p05, L2 noise 0.14 | 0.999 | 0.996 | |
+| edge weights, sim ≥ 0.95, top-1 neighbour order changed | SM9 at fixed 1/255: **20.6 %** (14 distinct codes) | Fisher-z i8: 0.6 % | calibrated 9-bit z-range (`zlin_9`) best: 0.3–0.4 % top-1 on the sim ≥ 0.8 arms |
+
+**Reading.**
+
+1. Codec9 beats int8 by about 2–4× on the graph loss wherever neighbours differ.
+2. For near-duplicate neighbours, which NSL graphs are full of, quantising both endpoints at any of these widths destroys the residual the loss measures. **Residual coding** fixes it even in int8.
+3. **Codec9 at a fixed unit scale is the wrong code for one-signed, bunched edge weights.** This is the same finding as helix8/helix9 above: a zero-centred sign-magnitude code wastes its range there, and a calibrated offset code over the Fisher-z range is the right shape.
+
+**Operator correction** ("Doesn't palette256 focus literally everything on leaf [a,b]? If you do fisherz for any reason other than hemisphere you double the error by cosine roundtrip"). The data already measured agrees. Two restatements follow.
+
+**1. The "calibrated offset code" is palette256's leaf window [a, b], not a new code.** Every recommendation above for a "calibrated 9-bit code over the range" reads as palette256's leaf [a, b] at 9 bits.
+
+**2. Fisher z belongs to the hemisphere (the rim), not to value coding.** Decoding goes code → z → tanh → cosine, and a z bucket is stretched by 1/(1 − c²) away from the rim. Measured, from the NSL probes above:
+
+| measurement | Fisher z | linear on [a, b] |
+|---|---|---|
+| palette256 pair LUT, max abs error, all pairs | 1.46e-2 / 1.04e-2 | 3.21e-3 / 3.16e-3 (3–4.5× better) |
+| same LUT, cos > 0.9 only | 2.2e-3 / 1.9e-3 | 3.2e-3 / 3.2e-3 |
+| uniform edge weights, mean abs error | 1.41e-3 (`fisher_z_i8`, which also truncates) | `zlin_8` with rounding: 7.1e-4 |
+
+- Fisher z wins only where the task is ordering values near cosine 1: top-k neighbours, i.e. the rim, which is the hemisphere's own job.
+- The "Fisher z earns its place" reading of the cosine stand-in was measured on top-5 neighbours, a rim metric. It does not license Fisher z as a general value codec.
+- The `fisher_z_i8` edge-weight error also carries `FamilyGamma`'s truncation; the rounding twin halves it.
+
+**palette256 leaf [a, b] at 8 vs 9 bits** (operator: "measure palette256 leaf [a,b] at 8 vs 9 bit. To my memory it's 0.9972 exact").
+
+**Source of the number.** `0.9973` is the operator's palette256 exactness band, "mean Spearman ρ ≥ 0.9973" (band 0.9973–0.9995), in `crates/lance-graph-planner/examples/probe_adc_cosine_head_to_head.rs:5-6` (read in full). That probe ranks 4 096 candidates by an ADC cosine distance summed over 6 subspace tables × 256 centroids. Each per-query table is an [a, b] code with one shared (min, span).
+
+**Setup.** The probe gained a 512-level (9-bit) arm and an all-arms-vs-exact Spearman. It ran on the real `bge-m3-f16.bgz7` shard (release v0.1.0-bgz-data, SHA-256 `970daa4d…` equals `crates/bgz-tensor/data/manifest.json:114`): 64 queries × 4 096 candidates.
+
+| table code [a, b] | Spearman vs f32 tables (mean / min) | recall@10 vs f32 (mean / min) | Spearman vs exact cosine |
+|---|---|---|---|
+| 4 bits, 16 levels (falsifier) | **0.9978** (max 0.9989) | — | — |
+| 8 bits, 256 | 1.0000 / 0.9999 | 0.9781 / 0.90 | 0.8717 |
+| 9 bits, 512 | 1.0000 / 1.0000 | **0.9953** / 0.90 | 0.8719 |
+| f32 tables | — | — | 0.8718 |
+
+**Reading (MEASURED).**
+
+1. The remembered 0.9972 matches the **4-bit** regime here: the 16-level falsifier sits at 0.9978. 8 bits already saturates Spearman at 4 dp, so the band passes with wide margin.
+2. The ninth bit shows only in the top of the ranking: recall@10 against the f32 tables goes 0.978 → 0.995.
+3. Against exact cosine the table width is irrelevant (0.8717 / 0.8719 / 0.8718). The 6×256 codebook error dominates.
+
+**SDC static pair LUT at 8 vs 9 bits** (operator: "measure the 8 vs 9 bit SDC pair LUT too"). In the SDC arm the query is palette-coded too, and the distance is read from static 256×256 pair tables, shipped as u16 (65 536 levels) over each subspace's [a, b]. The probe now keeps the raw f32 pair tables and builds the same tables at 16 / 256 / 512 / 65 536 levels with the same per-plane [a, b]. Same shard, queries and candidates:
+
+| pair-table width | Spearman vs f32 pair-table SDC (mean / min) | recall@10 vs f32 SDC (mean / min) | Spearman vs exact cosine |
+|---|---|---|---|
+| 4 bits, 16 | **0.997808** / 0.996631 | 0.833 / 0.10 | 0.8461 |
+| 8 bits, 256 | 0.999990 / 0.999984 | 0.981 / 0.90 | 0.8492 |
+| 9 bits, 512 | 0.999998 / 0.999996 | **0.992** / 0.90 | 0.8494 |
+| 16 bits, 65 536 (shipped) | 1.000000 / 1.000000 | 1.000 / 1.00 | 0.8494 |
+| f32 pair tables | — | — | 0.8494 |
+
+**Reading (MEASURED).**
+
+1. The 0.9973 band again matches 4 bits (0.9978).
+2. Going from 8 to 9 bits moves recall@10 against the f32 tables 0.981 → 0.992. Against exact cosine it moves 0.8492 → 0.8494, which equals f32: on this data the 9-bit pair table is already lossless against the truth.
+3. The shipped u16 table is lossless but 768 KB. An 8-bit table is 384 KB; 9 bits packed would be 432 KB, but 768 KB if stored in u16.
+4. The SDC-vs-ADC gap comes from coding the query, not from the table width: 0.849 vs 0.872 against exact cosine, whatever the table width.
+
+**9-bit packed pair table** (operator: "measure palette256 leaf [a,b] SDC with 9-bit packed").
+
+**Layout.** Per subspace, a low-byte plane (65 536 B) plus a bit-8 plane of u64 words (8 192 B). 6 × 73 728 B = 432 KB.
+
+**Checks.** The probe asserts that every packed entry decodes equal to the 9-bit u16 table, and that every candidate's SDC sum equals the u16 sum. Both hold. Same shard, two runs:
+
+| pair table | bytes | accuracy | SDC lookup, ns per candidate (run 1 / run 2) |
+|---|---|---|---|
+| 9-bit packed | **432 KB** | = 9-bit (asserted bit-exact) | 7 / 6 |
+| 8-bit u8 | 384 KB | the 8-bit row above | 3 / 3 |
+| 9-bit in u16 | 768 KB | the 9-bit row above | 3 / 3 |
+
+**Reading (MEASURED, lab).**
+
+1. Packing is lossless. It keeps the 9-bit accuracy (recall@10 0.992 vs f32 tables; 0.8494 vs exact = f32) at 56 % of the u16 bytes, and costs 48 KB over u8.
+2. In this scalar probe loop the bit-plane read doubles the lookup cost (6–7 vs 3 ns per candidate). That is one host and not a SIMD kernel, so it is a lab number.
+3. At these sizes every table is cache-resident, so u16 loses nothing on speed here. The byte saving pays only where the tables stop fitting in cache.
+
+The same leaf code measured on single values (scratchpad `probes/p_leaf.py`: face cosines, a palette256 pair LUT, edge weights) gives Pearson ≥ 0.99996 at 8 bits and ≥ 0.99999 at 9 bits. The 9th bit halves the max error exactly.
+
+The probe also prints a pre-existing "ms of table-building" economics line. It is not reported here (no-ms rule) and was left untouched.
+
+**Row 34 verdict:** the comparison lane on Codec9 is sound for the loss in the residual form. For edge weights it needs the calibrated z-range code, not fixed-scale SM9.
+
+**helix8 vs helix9 — lab comparison on the real helix pipeline** (operator: "If you are brutal you can measure helix8 vs helix9"; "We only want lab comparison helix8 vs helix9. Hemisphere is fisher2z").
+
+**Setup.** Lab example `crates/helix/examples/helix8_vs_helix9.rs` (committed). It changes nothing in the crate; helix9 exists only inside the example. The pipeline uses the crate's own public pieces, as in `residue.rs:148-153`:
+
+- hemisphere lift r = √u, with u = (n + ½)/N;
+- Fisher-2z, z = arctanh(r);
+- Euler hand-off, a = z·STRIDE + γ·(n/N − ln 17);
+- quantisation: **helix8** is `RollingFloor` with 256 buckets (the shipped `end_idx`); **helix9** is 512 buckets over the same floor bounds.
+
+**Fidelity gate.** Before any metric, the example asserts that its helix8 index equals `ResidueEncoder::encode(place, n).end_idx` for every residue at every N. It passes.
+
+| N | variant | distinct codes | adjacent residues apart | max err (aligned units) | pair ties | pair flips |
+|---|---|---|---|---|---|---|
+| 1024 | helix8 (shipped) | 215 | 20.92 % | 0.0266 | 0.840 % | 0.156 % |
+| 1024 | helix9 (lab) | 379 | 36.95 % | 0.0133 | 0.426 % | 0.117 % |
+| 4096 | helix8 | 245 | 5.96 % | 0.0269 | 0.840 % | 0.144 % |
+| 4096 | helix9 | 465 | 11.33 % | 0.0135 | 0.414 % | 0.110 % |
+| 65536 | helix8 | 245 | 0.37 % | 0.0269 | 0.852 % | 0.142 % |
+| 65536 | helix9 | 489 | 0.74 % | 0.0135 | 0.426 % | 0.106 % |
+| all | can-fire: 16 buckets | 16 | ≤ 1.5 % | 0.43 | 12.6 % | 1.24 % |
+| all | stay-silent: 2^24 buckets | ≈ N | 99.3 % | 0 | 0 % | **0.072–0.080 %** |
+
+**Reading (MEASURED, lab):**
+
+1. **helix9 halves every quantisation term and nothing more:** distinct codes ×1.9–2.0, max error ÷2, pair ties ÷2.
+2. **The flips have a floor no width removes.** The 2^24-bucket arm still flips 0.07–0.08 %. That floor is the floor's designed rim saturation: the encoder's upper bound sits at the 99 % point, so about 0.75 % of residues clamp into the top bucket. The quantisation-attributable flips are about 0.07 pp for helix8 and about 0.03–0.04 pp for helix9, again a halving.
+3. **Neither code separates adjacent residues at large N** (0.37 % vs 0.74 % at N = 65 536). Helix's fine resolution lives in the regenerated template, not in the index byte; helix9 does not change that picture.
+
+**Build note.** `cargo clippy` on the helix library fails on pre-existing `approx_constant` lints in `src/constants.rs` (literal `EULER_GAMMA` / `GOLDEN_RATIO`). That predates this work and the example does not touch it.
+
+**Superseded.** The cosine-based "helix8/helix9" tables below are a stand-in built before the real pipeline was in scope. They are kept as the record of what the Fisher-z step does to embedding cosines, not as the helix comparison. Their "widen `end_idx`" consequence is withdrawn (operator: lab comparison only).
+
+**Earlier stand-in, recorded but superseded:**
+
+No artifact by either name exists in the searched space (lance-graph, ndarray, myth and turbovec trees). The comparison was therefore built from what exists:
+
+- **helix8:** `crates/helix` as built. Fisher z = atanh(r), then `RollingFloor`'s 256-bucket unsigned floor quantiser over [lo, hi], decoded at the bucket centre (`quantize.rs`, read in full).
+- **helix9:** the same z on a Codec9 sign-magnitude code (±255, round half away, odd, z = 0 exact).
+- **Controls:** linear 8/9-bit codes on r itself (no Fisher z), a 4-bit can-fire and an f64 stay-silent.
+
+The data is real cosines from the blendshape model on the myth fixture, in two populations. **Spread:** the 97 tokens of one face after LayerNorm-0, 4656 pairs, r −0.46…1.0. **Bunched:** the 67 faces' class-token embeddings, 2211 pairs, r 0.90…0.99. The script is scratchpad `probes/p_helix.py`.
+
+| top-5 neighbour sets equal (order flips among pairs) | spread | bunched |
+|---|---|---|
+| helix8, Fisher z + 256-bucket floor (as built) | 94.85 % (1.04 %) | 98.51 % (1.25 %) |
+| helix9 as Codec9 sign-magnitude | 94.85 % (0.97 %) | **86.57 %** (2.60 %) |
+| 512 floor buckets over the data range [lo, hi] | **96.91 %** (0.51 %) | **100.00 %** (0.63 %) |
+| lin8, r on a 256-bucket floor, no z | 45.36 % (1.65 %) | 89.55 % (2.02 %) |
+| lin9, r on Codec9 sign-magnitude, no z | 58.76 % (1.11 %) | **13.43 %** (21.6 %) |
+| can-fire: 16 buckets | 38.14 % (16.3 %) | 32.84 % (19.4 %) |
+| stay-silent: f64 | 100 % (0 %) | 100 % (0 %) |
+
+**Reading (MEASURED, one model, 67 near-identical faces; it shows the shape of the effect, not general recall):**
+
+1. **Fisher z earns its place.** On spread data it doubles top-5 agreement (45 % → 95 %).
+2. **Sign-magnitude Codec9 is the wrong code shape for a one-signed comparison value.** On bunched data every z is positive, so a zero-centred ±range wastes about half the codes. helix9 falls below helix8 (86.6 % vs 98.5 %), and lin9 collapses to 13 %.
+3. **The ninth bit pays only when it refines the data range.** 512 buckets over [lo, hi] reach 96.9 % and 100 %.
+
+**Width ladder** (operator: "Helix is normally 24 bit; 8 vs 9 bit must be extremely coarse"). Helix's 24 bits are the three bytes of a `ResidueEdge` (`residue.rs:20-27`, read): `start_idx` (place anchor), `end_idx` (the Fisher-z residue) and `floor_version`. The *value* is therefore one byte of z, and the 8-bit row above is today's helix value precision. Widening z gives (scratchpad `probes/p_helix_ladder.py`):
+
+| z width | spread: top-5 / order flips (range-floor · sign-magnitude) | bunched (range-floor · sign-magnitude) |
+|---|---|---|
+| 8 | 94.85 / 1.04 % · 87.63 / 1.97 % | 98.51 / 1.25 % · 71.64 / 5.26 % |
+| 9 | 96.91 / 0.51 % · 94.85 / 0.97 % | 100 / 0.63 % · 86.57 / 2.60 % |
+| 10 | 96.91 / 0.25 % · 95.88 / 0.47 % | 100 / 0.31 % · 92.54 / 1.29 % |
+| 12 | 98.97 / 0.065 % · 97.94 / 0.12 % | 100 / 0.073 % · 100 / 0.32 % |
+| 14 | 100 / 0.016 % · 98.97 / 0.033 % | 100 / 0.015 % · 100 / 0.080 % |
+| 16 | 100 / 0.0025 % · 100 / 0.0083 % | 100 / 0.0053 % · 100 / 0.020 % |
+| 20 | 100 / 0 · 100 / 0 | 100 / 0.0005 % · 100 / 0.0010 % |
+| 24 | 100 / 0 · 100 / 0 | 100 / 0 · 100 / 0 |
+
+What the ladder shows:
+
+- Order flips roughly halve per added bit.
+- At 20–24 bits no pair changes order on this data.
+- The range-floor code is ahead at every width. On one-signed bunched data the gap is about 2 bits (12-bit range-floor ≈ 14-bit sign-magnitude).
+- (A proposal to widen `end_idx` stood here. It is withdrawn: the operator asked for a lab comparison only.)
+
+Consequence for the comparison lane (rows 18 and 34): a 9-bit comparison code should be an *offset* 9-bit code over the calibrated range, not Arithmetic511 sign-magnitude. Sign-magnitude stays right for the signed, zero-centred *compute* lanes (activations, LayerNorm outputs), where P×M arithmetic needs it.
+
 ## Not searched
 
 - BRECQ and QAT-for-PTQ literature were not read.
@@ -168,4 +434,4 @@ Order: P16 and P19 (no images), then the S probes, then P11 once the fixture is 
 
 ## Closeout
 
-`STATUS: open | OUTCOME: purpose census + exploration map; 2 ADOPT-NOW, 2 ADOPT-AFTER-Q1, 12 PROBE, 2 PARK, 3 SKIP; two operators (an offline-multiplier requant epilogue; a run-time correctly rounded a/√b) plus an i32 Exit terminal | OPEN: weight width (operator decision after P5/P20); real face images and the blendshape fixture; TFLITE_METADATA normalisation; LUT9/LUT8 figure unsourced`
+`STATUS: open | OUTCOME: purpose census + exploration map; 3 ADOPT-NOW (row 16 promoted after P16 replicated), 2 ADOPT-AFTER-Q1, 11 PROBE, 2 PARK, 3 SKIP; two operators (an offline-multiplier requant epilogue; a run-time correctly rounded a/√b) plus an i32 Exit terminal; wave 2 (splat3d / pillar / jc / blasgraph) adds 12 rows, all f32/f64, changing no verdict and contributing certification and gate statistics; image-free probes: P16 / P7 / P8 / P11 / P12 PASS, P13 kills requant→table in favour of the boundary table, P15 keeps the i32 exit, P14 inconclusive on noise, P11's one-vs-two rounding closed (no code moved), P19 not reproduced (SM9 vs i8 tanh coverage 100 % vs 95.2 %) | OPEN: weight width (operator decision after P5/P20); real face images (P14, P20, and P3/P4/P5 behind them)`
