@@ -28,6 +28,5 @@ fetches S3 resources at import). Script in
 
 ## Open
 
-- The induced-subnetwork query (`client/subnetwork.py`) is Cypher and needs
-  Neo4j; its intermediate-exclusion no-op (`NOT n3 IN [ids]`) stays a
-  reading-only finding.
+- The induced-subnetwork query (`client/subnetwork.py`) is witnessed in
+  IND-P07 from its Cypher text.

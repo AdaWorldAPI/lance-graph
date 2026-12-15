@@ -81,10 +81,10 @@ Covered by the crosswalk:
     zero-length path; a cycle (A→B→A) can still return a term as its own
     ancestor, because Cypher allows a path to revisit a node over distinct
     relationships. No other self-exclusion rule was found in the queries read.
-    **Executed 2026-12-15 (IND-P08, crosswalk §14)** on a local Neo4j 5.26
-    server: confirmed, and without `DISTINCT` the pattern is a bag with a
-    node once per path. INDRA's own `isa_or_partof` answers `x isa x` on a
-    cycle differently depending on whether its closure cache was built.
+    **Witnessed 2026-12-15 (IND-P08, crosswalk §14):** the CoGEx reading is
+    transcribed from the Cypher text and matches the native closure; INDRA's
+    own `isa_or_partof`, executed, answers `x isa x` on a cycle differently
+    depending on whether its closure cache was built.
   - **Bag versus set is inconsistent between endpoints:** some return bags
     (`get_mesh_annotated_evidence`, drug-target functions), others sets.
   - Several source filters are **substring matches on JSON strings**
@@ -106,9 +106,9 @@ Covered by the crosswalk:
 - **Defects, from reading the code (none executed: no Neo4j here):**
   - `subnetwork.py:283` has `NOT n3 IN [ids]`, comparing a node to id
     strings. It is always true, so intermediates are never excluded.
-    **Executed 2026-12-15 (IND-P07, crosswalk §13)** on a local Neo4j 5.26
-    server: confirmed. For query {A, B, C} upstream returns 28 paths, 27 of
-    them through a query node; the intended `NOT n3.id IN [ids]` returns 1.
+    **Witnessed 2026-12-15 (IND-P07, crosswalk §13)**, transcribed from the
+    Cypher text: for query {A, B, C} upstream returns 28 paths, 27 of them
+    through a query node; the intended `NOT n3.id IN [ids]` returns 1.
   - `indra_subnetwork_go` passes `include_db_evidence` to the two-step
     wrappers, which don't accept it; this would raise a TypeError (`:388-408`).
   - `get_evidences_for_mesh` takes 25 hashes with no ORDER BY, so the subset is

@@ -828,17 +828,17 @@ for r in m.DbProcessor(d).get_relations():
 
 ## 13. IND-P07: CoGEx induced subnetworks (2026-12-15)
 
-Census candidate #2, the subnetwork half, which IND-P06 left as reading-only.
-It is now executed: a local Neo4j 5.26 community server (loopback, auth
-off) holds the edges the real `DbProcessor` yields, and the real
-`indra_cogex` client runs `indra_subnetwork` and `indra_mediated_subnetwork`
-against it. Witness `crates/lance-graph-xlog/tests/indra_p07_subnetwork.rs`;
-board entry `.claude/board/entries/2026-12-15-indra-polyfill-p07-subnetwork.md`.
+Census candidate #2, the subnetwork half. Witness
+`crates/lance-graph-xlog/tests/indra_p07_subnetwork.rs`; board entry
+`.claude/board/entries/2026-12-15-indra-polyfill-p07-subnetwork.md`.
 
-Fixture t1..t8: t1 A→B, t2 B→C, t3 A→X, t4 X→C, t5 A→D (binary), t6
-Complex(A, B, C) (six ordered pairs), t7 Complex(A, A) (A→A twice), t8 C→A.
+Upstream is transcribed from the Cypher text of `client/subnetwork.py`
+(`indra_subnetwork`, `get_two_step_subnetwork`), not executed. The edges are
+the ones IND-P06's executed `DbProcessor` construction yields: t1 A→B, t2
+B→C, t3 A→X, t4 X→C, t5 A→D, t6 Complex(A, B, C) as six ordered pairs, t7
+Complex(A, A) as A→A twice, t8 C→A.
 
-| query | upstream | intended `n3.id` | native |
+| query | upstream (`NOT n3 IN`) | intended (`NOT n3.id IN`) | native |
 |---|---|---|---|
 | one-hop {A, B, C} | t1 t2 t6 t8 | — | same |
 | two-step {A, C}, paths | 12 (6 via a query node) | 6 | 4 |
@@ -847,130 +847,77 @@ Complex(A, B, C) (six ordered pairs), t7 Complex(A, A) (A→A twice), t8 C→A.
 
 Native law: the intermediate is not a query node; the two hops are two
 different statements (the intended form still lets one Complex mediate
-itself through two of its ordered-pair edges); paths are a set.
+itself through two of its ordered-pair edges).
 
-Run: unpack `neo4j-community-5.26.0-unix.tar.gz` (Java 21), append
-`dbms.security.auth_enabled=false` and
-`server.default_listen_address=127.0.0.1` to `conf/neo4j.conf`, then
-`bin/neo4j start`.
-
-**Reference oracle** (indra and indra_cogex on the path, the `trialsynth`
-stub as in §12):
-
-```python
-import sys, gzip, csv, json, pickle, tempfile, pathlib, types, importlib
-sys.path[:0]=['/tmp/claude-0/s/550583585346/scratchpad/stubs','/home/user/adaworldapi/indra_cogex/src','/home/user/indra']
-import indra_cogex
-_pkg = types.ModuleType('indra_cogex.sources'); _pkg.__path__=['/home/user/adaworldapi/indra_cogex/src/indra_cogex/sources']
-sys.modules['indra_cogex.sources'] = _pkg
-m = importlib.import_module('indra_cogex.sources.indra_db')
-from indra.statements import *
-from indra_cogex.client.neo4j_client import Neo4jClient
-from indra_cogex.client import subnetwork as sn
-def ag(n, i): return Agent(n, db_refs={'TEXT': n, 'HGNC': i})
-A,B,C,D,X = ag('A','1'),ag('B','2'),ag('C','3'),ag('D','4'),ag('X','9')
-ev = lambda: [Evidence(source_api='reach', text='t')]
-S = [('t1',Activation(A,B,evidence=ev())),('t2',Activation(B,C,evidence=ev())),
-     ('t3',Activation(A,X,evidence=ev())),('t4',Activation(X,C,evidence=ev())),
-     ('t5',Phosphorylation(A,D,evidence=ev())),('t6',Complex([A,B,C],evidence=ev())),
-     ('t7',Complex([A,A],evidence=ev())),('t8',Inhibition(C,A,evidence=ev()))]
-hashes = {k: s.get_hash() for k, s in S}
-inv = {v: k for k, v in hashes.items()}
-d = pathlib.Path(tempfile.mkdtemp())
-def write(name, rows):
-    with gzip.open(d/name,'wt') as f:
-        w = csv.writer(f, delimiter='\t'); [w.writerow(r) for r in rows]
-rows = [(hashes[k], json.dumps(s.to_json())) for k, s in S]
-write(m.unique_stmts_fname.name, rows); write(m.processed_stmts_fname.name, rows)
-pickle.dump({h:{'reach':1} for h in hashes.values()}, open(d/m.source_counts_fname.name,'wb'))
-pickle.dump({h:0.5 for h in hashes.values()}, open(d/m.belief_scores_pkl_fname.name,'wb'))
-rels = list(m.DbProcessor(d).get_relations())
-cl = Neo4jClient('bolt://127.0.0.1:7687', auth=('x','y'))  # dummy pair: the server runs with auth off
-with cl.driver.session() as s:
-    s.run('MATCH (n) DETACH DELETE n')
-    for r in rels:
-        props = {k.split(':')[0]: v for k, v in r.data.items()}
-        props['stmt_hash'] = int(props['stmt_hash'])
-        props['has_database_evidence'] = props.get('has_database_evidence') in (True,'true')
-        s.run('MERGE (a:BioEntity {id:$a}) MERGE (b:BioEntity {id:$b}) CREATE (a)-[r:indra_rel]->(b) SET r=$p',
-              a=f'{r.source_ns.lower()}:{r.source_id}', b=f'{r.target_ns.lower()}:{r.target_id}', p=props)
-    n = s.run('MATCH ()-[r]->() RETURN count(r)').single()[0]
-print('EDGES', n, sorted(inv[int(r.data['stmt_hash:int'])] for r in rels))
-tags = lambda stmts: sorted({inv[s.get_hash()] for s in stmts})
-Q = lambda *ns: [('HGNC', i) for i in ns]
-print('ONEHOP {A,B,C}', tags(sn.indra_subnetwork(Q('1','2','3'), client=cl)))
-for name, q in [('{A,C}', Q('1','3')), ('{A,B,C}', Q('1','2','3'))]:
-    print('MEDIATED upstream', name, tags(sn.indra_mediated_subnetwork(q, client=cl)))
-    ids = ', '.join("'%s'" % sn.norm_id(*x) for x in q)
-    fixed = f"""MATCH p=(n1:BioEntity)-[r1:indra_rel]->(n3:BioEntity)-[r2:indra_rel]->(n2:BioEntity)
-      WHERE n1.id IN [{ids}] AND n2.id IN [{ids}] AND n1.id <> n2.id AND NOT n3.id IN [{ids}] RETURN p"""
-    print('MEDIATED intended', name, tags(sn._paths_to_stmts(client=cl, query=fixed)))
-    # path-level: which (r1,r2) stmt pairs does each form return
-    for label, qq in [('upstream', fixed.replace('NOT n3.id IN','NOT n3 IN')), ('intended', fixed)]:
-        rows = cl.query_tx(qq.replace('RETURN p','RETURN n1.id, n3.id, n2.id, r1.stmt_hash, r2.stmt_hash'))
-        print('  PATHS', label, name, sorted((a.split(':')[1],c.split(':')[1],b.split(':')[1],inv[h1],inv[h2]) for a,c,b,h1,h2 in rows))
-```
+Shape: each statement is its own relation over entities; the query and its
+complement are stored sets. One-hop is `column_counts` of a statement
+restricted to the query on both columns, minus its diagonal; two-step is
+`join_size` of two restricted statement views joined on the intermediate,
+minus the paths whose ends coincide.
 
 ## 14. IND-P08: `isa`/`partof` closure under cycles (2026-12-15)
 
-Census §3's `isa`/`partof` closure, executed in INDRA and in CoGEx on the
-local Neo4j server of §13. Witness
+Census §3's `isa`/`partof` closure. Witness
 `crates/lance-graph-xlog/tests/indra_p08_closure.rs`; board entry
 `.claude/board/entries/2026-12-15-indra-polyfill-p08-closure.md`.
 
 Fixture: A isa B, B isa C, C partof A, D isa B, D isa A, E isa E, D xref F.
+INDRA executed in Python (below); CoGEx transcribed from the Cypher text of
+`get_successors` / `get_predecessors` (`[:isa|partof*1..]`, `RETURN
+DISTINCT`), not executed.
 
 | reading | A | D | E |
 |---|---|---|---|
 | INDRA `get_parents` | B C | A B C | — |
-| CoGEx `get_successors` (`*1..`, distinct) | A B C | A B C | E |
-| CoGEx, no `DISTINCT` | — | A A A B B B C C | — |
+| CoGEx `*1..`, distinct | A B C | A B C | E |
 | INDRA `isa_or_partof(x, x)`, no closure | true | false | true |
 | INDRA `isa_or_partof(x, x)`, closure built | false | false | false |
 | native `Cube::closure` | A B C | A B C | E |
 
-The native law keeps one closure (`edge⁺`, reflexivity following the data)
-and names the irreflexive reading separately; it never changes with a cache.
+Shape: the hierarchy and its reversed reading are two relations, `xref` a
+third; the native law is the closure row; INDRA's walk is `reach` from the
+node minus the node. The Cypher bag reading (one row per path) enumerates
+paths, which is not a fold; it is not reproduced.
 
-**Reference oracle** (Neo4j started as in §13):
+**Reference oracle, INDRA half** (indra on the path):
 
 ```python
-import sys, types, importlib
-sys.path[:0]=['/tmp/claude-0/s/550583585346/scratchpad/stubs','/home/user/adaworldapi/indra_cogex/src','/home/user/indra']
+import sys
+sys.path[:0] = ['/home/user/indra']
 from indra.ontology.ontology_graph import IndraOntology
-# A -isa-> B -isa-> C -partof-> A (cycle), D -isa-> B, D -isa-> A, E -isa-> E (self-loop), D -xref-> F
-EDGES = [('A','B','isa'),('B','C','isa'),('C','A','partof'),('D','B','isa'),('D','A','isa'),('E','E','isa'),('D','F','xref')]
-NUM = dict(A='1',B='2',C='3',D='4',E='5',F='6'); NAME = {v:k for k,v in NUM.items()}
+EDGES = [('A','B','isa'),('B','C','isa'),('C','A','partof'),('D','B','isa'),
+         ('D','A','isa'),('E','E','isa'),('D','F','xref')]
+NUM = dict(A='1',B='2',C='3',D='4',E='5',F='6'); NAME = {v: k for k, v in NUM.items()}
 class Onto(IndraOntology):
     def initialize(self):
-        for s,t,ty in EDGES:
-            self.add_edge(self.label('HGNC',NUM[s]), self.label('HGNC',NUM[t]), type=ty)
+        for s, t, ty in EDGES:
+            self.add_edge(self.label('HGNC', NUM[s]), self.label('HGNC', NUM[t]), type=ty)
         self._initialized = True
 nm = lambda xs: sorted(NAME[i] for _, i in xs)
 o = Onto()
 for n in 'ABCDE':
-    print('INDRA parents', n, nm(o.get_parents('HGNC',NUM[n])), 'children', nm(o.get_children('HGNC',NUM[n])))
+    print(n, nm(o.get_parents('HGNC', NUM[n])), nm(o.get_children('HGNC', NUM[n])))
 pairs = [('A','A'),('E','E'),('D','D'),('A','C'),('D','A'),('D','F')]
-print('INDRA isa_or_partof no-closure', {a+b: o.isa_or_partof('HGNC',NUM[a],'HGNC',NUM[b]) for a,b in pairs})
+print({a+b: o.isa_or_partof('HGNC', NUM[a], 'HGNC', NUM[b]) for a, b in pairs})
 o._build_transitive_closure()
-print('INDRA closure size', len(o.transitive_closure))
-print('INDRA isa_or_partof closure', {a+b: o.isa_or_partof('HGNC',NUM[a],'HGNC',NUM[b]) for a,b in pairs})
-
-import indra_cogex
-_pkg = types.ModuleType('indra_cogex.sources'); _pkg.__path__=['/home/user/adaworldapi/indra_cogex/src/indra_cogex/sources']
-sys.modules['indra_cogex.sources'] = _pkg
-from indra_cogex.client.neo4j_client import Neo4jClient
-cl = Neo4jClient('bolt://127.0.0.1:7687', auth=('x','y'))  # dummy pair: the server runs with auth off
-with cl.driver.session() as s:
-    s.run('MATCH (n) DETACH DELETE n')
-    for a,b,ty in EDGES:
-        s.run(f'MERGE (x:BioEntity {{id:$a}}) MERGE (y:BioEntity {{id:$b}}) CREATE (x)-[:{ty}]->(y)',
-              a='hgnc:'+NUM[a], b='hgnc:'+NUM[b])
-ids = lambda nodes: sorted(NAME[n.db_id] for n in nodes)
-for n in 'ABCDE':
-    print('COGEX successors', n, ids(cl.get_successors(('HGNC',NUM[n]), ['isa','partof'])),
-          'predecessors', ids(cl.get_predecessors(('HGNC',NUM[n]), ['isa','partof'])))
-# bag form: the same pattern without DISTINCT
-rows = cl.query_tx("MATCH (s:BioEntity {id:'hgnc:4'})-[:isa|partof*1..]->(t:BioEntity) RETURN t.id")
-print('COGEX bag D', sorted(NAME[r[0].split(':')[1]] for r in rows))
+print(len(o.transitive_closure))
+print({a+b: o.isa_or_partof('HGNC', NUM[a], 'HGNC', NUM[b]) for a, b in pairs})
 ```
+
+## 15. The witnesses rewritten as native folds (2026-12-15)
+
+P01 to P08 first shipped with native halves that were row-shaped: tag,
+role and kind columns in one relation, answers decoded into tuple sets, and
+host-side joins. They were rewritten (board entry
+`.claude/board/entries/2026-12-15-indra-polyfill-native-fold-rewrite.md`):
+
+- every kind, role, namespace and statement is its own relation or stored
+  set on one shared map; no row says what kind it is;
+- every answer is a fold: `set_mask` of set expressions, `column_counts`,
+  `join_size`, closure rows, n-ary group sizes, and mask-risc `MinI32`,
+  `GroupReduce MaxI32` and `ScatterOrU32` over SoA lanes;
+- expected values are masks and counts at the same positions.
+
+Upstream values are unchanged. The CoGEx rows of P07 and P08 were first
+observed by running the queries on a local Neo4j server; that oracle was
+removed, and those rows are now pinned as transcribed from the Cypher text.
