@@ -226,6 +226,60 @@ fn main() {
     // `DistanceLut::distance(a,b)` shape: the pair IS the coordinate. Total
     // 6 × 256 × 256 × 2 B = 768 KB, shared by every query forever.
     let mut pair_lut: Vec<u16> = vec![0u16; 6 * N_CENTROIDS * N_CENTROIDS];
+    // Lab: the raw f32 pair distances and each plane's [a, b], kept so the
+    // same static tables can be built at 16 / 256 / 512 levels (8-vs-9 SDC).
+    let mut pair_raw: Vec<f32> = vec![0f32; 6 * N_CENTROIDS * N_CENTROIDS];
+    let mut pair_ab: Vec<(f32, f32)> = Vec::with_capacity(6);
+    for s in 0..6 {
+        let cb = &codebook[s];
+        let (mut lo, mut hi) = (f32::INFINITY, f32::NEG_INFINITY);
+        for a in 0..N_CENTROIDS {
+            for b in 0..N_CENTROIDS {
+                let d = metric.cell(&cb[a], &cb[b]);
+                pair_raw[s * N_CENTROIDS * N_CENTROIDS + a * N_CENTROIDS + b] = d;
+                if d.is_finite() {
+                    lo = lo.min(d);
+                    hi = hi.max(d);
+                }
+            }
+        }
+        pair_ab.push((lo, (hi - lo).max(1e-12)));
+    }
+    let pair_lut_at = |levels: u32| -> Vec<u16> {
+        let maxq = (levels - 1) as f32;
+        pair_raw
+            .iter()
+            .enumerate()
+            .map(|(i, &d)| {
+                let (lo, span) = pair_ab[i / (N_CENTROIDS * N_CENTROIDS)];
+                ((d - lo) / span * maxq).round() as u16
+            })
+            .collect()
+    };
+    let sdc_luts: Vec<(&str, Vec<u16>)> = vec![
+        ("4-bit 16", pair_lut_at(16)),
+        ("8-bit 256", pair_lut_at(256)),
+        ("9-bit 512", pair_lut_at(512)),
+        ("16-bit 65536", pair_lut_at(65536)),
+    ];
+    // 9-bit PACKED pair table: low byte plane + one u64 bit plane for bit 8.
+    // 6 × (65 536 B + 8 192 B) = 432 KB, against 768 KB (u16) and 384 KB (u8).
+    let pair9 = pair_lut_at(512);
+    let lut8_u8: Vec<u8> = pair_lut_at(256).iter().map(|&v| v as u8).collect();
+    let packed_lo: Vec<u8> = pair9.iter().map(|&v| (v & 0xFF) as u8).collect();
+    let mut packed_hi: Vec<u64> = vec![0u64; pair9.len().div_ceil(64)];
+    for (i, &v) in pair9.iter().enumerate() {
+        if v & 0x100 != 0 {
+            packed_hi[i >> 6] |= 1u64 << (i & 63);
+        }
+    }
+    let unpack9 = |i: usize| -> u32 {
+        u32::from(packed_lo[i]) | ((((packed_hi[i >> 6] >> (i & 63)) & 1) as u32) << 8)
+    };
+    for (i, &v) in pair9.iter().enumerate() {
+        assert_eq!(unpack9(i), u32::from(v), "packed 9-bit decode at {i}");
+    }
+    let packed_bytes = packed_lo.len() + packed_hi.len() * 8;
     for s in 0..6 {
         let plane: Vec<u16> = {
             let cb = &codebook[s];
@@ -363,6 +417,18 @@ fn main() {
     let mut ic8 = Vec::with_capacity(N_QUERIES);
     let mut rc8 = Vec::with_capacity(N_QUERIES);
     let mut sp4 = Vec::with_capacity(N_QUERIES);
+    // 9-bit arm (512 levels, same shared affine): the 8-vs-9 lab comparison.
+    let mut sp9 = Vec::with_capacity(N_QUERIES);
+    let mut pr9 = Vec::with_capacity(N_QUERIES);
+    let mut ic9 = Vec::with_capacity(N_QUERIES);
+    let mut rc9 = Vec::with_capacity(N_QUERIES);
+    // SDC at each table width: Spearman/recall vs the f32 pair-table SDC
+    // (table quantisation only) and Spearman vs exact cosine.
+    let mut sdc_w: Vec<[Vec<f64>; 3]> = (0..4).map(|_| [vec![], vec![], vec![]]).collect();
+    let mut sdc_f32_t = Vec::with_capacity(N_QUERIES);
+    let (mut ns_p9, mut ns_u8t, mut ns_u16t) = (0u128, 0u128, 0u128);
+    let mut sp8_t = Vec::with_capacity(N_QUERIES);
+    let mut sp9_t = Vec::with_capacity(N_QUERIES);
     let mut sp_sdc = Vec::with_capacity(N_QUERIES);
     let mut pr_sdc = Vec::with_capacity(N_QUERIES);
     let mut ic_sdc = Vec::with_capacity(N_QUERIES);
@@ -453,6 +519,93 @@ fn main() {
             .collect();
         ns_sdc += t2.elapsed().as_nanos();
         let sdc_f: Vec<f64> = sdc.iter().map(|&d| f64::from(d)).collect();
+        // 9-bit arm: the same tables on 512 levels, integer-summed.
+        let (lut9, _, _) = quantize(&tables, 512);
+        let after9: Vec<f64> = db_codes
+            .iter()
+            .map(|code| {
+                let mut s = 0u32;
+                for (sub, t) in lut9.iter().enumerate() {
+                    s += u32::from(t[code[sub] as usize]);
+                }
+                f64::from(s)
+            })
+            .collect();
+        sp9.push(spearman(&before, &after9));
+        pr9.push(pearson(&before, &after9));
+        ic9.push(icc_2_1(&before, &after9));
+        rc9.push(recall_at_k(&before, &after9, TOP_K));
+        // SDC width ladder over the same static pair tables.
+        let sdc_ref: Vec<f64> = db_codes
+            .iter()
+            .map(|code| {
+                (0..6)
+                    .map(|sub| {
+                        f64::from(
+                            pair_raw[sub * N_CENTROIDS * N_CENTROIDS
+                                + q_code[sub] as usize * N_CENTROIDS
+                                + code[sub] as usize],
+                        )
+                    })
+                    .sum::<f64>()
+            })
+            .collect();
+        sdc_f32_t.push(spearman(&exact, &sdc_ref));
+        // Packed 9-bit SDC: bit-exact against the 9-bit u16 table, timed
+        // against an 8-bit u8 table and the 9-bit u16 table on the same work.
+        let plane = N_CENTROIDS * N_CENTROIDS;
+        let row = |sub: usize, code: &[u8; 6]| {
+            sub * plane + q_code[sub] as usize * N_CENTROIDS + code[sub] as usize
+        };
+        let tp9 = Instant::now();
+        let s_p9: Vec<u32> = db_codes
+            .iter()
+            .map(|code| (0..6).map(|sub| unpack9(row(sub, code))).sum::<u32>())
+            .collect();
+        ns_p9 += tp9.elapsed().as_nanos();
+        let tu8 = Instant::now();
+        let s_u8: Vec<u32> = db_codes
+            .iter()
+            .map(|code| {
+                (0..6)
+                    .map(|sub| u32::from(lut8_u8[row(sub, code)]))
+                    .sum::<u32>()
+            })
+            .collect();
+        ns_u8t += tu8.elapsed().as_nanos();
+        let tu16 = Instant::now();
+        let s_u16: Vec<u32> = db_codes
+            .iter()
+            .map(|code| {
+                (0..6)
+                    .map(|sub| u32::from(pair9[row(sub, code)]))
+                    .sum::<u32>()
+            })
+            .collect();
+        ns_u16t += tu16.elapsed().as_nanos();
+        assert_eq!(s_p9, s_u16, "packed 9-bit SDC sums differ from u16 9-bit");
+        std::hint::black_box(&s_u8);
+        for (w, (_, lut)) in sdc_luts.iter().enumerate() {
+            let v: Vec<f64> = db_codes
+                .iter()
+                .map(|code| {
+                    (0..6)
+                        .map(|sub| {
+                            f64::from(
+                                lut[sub * N_CENTROIDS * N_CENTROIDS
+                                    + q_code[sub] as usize * N_CENTROIDS
+                                    + code[sub] as usize],
+                            )
+                        })
+                        .sum::<f64>()
+                })
+                .collect();
+            sdc_w[w][0].push(spearman(&sdc_ref, &v));
+            sdc_w[w][1].push(recall_at_k(&sdc_ref, &v, TOP_K));
+            sdc_w[w][2].push(spearman(&exact, &v));
+        }
+        sp8_t.push(spearman(&exact, &after));
+        sp9_t.push(spearman(&exact, &after9));
         sp_adc_t.push(spearman(&exact, &before));
         rc_adc_t.push(recall_at_k(&exact, &before, TOP_K));
         sp_sdc_t.push(spearman(&exact, &sdc_f));
@@ -543,6 +696,41 @@ fn main() {
     );
     println!("(the RATIO and the byte counts are the point, not absolute ns)");
 
+    let (s9_m, s9_lo, s9_hi) = stats(&sp9);
+    let (p9_m, _, _) = stats(&pr9);
+    let (i9_m, _, _) = stats(&ic9);
+    let (r9_m, r9_lo, _) = stats(&rc9);
+    let (s8t_m, s8t_lo, _) = stats(&sp8_t);
+    let (s9t_m, s9t_lo, _) = stats(&sp9_t);
+    println!("\n== 8-bit vs 9-bit [a,b] table code (vs f32 tables) ==");
+    println!("8-bit 256  Spearman mean {sp_m:.4} min {sp_lo:.4} | Pearson {pr_m:.4} | ICC {ic_m:.4} | recall@{TOP_K} {rc_m:.4} (min {rc_lo:.4})");
+    println!("9-bit 512  Spearman mean {s9_m:.4} min {s9_lo:.4} max {s9_hi:.4} | Pearson {p9_m:.4} | ICC {i9_m:.4} | recall@{TOP_K} {r9_m:.4} (min {r9_lo:.4})");
+    println!("vs EXACT cosine: 8-bit Spearman {s8t_m:.4} (min {s8t_lo:.4})  9-bit {s9t_m:.4} (min {s9t_lo:.4})  f32 tables {at_m:.4}");
+    println!("\n== SDC static pair LUT: width ladder (vs f32 pair-table SDC, and vs EXACT) ==");
+    let (sf_m, sf_lo, _) = stats(&sdc_f32_t);
+    println!("f32 pair tables       vs EXACT Spearman {sf_m:.4} (min {sf_lo:.4})");
+    for (w, (name, _)) in sdc_luts.iter().enumerate() {
+        let (s_m, s_lo, _) = stats(&sdc_w[w][0]);
+        let (r_m, r_lo, _) = stats(&sdc_w[w][1]);
+        let (e_m, e_lo, _) = stats(&sdc_w[w][2]);
+        println!(
+            "{name:13} Spearman {s_m:.6} (min {s_lo:.6}) | recall@{TOP_K} {r_m:.4} (min {r_lo:.4}) | vs EXACT {e_m:.4} (min {e_lo:.4})"
+        );
+    }
+    println!("\n== 9-bit PACKED pair table (low byte plane + bit-8 plane) ==");
+    println!(
+        "bytes: packed 9-bit {} KB | u8 8-bit {} KB | u16 {} KB",
+        packed_bytes / 1024,
+        lut8_u8.len() / 1024,
+        pair9.len() * 2 / 1024
+    );
+    println!("decode: every entry == 9-bit u16 table; SDC sums == u16 sums on every candidate (asserted)");
+    println!(
+        "SDC lookup ns/cand: packed 9-bit {} | u8 8-bit {} | u16 9-bit {}",
+        ns_p9 / per_cand,
+        ns_u8t / per_cand,
+        ns_u16t / per_cand
+    );
     println!("\nablation 4-bit Spearman mean {s4_m:.4} (max {s4_hi:.4})");
     println!(
         "timing: f32 {} ns/cand   u8 {} ns/cand",
