@@ -1,6 +1,6 @@
 //! Heap behaviour of one `Prepared::infer` call, for any decoded model.
 //!
-//! Model-agnostic research receipt, reported, not gated. A counting global
+//! Model-agnostic research measurement, reported, not gated. A counting global
 //! allocator wraps the system allocator and keeps four distinct quantities:
 //!
 //! - **allocation count**: `alloc` + `realloc` calls during the call;

@@ -1,6 +1,6 @@
 # Finding: mapping `Prepared::infer` onto the DR `borrow_all` execution contract
 
-**Date:** 2026-12-15 · **Status:** OPEN — mapping only; no implementation authorised · **Crates:** `lance-graph-tflite` (lab), `lance-graph-dt64`, `lance-graph-r2il`, `lance-graph-contract` · **Coordination:** Linear EXO-640, EXO-152 (D-NAM capstone, D-NAM-4). **Companion:** `2026-12-15-tflite-prepared-infer-allocation.md` (the allocation receipt; its measurements are the falsifier of convergence).
+**Date:** 2026-12-15 · **Status:** OPEN — mapping only; no implementation authorised · **Crates:** `lance-graph-tflite` (lab), `lance-graph-dt64`, `lance-graph-r2il`, `lance-graph-contract` · **Coordination:** Linear EXO-640, EXO-152 (D-NAM capstone, D-NAM-4). **Companion:** `2026-12-15-tflite-prepared-infer-allocation.md` (the allocation measurement; its figures are the falsifier of convergence).
 
 > ⊘ **Under reconciliation (operator, 2026-12-15).** The G1–G5 framing below starts from the wrong ownership premise. G1 is not authorised as "DR lends writable tensor destinations": DR routes, DT interprets, Quack / mask-RISC / ndarray execute, and the source owns values. mask-risc `execute_into` already executes into caller-owned output. G2 conflates mapping validity with content validity, which EXO-220 already distinguishes. G3 is the native WHEN/DO execution witness that #2332 retired and recorded as a research requirement, not a TFLite-specific gap. G4 and G5 are DT logical shape and registered behaviour configuration, not DR extensions. The reconciled table directly below supersedes the original gap rows, which are kept further down as history.
 
@@ -38,7 +38,7 @@
 - **Coordinate reinterpretation:** Reshape, Transpose, StridedSlice, Pad (a boundary test inside the fold) and Concatenation (writes into sub-ranges).
 - **Law-derived:** Logistic (`sigmoid_f32` or an admitted LUT) and constant Dequantize (`cast_f16_to_f32` at prepare). `LawProgram` is integer-affine only (`lane_law.rs:17-27`).
 
-**Under native strided folds:** G1, G4 and G5 are not DR gaps. G2 is not one for content writes; only the residual G2′ stays open. G3 narrows to registered-DO dispatch plus missing ndarray f32 primitives and parity work, which are ndarray gaps, not DR gaps. Strided versus GEMM is unmeasured on these models. The #2417 FaceMesh receipt (4,047 allocations, 116.5 MB) remains the falsifier.
+**Under native strided folds:** G1, G4 and G5 are not DR gaps. G2 is not one for content writes; only the residual G2′ stays open. G3 narrows to registered-DO dispatch plus missing ndarray f32 primitives and parity work, which are ndarray gaps, not DR gaps. Strided versus GEMM is unmeasured on these models. The #2417 FaceMesh measurement (4,047 allocations, 116.5 MB) remains the falsifier.
 
 **Intermediates (working model, not measured):**
 - **Must exist:** the outputs of a fold or contraction that feeds another fold, reductions that are broadcast again later, and tensors consumed at a different geometry. Owner: execution-side caller scratch, sized once and reused ("ALU state, never a result", `exec.rs:1358-1360`).
@@ -81,7 +81,7 @@ An Opus subagent read the DR/DT64 contract docs, `lance-graph-dt64` (`lane.rs`, 
 
 **G1, G2 and G3 are generic:** they block any registered behaviour whose result is a dense lane, whether an SQL update, an ONNX graph or a TFLite graph. None of the falsifiers needs a model file. Only one end-to-end DT64 → DR → executor chain exists, the relational polyfill `0xFFFF::0xF000` (`r2il/src/polyfill.rs`, `binding_native.rs`; `foundry-parity-lab/src/method.rs` takes its lanes from `borrow_all`). It ends in folds that produce scalars and masks, never a dense output lane.
 
-## Allocation classification (from the receipt)
+## Allocation classification (from the measurement)
 
 - **1, already an existing DR binding:** the per-site `decoded` / `ins` / `out_t` vectors, the result container, input intake, and the static Transpose / Slice index vectors (positions resolved once, `borrow_all_at`). For constants and graph inputs this holds fully. For intermediates it is blocked by G1. Reshape is covered by the contract text but has no DT64 type (G4).
 - **2, an ndarray borrowed operation:**

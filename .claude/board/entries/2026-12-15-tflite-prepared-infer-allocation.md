@@ -1,4 +1,4 @@
-# Finding: heap traffic of one `Prepared::infer` call in lance-graph-tflite (model-agnostic receipt)
+# Finding: heap traffic of one `Prepared::infer` call in lance-graph-tflite (model-agnostic measurement)
 
 **Date:** 2026-12-15 · **Status:** OPEN — measured; no design proposed · **Crate:** `crates/lance-graph-tflite` (lab) · **Coordination:** Linear EXO-640 (consumer boundary for myth), EXO-631 (numerics). **Instrument:** `crates/lance-graph-tflite/tests/prepared_alloc.rs` (`#[ignore]`, models via `PREPARED_ALLOC_MODELS`).
 
