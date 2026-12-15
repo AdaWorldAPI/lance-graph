@@ -1,4 +1,14 @@
-//! The improved IEEE float lane ([`Math::Improved`]).
+//! The improved IEEE float lane ([`Math::Improved`]): thin adapters over the
+//! shared native kernels in `lance_graph_onnx::nn` (D-NAM-SHARED-1).
+//!
+//! The arithmetic that used to live here (f64 `add_mul` convolution, f64
+//! reductions, single-narrowing RSQRT / SQUARED_DIFFERENCE / LOGISTIC) moved
+//! to `lance-graph-onnx` so ONNX and TFLite are two frontends over one method
+//! set; what stays here is the TFLite vocabulary: NHWC / OHWI layouts, SAME
+//! and VALID padding turned into explicit pads, the TFLite NaN policies
+//! (`RELU` maps NaN to +0), and constants passed as binary16 bits. The
+//! numeric text below describes the shared kernels and is kept as the lane's
+//! contract.
 //!
 //! LiteRT's `BUILTIN_REF` float kernels accumulate in f32 with a separate
 //! rounded multiply and rounded add per step and round-trip FP16 weights
@@ -55,15 +65,46 @@
 //! one IEEE f32 operation (0 or 1 rounding) and shared with the parity lane;
 //! RELU, PRELU's positive branch, PAD and MAX_POOL are exact selections.
 
-use ndarray::hpc::vml::vdexp;
-use ndarray::simd::add_mul_f64;
+use lance_graph_onnx::bounded;
+use lance_graph_onnx::nn::{
+    self, Activation, Conv2d, Dense, FilterLayout, Floats, Layout, MaxPool2d, NanPolicy, PoolNan,
+};
 
-use crate::kernels::{binary_indices, clamp_f32, pad_dim, Config, Math, Operand};
-use crate::model::{Builtin, Op, Options, Tensor};
-use crate::value::{err, Data, F32Src, KResult, KernelError, Value};
+use crate::kernels::{pad_dim, Config, Math, Operand};
+use crate::model::{Act, Builtin, Op, Options, Padding, Tensor};
+use crate::value::{err, Data, KResult, KernelError, Value};
 
-/// Output pixels that share one widened weight row.
-const BLOCK: usize = 16;
+/// A shared-kernel refusal as a kernel error.
+fn refused(r: lance_graph_onnx::Refusal) -> KernelError {
+    KernelError(format!("{r:?}"))
+}
+
+fn value(d: Dense<f32>) -> Value {
+    Value {
+        shape: d.shape,
+        data: Data::F32(d.data),
+    }
+}
+
+/// TFLite fuses RELU with `std::max(0, x)`: NaN becomes +0.
+fn act_of(a: Act) -> Activation {
+    match a {
+        Act::None => Activation::None,
+        Act::Relu => Activation::Relu(NanPolicy::ToZero),
+    }
+}
+
+/// Output size and `[before, after]` padding of one spatial dimension.
+fn explicit(
+    padding: Padding,
+    input: usize,
+    filter: usize,
+    stride: usize,
+) -> KResult<(usize, [usize; 2])> {
+    let (out, before) = pad_dim(padding, input, filter, stride)?;
+    let total = ((out - 1) * stride + filter).saturating_sub(input);
+    Ok((out, [before, total - before]))
+}
 
 /// Operators with a binary16-aware kernel; every other operator widens a
 /// binary16 operand exactly before it runs (only constants reach it).
@@ -80,7 +121,7 @@ fn f16_aware(op: Builtin) -> bool {
 }
 
 /// The improved kernel for `op`, or `None` when the parity kernel is already
-/// the improved one (exact selections, single IEEE operations).
+/// the improved one (single IEEE operations).
 pub fn eval(
     op: &Op,
     ins: &[Option<Operand>],
@@ -131,11 +172,17 @@ pub fn eval(
         Builtin::Rsqrt => one(rsqrt(req(0)?.value)),
         Builtin::SquaredDifference => one(squared_difference(req(0)?.value, req(1)?.value)),
         Builtin::Logistic => one(logistic(req(0)?.value)),
+        Builtin::Relu => one(relu(req(0)?.value)),
+        Builtin::Prelu => one(prelu(req(0)?.value, req(1)?.value)),
+        Builtin::Pad => one(pad(req(0)?.value, req(1)?.value)),
+        Builtin::MaxPool2d if req(0)?.value.dtype() == crate::model::DType::F32 => {
+            one(max_pool(req(0)?.value, &op.options))
+        }
         _ => Ok(None),
     }
 }
 
-fn bias_of<'a>(bias: Option<&'a Operand>, n: usize) -> KResult<Option<F32Src<'a>>> {
+fn bias_of<'a>(bias: Option<&'a Operand>, n: usize) -> KResult<Option<Floats<'a>>> {
     let b = bias.map(|b| b.value.float_src()).transpose()?;
     if b.is_some_and(|b| b.len() != n) {
         return err("bias length");
@@ -143,9 +190,9 @@ fn bias_of<'a>(bias: Option<&'a Operand>, n: usize) -> KResult<Option<F32Src<'a>
     Ok(b)
 }
 
-/// CONV_2D f32 (NHWC input, OHWI filter, groups and dilation refused at
-/// intake). Rounding ledger: products 0, f64 accumulation sub-f32, one
-/// narrowing to f32 per output (round-to-nearest-even) after the f64 bias add.
+/// CONV_2D f32 (NHWC input, OHWI filter, `group = c / filter_c`; dilation 1
+/// refused at intake): `nn::conv2d`. Rounding ledger: products 0, f64
+/// accumulation sub-f32, one narrowing to f32 per output after the f64 bias add.
 pub fn conv2d(x: &Operand, f: &Operand, bias: Option<&Operand>, opt: &Options) -> KResult<Value> {
     let Options::Conv2d {
         padding,
@@ -161,70 +208,36 @@ pub fn conv2d(x: &Operand, f: &Operand, bias: Option<&Operand>, opt: &Options) -
     let [co, fh, fw, fci] = f.value.shape[..] else {
         return err("conv filter rank");
     };
-    if fci != ci {
-        return err("conv: filter input channels differ (groups are not implemented)");
+    if fci == 0 || ci % fci != 0 {
+        return err("conv: filter input channels do not divide the input channels");
     }
     let (sy, sx) = (stride.0 as usize, stride.1 as usize);
-    let (oh, ph) = pad_dim(*padding, h, fh, sy)?;
-    let (ow, pw) = pad_dim(*padding, w, fw, sx)?;
-    let xi = x.value.f32()?;
-    let fs = f.value.float_src()?;
+    let (_, py) = explicit(*padding, h, fh, sy)?;
+    let (_, px) = explicit(*padding, w, fw, sx)?;
+    let spec = Conv2d {
+        layout: Layout::Nhwc,
+        filter: FilterLayout::Ohwi,
+        group: ci / fci,
+        stride: [sy, sx],
+        dilation: [1, 1],
+        pads: [py[0], px[0], py[1], px[1]],
+        activation: act_of(*act),
+    };
     let bs = bias_of(bias, co)?;
-    let mut o = vec![0f32; n * oh * ow * co];
-    let mut acc = vec![0f64; BLOCK * co];
-    let mut wrow = vec![0f64; co];
-    let mut xs = vec![0f64; co];
-    for b in 0..n {
-        for oy in 0..oh {
-            let y0 = (oy * sy) as isize - ph as isize;
-            for ox0 in (0..ow).step_by(BLOCK) {
-                let pn = BLOCK.min(ow - ox0);
-                acc[..pn * co].fill(0.0);
-                for ky in 0..fh {
-                    let iy = y0 + ky as isize;
-                    if iy < 0 || iy >= h as isize {
-                        continue;
-                    }
-                    for kx in 0..fw {
-                        let tap = |p: usize| -> Option<usize> {
-                            let ix = ((ox0 + p) * sx + kx) as isize - pw as isize;
-                            (ix >= 0 && ix < w as isize)
-                                .then(|| ((b * h + iy as usize) * w + ix as usize) * ci)
-                        };
-                        if (0..pn).all(|p| tap(p).is_none()) {
-                            continue;
-                        }
-                        for k in 0..ci {
-                            for (oc, wr) in wrow.iter_mut().enumerate() {
-                                *wr = f64::from(fs.get(((oc * fh + ky) * fw + kx) * ci + k));
-                            }
-                            for p in 0..pn {
-                                if let Some(ib) = tap(p) {
-                                    xs.fill(f64::from(xi[ib + k]));
-                                    add_mul_f64(&mut acc[p * co..(p + 1) * co], &xs, &wrow);
-                                }
-                            }
-                        }
-                    }
-                }
-                for p in 0..pn {
-                    let base = ((b * oh + oy) * ow + ox0 + p) * co;
-                    for oc in 0..co {
-                        let total = acc[p * co + oc] + bs.map_or(0.0, |b| f64::from(b.get(oc)));
-                        o[base + oc] = clamp_f32(*act, total as f32);
-                    }
-                }
-            }
-        }
-    }
-    Ok(Value {
-        shape: vec![n, oh, ow, co],
-        data: Data::F32(o),
-    })
+    nn::conv2d(
+        &spec,
+        x.value.f32()?,
+        [n, ci, h, w],
+        f.value.float_src()?,
+        [co, fci, fh, fw],
+        bs,
+    )
+    .map(value)
+    .map_err(refused)
 }
 
-/// DEPTHWISE_CONV_2D f32, depth multiplier 1. Same widths and ledger as
-/// [`conv2d`]; the multiply-accumulate is lane-wise over channels.
+/// DEPTHWISE_CONV_2D f32, filter `[1, fh, fw, C * multiplier]`
+/// (`FilterLayout::Hwo`, `group = C`). Same widths and ledger as [`conv2d`].
 pub fn depthwise(
     x: &Operand,
     f: &Operand,
@@ -245,173 +258,152 @@ pub fn depthwise(
     let [one, fh, fw, fc] = f.value.shape[..] else {
         return err("depthwise filter rank");
     };
-    if one != 1 || fc != c {
-        return err("depthwise: filter must be [1, fh, fw, C] (depth multiplier 1)");
+    if one != 1 || c == 0 || fc % c != 0 {
+        return err("depthwise: filter must be [1, fh, fw, C * depth_multiplier]");
     }
     let (sy, sx) = (stride.0 as usize, stride.1 as usize);
-    let (oh, ph) = pad_dim(*padding, h, fh, sy)?;
-    let (ow, pw) = pad_dim(*padding, w, fw, sx)?;
-    let xi = x.value.f32()?;
-    let fs = f.value.float_src()?;
-    let bs = bias_of(bias, c)?;
-    let mut o = vec![0f32; n * oh * ow * c];
-    let mut acc = vec![0f64; BLOCK * c];
-    let mut wrow = vec![0f64; c];
-    let mut xr = vec![0f64; c];
-    for b in 0..n {
-        for oy in 0..oh {
-            let y0 = (oy * sy) as isize - ph as isize;
-            for ox0 in (0..ow).step_by(BLOCK) {
-                let pn = BLOCK.min(ow - ox0);
-                acc[..pn * c].fill(0.0);
-                for ky in 0..fh {
-                    let iy = y0 + ky as isize;
-                    if iy < 0 || iy >= h as isize {
-                        continue;
-                    }
-                    for kx in 0..fw {
-                        let mut widened = false;
-                        for p in 0..pn {
-                            let ix = ((ox0 + p) * sx + kx) as isize - pw as isize;
-                            if ix < 0 || ix >= w as isize {
-                                continue;
-                            }
-                            if !widened {
-                                for (ch, wr) in wrow.iter_mut().enumerate() {
-                                    *wr = f64::from(fs.get((ky * fw + kx) * c + ch));
-                                }
-                                widened = true;
-                            }
-                            let ib = ((b * h + iy as usize) * w + ix as usize) * c;
-                            for (xd, &xv) in xr.iter_mut().zip(&xi[ib..ib + c]) {
-                                *xd = f64::from(xv);
-                            }
-                            add_mul_f64(&mut acc[p * c..(p + 1) * c], &xr, &wrow);
-                        }
-                    }
-                }
-                for p in 0..pn {
-                    let base = ((b * oh + oy) * ow + ox0 + p) * c;
-                    for ch in 0..c {
-                        let total = acc[p * c + ch] + bs.map_or(0.0, |b| f64::from(b.get(ch)));
-                        o[base + ch] = clamp_f32(*act, total as f32);
-                    }
-                }
-            }
-        }
-    }
-    Ok(Value {
-        shape: vec![n, oh, ow, c],
-        data: Data::F32(o),
-    })
-}
-
-/// MEAN / SUM with an f64 accumulator (see the module doc). Ledger: sub-f32
-/// f64 additions; MEAN adds one f64 division; one narrowing to f32 (RNE).
-pub fn reduce(x: &Value, axes: &Value, keep_dims: bool, op: Builtin) -> KResult<Value> {
-    let rank = x.shape.len();
-    let mut reduced = vec![false; rank];
-    for &a in axes.i32()? {
-        reduced[crate::kernels::axis(a, rank)?] = true;
-    }
-    let out_full: Vec<usize> = x
-        .shape
-        .iter()
-        .zip(&reduced)
-        .map(|(&d, &r)| if r { 1 } else { d })
-        .collect();
-    let ostr = Value::strides(&out_full);
-    let istr = Value::strides(&x.shape);
-    let v = x.f32()?;
-    let mut acc = vec![0f64; out_full.iter().product()];
-    for (flat, &val) in v.iter().enumerate() {
-        let mut o = 0;
-        for d in 0..rank {
-            if !reduced[d] {
-                o += (flat / istr[d]) % x.shape[d] * ostr[d];
-            }
-        }
-        acc[o] += f64::from(val);
-    }
-    let count: usize = x
-        .shape
-        .iter()
-        .zip(&reduced)
-        .filter(|(_, &r)| r)
-        .map(|(&d, _)| d)
-        .product();
-    let data = acc
-        .iter()
-        .map(|&a| {
-            if op == Builtin::Mean {
-                (a / count as f64) as f32
-            } else {
-                a as f32
-            }
-        })
-        .collect();
-    let shape = if keep_dims {
-        out_full
-    } else {
-        x.shape
-            .iter()
-            .zip(&reduced)
-            .filter(|(_, &r)| !r)
-            .map(|(&d, _)| d)
-            .collect()
+    let (_, py) = explicit(*padding, h, fh, sy)?;
+    let (_, px) = explicit(*padding, w, fw, sx)?;
+    let spec = Conv2d {
+        layout: Layout::Nhwc,
+        filter: FilterLayout::Hwo,
+        group: c,
+        stride: [sy, sx],
+        dilation: [1, 1],
+        pads: [py[0], px[0], py[1], px[1]],
+        activation: act_of(*act),
     };
-    Ok(Value {
-        shape,
-        data: Data::F32(data),
-    })
+    let bs = bias_of(bias, fc)?;
+    nn::conv2d(
+        &spec,
+        x.value.f32()?,
+        [n, c, h, w],
+        f.value.float_src()?,
+        [fc, 1, fh, fw],
+        bs,
+    )
+    .map(value)
+    .map_err(refused)
 }
 
-/// RSQRT in f64 (`1 / sqrt(x)`, both f64 operations below an f32 ulp), then
-/// one narrowing to f32 (LiteRT: sqrt rounded to f32, then 1/· rounded: two).
+/// MEAN / SUM: `nn::reduce_mean_f32` / `nn::reduce_sum_f32` (f64 accumulator,
+/// input order, one narrowing).
+pub fn reduce(x: &Value, axes: &Value, keep_dims: bool, op: Builtin) -> KResult<Value> {
+    let axes: Vec<i64> = axes.i32()?.iter().map(|&a| i64::from(a)).collect();
+    let xs = x.f32()?;
+    match op {
+        Builtin::Mean => nn::reduce_mean_f32(xs, &x.shape, &axes, keep_dims),
+        _ => nn::reduce_sum_f32(xs, &x.shape, &axes, keep_dims),
+    }
+    .map(value)
+    .map_err(refused)
+}
+
+/// RSQRT: `bounded::rsqrt_f32` (f64, one narrowing; LiteRT: two).
 pub fn rsqrt(x: &Value) -> KResult<Value> {
+    let xs = x.f32()?;
+    let mut out = vec![0f32; xs.len()];
+    bounded::rsqrt_f32(xs, &mut out).map_err(refused)?;
     Ok(Value {
         shape: x.shape.clone(),
-        data: Data::F32(
-            x.f32()?
-                .iter()
-                .map(|&v| (1.0 / f64::from(v).sqrt()) as f32)
-                .collect(),
-        ),
+        data: Data::F32(out),
     })
 }
 
-/// SQUARED_DIFFERENCE: `(a - b)^2` in f64 with one narrowing to f32 (LiteRT:
-/// the difference rounded to f32, then the square rounded: two).
+fn view(v: &Value) -> KResult<ndarray::ArrayViewD<'_, f32>> {
+    ndarray::ArrayViewD::from_shape(ndarray::IxDyn(&v.shape), v.f32()?)
+        .map_err(|e| KernelError(e.to_string()))
+}
+
+/// SQUARED_DIFFERENCE: `bounded::squared_difference_f32` (f64, one narrowing;
+/// LiteRT: two).
 pub fn squared_difference(a: &Value, b: &Value) -> KResult<Value> {
-    let (shape, ia, ib) = binary_indices(a, b)?;
-    let (va, vb) = (a.f32()?, b.f32()?);
-    let data = ia
-        .iter()
-        .zip(&ib)
-        .map(|(&i, &j)| {
-            let d = f64::from(va[i]) - f64::from(vb[j]);
-            (d * d) as f32
-        })
-        .collect();
+    let d = bounded::squared_difference_f32(view(a)?, view(b)?).map_err(refused)?;
     Ok(Value {
-        shape,
-        data: Data::F32(data),
+        shape: d.shape().to_vec(),
+        data: Data::F32(d.iter().copied().collect()),
     })
 }
 
-/// LOGISTIC: `1 / (1 + exp(-x))` evaluated in f64 on `ndarray::hpc::vml::vdexp`
-/// and narrowed once (LiteRT: three f32 roundings plus cutoffs).
+/// LOGISTIC: `bounded::logistic_f32` (f64 on `vml::vdexp`, one narrowing;
+/// LiteRT: three roundings plus cutoffs).
 pub fn logistic(x: &Value) -> KResult<Value> {
-    let neg: Vec<f64> = x.f32()?.iter().map(|&v| -f64::from(v)).collect();
-    let mut e = vec![0f64; neg.len()];
-    vdexp(
-        ndarray::ArrayView1::from(&neg[..]),
-        ndarray::ArrayViewMut1::from(&mut e[..]),
-    );
+    let xs = x.f32()?;
+    let mut out = vec![0f32; xs.len()];
+    bounded::logistic_f32(xs, &mut out).map_err(refused)?;
     Ok(Value {
         shape: x.shape.clone(),
-        data: Data::F32(e.iter().map(|&e| (1.0 / (1.0 + e)) as f32).collect()),
+        data: Data::F32(out),
     })
+}
+
+/// RELU: `nn::relu` with the TFLite policy (NaN and -0.0 give +0.0).
+pub fn relu(x: &Value) -> KResult<Value> {
+    Ok(Value {
+        shape: x.shape.clone(),
+        data: Data::F32(nn::relu(x.f32()?, NanPolicy::ToZero)),
+    })
+}
+
+/// PRELU: `nn::prelu`; `alpha` may be binary16 (read in place).
+pub fn prelu(x: &Value, alpha: &Value) -> KResult<Value> {
+    nn::prelu(x.f32()?, &x.shape, alpha.float_src()?, &alpha.shape)
+        .map(value)
+        .map_err(refused)
+}
+
+/// PAD f32 with 0.0: `nn::pad`; `paddings` is `[rank, 2]` i32, negatives refused.
+pub fn pad(x: &Value, paddings: &Value) -> KResult<Value> {
+    let p = paddings.i32()?;
+    if p.iter().any(|&v| v < 0) {
+        return err("PAD with a negative padding");
+    }
+    let pads: Vec<[usize; 2]> = p
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| [c[0] as usize, c[1] as usize])
+        .collect();
+    if p.len() % 2 != 0 || pads.len() != x.shape.len() {
+        return err(format!(
+            "PAD paddings {} entries for rank {}",
+            p.len(),
+            x.shape.len()
+        ));
+    }
+    nn::pad(x.f32()?, &x.shape, &pads, 0.0)
+        .map(value)
+        .map_err(refused)
+}
+
+/// MAX_POOL_2D f32: `nn::max_pool2d` (NaN taps ignored, window clipped).
+pub fn max_pool(x: &Value, opt: &Options) -> KResult<Value> {
+    let Options::Pool2d {
+        padding,
+        stride,
+        filter,
+        act,
+    } = opt
+    else {
+        return err("pool options");
+    };
+    let [n, h, w, c] = x.shape[..] else {
+        return err("pool input rank");
+    };
+    let (fh, fw) = (filter.0 as usize, filter.1 as usize);
+    let (_, py) = explicit(*padding, h, fh, stride.0 as usize)?;
+    let (_, px) = explicit(*padding, w, fw, stride.1 as usize)?;
+    let spec = MaxPool2d {
+        layout: Layout::Nhwc,
+        window: [fh, fw],
+        stride: [stride.0 as usize, stride.1 as usize],
+        pads: [py[0], px[0], py[1], px[1]],
+        nan: PoolNan::Ignore,
+        activation: act_of(*act),
+    };
+    nn::max_pool2d(&spec, x.f32()?, [n, c, h, w])
+        .map(value)
+        .map_err(refused)
 }
 
 #[cfg(test)]
@@ -556,5 +548,41 @@ mod tests {
             &[4.0]
         );
         assert_eq!(logistic(&f(&[1], &[0.0])).unwrap().f32().unwrap(), &[0.5]);
+    }
+
+    #[test]
+    fn adapters_apply_the_tflite_policies_through_the_shared_kernels() {
+        // RELU: NaN and -0.0 give +0.0 (TFLite), not NaN (ONNX).
+        let r = relu(&f(&[3], &[f32::NAN, -0.0, 2.0])).unwrap();
+        assert_eq!(
+            r.f32()
+                .unwrap()
+                .iter()
+                .map(|v| v.to_bits())
+                .collect::<Vec<_>>(),
+            [0.0f32, 0.0, 2.0].map(f32::to_bits)
+        );
+        // MAX_POOL: a NaN tap is ignored; an all -inf window stays -inf.
+        let opt = Options::Pool2d {
+            padding: Padding::Valid,
+            stride: (1, 1),
+            filter: (1, 2),
+            act: Act::None,
+        };
+        let p = max_pool(&f(&[1, 1, 2, 1], &[f32::NAN, 4.0]), &opt).unwrap();
+        assert_eq!(p.f32().unwrap(), &[4.0]);
+        let p = max_pool(&f(&[1, 1, 2, 1], &[f32::NEG_INFINITY; 2]), &opt).unwrap();
+        assert_eq!(p.f32().unwrap(), &[f32::NEG_INFINITY]);
+        // DEPTHWISE with depth multiplier 2: channel oc reads input channel oc / 2.
+        let x = f(&[1, 1, 1, 2], &[3.0, 5.0]);
+        let w = f(&[1, 1, 1, 4], &[1.0, 2.0, 10.0, 20.0]);
+        let (tx, tw) = (t(DType::F32, &[1, 1, 1, 2]), t(DType::F32, &[1, 1, 1, 4]));
+        let opt = Options::Depthwise {
+            padding: Padding::Valid,
+            stride: (1, 1),
+            act: Act::None,
+        };
+        let y = depthwise(&op(&x, &tx), &op(&w, &tw), None, &opt).unwrap();
+        assert_eq!(y.f32().unwrap(), &[3.0, 6.0, 50.0, 100.0]);
     }
 }
