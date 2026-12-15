@@ -242,9 +242,12 @@ On the tanh branch, conv accumulation needs a tanh-code → linear-integer LUT8 
   - "Best tanh" picks σ per op on the same 65 faces, so it is optimistic. The fixed-σ column is the fair claim.
 - **σ matters.** r = ⅛ fails 9 of 18 ops by 14 bits, and r = 2 fails 6. r = 1 behaves like linear, as the tanh is near-linear over the range.
   - Conv 2 is the exception: at r = ¼ it needs 12 bits against linear 9. Its input is the image, whose values are not concentrated near zero.
-- **The storage width shrinks; the conv operand width does not.** A conv accumulates linear integers, so the tanh code must go through the table map first.
-  - That operand needs B = A+2 to A+3 bits. On the hard convs 7 and 21 it is 15 bits, one more than linear's 14.
-  - So on the stem, the tanh branch narrows what is stored and moved, not the PmMac operand.
+- **The storage width shrinks; at the tested operand widths, the conv operand does not.** A conv accumulates linear integers, so the tanh code must go through the table map first.
+  - Only B = A+2 and B = A+3 were tested, with the linear grid scaled to the table's largest decoded value. Under those, the hard convs 7 and 21 need a 15-bit operand, against linear's 14.
+  - Not tested, and not ruled out:
+    - B ≤ A+1;
+    - a map whose linear grid is scaled to the calibration range (with saturation) rather than to the table's top entry, which for r = ¼ decodes far beyond max|x|.
+  - Whether the tanh branch can narrow the PmMac operand is therefore OPEN. Measured so far, it narrows what is stored and moved.
 - **LUT[a,b] size (computed, not measured).** On the tanh branch, the four stem PReLU / ADD ops need 12–13-bit codes. A LUT[a,b] over two 12-bit codes has 2^24 entries (about 32 MiB at u16 per entry), and 2^26 at 13 bits. Today's lut9 stops at 9 bits (2^18). At these widths a binary table is not practical; the realization of those ops on the tanh branch is OPEN.
 - **Can-fire / stay-silent:**
   - The identity substitution reproduces f64 exactly.
@@ -252,7 +255,7 @@ On the tanh branch, conv accumulation needs a tanh-code → linear-integer LUT8 
 
 ## Open
 
-- **Branch:** whether activations are linear Codec9 or tanh-domain codes (EXO-630). On the stem (measured above), the tanh code with σ = ¼·max narrows storage by up to 2 bits on the hard ops, but not the conv operand. Binary ops on 12–13-bit tanh codes have no practical LUT[a,b]. Not measured: the rest of the landmark model, the detector, Blendshape, and composed (all-ops-coded) paths.
+- **Branch:** whether activations are linear Codec9 or tanh-domain codes (EXO-630). On the stem (measured above), the tanh code with σ = ¼·max narrows storage by up to 2 bits on the hard ops. At the tested map widths (B = A+2, A+3) it does not narrow the conv operand; smaller B and a calibration-scaled map are untested. Binary ops on 12–13-bit tanh codes have no practical LUT[a,b]. Not measured: the rest of the landmark model, the detector, Blendshape, and composed (all-ops-coded) paths.
 - **Gate and basis:** a registered deformation gate and the source of a displacement basis; presence-mask transport with the fold result.
 - **Main open question:** whether a fully coded path keeps task-level and visual precision end to end. Every width so far codes one layer or op class while the rest runs in f64; none has been composed on integer arithmetic.
 - **Calibration:** the headroom and scale rule, which must become a compile-time `Calibration`.

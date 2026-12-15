@@ -25,7 +25,7 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicIsize, AtomicUsize, Ordering::Relaxed};
 
-use lance_graph_tflite::exec::{Hook, Prepared, Site};
+use lance_graph_tflite::exec::{Hook, Prepared, Reference, Site};
 use lance_graph_tflite::kernels::{Config, Rounding};
 use lance_graph_tflite::model::{decode, DType, Op};
 use lance_graph_tflite::value::{Data, Value};
@@ -112,10 +112,14 @@ fn report_heap_behaviour_of_one_infer() {
         };
         // warm-up
         drop(p.infer(inputs(), &mut ByOp::default()).expect("infer"));
-        // Retained is measured from before the inputs exist: `infer` consumes and
-        // frees them (data, shape vectors and the outer `Vec`), so live heap
-        // after the call minus this baseline is what the call leaves behind.
+        // Retained, in its own pass with the non-allocating `Reference` hook (the
+        // attributing hook's map would otherwise count as retained). Measured from
+        // before the inputs exist: `infer` consumes and frees them (data, shape
+        // vectors and the outer `Vec`), so live heap after the call minus this
+        // baseline is what the call leaves behind.
         let l_pre = LIVE.load(Relaxed);
+        drop(p.infer(inputs(), &mut Reference).expect("infer"));
+        let retained = LIVE.load(Relaxed) - l_pre;
         let ins = inputs(); // built outside the traffic and peak window
         let mut hook = ByOp::default();
         let (c0, b0, l0) = (CALLS.load(Relaxed), BYTES.load(Relaxed), LIVE.load(Relaxed));
@@ -124,7 +128,7 @@ fn report_heap_behaviour_of_one_infer() {
         let outs = p.infer(ins, &mut hook).expect("infer");
         let peak = PEAK.load(Relaxed) - l0;
         drop(outs);
-        let (c1, b1, l1) = (CALLS.load(Relaxed), BYTES.load(Relaxed), LIVE.load(Relaxed));
+        let (c1, b1) = (CALLS.load(Relaxed), BYTES.load(Relaxed));
         let name = std::path::Path::new(path)
             .file_name()
             .unwrap()
@@ -136,7 +140,7 @@ fn report_heap_behaviour_of_one_infer() {
             c1 - c0,
             mb(b1 - b0),
             mb(peak.max(0) as usize),
-            l1 - l_pre
+            retained
         );
         let mut rows: Vec<_> = hook.per.into_iter().collect();
         rows.sort_by_key(|r| std::cmp::Reverse(r.1 .2));
