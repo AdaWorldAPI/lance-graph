@@ -1,3 +1,10 @@
+## 2026-12-15 — lance-graph PR #2392 (merged `587053a`, branch `claude/kind-brown-kelgsr`, head `e334207`, 2 commits) — dir-sim: an OU with only native objects is projected native
+
+- **Added:** `ad::project` tracks, per OU path, whether every object placed under it is native; such an OU is emitted with `Origin::Native` (`dirSimOrigin: native`). Mixed OUs keep the base origin, the synthetic OU keeps `synthetic`. Closes the first deferral of #2388. The second commit merges `main` and regenerates the entries index.
+- **Locked (measured):** `ad_projection::an_ou_with_only_native_objects_is_native` (fires on `OU=Lab` and `OU=Team,OU=Lab` under `OU=Infrastructure`, silent on the mixed `OU=Infrastructure` and the mirrored `OU=Exchange`) fails with the native-OU branch removed; full dir-sim default suite (33 test binaries) and `rbac` suite green locally; fmt and clippy (lib, `ad_projection`) clean.
+- **Deferred:** the PR merged while CI on head `e334207` was still running (finished green: IAM immutability, citation-decay, lgj-abi, regenerate-and-diff, no-shrink; build, test, clippy and dir-sim jobs unreported at merge). `cargo clippy --all-targets` still fails in the untouched `tests/g2_probe.rs:281`. Found by D-ENTRA-SYNC-HARVEST-0 (EXO-623, EXO-625).
+- **Confidence:** merged.
+
 ## 2026-12-15 — lance-graph PR #2388 (merged `d1946f2`, branch `claude/kind-brown-kelgsr`, head `81dbf53`, 2 commits) — dir-sim: a DN is location evidence, not proof of synchronization
 
 - **Added:** `observe::from_graph` mirrors a user only when `onPremisesSyncEnabled` is `true`; a user with a DN but no such flag is placed at that DN's OU path and listed in `GraphObservation::native`; `ad::Source::Cloud.native` and `ad::Origin::Native` (`dirSimOrigin: native`) in the projection. `SyntheticClash` / `UnplacedMirror` cover native placements. Fixtures meaning synchronized users now set the flag. Manifest: OGAR from its git URL, the sibling `[patch]` removed (operator ruling).

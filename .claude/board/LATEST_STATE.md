@@ -1,3 +1,10 @@
+## 2026-12-15 — dir-sim: an OU with only native objects is projected native (merged #2392)
+
+### Current Contract Inventory — net delta
+
+- `lance_graph_dir_sim::ad::project`: an `organizationalUnit` entry whose every placed object is native (`Origin::Native`) now takes `dirSimOrigin: native` instead of the cloud base origin. An OU shared with any mirrored object stays `mirrored`; the synthetic `Cloud Only (emulated)` OU stays `synthetic`. No type or field changed.
+- Entry: [2026-12-15-native-only-ou-origin](entries/2026-12-15-native-only-ou-origin.md).
+
 ## 2026-12-15 — dir-sim: a DN is location evidence, not proof of synchronization (merged #2388)
 
 ### Current Contract Inventory — net delta
