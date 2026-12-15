@@ -1,3 +1,10 @@
+## 2026-12-15 — lance-graph PR #2388 (merged `d1946f2`, branch `claude/kind-brown-kelgsr`, head `81dbf53`, 2 commits) — dir-sim: a DN is location evidence, not proof of synchronization
+
+- **Added:** `observe::from_graph` mirrors a user only when `onPremisesSyncEnabled` is `true`; a user with a DN but no such flag is placed at that DN's OU path and listed in `GraphObservation::native`; `ad::Source::Cloud.native` and `ad::Origin::Native` (`dirSimOrigin: native`) in the projection. `SyntheticClash` / `UnplacedMirror` cover native placements. Fixtures meaning synchronized users now set the flag. Manifest: OGAR from its git URL, the sibling `[patch]` removed (operator ruling).
+- **Locked (measured):** `graph_observe::a_native_dn_without_the_sync_flag_is_placed_but_not_mirrored` (fires on false and null flags, silent on the synced and DN-less users) and `ad_projection::a_native_dn_without_sync_is_projected_native_not_mirrored` both fail with the old behaviour restored; full default and `rbac` suites green building OGAR from git; 16 CI checks green incl. Exchange dir-sim fidelity.
+- **Deferred:** an OU entry made only by native users still takes the cloud base origin; `cargo clippy --all-targets` fails in the untouched `tests/g2_probe.rs:281` (`needless_range_loop`); report-rs `identity_ws` reads `native` in a follow-up. Found by D-ENTRA-SYNC-HARVEST-0 (EXO-623, EXO-625).
+- **Confidence:** merged.
+
 ## 2026-12-13 — lance-graph PR #2373 (merged `15b519d`) — halfka Part C: land the SEE and influence arms on main
 
 - **Added:** #2372's content on `main`. #2372 merged into #2370's branch 30 s after #2370 had merged, so its commits had not reached `main` (the stack-tail trap). This PR is #2370's branch at that point plus `main` and a regenerated entries index. Also fixes the Codex P2 finding on #2372: SEE now counts the promotion when a pawn recaptures on the first or eighth rank (`a_recapture_that_promotes_counts_the_promotion`, disable-verified).
