@@ -16,25 +16,26 @@
 //! readings follow, both checked here:
 //! - a query gene outside the background counts as "in the query, not in
 //!   the target"; with enough of them the "neither" cell goes negative and
-//!   `fisher_exact` raises (executed);
+//!   `fisher_exact` raises (executed in Python);
 //! - a repeated background gene enlarges the universe (from reading).
 //!
 //! The native law applies the background once to everything: `U` is the
-//! distinct background, `Q := Q ∩ U`, `T := T ∩ U`. Every cell is then
-//! non-negative and the cells sum to `|U|`. The p-value and the multiple
-//! testing correction are float statistics and out of scope.
+//! background, `Q := Q ∩ U`, `T := T ∩ U`. Every cell is then non-negative
+//! and the cells sum to `|U|`.
 //!
-//! Rows are an ADAPTER written by hand. Nothing here mints an entity, a
-//! classid or a registry entry.
+//! Shape: the query, the target and the background are three stored sets of
+//! one cube, one bit per gene. No row says which set it belongs to: each set
+//! is its own relation. Every cell is one set expression evaluated inside
+//! `Cube::set_mask`, and its value is the popcount of that mask. Nothing is
+//! decoded into rows. The p-value and the multiple testing correction are
+//! float statistics and out of scope.
+//!
+//! Nothing here mints an entity, a classid or a registry entry.
 
 use lance_graph_dt64::dr::{LocalMap, MapTable, Width};
-use lance_graph_xlog::cube::Cube;
+use lance_graph_xlog::cube::{Cube, SetExpr};
 
 const TILE: u32 = 5;
-
-const QUERY: u32 = 200;
-const TARGET: u32 = 201;
-const BACKGROUND: u32 = 202;
 
 const G1: u32 = 1;
 const G2: u32 = 2;
@@ -43,80 +44,79 @@ const G4: u32 = 4;
 const X: u32 = 10;
 const Y: u32 = 11;
 const Z: u32 = 12;
+const GENES: [u32; 7] = [G1, G2, G3, G4, X, Y, Z];
 
-/// `[tag, gene]`; a repeated row is a repeated occurrence.
-type Row = [u32; 2];
-
-/// Group rows by `[gene, tag]` on the cube: one bucket per (gene, tag),
-/// genes in id order.
-fn membership(rows: &[Row]) -> Vec<(u32, [bool; 3])> {
-    let mut ids: Vec<u64> = rows.iter().flatten().map(|&v| u64::from(v)).collect();
-    ids.sort_unstable();
-    ids.dedup();
-    let map = LocalMap::prepare(Width::W256, &ids).expect("fits one tile");
-    let mut t = MapTable::new(1, 1);
-    t.advance(1, 1, vec![(TILE, Some(map))]);
-    let mut cube = Cube::new(&t, &t.seal(), TILE, &[]).unwrap();
-    let refs: Vec<&[u32]> = rows.iter().map(|r| r.as_slice()).collect();
-    let id = cube.add_nary_relation(&t, 2, &refs).unwrap();
-    let g = cube.nary_groups(&t, id, &[1, 0], 1).unwrap();
-    (0..g.len())
-        .map(|b| {
-            let ords = g.bucket(b).unwrap().1;
-            let gene = rows[ords[0] as usize][1];
-            let mut m = [false; 3];
-            for &o in ords {
-                m[(rows[o as usize][0] - QUERY) as usize] = true;
-            }
-            (gene, m)
-        })
-        .collect()
+/// One cube holding the three sets: `Set(0)` query, `Set(1)` target,
+/// `Set(2)` background.
+struct Ora {
+    t: MapTable,
+    cube: Cube,
 }
 
-fn rows(q: &[u32], t: &[u32], u: &[u32]) -> Vec<Row> {
-    q.iter()
-        .map(|&g| [QUERY, g])
-        .chain(t.iter().map(|&g| [TARGET, g]))
-        .chain(u.iter().map(|&g| [BACKGROUND, g]))
-        .collect()
+const Q: SetExpr = SetExpr::Set(0);
+const T: SetExpr = SetExpr::Set(1);
+const U: SetExpr = SetExpr::Set(2);
+
+fn ora(q: &[u32], t: &[u32], u: &[u32]) -> Ora {
+    let ids: Vec<u64> = GENES.iter().map(|&g| u64::from(g)).collect();
+    let mut table = MapTable::new(1, 1);
+    table.advance(
+        1,
+        1,
+        vec![(TILE, Some(LocalMap::prepare(Width::W256, &ids).unwrap()))],
+    );
+    let mut cube = Cube::new(&table, &table.seal(), TILE, &[]).unwrap();
+    for s in [q, t, u] {
+        cube.add_set(&table, s).unwrap();
+    }
+    Ora { t: table, cube }
+}
+
+impl Ora {
+    /// The size of a set expression: the popcount of its mask.
+    fn size(&self, e: SetExpr) -> i64 {
+        self.cube
+            .set_mask(&self.t, &e)
+            .unwrap()
+            .iter()
+            .map(|w| i64::from(w.count_ones()))
+            .sum()
+    }
 }
 
 /// Native law: the background applies to everything.
 fn native_table(q: &[u32], t: &[u32], u: &[u32]) -> [[i64; 2]; 2] {
-    let (mut a, mut b, mut c, mut n) = (0, 0, 0, 0);
-    for (_, [inq, int, inu]) in membership(&rows(q, t, u)) {
-        if !inu {
-            continue;
-        }
-        n += 1;
-        match (inq, int) {
-            (true, true) => a += 1,
-            (true, false) => b += 1,
-            (false, true) => c += 1,
-            (false, false) => {}
-        }
-    }
-    [[a, b], [c, n - a - b - c]]
+    let o = ora(q, t, u);
+    let qu = SetExpr::and(Q, U);
+    let tu = SetExpr::and(T, U);
+    [
+        [
+            o.size(SetExpr::and(qu.clone(), tu.clone())),
+            o.size(SetExpr::and_not(qu.clone(), tu.clone())),
+        ],
+        [
+            o.size(SetExpr::and_not(tu.clone(), qu.clone())),
+            o.size(SetExpr::and_not(U, SetExpr::or(qu, tu))),
+        ],
+    ]
 }
 
-/// Parity adapter: upstream's reading. The target is trimmed to the
+/// Parity adapter, upstream's reading: the target is trimmed to the
 /// background, the query is not, and the universe is the length of the
-/// caller's background list.
+/// caller's background list, repeats included.
 fn upstream_table(q: &[u32], t: &[u32], u: &[u32]) -> [[i64; 2]; 2] {
-    let (mut a, mut b, mut c, mut union) = (0, 0, 0, 0);
-    for (_, [inq, int, inu]) in membership(&rows(q, t, u)) {
-        let int = int && inu;
-        if inq || int {
-            union += 1;
-        }
-        match (inq, int) {
-            (true, true) => a += 1,
-            (true, false) => b += 1,
-            (false, true) => c += 1,
-            (false, false) => {}
-        }
-    }
-    [[a, b], [c, u.len() as i64 - union]]
+    let o = ora(q, t, u);
+    let tu = SetExpr::and(T, U);
+    [
+        [
+            o.size(SetExpr::and(Q, tu.clone())),
+            o.size(SetExpr::and_not(Q, tu.clone())),
+        ],
+        [
+            o.size(SetExpr::and_not(tu.clone(), Q)),
+            u.len() as i64 - o.size(SetExpr::or(Q, tu)),
+        ],
+    ]
 }
 
 const BG: [u32; 4] = [G1, G2, G3, G4];
@@ -169,8 +169,9 @@ fn native_trims_the_query_to_the_background() {
     );
 }
 
-/// A repeated background gene is one gene. Upstream sizes the universe from
-/// the list (from reading `discrete.py:217-221`), so it grows by one.
+/// A repeated background gene is one gene: a stored set has one bit per
+/// gene. Upstream sizes the universe from the list (from reading
+/// `discrete.py:217-221`), so it grows by one.
 #[test]
 fn a_repeated_background_gene_is_counted_once() {
     let bg = [G1, G1, G2, G3, G4];
@@ -186,9 +187,9 @@ fn a_target_gene_outside_the_background_is_dropped() {
     assert_eq!(upstream_table(&[G1, G3], &t, &BG), [[1, 1], [1, 1]]);
 }
 
-/// Every table is independent of row order.
+/// Every table is independent of the order the sets were given in.
 #[test]
-fn tables_are_independent_of_row_order() {
+fn tables_are_independent_of_input_order() {
     let q = [G1, X, Y, Z, G3];
     let t = [G2, G1, X];
     let u = [G4, G1, G1, G3, G2];

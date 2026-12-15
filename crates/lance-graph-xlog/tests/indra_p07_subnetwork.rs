@@ -1,6 +1,7 @@
 //! IND-P07 (D-INDRA-POLYFILL-0): CoGEx induced subnetworks.
 //!
-//! Upstream (AdaWorldAPI/indra_cogex `f642c1c`, `client/subnetwork.py`):
+//! Upstream (AdaWorldAPI/indra_cogex `f642c1c`, `client/subnetwork.py`),
+//! transcribed from the Cypher text, not executed here:
 //! - `indra_subnetwork` (`:25-52`, `:93-133`): every `indra_rel` edge whose
 //!   two ends are both query nodes and differ, read back as statements
 //!   deduplicated by hash.
@@ -8,13 +9,15 @@
 //!   paths `n1 -> n3 -> n2` with both ends query nodes, `n1 <> n2`, and
 //!   `NOT n3 IN [ids]`. That compares the node `n3` with id strings, so it is
 //!   always true: the intermediate is never excluded, not even when it is a
-//!   query node or the same node as an end.
+//!   query node or the same node as an end. The intended form is
+//!   `NOT n3.id IN [ids]`.
 //!
-//! Executed (`ind_p07_subnetwork.py`) against a local Neo4j 5.26 server
-//! loaded with the edges the real `DbProcessor` produces for eight
-//! statements (the same edge construction as IND-P06): t1..t8 are 1..8.
-//! Upstream returns the paths below as a bag; the intended form
-//! (`NOT n3.id IN [ids]`, run on the same server) is reproduced too.
+//! The edges are the ones IND-P06's executed `DbProcessor` construction
+//! yields for eight statements: t1 A→B, t2 B→C, t3 A→X, t4 X→C, t5 A→D,
+//! t6 Complex(A, B, C) as six ordered pairs, t7 Complex(A, A) as the
+//! self-edge A → A twice, t8 C→A. The path counts below follow from the
+//! Cypher semantics read off the query text (paths never reuse a
+//! relationship; the result is a bag of paths).
 //!
 //! The native law differs in two places, both stated, not inferred:
 //! - the intermediate is not a query node (the documented intent);
@@ -22,19 +25,18 @@
 //!   one statement; upstream expands it into ordered pairs, so a path
 //!   through two of its edges reads one statement as mediating itself.
 //!
-//! `Complex(A, A)` yields the self-edge A → A twice, and upstream returns
-//! every path over it twice. The edge set is grouped on the cube. The native
-//! two-step result does not depend on that grouping: a path over a self-loop
-//! has its loop node as intermediate and an end, so it is a query node and
-//! the native law excludes it. A disable run (raw rows instead of the
-//! grouped set) left every test green, which is why the native law reads
-//! the raw rows and the test asserts the result has no repeated path.
+//! Shape: each statement is its own binary relation over entities, on one
+//! shared map; no row carries a statement id. The query is a stored set and
+//! so is its complement. A one-hop answer is `Cube::column_counts` of a
+//! statement restricted to the query on both columns, minus its diagonal; a
+//! two-step answer is `Cube::join_size` of two statements' restricted views
+//! joined on the intermediate, minus the paths whose ends coincide. Every
+//! answer is a count or a statement bitmask. No path is built.
+//!
 //! Nothing here mints an entity, a classid or a registry entry.
 
-use std::collections::BTreeSet;
-
 use lance_graph_dt64::dr::{LocalMap, MapTable, Width};
-use lance_graph_xlog::cube::Cube;
+use lance_graph_xlog::cube::{Cube, SetId, View};
 
 const TILE: u32 = 5;
 
@@ -43,282 +45,288 @@ const B: u32 = 2;
 const C: u32 = 3;
 const D: u32 = 4;
 const X: u32 = 9;
+const NODES: [u32; 5] = [A, B, C, D, X];
 
-/// An edge `[statement, source, target]`.
-type Edge = [u32; 3];
+/// Statement t(i+1) is relation `i`; a statement set is a bitmask over them.
+const STATEMENTS: usize = 8;
 
-/// A two-step path `(n1, n3, n2, statement of hop 1, statement of hop 2)`.
-type Path = (u32, u32, u32, u32, u32);
-
-/// The edges the real processor yields, as loaded into Neo4j: t1..t5 and
-/// t8 are binary; t6 = Complex(A, B, C) as six ordered pairs; t7 =
-/// Complex(A, A) as the self-edge twice.
-fn executed_edges() -> Vec<Edge> {
-    vec![
-        [1, A, B],
-        [2, B, C],
-        [3, A, X],
-        [4, X, C],
-        [5, A, D],
-        [6, A, B],
-        [6, A, C],
-        [6, B, A],
-        [6, B, C],
-        [6, C, A],
-        [6, C, B],
-        [7, A, A],
-        [7, A, A],
-        [8, C, A],
+/// The edges of each statement, as the processor yields them.
+fn statements() -> [Vec<(u32, u32)>; STATEMENTS] {
+    [
+        vec![(A, B)],
+        vec![(B, C)],
+        vec![(A, X)],
+        vec![(X, C)],
+        vec![(A, D)],
+        vec![(A, B), (A, C), (B, A), (B, C), (C, A), (C, B)],
+        vec![(A, A), (A, A)],
+        vec![(C, A)],
     ]
 }
 
-/// Group `edges` on the cube by all three columns; the distinct edges in id
-/// order.
-fn distinct(edges: &[Edge]) -> Vec<Edge> {
-    let mut ids: Vec<u64> = edges.iter().flatten().map(|&v| u64::from(v)).collect();
-    ids.sort_unstable();
-    ids.dedup();
-    let map = LocalMap::prepare(Width::W256, &ids).expect("fits one tile");
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Form {
+    /// `NOT n3 IN [ids]`: never excludes.
+    Upstream,
+    /// `NOT n3.id IN [ids]`.
+    Intended,
+    /// Intermediate outside the query, two different statements.
+    Native,
+}
+
+struct Net {
+    t: MapTable,
+    cube: Cube,
+    q: Vec<u32>,
+    in_q: SetId,
+    out_q: SetId,
+}
+
+fn net(q: &[u32], reverse: bool) -> Net {
+    let ids: Vec<u64> = NODES.iter().map(|&n| u64::from(n)).collect();
+    let mut sorted = ids.clone();
+    sorted.sort_unstable();
     let mut t = MapTable::new(1, 1);
-    t.advance(1, 1, vec![(TILE, Some(map))]);
-    let mut cube = Cube::new(&t, &t.seal(), TILE, &[]).unwrap();
-    let refs: Vec<&[u32]> = edges.iter().map(|r| r.as_slice()).collect();
-    let id = cube.add_nary_relation(&t, 3, &refs).unwrap();
-    let g = cube.nary_groups(&t, id, &[0, 1, 2], 3).unwrap();
-    (0..g.len())
-        .map(|b| edges[g.bucket(b).unwrap().1[0] as usize])
-        .collect()
+    t.advance(
+        1,
+        1,
+        vec![(TILE, Some(LocalMap::prepare(Width::W256, &sorted).unwrap()))],
+    );
+    let mut rels = statements();
+    if reverse {
+        rels.iter_mut().for_each(|r| r.reverse());
+    }
+    let refs: Vec<&[(u32, u32)]> = rels.iter().map(|r| r.as_slice()).collect();
+    let mut cube = Cube::new(&t, &t.seal(), TILE, &refs).unwrap();
+    let rest: Vec<u32> = NODES.iter().copied().filter(|n| !q.contains(n)).collect();
+    let in_q = cube.add_set(&t, q).unwrap();
+    let out_q = cube.add_set(&t, &rest).unwrap();
+    Net {
+        t,
+        cube,
+        q: q.to_vec(),
+        in_q,
+        out_q,
+    }
 }
 
-/// One-hop induced subnetwork, upstream and native alike: statements with an
-/// edge between two different query nodes.
-fn one_hop(edges: &[Edge], q: &[u32]) -> BTreeSet<u32> {
-    edges
-        .iter()
-        .filter(|[_, s, t]| s != t && q.contains(s) && q.contains(t))
-        .map(|e| e[0])
-        .collect()
-}
+impl Net {
+    fn pos(n: u32) -> usize {
+        let mut sorted = NODES;
+        sorted.sort_unstable();
+        sorted.iter().position(|&x| x == n).unwrap()
+    }
 
-/// Upstream two-step query, reproduced: a bag over edge instances; Cypher
-/// never reuses one relationship in a path. `exclude_n3` is the intended
-/// `NOT n3.id IN [ids]`; upstream's `NOT n3 IN [ids]` is `false` here.
-fn cypher_two_step(edges: &[Edge], q: &[u32], exclude_n3: bool) -> Vec<Path> {
-    let mut out = Vec::new();
-    for (i, r1) in edges.iter().enumerate() {
-        for (j, r2) in edges.iter().enumerate() {
-            let (n1, n3, n2) = (r1[1], r1[2], r2[2]);
-            if i == j || r2[1] != n3 {
-                continue;
+    /// Edges of statement `s` with both ends in the query and the ends
+    /// different.
+    fn one_hop_edges(&mut self, s: u32) -> i64 {
+        let scan = self.cube.scan(s).unwrap();
+        let r = self.cube.restrict(scan, 0, self.in_q).unwrap();
+        let r = self.cube.restrict(r, 1, self.in_q).unwrap();
+        let inside: i64 = self.cube.column_counts(&self.t, r, 1).unwrap().iter().sum();
+        let mut loops = 0;
+        for q in self.q.clone() {
+            let scan = self.cube.scan(s).unwrap();
+            let b = self.cube.bind(&self.t, scan, 0, q).unwrap();
+            loops += self.cube.column_counts(&self.t, b, 1).unwrap()[Self::pos(q)];
+        }
+        inside - loops
+    }
+
+    /// The one-hop induced subnetwork as a statement bitmask.
+    fn one_hop(&mut self) -> u8 {
+        (0..STATEMENTS as u32).fold(0, |m, s| {
+            if self.one_hop_edges(s) > 0 {
+                m | 1 << s
+            } else {
+                m
             }
-            if !q.contains(&n1) || !q.contains(&n2) || n1 == n2 {
-                continue;
-            }
-            if exclude_n3 && q.contains(&n3) {
-                continue;
-            }
-            out.push((n1, n3, n2, r1[0], r2[0]));
+        })
+    }
+
+    /// The first hop's view from `n1` (a query node, or all of them when
+    /// `n1` is `None`), restricted on the intermediate by the form.
+    fn first(&mut self, x: u32, n1: Option<u32>, form: Form) -> View {
+        let scan = self.cube.scan(x).unwrap();
+        let v = match n1 {
+            Some(n) => self.cube.bind(&self.t, scan, 0, n).unwrap(),
+            None => self.cube.restrict(scan, 0, self.in_q).unwrap(),
+        };
+        match form {
+            Form::Upstream => v,
+            Form::Intended | Form::Native => self.cube.restrict(v, 1, self.out_q).unwrap(),
         }
     }
-    out.sort_unstable();
-    out
+
+    fn second(&mut self, y: u32, n2: Option<u32>) -> View {
+        let scan = self.cube.scan(y).unwrap();
+        match n2 {
+            Some(n) => self.cube.bind(&self.t, scan, 1, n).unwrap(),
+            None => self.cube.restrict(scan, 1, self.in_q).unwrap(),
+        }
+    }
+
+    /// Paths `n1 -x-> n3 -y-> n2`, both ends query nodes and different, as a
+    /// bag.
+    fn paths(&mut self, x: u32, y: u32, form: Form) -> i64 {
+        if form == Form::Native && x == y {
+            return 0;
+        }
+        let (l, r) = (self.first(x, None, form), self.second(y, None));
+        let j = self.cube.join(l, 1, r, 0).unwrap();
+        let total = self.cube.join_size(&self.t, j).unwrap();
+        let mut same_ends = 0;
+        for q in self.q.clone() {
+            let (l, r) = (self.first(x, Some(q), form), self.second(y, Some(q)));
+            let j = self.cube.join(l, 1, r, 0).unwrap();
+            same_ends += self.cube.join_size(&self.t, j).unwrap();
+        }
+        i64::try_from(total - same_ends).unwrap()
+    }
+
+    /// Every statement pair's path count, row-major `[x][y]`.
+    fn path_counts(&mut self, form: Form) -> [[i64; STATEMENTS]; STATEMENTS] {
+        let mut out = [[0; STATEMENTS]; STATEMENTS];
+        for (x, row) in out.iter_mut().enumerate() {
+            for (y, c) in row.iter_mut().enumerate() {
+                *c = self.paths(x as u32, y as u32, form);
+            }
+        }
+        out
+    }
+
+    /// Paths through a query node, which the intended form excludes.
+    fn through_query(&mut self) -> i64 {
+        let up = self.path_counts(Form::Upstream);
+        let it = self.path_counts(Form::Intended);
+        total(&up) - total(&it)
+    }
 }
 
-/// The native law over the edge rows: an intermediate outside the query
-/// set, two different statements. Returned as a bag so a repeat would show.
-fn native_two_step(edges: &[Edge], q: &[u32]) -> Vec<Path> {
-    let mut out = Vec::new();
-    for r1 in edges {
-        for r2 in edges {
-            let (n1, n3, n2) = (r1[1], r1[2], r2[2]);
-            if r2[1] != n3 || r1[0] == r2[0] {
-                continue;
-            }
-            if q.contains(&n1) && q.contains(&n2) && n1 != n2 && !q.contains(&n3) {
-                out.push((n1, n3, n2, r1[0], r2[0]));
+fn total(p: &[[i64; STATEMENTS]; STATEMENTS]) -> i64 {
+    p.iter().flatten().sum()
+}
+
+/// The statements on any path, as a bitmask.
+fn stmts(p: &[[i64; STATEMENTS]; STATEMENTS]) -> u8 {
+    let mut m = 0;
+    for (x, row) in p.iter().enumerate() {
+        for (y, &c) in row.iter().enumerate() {
+            if c > 0 {
+                m |= 1 << x | 1 << y;
             }
         }
     }
-    out.sort_unstable();
-    out
+    m
 }
 
-fn stmts<'a>(paths: impl IntoIterator<Item = &'a Path>) -> BTreeSet<u32> {
-    paths.into_iter().flat_map(|p| [p.3, p.4]).collect()
-}
-
-fn rep(p: Path, n: usize) -> Vec<Path> {
-    vec![p; n]
-}
-
-/// Executed upstream rows for query {A, C}, sorted.
-fn upstream_ac() -> Vec<Path> {
-    let mut v = Vec::new();
-    v.extend(rep((A, A, C, 7, 6), 2));
-    v.extend([
-        (A, B, C, 1, 2),
-        (A, B, C, 1, 6),
-        (A, B, C, 6, 2),
-        (A, B, C, 6, 6),
-        (A, X, C, 3, 4),
-    ]);
-    v.extend(rep((C, A, A, 6, 7), 2));
-    v.extend(rep((C, A, A, 8, 7), 2));
-    v.push((C, B, A, 6, 6));
-    v
-}
-
-/// Executed upstream rows for query {A, B, C}, sorted.
-fn upstream_abc() -> Vec<Path> {
-    let mut v = Vec::new();
-    v.extend(rep((A, A, B, 7, 1), 2));
-    v.extend(rep((A, A, B, 7, 6), 2));
-    v.extend(rep((A, A, C, 7, 6), 2));
-    v.extend([
-        (A, B, C, 1, 2),
-        (A, B, C, 1, 6),
-        (A, B, C, 6, 2),
-        (A, B, C, 6, 6),
-        (A, C, B, 6, 6),
-        (A, X, C, 3, 4),
-    ]);
-    v.extend(rep((B, A, A, 6, 7), 2));
-    v.extend([
-        (B, A, C, 6, 6),
-        (B, C, A, 2, 6),
-        (B, C, A, 2, 8),
-        (B, C, A, 6, 6),
-        (B, C, A, 6, 8),
-    ]);
-    v.extend(rep((C, A, A, 6, 7), 2));
-    v.extend(rep((C, A, A, 8, 7), 2));
-    v.extend([
-        (C, A, B, 6, 1),
-        (C, A, B, 6, 6),
-        (C, A, B, 8, 1),
-        (C, A, B, 8, 6),
-        (C, B, A, 6, 6),
-    ]);
-    v
-}
-
-/// Executed intended rows (`NOT n3.id IN [ids]`) for query {A, C}.
-fn intended_ac() -> Vec<Path> {
-    vec![
-        (A, B, C, 1, 2),
-        (A, B, C, 1, 6),
-        (A, B, C, 6, 2),
-        (A, B, C, 6, 6),
-        (A, X, C, 3, 4),
-        (C, B, A, 6, 6),
-    ]
+/// A statement bitmask from statement numbers t1..t8.
+fn t(ns: &[u32]) -> u8 {
+    ns.iter().fold(0, |m, &n| m | 1 << (n - 1))
 }
 
 #[test]
-fn parity_adapter_reproduces_the_executed_one_hop_subnetwork() {
-    let got = one_hop(&executed_edges(), &[A, B, C]);
-    assert_eq!(got, BTreeSet::from([1, 2, 6, 8]));
+fn one_hop_subnetwork_keeps_edges_between_different_query_nodes() {
+    let mut n = net(&[A, B, C], false);
+    assert_eq!(n.one_hop(), t(&[1, 2, 6, 8]));
     // The homodimer's self-edges are dropped by `n1 <> n2`.
-    assert!(!got.contains(&7));
+    assert_eq!(n.one_hop_edges(6), 0, "t7 is relation 6");
 }
 
 #[test]
-fn parity_adapter_reproduces_the_executed_mediated_paths() {
-    let e = executed_edges();
-    assert_eq!(cypher_two_step(&e, &[A, C], false), upstream_ac());
-    assert_eq!(cypher_two_step(&e, &[A, B, C], false), upstream_abc());
-    assert_eq!(cypher_two_step(&e, &[A, C], true), intended_ac());
-    assert_eq!(cypher_two_step(&e, &[A, B, C], true), vec![(A, X, C, 3, 4)]);
-    // The statement sets the executed client returned.
-    assert_eq!(stmts(&upstream_ac()), BTreeSet::from([1, 2, 3, 4, 6, 7, 8]));
-    assert_eq!(stmts(&upstream_abc()), stmts(&upstream_ac()));
-    assert_eq!(stmts(&intended_ac()), BTreeSet::from([1, 2, 3, 4, 6]));
+fn two_step_paths_follow_the_cypher_text() {
+    let mut ac = net(&[A, C], false);
+    let up = ac.path_counts(Form::Upstream);
+    let it = ac.path_counts(Form::Intended);
+    assert_eq!((total(&up), total(&it)), (12, 6));
+    assert_eq!(stmts(&up), t(&[1, 2, 3, 4, 6, 7, 8]));
+    assert_eq!(stmts(&it), t(&[1, 2, 3, 4, 6]));
+    let mut abc = net(&[A, B, C], false);
+    let up = abc.path_counts(Form::Upstream);
+    let it = abc.path_counts(Form::Intended);
+    assert_eq!((total(&up), total(&it)), (28, 1));
+    assert_eq!(stmts(&up), stmts(&ac.path_counts(Form::Upstream)));
+    assert_eq!(stmts(&it), t(&[3, 4]));
 }
 
 /// Upstream's exclusion never fires: query nodes, including an end of the
 /// path itself, serve as intermediates. Native never admits one.
 #[test]
 fn the_intermediate_exclusion_is_a_no_op_upstream() {
-    for q in [&[A, C][..], &[A, B, C][..]] {
-        let up = cypher_two_step(&executed_edges(), q, false);
-        let leaked = up.iter().filter(|p| q.contains(&p.1)).count();
-        assert!(
-            leaked > 0 && leaked * 3 > up.len(),
-            "{leaked} of {}",
-            up.len()
-        );
-        assert!(native_two_step(&executed_edges(), q)
-            .iter()
-            .all(|p| !q.contains(&p.1)));
+    for (q, through, all) in [(&[A, C][..], 6, 12), (&[A, B, C][..], 27, 28)] {
+        let mut n = net(q, false);
+        assert_eq!(n.through_query(), through);
+        // Anti-vacuity: most upstream paths run through a query node.
+        assert!(through * 3 > all, "{through} of {all}");
+        let native = n.path_counts(Form::Native);
+        let intended = n.path_counts(Form::Intended);
+        for x in 0..STATEMENTS {
+            for y in 0..STATEMENTS {
+                assert!(native[x][y] <= intended[x][y]);
+            }
+        }
     }
-    // {A, C}: B is not a query node, yet A mediates A -> C via its own
-    // self-loop.
-    assert!(upstream_ac().contains(&(A, A, C, 7, 6)));
+    // {A, C}: B is not a query node, yet A mediates A -> C over its own
+    // self-loop: t7 then t6.
+    let mut ac = net(&[A, C], false);
+    assert_eq!(ac.paths(6, 5, Form::Upstream), 2);
+    assert_eq!(ac.paths(6, 5, Form::Intended), 0);
 }
 
 /// One Complex expanded to ordered pairs mediates itself in the intended
 /// form; natively the two hops are two statements.
 #[test]
 fn a_statement_does_not_mediate_itself() {
-    let e = executed_edges();
-    let intended = cypher_two_step(&e, &[A, C], true);
-    let native = native_two_step(&e, &[A, C]);
-    assert_eq!(intended.iter().filter(|p| p.3 == p.4).count(), 2);
-    assert!(native.iter().all(|p| p.3 != p.4));
-    assert_eq!(
-        native,
-        vec![
-            (A, B, C, 1, 2),
-            (A, B, C, 1, 6),
-            (A, B, C, 6, 2),
-            (A, X, C, 3, 4),
-        ]
-    );
+    let mut ac = net(&[A, C], false);
+    let it = ac.path_counts(Form::Intended);
+    let native = ac.path_counts(Form::Native);
+    assert_eq!(it[5][5], 2, "A-B-C and C-B-A through t6 alone");
+    assert_eq!((0..STATEMENTS).map(|s| native[s][s]).sum::<i64>(), 0);
+    assert_eq!(total(&native), 4);
     // Here the statement set happens to agree; the paths do not.
-    assert_eq!(stmts(&native), stmts(&intended));
-    assert_eq!(native_two_step(&e, &[A, B, C]), vec![(A, X, C, 3, 4)]);
+    assert_eq!(stmts(&native), stmts(&it));
+    let mut abc = net(&[A, B, C], false);
+    let native = abc.path_counts(Form::Native);
+    assert_eq!((total(&native), stmts(&native)), (1, t(&[3, 4])));
 }
 
-/// The duplicated self-edge doubles every upstream path over it; native
-/// edges and paths are sets.
+/// t7 holds the self-edge A → A twice, so upstream counts every path over it
+/// twice.
 #[test]
-fn a_repeated_edge_is_read_once() {
-    let e = executed_edges();
-    assert_eq!(e.iter().filter(|x| **x == [7, A, A]).count(), 2);
-    assert_eq!(distinct(&e).iter().filter(|x| **x == [7, A, A]).count(), 1);
-    assert_eq!(distinct(&e).len(), e.len() - 1);
-    let up = upstream_ac();
-    let set: BTreeSet<Path> = up.iter().copied().collect();
-    assert_eq!((up.len(), set.len()), (12, 9));
-    // The native bag over the raw rows repeats nothing, for every query.
-    for q in [&[A, C][..], &[A, B, C][..], &[A, X][..], &[B, C, X][..]] {
-        let n = native_two_step(&e, q);
-        let set: BTreeSet<Path> = n.iter().copied().collect();
-        assert_eq!(n.len(), set.len(), "{q:?}");
-    }
+fn a_repeated_edge_doubles_every_upstream_path_over_it() {
+    let mut ac = net(&[A, C], false);
+    let scan = ac.cube.scan(6).unwrap();
+    let rows: i64 = ac.cube.column_counts(&ac.t, scan, 0).unwrap().iter().sum();
+    assert_eq!(rows, 2);
+    let (c, _) = ac.cube.closure(&ac.t, 6).unwrap();
+    assert_eq!(c.rows()[Net::pos(A)].count_ones(), 1, "one distinct edge");
+    let up = ac.path_counts(Form::Upstream);
+    assert_eq!((up[6][5], up[5][6], up[7][6]), (2, 2, 2));
 }
 
 /// Off the two stated differences, native and the intended form agree.
 #[test]
 fn native_agrees_with_the_intended_form_off_self_mediation() {
-    let e = executed_edges();
     for q in [&[A, C][..], &[A, B, C][..], &[A, X][..], &[B, C, X][..]] {
-        let intended: BTreeSet<Path> = cypher_two_step(&e, q, true)
-            .into_iter()
-            .filter(|p| p.3 != p.4)
-            .collect();
-        let native: BTreeSet<Path> = native_two_step(&e, q).into_iter().collect();
-        assert_eq!(native, intended, "{q:?}");
+        let mut n = net(q, false);
+        let it = n.path_counts(Form::Intended);
+        let native = n.path_counts(Form::Native);
+        for x in 0..STATEMENTS {
+            for y in 0..STATEMENTS {
+                let want = if x == y { 0 } else { it[x][y] };
+                assert_eq!(native[x][y], want, "{q:?} {x} {y}");
+            }
+        }
     }
 }
 
 #[test]
 fn results_are_independent_of_edge_order() {
-    let mut e = executed_edges();
-    let want = (one_hop(&e, &[A, B, C]), native_two_step(&e, &[A, C]));
-    e.reverse();
-    assert_eq!(
-        (one_hop(&e, &[A, B, C]), native_two_step(&e, &[A, C])),
-        want
-    );
+    for q in [&[A, C][..], &[A, B, C][..]] {
+        let (mut a, mut b) = (net(q, false), net(q, true));
+        assert_eq!(a.one_hop(), b.one_hop());
+        for form in [Form::Upstream, Form::Intended, Form::Native] {
+            assert_eq!(a.path_counts(form), b.path_counts(form));
+        }
+    }
 }

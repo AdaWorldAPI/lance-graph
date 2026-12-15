@@ -5,25 +5,32 @@
 //!
 //! | layer | here |
 //! |---|---|
-//! | grounding candidate | `CAND` rows `(mention, entity, namespace rank, score rank)`, a bag |
-//! | preference | the first bucket of the candidates ordered by (namespace rank, score rank) |
-//! | evidence | `CTX` rows `(mention, entity)` that support a candidate |
-//! | entity identity | the class a candidate belongs to, through stated `MAP` rows |
+//! | grounding candidate | relation `CAND` (mention → entity), a bag, plus SoA lanes for its ranks |
+//! | preference | the entities whose candidate rows hold the lowest (namespace rank, score rank) |
+//! | evidence | relation `CTX` (mention → entity) |
+//! | entity identity | the class a candidate belongs to, through relation `MAP` (entity → class) |
 //!
-//! The law, decided by the cube's n-ary grouping (`nary_groups`), never by a
-//! hash or a stored product:
+//! The law:
 //!
 //! ```text
-//! candidates(m) = distinct entities of m's CAND rows (a set; repeats are multiplicity)
-//! narrowed(m)   = candidates(m) ∩ CTX-supported(m), when m has context;
+//! candidates(m) = entities m reaches along CAND (a set; repeats are multiplicity)
+//! narrowed(m)   = candidates(m) ∧ entities m reaches along CTX, when m has context;
 //!                 an empty intersection is reported and narrows nothing
-//! classes(m)    = distinct MAP classes of narrowed(m) (an unmapped entity is its own class)
-//! identity(m)   = Resolved(k) iff |classes| = 1; Ambiguous(classes) if > 1; Unresolved if 0
+//! classes(m)    = narrowed(m) with each mapped entity replaced by its MAP class
+//! identity(m)   = Resolved iff |classes| = 1; Ambiguous if > 1; Unresolved if 0
 //! preference(m) = the entities sharing the lowest (namespace rank, score rank); a tie is reported
 //! same(m1, m2)  = identity(m1) == identity(m2), refused unless both are Resolved
 //! ```
 //!
-//! Preference is reported beside identity and never decides it.
+//! Shape: `CAND`, `CTX` and `MAP` are three binary relations of one cube; no
+//! row carries a tag saying which. Identity is a set expression (`reach`,
+//! and, and-not over relation columns) evaluated inside `Cube::set_mask`, so
+//! every answer is a mask, compared with an expected mask; multiplicity is
+//! `Cube::column_counts`. Preference runs on the candidate rows as SoA lanes
+//! (mention, entity, namespace rank, score rank) through mask-risc: two
+//! `MinI32` folds give the lowest rank pair, and a `ScatterOrU32` fold over
+//! the rows holding it gives the preferred entities as a mask. Preference is
+//! reported beside identity and never decides it.
 //!
 //! Oracle. Upstream values were executed against INDRA at the fork pin
 //! `7ae3337` (crosswalk §9.5, the embedded script); P2-08 and P2-09 are
@@ -35,27 +42,29 @@
 //! Rows are an ADAPTER written by hand: namespaces, entities and scores are
 //! small integers. Nothing here mints an entity, a classid or a registry entry.
 
-use std::collections::BTreeSet;
-
 use lance_graph_dt64::dr::{LocalMap, MapTable, Width};
-use lance_graph_xlog::cube::Cube;
+use lance_graph_mask_risc::{
+    execute_into, words_for, Foreign, LaneRef, Out, Planes, Scratch, Value,
+};
+use lance_graph_quack::{lower, Agg, Cmp, Col, Filter, Query};
+use lance_graph_xlog::cube::{Cube, SetExpr};
 
 const TILE: u32 = 5;
 
-// Row tags (column 0).
-const CAND: u32 = 200;
-const CTX: u32 = 201;
-const MAP: u32 = 202;
+// Relations of the cube.
+const CAND: u32 = 0;
+const CTX: u32 = 1;
+const MAP: u32 = 2;
 
 // Namespace ranks (lower is preferred; mirrors INDRA's default order).
-const FPLX: u32 = 1;
-const HGNC: u32 = 3;
-const UP: u32 = 4;
-const WM: u32 = 9;
+const FPLX: i32 = 1;
+const HGNC: i32 = 3;
+const UP: i32 = 4;
+const WM: i32 = 9;
 
 // Score ranks (lower is better; an unranked candidate carries the same rank
 // as its siblings, because a list position is not a rank).
-const UNRANKED: u32 = 50;
+const UNRANKED: i32 = 50;
 
 // Entities (one id per (namespace, id)).
 const HGNC_1: u32 = 101;
@@ -70,71 +79,208 @@ const T1: u32 = 109; // one-to-many mapping target
 const T2: u32 = 110;
 const CLASS_MAP2K1: u32 = 120; // the stated equivalence class of 107 and 108
 
-/// `[tag, mention, entity, a, b]`: CAND (a = namespace rank, b = score
-/// rank), CTX (a = b = 0), MAP (mention = 0, a = class).
-type Row = [u32; 5];
+/// The entity id space of the preference mask: entity id = bit position.
+const ENTITY_SPACE: u32 = 128;
 
-fn cand(m: u32, e: u32, ns: u32, score: u32) -> Row {
-    [CAND, m, e, ns, score]
-}
-fn ctx(m: u32, e: u32) -> Row {
-    [CTX, m, e, 0, 0]
-}
-fn map(e: u32, class: u32) -> Row {
-    [MAP, 0, e, class, 0]
+/// A candidate row: mention, entity, namespace rank, score rank.
+type Cand = (u32, u32, i32, i32);
+
+fn cand(m: u32, e: u32, ns: i32, score: i32) -> Cand {
+    (m, e, ns, score)
 }
 
-/// Group `rows` by the first `prefix` columns of `order` on the cube and
-/// return the buckets as row indices, in prefix order. Checks that the
-/// bucket order follows the ids' numeric order, which the preference read
-/// relies on.
-fn groups(rows: &[Row], order: &[u8], prefix: usize) -> Vec<Vec<usize>> {
-    if rows.is_empty() {
-        return Vec::new();
-    }
-    let mut ids: Vec<u64> = rows.iter().flatten().map(|&v| u64::from(v)).collect();
-    ids.sort_unstable();
-    ids.dedup();
-    let map = LocalMap::prepare(Width::W256, &ids).expect("fits one tile");
-    let mut t = MapTable::new(1, 1);
-    t.advance(1, 1, vec![(TILE, Some(map))]);
-    let mut cube = Cube::new(&t, &t.seal(), TILE, &[]).unwrap();
-    let refs: Vec<&[u32]> = rows.iter().map(|r| r.as_slice()).collect();
-    let id = cube.add_nary_relation(&t, 5, &refs).unwrap();
-    let g = cube.nary_groups(&t, id, order, prefix).unwrap();
-    let buckets: Vec<Vec<usize>> = (0..g.len())
-        .map(|b| g.bucket(b).unwrap().1.iter().map(|&o| o as usize).collect())
-        .collect();
-    let key = |r: &Row| -> Vec<u32> { order[..prefix].iter().map(|&c| r[c as usize]).collect() };
-    for w in buckets.windows(2) {
-        assert!(
-            key(&rows[w[0][0]]) < key(&rows[w[1][0]]),
-            "bucket order must follow id order"
+/// The relations as one cube, and the candidate rows as SoA lanes.
+struct World {
+    t: MapTable,
+    cube: Cube,
+    mention: Vec<u32>,
+    entity: Vec<u32>,
+    ns: Vec<i32>,
+    score: Vec<i32>,
+    mentions: Vec<u32>,
+}
+
+impl World {
+    /// `mentions` are the mentions a test asks about, present in the rows or
+    /// not; each gets a one-member stored set, in that order.
+    fn new(cands: &[Cand], ctx: &[(u32, u32)], maps: &[(u32, u32)], mentions: &[u32]) -> Self {
+        let mut ids: Vec<u64> = cands
+            .iter()
+            .flat_map(|c| [c.0, c.1])
+            .chain(ctx.iter().chain(maps).flat_map(|&(a, b)| [a, b]))
+            .chain(mentions.iter().copied())
+            .map(u64::from)
+            .collect();
+        ids.sort_unstable();
+        ids.dedup();
+        let mut t = MapTable::new(1, 1);
+        t.advance(
+            1,
+            1,
+            vec![(TILE, Some(LocalMap::prepare(Width::W256, &ids).unwrap()))],
         );
+        let pairs: Vec<(u32, u32)> = cands.iter().map(|c| (c.0, c.1)).collect();
+        let mut cube = Cube::new(&t, &t.seal(), TILE, &[pairs.as_slice(), ctx, maps]).unwrap();
+        for &m in mentions {
+            cube.add_set(&t, &[m]).unwrap();
+        }
+        World {
+            t,
+            cube,
+            mention: cands.iter().map(|c| c.0).collect(),
+            entity: cands.iter().map(|c| c.1).collect(),
+            ns: cands.iter().map(|c| c.2).collect(),
+            score: cands.iter().map(|c| c.3).collect(),
+            mentions: mentions.to_vec(),
+        }
     }
-    buckets
+
+    fn seed(&self, m: u32) -> SetExpr {
+        SetExpr::Set(self.mentions.iter().position(|&x| x == m).unwrap() as u32)
+    }
+
+    /// The entities `m` reaches along `rel`.
+    fn along(&self, rel: u32, m: u32) -> SetExpr {
+        SetExpr::and_not(
+            SetExpr::reach(rel, self.seed(m), SetExpr::column(rel, 1)),
+            self.seed(m),
+        )
+    }
+
+    fn mask(&self, e: &SetExpr) -> Vec<u64> {
+        self.cube.set_mask(&self.t, e).unwrap()
+    }
+
+    /// The mask of a set of ids under this cube's map, placed by the cube.
+    fn ids(&mut self, ids: &[u32]) -> Vec<u64> {
+        let s = self.cube.add_set(&self.t, ids).unwrap();
+        self.mask(&SetExpr::Set(s))
+    }
+
+    /// Distinct candidate entities of `m`.
+    fn candidates(&self, m: u32) -> Vec<u64> {
+        self.mask(&self.along(CAND, m))
+    }
+
+    /// Candidate rows per entity for mention `m`: multiplicity.
+    fn multiplicity(&mut self, m: u32) -> Vec<i64> {
+        let s = self.cube.scan(CAND).unwrap();
+        let b = self.cube.bind(&self.t, s, 0, m).unwrap();
+        self.cube.column_counts(&self.t, b, 1).unwrap()
+    }
+
+    fn identity(&self, m: u32) -> Report {
+        let cands = self.along(CAND, m);
+        let ctx = self.along(CTX, m);
+        let supported = SetExpr::and(cands.clone(), ctx.clone());
+        let has_ctx = popcount(&self.mask(&ctx)) > 0;
+        let supported_any = popcount(&self.mask(&supported)) > 0;
+        let context_empty = has_ctx && !supported_any;
+        let narrowed = if supported_any { supported } else { cands };
+        // Mapped entities are replaced by their class; unmapped ones are
+        // their own class.
+        let classes = SetExpr::or(
+            SetExpr::and_not(narrowed.clone(), SetExpr::column(MAP, 0)),
+            SetExpr::and_not(
+                SetExpr::reach(MAP, narrowed.clone(), SetExpr::column(MAP, 1)),
+                narrowed,
+            ),
+        );
+        let m = self.mask(&classes);
+        let identity = match popcount(&m) {
+            0 => Identity::Unresolved,
+            1 => Identity::Resolved(m),
+            _ => Identity::Ambiguous(m),
+        };
+        Report {
+            identity,
+            context_empty,
+        }
+    }
+
+    fn lanes(&self) -> [LaneRef<'_>; 4] {
+        [
+            LaneRef::U32(&self.mention),
+            LaneRef::U32(&self.entity),
+            LaneRef::I32(&self.ns),
+            LaneRef::I32(&self.score),
+        ]
+    }
+
+    fn run(&self, filter: Filter, agg: Agg, out: Out<'_>) -> Value {
+        let n = self.mention.len();
+        let lanes = self.lanes();
+        let planes = Planes {
+            n_rows: n,
+            masks: &[],
+            lanes: &lanes,
+        };
+        let program = lower(&Query { filter, agg }).unwrap();
+        let mut scratch = Scratch::for_program(&program, n).unwrap();
+        execute_into(&program, &planes, &Foreign::NONE, &mut scratch, out).unwrap()
+    }
+
+    fn min(&self, filter: Filter, col: u16) -> Option<i32> {
+        match self.run(filter, Agg::MinI32(Col(col)), Out::None) {
+            Value::OptI32(v) => v,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// The entities sharing the lowest (namespace rank, score rank) of `m`.
+    fn preference(&self, m: u32) -> Preference {
+        if self.mention.is_empty() {
+            return Preference::None;
+        }
+        let of_m = Filter::cmp(Col(0), Cmp::EqU32(m));
+        let Some(ns) = self.min(of_m.clone(), 2) else {
+            return Preference::None;
+        };
+        let at_ns = Filter::and([of_m, Filter::cmp(Col(2), Cmp::EqI32(ns))]);
+        let score = self.min(at_ns.clone(), 3).unwrap();
+        let best = Filter::and([at_ns, Filter::cmp(Col(3), Cmp::EqI32(score))]);
+        let mut words = vec![0u64; words_for(ENTITY_SPACE as usize)];
+        self.run(
+            best,
+            Agg::ScatterOrU32 {
+                fk: Col(1),
+                out_rows: ENTITY_SPACE,
+            },
+            Out::Mask(&mut words),
+        );
+        if popcount(&words) == 1 {
+            Preference::One(words)
+        } else {
+            Preference::Tie(words)
+        }
+    }
+
+    fn same(&self, m1: u32, m2: u32) -> Result<bool, Refusal> {
+        match (self.identity(m1).identity, self.identity(m2).identity) {
+            (Identity::Resolved(a), Identity::Resolved(b)) => Ok(a == b),
+            (Identity::Unresolved, _) | (_, Identity::Unresolved) => Err(Refusal::Unresolved),
+            _ => Err(Refusal::Ambiguous),
+        }
+    }
 }
 
-fn rows_of(world: &[Row], tag: u32) -> Vec<Row> {
-    world.iter().copied().filter(|r| r[0] == tag).collect()
+fn popcount(m: &[u64]) -> u32 {
+    m.iter().map(|w| w.count_ones()).sum()
 }
 
-/// Distinct candidate entities of `m`, each with its multiplicity.
-fn candidates(world: &[Row], m: u32) -> Vec<(u32, usize)> {
-    let cands: Vec<Row> = rows_of(world, CAND)
-        .into_iter()
-        .filter(|r| r[1] == m)
-        .collect();
-    groups(&cands, &[2, 0, 1, 3, 4], 1)
-        .into_iter()
-        .map(|b| (cands[b[0]][2], b.len()))
-        .collect()
+/// An entity mask in the preference space: entity id = bit.
+fn ents(ids: &[u32]) -> Vec<u64> {
+    let mut w = vec![0u64; words_for(ENTITY_SPACE as usize)];
+    for &e in ids {
+        w[e as usize / 64] |= 1 << (e % 64);
+    }
+    w
 }
 
 #[derive(Debug, PartialEq, Eq)]
 enum Identity {
-    Resolved(u32),
-    Ambiguous(BTreeSet<u32>),
+    Resolved(Vec<u64>),
+    Ambiguous(Vec<u64>),
     Unresolved,
 }
 
@@ -145,101 +291,17 @@ struct Report {
     context_empty: bool,
 }
 
-/// The class of each entity: its MAP class when one is stated, else itself.
-fn class_of(world: &[Row], e: u32) -> u32 {
-    let maps: Vec<Row> = rows_of(world, MAP)
-        .into_iter()
-        .filter(|r| r[2] == e)
-        .collect();
-    let by_class = groups(&maps, &[3, 0, 1, 2, 4], 1);
-    match by_class.as_slice() {
-        [] => e,
-        [b] => maps[b[0]][3],
-        _ => panic!("entity {e} is mapped to more than one class; the fixture must not state that"),
-    }
-}
-
-fn identity(world: &[Row], m: u32) -> Report {
-    let cands: BTreeSet<u32> = candidates(world, m).into_iter().map(|(e, _)| e).collect();
-    // Context: group CAND and CTX rows of m by entity; a bucket holding both
-    // tags is a supported candidate.
-    let ctx_rows: Vec<Row> = rows_of(world, CTX)
-        .into_iter()
-        .filter(|r| r[1] == m)
-        .collect();
-    let mut narrowed = cands.clone();
-    let mut context_empty = false;
-    if !ctx_rows.is_empty() {
-        let mut both: Vec<Row> = rows_of(world, CAND)
-            .into_iter()
-            .filter(|r| r[1] == m)
-            .collect();
-        both.extend(ctx_rows);
-        let supported: BTreeSet<u32> = groups(&both, &[2, 0, 1, 3, 4], 1)
-            .into_iter()
-            .filter(|b| {
-                b.iter().any(|&i| both[i][0] == CAND) && b.iter().any(|&i| both[i][0] == CTX)
-            })
-            .map(|b| both[b[0]][2])
-            .collect();
-        if supported.is_empty() {
-            context_empty = true;
-        } else {
-            narrowed = supported;
-        }
-    }
-    let classes: BTreeSet<u32> = narrowed.iter().map(|&e| class_of(world, e)).collect();
-    let identity = match classes.len() {
-        0 => Identity::Unresolved,
-        1 => Identity::Resolved(*classes.iter().next().unwrap()),
-        _ => Identity::Ambiguous(classes),
-    };
-    Report {
-        identity,
-        context_empty,
-    }
-}
-
 #[derive(Debug, PartialEq, Eq)]
 enum Preference {
     None,
-    One(u32),
-    Tie(BTreeSet<u32>),
-}
-
-/// The entities sharing the lowest (namespace rank, score rank) of `m`.
-fn preference(world: &[Row], m: u32) -> Preference {
-    let cands: Vec<Row> = rows_of(world, CAND)
-        .into_iter()
-        .filter(|r| r[1] == m)
-        .collect();
-    let Some(first) = groups(&cands, &[3, 4, 0, 1, 2], 2).into_iter().next() else {
-        return Preference::None;
-    };
-    let ents: BTreeSet<u32> = first.iter().map(|&i| cands[i][2]).collect();
-    if ents.len() == 1 {
-        Preference::One(*ents.iter().next().unwrap())
-    } else {
-        Preference::Tie(ents)
-    }
+    One(Vec<u64>),
+    Tie(Vec<u64>),
 }
 
 #[derive(Debug, PartialEq, Eq)]
 enum Refusal {
     Ambiguous,
     Unresolved,
-}
-
-fn same(world: &[Row], m1: u32, m2: u32) -> Result<bool, Refusal> {
-    match (identity(world, m1).identity, identity(world, m2).identity) {
-        (Identity::Resolved(a), Identity::Resolved(b)) => Ok(a == b),
-        (Identity::Unresolved, _) | (_, Identity::Unresolved) => Err(Refusal::Unresolved),
-        _ => Err(Refusal::Ambiguous),
-    }
-}
-
-fn set(v: &[u32]) -> BTreeSet<u32> {
-    v.iter().copied().collect()
 }
 
 // ---------------------------------------------------------------- cases
@@ -252,19 +314,13 @@ fn p2_01_unranked_permutation_keeps_the_set_and_reports_ambiguity() {
         cand(1, HGNC_1, HGNC, UNRANKED),
         cand(1, HGNC_2, HGNC, UNRANKED),
     ];
-    let b = [
-        cand(1, HGNC_2, HGNC, UNRANKED),
-        cand(1, HGNC_1, HGNC, UNRANKED),
-    ];
-    for w in [&a[..], &b[..]] {
-        assert_eq!(
-            identity(w, 1).identity,
-            Identity::Ambiguous(set(&[HGNC_1, HGNC_2]))
-        );
-        assert_eq!(preference(w, 1), Preference::Tie(set(&[HGNC_1, HGNC_2])));
+    let b = [a[1], a[0]];
+    for c in [&a[..], &b[..]] {
+        let mut w = World::new(c, &[], &[], &[1]);
+        let both = w.ids(&[HGNC_1, HGNC_2]);
+        assert_eq!(w.identity(1).identity, Identity::Ambiguous(both));
+        assert_eq!(w.preference(1), Preference::Tie(ents(&[HGNC_1, HGNC_2])));
     }
-    // Upstream answered HGNC_1 for `a` and HGNC_2 for `b` (doc comment); the
-    // native answers above are the same for both orders.
 }
 
 /// P2-02: explicitly ranked candidates, permuted. Upstream (executed,
@@ -273,17 +329,16 @@ fn p2_01_unranked_permutation_keeps_the_set_and_reports_ambiguity() {
 #[test]
 fn p2_02_ranked_preference_is_order_free_but_is_not_identity() {
     let a = [cand(2, WM_A, WM, 1), cand(2, WM_B, WM, 2)];
-    let b = [cand(2, WM_B, WM, 2), cand(2, WM_A, WM, 1)];
-    for w in [&a[..], &b[..]] {
+    let b = [a[1], a[0]];
+    for c in [&a[..], &b[..]] {
+        let mut w = World::new(c, &[], &[], &[2]);
         assert_eq!(
-            preference(w, 2),
-            Preference::One(WM_A),
+            w.preference(2),
+            Preference::One(ents(&[WM_A])),
             "parity: upstream a"
         );
-        assert_eq!(
-            identity(w, 2).identity,
-            Identity::Ambiguous(set(&[WM_A, WM_B]))
-        );
+        let both = w.ids(&[WM_A, WM_B]);
+        assert_eq!(w.identity(2).identity, Identity::Ambiguous(both));
     }
 }
 
@@ -292,9 +347,10 @@ fn p2_02_ranked_preference_is_order_free_but_is_not_identity() {
 #[test]
 fn p2_03_equal_rank_tie_is_reported_never_broken_by_position() {
     let a = [cand(3, WM_A, WM, 1), cand(3, WM_B, WM, 1)];
-    let b = [cand(3, WM_B, WM, 1), cand(3, WM_A, WM, 1)];
-    for w in [&a[..], &b[..]] {
-        assert_eq!(preference(w, 3), Preference::Tie(set(&[WM_A, WM_B])));
+    let b = [a[1], a[0]];
+    for c in [&a[..], &b[..]] {
+        let w = World::new(c, &[], &[], &[3]);
+        assert_eq!(w.preference(3), Preference::Tie(ents(&[WM_A, WM_B])));
     }
 }
 
@@ -306,11 +362,15 @@ fn p2_04_duplicate_occurrence_is_multiplicity_not_identity() {
         cand(4, HGNC_1, HGNC, UNRANKED),
         cand(4, HGNC_1, HGNC, UNRANKED),
     ];
-    let one = [cand(4, HGNC_1, HGNC, UNRANKED)];
-    assert_eq!(candidates(&dup, 4), vec![(HGNC_1, 2)]);
-    assert_eq!(candidates(&one, 4), vec![(HGNC_1, 1)]);
-    assert_eq!(identity(&dup, 4).identity, Identity::Resolved(HGNC_1));
-    assert_eq!(identity(&one, 4).identity, Identity::Resolved(HGNC_1));
+    for (rows, times) in [(&dup[..], 2), (&dup[..1], 1)] {
+        let mut w = World::new(rows, &[], &[], &[4]);
+        let one = w.ids(&[HGNC_1]);
+        assert_eq!(w.candidates(4), one);
+        let counts = w.multiplicity(4);
+        assert_eq!(counts.iter().sum::<i64>(), times);
+        assert_eq!(counts.iter().filter(|&&c| c > 0).count(), 1);
+        assert_eq!(w.identity(4).identity, Identity::Resolved(one));
+    }
 }
 
 /// P2-05: conflicting namespace preferences. Upstream (executed): FPLX under
@@ -320,13 +380,11 @@ fn p2_04_duplicate_occurrence_is_multiplicity_not_identity() {
 fn p2_05_namespace_order_moves_preference_not_identity() {
     let default = [cand(5, MAPK1, HGNC, UNRANKED), cand(5, MEK, FPLX, UNRANKED)];
     let hgnc_first = [cand(5, MAPK1, FPLX, UNRANKED), cand(5, MEK, HGNC, UNRANKED)];
-    assert_eq!(preference(&default, 5), Preference::One(MEK));
-    assert_eq!(preference(&hgnc_first, 5), Preference::One(MAPK1));
-    for w in [&default[..], &hgnc_first[..]] {
-        assert_eq!(
-            identity(w, 5).identity,
-            Identity::Ambiguous(set(&[MAPK1, MEK]))
-        );
+    for (c, preferred) in [(&default[..], MEK), (&hgnc_first[..], MAPK1)] {
+        let mut w = World::new(c, &[], &[], &[5]);
+        assert_eq!(w.preference(5), Preference::One(ents(&[preferred])));
+        let both = w.ids(&[MAPK1, MEK]);
+        assert_eq!(w.identity(5).identity, Identity::Ambiguous(both));
     }
 }
 
@@ -335,10 +393,10 @@ fn p2_05_namespace_order_moves_preference_not_identity() {
 /// string. Parity refused: no identity exists to compare.
 #[test]
 fn p2_06_ungrounded_mentions_are_unresolved_and_not_compared() {
-    let world: [Row; 0] = [];
-    assert_eq!(identity(&world, 6).identity, Identity::Unresolved);
-    assert_eq!(preference(&world, 6), Preference::None);
-    assert_eq!(same(&world, 6, 7), Err(Refusal::Unresolved));
+    let w = World::new(&[], &[], &[], &[6, 7]);
+    assert_eq!(w.identity(6).identity, Identity::Unresolved);
+    assert_eq!(w.preference(6), Preference::None);
+    assert_eq!(w.same(6, 7), Err(Refusal::Unresolved));
 }
 
 /// P2-07: one entity under two namespaces. Upstream (executed): HGNC:6840
@@ -347,29 +405,23 @@ fn p2_06_ungrounded_mentions_are_unresolved_and_not_compared() {
 /// two resolve to one class.
 #[test]
 fn p2_07_equivalence_comes_from_a_stated_mapping_only() {
-    let unmapped = [
+    let split = [
         cand(70, MAP2K1_HGNC, HGNC, UNRANKED),
         cand(71, MAP2K1_UP, UP, UNRANKED),
     ];
-    assert_eq!(same(&unmapped, 70, 71), Ok(false), "parity: upstream False");
-    let mapped = [
-        cand(70, MAP2K1_HGNC, HGNC, UNRANKED),
-        cand(71, MAP2K1_UP, UP, UNRANKED),
-        map(MAP2K1_HGNC, CLASS_MAP2K1),
-        map(MAP2K1_UP, CLASS_MAP2K1),
-    ];
-    assert_eq!(same(&mapped, 70, 71), Ok(true));
+    let maps = [(MAP2K1_HGNC, CLASS_MAP2K1), (MAP2K1_UP, CLASS_MAP2K1)];
+    let unmapped = World::new(&split, &[], &[], &[70, 71]);
+    assert_eq!(unmapped.same(70, 71), Ok(false), "parity: upstream False");
+    let mapped = World::new(&split, &[], &maps, &[70, 71]);
+    assert_eq!(mapped.same(70, 71), Ok(true));
     // A candidate list holding both spellings of one entity is not ambiguous.
     let both = [
         cand(72, MAP2K1_HGNC, HGNC, UNRANKED),
         cand(72, MAP2K1_UP, UP, UNRANKED),
-        map(MAP2K1_HGNC, CLASS_MAP2K1),
-        map(MAP2K1_UP, CLASS_MAP2K1),
     ];
-    assert_eq!(
-        identity(&both, 72).identity,
-        Identity::Resolved(CLASS_MAP2K1)
-    );
+    let mut w = World::new(&both, &[], &maps, &[72]);
+    let class = w.ids(&[CLASS_MAP2K1]);
+    assert_eq!(w.identity(72).identity, Identity::Resolved(class));
 }
 
 /// P2-08: a one-to-many mapping. Upstream (from reading
@@ -378,11 +430,10 @@ fn p2_07_equivalence_comes_from_a_stated_mapping_only() {
 /// rest. Structural only: every target stays a candidate.
 #[test]
 fn p2_08_one_to_many_mapping_keeps_every_target() {
-    let w = [cand(8, T1, HGNC, UNRANKED), cand(8, T2, HGNC, UNRANKED)];
-    assert_eq!(
-        identity(&w, 8).identity,
-        Identity::Ambiguous(set(&[T1, T2]))
-    );
+    let c = [cand(8, T1, HGNC, UNRANKED), cand(8, T2, HGNC, UNRANKED)];
+    let mut w = World::new(&c, &[], &[], &[8]);
+    let both = w.ids(&[T1, T2]);
+    assert_eq!(w.identity(8).identity, Identity::Ambiguous(both));
 }
 
 /// P2-09: single vs batch grounding. Upstream (indra_agent, from reading
@@ -392,28 +443,19 @@ fn p2_08_one_to_many_mapping_keeps_every_target() {
 /// native decision has no mode, so it cannot split the way upstream does.
 #[test]
 fn p2_09_one_decision_for_single_and_batch() {
-    // Recorded Gilda-style candidates, best first: scores 0.80 and 0.70.
-    let recorded: [(u32, f64); 2] = [(HGNC_1, 0.80), (HGNC_2, 0.70)];
-    // Reference transcriptions of the two upstream modes (from reading).
-    let upstream_single = |c: &[(u32, f64)]| -> Option<u32> {
-        let (top, top_score) = *c.first()?;
-        let close = c.iter().take(5).skip(1).any(|&(_, s)| top_score - s < 0.3);
-        (top_score >= 0.5 && !close).then_some(top)
-    };
-    let upstream_batch = |c: &[(u32, f64)]| -> Option<u32> { c.first().map(|&(e, _)| e) };
-    assert_eq!(upstream_single(&recorded), None, "upstream single refuses");
-    assert_eq!(
-        upstream_batch(&recorded),
-        Some(HGNC_1),
-        "upstream batch grounds"
-    );
-    // Native: the same candidates as CAND rows, ranked by score.
-    let w = [cand(9, HGNC_1, HGNC, 1), cand(9, HGNC_2, HGNC, 2)];
-    assert_eq!(
-        identity(&w, 9).identity,
-        Identity::Ambiguous(set(&[HGNC_1, HGNC_2]))
-    );
-    assert_eq!(preference(&w, 9), Preference::One(HGNC_1));
+    // Recorded Gilda-style candidates, best first: scores 0.80 and 0.70, in
+    // hundredths. Transcriptions of the two upstream modes (from reading).
+    let scores = [80, 70];
+    let upstream_single = (scores[0] >= 50 && scores[0] - scores[1] >= 30).then_some(HGNC_1);
+    let upstream_batch = Some(HGNC_1);
+    assert_eq!(upstream_single, None, "upstream single refuses");
+    assert_eq!(upstream_batch, Some(HGNC_1), "upstream batch grounds");
+    // Native: the same candidates, ranked by score.
+    let c = [cand(9, HGNC_1, HGNC, 1), cand(9, HGNC_2, HGNC, 2)];
+    let mut w = World::new(&c, &[], &[], &[9]);
+    let both = w.ids(&[HGNC_1, HGNC_2]);
+    assert_eq!(w.identity(9).identity, Identity::Ambiguous(both));
+    assert_eq!(w.preference(9), Preference::One(ents(&[HGNC_1])));
 }
 
 /// P2-10: context narrows the candidates by intersection. Upstream INDRA
@@ -421,33 +463,30 @@ fn p2_09_one_decision_for_single_and_batch() {
 /// graph knowledge, so this case makes no parity claim.
 #[test]
 fn p2_10_context_narrows_by_intersection_and_never_fills() {
-    let supported = [
+    let four = [
         cand(10, HGNC_1, HGNC, UNRANKED),
         cand(10, HGNC_2, HGNC, UNRANKED),
         cand(10, MAPK1, HGNC, UNRANKED),
         cand(10, MEK, FPLX, UNRANKED),
-        ctx(10, HGNC_2),
     ];
+    let mut w = World::new(&four, &[(10, HGNC_2)], &[], &[10]);
     // Anti-vacuity: four candidates before narrowing, one kept (1 * 3 < 4).
-    let total = candidates(&supported, 10).len();
-    assert_eq!(total, 4);
+    assert_eq!(popcount(&w.candidates(10)), 4);
+    let kept = w.ids(&[HGNC_2]);
     assert_eq!(
-        identity(&supported, 10),
+        w.identity(10),
         Report {
-            identity: Identity::Resolved(HGNC_2),
+            identity: Identity::Resolved(kept),
             context_empty: false
         }
     );
     // Context that supports no candidate is reported and narrows nothing.
-    let unsupported = [
-        cand(10, HGNC_1, HGNC, UNRANKED),
-        cand(10, HGNC_2, HGNC, UNRANKED),
-        ctx(10, MEK),
-    ];
+    let mut w = World::new(&four[..2], &[(10, MEK)], &[], &[10]);
+    let both = w.ids(&[HGNC_1, HGNC_2]);
     assert_eq!(
-        identity(&unsupported, 10),
+        w.identity(10),
         Report {
-            identity: Identity::Ambiguous(set(&[HGNC_1, HGNC_2])),
+            identity: Identity::Ambiguous(both),
             context_empty: true
         }
     );
@@ -457,50 +496,49 @@ fn p2_10_context_narrows_by_intersection_and_never_fills() {
 /// refused, never compared through its preferred candidate.
 #[test]
 fn ambiguous_mentions_are_refused_not_compared_by_preference() {
-    let w = [
+    let c = [
         cand(11, WM_A, WM, 1),
         cand(11, WM_B, WM, 2),
         cand(12, WM_A, WM, 1),
     ];
-    assert_eq!(preference(&w, 11), Preference::One(WM_A));
-    assert_eq!(same(&w, 11, 12), Err(Refusal::Ambiguous));
+    let w = World::new(&c, &[], &[], &[11, 12]);
+    assert_eq!(w.preference(11), Preference::One(ents(&[WM_A])));
+    assert_eq!(w.same(11, 12), Err(Refusal::Ambiguous));
 }
 
 /// Every answer is independent of row order.
 #[test]
 fn every_answer_is_independent_of_row_order() {
-    let base = vec![
+    let cands = [
         cand(20, HGNC_1, HGNC, UNRANKED),
         cand(20, HGNC_2, HGNC, UNRANKED),
         cand(20, HGNC_1, HGNC, UNRANKED),
-        ctx(20, HGNC_1),
         cand(21, MAP2K1_HGNC, HGNC, 1),
         cand(21, MAP2K1_UP, UP, 2),
-        map(MAP2K1_HGNC, CLASS_MAP2K1),
-        map(MAP2K1_UP, CLASS_MAP2K1),
     ];
-    let want = (
-        identity(&base, 20),
-        preference(&base, 20),
-        identity(&base, 21),
-        preference(&base, 21),
-    );
-    let mut w = base.clone();
-    for k in 0..w.len() {
-        w.rotate_left(1);
+    let ctx = [(20, HGNC_1)];
+    let maps = [(MAP2K1_HGNC, CLASS_MAP2K1), (MAP2K1_UP, CLASS_MAP2K1)];
+    let answers = |c: &[Cand], m: &[(u32, u32)]| {
+        let w = World::new(c, &ctx, m, &[20, 21]);
+        (
+            w.identity(20),
+            w.preference(20),
+            w.identity(21),
+            w.preference(21),
+        )
+    };
+    let want = answers(&cands, &maps);
+    let (mut c, mut m) = (cands, maps);
+    for k in 0..c.len() {
+        c.rotate_left(1);
         if k % 2 == 0 {
-            w.reverse();
+            c.reverse();
+            m.reverse();
         }
-        assert_eq!(
-            (
-                identity(&w, 20),
-                preference(&w, 20),
-                identity(&w, 21),
-                preference(&w, 21)
-            ),
-            want
-        );
+        assert_eq!(answers(&c, &m), want);
     }
-    assert_eq!(want.0.identity, Identity::Resolved(HGNC_1));
-    assert_eq!(want.2.identity, Identity::Resolved(CLASS_MAP2K1));
+    let mut w = World::new(&cands, &ctx, &maps, &[20, 21]);
+    let (h1, class) = (w.ids(&[HGNC_1]), w.ids(&[CLASS_MAP2K1]));
+    assert_eq!(want.0.identity, Identity::Resolved(h1));
+    assert_eq!(want.2.identity, Identity::Resolved(class));
 }
