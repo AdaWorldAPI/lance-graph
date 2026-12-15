@@ -22,7 +22,7 @@ fn directory() -> Directory {
     let body = format!(
         r#"{{"value":[
         {{"id":"{ERIKA}","userPrincipalName":"erika@example.de","accountEnabled":true,
-          "onPremisesDistinguishedName":"CN=Erika,OU=Staff,DC=example,DC=de",
+          "onPremisesSyncEnabled":true,"onPremisesDistinguishedName":"CN=Erika,OU=Staff,DC=example,DC=de",
           "proxyAddresses":["SMTP:erika@example.de"]}},
         {{"id":"{CLOUD}","userPrincipalName":"cloud@example.de","accountEnabled":true}}]}}"#
     );
@@ -36,6 +36,7 @@ fn directory() -> Directory {
         &st.view(v).unwrap(),
         Source::Cloud {
             synthetic: &out.synthetic,
+            native: &out.native,
         },
         NC,
         &dict,

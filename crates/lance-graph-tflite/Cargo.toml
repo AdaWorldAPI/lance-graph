@@ -26,4 +26,5 @@ ndarray = { git = "https://github.com/AdaWorldAPI/ndarray", branch = "master", d
 causal-edge = { path = "../causal-edge" }
 lance-graph-onnx = { path = "../lance-graph-onnx" }
 lance-graph-contract = { path = "../lance-graph-contract" }
+lance-graph-dt64 = { path = "../lance-graph-dt64" }
 serde_json = "1"

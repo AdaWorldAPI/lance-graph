@@ -26,10 +26,15 @@
 //!
 //! [`from_graph`] does the same for Entra users read through Microsoft Graph
 //! (`ogar-az` records), so the directory can be shown as an Active Directory
-//! emulation even where only the cloud was read. A synchronized user is
-//! **mirrored**: its location is the OU path of `onPremisesDistinguishedName`,
-//! interned into the on-premises domain's dictionary, exactly where the AD
-//! record of the same object sits. A cloud-only user has no on-premises
+//! emulation even where only the cloud was read. A synchronized user
+//! (`onPremisesSyncEnabled` true) is **mirrored**: its location is the OU path
+//! of `onPremisesDistinguishedName`, interned into the on-premises domain's
+//! dictionary, exactly where the AD record of the same object sits. A user
+//! that carries a native `onPremisesDistinguishedName` but is NOT synchronized
+//! (sync ended, or a cloud-only user whose on-premises attributes were set
+//! through Graph) is placed at that same OU path but reported as **native**
+//! ([`GraphObservation::native`]): a DN is location evidence, never proof of
+//! synchronization. A cloud-only user without a DN has no on-premises
 //! location and is placed **synthetically** under one marked container,
 //! [`SYNTHETIC_OU`], and reported as such ([`GraphObservation::synthetic`]).
 
@@ -95,8 +100,8 @@ pub enum ObserveError {
         node: Guid128,
     },
     /// A user reports `onPremisesDistinguishedName`, but its OU path was not
-    /// encoded at ingest. It is synchronized, so it is not placed
-    /// synthetically.
+    /// encoded at ingest. Synchronized or native, it has an on-premises
+    /// location, so it is not placed synthetically.
     UnplacedMirror {
         /// The user.
         node: Guid128,
@@ -191,15 +196,20 @@ pub fn from_ad(
 pub const SYNTHETIC_OU: &str = "Cloud Only (emulated)";
 
 /// Entra users as an AD emulation: the observation, plus which users were
-/// placed synthetically.
+/// placed synthetically and which at a native DN without synchronization.
 #[derive(Clone, Debug, Default)]
 pub struct GraphObservation {
-    /// The users, located: mirrored where `onPremisesDistinguishedName` was
-    /// read, synthetic otherwise.
+    /// The users, located: at the OU path of `onPremisesDistinguishedName`
+    /// where it was read, synthetic otherwise.
     pub observation: Observation,
     /// The users with no on-premises location, placed under
     /// [`SYNTHETIC_OU`], sorted.
     pub synthetic: Vec<Guid128>,
+    /// The users placed at their `onPremisesDistinguishedName` although
+    /// `onPremisesSyncEnabled` was not read as `true` (false: sync ended;
+    /// null or absent: never reported as synchronized), sorted. Their
+    /// location is real evidence; they are not mirrored synchronized users.
+    pub native: Vec<Guid128>,
 }
 
 /// One group's direct members as Graph listed them
@@ -240,6 +250,11 @@ pub fn from_graph(
         .find(|d| d.name == "accountEnabled")
         .map(|d| d.slot as usize)
         .expect("ogar-az schema v1 has accountEnabled");
+    let sync_slot = ogar_az::SCHEMA_V1
+        .iter()
+        .find(|d| d.name == "onPremisesSyncEnabled")
+        .map(|d| d.slot as usize)
+        .expect("ogar-az schema v1 has onPremisesSyncEnabled");
     let text = |r: &DirRecord, name: &str| ogar_az::attr_str(r, pool, name).map(str::to_string);
     let synthetic_ou = dict
         .intern(&[SYNTHETIC_OU])
@@ -255,6 +270,7 @@ pub fn from_graph(
             ..Observation::default()
         },
         synthetic: Vec::new(),
+        native: Vec::new(),
     };
     for r in records
         .iter()
@@ -277,6 +293,12 @@ pub fn from_graph(
             continue;
         }
         let hybrid = ogar_az::attr_str(r, pool, "onPremisesDistinguishedName").is_some();
+        // Only the sync flag makes a user synchronized; null is unknown,
+        // never true.
+        let synchronized = r.num(sync_slot).is_some_and(|b| b != 0);
+        if hybrid && !synchronized {
+            out.native.push(node);
+        }
         let dn = match (hybrid, r.ou_hhtl()) {
             (true, Some(h)) => {
                 if synthetic_ou.is_ancestor_of(&h) {
@@ -324,6 +346,7 @@ pub fn from_graph(
             .extend(m.members.iter().map(|&member| (member, m.group)));
     }
     out.synthetic.sort_unstable();
+    out.native.sort_unstable();
     Ok(out)
 }
 
