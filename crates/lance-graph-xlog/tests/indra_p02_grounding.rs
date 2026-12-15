@@ -263,9 +263,8 @@ fn p2_01_unranked_permutation_keeps_the_set_and_reports_ambiguity() {
         );
         assert_eq!(preference(w, 1), Preference::Tie(set(&[HGNC_1, HGNC_2])));
     }
-    // The upstream answers differ between the two orders; the native ones do not.
-    let upstream = (HGNC_1, HGNC_2);
-    assert_ne!(upstream.0, upstream.1);
+    // Upstream answered HGNC_1 for `a` and HGNC_2 for `b` (doc comment); the
+    // native answers above are the same for both orders.
 }
 
 /// P2-02: explicitly ranked candidates, permuted. Upstream (executed,
@@ -389,24 +388,32 @@ fn p2_08_one_to_many_mapping_keeps_every_target() {
 /// P2-09: single vs batch grounding. Upstream (indra_agent, from reading
 /// `autoclient_tools.py:430-454` and `:1308-1326`, not executed): the
 /// single-term gate refuses when the top score is below 0.5 or another top-5
-/// candidate is within 0.3; batch takes the first match. Structural: one
-/// decision, whichever mode asks.
+/// candidate is within 0.3; batch takes the first match. Structural: the
+/// native decision has no mode, so it cannot split the way upstream does.
 #[test]
 fn p2_09_one_decision_for_single_and_batch() {
-    // Recorded candidate list: scores 0.80 and 0.70 (ranks 1 and 2).
-    let w = [cand(9, HGNC_1, HGNC, 1), cand(9, HGNC_2, HGNC, 2)];
-    let single = identity(&w, 9);
-    let batch = identity(&w, 9);
-    assert_eq!(single, batch);
-    assert_eq!(single.identity, Identity::Ambiguous(set(&[HGNC_1, HGNC_2])));
-    // Reference transcription of the two upstream modes on these scores.
-    let scores = [0.80_f64, 0.70];
-    let single_gate_refuses = scores[0] < 0.5 || scores[1..].iter().any(|s| scores[0] - s < 0.3);
-    let batch_takes_first = true;
-    assert!(
-        single_gate_refuses && batch_takes_first,
-        "upstream: single refuses, batch grounds"
+    // Recorded Gilda-style candidates, best first: scores 0.80 and 0.70.
+    let recorded: [(u32, f64); 2] = [(HGNC_1, 0.80), (HGNC_2, 0.70)];
+    // Reference transcriptions of the two upstream modes (from reading).
+    let upstream_single = |c: &[(u32, f64)]| -> Option<u32> {
+        let (top, top_score) = *c.first()?;
+        let close = c.iter().take(5).skip(1).any(|&(_, s)| top_score - s < 0.3);
+        (top_score >= 0.5 && !close).then_some(top)
+    };
+    let upstream_batch = |c: &[(u32, f64)]| -> Option<u32> { c.first().map(|&(e, _)| e) };
+    assert_eq!(upstream_single(&recorded), None, "upstream single refuses");
+    assert_eq!(
+        upstream_batch(&recorded),
+        Some(HGNC_1),
+        "upstream batch grounds"
     );
+    // Native: the same candidates as CAND rows, ranked by score.
+    let w = [cand(9, HGNC_1, HGNC, 1), cand(9, HGNC_2, HGNC, 2)];
+    assert_eq!(
+        identity(&w, 9).identity,
+        Identity::Ambiguous(set(&[HGNC_1, HGNC_2]))
+    );
+    assert_eq!(preference(&w, 9), Preference::One(HGNC_1));
 }
 
 /// P2-10: context narrows the candidates by intersection. Upstream INDRA
@@ -417,8 +424,13 @@ fn p2_10_context_narrows_by_intersection_and_never_fills() {
     let supported = [
         cand(10, HGNC_1, HGNC, UNRANKED),
         cand(10, HGNC_2, HGNC, UNRANKED),
+        cand(10, MAPK1, HGNC, UNRANKED),
+        cand(10, MEK, FPLX, UNRANKED),
         ctx(10, HGNC_2),
     ];
+    // Anti-vacuity: four candidates before narrowing, one kept (1 * 3 < 4).
+    let total = candidates(&supported, 10).len();
+    assert_eq!(total, 4);
     assert_eq!(
         identity(&supported, 10),
         Report {

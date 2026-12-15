@@ -679,4 +679,4 @@ compared by its preference; every answer is independent of row order): 12
 tests pass, and five disable runs (preference decides identity, empty context
 fills, tie broken by position, mapping ignored, occurrences counted as
 candidates) each go red. Board entry
-`entries/2026-12-14-indra-polyfill-p02-grounding.md`.
+`.claude/board/entries/2026-12-14-indra-polyfill-p02-grounding.md`.
