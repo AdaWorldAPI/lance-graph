@@ -1,3 +1,12 @@
+## 2026-12-15 — dir-sim: a DN is location evidence, not proof of synchronization (merged #2388)
+
+### Current Contract Inventory — net delta
+
+- `lance_graph_dir_sim::observe::GraphObservation.native: Vec<Guid128>` (new, sorted): users placed at their `onPremisesDistinguishedName` although `onPremisesSyncEnabled` was not read as `true` (false: sync ended; null: never reported as synchronized). Only `true` mirrors.
+- `lance_graph_dir_sim::ad::Source::Cloud { synthetic, native }` (field `native` new) and `ad::Origin::Native` (new, `dirSimOrigin: native`): the projection marks those users, never `mirrored`.
+- Manifest: the `[patch."https://github.com/AdaWorldAPI/OGAR"]` onto the `../../../OGAR` sibling is gone; OGAR resolves from its git URL (`branch = "main"`). `dir-sim-lance` and `dir-rmap-probe` keep their own sibling patches.
+- Entry: [2026-12-14-from-graph-dn-is-not-sync](entries/2026-12-14-from-graph-dn-is-not-sync.md).
+
 ## 2026-12-13 — halfka Part C verification economics (merged #2370); SEE and influence arms (merged #2372, landed by #2373)
 
 ### Current Contract Inventory — net delta
