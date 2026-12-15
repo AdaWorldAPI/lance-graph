@@ -263,9 +263,73 @@ On the tanh branch, conv accumulation needs a tanh-code → linear-integer LUT8 
   - The identity substitution reproduces f64 exactly.
   - Every op fails the gate at its narrow end on some arm, so the gate discriminates.
 
+## Palette256 census: needle × relational distribution (2026-12-15; analysis from existing contracts, nothing fitted)
+
+**Contracts this reads through (all read in full unless marked):**
+- `cognitive-shader-driver/src/palette_perturbation.rs`: the closed law Palette256 × Palette256 → Palette256, 64 KiB. "The hot substrate is already normalized. Runtime code does not reconstruct cosine, Fisher-Z, covariance, or any other continuous representation." `compose4` is three law reads with two register bytes. `hops` folds a path of adjacent pairs with one live byte of state.
+- `cognitive-shader-driver/src/immaterial_needle.rs`: the needle is the 8:8 pair address. A 256^4 cross table is refused. A closed P × P → P law is legal.
+- `cognitive-shader-driver/tests/moore_palette_pairs_lut.rs`: the law is ordered. Swapping the operands changes the answer.
+- `bgz-tensor/tests/palette_pair_argextrema_probe.rs`: arg-extrema over `LUT[anchor,:]` is invariant under a monotone decode. An argmax whose error intervals overlap is refused.
+- `bgz-tensor/tests/palette256_reference_contract.rs` and `palette_immutable_salience_probe.rs`: a palette byte is an address, never a relation or a confidence. Reads never retrain the baked reference.
+- `lance-graph-tflite/src/lanes.rs`: the certified W3 / W5 lanes. Every unary int8 operator is tabulated over its 256 codes and applied by `lut_u8` / `lut9`, bit-exact against LiteRT per site (`certify.rs`).
+- ndarray `simd_stride.rs` (`lut_u8`, `LookupU16`, `lut9`), `U8x64::lookup_u16` (`vpgatherdd`) and `U8x64::permute_bytes` (`vpermb`, `simd_avx512.rs:929-956`).
+
+**The terms:**
+- **Palette256** is an immutable, sorted Menge of 256 qualia.
+- **a** is a needle: it selects a relational perspective. **b** is the address of a quale in the target domain.
+- **LUT[a,b]** is one relation. **LUT[a,:]** is the needle's whole relational distribution: 256 bytes, four 512-bit registers.
+- A pair of bytes is a pair of addresses, never a wider scalar. The product of two palettes gives 65,536 distinguishable ordered pairs, not 65,536 levels of precision.
+
+**Reclassification of the 216 landmark-path operators:**
+
+| class | operators | count | realization over existing contracts |
+|---|---|---|---|
+| order or selection on addresses | MAX_POOL 6, PAD 3 | 9 | MaxPool is arg-extrema over a window, using the sorted order. Measured: order composes on addresses in ≥ 99.99 % of windows, see below. PAD inserts address 0. No table and no new domain. |
+| needle row, unary | PRELU 69 | 69 | Each channel's α is a fixed needle. The per-channel distribution `LUT[α_c,:]` is applied to the activation address, with polarity deciding the branch. The rows are immutable and resident, one per channel. |
+| relation between two varying addresses | ADD 34 | 34 | A closed law `L(a,b) → c` per (domain_a, domain_b, domain_c). The needle varies per lane, so no single row is hot; this is a 64 KiB law read. |
+| fold of weight-needle relations | CONV_2D 70, DEPTHWISE 34 | 104 | The weights are needles fixed at calibration. Each tap reads the weight's row at the activation address, and the taps fold with a closed law, the `hops` shape with one live byte. Fan-in is 9 (depthwise) to 512. No projection is needed if the fold law is closed in a declared domain. Whether a one-byte closed fold keeps fidelity over a fan-in of 512 is OPEN. |
+
+Projection and materialization happen only at a consumer boundary: landmark coordinates for an overlay, coefficients for a consumer that wants numbers, pixels. Landmarks feed Blendshape through MEAN / SUB / SQUARED_DIFFERENCE, which are folds and relations, so no coordinate materialization is required between the two models.
+
+**Activation, affinity and routing as facets of one enclosed domain** (this graph):
+- PReLU is an activation facet: a needle row.
+- A conv tap is an affinity facet: weight needle × activation quale.
+- MaxPool is an order facet: arg-extrema.
+- ADD is a composition facet: a closed law.
+- No SOFTMAX occurs in any of the three face models. No normalization to a probability distribution is introduced. Blendshape's own MEAN / SQUARED_DIFFERENCE / RSQRT pattern is part of that graph, not added.
+
+**Sharing and immutability:**
+- **Weight needles and PReLU α needles** are immutable by construction: the same for every face, observation and version. Their rows are calibrated once and stay resident.
+- **Activation addresses** change per observation. Their domain does not.
+- **ADD laws** can be shared wherever operators read and write the same domains.
+- **Engaging the certified W3 / W5 lanes needs int8 versions of the face models.** Their quantization fixes the immutable domains. The bundle's models are FP16, so the lanes do not yet engage (`unary_int8`, `lanes.rs:93-109`). OPEN, and the operator's decision.
+
+**Resident footprint:**
+- A fixed-needle row is 256 B, read in-register as four `permute_bytes` (64 lanes each) plus a two-bit select: existing primitives, not measured.
+- Only the rows of needles actually present are hot: the weight codes in use per conv, one row per PReLU channel.
+- A varying-needle law (ADD) keeps the whole 64 KiB hot. Its per-element read is a scalar loop in this backend, the failed gate below.
+- The peak simultaneous coded working set is about 1 MB (static, above). The hot row count per op needs the int8 domains: OPEN.
+
+**The earlier findings, reclassified:**
+- **Linear Codec9 / per-tensor Lloyd / two-address reconstruction-error sweeps** (118 / 123 / 193 of 216 passing). These are oracle fidelity of an approximation only. My per-tensor Lloyd palettes are not Palette256: they were fitted, not immutable. Discarded as domains.
+- **"ADD needs a normalization step."** Wrong premise. It came from treating coarse + residue as one scalar refinement. Under a closed law P × P → P no normalization step exists.
+- **MaxPool order composition, ≥ 99.99 %.** Stands as an order-facet result. Its palettes were the discarded fits, so it must be re-run on the immutable domains.
+- **FACET STRIDE kernels on real address tensors, all with 0 allocations.** These stand:
+  - `lut9` 0.55 ns per element;
+  - `lut_u8` 0.39;
+  - `lookup_u16` decode 0.31;
+  - per-channel unary tables 0.45.
+- **ADD as a scalar 64 KiB gather.** Failed gate (2.5 ms per 128×128×16 tensor). A missing polyfill (`gather_u16` / `palette_lookup_u8x8` are scalar loops in this ndarray backend), not a representational gap.
+
 ## Open
 
-- **Domain:** Palette256 / LUT8 / LUT9 Codec9 is mandatory (operator, 2026-12-15). The open questions are which ops one palette address carries, and which need LUT composition. See the Palette256 census. The earlier "tanh branch" framing is superseded.
+- **Domain:** Palette256 / LUT8 / LUT9 Codec9 is mandatory (operator, 2026-12-15). Still open:
+  - the source of the immutable domains for the FP16 face models (int8 versions);
+  - whether one-byte closed folds keep fidelity at conv fan-in;
+  - hot-row counts;
+  - a SIMD read path for varying-needle laws.
+  
+  The earlier "tanh branch" framing is superseded.
 - **Gate and basis:** a registered deformation gate and the source of a displacement basis; presence-mask transport with the fold result.
 - **Main open question:** whether a fully coded path keeps task-level and visual precision end to end. Every width so far codes one layer or op class while the rest runs in f64; none has been composed on integer arithmetic.
 - **Calibration:** the headroom and scale rule, which must become a compile-time `Calibration`.
