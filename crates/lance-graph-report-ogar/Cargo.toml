@@ -7,8 +7,10 @@
 # lance-graph engine (only on the zero-dep contract). The seam is OGAR's own
 # `DocObjectSource` trait — this crate implements it, nothing more.
 #
-# OGAR sibling via NO-PIN path deps (`../../../OGAR`), the fleet convention the
-# rust-test workflow's OGAR checkout serves (see r2il-mask-abi-probe / symbiont).
+# OGAR by its git URL (`main`), one source, with no sibling checkout named `OGAR`
+# (the lance-graph-dir-sim pattern). To test an OGAR change before it merges,
+# override locally with
+# `--config 'patch."https://github.com/AdaWorldAPI/OGAR".<crate>.path="..."'`.
 #
 # ONE contract source: ogar-doc-ir's `classview` feature git-deps the contract;
 # the [patch] below folds it onto the in-repo PATH copy, which is what
@@ -30,11 +32,11 @@ license = "Apache-2.0"
 [dependencies]
 lance-graph-report = { path = "../lance-graph-report" }
 lance-graph-contract = { path = "../lance-graph-contract" }
-ogar-doc-ir = { path = "../../../OGAR/crates/ogar-doc-ir", features = ["classview"] }
-ogar-render-typst = { path = "../../../OGAR/crates/ogar-render-typst" }
+ogar-doc-ir = { git = "https://github.com/AdaWorldAPI/OGAR", branch = "main", features = ["classview"] }
+ogar-render-typst = { git = "https://github.com/AdaWorldAPI/OGAR", branch = "main" }
 # Only for its `FieldView` row type, which the Typst emitter consumes for
 # ordinary (non-grid) object slots.
-ogar-render-askama = { path = "../../../OGAR/crates/ogar-render-askama" }
+ogar-render-askama = { git = "https://github.com/AdaWorldAPI/OGAR", branch = "main" }
 
 [dev-dependencies]
 serde_json = "1.0"
