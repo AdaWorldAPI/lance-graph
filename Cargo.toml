@@ -206,12 +206,13 @@ exclude = [
     "crates/sag-ra-probe",
     # A lance-graph ReportResult as an addressed OGAR ObjectSlot source
     # (implements ogar-doc-ir's DocObjectSource::grid_of). EXCLUDED for the same
-    # reason as lance-graph-ogar: path-deps the OGAR sibling. Verify via
+    # reason as lance-graph-ogar: git-deps OGAR, which never enters the default
+    # build. Verify via
     # `cargo test --manifest-path crates/lance-graph-report-ogar/Cargo.toml`.
     "crates/lance-graph-report-ogar",
     # Directory desired-state simulation over SoA lanes + Quack (versions as
     # shared snapshot + delta overlay; invariants as Semijoin / GroupReduce
-    # programs). EXCLUDED for the same reason: path-deps the OGAR sibling
+    # programs). EXCLUDED for the same reason: git-deps OGAR
     # (ogar-dir-core / ogar-ad / ogar-dir-sim). Verify via
     # `cargo test --manifest-path crates/lance-graph-dir-sim/Cargo.toml`.
     "crates/lance-graph-dir-sim",

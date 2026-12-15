@@ -1,3 +1,10 @@
+## 2026-12-15 — lance-graph PR #2402 (merged `6aeb8b2`, branch `claude/kind-brown-kelgsr`, head `62fbba8`, 2 commits) — dir-sim-lance and dir-rmap-probe resolve OGAR from its git URL
+
+- **Added:** the OGAR `[patch]` onto `../../../OGAR` is removed from `lance-graph-dir-sim-lance` and `dir-rmap-probe`; both resolve OGAR from its git URL (`main`), one source, like `lance-graph-dir-sim` (#2388). Their workflows drop the OGAR checkout. Before, both failed `cargo metadata` in any checkout whose sibling is not named `OGAR` exactly (`patch location .../OGAR/crates/ogar-ad does not contain packages matching ogar-ad`).
+- **Locked (measured):** locally, the old manifests fail with that error and the new ones resolve; dir-rmap-probe's graph holds one copy of every OGAR crate, the contract and ndarray. dir-sim-lance: clippy clean, 2 + 6 tests, `ordinal_chain_lab` 19. dir-rmap-probe: fmt and clippy clean, 41 release tests, the 8,000-user bench ran (it asserts equivalence). On GitHub the PR merged while CI on `62fbba8` was still running: `dir-rmap probe`, `test-c`, `lgj-abi` and `regenerate-and-diff` green; `dir-sim log in Lance`, the test, clippy and build jobs unreported at merge.
+- **Deferred:** `lance-graph-report-ogar` and `ogar-behavior-probe` still path-dep the OGAR sibling (#2403). `symbiont` keeps its sibling path deps on purpose: deprecated, superseded by codegraph (#2000), and it does not resolve on main for an unrelated surrealdb/`geo` reason. Found by D-ENTRA-SYNC-HARVEST-0 (EXO-623).
+- **Confidence:** merged.
+
 ## 2026-12-15 — lance-graph PR #2398 (merged `394ed67`, branch `claude/kind-brown-kelgsr`, head `f0aef04`, 1 commit) — dir-sim: g2_probe passes clippy::needless_range_loop
 
 - **Added:** `p2_transitive_closure`'s oracle comparison walks the `bag` rows instead of indexing `o.bag[u][a]` by loop counter (user loop via `enumerate()`, group loop builds members from the rows). Same assertions, same order; no library code touched.
