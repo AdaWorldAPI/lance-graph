@@ -3345,6 +3345,11 @@ mod tests {
             assert_eq!(classid_branch(legacy), None, "{legacy:#010x}");
             assert_eq!(branch_classid(legacy, 1), None, "{legacy:#010x}");
         }
+        // A base that does not read canon-high would mint a branch that
+        // never classifies back: refused at the mint.
+        for base in [0x0005_0002u32, 0x1000_0002] {
+            assert_eq!(branch_classid(base, 1), None, "{base:#010x}");
+        }
         // The reserved 0x00A0 prefix still fits one byte.
         assert_eq!(
             classid_branch(branch_classid(0x0202_00A0, 7).unwrap()),
