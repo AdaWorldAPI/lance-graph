@@ -680,3 +680,50 @@ tests pass, and five disable runs (preference decides identity, empty context
 fills, tie broken by position, mapping ignored, occurrences counted as
 candidates) each go red. Board entry
 `.claude/board/entries/2026-12-14-indra-polyfill-p02-grounding.md`.
+
+## 10. IND-P04: CoGEx reverse causal reasoning (2026-12-15)
+
+Census candidates #3 (independent-maximum confidence filter) and #5 (RCR
+tallies) together. Witness `crates/lance-graph-xlog/tests/indra_p04_rcr.rs`;
+board entry `.claude/board/entries/2026-12-15-indra-polyfill-p04-rcr.md`.
+
+| | parity adapter (reproduces upstream) | native law |
+|---|---|---|
+| confidence | max belief and max evidence per (regulator, sign, gene), separately | both thresholds on one statement |
+| size | size of pos plus size of neg | distinct downstream genes |
+| tally | ambiguous = conflict + unknown | conflict and unknown apart |
+
+Executed upstream (CoGEx `f642c1c`): without a filter A 3/1/3, C 0/1/6,
+D 2/0/5; with belief ≥ 0.5 and evidence ≥ 3, A 3/2/2, D 2/0/5. The native law
+gives A 2/2/3 under the filter and skips D in both runs.
+
+**Reference oracle** (run with indra and indra_cogex on the path):
+
+```python
+import sys; sys.path[:0]=['/home/user/adaworldapi/indra_cogex/src','/home/user/indra']
+import indra_cogex.client.enrichment.signed as s, indra_cogex.client.enrichment.utils as u
+# (regulator, gene, belief, evidence_count): one row per statement
+POS = [('A','g1',0.9,1),('A','g1',0.2,5),('A','g2',0.8,4),('A','g3',0.7,3),('A','g4',0.6,2),
+       ('B','g1',0.9,9),('B','g2',0.9,9),
+       ('D','g1',0.9,9),('D','g2',0.9,9),('D','g3',0.9,9),
+       ('C','g5',0.4,10),('C','g6',0.99,1),('C','g7',0.8,8),('C','g8',0.8,8)]
+NEG = [('A','g4',0.9,6),('A','g5',0.95,7),('B','g3',0.9,9),('C','g6',0.99,10),('D','g3',0.9,9)]
+CURIE = {'A':'hgnc:1','B':'hgnc:2','C':'hgnc:3','D':'hgnc:4'}
+def rows(stmts):
+    by = {}
+    for r,g,b,e in stmts: by.setdefault(r, []).append(('hgnc:'+g, b, e))
+    return [[CURIE[r], r, v] for r, v in by.items()]
+class Fake:
+    def __init__(s, r): s.r = r
+    def query_tx(s, q): return s.r
+pos = u.collect_genes_with_confidence(query='', client=Fake(rows(POS)))
+neg = u.collect_genes_with_confidence(query='', client=Fake(rows(NEG)))
+def run(mb, me):
+    s.get_positive_stmt_sets = lambda **k: u.filter_gene_set_confidences(pos, k['minimum_belief'], k['minimum_evidence_count'])
+    s.get_negative_stmt_sets = lambda **k: u.filter_gene_set_confidences(neg, k['minimum_belief'], k['minimum_evidence_count'])
+    df = s.reverse_causal_reasoning(['g1','g2','g4','g6'], ['g5','g3','g9'], client=Fake([]), minimum_belief=mb, minimum_evidence_count=me)
+    return sorted((r['curie'], int(r['correct']), int(r['incorrect']), int(r['ambiguous'])) for _, r in df.iterrows())
+print('FILTER_A', sorted(u.filter_gene_set_confidences(pos, 0.5, 3)[('hgnc:1','A')]))
+print('NOFILTER', run(None, None))
+print('FILTER', run(0.5, 3))
+```
