@@ -1035,6 +1035,82 @@ pub fn execute_defaults<S, E>(
     Ok(fired)
 }
 
+/// Whether `classid` addresses a behaviour lens: its right (custom) half is
+/// in `0xF000..=0xFFFF` (D-DT64-7 O9). A behaviour lens's basis is read with
+/// [`ClassView::lens_fields`], by the full classid.
+#[must_use]
+pub const fn is_behaviour_lens(classid: u32) -> bool {
+    crate::ogar_codebook::split_classid(classid).1 >= 0xF000
+}
+
+/// The first branch number a base class can have (D-DT64-XB-1, EXO-619).
+/// Branch `0x00` is the base class itself.
+pub const BRANCH_FIRST: u8 = 0x01;
+
+/// The last branch number. `0xF0..=0xFF` in the same byte is behaviour
+/// ([`is_behaviour_lens`]).
+pub const BRANCH_LAST: u8 = 0xEF;
+
+/// The classid of branch `branch` of the base class `base` (D-DT64-XB-1).
+///
+/// A branch is a further page of a base class whose admitted fields exceed
+/// one 256-position [`WideFieldMask`] (EXO-619). It keeps the base's left
+/// (concept) half; its right half is `0xBBAA`, where `AA` is the base's app
+/// prefix byte and `BB` is the branch number.
+///
+/// `None` when `branch` is outside [`BRANCH_FIRST`]`..=`[`BRANCH_LAST`], or
+/// `base` is not a base class: it is itself a branch, a behaviour lens, or
+/// its app prefix does not fit one byte.
+///
+/// ```
+/// use lance_graph_contract::class_view::{branch_classid, classid_branch};
+/// let base = 0x0202_0002; // account.move, Odoo render
+/// let page2 = branch_classid(base, 1).unwrap();
+/// assert_eq!(page2, 0x0202_0102);
+/// assert_eq!(classid_branch(page2), Some((1, base)));
+/// assert_eq!(branch_classid(page2, 2), None); // a branch has no branches
+/// ```
+#[must_use]
+pub const fn branch_classid(base: u32, branch: u8) -> Option<u32> {
+    if branch < BRANCH_FIRST || branch > BRANCH_LAST {
+        return None;
+    }
+    let (canon, custom) = crate::ogar_codebook::split_classid(base);
+    if custom > 0x00FF {
+        return None;
+    }
+    Some(crate::ogar_codebook::compose_classid(
+        canon,
+        ((branch as u16) << 8) | custom,
+    ))
+}
+
+/// The branch number and the base classid of `classid`, when it is a branch
+/// (D-DT64-XB-1). `None` for a base class and for a behaviour lens.
+///
+/// New code takes a branch's app from the returned base. Reading the low byte
+/// of the right half alone is wrong: `0xF801 & 0xFF` is OpenProject's prefix.
+#[must_use]
+pub const fn classid_branch(classid: u32) -> Option<(u8, u32)> {
+    let (canon, custom) = crate::ogar_codebook::split_classid(classid);
+    let branch = (custom >> 8) as u8;
+    if branch < BRANCH_FIRST || branch > BRANCH_LAST {
+        return None;
+    }
+    Some((
+        branch,
+        crate::ogar_codebook::compose_classid(canon, custom & 0x00FF),
+    ))
+}
+
+/// Whether `classid` addresses a branch of a base class (D-DT64-XB-1). A
+/// branch's basis is read with [`ClassView::lens_fields`], by the full
+/// classid, like a behaviour lens.
+#[must_use]
+pub const fn is_branch_lens(classid: u32) -> bool {
+    classid_branch(classid).is_some()
+}
+
 /// The class as a **meta lookup that flies above the SoA** — the resolver trait.
 ///
 /// An implementor (in `lance-graph-ontology`, over the OGIT cache) is the
@@ -1046,14 +1122,6 @@ pub fn execute_defaults<S, E>(
 /// "Single lookup" (leaf, today) vs "meta lookup" (the class, this trait): a
 /// single lookup is `uri → row`; a meta lookup is `class_id → shape`, composing
 /// many leaf lookups into one projected view.
-/// Whether `classid` addresses a behaviour lens: its right (custom) half is
-/// in `0xF000..=0xFFFF` (D-DT64-7 O9). A behaviour lens's basis is read with
-/// [`ClassView::lens_fields`], by the full classid.
-#[must_use]
-pub const fn is_behaviour_lens(classid: u32) -> bool {
-    crate::ogar_codebook::split_classid(classid).1 >= 0xF000
-}
-
 pub trait ClassView {
     /// The class's ordered field set — the bit basis. Position `i` in this slice
     /// is the stable [`FieldMask`] bit `i` (N3 append-only). This IS the
@@ -3198,6 +3266,54 @@ mod tests {
         assert!(
             wide.has(3) && wide.has(133),
             "the write must not disturb existing bits"
+        );
+    }
+
+    /// D-DT64-XB-1: a branch keeps the concept half, carries the branch number
+    /// in the high byte of the right half, and round-trips to its base.
+    #[test]
+    fn a_branch_round_trips_to_its_base_and_never_reads_as_an_app() {
+        use crate::ogar_codebook::{classid_app_prefix, classid_concept, AppPrefix};
+        let base = 0x0202_0002u32;
+        for b in BRANCH_FIRST..=BRANCH_LAST {
+            let br = branch_classid(base, b).expect("in range");
+            assert_eq!(classid_concept(br), classid_concept(base));
+            assert_eq!(classid_branch(br), Some((b, base)));
+            assert!(is_branch_lens(br));
+            assert!(!is_behaviour_lens(br));
+            // An old caller handed a branch refuses rather than misreads.
+            assert_eq!(AppPrefix::from_prefix(classid_app_prefix(br)), None);
+        }
+        // The base itself is not a branch, and neither is a behaviour lens.
+        assert_eq!(classid_branch(base), None);
+        assert!(!is_branch_lens(base));
+        for lens in [0x0202_F801u32, 0xFFFF_F000, 0x0202_FFFF, 0x0202_F001] {
+            assert!(is_behaviour_lens(lens));
+            assert_eq!(classid_branch(lens), None, "{lens:#010x}");
+            assert!(!is_branch_lens(lens));
+        }
+    }
+
+    /// D-DT64-XB-1: out-of-range numbers and non-base classes are refused.
+    #[test]
+    fn a_branch_is_refused_outside_its_range_and_off_a_non_base() {
+        let base = 0x0202_0002u32;
+        assert_eq!(branch_classid(base, 0x00), None);
+        assert_eq!(branch_classid(base, 0xF0), None);
+        assert_eq!(branch_classid(base, 0xFF), None);
+        assert_eq!(branch_classid(base, BRANCH_FIRST), Some(0x0202_0102));
+        assert_eq!(branch_classid(base, BRANCH_LAST), Some(0x0202_EF02));
+        let br = branch_classid(base, 3).unwrap();
+        assert_eq!(branch_classid(br, 1), None, "a branch has no branches");
+        assert_eq!(
+            branch_classid(0x0202_F801, 1),
+            None,
+            "a lens has no branches"
+        );
+        // The reserved 0x00A0 prefix still fits one byte.
+        assert_eq!(
+            classid_branch(branch_classid(0x0202_00A0, 7).unwrap()),
+            Some((7, 0x0202_00A0))
         );
     }
 }
