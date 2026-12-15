@@ -37,7 +37,6 @@ use crate::observe::SYNTHETIC_OU;
 use crate::snapshot::NodeKind;
 use crate::view::View;
 use ogar_dir_core::{Dn, Dn128, Guid128, OuDictionary, OuHhtl, OU_LEVELS};
-use std::collections::BTreeSet;
 
 /// Where an entry came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -50,7 +49,8 @@ pub enum Origin {
     /// [`SYNTHETIC_OU`].
     Synthetic,
     /// Read from the cloud, located at its native `onPremisesDistinguishedName`
-    /// but not synchronized (`GraphObservation::native`).
+    /// but not synchronized (`GraphObservation::native`). An OU is `Native` when
+    /// every object at or below it is: no synchronized object vouches for it.
     Native,
     /// Created by a simulation; not observed anywhere.
     Simulated,
@@ -257,8 +257,9 @@ pub fn project(
     };
     let text = |id: ogar_dir_sim::ValueId| v.dicts().value(id).map(str::to_string);
 
-    // OU path of every node, and every OU on the way.
-    let mut ous: BTreeSet<Vec<String>> = BTreeSet::new();
+    // OU path of every node, and every OU on the way, with whether every node at
+    // or below that OU is a native placement (then the OU is `Native` too).
+    let mut ous: std::collections::BTreeMap<Vec<String>, bool> = Default::default();
     let mut nodes: Vec<(NodeKind, Guid128, String)> = Vec::new();
     for kind in [NodeKind::User, NodeKind::Group] {
         for i in 0..v.len_in(kind) {
@@ -268,8 +269,11 @@ pub fn project(
             let s = v.node_state(&g).expect("existing node");
             let dn = s.dn.ok_or(ProjectError::Unlocated { node: g })?;
             let path = ou_names(&dn, dict).ok_or(ProjectError::UnknownOu { node: g })?;
+            let native_node = origin_of(&g) == Origin::Native;
             for d in 1..=path.len() {
-                ous.insert(path[..d].to_vec());
+                ous.entry(path[..d].to_vec())
+                    .and_modify(|all| *all &= native_node)
+                    .or_insert(native_node);
             }
             nodes.push((kind, g, render(&format!("CN={g}"), &path, &nc)));
         }
@@ -278,7 +282,7 @@ pub fn project(
     let mut out = Projection::default();
     let mut ou_entries: Vec<(usize, String, Entry)> = ous
         .into_iter()
-        .map(|path| {
+        .map(|(path, all_native)| {
             let leaf = path.last().expect("non-empty").clone();
             let dn = render(
                 &format!("OU={}", escape_rdn_value(&leaf)),
@@ -287,6 +291,8 @@ pub fn project(
             );
             let origin = if cloud && path[0] == SYNTHETIC_OU {
                 Origin::Synthetic
+            } else if cloud && all_native {
+                Origin::Native
             } else {
                 base_origin
             };

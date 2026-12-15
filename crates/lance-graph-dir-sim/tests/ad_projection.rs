@@ -434,3 +434,57 @@ fn a_native_dn_without_sync_is_projected_native_not_mirrored() {
     );
     assert_eq!(origin_of(HYBRID).origin, Origin::Mirrored);
 }
+
+const NATIVE_2: &str = "7a3c9e11-2b44-4c6d-9e8f-0123456789b0";
+
+// An OU holding only native placements is itself `native`: no synchronized
+// object vouches for it. An OU with a synchronized object at or below it stays
+// `mirrored`, however many native objects share it.
+#[test]
+fn an_ou_with_only_native_objects_is_native() {
+    let mut dict = OuDictionary::new();
+    let mut pool = ValuePool::new();
+    let body = format!(
+        r#"{{"value":[
+        {{"id":"{HYBRID}","userPrincipalName":"erika@example.de","onPremisesSyncEnabled":true,
+          "onPremisesDistinguishedName":"CN=Erika,OU=Exchange,OU=Infrastructure,DC=example,DC=de"}},
+        {{"id":"{NATIVE}","userPrincipalName":"lab@example.de","onPremisesSyncEnabled":null,
+          "onPremisesDistinguishedName":"CN=Lab,OU=Exchange,OU=Infrastructure,DC=example,DC=de"}},
+        {{"id":"{NATIVE_2}","userPrincipalName":"lab2@example.de","onPremisesSyncEnabled":false,
+          "onPremisesDistinguishedName":"CN=Lab2,OU=Team,OU=Lab,OU=Infrastructure,DC=example,DC=de"}}]}}"#
+    );
+    let recs = ogar_az::ingest_page(&body, g(TENANT), &mut dict, &mut pool, 0)
+        .unwrap()
+        .records;
+    let out = from_graph(DirectoryScope(g(TENANT)), &recs, &[], &pool, &mut dict).unwrap();
+    let mut st = VersionStore::new();
+    let v = st.observe("graph", 0, out.observation).unwrap();
+    let p = project(
+        &st.view(v).unwrap(),
+        Source::Cloud {
+            synthetic: &out.synthetic,
+            native: &out.native,
+        },
+        NC,
+        &dict,
+    )
+    .unwrap();
+    let ou = |dn: &str| {
+        p.entries
+            .iter()
+            .find(|e| e.node.is_none() && e.dn == format!("{dn},{NC}"))
+            .unwrap_or_else(|| panic!("no OU {dn}"))
+    };
+    // Fires: a subtree of native objects only.
+    for dn in [
+        "OU=Lab,OU=Infrastructure",
+        "OU=Team,OU=Lab,OU=Infrastructure",
+    ] {
+        assert_eq!(ou(dn).origin, Origin::Native, "{dn}");
+        assert_eq!(ou(dn).text("dirSimOrigin"), ["native"], "{dn}");
+    }
+    // Stays silent: a synchronized object at (Exchange) or below (Infrastructure).
+    for dn in ["OU=Exchange,OU=Infrastructure", "OU=Infrastructure"] {
+        assert_eq!(ou(dn).origin, Origin::Mirrored, "{dn}");
+    }
+}
