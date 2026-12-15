@@ -198,6 +198,16 @@ On the tanh branch, conv accumulation needs a tanh-code → linear-integer LUT8 
 
 ## Measured: tanh-branch widths on the landmark stem (2026-12-15)
 
+> ⊘ **SUPERSEDED: wrong domain (operator, 2026-12-15).** This probe treated tanh as a runtime float function. It evaluated `tanh` / `atanh` and swept a variable-width code from 9 to 16 bits. That is the mathematical reference, not the executable substrate.
+>
+> Palette256 / LUT8 / LUT9 Codec9 is mandatory. Its address is fixed at 8 bits, plus the polarity plane for LUT9. Resolution comes from the calibrated table and from LUT composition, never from widening the code.
+>
+> Wrong as a consequence:
+> - the "tanh widths" and "tanh→linear operand B" columns below;
+> - the "LUT[a,b] at 12–13 bits = 2^24 entries, impractical" line. A LUT[a,b] is indexed by two palette addresses, so it is always 256×256 = 64 KiB at u8.
+>
+> The linear-Codec9 column is a valid measurement. The Palette256 census below replaces the rest. The rows are kept as history.
+
 **Setup.**
 - **Ops:** the 14 stem convs (ops 2–60) and the four stem PReLU / ADD ops (4, 18, 16, 29), coded one op at a time; the rest of the graph runs in exact f64.
 - **Faces, calibration, gate:** as the earlier stem rows. Calibration on images 0–29; 65 held-out faces. Gate: every face mean ≤ 0.5 px and max ≤ 2 px over a 256-px crop.
@@ -255,7 +265,7 @@ On the tanh branch, conv accumulation needs a tanh-code → linear-integer LUT8 
 
 ## Open
 
-- **Branch:** whether activations are linear Codec9 or tanh-domain codes (EXO-630). On the stem (measured above), the tanh code with σ = ¼·max narrows storage by up to 2 bits on the hard ops. At the tested map widths (B = A+2, A+3) it does not narrow the conv operand; smaller B and a calibration-scaled map are untested. Binary ops on 12–13-bit tanh codes have no practical LUT[a,b]. Not measured: the rest of the landmark model, the detector, Blendshape, and composed (all-ops-coded) paths.
+- **Domain:** Palette256 / LUT8 / LUT9 Codec9 is mandatory (operator, 2026-12-15). The open questions are which ops one palette address carries, and which need LUT composition. See the Palette256 census. The earlier "tanh branch" framing is superseded.
 - **Gate and basis:** a registered deformation gate and the source of a displacement basis; presence-mask transport with the fold result.
 - **Main open question:** whether a fully coded path keeps task-level and visual precision end to end. Every width so far codes one layer or op class while the rest runs in f64; none has been composed on integer arithmetic.
 - **Calibration:** the headroom and scale rule, which must become a compile-time `Calibration`.
