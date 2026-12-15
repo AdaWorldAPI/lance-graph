@@ -258,7 +258,7 @@ The right half of a classid splits by range:
 | `0xF000`–`0xFFFF` | methods of the class (`0x0901_F005` = method `F005` of class `0x0901`) |
 
 The method range is already the code's reading: `is_behaviour_lens`
-(`crates/lance-graph-contract/src/class_view.rs:1053`, D-DT64-7 O9) and
+(`crates/lance-graph-contract/src/class_view.rs:1042`, D-DT64-7 O9) and
 `ClassView::lens_fields`.
 
 Consequences:

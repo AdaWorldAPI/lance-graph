@@ -70,6 +70,11 @@ class itself, so a base classid needs no change. `0xF0..=0xFF` stays behaviour.
 - `pub const fn classid_branch(classid: u32) -> Option<(u8, u32)>`: the branch number and the base classid,
   `None` for a base class or a behaviour lens.
 - `pub fn is_branch_lens(classid: u32) -> bool`, beside `is_behaviour_lens`.
+- **Reserved (amended in #2410, Codex review):** a classid is a branch or a base only when it reads in
+  the current canon-high order, by `classid_canon_compat`'s own test (canon half `>= 0x0100` and not `0x1000`).
+  A pre-flip stored id (`0xAAAA_DDCC`) has a concept on the right and must never read as a branch. The right
+  half `0x1000` (the retained V3 marker, `NodeGuid::CLASSID_FMA_V3` and its siblings) is branch `0x10` of a
+  core-prefix class, and is never minted or classified as one.
 - `classid_app_prefix` is **unchanged**. On a branch it returns `0xBBAA`, which `AppPrefix::from_prefix`
   answers with `None`. So an old caller handed a branch refuses rather than misreads. New code takes the app
   from `classid_branch(..).1`. Reading the low byte alone is rejected: `0xF801 & 0xFF` is OpenProject's prefix.
