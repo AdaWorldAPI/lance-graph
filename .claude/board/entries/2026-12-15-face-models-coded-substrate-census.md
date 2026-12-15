@@ -368,6 +368,42 @@ Projection and materialization happen only at a consumer boundary: landmark coor
 
 **Verdict:** the width / tanh / Lloyd census rediscovered an existing capability through the wrong abstraction. It measured how many bits one reconstructed scalar needs. The #1336 / #1337 contracts already carry the needed shapes: a closed law with one byte of state, needle rows, and bytes with several declared readings. No new substrate is called for. What stays open is the int8 domains, the fidelity of a closed fold at fan-in 512, and a SIMD path for varying-needle laws.
 
+## Domain source: TFLite int8 quantization of the face models (DECISION, operator, 2026-12-15; MEASURED, scratch only)
+
+**DECISION:** the immutable Palette256 domains come from TFLite int8 quantization of the face models.
+
+**How the models were made (scratch only; not committed: model files and face images stay out of the repo):**
+1. Each FP16 bundle model was widened exactly to FP32. Every FP16 constant and its DEQUANTIZE were folded into one FP32 constant. The fold is exact: max |Δ| = 0.0 against the FP16 model under LiteRT, on Blendshape rows and on landmark crops.
+2. Two metadata fixes, with the graph unchanged:
+   - the detector and landmark models got a `serving_default` signature;
+   - the detector's op-code table carried every code only in `deprecatedBuiltinCode`. Without the fix, the quantizer read every op as ADD and quantized all 37 conv weights as per-tensor asymmetric activations.
+3. Quantization used AI Edge Quantizer 0.10.1, recipe `static_wi8_ai8`: weights int8, symmetric, per channel; activations int8, asymmetric, per tensor; min/max calibration.
+   - Calibration: images 0–29 (detector, landmark crops) and fixture rows 0–32 (Blendshape).
+   - Weight check on every export: per-channel and zero-point 0, except the landmark model's two final convs.
+
+**Gates against the FP32 model, held-out sets:**
+
+| model | held-out | int8 result | gate | verdict |
+|---|---|---|---|---|
+| detector | 65 faces | 0 lost; weighted-NMS IoU min 0.852; keypoint shift mean 0.92, max 2.35 px (128) | IoU ≥ 0.95 | FAIL |
+| landmarks | 65 faces | median of per-face mean 5.80 px; worst mean 37.25 px; worst max 63.0 px (256 crop) | mean ≤ 0.5, max ≤ 2 px | FAIL |
+| Blendshape | rows 33–66 | max \|score Δ\| 0.811; mean 0.023 | 0.01 | FAIL |
+
+**What the exports are:**
+- **Blendshape:** most of the gap is the input domain. The f32 model fed int8-rounded inputs alone gives 0.758 max. The input is raw landmark pixel coordinates (90–982) on one int8 grid, 1.97 px per step. Keeping the normalization prefix (ops 0–6) in float did not help (0.853), because the graph input itself stays int8.
+- **Landmarks:**
+  - the quantizer leaves all 69 PReLU ops in float, with a DEQUANTIZE / QUANTIZE pair around each, so the export is not a closed int8 graph;
+  - the landmark output's int8 step is 1.02 px, so rounding the output alone uses most of the 0.5 px mean gate.
+- **Detector:** a closed int8 graph; the gate miss is the quantization itself.
+
+**Reading:** this measures min/max post-training quantization, nothing else. It does not test the certified lanes, whose claim is bit-exactness against LiteRT running the same int8 model, not fidelity to the float model. The int8 domains these exports fix are measured to cost the gates above.
+
+**OPEN (operator):** which int8 quantization defines the domains. Candidates, none run:
+- a different calibration rule (percentile, MSE);
+- per-tensor exceptions at the Blendshape input and the landmark output;
+- int8 versions from the model's publisher, if any exist;
+- `static_wi8_ai16`, which is not int8 activations.
+
 ## Open
 
 - **Domain:** Palette256 / LUT8 / LUT9 Codec9 is mandatory (operator, 2026-12-15). Still open:
