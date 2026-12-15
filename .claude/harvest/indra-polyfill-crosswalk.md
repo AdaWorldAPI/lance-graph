@@ -761,3 +761,67 @@ try:
 except Exception as e:
     print('ORA-ERROR', type(e).__name__, e)
 ```
+
+## 12. IND-P06: CoGEx statement → graph edges (2026-12-15)
+
+Census candidate #2 (the edge half; the induced-subnetwork half is Cypher and
+stays reading-only). Witness `crates/lance-graph-xlog/tests/indra_p06_edges.rs`;
+board entry `.claude/board/entries/2026-12-15-indra-polyfill-p06-edges.md`.
+
+Executed at `f642c1c`: s1 Phosphorylation(A, B) → A→B; s2 Complex(A, B, C) →
+six ordered pairs; s3 Complex(A, A) → A→A twice; s8 Activation(E, B) with E
+grounded HGNC `''` and UP `P1` → `HGNC:`→B. No edge for s4 (four members),
+s5 (Conversion), s6 (one agent), s7 (ungrounded agent), s9 (no subject) or the
+repeated s1 row. The native law keeps every statement as role rows, projects
+pairs as a set per statement (A→A once), grounds by skipping empty ids
+(UP:P1→B), and reports each statement without an edge with its reason.
+
+**Reference oracle** (run with indra and indra_cogex on the path, and an
+empty `trialsynth` stub for an import that does not affect this processor):
+
+```python
+import sys, gzip, csv, json, pickle, tempfile, pathlib
+sys.path[:0]=['/tmp/claude-0/s/550583585346/scratchpad/stubs','/home/user/adaworldapi/indra_cogex/src','/home/user/indra']
+import types, importlib
+import indra_cogex
+_pkg = types.ModuleType('indra_cogex.sources')
+_pkg.__path__ = ['/home/user/adaworldapi/indra_cogex/src/indra_cogex/sources']
+sys.modules['indra_cogex.sources'] = _pkg   # skip the package __init__ (it imports every processor)
+m = importlib.import_module('indra_cogex.sources.indra_db')
+from indra.statements import *
+def ag(n, ns='HGNC', i=None, **extra):
+    refs = {'TEXT': n}
+    if ns: refs[ns] = i if i is not None else n
+    refs.update(extra)
+    return Agent(n, db_refs=refs)
+A, B, C, D = ag('A','HGNC','1'), ag('B','HGNC','2'), ag('C','HGNC','3'), ag('D','HGNC','4')
+UNG = Agent('U', db_refs={'TEXT': 'U'})
+EMPTY = Agent('E', db_refs={'TEXT': 'E', 'HGNC': '', 'UP': 'P1'})
+ev = lambda: [Evidence(source_api='reach', text='t')]
+S = [
+  ('s1', Phosphorylation(A, B, evidence=ev())),
+  ('s2', Complex([A, B, C], evidence=ev())),
+  ('s3', Complex([A, A], evidence=ev())),
+  ('s4', Complex([A, B, C, D], evidence=ev())),
+  ('s5', Conversion(A, [B], [C], evidence=ev())),
+  ('s6', Autophosphorylation(A, evidence=ev())),
+  ('s7', Activation(A, UNG, evidence=ev())),
+  ('s8', Activation(EMPTY, B, evidence=ev())),
+  ('s9', IncreaseAmount(None, B, evidence=ev())),
+]
+hashes = {k: 100 + i for i, (k, _) in enumerate(S)}
+d = pathlib.Path(tempfile.mkdtemp())
+def write(name, rows):
+    with gzip.open(d / name, 'wt') as f:
+        w = csv.writer(f, delimiter='\t')
+        for r in rows: w.writerow(r)
+rows = [(hashes[k], json.dumps(s.to_json())) for k, s in S]
+rows.append(rows[0])  # a repeated hash row
+write(m.unique_stmts_fname.name, rows)
+write(m.processed_stmts_fname.name, rows)
+pickle.dump({h: {'reach': 1} for h in hashes.values()}, open(d / m.source_counts_fname.name, 'wb'))
+pickle.dump({h: 0.5 for h in hashes.values()}, open(d / m.belief_scores_pkl_fname.name, 'wb'))
+inv = {v: k for k, v in hashes.items()}
+for r in m.DbProcessor(d).get_relations():
+    print('EDGE', inv[r.data['stmt_hash:int']], f'{r.source_ns}:{r.source_id}', '->', f'{r.target_ns}:{r.target_id}')
+```
