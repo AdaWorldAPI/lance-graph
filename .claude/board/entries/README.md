@@ -25,10 +25,12 @@ index row, (3) no duplicate entry id. Checks 1 and 2 are deliberately
 opposite directions; the stranding this convention prevents shows up in
 exactly one of them, never both.
 
-787 entries, 2026-08-06 .. 2026-12-15.
+790 entries, 2026-08-06 .. 2026-12-15.
 
 | date | entry id | finding | file |
 |---|---|---|---|
+| 2026-12-15 | `tflite-to-dr-borrow-all-mapping` |  | [2026-12-15-tflite-to-dr-borrow-all-mapping.md](2026-12-15-tflite-to-dr-borrow-all-mapping.md) |
+| 2026-12-15 | `tflite-prepared-infer-allocation` |  | [2026-12-15-tflite-prepared-infer-allocation.md](2026-12-15-tflite-prepared-infer-allocation.md) |
 | 2026-12-15 | `native-only-ou-origin` |  | [2026-12-15-native-only-ou-origin.md](2026-12-15-native-only-ou-origin.md) |
 | 2026-12-15 | `indra-polyfill-p08-closure` |  | [2026-12-15-indra-polyfill-p08-closure.md](2026-12-15-indra-polyfill-p08-closure.md) |
 | 2026-12-15 | `indra-polyfill-p07-subnetwork` |  | [2026-12-15-indra-polyfill-p07-subnetwork.md](2026-12-15-indra-polyfill-p07-subnetwork.md) |
@@ -36,6 +38,7 @@ exactly one of them, never both.
 | 2026-12-15 | `indra-polyfill-p05-ora` |  | [2026-12-15-indra-polyfill-p05-ora.md](2026-12-15-indra-polyfill-p05-ora.md) |
 | 2026-12-15 | `indra-polyfill-p04-rcr` |  | [2026-12-15-indra-polyfill-p04-rcr.md](2026-12-15-indra-polyfill-p04-rcr.md) |
 | 2026-12-15 | `indra-polyfill-native-fold-rewrite` |  | [2026-12-15-indra-polyfill-native-fold-rewrite.md](2026-12-15-indra-polyfill-native-fold-rewrite.md) |
+| 2026-12-15 | `face-models-coded-substrate-census` |  | [2026-12-15-face-models-coded-substrate-census.md](2026-12-15-face-models-coded-substrate-census.md) |
 | 2026-12-14 | `D-TFLP-IMPROVED-1` |  | [2026-12-14-tflite-improved-math.md](2026-12-14-tflite-improved-math.md) |
 | 2026-12-14 | `D-TFLP-F3-1` |  | [2026-12-14-tflite-f3-lens.md](2026-12-14-tflite-f3-lens.md) |
 | 2026-12-14 | `D-TFLP-BSV2-1` |  | [2026-12-14-tflite-blendshape-v2-float-intake.md](2026-12-14-tflite-blendshape-v2-float-intake.md) |
