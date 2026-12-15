@@ -727,3 +727,37 @@ print('FILTER_A', sorted(u.filter_gene_set_confidences(pos, 0.5, 3)[('hgnc:1','A
 print('NOFILTER', run(None, None))
 print('FILTER', run(0.5, 3))
 ```
+
+## 11. IND-P05: CoGEx over-representation table (2026-12-15)
+
+Census candidate #4. Witness `crates/lance-graph-xlog/tests/indra_p05_ora.rs`;
+board entry `.claude/board/entries/2026-12-15-indra-polyfill-p05-ora.md`.
+
+Upstream table `[[|Q∩T|, |Q\T|], [|T\Q|, universe − |T∪Q|]]`. The callers
+trim T to the background, never Q, and take the universe as the length of the
+caller's background list. Executed at `f642c1c` with background {g1..g4} and
+target {g1, g2}: query {g1, g3} gives `[[1, 1], [1, 1]]`; {g1, g3, x} gives
+`[[1, 2], [1, 0]]`; {g1, x, y, z} gives `[[1, 3], [1, -1]]`, on which
+`fisher_exact` raises. The native law (background applied once to Q, T and
+the universe) gives `[[1, 1], [1, 1]]` and `[[1, 0], [1, 2]]` for the last two.
+
+**Reference oracle** (run with indra and indra_cogex on the path):
+
+```python
+import sys; sys.path[:0]=['/home/user/adaworldapi/indra_cogex/src','/home/user/indra']
+import indra_cogex.client.enrichment.discrete as d
+U = {'g1','g2','g3','g4'}                      # background, count 4
+T = {'g1','g2'}                                # target set, already within U
+cases = {
+  'inside':   {'g1','g3'},                     # query within U
+  'outside1': {'g1','g3','x'},                 # one query gene outside U
+  'outside3': {'g1','x','y','z'},              # three outside U
+}
+for k, q in cases.items():
+    t = d._prepare_hypergeometric_test(q, T, len(U))
+    print(k, t.tolist())
+try:
+    print('ORA', d._do_ora({('c:1','T'): T}, cases['outside3'], len(U)).to_dict('records'))
+except Exception as e:
+    print('ORA-ERROR', type(e).__name__, e)
+```
