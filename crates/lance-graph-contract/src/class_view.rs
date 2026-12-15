@@ -1059,8 +1059,12 @@ pub const BRANCH_LAST: u8 = 0xEF;
 /// prefix byte and `BB` is the branch number.
 ///
 /// `None` when `branch` is outside [`BRANCH_FIRST`]`..=`[`BRANCH_LAST`], or
-/// `base` is not a base class: it is itself a branch, a behaviour lens, or
-/// its app prefix does not fit one byte.
+/// `base` is not a base class: it is itself a branch, a behaviour lens, its
+/// app prefix does not fit one byte, or it does not read in the current
+/// canon-high order ([`classid_canon_compat`](crate::ogar_codebook::classid_canon_compat)).
+/// Also `None` when the result would be a reserved right half: `0x1000`, the
+/// retained V3 marker (`NodeGuid::CLASSID_FMA_V3` and its siblings), which is
+/// branch `0x10` of a core-prefix class.
 ///
 /// ```
 /// use lance_graph_contract::class_view::{branch_classid, classid_branch};
@@ -1076,17 +1080,31 @@ pub const fn branch_classid(base: u32, branch: u8) -> Option<u32> {
         return None;
     }
     let (canon, custom) = crate::ogar_codebook::split_classid(base);
-    if custom > 0x00FF {
+    if custom > 0x00FF || !reads_canon_high(canon) {
         return None;
     }
-    Some(crate::ogar_codebook::compose_classid(
-        canon,
-        ((branch as u16) << 8) | custom,
-    ))
+    let right = ((branch as u16) << 8) | custom;
+    if right == RESERVED_V3_MARKER {
+        return None;
+    }
+    Some(crate::ogar_codebook::compose_classid(canon, right))
+}
+
+/// The right half the retained V3 classids carry (`0x0A01_1000` and its
+/// siblings in `canonical_node`). It is never a branch.
+const RESERVED_V3_MARKER: u16 = 0x1000;
+
+/// Whether a classid with this canon half reads in the current canon-high
+/// order, by the same test [`classid_canon_compat`](crate::ogar_codebook::classid_canon_compat)
+/// uses. A pre-flip stored id (`0xAAAA_DDCC`) has an app prefix in its canon
+/// half and a concept in its right half, and must never read as a branch.
+const fn reads_canon_high(canon: u16) -> bool {
+    canon >= 0x0100 && canon != 0x1000
 }
 
 /// The branch number and the base classid of `classid`, when it is a branch
-/// (D-DT64-XB-1). `None` for a base class and for a behaviour lens.
+/// (D-DT64-XB-1). `None` for a base class, a behaviour lens, the retained V3
+/// marker (right half `0x1000`) and a pre-flip stored id.
 ///
 /// New code takes a branch's app from the returned base. Reading the low byte
 /// of the right half alone is wrong: `0xF801 & 0xFF` is OpenProject's prefix.
@@ -1094,7 +1112,11 @@ pub const fn branch_classid(base: u32, branch: u8) -> Option<u32> {
 pub const fn classid_branch(classid: u32) -> Option<(u8, u32)> {
     let (canon, custom) = crate::ogar_codebook::split_classid(classid);
     let branch = (custom >> 8) as u8;
-    if branch < BRANCH_FIRST || branch > BRANCH_LAST {
+    if branch < BRANCH_FIRST
+        || branch > BRANCH_LAST
+        || custom == RESERVED_V3_MARKER
+        || !reads_canon_high(canon)
+    {
         return None;
     }
     Some((
@@ -3310,6 +3332,19 @@ mod tests {
             None,
             "a lens has no branches"
         );
+        // The retained V3 identities are not branches, and no base mints them.
+        use crate::canonical_node::NodeGuid;
+        assert_eq!(NodeGuid::CLASSID_FMA_V3, 0x0A01_1000);
+        assert_eq!(classid_branch(NodeGuid::CLASSID_FMA_V3), None);
+        assert!(!is_branch_lens(NodeGuid::CLASSID_FMA_V3));
+        assert_eq!(branch_classid(0x0A01_0000, 0x10), None);
+        assert_eq!(branch_classid(0x0A01_0002, 0x10), Some(0x0A01_1002));
+        // A pre-flip stored id (app prefix in the canon half, concept on the
+        // right) never reads as a branch, and is never a base.
+        for legacy in [0x0002_0202u32, 0x0001_0102, 0x1000_0A01, 0x0000_0901] {
+            assert_eq!(classid_branch(legacy), None, "{legacy:#010x}");
+            assert_eq!(branch_classid(legacy, 1), None, "{legacy:#010x}");
+        }
         // The reserved 0x00A0 prefix still fits one byte.
         assert_eq!(
             classid_branch(branch_classid(0x0202_00A0, 7).unwrap()),
