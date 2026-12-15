@@ -23,5 +23,6 @@ pub mod improved;
 pub mod kernels;
 pub mod lanes;
 pub mod model;
+pub mod registered;
 pub mod resident;
 pub mod value;

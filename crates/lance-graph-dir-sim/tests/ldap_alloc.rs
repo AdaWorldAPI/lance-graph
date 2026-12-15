@@ -56,6 +56,7 @@ fn directory() -> Directory {
         &st.view(v).unwrap(),
         Source::Cloud {
             synthetic: &out.synthetic,
+            native: &out.native,
         },
         NC,
         &dict,

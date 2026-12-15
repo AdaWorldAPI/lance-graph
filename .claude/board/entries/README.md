@@ -30,10 +30,12 @@ exactly one of them, never both.
 | date | entry id | finding | file |
 |---|---|---|---|
 | 2026-12-14 | `D-TFLP-IMPROVED-1` |  | [2026-12-14-tflite-improved-math.md](2026-12-14-tflite-improved-math.md) |
+| 2026-12-14 | `D-TFLP-F3-1` |  | [2026-12-14-tflite-f3-lens.md](2026-12-14-tflite-f3-lens.md) |
 | 2026-12-14 | `D-TFLP-BSV2-1` |  | [2026-12-14-tflite-blendshape-v2-float-intake.md](2026-12-14-tflite-blendshape-v2-float-intake.md) |
 | 2026-12-14 | `indra-polyfill-p02-grounding` |  | [2026-12-14-indra-polyfill-p02-grounding.md](2026-12-14-indra-polyfill-p02-grounding.md) |
 | 2026-12-14 | `indra-polyfill-p01-grouped-admission` |  | [2026-12-14-indra-polyfill-p01-grouped-admission.md](2026-12-14-indra-polyfill-p01-grouped-admission.md) |
 | 2026-12-14 | `halfka-algebra-returns` |  | [2026-12-14-halfka-algebra-returns.md](2026-12-14-halfka-algebra-returns.md) |
+| 2026-12-14 | `from-graph-dn-is-not-sync` |  | [2026-12-14-from-graph-dn-is-not-sync.md](2026-12-14-from-graph-dn-is-not-sync.md) |
 | 2026-12-14 | `coresearch-face-bundle-u8-substrate` |  | [2026-12-14-coresearch-face-bundle-u8-substrate.md](2026-12-14-coresearch-face-bundle-u8-substrate.md) |
 | 2026-12-13 | `xlog-register-shape-w3` |  | [2026-12-13-xlog-register-shape-w3.md](2026-12-13-xlog-register-shape-w3.md) |
 | 2026-12-13 | `xlog-register-shape-w1` |  | [2026-12-13-xlog-register-shape-w1.md](2026-12-13-xlog-register-shape-w1.md) |
