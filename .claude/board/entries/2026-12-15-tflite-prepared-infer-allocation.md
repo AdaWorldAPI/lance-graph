@@ -40,7 +40,48 @@ The earlier facade figures (1,220 / 18.2 MB, 3,580 / 117.3 MB, 1,677 / 10.7 MB) 
 - **Dequantize runs on every call in the parity lane:** 74 / 251 / 49 sites re-widen FP16 constants each inference (0.65 / 7.32 / 2.72 MB). Its result is constant per model. `exec.rs` folds these at prepare time only for the improved lanes.
 - **Extrapolation, not measured:** the three models together make 7,288 allocations and 145.2 MB per pass. At 60 passes per second that would be about 437,000 allocations and 8.7 GB of allocation traffic per second.
 
+## Where the traffic comes from, and what existing surfaces cover it
+
+This is a read of `exec.rs`, `kernels.rs`, `improved.rs`, `resident.rs`, `lanes.rs` and `registered.rs` in lance-graph-tflite, plus `lance-graph-contract/src/hotplug.rs`, `lance-graph-dt64` (`BindStore`, `LaneBinding::borrow_all`), `lance-graph-onnx/src/nn.rs` and ndarray `d06a8d4`. An Opus subagent did the read; the full report with file:line is in the session scratchpad. Claims marked VERIFIED-IN-CODE were re-read by the orchestrator. No design is proposed here.
+
+- **Index vectors (VERIFIED-IN-CODE, `kernels.rs:168-203`):**
+  - `broadcast_index` builds one `usize` per output element plus two stride vectors.
+  - Element-wise binary ops build one for each operand (`binary_indices`); Prelu builds one for α.
+  - That is about 16 of every 20 bytes per element for Add and 8 of 12 for Prelu: roughly 36 of Add's 45 MB and 29 of Prelu's 43.7 MB in FaceMesh V2.
+  - A stride walk that reads the operands in place avoids it. `lance-graph-onnx`'s `nn::walk` / `broadcast_pair` already do that, and ndarray's `vml::vsadd` / `vsmul` write into a caller-provided view.
+- **Interpreter overhead (VERIFIED-IN-CODE, `exec.rs:169-256`):**
+  - Every operator site pays 4 allocations: the `decoded` vector (built even when nothing is resident), `ins`, `out_t`, and the kernel's result vector.
+  - Kernels add 8 for Add, 6 for Prelu, and 2 for Relu and Conv2d, which matches the measured 12 / 10 / 6 / 6 per site.
+- **Lifetimes (VERIFIED-IN-CODE, `exec.rs:169-191`):**
+  - `vals` keeps every intermediate until the subgraph ends, and graph outputs are cloned out.
+  - Peak live (10.2 / 50.3 MB) is therefore close to all intermediates held at once, not a working set.
+  - No last-use table exists. One can be derived at prepare time from `Op.inputs`, next to the existing per-site `Prepared::skip`.
+  - Only `infer` can free early; `run` must keep every tensor for certification.
+- **Parity Dequantize:**
+  - It copies the binary16 bits into a new `Vec<F16>` only to change the type, then widens them (VERIFIED-IN-CODE, `kernels.rs:286-292`).
+  - It runs on every call because the prepare-time fold applies only to improved lanes (`exec.rs:86`), and the registered parity run refuses any preparation that skipped sites (VERIFIED-IN-CODE, `registered.rs:240-245`).
+  - Folding it in parity is therefore a question about that contract, not a code fix (OPEN).
+- **Retained:** the 0.5–1.8 KB is the measuring hook's own map, which is still alive at the measurement point. It grows with the number of operator types (9 for the detector, 17 for Blendshape). Nothing to fix in the interpreter.
+- **Existing resident and binding surfaces (subagent read):**
+  - `Resident9` is an int8 storage format whose kernels still allocate their outputs, so it does nothing for these f32 models.
+  - `Prepared.constants` and `LaneHook`'s cached transposed FC weights already keep prepared operands across calls.
+  - OGAR `hotplug.rs` declares classids and capabilities but binds no operands and holds no buffers.
+  - DT64 `BindStore` has the shape of a prepared behaviour with operands bound by field position, but executes nothing. Registering a model graph as a method is open (`dt64/src/tflite.rs:29-30`).
+  - `LaneBinding::borrow_all` borrows source-owned lanes, read-only, and a binding can be reused across calls: it can serve operands, not outputs.
+  - ndarray has borrowed-output kernels for add, mul, f16→f32 and axpy / add_mul, but none were found for conv, depthwise, Prelu, Pad or Relu (OPEN).
+
+**What has a home and what has none:**
+
+| quantity | reducible within existing surfaces | no home yet |
+|---|---|---|
+| allocation count | the 4 interpreter allocations per site and the index vectors (`exec.rs`, `kernels.rs`) | the shape vector per `Value` |
+| cumulative bytes | the index vectors (about 65 of FaceMesh's 116.5 MB) | parity Dequantize (contract question) |
+| peak live | freeing at last use (`Prepared` + `infer`'s `vals`) | writing an output into a dead tensor's buffer: `Hook::replace`, `kernels::eval` and the `nn` kernels all return owned values, DT64 borrows are read-only, hotplug holds no storage |
+| retained | nothing to do | — |
+
 ## Open
 
-- Which intermediates genuinely need materialisation, which are views or aliases, and what the 6–12 allocations per elementwise site are. A read of `kernels.rs`, `exec.rs`, `resident.rs`, OGAR `hotplug.rs`, the DT64 `BindStore` / `borrow_all` and the ndarray borrowed-output primitives is running; it will be recorded here. No scratch arena, allocator abstraction or runtime is proposed until that read answers whether the resident architecture already covers part of it.
-- Every figure is the parity lane only. The improved lane (prepare-time FP16 folding) and the coded lanes are not measured.
+- Whether output storage should ever be borrowed, and if so where it lives. No existing surface holds it; nothing is proposed.
+- Whether parity-lane Dequantize may be folded at prepare time without weakening the registered parity contract.
+- The improved lane and the coded lanes are not measured; every figure here is the parity lane.
+- The subagent counts per site come from reading the code against the measured totals; no per-kernel allocation trace was run.
