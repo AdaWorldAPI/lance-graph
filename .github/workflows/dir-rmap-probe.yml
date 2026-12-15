@@ -62,12 +62,6 @@ jobs:
           repository: AdaWorldAPI/ndarray
           path: ndarray
           persist-credentials: false
-      - name: Checkout AdaWorldAPI/OGAR (sibling dependency)
-        uses: actions/checkout@v4
-        with:
-          repository: AdaWorldAPI/OGAR
-          path: OGAR
-          persist-credentials: false
       - name: Setup rust toolchain (pinned by rust-toolchain.toml)
         run: rustup show
       # `.cargo/config.toml` builds with target-cpu=native; spell it out as
