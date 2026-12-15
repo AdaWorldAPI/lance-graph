@@ -1,3 +1,9 @@
+## 2026-12-15 — no manifest path-deps the OGAR sibling except deprecated symbiont (merged #2403)
+
+### Current Contract Inventory — net delta
+
+- No type or field changed. Manifests: `lance-graph-report-ogar` and `ogar-behavior-probe` name OGAR by its git URL (`main`) instead of `../../../OGAR` paths. `ogar-behavior-probe` gains a `[patch."https://github.com/AdaWorldAPI/lance-graph"]` onto the in-repo contract, so its graph holds one `lance-graph-contract` (it held two). `symbiont` keeps its sibling path deps: deprecated, superseded by codegraph (#2000).
+
 ## 2026-12-15 — dir-sim-lance and dir-rmap-probe resolve OGAR from its git URL (merged #2402)
 
 ### Current Contract Inventory — net delta
