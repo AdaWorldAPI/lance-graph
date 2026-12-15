@@ -5,7 +5,7 @@ Plan: `.claude/plans/dt64-cross-basis-reads-v1.md`. Linear: EXO-619, EXO-634 (ow
 | D-id | Deliverable | Status |
 |---|---|---|
 | D-DT64-XB-0 | Design: branch lens `0xBBAA`, `Touch` on `MethodBinding`, reverse trigger lookup, RBAC by full classid, consumer resolver | In PR (docs only) |
-| D-DT64-XB-1 | Contract: `branch_classid`, `classid_branch`, `is_branch_lens`, OGAR mirror and drift test | In PR (contract half; OGAR mirror follows) |
+| D-DT64-XB-1 | Contract: `branch_classid`, `classid_branch`, `is_branch_lens`, OGAR mirror and drift test | Queued |
 | D-DT64-XB-2 | DT64: a branch basis read by full classid (`lens_fields`), never page 1 | Queued |
 | D-DT64-XB-3 | DT64: `MethodBinding::touches`, validation per final basis, literal migration | Queued |
 | D-DT64-XB-4 | DT64: `methods_triggered_by(basis, field)` across classes | Queued |
