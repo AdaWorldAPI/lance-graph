@@ -36,6 +36,12 @@ schemars = { version = "1", optional = true }
 # methods are registered DT64 methods whose WHEN guard relalg lowers once into
 # a mask-RISC program. A lab, so never a normal dependency of this crate.
 foundry-parity-lab = { path = "../foundry-parity-lab" }
+# EXO-547 P1 external-driver witness only: the admitted-View composition is
+# driven from OUTSIDE lance-graph-codegraph through its public seam
+# (Codegraph::with_cube + id_of). Test-only, never a normal dependency —
+# the production contract boundary of this crate is unchanged.
+lance-graph-codegraph = { path = "../lance-graph-codegraph" }
+lance-graph-xlog = { path = "../lance-graph-xlog" }
 
 [features]
 rig = ["dep:rig", "dep:tokio", "dep:serde", "dep:serde_json", "dep:schemars"]
