@@ -157,7 +157,7 @@ On the tanh branch, conv accumulation needs a tanh-code → linear-integer LUT8 
   | zero | code | meaning |
   |---|---|---|
   | observed zero weight | t = −255, u = 0 | contributes exactly 0; skippable |
-  | zero signed code | t = 0, u = 255 | contributes ½·D_k; the tanh neutral, not the expression neutral, so never a default for a missing coefficient |
+  | zero signed code | t = 0, u = 255 | contributes ½·D_k; the tanh neutral, not the expression neutral, so never a default for a missing coefficient. ⊘ Neither t = 0 nor t = −255 is canonical rest; rest is the registered t^rest (round 3 below) |
   | polarity | sign of t | says which side of ½ the score is; direction comes only from c_k |
   | NEVER_TOUCHED | !P ∧ M = 0 | excluded, never 0 or ½; carried absent in a presence mask that travels with the result |
 
@@ -165,7 +165,7 @@ On the tanh branch, conv accumulation needs a tanh-code → linear-integer LUT8 
 - **Drift falsifier for shape (b):**
   - Keep A_i exact and update it only by integer deltas.
   - On a seeded random walk (saturations, sign crossings, NEVER_TOUCHED gaps), the incremental A must equal a from-scratch fold bit for bit every frame.
-  - After a return to all t = −255, the output must equal canonical exactly.
+  - After a return to all t = −255, the output must equal canonical exactly. ⊘ Corrected in round 3: return to the registered t^rest, not to t = −255 or t = 0.
   - Can-fire control: a per-step-rounding variant must drift on the same walk.
   - Shape (c) is stateless; its falsifier is history independence.
 
@@ -174,7 +174,7 @@ On the tanh branch, conv accumulation needs a tanh-code → linear-integer LUT8 
   - Deltas are resident and target-major: the fetch is (target·vertex_count + vertex)·3.
   - Nothing is written to a deformed store.
   - "Active" means present in the packed list, not changed since the last frame. In the coded analogue that is u ≠ 0 and present.
-  - The 2,064 B of weights per frame (`mesh.rs:90-114`) is CLAIMED.
+  - The 2,064 B of weights per frame (`mesh.rs:90-114`) was CLAIMED. Lifted in round 3: verified at the source by the myth session (see below).
 - **Native analogue (described, not proposed):**
   - The basis is source-owned, target-major SoA lanes with Codec9 planes.
   - It is lent by `borrow_all_present_bound` (`lane.rs:758-769`) and read sparsely through `borrow_all_at` (positions held by the caller under a frame witness, `:862-879`) or `borrow_all_selected_present_bound` (`:884-`). VERIFIED.
@@ -195,6 +195,36 @@ On the tanh branch, conv accumulation needs a tanh-code → linear-integer LUT8 
 - **Coefficient error in the deformation:** ≤ Σ max|D_k|/1020; it does not bind.
 - **Displacement width w_d:** needs a registered deformation gate (a candidate is one derived from the landmark gate) and a real basis.
 - **Must be measured first:** a basis and its support, a registered gate, simultaneous-active statistics, and the tanh-branch widths (the stem is measured below).
+
+### Myth-session hand-back, round 3 (2026-12-16; CLAIMED unless noted; full text on EXO-640)
+
+Read-only on the myth side. No lance-graph contract was touched, and the orchestrator did not re-read the cited myth code this round.
+
+**1. Rest is the registered t^rest (operator-directed correction).**
+- Tanh-neutral (t = 0, score ½) is not canonical rest.
+- Rest-relative fold: A = 510·m_p·p + Σ_k (u_k − u_k^rest)·m_k·c_k, with u − u^rest ∈ [−510, 510].
+- The symmetric magnitude B = 510·m_p·max|p| + 510·Σ_active m_k·max|c_k| keeps the width 1 + ⌈log₂(B+1)⌉. The illustration B = 7,196,100 still gives 24 bits.
+- The return-to-rest falsifier returns to t^rest. `_neutral` (index 0) is not a displacement.
+- myth's analogue is `Scene::rest_morph_weights` (`scene.rs:626-627`). glTF instantiation does not register it: a consumer gap.
+- myth has no integer fold, so the width bound has no in-repo witness.
+
+**2. The 2,064 B figure is verified at the source by the myth session.**
+- `MorphUniforms` is `repr(C)` Pod: a 16 B header plus four `UniformArray<Vec4|UVec4, 32>`. Offsets and `size_of == 2,064` are pinned by a test (`uniforms.rs:534-550`).
+- Allocated: one 2,064 B buffer per (view × morphed node), holding 128 current and 128 previous pairs.
+- Transferred: 0 B when the view does not re-pack (version-gated, `buffer.rs:702-742`). Otherwise exactly 2,064 B, written whole at offset 0 (`buffer.rs:662`), whatever the active count.
+
+**3. Deformation gradient as a common contract (HYPOTHESIS; nothing decided).**
+- F = I + Σ w_k G_k is linear in w, as is position. A normal ∝ cof(F)·n and Σ′ = FΣFᵀ are quadratic in w. Orientation through polar(F) is non-polynomial.
+- myth's triangle normals are an independent linear ΔN basis, the first-order truncation of cof(F)·n.
+- In myth's splats, the covariance sandwich (`gaussian_preprocess.wgsl:1107-1114`) and the native normal through the model inverse-transpose (`:1326-1337`) are where a per-splat F would compose. There is no per-splat slot today.
+- Coded consequence: linear terms admit the exact fold. Quadratic terms stay exact at about twice the width. Normalisation and polar need admitted nonlinear operators (class 6, a/√b).
+- ndarray splat3d has only a symmetric `Spd3::sandwich` (`spd3.rs:628-663`), so a general F would go through the asymmetric helper (`project.rs:181-188`). Information only.
+
+**Also on EXO-640:**
+- myth consumes weights positionally, with no per-frame name resolution.
+- It has no per-coefficient presence (NaN reads as inactive); support is dense per vertex; a change is one whole-vector revision.
+- Pre-existing myth defect: skinning normals use the bone matrix rather than its inverse-transpose (`skinning.wgsl:63-75`).
+- The facecap rig does not match MediaPipe by position, so a cold, total and injective permutation is required.
 
 ## Measured: tanh-branch widths on the landmark stem (2026-12-15)
 
