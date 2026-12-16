@@ -434,6 +434,54 @@ Projection and materialization happen only at a consumer boundary: landmark coor
 - int8 versions from the model's publisher, if any exist;
 - `static_wi8_ai16`, which is not int8 activations.
 
+## End to end, fully coded: LUT8 / Palette256 and LUT9 / Codec9 (2026-12-16; MEASURED, scratch only)
+
+**DECISION (operator, relayed verbatim by the myth session):** "LUT8/9 means fully LUT8/palette256 vs LUT9/Codec9-coded end-to-end measurement. LUT9 needs presence bit, for overflow it needs widening which in some cases is not feasible if the benefit is not perfect." The AI Edge Quantizer int8 model stays an external reference, not the lane.
+
+**Method:** `probes/e2e_coded.py` (scratch) uses the f64 oracle with a coding hook on every op except DEQUANTIZE.
+- **LUT8 arm:** activations take an 8-bit affine code, 256 addresses over the calibrated [min, max] with zero exact. Weights are ±127 per output channel.
+- **LUT9 arm:** activations take Codec9 sign-magnitude, ±255 with s = max|x| / 255 and zero point 0. Weights are ±255 per output channel.
+- **Both arms:**
+  - one scale per tensor;
+  - PReLU α coded per tensor, as a needle;
+  - bias and other constants exact;
+  - one rounding per tensor, with exact accumulation between roundings;
+  - model outputs read as accumulator plus scale, never coded.
+- **Overflow:** values beyond the calibrated range saturate. The saturated fraction is counted per site on the held-out set.
+- **Calibration:** images 0–29, or Blendshape rows 0–32.
+- **Gates:** against the f64 oracle on the held-out set.
+- **Stay-silent check:** the identity hook reproduces f64 exactly (0.0) on all three models.
+
+| model | LUT8 / Palette256 | LUT9 / Codec9 | gate |
+|---|---|---|---|
+| detector (65 faces) | 0 lost; IoU min 0.810; keypoint shift mean 1.14, max 2.93 px | 0 lost; IoU min 0.889; keypoint shift mean 0.91, max 2.35 px | IoU ≥ 0.95: both FAIL |
+| landmarks (65 faces) | median mean 7.95 px; worst mean 62.7; worst max 97.7 | median mean 3.61 px; worst mean 42.4; worst max 64.7 | mean ≤ 0.5, max ≤ 2: both FAIL |
+| Blendshape (34 rows) | max \|Δ\| 0.782; median 0.118 | max \|Δ\| 0.764; median 0.083 | 0.01: both FAIL |
+
+**Overflow, and widening it (sites left uncoded, i.e. widened, one model at a time):**
+
+| model | widened sites | effect |
+|---|---|---|
+| landmarks | 471 and 474: two 1-element side outputs, the presence logistic and one other side output; the dominant saturating sites (61 % / 20 % and 14 % of elements) | landmark errors identical in both arms. These sites are off the landmark path, so widening them has no benefit for landmarks. |
+| detector, LUT8 | input image, tensor 0 (4.9 % saturated, because the affine range comes from calibration min/max) | IoU min 0.810 → 0.833; still FAIL. LUT9 does not saturate there. |
+| Blendshape | input coordinates, tensor 0 (4.2 %), plus the two normalization statistics 63 and 68 (5.9 % each) | worst case slightly worse (0.93 / 0.94); median better (0.075 / 0.042); still FAIL |
+
+Remaining saturation per site after widening:
+- detector: ≤ 0.01 % of elements;
+- landmarks: ≤ 0.54 %;
+- Blendshape: up to 4.0 %, at sites 64 and 66 downstream of the widened normalization (not widened in turn).
+
+**Reading:**
+- LUT9 is better than LUT8 on every model. The polarity plane doubles the magnitude resolution for signed tensors.
+- Neither arm holds any gate end to end.
+- Single-site overflow does not explain the failures; widening the dominant sites buys nothing that closes a gate. The loss is the composed rounding of one linear code per tensor across the chain (detector 89, landmarks 218, Blendshape 133 coded activation tensors).
+- The one-op-at-a-time Codec9 widths (above) passed per op; they do not compose.
+
+**OPEN:**
+- Where the composed error accumulates: a per-depth or prefix-coded sweep, not run.
+- Whether calibrated Palette256 tables per tensor (immutable, built from the calibration set) change this. Both arms here are linear grids.
+- What the operator's widening criterion admits ("not feasible if the benefit is not perfect"). Per these runs, no widened site gives a gate-closing benefit.
+
 ## Open
 
 - **Domain:** Palette256 / LUT8 / LUT9 Codec9 is mandatory (operator, 2026-12-15). Still open:
