@@ -18,25 +18,36 @@ fn fixture(path: &Path) -> (AuthorityFacts, BTreeSet<String>) {
         match cols.as_slice() {
             ["fact", "world", w] => facts.insert(AuthorityFact::World((*w).into())),
             ["fact", "accessible", child, parent] => facts.insert(AuthorityFact::Accessible {
-                child: (*child).into(), parent: (*parent).into(),
+                child: (*child).into(),
+                parent: (*parent).into(),
             }),
             ["fact", "asserts", w, p] => facts.insert(AuthorityFact::Asserts {
-                world: (*w).into(), proposition: (*p).into(),
+                world: (*w).into(),
+                proposition: (*p).into(),
             }),
             ["fact", "endorses", w, p] => facts.insert(AuthorityFact::Endorses {
-                world: (*w).into(), proposition: (*p).into(),
+                world: (*w).into(),
+                proposition: (*p).into(),
             }),
             ["fact", "override", w, p, q] => facts.insert(AuthorityFact::Override {
-                world: (*w).into(), proposition: (*p).into(), replacement: (*q).into(),
+                world: (*w).into(),
+                proposition: (*p).into(),
+                replacement: (*q).into(),
             }),
             ["fact", "asserts_rule", w, p, r] => facts.insert(AuthorityFact::AssertsRule {
-                world: (*w).into(), proposition: (*p).into(), rule: (*r).into(),
+                world: (*w).into(),
+                proposition: (*p).into(),
+                rule: (*r).into(),
             }),
             ["fact", "endorses_rule", w, p, r] => facts.insert(AuthorityFact::EndorsesRule {
-                world: (*w).into(), proposition: (*p).into(), rule: (*r).into(),
+                world: (*w).into(),
+                proposition: (*p).into(),
+                rule: (*r).into(),
             }),
             ["fact", ..] => panic!("unknown donor fact: {line}"),
-            ["atom", atom] => { expected.insert((*atom).into()); }
+            ["atom", atom] => {
+                expected.insert((*atom).into());
+            }
             [line, ..] if line.starts_with('#') => {}
             _ => panic!("unknown donor line: {line}"),
         }
@@ -52,7 +63,10 @@ fn atoms(h: &AuthorityHoldings) -> BTreeSet<String> {
             HoldingStrength::Moderate => "moderate",
             HoldingStrength::Weak => "weak",
         };
-        out.insert(format!("holding_strength({level},{},{})", s.holding.proposition, s.holding.world));
+        out.insert(format!(
+            "holding_strength({level},{},{})",
+            s.holding.proposition, s.holding.world
+        ));
     }
     for holding in h.holdings() {
         out.insert(format!("holds({},{})", holding.proposition, holding.world));
@@ -63,7 +77,10 @@ fn atoms(h: &AuthorityHoldings) -> BTreeSet<String> {
             HoldingMode::Endorsed => "endorsed".into(),
             HoldingMode::Inherited { parent } => format!("inherited({parent})"),
         };
-        out.insert(format!("holds_via({mode},{},{})", m.holding.proposition, m.holding.world));
+        out.insert(format!(
+            "holds_via({mode},{},{})",
+            m.holding.proposition, m.holding.world
+        ));
     }
     for r in h.rules() {
         let mode = match &r.mode.mode {
@@ -77,7 +94,10 @@ fn atoms(h: &AuthorityHoldings) -> BTreeSet<String> {
         ));
     }
     for o in h.origins() {
-        out.insert(format!("inheritance_source({},{},{})", o.holding.proposition, o.holding.world, o.origin));
+        out.insert(format!(
+            "inheritance_source({},{},{})",
+            o.holding.proposition, o.holding.world, o.origin
+        ));
     }
     for o in h.overridden() {
         out.insert(format!("overridden({},{})", o.proposition, o.world));
@@ -87,12 +107,16 @@ fn atoms(h: &AuthorityHoldings) -> BTreeSet<String> {
 
 #[test]
 fn every_donor_golden_matches_the_native_arigraph_realization() {
-    let mut paths: Vec<_> = fs::read_dir(golden_dir()).unwrap()
+    let mut paths: Vec<_> = fs::read_dir(golden_dir())
+        .unwrap()
         .map(|e| e.unwrap().path())
         .filter(|p| p.extension().is_some_and(|e| e == "tsv"))
         .collect();
     paths.sort();
-    assert!(paths.len() >= 11, "anti-vacuity: the complete donor corpus runs");
+    assert!(
+        paths.len() >= 11,
+        "anti-vacuity: the complete donor corpus runs"
+    );
     for path in paths {
         let (facts, expected) = fixture(&path);
         let actual = atoms(&facts.solve().unwrap());
@@ -106,9 +130,17 @@ fn accessibility_is_load_bearing_not_a_name_equivalence() {
     let first = atoms(&facts.solve().unwrap());
     assert_eq!(first, expected);
     let mut rebuilt = AuthorityFacts::new();
-    rebuilt.extend(facts.solve().unwrap().holdings().iter().map(|h| AuthorityFact::Asserts {
-        world: h.world.clone(), proposition: h.proposition.clone(),
-    }));
+    rebuilt.extend(
+        facts
+            .solve()
+            .unwrap()
+            .holdings()
+            .iter()
+            .map(|h| AuthorityFact::Asserts {
+                world: h.world.clone(),
+                proposition: h.proposition.clone(),
+            }),
+    );
     assert_ne!(atoms(&rebuilt.solve().unwrap()), first);
 }
 
@@ -118,10 +150,19 @@ fn override_blocks_without_asserting_the_replacement() {
     let held = facts.solve().unwrap();
     assert!(!held.holds("p", "c"));
     assert!(!held.holds("q", "c"));
-    assert!(held.overridden().iter().any(|h| h.proposition == "p" && h.world == "c"));
-    facts.insert(AuthorityFact::Asserts { world: "c".into(), proposition: "q".into() });
+    assert!(held
+        .overridden()
+        .iter()
+        .any(|h| h.proposition == "p" && h.world == "c"));
+    facts.insert(AuthorityFact::Asserts {
+        world: "c".into(),
+        proposition: "q".into(),
+    });
     let replaced = facts.solve().unwrap();
-    assert!(replaced.holds("q", "c"), "only an explicit assertion asserts q");
+    assert!(
+        replaced.holds("q", "c"),
+        "only an explicit assertion asserts q"
+    );
     assert!(!replaced.holds("p", "c"), "override still blocks p");
 }
 
@@ -130,27 +171,52 @@ fn origins_are_not_derivation_multiplicity() {
     let (f1, _) = fixture(&golden_dir().join("F1-modes.tsv"));
     let diamond = f1.solve().unwrap();
     assert_eq!(diamond.evidence_origins("p", "d"), 2);
-    let derivation_rows = diamond.rules().iter().filter(|r| {
-        r.mode.holding.proposition == "p" && r.mode.holding.world == "d"
-    }).count();
+    let derivation_rows = diamond
+        .rules()
+        .iter()
+        .filter(|r| r.mode.holding.proposition == "p" && r.mode.holding.world == "d")
+        .count();
     assert_eq!(derivation_rows, 2);
     let (copied, _) = fixture(&golden_dir().join("C-mammal-C6.tsv"));
-    assert_eq!(copied.solve().unwrap().evidence_origins("lays_eggs(platypus)", "reader"), 1);
+    assert_eq!(
+        copied
+            .solve()
+            .unwrap()
+            .evidence_origins("lays_eggs(platypus)", "reader"),
+        1
+    );
     let (independent, _) = fixture(&golden_dir().join("C-mammal-C6i.tsv"));
-    assert_eq!(independent.solve().unwrap().evidence_origins("lays_eggs(platypus)", "reader"), 2);
+    assert_eq!(
+        independent
+            .solve()
+            .unwrap()
+            .evidence_origins("lays_eggs(platypus)", "reader"),
+        2
+    );
 }
 
 #[test]
 fn unknown_is_not_false_and_orphan_provenance_mints_no_holding() {
     let (unknown, _) = fixture(&golden_dir().join("C-mammal-C2.tsv"));
     let h = unknown.solve().unwrap();
-    assert!(h.holdings().is_empty(), "no source means no self-supporting holding");
+    assert!(
+        h.holdings().is_empty(),
+        "no source means no self-supporting holding"
+    );
     let (f1, _) = fixture(&golden_dir().join("F1-modes.tsv"));
     let h = f1.solve().unwrap();
-    assert!(!h.holds("q", "c"), "an unasserted replacement stays unknown");
-    assert!(!h.overridden().contains(&lance_graph::graph::arigraph::Holding {
-        proposition: "q".into(), world: "c".into(),
-    }), "unknown is not explicit override/false");
+    assert!(
+        !h.holds("q", "c"),
+        "an unasserted replacement stays unknown"
+    );
+    assert!(
+        !h.overridden()
+            .contains(&lance_graph::graph::arigraph::Holding {
+                proposition: "q".into(),
+                world: "c".into(),
+            }),
+        "unknown is not explicit override/false"
+    );
     let (orphan, _) = fixture(&golden_dir().join("F5-gates.tsv"));
     let h = orphan.solve().unwrap();
     assert!(!h.holds("p", "base"));
@@ -160,10 +226,36 @@ fn unknown_is_not_false_and_orphan_provenance_mints_no_holding() {
 #[test]
 fn removing_override_is_a_red_disable_control() {
     let path = golden_dir().join("F1-modes.tsv");
-    let text = fs::read_to_string(path).unwrap().replace("fact\toverride\tc\tp\tq\n", "");
+    let text = fs::read_to_string(path)
+        .unwrap()
+        .replace("fact\toverride\tc\tp\tq\n", "");
     let mutant_path = std::env::temp_dir().join("arigraph-authority-no-override.tsv");
     fs::write(&mutant_path, text).unwrap();
     let (mutant, _) = fixture(&mutant_path);
     assert!(mutant.solve().unwrap().holds("p", "c"));
     let _ = fs::remove_file(mutant_path);
+}
+
+#[test]
+fn population_boundary_is_64_and_65_refuses_without_aliasing() {
+    let mut facts = AuthorityFacts::new();
+    for i in 0..64 {
+        facts.insert(AuthorityFact::World(format!("w{i}")));
+        if i > 0 {
+            facts.insert(AuthorityFact::Accessible {
+                child: format!("w{i}"),
+                parent: format!("w{}", i - 1),
+            });
+        }
+    }
+    facts.insert(AuthorityFact::Asserts {
+        world: "w0".into(),
+        proposition: "p".into(),
+    });
+    let solved = facts.solve().unwrap();
+    assert_eq!(solved.holdings().len(), 64);
+    assert!(solved.holds("p", "w63"));
+
+    facts.insert(AuthorityFact::World("w64".into()));
+    assert!(facts.solve().is_err());
 }
