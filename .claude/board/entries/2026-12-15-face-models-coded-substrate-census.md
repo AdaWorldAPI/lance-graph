@@ -1,0 +1,425 @@
+# Finding: coded-substrate census of the face models, output contract and EWA (research only)
+
+**Date:** 2026-12-15 · **Status:** OPEN — research and knowledge transfer; nothing implemented · **Coordination:** numerics EXO-630 / EXO-631, architecture EXO-152, consumer boundary EXO-640 · **Companions:** `2026-12-14-coresearch-face-bundle-u8-substrate.md` (the measured widths), `2026-12-15-tflite-to-dr-borrow-all-mapping.md` (reconciled G1–G5).
+
+## Invariant applied (DECISION, operator, 2026-12-15; EXO-630)
+
+- Every tanh-related operation goes through the admitted LUT8 / LUT9 / LUT[a,b] substrate, never a Fisher-z roundtrip to float.
+- Preserve u8 magnitude plus canonical Codec9 polarity / presence, calibrated LUT domain identity, widened multiplication and accumulation, and at most one rounding per admitted result.
+- FACET STRIDE comes before GEMM. DR `borrow_all` is the access shape. DT64 / F### is the sole behaviour authority.
+- Coded nonlinear values are never linear operands.
+
+## Method
+
+An Opus subagent read the ndarray checkout that lance-graph-tflite resolves (`d06a8d4`): `codec9`, `simd::lut9`, `abakus/pm.rs` in full, codec8, and `splat3d`. It also read the board entries above, and counted operators in the three fixture models, whose SHA-256s match the oracle pins. The full report is in the session scratchpad. Rows marked VERIFIED were re-read by the orchestrator.
+
+## Operator census (classes: 1 direct LUT · 2 LUT[a,b] · 3 integer arithmetic · 4 widened PmMac · 5 normalisation / coordinate reinterpretation · 6 missing primitive)
+
+**What the models contain:**
+- Detector 164 ops, landmarks 471, Blendshape 182, using exactly 22 operator types.
+- **No TANH op.** The only tanh-related op is LOGISTIC: `tongue_out` in landmarks, and the 52 scores in Blendshape.
+
+**By class:**
+- **Class 4:** Conv2d / DepthwiseConv2d, over the exact `PmMac` (`pm.rs:1082-1201`). The single rounding is the requant (VERIFIED `resident.rs:296`).
+- **Class 3:** Add, Sub, Neg, MaxPool and Relu, via the `*_pm` functions and the requant clamp.
+- **Class 5:** Pad, Reshape, Transpose, StridedSlice, Concat, the Dequantize bake and the constant MUL.
+- **Logistic:** LUT9 (class 1, passes at clip 6–6.5) or the boundary table on the accumulator (class 6 as an operator; measured 0.00098, the half-step optimum).
+- **Class 2 (LUT[a,b]) has no customer** while activations stay linear Codec9: every binary op acts on linear codes, and Logistic is unary. This is an inference from the census. **Scoped (myth hand-back below):** that holds only on the linear-activation branch. On a tanh-domain branch every binary activation op becomes a LUT[a,b] customer. The branch is OPEN, and no width measured so far discriminates between the two.
+- **Class 6, genuinely missing primitives:**
+  - **No lane wider than 9 bits** (VERIFIED earlier this session; `abakus` and `codec9` read). The measured need is 12–14 bits in the landmark stem and 13 at the Blendshape entry; only a two-digit split in a scratch probe delivers it today.
+  - **A boundary-table operator.** `lut9` takes a u8 magnitude.
+  - **Correctly rounded integer a/√b as a named operator.** The pieces exist: `PowerSums`, `isqrt`, `div_round`.
+  - **Requant epilogues** as named surfaces: per-sign for PReLU, and the common one, still inline.
+  - **A named depthwise surface.** `PmMac` covers it numerically.
+  - **A vector form of the one Div.**
+- **No coded path runs these models today:** `resident.rs` reads int8 operands and requantizes to the int8 range (VERIFIED `resident.rs:272-296`), and the face models are FP16 / f32. Every width figure comes from scratch probes.
+
+## Output contract
+
+- **Blendshape:**
+  - The boundary-table output code gives score = (1 + t/255)/2, affine in the score, so a renderer can use it as a linear weight.
+  - A never-touched lane decodes to NaN and means "no coefficient", never 0.5.
+  - The head adds 0.00098 (Codec9) or 0.00196 (u8). The binding error is upstream: 0.033–0.054 end to end even at W16A16, from crop shifts (CLAIMED, parent session).
+- **Landmarks, resolution:**
+  - One u8 code is 1 px over the 256 px crop, 0.25 px over a 64 px tile, and 1/16 px over a 16 px splat tile.
+  - The measured exit (P15) costs 0.14–0.25 px as u8 / 9-bit against 0.001 px as an i32 accumulator.
+- **Landmarks, local frames:**
+  - **Existing:** `Morton8x8` (a 256×256 integer grid with no fractional part) and lab `hhtl16.rs`, which addresses relation bits, not pixels.
+  - **Plan text only:** `TileLocalFrame` and `I16LocalTile` (the ndarray 3DGS plan; not found in ndarray `src`).
+  - **Open:** the crop-to-image affine, and the frame of z.
+
+## EWA (ndarray `splat3d`, read as prior mathematical work; its F32x16 form is not production authorisation)
+
+The current f32 forms are in `project.rs:467-521`, `raster.rs:142-175` and `tile.rs:139,154`. No step is covered by the coded substrate as it stands:
+- **Quadratic form q:** exact products and sums exist, but the conic spans orders of magnitude between splats, so one shared scale cannot hold it. A per-splat scale is open.
+- **exp(−q/2):** `lut9` cannot carry it, because it requires an odd table with `table[0] == 0`. A `lut_u8` / `LookupU16` / boundary table would stand in; open.
+- **Compositing:** the exact pieces exist (`mul_pm`, `PmMacWide`), but:
+  - there is no per-lane u8×u8/255 rounding primitive;
+  - T needs one rounding per splat (kept exact, it grows 8 bits per splat), so whether each T update is an admitted result is for EXO-630 / 631 to decide;
+  - the f32 early-out at T < 1e-4 is below the smallest u8 step.
+- **Comment mismatch in ndarray (not changed here):** `raster.rs:151` says "inside 3σ ellipse (power ≤ 0)", but `power = −0.5·q` is never positive for a positive-definite conic. The 3σ cutoff therefore comes only from the tile bounding box (VERIFIED `raster.rs:145-154`).
+
+## Q2 BodyHelix: existing rendering references (read only; no implementation authorised)
+
+**Source.** Q2 at `349c498b`, `cockpit/src/BodyHelix.tsx` (861 lines) and `cockpit/src/BodyHelix2.tsx` (924 lines), both read in full. BodyHelix2 is a verbatim fork. It differs in where the bake comes from (`/api/bake/v4`) and in server LOD, which is forced off. Decode and shading are shared (BodyHelix2 `:6-12`). Line references below are to BodyHelix2.
+
+### Six categories, as BodyHelix separates them
+
+1. **Canonical geometry.**
+   - Wire ver ≤ 7: an F16 position per vertex, a u32 triangle index and a u32 concept row (`:276-281`).
+   - Wire ver 8: only an F16 height and a u8 kind per vertex. Position is derived from the radix address (`x0 + col·dx`, `zrow[row]`), and the index from the grid loop: *"connectedness IS the address structure"* (`:142-149, :183-199, :241-250`).
+   - Ver 8 is the reference for geometry as an address plus a minimal residual, never a stored mesh.
+2. **Normalised local displacement.**
+   - BodyHelix has none at run time. The CurveRuler residue is baked into the positions at bake time (`:406-411`).
+   - The per-concept clamp (median centre + p95 × 1.8, `:343-378`) repairs the display. It is not a representation.
+   - For faces, this category is the landmark residual against canonical geometry in a local frame. Still OPEN (see Output contract, local frames).
+3. **Signed360 orientation.**
+   - Six bytes per vertex, place-coupled to the HHTL address (`:100-106`), decoded once at load into an int8 normal (`:328-340`).
+   - Ver 8 derives the normal instead, with a central-difference gradient (`:200-216`).
+   - BodyHelix therefore has both a carried orientation and a derived one.
+   - Its own shader note says the geo bake's rim is bimodal (77 % |n.y| ≈ 0 / 23 % ≈ 1, `:416-420`), so Signed360 is not a continuous slope carrier on every bake.
+4. **Expression coefficients.**
+   - BodyHelix has none; every bake is static.
+   - On the face side these are the 52 Blendshape codes, affine in the score (Output contract above).
+   - The three models read here carry no displacement basis to apply them to. A basis would be consumer configuration.
+5. **Resident appearance.** Decoded once, uploaded as normalised `Uint8` attributes, never recomputed per frame. Three sources:
+   - a ver-7 RGB drape (`:316-327`);
+   - a concept tint hashed from the row (`:77-88`);
+   - ver 8 `palette[kind]` × the CurveRuler residue `mix17`, an exact 64-bit integer mix, stride 4 over 17 (`:150-159, :217-240`).
+6. **Rendering laws.**
+   - Gouraud vertex shading from the int8 normal, with a trivial fragment shader (`:443-468`).
+   - Visibility by rebuilding the index, never by discard (`:533-558`).
+   - On-demand redraw and adaptive DPR (`:657-664`).
+   - BodyHelix2 holds the law fixed across the v3 and v4 bakes so that *"any visible difference is the BAKE, never the viewer"* (`:9-12`). That is the separation this census needs: a rendering law is a fixed function of the coded record, never part of it.
+
+### Gouraud and EWA are two realizations of one coded geometry
+
+- **Gouraud (BodyHelix):** lights each vertex from the orientation code over the triangle index; the rasterizer interpolates.
+- **EWA (ndarray `splat3d`):** evaluates a per-splat conic over projected Gaussians.
+- Neither is a canonical representation. Both read the same record: geometry, orientation, appearance and coefficients. An EXO-630 decision on the canonical codes binds both; their tables and roundings are per-law decisions (see EWA above).
+- In BodyHelix, codes cross into float at the GPU attribute: normalised i8 / u8 is read as float in the shader. Whether a coded realization of the shade term is wanted (for example a shade LUT over the orientation code) is OPEN for EXO-630.
+
+### EXO-630 conflict in the reference (recorded, not adopted)
+
+- BodyHelix decodes `rim.end` through a 256-entry r-LUT.
+- It builds that table by a 40-step float bisection that inverts `atanh(r)·4 + γ(r² − ln17)` over the HXFL RollingFloor (`:114-132, :303-310`). Per vertex it then evaluates `sqrt` and `sin` / `cos` in float (`:331-340`).
+- That is a Fisher-z roundtrip through float, which the strict EXO-630 invariant forbids.
+- The *shape* is admissible: one 256-entry table indexed by a u8 code. Under EXO-630 that table is the calibrated domain identity itself (LUT8), carried as data, and `atanh` / `tanh` are never evaluated.
+- The per-vertex trigonometry is a separate open question: azimuth and polar into a normal code, a LUT[a,b] candidate.
+- The reference records prior art. It does not authorise production.
+
+### Can sparse expression changes drive native strided deformation? (research; nothing measured)
+
+BodyHelix decodes the whole surface into flat `Float32Array` / `Int8Array` / `Uint8Array` buffers (`:312-315`). That is acceptable only because its bakes are static. Re-decoding per frame would be exactly the whole-surface tensor reconstruction to avoid. Three shapes:
+
+- **(a) Per frame, materialize the deformed surface:** `canonical + Σ c_k·D_k`. This rebuilds the surface as a tensor object. Rejected shape.
+- **(b) Incremental strided update.** Only the changed coefficients contribute (Δc_k ≠ 0). Each D_k has local vertex support, so the update is one strided `axpy` per changed coefficient over its support, on FACET STRIDE lanes (x, y, z, as SoA lanes or at stride 3), the `vsadd` / `vsmul` shape.
+  - It needs a lane that someone owns and writes.
+  - The reconciled G1 / G2 rows above say the source owns values and writable DR destinations are not authorised, so ownership of a deformed lane is OPEN.
+- **(c) Evaluate at the point of use.** The realization law reads `canonical[i] + Σ_k c_k·D_k[i]` through the template at position i, morph-target style. The surface is never materialized and nothing is written, so this fits the zero-copy template doctrine best.
+  - Sparsity gives the cost: only coefficients present (Codec9 presence) and only supports covering i are read.
+
+**Numerics of (b) and (c):**
+- The Blendshape output code is affine in the score, so `c_k·D_k` is a linear operand. That use is admissible; a nonlinear code would not be.
+- The product goes through widened PmMac, with one rounding at the admitted result, the position code.
+- The accumulator width was first estimated at about 8 + 9 + ⌈log2 52⌉ = 23 bits. **Corrected below:** that is one bit short, and it omits the canonical term and the scale ratios. The bound formula is in the myth hand-back.
+- **Orientation under deformation is OPEN.** A deformed surface invalidates a carried Signed360 code. The ver-8 precedent, a gradient over the address grid, works only on grid topology. The alternative is to carry orientation bases beside the displacement bases.
+- **Not measured:** the support sparsity of any face displacement basis. No basis is in the bundle as read.
+
+### Correction: the reported lack of name-based tensor binding is not a gap
+
+- The myth consumer listed *"no name-based tensor binding"* as gap 3 (FYI on EXO-640).
+- Under #2332, names belong to cold model configuration and registration. Execution consumes positional bindings.
+- So the missing hot-path name lookup is the intended shape, not a gap. Do not add name-based resolution to the execution path.
+- A consumer maps names to positions once, at registration.
+- Gaps 1 and 2 (per-call allocation, parity Dequantize per call) stand as reconciled in the DR mapping entry.
+
+### Myth-session hand-back for EXO-631 (CLAIMED: derivation on paper plus code reading; nothing measured)
+
+The myth session (2026-12-15) sent a refinement of this entry. The orchestrator re-read the cited code and checked the algebra (marked VERIFIED). The rest is CLAIMED.
+
+**1. "No TANH op" does not resolve EXO-630.** These three are distinct:
+- linear Codec9 storage, x = s·c, a magnitude plus a polarity plane;
+- the tanh-domain calibration, c = Q(255·tanh(x/σ)), carried as data;
+- LUT[a,b] laws over two codes of the same calibrated domain.
+
+On the tanh branch, conv accumulation needs a tanh-code → linear-integer LUT8 map. That is no Fisher-z roundtrip, because nothing passes through float.
+
+**2. Coefficients stay in coded space.**
+- σ(x) = (1 + tanh(x/2))/2. So t = Q(255·tanh(x/2)) is at once the tanh-domain code of the logit and an affine code of the score: score = (255 + t)/510. Carry u = 255 + t ∈ [0, 510], one exact integer add. VERIFIED algebra.
+- **Fold:** A_i = 510·m_p·p_i + Σ_k u_k·m_k·c_k[i]. It is an exact integer, with scales aligned as integer multiples of one unit s_u (s_k = m_k·s_u, s_p = m_p·s_u).
+- **Consumption:** position = (s_u/510)·A_i, read as a fixed law. That costs zero roundings, or exactly one, round(A_i/510), taken from the exact A_i. VERIFIED algebra.
+- **Width bound:** bits(A) = 1 + ⌈log2(510·m_p·max|p| + 510·Σ_active m_k·max|c_k|)⌉.
+  - Illustration: common scale, 9-bit c, 52 active coefficients, |p| ≤ 850 gives 7,196,100, so 24 bits signed. VERIFIED arithmetic.
+  - It is a bound, not a result: no basis exists, so support overlap and simultaneous-active counts are unmeasured.
+- **Four zeros stay distinct:**
+
+  | zero | code | meaning |
+  |---|---|---|
+  | observed zero weight | t = −255, u = 0 | contributes exactly 0; skippable |
+  | zero signed code | t = 0, u = 255 | contributes ½·D_k; the tanh neutral, not the expression neutral, so never a default for a missing coefficient |
+  | polarity | sign of t | says which side of ½ the score is; direction comes only from c_k |
+  | NEVER_TOUCHED | !P ∧ M = 0 | excluded, never 0 or ½; carried absent in a presence mask that travels with the result |
+
+  A fifth, structural zero: i ∉ supp(D_k).
+- **Drift falsifier for shape (b):**
+  - Keep A_i exact and update it only by integer deltas.
+  - On a seeded random walk (saturations, sign crossings, NEVER_TOUCHED gaps), the incremental A must equal a from-scratch fold bit for bit every frame.
+  - After a return to all t = −255, the output must equal canonical exactly.
+  - Can-fire control: a per-step-rounding variant must drift on the same walk.
+  - Shape (c) is stateless; its falsifier is history independence.
+
+**3. Shape (c) already exists in f32 in Myth.**
+- `morphing.wgsl:18-46, :94-124` folds only the packed active (index, weight) pairs in the vertex shader (VERIFIED, read).
+  - Deltas are resident and target-major: the fetch is (target·vertex_count + vertex)·3.
+  - Nothing is written to a deformed store.
+  - "Active" means present in the packed list, not changed since the last frame. In the coded analogue that is u ≠ 0 and present.
+  - The 2,064 B of weights per frame (`mesh.rs:90-114`) is CLAIMED.
+- **Native analogue (described, not proposed):**
+  - The basis is source-owned, target-major SoA lanes with Codec9 planes.
+  - It is lent by `borrow_all_present_bound` (`lane.rs:758-769`) and read sparsely through `borrow_all_at` (positions held by the caller under a frame witness, `:862-879`) or `borrow_all_selected_present_bound` (`:884-`). VERIFIED.
+  - Evaluation goes into caller-owned execution scratch (reconciled G1: ALU state, never a result).
+  - It adds no deformed store, no new owner, no mutable DR API and no memory planner.
+- **Gaps:**
+  - A law lane cannot carry the fold: a law is "affine over keys, not over signed magnitudes" (VERIFIED `lane.rs:798-807`), so this is an executor fold.
+  - `TileLocalFrame` / `I16LocalTile` exist only as plan text.
+
+**4. Lighting is not reconstruction.**
+- splat3d EWA has no lighting term: its colour is SH radiance at the view direction (VERIFIED `project.rs:590-602`).
+- BodyHelix Gouraud is a pure shade law from the decoded normal.
+- **Reconciled with the framing above:** Gouraud triangles and EWA splats remain two coverage realizations of one coded record. The shade law is orthogonal to coverage. EWA coverage × resident appearance × a Signed360 shade law is one coherent composition, with every law over the same record.
+- A shade law must name the codec it consumes: `splat3d/helix_orient.rs` is the older codec that BodyHelix refuses to read as Signed360.
+
+**5. Requirements from ranges and gates.**
+- **t:** the LSB is 1/510 and half an LSB is 0.00098, about 10× under the 0.01 gate. The upstream 0.033–0.054 error binds.
+- **Coefficient error in the deformation:** ≤ Σ max|D_k|/1020; it does not bind.
+- **Displacement width w_d:** needs a registered deformation gate (a candidate is one derived from the landmark gate) and a real basis.
+- **Must be measured first:** a basis and its support, a registered gate, simultaneous-active statistics, and the tanh-branch widths (the stem is measured below).
+
+## Measured: tanh-branch widths on the landmark stem (2026-12-15)
+
+> ⊘ **SUPERSEDED: wrong domain (operator, 2026-12-15).** This probe treated tanh as a runtime float function. It evaluated `tanh` / `atanh` and swept a variable-width code from 9 to 16 bits. That is the mathematical reference, not the executable substrate.
+>
+> Palette256 / LUT8 / LUT9 Codec9 is mandatory. Its address is fixed at 8 bits, plus the polarity plane for LUT9. Resolution comes from the calibrated table and from LUT composition, never from widening the code.
+>
+> Wrong as a consequence:
+> - the "tanh widths" and "tanh→linear operand B" columns below;
+> - the "LUT[a,b] at 12–13 bits = 2^24 entries, impractical" line. A LUT[a,b] is indexed by two palette addresses, so it is always 256×256 = 64 KiB at u8.
+>
+> The linear-Codec9 column is a valid measurement. The Palette256 census below replaces the rest. The rows are kept as history.
+
+**Setup.**
+- **Ops:** the 14 stem convs (ops 2–60) and the four stem PReLU / ADD ops (4, 18, 16, 29), coded one op at a time; the rest of the graph runs in exact f64.
+- **Faces, calibration, gate:** as the earlier stem rows. Calibration on images 0–29; 65 held-out faces. Gate: every face mean ≤ 0.5 px and max ≤ 2 px over a 256-px crop.
+- **tanh code:**
+  - c = round(L·tanh(x/σ)), with σ = r·max|x| over the calibration crops.
+  - Decoded through the calibrated table D[c] = σ·atanh(c/L). The saturating code decodes to the top bucket's midpoint, a choice made in the probe.
+  - No value is clipped.
+- **Arms compared:**
+  - linear Codec9 at the same width (H 1.0);
+  - the tanh code mapped by a table to a linear integer of B = A+2 or A+3 bits, which is the operand a conv accumulator would read.
+- **What is coded:** convs code their activation input. PReLU / ADD code both inputs and the output, since a LUT[a,b] result is itself a tanh code.
+- **Held exact:** weights, α and bias. This isolates the activation domain, so these rows are not comparable to the earlier PmMac rows, which also coded weights.
+- Scratch probe; nothing implemented.
+
+**Results** (narrowest passing width A, among 9–14 bits; per-σ sweeps r ∈ {1/8, 1/4, 1/2, 1, 2}):
+
+| op | linear | tanh r=¼ | tanh r=½ | best tanh | tanh→linear operand B (r=¼, best of +2/+3) |
+|---|---|---|---|---|---|
+| conv 2 | 9 | 12 | 9 | 9 | 14 |
+| conv 7 | 14 | 12 | 13 | 11 | 15 |
+| conv 12 | 10 | 11 | 10 | 10 | 13 |
+| conv 15 | 10 | 9 | 9 | 9 | 12 |
+| conv 21 | 14 | 12 | 13 | 12 | 15 |
+| conv 25 | 12 | 10 | 11 | 10 | 13 |
+| conv 28 | 12 | 10 | 10 | 10 | 12 |
+| conv 34 | 12 | 10 | 11 | 10 | 13 |
+| conv 38 | 12 | 10 | 11 | 10 | 12 |
+| conv 41 | 11 | 9 | 10 | 9 | 11 |
+| conv 47 | 11 | 10 | 11 | 10 | 12 |
+| conv 51 | 9 | 9 | 9 | 9 | 11 |
+| conv 54 | 9 | 9 | 9 | 9 | 11 |
+| conv 60 | 10 | 9 | 9 | 9 | 11 |
+| PReLU 4 | 14 | 12 | 13 | 12 | (no linear operand needed) |
+| ADD 16 | 14 | 13 | 13 | 13 | (no linear operand needed) |
+| PReLU 18 | none ≤ 14 | 12 | 14 | 12 | (no linear operand needed) |
+| ADD 29 | 14 | 12 | 13 | 12 | (no linear operand needed) |
+
+**Reading (MEASURED unless marked):**
+- **One fixed σ = ¼·max|x| passes every one of the 18 ops at ≤ 13 bits.** Linear passes 17 at ≤ 14 bits, and PReLU 18 at none up to 14.
+  - This linear PReLU 18 row codes the output too. The earlier stem row (inputs only) passed at 14.
+  - The hard ops gain 1–2 bits: conv 7 and 21 go 14 → 12, the four PReLU / ADD ops 14+ → 12–13.
+  - "Best tanh" picks σ per op on the same 65 faces, so it is optimistic. The fixed-σ column is the fair claim.
+- **σ matters.** r = ⅛ fails 9 of 18 ops by 14 bits, and r = 2 fails 6. r = 1 behaves like linear, as the tanh is near-linear over the range.
+  - Conv 2 is the exception: at r = ¼ it needs 12 bits against linear 9. Its input is the image, whose values are not concentrated near zero.
+- **The storage width shrinks; at the tested operand widths, the conv operand does not.** A conv accumulates linear integers, so the tanh code must go through the table map first.
+  - Only B = A+2 and B = A+3 were tested, with the linear grid scaled to the table's largest decoded value. Under those, the hard convs 7 and 21 need a 15-bit operand, against linear's 14.
+  - Not tested, and not ruled out:
+    - B ≤ A+1;
+    - a map whose linear grid is scaled to the calibration range (with saturation) rather than to the table's top entry, which for r = ¼ decodes far beyond max|x|.
+  - Whether the tanh branch can narrow the PmMac operand is therefore OPEN. Measured so far, it narrows what is stored and moved.
+- **LUT[a,b] size (computed, not measured).** On the tanh branch, the four stem PReLU / ADD ops need 12–13-bit codes. A LUT[a,b] over two 12-bit codes has 2^24 entries (about 32 MiB at u16 per entry), and 2^26 at 13 bits. Today's lut9 stops at 9 bits (2^18). At these widths a binary table is not practical; the realization of those ops on the tanh branch is OPEN.
+- **Can-fire / stay-silent:**
+  - The identity substitution reproduces f64 exactly.
+  - Every op fails the gate at its narrow end on some arm, so the gate discriminates.
+
+## Palette256 census: needle × relational distribution (2026-12-15; analysis from existing contracts, nothing fitted)
+
+**Contracts this reads through (all read in full unless marked):**
+- `cognitive-shader-driver/src/palette_perturbation.rs`: the closed law Palette256 × Palette256 → Palette256, 64 KiB. "The hot substrate is already normalized. Runtime code does not reconstruct cosine, Fisher-Z, covariance, or any other continuous representation." `compose4` is three law reads with two register bytes. `hops` folds a path of adjacent pairs with one live byte of state.
+- `cognitive-shader-driver/src/immaterial_needle.rs`: the needle is the 8:8 pair address. A 256^4 cross table is refused. A closed P × P → P law is legal.
+- `cognitive-shader-driver/tests/moore_palette_pairs_lut.rs`: the law is ordered. Swapping the operands changes the answer.
+- `bgz-tensor/tests/palette_pair_argextrema_probe.rs`: arg-extrema over `LUT[anchor,:]` is invariant under a monotone decode. An argmax whose error intervals overlap is refused.
+- `bgz-tensor/tests/palette256_reference_contract.rs` and `palette_immutable_salience_probe.rs`: a palette byte is an address, never a relation or a confidence. Reads never retrain the baked reference.
+- `lance-graph-tflite/src/lanes.rs`: the certified W3 / W5 lanes. Every unary int8 operator is tabulated over its 256 codes and applied by `lut_u8` / `lut9`, bit-exact against LiteRT per site (`certify.rs`).
+- ndarray `simd_stride.rs` (`lut_u8`, `LookupU16`, `lut9`), `U8x64::lookup_u16` (`vpgatherdd`) and `U8x64::permute_bytes` (`vpermb`, `simd_avx512.rs:929-956`).
+
+**The terms:**
+- **Palette256** is an immutable, sorted Menge of 256 qualia.
+- **a** is a needle: it selects a relational perspective. **b** is the address of a quale in the target domain.
+- **LUT[a,b]** is one relation. **LUT[a,:]** is the needle's whole relational distribution: 256 bytes, four 512-bit registers.
+- A pair of bytes is a pair of addresses, never a wider scalar. The product of two palettes gives 65,536 distinguishable ordered pairs, not 65,536 levels of precision.
+
+**Reclassification of the 216 landmark-path operators:**
+
+| class | operators | count | realization over existing contracts |
+|---|---|---|---|
+| order or selection on addresses | MAX_POOL 6, PAD 3 | 9 | MaxPool is arg-extrema over a window, using the sorted order. Measured: order composes on addresses in ≥ 99.99 % of windows, see below. PAD inserts address 0. No table and no new domain. |
+| needle row, unary | PRELU 69 | 69 | Each channel's α is a fixed needle. The per-channel distribution `LUT[α_c,:]` is applied to the activation address, with polarity deciding the branch. The rows are immutable and resident, one per channel. |
+| relation between two varying addresses | ADD 34 | 34 | A closed law `L(a,b) → c` per (domain_a, domain_b, domain_c). The needle varies per lane, so no single row is hot; this is a 64 KiB law read. |
+| fold of weight-needle relations | CONV_2D 70, DEPTHWISE 34 | 104 | The weights are needles fixed at calibration. Each tap reads the weight's row at the activation address, and the taps fold with a closed law, the `hops` shape with one live byte. Fan-in is 9 (depthwise) to 512. No projection is needed if the fold law is closed in a declared domain. Whether a one-byte closed fold keeps fidelity over a fan-in of 512 is OPEN. |
+
+Projection and materialization happen only at a consumer boundary: landmark coordinates for an overlay, coefficients for a consumer that wants numbers, pixels. Landmarks feed Blendshape through MEAN / SUB / SQUARED_DIFFERENCE, which are folds and relations, so no coordinate materialization is required between the two models.
+
+**Activation, affinity and routing as facets of one enclosed domain** (this graph):
+- PReLU is an activation facet: a needle row.
+- A conv tap is an affinity facet: weight needle × activation quale.
+- MaxPool is an order facet: arg-extrema.
+- ADD is a composition facet: a closed law.
+- No SOFTMAX occurs in any of the three face models. No normalization to a probability distribution is introduced. Blendshape's own MEAN / SQUARED_DIFFERENCE / RSQRT pattern is part of that graph, not added.
+
+**Sharing and immutability:**
+- **Weight needles and PReLU α needles** are immutable by construction: the same for every face, observation and version. Their rows are calibrated once and stay resident.
+- **Activation addresses** change per observation. Their domain does not.
+- **ADD laws** can be shared wherever operators read and write the same domains.
+- **Engaging the certified W3 / W5 lanes needs int8 versions of the face models.** Their quantization fixes the immutable domains. The bundle's models are FP16, so the lanes do not yet engage (`unary_int8`, `lanes.rs:93-109`). OPEN, and the operator's decision.
+
+**Resident footprint:**
+- A fixed-needle row is 256 B, read in-register as four `permute_bytes` (64 lanes each) plus a two-bit select: existing primitives, not measured.
+- Only the rows of needles actually present are hot: the weight codes in use per conv, one row per PReLU channel.
+- A varying-needle law (ADD) keeps the whole 64 KiB hot. Its per-element read is a scalar loop in this backend, the failed gate below.
+- The peak simultaneous coded working set is about 1 MB (static, above). The hot row count per op needs the int8 domains: OPEN.
+
+**The earlier findings, reclassified:**
+- **Linear Codec9 / per-tensor Lloyd / two-address reconstruction-error sweeps** (118 / 123 / 193 of 216 passing). These are oracle fidelity of an approximation only. My per-tensor Lloyd palettes are not Palette256: they were fitted, not immutable. Discarded as domains.
+- **"ADD needs a normalization step."** Wrong premise. It came from treating coarse + residue as one scalar refinement. Under a closed law P × P → P no normalization step exists.
+- **MaxPool order composition, ≥ 99.99 %.** Stands as an order-facet result. Its palettes were the discarded fits, so it must be re-run on the immutable domains.
+- **FACET STRIDE kernels on real address tensors, all with 0 allocations.** These stand:
+  - `lut9` 0.55 ns per element;
+  - `lut_u8` 0.39;
+  - `lookup_u16` decode 0.31;
+  - per-channel unary tables 0.45.
+- **ADD as a scalar 64 KiB gather.** Failed gate (2.5 ms per 128×128×16 tensor). A missing polyfill (`gather_u16` / `palette_lookup_u8x8` are scalar loops in this ndarray backend), not a representational gap.
+
+## Historical transfer: #1336 / #1337 → Palette256 → #2417 (2026-12-15; read, nothing measured)
+
+**Sources read:**
+- the #1336 and #1337 PR bodies and file lists;
+- `palette_perturbation.rs` and `quad8.rs` in full;
+- `plans/2026-10-06-global-sudoku-replayable-orchestration-v1.md` §2–§4;
+- the entries `2026-10-06-affordance-measurement.md`, `2026-10-08-hhtl-nars-moore-value-tenants.md` and `2026-10-06-spofc-do-learn-as-compile-round6.md`;
+- `v3/soa_layout/tenants.md` rows 16–20;
+- `deepnsm-v2/src/space.rs:158-265` (`Cam96`).
+
+**What each source is:**
+
+| item | status | what it says |
+|---|---|---|
+| #1336 `palette_perturbation` (merged 2026-10-05, `4f1ac41b`) | SHIPPED contract | `PairAddress = (a<<8)\|b`, one 256×256×u8 law, native Palette256 output, `compose4` with two register bytes, `hops` with one live byte. Never reconstructs cosine or Fisher-Z. No 4D cross table. Not wired into `ShaderDriver::run()`. |
+| #1337 `Quad8` (merged 2026-10-05, `ecf29a16`) | SHIPPED contract | Four bytes, two zero-copy readings. The structural reading treats each byte as a set of 3-bit ordinals and enumerates only the occupied points of 8×8×8×8 as `ProductAddress12` (count = product of popcounts; 4,096 dense). The calibrated reading treats `[a:b][c:d]` as two #1336 pair addresses. No LUT and no allocation in the module. |
+| "Cartesian" for the 8⁴ product | SUPERSEDED (sudoku plan §2) | "Cartesian" is reserved for the HHTL16 spatial model. Quad8 is a finite bit-lane / ordinal product. |
+| 16-byte register reading (16×u8, 8×(8:8), 4×Quad8, Switch16) | SHIPPED as a view, later than #1337 | Register0/1 (D-LXC-29), read only when the slab declares `SlabReading::Register128`. Sudoku plan §4: "a view/schedule over resident state, not a second 16-byte storage owner". The ALU/ISA reading is this later extension. #1337 itself defines only the two readings. |
+| `MoorePalettePairs` tenant 19 | SHIPPED layout, semantics CANDIDATE | One `(u8:u8)` pair per Moore slot in the #1336 orientation: "two separate bytes, never one widened u16". |
+| CAM-PQ96 = `Cam96 = [u8;12]`, `6×(u8:u8)` | SHIPPED in deepnsm-v2 | Its distance sums 12 independent axis codebooks (`space.rs:253-265`). It reads each pair as two separately composable addresses, not as one 256×256 law address. The codebooks are trained, a different domain class from an immutable palette. |
+| "~174 derived distinctions" | UNVERIFIED | No source was found in every `*.md` and README in this repo. The repo's crates were not searched. |
+| SPOFC substrate synthesis visualization | NOT FOUND | The README at HEAD carries only `ce64-semantic-upper-half.png`. Commit `50a966c36` is the only README image commit. `docs/architecture/img/` holds two PNGs, neither SPOFC. The SPOFC cycle itself is #1359 (the Round 6 entry): counts fold into `arm_to_truth_u8`, then `GadamerRevision`. |
+
+**The answers:**
+1. **Address transformations versus derived readings.**
+   - Address transformations, where the output byte is an input byte or a constant: PAD (address 0), reshape, transpose, concat and slice (positions only, FACET STRIDE), and MaxPool (arg-extrema returns an existing address).
+   - Derived readings, where the output is a law value: PReLU (needle row), quantize and requantize (unary row), a conv tap (weight-needle row) and ADD (law).
+2. **Intermediates kept as pairwise addresses.** Under #1336 a pair exists only as the address of a law read; what crosses an operator boundary is one Palette256 byte (closure). The pair of an ADD or a conv tap is therefore exact, and nothing wider is stored. Where a consumer needs several readings of the same pair, the shipped storage shape is two adjacent bytes (`Quad8`, tenant 19), never a u16 value.
+3. **Several relational readings instead of more precision.** HYPOTHESIS, not measured on faces. My 12–14-bit widths measured one scalar code. The alternative keeps the two addresses and reads them through more than one law. The only shipped precedent is Cam96: point to distribution, ρ 0.624 → 0.766, by adding a second axis per rail instead of widening a codebook. That is additive and trained, so it does not transfer as is.
+4. **How #1337 relates to the existing contracts.** One set of bytes, with the view chosen by a declaration (`SlabReading`, `ClassView`), never by a copy:
+   - the structural view is mask enumeration and a fold, the mask-risc shape;
+   - the calibrated view is `PairAddress` into a law;
+   - Codec9 / `lut9` is a unary row in sign-magnitude form;
+   - a borrowed distribution is `LUT[a,:]` read in-register;
+   - the fold is `hops` / `fold_product`, one live byte of state.
+
+   FACET STRIDE is the in-place positional read underneath all of these.
+5. **Does p256r collapse two addresses into a scalar?** Yes. My coarse + residue arm decoded `centroid(coarse) + residue` as one value. That is exactly the widening tenant 19 forbids; it was withdrawn above. `PairAddress`'s u16 is an index into the law, ordered but not a magnitude.
+6. **Shared immutable domains across detector, landmark and Blendshape.** Shipped precedent: the same bytes take several readings (`Quad8`). For the face models this cannot be answered yet: the 211 / 52 / 109 domains counted above came from float ranges, not from immutable palettes. At the landmark → Blendshape boundary the domains must be equal for sharing; that holds by construction only once int8 domains exist. OPEN.
+7. **Where replay is preserved.**
+   - A palette is immutable within a version; reads never retrain the reference (`palette256_reference_contract.rs`).
+   - Per-observation change is activation addresses: a sparse per-slot `RowDelta` over a borrowed base (thought-git), read by version range through `QueryReference::at(v, rung)` in `temporal.rs`.
+   - A changed palette would be a new version identity, never a mutation.
+   - I did not find, and did not search for, a shipped type that names a palette version. OPEN.
+
+**Verdict:** the width / tanh / Lloyd census rediscovered an existing capability through the wrong abstraction. It measured how many bits one reconstructed scalar needs. The #1336 / #1337 contracts already carry the needed shapes: a closed law with one byte of state, needle rows, and bytes with several declared readings. No new substrate is called for. What stays open is the int8 domains, the fidelity of a closed fold at fan-in 512, and a SIMD path for varying-needle laws.
+
+## Domain source: TFLite int8 quantization of the face models (DECISION, operator, 2026-12-15; MEASURED, scratch only)
+
+**DECISION:** the immutable Palette256 domains come from TFLite int8 quantization of the face models.
+
+**How the models were made (scratch only; not committed: model files and face images stay out of the repo):**
+1. Each FP16 bundle model was widened exactly to FP32. Every FP16 constant and its DEQUANTIZE were folded into one FP32 constant. The fold is exact: max |Δ| = 0.0 against the FP16 model under LiteRT, on Blendshape rows and on landmark crops.
+2. Two metadata fixes, with the graph unchanged:
+   - the detector and landmark models got a `serving_default` signature;
+   - the detector's op-code table carried every code only in `deprecatedBuiltinCode`. Without the fix, the quantizer read every op as ADD and quantized all 37 conv weights as per-tensor asymmetric activations.
+3. Quantization used AI Edge Quantizer 0.10.1, recipe `static_wi8_ai8`: weights int8, symmetric, per channel; activations int8, asymmetric, per tensor; min/max calibration.
+   - Calibration: images 0–29 (detector, landmark crops) and fixture rows 0–32 (Blendshape).
+   - Weight check on every export: per-channel and zero-point 0, except the landmark model's two final convs.
+
+**Gates against the FP32 model, held-out sets:**
+
+| model | held-out | int8 result | gate | verdict |
+|---|---|---|---|---|
+| detector | 65 faces | 0 lost; weighted-NMS IoU min 0.852; keypoint shift mean 0.92, max 2.35 px (128) | IoU ≥ 0.95 | FAIL |
+| landmarks | 65 faces | median of per-face mean 5.80 px; worst mean 37.25 px; worst max 63.0 px (256 crop) | mean ≤ 0.5, max ≤ 2 px | FAIL |
+| Blendshape | rows 33–66 | max \|score Δ\| 0.811; mean 0.023 | 0.01 | FAIL |
+
+**What the exports are:**
+- **Blendshape:** most of the gap is the input domain. The f32 model fed int8-rounded inputs alone gives 0.758 max. The input is raw landmark pixel coordinates (90–982) on one int8 grid, 1.97 px per step. Keeping the normalization prefix (ops 0–6) in float did not help (0.853), because the graph input itself stays int8.
+- **Landmarks:**
+  - the quantizer leaves all 69 PReLU ops in float, with a DEQUANTIZE / QUANTIZE pair around each, so the export is not a closed int8 graph;
+  - the landmark output's int8 step is 1.02 px, so rounding the output alone uses most of the 0.5 px mean gate.
+- **Detector:** a closed int8 graph; the gate miss is the quantization itself.
+
+**Reading:** this measures min/max post-training quantization, nothing else. It does not test the certified lanes, whose claim is bit-exactness against LiteRT running the same int8 model, not fidelity to the float model. The int8 domains these exports fix are measured to cost the gates above.
+
+**OPEN (operator):** which int8 quantization defines the domains. Candidates, none run:
+- a different calibration rule (percentile, MSE);
+- per-tensor exceptions at the Blendshape input and the landmark output;
+- int8 versions from the model's publisher, if any exist;
+- `static_wi8_ai16`, which is not int8 activations.
+
+## Open
+
+- **Domain:** Palette256 / LUT8 / LUT9 Codec9 is mandatory (operator, 2026-12-15). Still open:
+  - the source of the immutable domains for the FP16 face models (int8 versions);
+  - whether one-byte closed folds keep fidelity at conv fan-in;
+  - hot-row counts;
+  - a SIMD read path for varying-needle laws.
+  
+  The earlier "tanh branch" framing is superseded.
+- **Gate and basis:** a registered deformation gate and the source of a displacement basis; presence-mask transport with the fold result.
+- **Main open question:** whether a fully coded path keeps task-level and visual precision end to end. Every width so far codes one layer or op class while the rest runs in f64; none has been composed on integer arithmetic.
+- **Calibration:** the headroom and scale rule, which must become a compile-time `Calibration`.
+- **Wide lanes:** how lanes wider than 9 bits are realized.
+- **Requant rounding:** the requant multiplier's own Q31 rounding, and Codec8's double rounding at false ties (`codec8.rs:424`).
+- **Landmark exit:** an accumulator plus scale, or tile-local codes.
+- **EWA:** every table and rounding choice.
+- **Deformation:** ownership of a deformed lane (shape b), orientation under deformation, basis support sparsity; shape (c) preferred, unmeasured.
+- **Encoder:** the run-time f64 encoder in `lance-graph-onnx::compare9`.
+- **Licence:** the face images used for gating.
