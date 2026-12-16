@@ -147,7 +147,7 @@ On the tanh branch, conv accumulation needs a tanh-code → linear-integer LUT8 
 
 **2. Coefficients stay in coded space.**
 - σ(x) = (1 + tanh(x/2))/2. So t = Q(255·tanh(x/2)) is at once the tanh-domain code of the logit and an affine code of the score: score = (255 + t)/510. Carry u = 255 + t ∈ [0, 510], one exact integer add. VERIFIED algebra.
-- **Fold:** A_i = 510·m_p·p_i + Σ_k u_k·m_k·c_k[i]. It is an exact integer, with scales aligned as integer multiples of one unit s_u (s_k = m_k·s_u, s_p = m_p·s_u).
+- **Fold:** ⊘ superseded by the round-3 rest-relative fold below (u_k − u_k^rest, not u_k; at u_k = u_k^rest a coefficient adds nothing). As first stated: A_i = 510·m_p·p_i + Σ_k u_k·m_k·c_k[i]. It is an exact integer, with scales aligned as integer multiples of one unit s_u (s_k = m_k·s_u, s_p = m_p·s_u).
 - **Consumption:** position = (s_u/510)·A_i, read as a fixed law. That costs zero roundings, or exactly one, round(A_i/510), taken from the exact A_i. VERIFIED algebra.
 - **Width bound:** bits(A) = 1 + ⌈log2(510·m_p·max|p| + 510·Σ_active m_k·max|c_k|)⌉.
   - Illustration: common scale, 9-bit c, 52 active coefficients, |p| ≤ 850 gives 7,196,100, so 24 bits signed. VERIFIED arithmetic.
@@ -173,7 +173,7 @@ On the tanh branch, conv accumulation needs a tanh-code → linear-integer LUT8 
 - `morphing.wgsl:18-46, :94-124` folds only the packed active (index, weight) pairs in the vertex shader (VERIFIED, read).
   - Deltas are resident and target-major: the fetch is (target·vertex_count + vertex)·3.
   - Nothing is written to a deformed store.
-  - "Active" means present in the packed list, not changed since the last frame. In the coded analogue that is u ≠ 0 and present.
+  - "Active" means present in the packed list, not changed since the last frame. In the coded analogue that is present and u ≠ u^rest (⊘ corrected from "u ≠ 0": a present coefficient at u = 0 with u^rest = 255 contributes −255·m_k·c_k).
   - The 2,064 B of weights per frame (`mesh.rs:90-114`) was CLAIMED. Lifted in round 3: verified at the source by the myth session (see below).
 - **Native analogue (described, not proposed):**
   - The basis is source-owned, target-major SoA lanes with Codec9 planes.
@@ -436,6 +436,8 @@ Projection and materialization happen only at a consumer boundary: landmark coor
 
 ## End to end, fully coded: LUT8 / Palette256 and LUT9 / Codec9 (2026-12-16; MEASURED, scratch only)
 
+> ⊘ **SUPERSEDED (operator, 2026-12-16): a float roundtrip.** This run multiplied every code back to float between ops and measured divergence in float space (pixels, IoU, scores). Decoding back to float is prohibited; divergence is measured on the needle, never as a projection ("LUT[New York, Berlin]", not "roughly 5000 km"). Its LUT9 arm did use the right lane (linear Codec9, ±255, zero point 0, one rounding). The needle measurement to ndarray's contract below replaces it. A tanh-code engine tried in between misread LUT9 as a tanh domain for every tensor; in ndarray, tanh is an odd function and belongs inside a `lut9` table. It was withdrawn unrecorded.
+
 **DECISION (operator, relayed verbatim by the myth session):** "LUT8/9 means fully LUT8/palette256 vs LUT9/Codec9-coded end-to-end measurement. LUT9 needs presence bit, for overflow it needs widening which in some cases is not feasible if the benefit is not perfect." The AI Edge Quantizer int8 model stays an external reference, not the lane.
 
 **Method:** `probes/e2e_coded.py` (scratch) uses the f64 oracle with a coding hook on every op except DEQUANTIZE.
@@ -481,6 +483,68 @@ Remaining saturation per site after widening:
 - Where the composed error accumulates: a per-depth or prefix-coded sweep, not run.
 - Whether calibrated Palette256 tables per tensor (immutable, built from the calibration set) change this. Both arms here are linear grids.
 - What the operator's widening criterion admits ("not feasible if the benefit is not perfect"). Per these runs, no widened site gives a gate-closing benefit.
+
+## Codec9 needles end to end, to ndarray's contract (2026-12-16; MEASURED, scratch only)
+
+**The contract, read in ndarray (VERIFIED-IN-CODE):**
+- **Codec9** (`hpc/codec9.rs`) is a linear lane, c = round(x / s): a u8 magnitude plus one presence/polarity bit.
+  - Zero point 0, range ±255, never −256. P=0 ∧ M=0 is the one never-touched sentinel; a touched zero is +0.
+  - The exact quotient is rounded once, ties-even or ties-away by type.
+  - `encode_touched` saturates at 255. `encode_touched_checked` returns `Wide(i64)` for the exact wide path: the widening.
+  - A table is valid only under the scale it was built for.
+- **`lut9`** (`simd_stride.rs:170`) is a unary operator over Codec9 lanes, not a domain: a 256-entry table for odd functions; polarity passes through; `table[0] == 0`.
+- **DECISION (operator):**
+  - 256 is always a needle, exact.
+  - 256:256 is always a LUT, a distribution.
+  - ~178 noise cells per 256:256 table ((1 − accuracy) × 65,536, accuracy ≈ 99.73 %) is a lab value for a LUT built from Palette256, measured against the needles themselves, in another context. It is **not** a gate for the face models (operator, 2026-12-16).
+  - #1336 / #1337 and the Palette256 probes contain no noise count; the figure is the operator's.
+
+**Method (`probes/codec9_e2e.py`):**
+- Every activation tensor is a Codec9 needle, s = max|x| / 255 over the calibration set, rounded ties-even.
+- Conv and depthwise:
+  - weights are Codec9 per output channel;
+  - exact integer accumulation with an integer bias;
+  - one rounding into the output needle;
+  - overflow takes `Wide`.
+- MEAN / SUM: exact integer sum, one rounding.
+- Relations: one table read T[a, b]. Unary ops: one row read; PReLU: one row per channel.
+- MAX_POOL, PAD and positional ops act on needles.
+- A table read cannot index a wide needle, so it saturates (counted).
+- Measured, never decoded:
+  - **isolated accuracy:** each op fed the reference needles of its inputs;
+  - **chained identity:** the whole model coded.
+- The reference needle is round(x_ref / s) of the f64 oracle tensor.
+
+> ⊘ The "within the 99.73 % budget" column below applies a lab value as a gate. That framing is withdrawn (see the DECISION above). The per-op numbers stand as needle identity against needles derived from the float model.
+
+| model (held-out) | value ops at ≥ 99.73 % isolated identity (lab value, not a gate) | isolated accuracy by op type (median) | chained identity at the outputs |
+|---|---|---|---|
+| detector (65) | 7 / 72, all RELU | ADD 74 %, conv 75 %, depthwise 90 %, RELU 86 % | 38 % (boxes), 59 % (scores); no face identical |
+| landmarks (65) | 0 / 210 | ADD 72 %, conv 75 %, depthwise 67 %, PReLU 93 % | landmarks 12.6 %; presence 0 %; third output 43 % (28 / 65 faces identical) |
+| Blendshape (34) | 17 / 117: NEG 8, ADD 7, concat 1, MUL 1 | ADD 75 %, MUL 73 %, conv 86 %, MEAN 85 %, SUB 26 % | 43 %; no row identical |
+
+Positional ops are exact in every model.
+
+**Overflow:**
+
+| model | Wide escapes | saturated at a table read |
+|---|---|---|
+| detector | 97 lanes / 21 tensors | 121 lanes / 26 tensors |
+| landmarks | 2,838 lanes / 59 tensors | 2,362 lanes / 67 tensors |
+| Blendshape | 567 lanes / 30 tensors | 1,608 lanes / 49 tensors |
+
+**Reading:**
+- **Execution against the needles themselves is exact by construction.** Every table is built from the needles, and every integer sum is exact, so a needle path reproduces its own needle reference.
+- **What the per-op numbers measure is domain fidelity:** how far needles taken from the float model's tensors move when an op is computed on needles.
+  - Only scale-preserving needle moves stay identical: sign flip, RELU, concat into the same scale, positions.
+  - Every op that computes a new value sits around 50–90 % already in isolation, so this is not accumulated execution error.
+  - With the float model's needles in, an output differs only through the rounding of its inputs. Each input needle is up to half a step from the value it names, and that crosses an output boundary in a large share of lanes.
+  - Ops whose output grid is finer than the information in their inputs show it most: Blendshape's SUB after MEAN (26 %) and its normalization chain.
+- **On the face gates, domain fidelity still fails:** the earlier float-gate runs (#2418, and #2420's LUT9 arm) miss every gate.
+
+- **DECISION (operator, 2026-12-16):** "the needles remove most of distribution/LUT, that's by design." Collapsing every tensor to one needle per op discards the distribution that LUT[a, :] / the 256:256 pair carries, so the per-op loss above is the designed loss of a needle-only path, not a defect of the lane.
+
+**OPEN:** how the face path carries the distribution between ops instead of collapsing each tensor to a needle, and where it may collapse (the consumer boundary).
 
 ## Open
 
