@@ -15,7 +15,7 @@
 
 ## Open
 
-- The EXO-469 positional key: `CubeLanes` still matches predicates by string.
+- **Correction 2026-12-15 (#2332):** the historical item "The EXO-469 positional key: `CubeLanes` still matches predicates by string" is CLOSED. `LaneSource::lane_of` uses positional fields and `BasisDigest`, with source-basis refusal and semantic-invariance/no-string witnesses. A narrower construction boundary remains: `CubeLanes::new` accepts `basis` and `fields` separately, so a correct digest can be paired with swapped fields. Later `SourceBasis`, `LeafSpace` and `CoordSpace` checks do not turn that caller-supplied pair into one registered construction authority.
 - Self-join occurrence identity.
 - Three-valued guards (EXO-495).
 - Guard combined with a free-column restriction.

@@ -1,6 +1,6 @@
 # 2026-12-13 — XLOG W2 seam B: a recursive SCC continues on presence planes
 
-**Status:** in PR (lance-graph #2367, xlog #21), drafts, not merged.
+**Status:** MERGED in lance-graph #2367 (corrected 2026-12-15); xlog #21 merged at `f42c852`. The measurements and scope limits below remain bounded to the recorded branches.
 
 ## What changed
 
