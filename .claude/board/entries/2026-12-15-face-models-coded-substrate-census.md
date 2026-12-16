@@ -157,7 +157,7 @@ On the tanh branch, conv accumulation needs a tanh-code → linear-integer LUT8 
   | zero | code | meaning |
   |---|---|---|
   | observed zero weight | t = −255, u = 0 | contributes exactly 0; skippable |
-  | zero signed code | t = 0, u = 255 | contributes ½·D_k; the tanh neutral, not the expression neutral, so never a default for a missing coefficient |
+  | zero signed code | t = 0, u = 255 | contributes ½·D_k; the tanh neutral, not the expression neutral, so never a default for a missing coefficient. ⊘ Neither t = 0 nor t = −255 is canonical rest; rest is the registered t^rest (round 3 below) |
   | polarity | sign of t | says which side of ½ the score is; direction comes only from c_k |
   | NEVER_TOUCHED | !P ∧ M = 0 | excluded, never 0 or ½; carried absent in a presence mask that travels with the result |
 
@@ -165,7 +165,7 @@ On the tanh branch, conv accumulation needs a tanh-code → linear-integer LUT8 
 - **Drift falsifier for shape (b):**
   - Keep A_i exact and update it only by integer deltas.
   - On a seeded random walk (saturations, sign crossings, NEVER_TOUCHED gaps), the incremental A must equal a from-scratch fold bit for bit every frame.
-  - After a return to all t = −255, the output must equal canonical exactly.
+  - After a return to all t = −255, the output must equal canonical exactly. ⊘ Corrected in round 3: return to the registered t^rest, not to t = −255 or t = 0.
   - Can-fire control: a per-step-rounding variant must drift on the same walk.
   - Shape (c) is stateless; its falsifier is history independence.
 
@@ -174,7 +174,7 @@ On the tanh branch, conv accumulation needs a tanh-code → linear-integer LUT8 
   - Deltas are resident and target-major: the fetch is (target·vertex_count + vertex)·3.
   - Nothing is written to a deformed store.
   - "Active" means present in the packed list, not changed since the last frame. In the coded analogue that is u ≠ 0 and present.
-  - The 2,064 B of weights per frame (`mesh.rs:90-114`) is CLAIMED.
+  - The 2,064 B of weights per frame (`mesh.rs:90-114`) was CLAIMED. Lifted in round 3: verified at the source by the myth session (see below).
 - **Native analogue (described, not proposed):**
   - The basis is source-owned, target-major SoA lanes with Codec9 planes.
   - It is lent by `borrow_all_present_bound` (`lane.rs:758-769`) and read sparsely through `borrow_all_at` (positions held by the caller under a frame witness, `:862-879`) or `borrow_all_selected_present_bound` (`:884-`). VERIFIED.
@@ -195,6 +195,36 @@ On the tanh branch, conv accumulation needs a tanh-code → linear-integer LUT8 
 - **Coefficient error in the deformation:** ≤ Σ max|D_k|/1020; it does not bind.
 - **Displacement width w_d:** needs a registered deformation gate (a candidate is one derived from the landmark gate) and a real basis.
 - **Must be measured first:** a basis and its support, a registered gate, simultaneous-active statistics, and the tanh-branch widths (the stem is measured below).
+
+### Myth-session hand-back, round 3 (2026-12-16; CLAIMED unless noted; full text on EXO-640)
+
+Read-only on the myth side. No lance-graph contract was touched, and the orchestrator did not re-read the cited myth code this round.
+
+**1. Rest is the registered t^rest (operator-directed correction).**
+- Tanh-neutral (t = 0, score ½) is not canonical rest.
+- Rest-relative fold: A = 510·m_p·p + Σ_k (u_k − u_k^rest)·m_k·c_k, with u − u^rest ∈ [−510, 510].
+- The symmetric magnitude B = 510·m_p·max|p| + 510·Σ_active m_k·max|c_k| keeps the width 1 + ⌈log₂(B+1)⌉. The illustration B = 7,196,100 still gives 24 bits.
+- The return-to-rest falsifier returns to t^rest. `_neutral` (index 0) is not a displacement.
+- myth's analogue is `Scene::rest_morph_weights` (`scene.rs:626-627`). glTF instantiation does not register it: a consumer gap.
+- myth has no integer fold, so the width bound has no in-repo witness.
+
+**2. The 2,064 B figure is verified at the source by the myth session.**
+- `MorphUniforms` is `repr(C)` Pod: a 16 B header plus four `UniformArray<Vec4|UVec4, 32>`. Offsets and `size_of == 2,064` are pinned by a test (`uniforms.rs:534-550`).
+- Allocated: one 2,064 B buffer per (view × morphed node), holding 128 current and 128 previous pairs.
+- Transferred: 0 B when the view does not re-pack (version-gated, `buffer.rs:702-742`). Otherwise exactly 2,064 B, written whole at offset 0 (`buffer.rs:662`), whatever the active count.
+
+**3. Deformation gradient as a common contract (HYPOTHESIS; nothing decided).**
+- F = I + Σ w_k G_k is linear in w, as is position. A normal ∝ cof(F)·n and Σ′ = FΣFᵀ are quadratic in w. Orientation through polar(F) is non-polynomial.
+- myth's triangle normals are an independent linear ΔN basis, the first-order truncation of cof(F)·n.
+- In myth's splats, the covariance sandwich (`gaussian_preprocess.wgsl:1107-1114`) and the native normal through the model inverse-transpose (`:1326-1337`) are where a per-splat F would compose. There is no per-splat slot today.
+- Coded consequence: linear terms admit the exact fold. Quadratic terms stay exact at about twice the width. Normalisation and polar need admitted nonlinear operators (class 6, a/√b).
+- ndarray splat3d has only a symmetric `Spd3::sandwich` (`spd3.rs:628-663`), so a general F would go through the asymmetric helper (`project.rs:181-188`). Information only.
+
+**Also on EXO-640:**
+- myth consumes weights positionally, with no per-frame name resolution.
+- It has no per-coefficient presence (NaN reads as inactive); support is dense per vertex; a change is one whole-vector revision.
+- Pre-existing myth defect: skinning normals use the bone matrix rather than its inverse-transpose (`skinning.wgsl:63-75`).
+- The facecap rig does not match MediaPipe by position, so a cold, total and injective permutation is required.
 
 ## Measured: tanh-branch widths on the landmark stem (2026-12-15)
 
@@ -403,6 +433,54 @@ Projection and materialization happen only at a consumer boundary: landmark coor
 - per-tensor exceptions at the Blendshape input and the landmark output;
 - int8 versions from the model's publisher, if any exist;
 - `static_wi8_ai16`, which is not int8 activations.
+
+## End to end, fully coded: LUT8 / Palette256 and LUT9 / Codec9 (2026-12-16; MEASURED, scratch only)
+
+**DECISION (operator, relayed verbatim by the myth session):** "LUT8/9 means fully LUT8/palette256 vs LUT9/Codec9-coded end-to-end measurement. LUT9 needs presence bit, for overflow it needs widening which in some cases is not feasible if the benefit is not perfect." The AI Edge Quantizer int8 model stays an external reference, not the lane.
+
+**Method:** `probes/e2e_coded.py` (scratch) uses the f64 oracle with a coding hook on every op except DEQUANTIZE.
+- **LUT8 arm:** activations take an 8-bit affine code, 256 addresses over the calibrated [min, max] with zero exact. Weights are ±127 per output channel.
+- **LUT9 arm:** activations take Codec9 sign-magnitude, ±255 with s = max|x| / 255 and zero point 0. Weights are ±255 per output channel.
+- **Both arms:**
+  - one scale per tensor;
+  - PReLU α coded per tensor, as a needle;
+  - bias and other constants exact;
+  - one rounding per tensor, with exact accumulation between roundings;
+  - model outputs read as accumulator plus scale, never coded.
+- **Overflow:** values beyond the calibrated range saturate. The saturated fraction is counted per site on the held-out set.
+- **Calibration:** images 0–29, or Blendshape rows 0–32.
+- **Gates:** against the f64 oracle on the held-out set.
+- **Stay-silent check:** the identity hook reproduces f64 exactly (0.0) on all three models.
+
+| model | LUT8 / Palette256 | LUT9 / Codec9 | gate |
+|---|---|---|---|
+| detector (65 faces) | 0 lost; IoU min 0.810; keypoint shift mean 1.14, max 2.93 px | 0 lost; IoU min 0.889; keypoint shift mean 0.91, max 2.35 px | IoU ≥ 0.95: both FAIL |
+| landmarks (65 faces) | median mean 7.95 px; worst mean 62.7; worst max 97.7 | median mean 3.61 px; worst mean 42.4; worst max 64.7 | mean ≤ 0.5, max ≤ 2: both FAIL |
+| Blendshape (34 rows) | max \|Δ\| 0.782; median 0.118 | max \|Δ\| 0.764; median 0.083 | 0.01: both FAIL |
+
+**Overflow, and widening it (sites left uncoded, i.e. widened, one model at a time):**
+
+| model | widened sites | effect |
+|---|---|---|
+| landmarks | 471 and 474: two 1-element side outputs, the presence logistic and one other side output; the dominant saturating sites (61 % / 20 % and 14 % of elements) | landmark errors identical in both arms. These sites are off the landmark path, so widening them has no benefit for landmarks. |
+| detector, LUT8 | input image, tensor 0 (4.9 % saturated, because the affine range comes from calibration min/max) | IoU min 0.810 → 0.833; still FAIL. LUT9 does not saturate there. |
+| Blendshape | input coordinates, tensor 0 (4.2 %), plus the two normalization statistics 63 and 68 (5.9 % each) | worst case slightly worse (0.93 / 0.94); median better (0.075 / 0.042); still FAIL |
+
+Remaining saturation per site after widening:
+- detector: ≤ 0.01 % of elements;
+- landmarks: ≤ 0.54 %;
+- Blendshape: up to 4.0 %, at sites 64 and 66 downstream of the widened normalization (not widened in turn).
+
+**Reading:**
+- LUT9 is better than LUT8 on every model. The polarity plane doubles the magnitude resolution for signed tensors.
+- Neither arm holds any gate end to end.
+- Single-site overflow does not explain the failures; widening the dominant sites buys nothing that closes a gate. The loss is the composed rounding of one linear code per tensor across the chain (detector 89, landmarks 218, Blendshape 133 coded activation tensors).
+- The one-op-at-a-time Codec9 widths (above) passed per op; they do not compose.
+
+**OPEN:**
+- Where the composed error accumulates: a per-depth or prefix-coded sweep, not run.
+- Whether calibrated Palette256 tables per tensor (immutable, built from the calibration set) change this. Both arms here are linear grids.
+- What the operator's widening criterion admits ("not feasible if the benefit is not perfect"). Per these runs, no widened site gives a gate-closing benefit.
 
 ## Open
 
