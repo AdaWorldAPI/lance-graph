@@ -78,7 +78,7 @@ No ThoughtCtx, renamed ThoughtCtx equivalent, new carrier, learner, IR, registry
 
 **Closed/solved.** #2351/#2353/#2354/#2355/#2357/#2360/#2361/#2362/#2363/#2364/#2367/#2371 advanced backward reach, census, Cube lanes/egress, runtime maps, n-ary DR support, per-column axes, Presence continuation and fold-allocation orientation. `Cube::materialize_view` reads scan/bind egress in place. N-ary relations use `CartesianLaw` coordinate lanes with stale-law/overflow refusals. The census reaches 243 rules: 171 oracle agreements, 72 refusals, zero refused-on-data and zero disagreements; Datafrog agrees on all 171. Wide-head rows materialize at the edge.
 
-**Closed/solved, continuation.** #2367 is merged. A binary recursive SCC member continues on delta/full presence planes with frame/tile/extent checks, avoiding per-round row decode/re-add. The recorded n=2/12/48 measurements show fewer rounds, relations and operands than the row path. This is execution evidence, not a derivation certificate.
+**Closed/solved, continuation.** #2367 is merged. A binary recursive SCC member continues on delta/full presence planes with frame/tile/extent checks, avoiding per-round row decode/re-add. The recorded n=2/12/48 measurements show fewer rounds and relations than the row path, at the cost of more prepared operands (n + 2 against 0). This is execution evidence, not a derivation certificate.
 
 **Still open.** Joins over wide atoms and wide recursive state such as `t(X,Y,Z) :- t(X,W,V), e(W,Y), e(V,Z)` remain future work. Seam A borrowed intake is absent: Cube still copies host pairs. The xlog #21 integration/repin note remains operative and must not be erased by the merge-status correction.
 
