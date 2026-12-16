@@ -496,7 +496,7 @@ Remaining saturation per site after widening:
 - **DECISION (operator):**
   - 256 is always a needle, exact.
   - 256:256 is always a LUT, a distribution.
-  - The noise budget of one 256:256 table is (1 − accuracy) × 65,536 ≈ 178 cells, i.e. accuracy ≈ 99.73 %.
+  - ~178 noise cells per 256:256 table ((1 − accuracy) × 65,536, accuracy ≈ 99.73 %) is a lab value for a LUT built from Palette256, measured against the needles themselves, in another context. It is **not** a gate for the face models (operator, 2026-12-16).
   - #1336 / #1337 and the Palette256 probes contain no noise count; the figure is the operator's.
 
 **Method (`probes/codec9_e2e.py`):**
@@ -515,7 +515,9 @@ Remaining saturation per site after widening:
   - **chained identity:** the whole model coded.
 - The reference needle is round(x_ref / s) of the f64 oracle tensor.
 
-| model (held-out) | value ops within the 99.73 % budget, isolated | isolated accuracy by op type (median) | chained identity at the outputs |
+> ⊘ The "within the 99.73 % budget" column below applies a lab value as a gate. That framing is withdrawn (see the DECISION above). The per-op numbers stand as needle identity against needles derived from the float model.
+
+| model (held-out) | value ops at ≥ 99.73 % isolated identity (lab value, not a gate) | isolated accuracy by op type (median) | chained identity at the outputs |
 |---|---|---|---|
 | detector (65) | 7 / 72, all RELU | ADD 74 %, conv 75 %, depthwise 90 %, RELU 86 % | 38 % (boxes), 59 % (scores); no face identical |
 | landmarks (65) | 0 / 210 | ADD 72 %, conv 75 %, depthwise 67 %, PReLU 93 % | landmarks 12.6 %; presence 0 %; third output 43 % (28 / 65 faces identical) |
@@ -532,17 +534,15 @@ Positional ops are exact in every model.
 | Blendshape | 567 lanes / 30 tensors | 1,608 lanes / 49 tensors |
 
 **Reading:**
-- Only scale-preserving needle moves meet the budget: sign flip, RELU, concat into the same scale, positions.
-- Every op that computes a new value sits around 50–90 % already in isolation, so this is not accumulated execution error.
-- With exact reference needles in, an output differs only through the rounding of its inputs: each input needle is up to half a step from the value it names, and that crosses an output boundary in a large share of lanes.
-- Ops whose output grid is finer than the information in their inputs show it most: Blendshape's SUB after MEAN (26 %) and its normalization chain.
-- Against a reference built from the float model, no single-rounding needle op can reach 99.73 %.
-- The 178-cell budget is therefore not a per-element needle-identity budget against the float model.
+- **Execution against the needles themselves is exact by construction.** Every table is built from the needles, and every integer sum is exact, so a needle path reproduces its own needle reference.
+- **What the per-op numbers measure is domain fidelity:** how far needles taken from the float model's tensors move when an op is computed on needles.
+  - Only scale-preserving needle moves stay identical: sign flip, RELU, concat into the same scale, positions.
+  - Every op that computes a new value sits around 50–90 % already in isolation, so this is not accumulated execution error.
+  - With the float model's needles in, an output differs only through the rounding of its inputs. Each input needle is up to half a step from the value it names, and that crosses an output boundary in a large share of lanes.
+  - Ops whose output grid is finer than the information in their inputs show it most: Blendshape's SUB after MEAN (26 %) and its normalization chain.
+- **On the face gates, domain fidelity still fails:** the earlier float-gate runs (#2418, and #2420's LUT9 arm) miss every gate.
 
-**OPEN (operator):** what the 99.73 % is measured against. Candidates:
-- the table's cells against an exact relation over the same needles (built from needles, this is 100 % by construction);
-- something else.
-Until that is settled, these numbers are needle identity against the float model's needles, nothing more.
+**OPEN:** how domain fidelity to the float model is judged for the face models, now that the lab LUT value is not the gate.
 
 ## Open
 
