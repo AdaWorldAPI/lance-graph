@@ -25,7 +25,7 @@ index row, (3) no duplicate entry id. Checks 1 and 2 are deliberately
 opposite directions; the stranding this convention prevents shows up in
 exactly one of them, never both.
 
-787 entries, 2026-08-06 .. 2026-12-15.
+788 entries, 2026-08-06 .. 2026-12-15.
 
 | date | entry id | finding | file |
 |---|---|---|---|
@@ -36,6 +36,7 @@ exactly one of them, never both.
 | 2026-12-15 | `indra-polyfill-p05-ora` |  | [2026-12-15-indra-polyfill-p05-ora.md](2026-12-15-indra-polyfill-p05-ora.md) |
 | 2026-12-15 | `indra-polyfill-p04-rcr` |  | [2026-12-15-indra-polyfill-p04-rcr.md](2026-12-15-indra-polyfill-p04-rcr.md) |
 | 2026-12-15 | `indra-polyfill-native-fold-rewrite` |  | [2026-12-15-indra-polyfill-native-fold-rewrite.md](2026-12-15-indra-polyfill-native-fold-rewrite.md) |
+| 2026-12-15 | `exo510-arigraph-mistaber-synergy-reconciliation` |  | [2026-12-15-exo510-arigraph-mistaber-synergy-reconciliation.md](2026-12-15-exo510-arigraph-mistaber-synergy-reconciliation.md) |
 | 2026-12-14 | `D-TFLP-IMPROVED-1` |  | [2026-12-14-tflite-improved-math.md](2026-12-14-tflite-improved-math.md) |
 | 2026-12-14 | `D-TFLP-F3-1` |  | [2026-12-14-tflite-f3-lens.md](2026-12-14-tflite-f3-lens.md) |
 | 2026-12-14 | `D-TFLP-BSV2-1` |  | [2026-12-14-tflite-blendshape-v2-float-intake.md](2026-12-14-tflite-blendshape-v2-float-intake.md) |
