@@ -284,7 +284,7 @@ impl Native {
                 let holding = self.holding(p, w);
                 holdings.insert(holding.clone());
                 for (tag, table) in [(0, &self.asserts), (1, &self.endorses)] {
-                    if table[p] & self.declared >> w & 1 == 1 {
+                    if (table[p] & self.declared) >> w & 1 == 1 {
                         modes.insert(ModeHolding { holding: holding.clone(), mode: self.mode(tag, None) });
                     }
                 }
