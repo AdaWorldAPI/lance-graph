@@ -678,8 +678,8 @@ impl Codegraph {
     ///   its `NODE` edge) with no rows; new symbols are appended. Growth must
     ///   fit the positions reserved at open (`Axis::for_survivors(n).reserved()`):
     ///   a new tile, or a W64 tile that would become W256, is
-    ///   [`RefreshRefusal::NeedsReopen`] and changes nothing. Growth inside
-    ///   the reservation extends the last tile's map under a new frame
+    ///   [`RefreshRefusal::NeedsReopen`] and changes nothing. Growth inside the
+    ///   reservation extends the last tile's map under a new frame
     ///   (`MapTable::advance` + `seal`) and `Cube::rebase`s onto it.
     /// * Edges: the crate's old edges and its new edges are compared per
     ///   relation as multisets of sorted `(src << 32) | dst` keys in one merge
@@ -763,15 +763,15 @@ impl Codegraph {
             self.revisions.get(krate) == revision.as_ref()
                 && self.symbols.get(krate).is_some_and(|k| {
                     self.lanes.digest_of(k) == Some(digest)
-                    && self.lanes.residuals_of(k) == Some(residuals)
-                    // The counts can match while the subjects differ (one
-                    // unread body swapped for another).
-                    && self
-                        .lanes
-                        .unread_bodies_of(k)
-                        .iter()
-                        .map(|&id| self.symbols.name(id))
-                        .eq(unread.iter().map(String::as_str))
+                        && self.lanes.residuals_of(k) == Some(residuals)
+                        // The counts can match while the subjects differ (one
+                        // unread body swapped for another).
+                        && self
+                            .lanes
+                            .unread_bodies_of(k)
+                            .iter()
+                            .map(|&id| self.symbols.name(id))
+                            .eq(unread.iter().map(String::as_str))
                 })
         };
         match artifact::crate_source(dir, krate) {
@@ -1091,8 +1091,13 @@ impl Codegraph {
         self.id_of(p).map(|id| self.symbols.name(id))
     }
 
-    /// Interner id of the symbol at position `p`.
-    pub(crate) fn id_of(&self, p: Pos) -> Option<u32> {
+    /// Interner id of the symbol at position `p` — the global id [`Cube`]
+    /// edge logging ([`Cube::add_edge`]) and the resident map resolve.
+    /// Part of the P1 exposure (see [`Codegraph::with_cube`]): an external
+    /// driver composing a view through `with_cube` needs the same id domain
+    /// the crate-internal precursor witness logs edges in, e.g. to exercise
+    /// the held-space drift refusal (`ViewFoldRefusal::Space`).
+    pub fn id_of(&self, p: Pos) -> Option<u32> {
         self.pos.id_of.get(p as usize).copied()
     }
 
@@ -1228,6 +1233,26 @@ impl Codegraph {
         (&mut self.cube, &self.table)
     }
 
+    /// P1 exposure (D-COGFLOW-0 / EXO-547, per the revised diagnosis in the
+    /// EXO-555 coordination channel): run `f` against the resident cube and
+    /// the map table it reads under, with neither reference leaving this
+    /// crate. This is the production seam for the composition the
+    /// crate-internal precursor witness (`exo547_native_precursor.rs`)
+    /// performs through `cube_and_table_mut`: a downstream driver composes
+    /// its [`View`] through the `&mut Cube`, captures the reference basis
+    /// (the cube's frame and every scanned relation's coordinate space),
+    /// and folds through [`Cube::bag_count_view_admitted`] on the shared
+    /// `&Cube` — the external contribution (its restriction and its admitted
+    /// method reference) gates the fold, and a disable control bypassing
+    /// only that contribution changes the answer.
+    ///
+    /// The closure form is deliberate: it exposes the composition, never
+    /// ownership. There is no new terminal, carrier, registry, or borrowing
+    /// primitive here — only the already-merged capability, reachable.
+    pub fn with_cube<R>(&mut self, f: impl FnOnce(&mut Cube, &MapTable) -> R) -> R {
+        f(&mut self.cube, &self.table)
+    }
+
     /// The tile map table the cube reads under.
     pub fn table(&self) -> &MapTable {
         &self.table
@@ -1322,7 +1347,7 @@ mod atomic {
             .collect();
         let logs: Vec<_> = (0..6).map(|r| g.cube.delta_log(r).cloned()).collect();
         format!(
-            "gen {}\n{names:?}\n{:?}\n{:?}\n{crates:?}\n{:?} {:?} {tiles:?}\n{:?}\n{logs:?}\n{:?}\n{:?}\n{:?}",
+            "gen {}\n{names:?}\n{:?}\n{:?}\n{crates:?}\n{:?} {:?} {tiles:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}",
             g.generation,
             g.pos,
             g.lanes,
@@ -1336,7 +1361,7 @@ mod atomic {
     }
 
     fn dir(tag: &str) -> PathBuf {
-        static NEXT: AtomicU32 = AtomicU32::new(0);
+        static NEXT: AtomicU32 = AtomicU32(0);
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
         let d = std::env::temp_dir().join(format!("cg_atomic_{}_{tag}_{n}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
