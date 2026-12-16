@@ -542,7 +542,9 @@ Positional ops are exact in every model.
   - Ops whose output grid is finer than the information in their inputs show it most: Blendshape's SUB after MEAN (26 %) and its normalization chain.
 - **On the face gates, domain fidelity still fails:** the earlier float-gate runs (#2418, and #2420's LUT9 arm) miss every gate.
 
-**OPEN:** how domain fidelity to the float model is judged for the face models, now that the lab LUT value is not the gate.
+- **DECISION (operator, 2026-12-16):** "the needles remove most of distribution/LUT, that's by design." Collapsing every tensor to one needle per op discards the distribution that LUT[a, :] / the 256:256 pair carries, so the per-op loss above is the designed loss of a needle-only path, not a defect of the lane.
+
+**OPEN:** how the face path carries the distribution between ops instead of collapsing each tensor to a needle, and where it may collapse (the consumer boundary).
 
 ## Open
 
