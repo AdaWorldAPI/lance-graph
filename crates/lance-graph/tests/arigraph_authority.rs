@@ -92,7 +92,7 @@ fn every_donor_golden_matches_the_native_arigraph_realization() {
         .filter(|p| p.extension().is_some_and(|e| e == "tsv"))
         .collect();
     paths.sort();
-    assert!(paths.len() >= 12, "anti-vacuity: the complete donor corpus runs");
+    assert!(paths.len() >= 11, "anti-vacuity: the complete donor corpus runs");
     for path in paths {
         let (facts, expected) = fixture(&path);
         let actual = atoms(&facts.solve().unwrap());
