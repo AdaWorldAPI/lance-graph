@@ -678,8 +678,8 @@ impl Codegraph {
     ///   its `NODE` edge) with no rows; new symbols are appended. Growth must
     ///   fit the positions reserved at open (`Axis::for_survivors(n).reserved()`):
     ///   a new tile, or a W64 tile that would become W256, is
-    ///   [`RefreshRefusal::NeedsReopen`] and changes nothing. Growth inside the
-    ///   reservation extends the last tile's map under a new frame
+    ///   [`RefreshRefusal::NeedsReopen`] and changes nothing. Growth inside
+    ///   the reservation extends the last tile's map under a new frame
     ///   (`MapTable::advance` + `seal`) and `Cube::rebase`s onto it.
     /// * Edges: the crate's old edges and its new edges are compared per
     ///   relation as multisets of sorted `(src << 32) | dst` keys in one merge
@@ -763,15 +763,15 @@ impl Codegraph {
             self.revisions.get(krate) == revision.as_ref()
                 && self.symbols.get(krate).is_some_and(|k| {
                     self.lanes.digest_of(k) == Some(digest)
-                        && self.lanes.residuals_of(k) == Some(residuals)
-                        // The counts can match while the subjects differ (one
-                        // unread body swapped for another).
-                        && self
-                            .lanes
-                            .unread_bodies_of(k)
-                            .iter()
-                            .map(|&id| self.symbols.name(id))
-                            .eq(unread.iter().map(String::as_str))
+                    && self.lanes.residuals_of(k) == Some(residuals)
+                    // The counts can match while the subjects differ (one
+                    // unread body swapped for another).
+                    && self
+                        .lanes
+                        .unread_bodies_of(k)
+                        .iter()
+                        .map(|&id| self.symbols.name(id))
+                        .eq(unread.iter().map(String::as_str))
                 })
         };
         match artifact::crate_source(dir, krate) {
@@ -1347,7 +1347,7 @@ mod atomic {
             .collect();
         let logs: Vec<_> = (0..6).map(|r| g.cube.delta_log(r).cloned()).collect();
         format!(
-            "gen {}\n{names:?}\n{:?}\n{:?}\n{crates:?}\n{:?} {:?} {tiles:?}\n{:?}\n{:?}\n{:?}\n{:?}\n{:?}",
+            "gen {}\n{names:?}\n{:?}\n{:?}\n{crates:?}\n{:?} {:?} {tiles:?}\n{:?}\n{logs:?}\n{:?}\n{:?}\n{:?}",
             g.generation,
             g.pos,
             g.lanes,
@@ -1361,7 +1361,7 @@ mod atomic {
     }
 
     fn dir(tag: &str) -> PathBuf {
-        static NEXT: AtomicU32 = AtomicU32(0);
+        static NEXT: AtomicU32 = AtomicU32::new(0);
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
         let d = std::env::temp_dir().join(format!("cg_atomic_{}_{tag}_{n}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
