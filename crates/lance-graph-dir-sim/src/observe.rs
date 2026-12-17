@@ -350,6 +350,88 @@ pub fn from_graph(
     Ok(out)
 }
 
+/// AD `member` values resolved to identities ([`ad_memberships`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AdMemberships {
+    /// Each group's direct members that the export holds, in group order of
+    /// the export and member order of the entry.
+    pub memberships: Vec<GroupMembers>,
+    /// `(group, member DN)` for every `member` value that names no entry of
+    /// the export (a foreign security principal, an object outside the
+    /// exported subtree): reported, never dropped and never guessed.
+    pub unresolved: Vec<(Guid128, String)>,
+}
+
+/// A DN as a comparison key: RDN types and values case-folded, so two
+/// spellings of one DN (`OU=x` / `ou=X`) meet; an unparseable DN is kept whole,
+/// case-folded, and can only meet itself.
+fn dn_key(dn: &str) -> String {
+    match ogar_dir_core::Dn::parse(dn) {
+        Ok(d) => d
+            .rdns
+            .iter()
+            .map(|r| format!("{}={}", r.attr.to_lowercase(), r.value.to_lowercase()))
+            .collect::<Vec<_>>()
+            .join(","),
+        Err(_) => dn.to_lowercase(),
+    }
+}
+
+/// The `member` values of the group entries of one LDIF export
+/// (`ogar_ad::ldif::parse`), resolved to the `objectGUID`s of the entries
+/// they name. [`from_ad`] does not read memberships ("the caller adds observed
+/// ones"); this is that caller step for an export, its result fed to the
+/// observation as `(member, group)` pairs (see [`AdMemberships::pairs`]).
+///
+/// Only entries whose `objectClass` makes them a group contribute; an entry
+/// without a 16-byte `objectGUID` can neither be a group nor be named as a
+/// member (`ogar_ad::encode` refuses it too).
+pub fn ad_memberships(entries: &[ogar_ad::AdEntry]) -> AdMemberships {
+    let guid = |e: &ogar_ad::AdEntry| match e.values("objectGUID").as_slice() {
+        [g] => Guid128::from_ms_bytes(g).ok(),
+        _ => None,
+    };
+    let by_dn: std::collections::HashMap<String, Guid128> = entries
+        .iter()
+        .filter_map(|e| Some((dn_key(&e.dn), guid(e)?)))
+        .collect();
+    let mut out = AdMemberships::default();
+    for e in entries {
+        let classes: Vec<String> = e
+            .values("objectClass")
+            .iter()
+            .map(|v| String::from_utf8_lossy(v).into_owned())
+            .collect();
+        if AdKind::from_object_class(&classes) != AdKind::Group {
+            continue;
+        }
+        let Some(group) = guid(e) else {
+            continue;
+        };
+        let mut members = Vec::new();
+        for m in e.values("member") {
+            let dn = String::from_utf8_lossy(m).into_owned();
+            match by_dn.get(&dn_key(&dn)) {
+                Some(&g) => members.push(g),
+                None => out.unresolved.push((group, dn)),
+            }
+        }
+        if !members.is_empty() {
+            out.memberships.push(GroupMembers { group, members });
+        }
+    }
+    out
+}
+
+impl AdMemberships {
+    /// The resolved memberships as the observation's `(member, group)` pairs.
+    pub fn pairs(&self) -> impl Iterator<Item = (Guid128, Guid128)> + '_ {
+        self.memberships
+            .iter()
+            .flat_map(|m| m.members.iter().map(move |&u| (u, m.group)))
+    }
+}
+
 fn graph_group(r: &DirRecord, pool: &ValuePool) -> ObservedNode {
     use ogar_az::group::{group_flag, group_multi, group_str};
     let mut n = ObservedNode::group();

@@ -1,0 +1,68 @@
+{
+ "schema_version": 1,
+ "generator": "scripts/lab_hydrate.py",
+ "seed": 1977,
+ "troopers": 120,
+ "dns_root": "galaxy.test",
+ "naming_context": "DC=galaxy,DC=test",
+ "domain_guid_placeholder": "1d31848f-151c-5b8f-8595-42181ce1536e",
+ "tenant_placeholder": "2130ade1-a6cb-5e33-a6ca-d24030a6d250",
+ "identities": "UUIDv5 placeholders; a real domain assigns objectGUID, Entra assigns the cloud id",
+ "counts": {
+  "ous": 24,
+  "users": 220,
+  "groups": 41,
+  "synced_users": 201,
+  "synced_groups": 22,
+  "memberships": 269
+ },
+ "sync_scope": {
+  "in": [
+   "People/*",
+   "Groups/Roles",
+   "Groups/Distribution"
+  ],
+  "out": [
+   "Admin/*",
+   "Service Accounts",
+   "Groups/Resources (Domain Local)"
+  ]
+ },
+ "iam_model": [
+  "tiered administration (separate admin account per tier)",
+  "AGDLP",
+  "joiner/mover/leaver",
+  "non-human identities as service accounts"
+ ],
+ "sources": [
+  {
+   "name": "akabab/starwars-api",
+   "url": "https://github.com/akabab/starwars-api",
+   "commit": "563a785f503e8444bcb238cf4ff8ff2769b53d6c",
+   "file": "api/all.json",
+   "license": "MIT",
+   "copyright": "Copyright (c) 2018 Yoann Cribier",
+   "vendored": "vendor/starwars-api/",
+   "use": "character names, species, homeworld, affiliations"
+  },
+  {
+   "name": "davidprowe/BadBlood",
+   "url": "https://github.com/davidprowe/BadBlood",
+   "license": "GPL-3.0",
+   "use": "behavioural reference only; no code or data copied"
+  },
+  {
+   "name": "Orange-Cyberdefense/GOAD",
+   "url": "https://github.com/Orange-Cyberdefense/GOAD",
+   "license": "GPL-3.0",
+   "use": "behavioural reference only; no code or data copied"
+  }
+ ],
+ "sha256": {
+  "Invoke-LabHydration.ps1": "5e027c6885ff03eee4e5f2fa17bff22d66bedd22af7a05adad301232c6b06acc",
+  "graph-groups.json": "c140c9962e60bd9f98ab81297cd449b90c045fd682c8fbe67060f68910e36b57",
+  "graph-members.json": "161e42cc33d36d1f2de5c7d75586e3c53bd743388d735a87629eedf6e1972d39",
+  "graph-users.json": "a7490a7521ad3f72a80442087458d8ae0aaa1a64f157e027e2d886963fab3ced",
+  "lab.ldif": "7fc0a16b12da533d9771e0caed378c729a121527eb1ffe58ca2a955de5e67676"
+ }
+}
