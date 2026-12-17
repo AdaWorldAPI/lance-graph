@@ -19,10 +19,15 @@
 //!
 //! **Ordinal spaces of a view.** Users and groups are numbered separately.
 //! Base nodes keep their snapshot ordinals `0..n`; created nodes take
-//! `n..n + c` in `Guid128` order; a population never exceeds 65,536. A
-//! deleted base node keeps its slot but has no ordinal and is cleared from
-//! every live plane. Ordinals are valid only inside one view; the overlay
-//! keeps identities wherever an ordinal could shift.
+//! `n..n + c` in arrival order, the order the lineage applied their creates
+//! (a re-observation's arrivals and a rule's creates alike); a population
+//! never exceeds 65,536 slots. A slot is append-only: once a lineage gives
+//! an identity a slot, no later version of that lineage moves it or gives
+//! it to another identity. A deleted node, base or created, keeps its slot
+//! vacant, cleared from every live plane; the same identity created again
+//! takes its slot back. A new root ([`crate::VersionStore::observe`]) starts
+//! a new ordinal space. Ordinals stay out of provenance, diffs and plans,
+//! which carry identities.
 
 use crate::snapshot::{
     bit, clear_bit, is_mail_recipient, is_owner, set_bit, Dicts, GroupOrdinal, Population,
@@ -93,11 +98,23 @@ pub enum ApplyError {
     PopulationFull(NodeKind),
 }
 
-/// Nodes a version created in one population, as SoA lanes sorted by
-/// identity. Delta-sized.
+/// Nodes a lineage created in one population, as SoA lanes in arrival
+/// order. Delta-sized.
+///
+/// Append-only, like [`crate::Dict`]: a node's slot is the position it was
+/// created at, in the order the lineage's changes were applied, and it never
+/// moves. `index` is the derived sorted lookup, not the order. A node deleted
+/// after it was created keeps its slot, vacant: its lanes are cleared and it
+/// is no live row, so every slot after it stays where it is. The same
+/// identity created again takes its own slot back; no slot is ever given to
+/// another identity.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Created {
     pub(crate) ids: Vec<Guid128>,
+    /// `id → slot`, over every slot, vacant ones included.
+    index: BTreeMap<Guid128, usize>,
+    /// Slots whose node this lineage deleted again.
+    vacant: BTreeSet<usize>,
     pub(crate) active: Vec<Option<bool>>,
     pub(crate) upn_val: Vec<u32>,
     pub(crate) upn_key: Vec<u32>,
@@ -108,31 +125,68 @@ pub(crate) struct Created {
 }
 
 impl Created {
-    fn find(&self, g: &Guid128) -> Result<usize, usize> {
-        self.ids.binary_search(g)
+    /// The slot of `g`, live or vacant.
+    fn slot_of(&self, g: &Guid128) -> Option<usize> {
+        self.index.get(g).copied()
     }
-    fn insert(&mut self, at: usize, g: Guid128, s: &NodeState, upn: (u32, u32), smtp: (u32, u32)) {
-        self.ids.insert(at, g);
-        self.active.insert(at, s.active);
-        self.upn_val.insert(at, upn.0);
-        self.upn_key.insert(at, upn.1);
-        self.smtp_val.insert(at, smtp.0);
-        self.smtp_key.insert(at, smtp.1);
-        self.dn.insert(at, s.dn);
-        self.recipient.insert(at, s.recipient);
+    /// The slot of `g` if it holds a live node.
+    fn find(&self, g: &Guid128) -> Option<usize> {
+        self.slot_of(g).filter(|i| self.is_live(*i))
     }
-    fn remove(&mut self, at: usize) {
-        self.ids.remove(at);
-        self.active.remove(at);
-        self.upn_val.remove(at);
-        self.upn_key.remove(at);
-        self.smtp_val.remove(at);
-        self.smtp_key.remove(at);
-        self.dn.remove(at);
-        self.recipient.remove(at);
+    /// Whether slot `i` holds a live node.
+    pub(crate) fn is_live(&self, i: usize) -> bool {
+        i < self.ids.len() && !self.vacant.contains(&i)
     }
+    /// The live slots as a bit plane over the created rows.
+    pub(crate) fn live_plane(&self) -> Vec<u64> {
+        let mut p = crate::snapshot::ones(self.ids.len());
+        for &i in &self.vacant {
+            clear_bit(&mut p, i);
+        }
+        p
+    }
+    /// Put `g`'s state at its slot: a new slot at the end, or its own vacant
+    /// slot back.
+    fn put(&mut self, g: Guid128, s: &NodeState, upn: (u32, u32), smtp: (u32, u32)) {
+        if let Some(i) = self.slot_of(&g) {
+            self.vacant.remove(&i);
+            self.active[i] = s.active;
+            self.upn_val[i] = upn.0;
+            self.upn_key[i] = upn.1;
+            self.smtp_val[i] = smtp.0;
+            self.smtp_key[i] = smtp.1;
+            self.dn[i] = s.dn;
+            self.recipient[i] = s.recipient;
+            return;
+        }
+        self.index.insert(g, self.ids.len());
+        self.ids.push(g);
+        self.active.push(s.active);
+        self.upn_val.push(upn.0);
+        self.upn_key.push(upn.1);
+        self.smtp_val.push(smtp.0);
+        self.smtp_key.push(smtp.1);
+        self.dn.push(s.dn);
+        self.recipient.push(s.recipient);
+    }
+    /// Delete the node at slot `i`: the slot stays, cleared and vacant.
+    fn vacate(&mut self, i: usize) {
+        self.vacant.insert(i);
+        self.active[i] = None;
+        self.upn_val[i] = NONE;
+        self.upn_key[i] = NONE;
+        self.smtp_val[i] = NONE;
+        self.smtp_key[i] = NONE;
+        self.dn[i] = None;
+        self.recipient[i] = None;
+    }
+    /// Slots, vacant ones included.
     pub(crate) fn len(&self) -> usize {
         self.ids.len()
+    }
+    /// Live created nodes: a vacant slot is reserved, not a delta.
+    fn live_len(&self) -> usize {
+        self.ids.len() - self.vacant.len()
     }
     fn lanes(&mut self, a: Attribute) -> (&mut Vec<u32>, &mut Vec<u32>) {
         match a {
@@ -176,7 +230,7 @@ impl PopOverlay {
             + self.active.len()
             + self.dn.len()
             + self.recipient.len()
-            + self.created.len()
+            + self.created.live_len()
             + self.deleted.len()
     }
     pub(crate) fn overrides(&self, a: Attribute) -> &BTreeMap<u16, (u32, u32)> {
@@ -315,7 +369,7 @@ impl<'s> View<'s> {
         match p.ordinal(g) {
             Some(i) if !o.deleted.contains(&i) => Some(usize::from(i)),
             Some(_) => None,
-            None => o.created.find(g).ok().map(|i| p.len() + i),
+            None => o.created.find(g).map(|i| p.len() + i),
         }
     }
     /// Identity of an existing node's index.
@@ -324,7 +378,11 @@ impl<'s> View<'s> {
         if i < p.len() {
             (!o.deleted.contains(&(i as u16))).then(|| p.ids[i])
         } else {
-            o.created.ids.get(i - p.len()).copied()
+            let j = i - p.len();
+            o.created
+                .is_live(j)
+                .then(|| o.created.ids.get(j).copied())
+                .flatten()
         }
     }
     /// Where an existing node lives.
@@ -384,7 +442,7 @@ impl<'s> View<'s> {
         for &d in &o.deleted {
             clear_bit(&mut plane, usize::from(d));
         }
-        for i in (0..c).filter(|&i| created(i)) {
+        for i in (0..c).filter(|&i| o.created.is_live(i) && created(i)) {
             set_bit(&mut plane, n + i);
         }
         Cow::Owned(plane)
@@ -1209,7 +1267,10 @@ impl<'s> View<'s> {
                     NodeKind::User => MAX_USERS,
                     NodeKind::Group => MAX_GROUPS,
                 };
-                if self.len_in(kind) >= max {
+                // A node this lineage created and deleted takes its own slot
+                // back; only a new identity needs a new slot.
+                let returning = self.pop(kind).1.created.slot_of(node).is_some();
+                if !returning && self.len_in(kind) >= max {
                     return Err(ApplyError::PopulationFull(kind));
                 }
                 let upn = self.lane_ids(state.upn)?;
@@ -1217,9 +1278,7 @@ impl<'s> View<'s> {
                 if let Some(r) = &state.recipient {
                     self.check_interned(r)?;
                 }
-                let o = self.pop_mut(kind);
-                let at = o.created.find(node).unwrap_err();
-                o.created.insert(at, *node, state, upn, smtp);
+                self.pop_mut(kind).created.put(*node, state, upn, smtp);
             }
             Change::DeleteNode { node, state } => {
                 let actual = self
@@ -1240,9 +1299,10 @@ impl<'s> View<'s> {
                 let base = self.snap.population(kind).ordinal(node);
                 let o = self.pop_mut(kind);
                 match (o.created.find(node), base) {
-                    // Create-then-delete nets out to nothing.
-                    (Ok(i), _) => o.created.remove(i),
-                    (Err(_), Some(b)) => {
+                    // A created node keeps its slot, vacant: no later slot
+                    // moves.
+                    (Some(i), _) => o.created.vacate(i),
+                    (None, Some(b)) => {
                         o.upn.remove(&b);
                         o.smtp.remove(&b);
                         o.active.remove(&b);
@@ -1250,7 +1310,7 @@ impl<'s> View<'s> {
                         o.recipient.remove(&b);
                         o.deleted.insert(b);
                     }
-                    (Err(_), None) => return Err(ApplyError::UnknownNode(*node)),
+                    (None, None) => return Err(ApplyError::UnknownNode(*node)),
                 }
             }
         }

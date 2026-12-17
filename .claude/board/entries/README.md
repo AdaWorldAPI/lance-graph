@@ -25,10 +25,11 @@ index row, (3) no duplicate entry id. Checks 1 and 2 are deliberately
 opposite directions; the stranding this convention prevents shows up in
 exactly one of them, never both.
 
-791 entries, 2026-08-06 .. 2026-12-15.
+792 entries, 2026-08-06 .. 2026-12-17.
 
 | date | entry id | finding | file |
 |---|---|---|---|
+| 2026-12-17 | `dir-sim-ordinals-append-only` |  | [2026-12-17-dir-sim-ordinals-append-only.md](2026-12-17-dir-sim-ordinals-append-only.md) |
 | 2026-12-15 | `tflite-to-dr-borrow-all-mapping` |  | [2026-12-15-tflite-to-dr-borrow-all-mapping.md](2026-12-15-tflite-to-dr-borrow-all-mapping.md) |
 | 2026-12-15 | `tflite-prepared-infer-allocation` |  | [2026-12-15-tflite-prepared-infer-allocation.md](2026-12-15-tflite-prepared-infer-allocation.md) |
 | 2026-12-15 | `native-only-ou-origin` |  | [2026-12-15-native-only-ou-origin.md](2026-12-15-native-only-ou-origin.md) |

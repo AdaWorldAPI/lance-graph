@@ -147,5 +147,6 @@ pub fn groups_where(v: &View<'_>, filter: &GroupWhere) -> Kept {
     }
     let created = ov.created.key(Attribute::PrimarySmtp);
     let none = vec![0u64; lance_graph_mask_risc::words_for(created.len())];
-    base.concat(&run(&snapshot::ones(created.len()), &none, created))
+    // A vacant created slot (created, then deleted) is no live group.
+    base.concat(&run(&ov.created.live_plane(), &none, created))
 }
