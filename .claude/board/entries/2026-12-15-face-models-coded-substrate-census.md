@@ -793,7 +793,26 @@ Rows 4–7 match the review's table. My independent reproduction, written from t
   - Presence splits and diverged frames are reported, not asserted: 0 and 0 on WIDER and SDXL. The clip 06 divergence here was specific to Face Synthetics.
   - Ratios to the sensitivity (p95, max): WIDER 0.66, 1.03; SDXL 0.63, 1.22.
   - Per segment on SDXL, Myth-vs-MediaPipe p95 is at or below the twin's p95 in every opening-motion segment.
-- **M3:** SDXL dumps exist in the agreed contract (328 rows; 302 all-present, 26 none-present, no partial rows). The fold probe run is pending.
+- **M3:** this entry's `collab.rs`, run by the myth session on SFHQ-T2I SDXL with MediaPipe 1.4.0 references (myth #15 `aeb7fe7` for the dump contract; only aggregates were returned; ndarray `5f85d089`, rustc 1.100.1). Stay-silent control (Myth vs Myth): 0 everywhere.
+
+  VIDEO, 8 clips × 41 frames, 302 jointly present rows (15,704 needles), 0 presence disagreements:
+
+  | pair | bias | MSE | \|d\| > 2 | differ |
+  |---|---|---|---|---|
+  | Myth vs MediaPipe | +0.024 | 4.168 | 549 (3.50 %) | 2,686 (17.1 %) |
+  | Myth vs twin | +0.044 | 5.509 | 767 (4.88 %) | 2,936 (18.7 %) |
+
+  - **The needle-domain blendshape bound:** MediaPipe ÷ twin gives MSE 0.757, |d| > 2 0.716 and differ 0.915. Myth's gap to MediaPipe is inside its own one-level sensitivity, consistent with #15's landmark ratios on the same clips (p95 0.63, max 1.22).
+  - **No outlier coefficient:** the largest per-coefficient MSEs against MediaPipe (coefficients 20, 1, 18, 40, 14; 17–30) match the twin's on the same coefficients (16–32).
+  - **Per segment:** clip 00's opening carries most of it (376 vs MediaPipe, 443 vs twin). Return segments are 0 against the twin (exact reset) but small and nonzero against MediaPipe (21, 4, 0, 0, 0, 0, 13, 0).
+  - **Autocorrelation:** V̂ rises from b = 0 to b = 2 in most motion segments (clip 00 vs MediaPipe 52.8 → 176.7), as P2 found here.
+
+  IMAGE, 68 independent faces (3,536 needles):
+  - Myth vs MediaPipe: bias +0.0003, MSE 0.0054, 0 needles off by more than 2, 19 differ by one code (0.54 %).
+  - Landmark divergence max 0.0756 px.
+  - No coefficient's mean moves by more than 0.03 codes across independent faces: the first population result (P5).
+
+  Against P3: on the same metric, an independent float implementation (MediaPipe) is 3.5 % (VIDEO) and 0 % (IMAGE) from Myth, and the twin is 4.9 %. The exact-sums coded lane is 34.8 %, about 10× further. M4 stays parked.
 
 **OPEN:**
 - Frozen-graph gain-curve test with simultaneous lower bounds through h = 13, on graphs large enough to reach it.
