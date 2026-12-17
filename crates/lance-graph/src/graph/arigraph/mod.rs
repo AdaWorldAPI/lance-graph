@@ -5,6 +5,7 @@
 //!
 //! Transcoded from Python AriGraph — a memory architecture for LLM agents.
 
+pub mod authority;
 pub mod bm25;
 pub mod community;
 pub mod episodic;
@@ -20,6 +21,10 @@ pub mod triplet_graph;
 pub mod witness_corpus;
 pub mod xai_client;
 
+pub use authority::{
+    AuthorityFact, AuthorityFacts, AuthorityHoldings, AuthorityRefusal, Holding, HoldingMode,
+    HoldingStrength, ModeHolding, OriginHolding, RuleHolding, StrengthHolding,
+};
 pub use bm25::Bm25Index;
 pub use community::Communities;
 pub use episodic::{EntityVocab, EpisodeTheses, EpisodicBasins};
