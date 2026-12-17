@@ -856,9 +856,17 @@ Rows 4–7 match the review's table. My independent reproduction, written from t
 
 **Residue between ops: wide accumulator and 256:256 on the coded Blendshape lane** (2026-12-17; MEASURED, scratch only):
 - **Correction first: a scale bug in the lane's dump mode** (VERIFIED-IN-CODE, `probes/codec9_e2e.py:223-224`). With `DUMP` set, the 1/255 score scale is set on the output and its direct positional source only. The LOGISTIC that computes the score (op 179) keeps its calibrated scale (max ≈ 0.86), and the RESHAPE / STRIDED_SLICE after it relabel those needles at 1/255. Found by a float-mode run of the emulation: every value op matched the oracle except those two positional ops, off by 16 %.
-  - Every coded-lane figure taken in dump mode carries it: P3 on Face Synthetics and on SDXL (above) and the recalibration table just above.
+  - Every coded-lane figure taken in dump mode carries it, but its size is the gap between the LOGISTIC's calibrated max and 1.0, so it depends on the calibration set (MEASURED, `sdxl/scripts/logistic_max.py`): fixture rows 0–32 (P3) give max 0.9742, a 2.6 % inflation; SDXL clips 00–03 (recalibration) give 0.8588, a 14.1 % inflation.
   - Re-run with the original code on the recalibration split: 35.7 % off by more than 2, MSE 157 (reproduces the table). With the scale set along the whole chain back to op 179: **33.0 %, MSE 82, bias +0.55**.
-  - The conclusion "calibration is not the lever" stands; the size of the gap to the twin was overstated.
+  - **P3 re-taken with the fix** (`codec9_e2e.py` now sets 1/255 on the whole chain; its log reads "positional ops exact: True", False before), scored against Myth with `collab.rs`:
+
+    | corpus | rows | MSE before → after | \|d\| > 2 before → after | bias before → after |
+    |---|---|---|---|---|
+    | SDXL | 302 | 158.8 → 150.5 | 35.9 % → 35.9 % | +1.09 → +0.58 |
+    | Face Synthetics | 297 → 298 | 116.5 → 110.0 | 34.8 % → 34.6 % | +0.95 → +0.40 |
+
+    One Face Synthetics row that had a wide output needle is now in range, so its presence split is gone.
+  - The P3 figures stand to within the rows above; the recalibration table overstated the gap to the twin. "Calibration is not the lever" stands.
 - **Method** (`sdxl/scripts/wide_acc.py`): same graph, same calibration (clips 00–03), same 152 held-out rows (clips 04–07), scored against the f64 oracle's needle u = round(255 · score). Each tensor travels as an integer at its needle scale / 2^R (R residue bits), no saturation. Linear ops (conv, mean, add, mul, div, PReLU, concat) are one rounding of the exact value. LOGISTIC / SQRT / RSQRT either read the LUT9 row at the needle plus linear interpolation by the residue (`interp`, integer only), or a full-width table (`full`). One rounding into the output needle at the end.
 - **Controls:**
   - stay-silent: float weights, R = 16, `full`: **0.00 % differ** (all 133 ops match the oracle in float mode);
@@ -885,10 +893,10 @@ Rows 4–7 match the review's table. My independent reproduction, written from t
   - LUT9 stays usable with the residue: interpolating the row by the residue is within 0.3 points of a full-width table.
   - 256:256 with uniform knots matches the wide accumulator in two bytes per value; placing the knots at data quantiles is worse.
   - With residue in place, the 9-bit weights set the floor (4.6 %); 12-bit weights reach 0.00 %, and R = 4 with 12-bit weights (1.2 %) is below the twin.
-- Artifacts (scratch): `sdxl/wide_{fixed,orig}.out`, `sdxl/arch_{uniform,quantile}.out`, `sdxl/scripts/wide_{acc,arch,debug}.py`.
+- Artifacts (scratch): `sdxl/wide_{fixed,orig}.out`, `sdxl/arch_{uniform,quantile}.out`, `sdxl/scripts/wide_{acc,arch,debug}.py`, `sdxl/scripts/logistic_max.py`, `{sdxl,twin}/p3_fold_fixed.out`, `{sdxl,twin}/p3_fixed.log`; the pre-fix dumps are kept as `*_scalebug`.
+- Frame sizes: every Face Synthetics and SDXL clip frame is 480 × 360, so myth #16's resampler tie fix (fractional shrink factors) does not touch P1–P3 here.
 
 **OPEN:**
-- Fix the dump-mode scale chain in the lane itself and re-take P3 on both corpora.
 - Composition of the residue with the 9-bit weight floor: which weight width and residue width meet the twin at least cost.
 - The R = 0 equivalence control (11.8 % of needles differ).
 - Frozen-graph gain-curve test with simultaneous lower bounds through h = 13, on graphs large enough to reach it.
