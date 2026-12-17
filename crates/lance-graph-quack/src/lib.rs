@@ -2593,6 +2593,45 @@ mod tests {
         Planes, Scratch, Value,
     };
 
+    /// FAILS IF: `present_in_record` changes any byte but the named flag, or
+    /// drops the caller's field pattern.
+    #[test]
+    fn present_in_record_adds_exactly_the_flag_bit() {
+        let mut pattern = [0u8; 16];
+        let mut care = [0u8; 16];
+        pattern[0] = 0x05;
+        care[0] = 0x0F;
+        match Filter::present_in_record(Col(3), pattern, care, 12, 2) {
+            Filter::Cmp(
+                Col(3),
+                Cmp::MatchFacet16Strided {
+                    pattern: p,
+                    care: c,
+                },
+            ) => {
+                let (mut wp, mut wc) = (pattern, care);
+                wp[12] = 1 << 2;
+                wc[12] = 1 << 2;
+                assert_eq!((p, c), (wp, wc));
+            }
+            other => panic!("unexpected leaf {other:?}"),
+        }
+    }
+
+    /// FAILS IF: a flag outside the 16-byte register is accepted.
+    #[test]
+    #[should_panic(expected = "byte must be below 16")]
+    fn present_in_record_refuses_byte_16() {
+        let _ = Filter::present_in_record(Col(0), [0; 16], [0; 16], 16, 0);
+    }
+
+    /// FAILS IF: a bit past 7 is accepted.
+    #[test]
+    #[should_panic(expected = "bit must be below 8")]
+    fn present_in_record_refuses_bit_8() {
+        let _ = Filter::present_in_record(Col(0), [0; 16], [0; 16], 0, 8);
+    }
+
     /// FAILS IF: `lower_sel` and `lower` disagree. For a selection that is a
     /// set, the fold over its positions must answer what the lowered program
     /// answers over its mask, for both admitted shapes and either conjunct

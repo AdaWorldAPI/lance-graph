@@ -20,8 +20,11 @@
 together with the presence plane that qualifies it, one AND in the same pass,
 never a position list. The canonical forms live in `ndarray::simd_presence`
 (beside `simd_stride`), re-imported by mask-risc. The read entry is
-`LaneBinding::borrow_all_present`, the write whitelist is `live_tiles` for
-`MapLog::advance_lanes`, and Quack spells it as `Filter::Plane` or
+`LaneBinding::borrow_all_present`; a DR advance (`MapLog::advance_lanes`)
+writes every CHANGED tile, including one whose last present row was cleared
+(`live_tiles` over a change plane, never over the presence plane alone). A
+Codec9 plane is polarity, not presence (present is `P ∨ M ≠ 0`). Quack spells
+it as `Filter::Plane` or
 `Filter::present_in_record`. Within #2160 / #2332 / #2345. Full map, measured
 numbers and open points: `.claude/knowledge/presence-stride.md`.
 

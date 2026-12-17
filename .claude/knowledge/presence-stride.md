@@ -30,8 +30,13 @@ in place; PRESENCE STRIDE reads a lane in place under its presence.
 | Read entry | `LaneBinding::borrow_all_present` (and `_bound`, `_at`, `_selected_present`) in `lance-graph-dt64/src/lane.rs` | one check, then each lane with the plane the source holds for the same admitted address: same frame, row order and scope |
 | Fold | mask-risc `MaskOp::Pred { under: Some(plane) }` | contiguous lanes skip dead 64-row words (`*_to_mask_under`); strided views now do too |
 | Lowering | Quack `Filter::Plane` / `Filter::is_not_null` / `Filter::sql_where` (plane beside the lane); `Filter::present_in_record` (flag inside the record, one 16-byte pass) | Quack lowers and never evaluates |
-| Write whitelist | `live_tiles(plane, tile_words)` for `MapLog::advance_lanes` (`lance-graph-dt64-lance`) | a changed tile's values and presence land in one advance; a tile with no live row produces no write |
+| Write set | `MapLog::advance_lanes` (`lance-graph-dt64-lance`) | every tile whose values or presence CHANGED lands in one advance, values and presence together, including a tile whose last present row was cleared (passed with all-zero presence: restore keeps the last written entry). `live_tiles` over a change plane (old XOR new) computes it; over the presence plane it is only the read-side set of tiles worth visiting |
 | Audit trail | a recipe's `Keep` mask plane at the shared index, plus one frame per plane | Silver ↔ Gold traced in both directions (EXO-489 DTR-CC-024/025, witness W-BIJ) |
+
+**Codec9 lanes.** For a Codec9 lane (`u8` magnitude plus a `u64` plane),
+the plane is polarity, not presence: `P = 0` with a nonzero magnitude is a
+present negative value. Present is `P ∨ M ≠ 0`, so the plane alone is never
+the `under` gate or a `Filter::Plane` for such a lane.
 
 Across index spaces, a join is the DR binding's concern (`MapTable` / `LocalMap`,
 `BindStore`, `MethodRef`), not a presence plane's.

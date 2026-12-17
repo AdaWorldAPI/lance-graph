@@ -3,7 +3,8 @@
 //! admitted address, frame, row order and scope), and that plane is applied
 //! by one AND in the same pass (`MaskOp::Pred { under }`). No position list is
 //! built. The same plane's live tiles (`live_tiles`, `ndarray::simd_presence`)
-//! are the tiles a DR advance lands.
+//! are the tiles worth visiting on read. A DR advance writes every CHANGED
+//! tile instead, including one whose last present row was cleared.
 
 use lance_graph_intake::{ShapeConfig, Table};
 use lance_graph_mask_risc::{
@@ -122,7 +123,7 @@ fn borrow_all_present_hands_each_lane_with_the_plane_that_gates_it() {
             "presence must remove the absent rows"
         );
 
-        // The write whitelist: tiles with a present row.
+        // The read-side tile set: tiles with a present row.
         let dr64: Vec<usize> = live_tiles(plane, 1).collect();
         let want64: Vec<usize> = (0..N.div_ceil(64))
             .filter(|&t| (t * 64..(t * 64 + 64).min(N)).any(v_present))

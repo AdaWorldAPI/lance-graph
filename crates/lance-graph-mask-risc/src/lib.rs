@@ -160,8 +160,8 @@ pub use ir::{
     FUSED_SLOT_CAP, GROUP_SUM_SYM_MAX_ROWS, MASKED_SUM_I32_MAX_ROWS, MAX_SCRATCH_SLOTS,
 };
 /// The PRESENCE STRIDE forms (`ndarray::simd_presence`), re-imported so a
-/// lowering that spells a presence flag inside a record, or a writer that
-/// lands only live tiles, names the one canonical definition: a lane is read
+/// lowering that spells a presence flag inside a record, or a reader that
+/// visits only live tiles, names the one canonical definition: a lane is read
 /// with the presence plane that qualifies it, one AND in the same pass, no
 /// position list. The gated strided readers of the same module back
 /// [`Pred::EqU32Strided`], [`Pred::MatchFacetStrided`] and
