@@ -1,9 +1,8 @@
 # dir-sim: a created node's ordinal is its arrival slot, append-only (2026-12-17)
 
 **Status:** FIXED in `lance-graph-dir-sim`. Operator ruling DTR-CC-050 on EXO-489 (Option B:
-the ordinal is assigned at the history-log append, never reused; identity stays `Guid128`);
-DTR-CC-051 pages it at 64 Ki slots. Provenance, diffs and plans keep carrying `Guid128` only
-(operator, same session).
+the ordinal is assigned at the history-log append, never reused; identity stays `Guid128`).
+Provenance, diffs and plans keep carrying `Guid128` only (operator, same session).
 
 Within a lineage dir-sim already kept base ordinals: a snapshot numbers its nodes by
 `Guid128`, every version folded on it keeps those slots, a deleted base node keeps its slot
@@ -21,9 +20,9 @@ format change. `groups_where` and `users_matching` gate created rows by the live
 of `ones(created.len())`. `delta_len` counts live created nodes; a vacant slot is reserved,
 not a delta.
 
-Not changed: a new root (`observe`) still numbers its snapshot by `Guid128`; a population is
-still at most 65,536 slots (`PopulationFull`), vacant ones included. Paging past one 64 Ki page
-(DTR-CC-051) is OPEN.
+Not changed: a new root (`observe`) still numbers its snapshot by `Guid128`. A population is at
+most 65,536 slots (`PopulationFull`), vacant ones included: that is the design bound, one `u16`
+page per population; nothing is planned past 64 Ki users (operator).
 
 Tests (`tests/append_only_ordinals.rs`), each failing on the previous `Created`:
 `a_later_arrival_that_sorts_first_moves_no_ordinal` (with restore),
