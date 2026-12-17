@@ -698,6 +698,21 @@ impl LaneBinding {
     /// `Err(Vanished { field })`, and a lane without a presence plane yields
     /// `Err(PresenceUnbound { field })`, at its position; the iterator does
     /// not stop there. Nothing is allocated.
+    ///
+    /// This is the read entry of the PRESENCE STRIDE pattern
+    /// (`ndarray::simd_presence`, `.claude/knowledge/presence-stride.md`):
+    /// the plane handed back beside each lane is the gate that lane is read
+    /// under, one AND in the same pass (mask-risc `MaskOp::Pred { under }`,
+    /// Quack `Filter::Plane`), never a position list. The plane's live tiles
+    /// (`live_tiles`) are the tiles worth visiting on read. A DR advance
+    /// (`MapLog::advance_lanes`) writes every tile whose values or presence
+    /// CHANGED, including a tile whose last present row was cleared, passed
+    /// with its all-zero presence words: restore keeps the last written
+    /// entry, so an omitted cleared tile would keep its old values. Its write
+    /// set is `live_tiles` over a change plane (old XOR new), never over the
+    /// presence plane alone. For a Codec9 lane the plane is polarity, not
+    /// presence ([`LaneBinding::borrow_law_bound`]): present is `P ∨ M ≠ 0`,
+    /// so the plane alone is never its gate.
     pub fn borrow_all_present<'b, 's, V: ClassView + ?Sized, S: PresenceSource>(
         &'b self,
         store: &BindStore,

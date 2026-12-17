@@ -159,6 +159,19 @@ pub use ir::{
     MaskOp, Operand, Planes, Pred, Program, StridedRef, Terminal, Tern2Fold, Tern3In, Tern3Step,
     FUSED_SLOT_CAP, GROUP_SUM_SYM_MAX_ROWS, MASKED_SUM_I32_MAX_ROWS, MAX_SCRATCH_SLOTS,
 };
+/// The PRESENCE STRIDE forms (`ndarray::simd_presence`), re-imported so a
+/// lowering that spells a presence flag inside a record, or a reader that
+/// visits only live tiles, names the one canonical definition: a lane is read
+/// with the presence plane that qualifies it, one AND in the same pass, no
+/// position list. The gated strided readers of the same module back
+/// [`Pred::EqU32Strided`], [`Pred::MatchFacetStrided`] and
+/// [`Pred::MatchFacet16Strided`] whenever they run `under` a plane.
+///
+/// A plane that is polarity rather than presence is never a gate on its own:
+/// for a Codec9 lane (`u8` magnitude `M` plus a `u64` polarity plane `P`),
+/// `P = 0` with `M != 0` is a present negative value, so present is
+/// `P ∨ M ≠ 0` and `under: Some(P)` alone would drop it.
+pub use ndarray::simd::{live_tiles, presence_in_record};
 pub use reference::{
     reference_execute, reference_execute_into, reference_execute_sel, reference_scratch,
     reference_scratch_with_foreign,

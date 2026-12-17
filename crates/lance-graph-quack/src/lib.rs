@@ -92,6 +92,7 @@
 //! | [`Agg::BlendI32`] | E7 | ADAPT — CASE's narrowing false-set becomes a blend |
 //! | [`Agg::Any`] / [`Agg::All`] | C7 | V3 BETTER — `HasNull`/`HasNotNull` are literally `mask_any`/`mask_all` |
 //! | [`lower_group_by`] | A3 | V3 BETTER for the addressed case — a mask plane where the hash table would be |
+//! | [`Filter::Plane`] as a gate, [`Filter::present_in_record`] | R6, R1 | **PRESENCE STRIDE** (`ndarray::simd_presence`): presence is a bit plane beside the lane, or a bit inside the record, applied by one AND in the same pass; never a `SelectionVector` |
 //!
 //! The harvest itself was re-run on 2026-09-14 and its first pass was
 //! **repaired**, which is why the table above can cite what it cites. The
@@ -419,6 +420,33 @@ impl Filter {
     /// precondition on `foreign`.
     pub fn semijoin(fk: Col, foreign: ForeignPlane) -> Self {
         Filter::Semijoin { fk, foreign }
+    }
+
+    /// A 16-byte strided field match AND a presence flag stored INSIDE the
+    /// record, as ONE leaf: [`Cmp::MatchFacet16Strided`] with bit `bit` of
+    /// byte `byte` added to `pattern` and `care`
+    /// (`lance_graph_mask_risc::presence_in_record`, the PRESENCE STRIDE form
+    /// of `ndarray::simd_presence`). One strided pass tests the field and its
+    /// presence; the presence byte rides in the cache line the field read
+    /// already loads. `pattern` / `care` all zero tests presence alone. The
+    /// `Col` must name a 16-byte `LaneRef::Strided` view that covers `byte`.
+    ///
+    /// The same selection with presence as a resident plane beside the lane
+    /// is `Filter::and([Filter::plane(presence), Filter::cmp(col, ..)])`,
+    /// which lowers the match `under` the plane.
+    ///
+    /// # Panics
+    ///
+    /// If `byte >= 16` or `bit >= 8`.
+    pub fn present_in_record(
+        col: Col,
+        pattern: [u8; 16],
+        care: [u8; 16],
+        byte: usize,
+        bit: u8,
+    ) -> Self {
+        let (pattern, care) = lance_graph_mask_risc::presence_in_record(pattern, care, byte, bit);
+        Filter::Cmp(col, Cmp::MatchFacet16Strided { pattern, care })
     }
 
     /// Conjunction.
@@ -2564,6 +2592,45 @@ mod tests {
         execute_into, materialize_rows, reference_execute, words_for, Foreign, LaneRef, Out,
         Planes, Scratch, Value,
     };
+
+    /// FAILS IF: `present_in_record` changes any byte but the named flag, or
+    /// drops the caller's field pattern.
+    #[test]
+    fn present_in_record_adds_exactly_the_flag_bit() {
+        let mut pattern = [0u8; 16];
+        let mut care = [0u8; 16];
+        pattern[0] = 0x05;
+        care[0] = 0x0F;
+        match Filter::present_in_record(Col(3), pattern, care, 12, 2) {
+            Filter::Cmp(
+                Col(3),
+                Cmp::MatchFacet16Strided {
+                    pattern: p,
+                    care: c,
+                },
+            ) => {
+                let (mut wp, mut wc) = (pattern, care);
+                wp[12] = 1 << 2;
+                wc[12] = 1 << 2;
+                assert_eq!((p, c), (wp, wc));
+            }
+            other => panic!("unexpected leaf {other:?}"),
+        }
+    }
+
+    /// FAILS IF: a flag outside the 16-byte register is accepted.
+    #[test]
+    #[should_panic(expected = "byte must be below 16")]
+    fn present_in_record_refuses_byte_16() {
+        let _ = Filter::present_in_record(Col(0), [0; 16], [0; 16], 16, 0);
+    }
+
+    /// FAILS IF: a bit past 7 is accepted.
+    #[test]
+    #[should_panic(expected = "bit must be below 8")]
+    fn present_in_record_refuses_bit_8() {
+        let _ = Filter::present_in_record(Col(0), [0; 16], [0; 16], 0, 8);
+    }
 
     /// FAILS IF: `lower_sel` and `lower` disagree. For a selection that is a
     /// set, the fold over its positions must answer what the lowered program
