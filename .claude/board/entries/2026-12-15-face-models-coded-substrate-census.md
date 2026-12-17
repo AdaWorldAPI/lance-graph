@@ -598,15 +598,74 @@ Positional ops are exact in every model.
 **Reading (f / c):**
 - f, the share of evidence, survives better than per-row identity: the mean absorbs much of the per-row noise.
 - c is where the coded paths fail. Several near-silent coefficients gain spread that the reference does not have:
-  - coefficient 21: σ_u 1.3 becomes 47.8;
+  - coefficient 21: σ_u 1.3 becomes 47.8 (rows 65 and 66 carry it; see the HDR section below);
   - coefficients 44 / 45: σ roughly doubles.
-- Coefficients 1 and 2 lose spread (39.5 becomes 10.3).
+- Coefficients 1 and 2 lose spread: coefficient 1, σ 39.50 becomes 10.29; coefficient 2, σ 40.68 becomes 13.90. (Corrected 2026-12-17: this line first gave 39.5 → 10.3 for both.)
 - Low r marks the coefficients whose coded spread is noise: 21, 33, 38 and 17.
 
 **OPEN:**
 - The evidence threshold and the σ → c mapping (provisional here).
 - The register mapping (O value, S/P identity) is a hypothesis.
 - Which coded path is admitted: neither, on c.
+
+## HDR exposure and paired power sums for Blendshape (2026-12-17; MEASURED, scratch only)
+
+Spec: EXO-631 "HDR exposure and paired power sums for Blendshape". Probe: `hdrprobe/src/bin/hdr.rs` on ndarray `5f85d089`. It changes no production path and admits no coded model.
+
+**Setup:**
+- Fixture: myth `3bfc9255`, `blendshape-v2-oracle`. One base sample, 64 perturbations, then the same closed-eye mesh twice (row 65 coarse, row 66 refined lid).
+- x = oracle needle, u = round(255·score) of LiteRT f32. y = candidate needle (#2421 exact sums, or the CE64 tree).
+- Strata: rows 33–64, row 65, row 66. The exposure meter is fitted on oracle rows 0–32 and then frozen.
+- My f64 reference needles equal the LiteRT needles on all of rows 33–66.
+- LiteRT vs NumPy needles differ at two codes: row 47 / coefficient 41 (35 vs 36), as the spec found, and row 3 / coefficient 20 (145 vs 146), a calibration row.
+
+**Reproduction targets: all met exactly.**
+
+| check | result |
+|---|---|
+| threshold-popcount identity, Σuᵏ = Σₜ((t+1)ᵏ − tᵏ)·H(t), k = 1…4, against `code_power_sums_u8` | 104 / 104 per path; the 256-bin suffix counts equal the `gt_u8_to_mask` popcounts at every cut, 104 / 104 |
+| meters (levels 4, 6, 8, 12 quarter-σ; strict shade) | 15 / 52 coefficients with zero integer σ; 44 / 52 with repeated cuts on at least one side (low side 39, high side 22) |
+| early exit, 52 coarse/refined oracle pairs | 15 proven passes, 4 proven failures, 33 exact reads, which find 15 more failures |
+| negative control (rows 65 / 66 swapped on y) | histograms identical 52 / 52; 38 paired violations across 19 coefficients; equal signed shade hides 11 of those 19 |
+| full grid 52 × 256 × 256 | 183 passes, 864,092 failures, 2,543,597 unresolved; zero incorrect early decisions |
+
+The spec's examples hold: coefficient 1 puts both 107 and 33 in bucket [0, 180]; coefficient 9 proves failure from buckets [2, 18] and [174, 255].
+
+**Paired residual y − x** (`masked_group_bounded_cross_power_sums_u8` keyed by coefficient × stratum, then `checked_affine([1, 0, −1, 1], [0, 0]).y()`; code units; 0 missing pairs; scalar cross-check of every group's Σx, Σy, Σxy passed):
+
+| path | stratum | n | bias S/n | MSE Q/n | descriptive var | violations \|x − y\| > 2 | f64 gate failures \|y/255 − s\| > 0.01 |
+|---|---|---|---|---|---|---|---|
+| #2421 exact sums | 33–64 | 1664 | +1.090 | 36.69 | 35.50 | 581 | 579 |
+| | 65 | 52 | +14.58 | 4212.9 | 4000.4 | 32 | 32 |
+| | 66 | 52 | +9.58 | 5468.9 | 5377.2 | 33 | 32 |
+| CE64 tree | 33–64 | 1664 | +1.701 | 99.06 | 96.16 | 699 | 697 |
+| | 65 | 52 | +10.48 | 3719.6 | 3609.8 | 36 | 36 |
+| | 66 | 52 | +4.67 | 4949.6 | 4927.8 | 34 | 34 |
+
+The two tests disagree on a few pairs (for example 581 vs 579), so they are reported independently. Per-coefficient rows, including the sample variance for n > 1, are in `fc/hdr.out`.
+
+**Lid contrast (y66 − y65) − (x66 − x65):**
+- 19 coefficients have an oracle lid response |x66 − x65| > 2. The response keeps its sign on 10 of them on exact sums and 15 on the tree (a zero response counts as a flip).
+- The amplitude does not survive on either path:
+  - coefficient 1: −74 becomes −11 (exact sums) and −18 (tree);
+  - coefficient 9: +189 becomes 0 and +1;
+  - coefficient 10: +146 becomes +24 and 0.
+- Rows 65 and 66 dominate the error: their MSE is 115× and 149× that of the perturbation rows on exact sums, and 38× and 50× on the tree.
+
+**Coefficient 21:** the oracle spans 0–6 on rows 33–66. The large coded outliers are the two lid rows: 4 → 203 and 0 → 206 on exact sums, 4 → 201 and 0 → 163 on the tree. The only other violation is row 49, 6 → 9, on exact sums. On rows 33–64 coefficient 21 is nearly exact (MSE 0.47 and 0.56).
+
+**Early exit on the coded paths** (52 × 34 pairs, oracle vs candidate, same frozen meters):
+- exact sums: 502 pass, 67 fail, 1,199 unresolved; the exact reads find 579 more failures;
+- tree: 495 pass, 86 fail, 1,187 unresolved; the exact reads find 683 more failures;
+- zero incorrect early decisions on either path.
+
+**Reading:**
+- Everything above is conditional on one base sample: a perturbation response, plus one lid contrast. No coverage claim follows from 34 rows.
+- On the perturbation rows exact sums is closer (MSE 36.7 vs 99.1). On the lid rows both paths fail by the same order of magnitude.
+- The meter's buckets are coarse where σ is small. 15 coefficients have only two buckets, so most pairs need the exact read.
+- CE64 evidence law, kept separate as the spec asks: the proposed σ → c quality curve is dropped, and CE64 confidence stays an evidence weight. This supersedes the provisional c = 1 − 2σ_u/255 above.
+
+**OPEN:** why both coded paths collapse the lid response (on both closed-eye rows they push several near-silent coefficients high, e.g. 21, 17 and 36); whether the meter should be fitted on more than one base sample.
 
 ## Open
 
