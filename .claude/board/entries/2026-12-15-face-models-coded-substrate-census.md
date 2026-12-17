@@ -722,9 +722,29 @@ Rows 4–7 match the review's table. My independent reproduction, written from t
 
 **Range (hypothesis only):** in the refresh model the gain is G(h) = ρ^{2h}. If the aperture values 1.45 / 1.55 / 1.65 were Fisher z values, a 10 % gain floor would give 10 / 12 / 15 hops. No mapping between these values and the DAV aperture has been established. The DAV floor 0.0025 at a = 0.62 gives depth 12, a chosen probe setting. JC's sampled CVs (0.86–0.90 at h = 5…13) lie above the 0.45–0.65 band and inside the looser 1.75× path-dispersion criterion.
 
+**Myth #14 twin run, as a lag profile** (2026-12-17; MEASURED, scratch only; sensitivity, not physical dependence):
+- **Setup:**
+  - myth `3bfc9255`, `detect_for_video`, oracle lane, through a scratch test (`twin_lag.rs`) in an extracted copy, never committed to myth.
+  - Two landmarkers per clip; the twin sees frame 0 one level brighter.
+  - Clips: `reference.py`'s own `clip_frame`, copied verbatim; 41 frames, with frames 30–32 blank.
+  - Source images: Face Synthetics 30–37, not WIDER, with the f64 detector box standing in for the annotation. No MediaPipe. Images stay in the scratchpad.
+- **The lag profile across 8 clips, with frame index = lag:**
+  - motion frames 1–29: mean landmark distance 0.04–0.13 px, with no trend in lag;
+  - 54–113 of the 8 × 52 blendshape needles differ per frame;
+  - max needle difference up to 46 codes at lag 2.
+  - Per clip, the mean at frame 29 against frame 0: clip 00 decays (0.25 → 0.014 px); clip 05 grows (0.19 → 0.44 px, peak 0.59).
+  - Without a reset, no clip returns to identity inside 29 frames.
+- **Control flow can diverge.** In clip 06 the original loses the face at frame 18, the twin at frame 17. The two re-detect one frame apart. At frame 20 they differ by 2.88 px mean and 10.3 px max, and by 78 codes on one blendshape. That is 20 frames after a one-level input change.
+- **Reset is exact.** On both sides a detector run restores bit-identity: clip 03 from frame 2, clip 06 from frame 22, and every clip on frames 33–40.
+- **Reading:**
+  - The tracking ROI carries frame 0's perturbation until the next detector run. Within a segment the effect does not decay over 29 frames, so no summable dependence can be read off this.
+  - Segments for any variance estimate must split at detector runs, as the review asks.
+  - Clips 03 and 06 re-detect mid-motion, so on these synthetic faces G4's fixed detector-schedule assertion would not hold. This is a fixture difference, not a claim about myth.
+- Artifacts: `twin/twin_lag.tsv`, `twin/lag_profile.out`, `twin/scripts/clips.py`.
+
 **OPEN:**
 - Frozen-graph gain-curve test with simultaneous lower bounds through h = 13, on graphs large enough to reach it.
-- Myth #14 twin-run sensitivity by lag: not run here, it needs the myth video path.
+- Twin run on the WIDER clips with MediaPipe references; longer stable segments.
 - Segmenting at gaps and resets; a coverage study on multi-clip stable segments.
 - Jirak–Wahl ellipse stability needs an independent perturbation bound x; the moments alone do not supply it.
 
