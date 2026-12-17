@@ -783,6 +783,18 @@ Rows 4–7 match the review's table. My independent reproduction, written from t
   - **Verdict:** the exact-sums Blendshape lane fails a twin-relative bound by more than an order of magnitude. Calibration does not transfer from the one-sample fixture to the video coordinate range.
 - Artifacts: `twin/dump/`, `twin/p12.out`, `twin/p3_fold.out`, `twin/p3_control.out`, `twin/p3.log`, `twin/scripts/codec9_video.py`.
 
+**Myth side, as reported by the myth session** (myth #15 commit `42f8213`; their measurements, not re-run here):
+- **M1:** `oracle_lane.rs::blendshape_stage_keeps_the_closed_eye_lid_contrast` runs in CI and accepts any Blendshape stage.
+  - It asserts the lid deltas from this entry (coefficients 1 −74, 2 −62, 9 +189, 10 +146, 44 +18, 45 +25), reproduced exactly from LiteRT needles.
+  - The oracle lane passes 19 / 19 responsive coefficients; scores × 0.1 fail 19 / 19.
+- **M2:** `admission.rs` VIDEO.
+  - Every detector frame is held to < 0.05 px against MediaPipe.
+  - Tracked frames are bounded relative to the twin's opening-motion sensitivity, counting only frames where Myth and the twin share detector history.
+  - Presence splits and diverged frames are reported, not asserted: 0 and 0 on WIDER and SDXL. The clip 06 divergence here was specific to Face Synthetics.
+  - Ratios to the sensitivity (p95, max): WIDER 0.66, 1.03; SDXL 0.63, 1.22.
+  - Per segment on SDXL, Myth-vs-MediaPipe p95 is at or below the twin's p95 in every opening-motion segment.
+- **M3:** SDXL dumps exist in the agreed contract (328 rows; 302 all-present, 26 none-present, no partial rows). The fold probe run is pending.
+
 **OPEN:**
 - Frozen-graph gain-curve test with simultaneous lower bounds through h = 13, on graphs large enough to reach it.
 - Twin run on the WIDER clips with MediaPipe references; longer stable segments.
