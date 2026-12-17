@@ -760,6 +760,29 @@ Rows 4–7 match the review's table. My independent reproduction, written from t
 5. **Admission shape:** a coded lane runs through #15's harness as a new `ExecutionPolicy`. It is admitted only if its tracked p95 and max stay within #15's twin-relative bounds, and its blendshape needle residual passes the relative bound described above, alongside the closed-eye lid contrast.
 6. **Precision bar:** #15's SDXL IMAGE landmark max is 0.0756 px against MediaPipe. Today's coded landmark paths (1.3–12.6 % needle identity) are far from it. The landmark lane is the furthest from admission.
 
+**Collab probes P1–P3, lance-graph side** (2026-12-17; MEASURED, scratch only; Face Synthetics, so lab evidence only; the split was sent to the myth session as M1–M4):
+- **Data contract:**
+  - `rows.tsv` with segment ids per side (incremented at every detector run) and presence per source;
+  - `needles_<src>.u8`, [row][52], u = round_ties_even(255·clamp(score, 0, 1));
+  - Myth's exact Blendshape inputs (`gather_pixels` on the smoothed landmarks).
+  - Dumped by a scratch test in the myth copy and folded by one probe, `hdrprobe/src/bin/collab.rs`, on ndarray `5f85d089`.
+- **P1, the twin needle yardstick (Myth vs one-level twin, 296 jointly present rows):**
+  - n 15,392 needles; bias −0.008; MSE 3.99 codes²; 416 needles off by more than 2 (2.7 %); 2,290 differ at all, equal to the first twin run's count.
+  - The largest per-coefficient MSE is 22.0 (coefficient 14).
+- **P2, per segment:**
+  - 3 presence disagreements, exactly clip 06 frames 17–19 (can-fire), and none elsewhere.
+  - Every return segment is all zero, with V̂ withheld (stay-silent).
+  - In the motion segments, V̂ of the per-frame differing-needle count roughly doubles from b = 0 to b = 2 (for example 39 → 90 and 10 → 22). The divergence is positively autocorrelated, so the effective n is below the frame count.
+- **P3, the #2421 exact-sums lane on Myth's video inputs** (calibration frozen on fixture rows 0–32, 298 present rows):
+  - **Sanity:** the f64 reference needles equal Myth's oracle needles on all but 2 of 15,496.
+  - **Calibration transfer:** isolated accuracy 8 / 117 value ops (17 / 117 on the fixture); the input-centering SUB is at 28 %; 12,088 saturated table reads.
+  - **Output:** chained identity 43.6 %; one output needle escaped wide (258), so that row is excluded and counted.
+  - **Against Myth's oracle:** bias +0.95, MSE 116.5, 5,373 of 15,444 needles off by more than 2 (34.8 %).
+  - **Against the twin yardstick:** 13× the rate of needles off by more than 2 and 29× the MSE. The coded lane also differs on return segments, where the twin is exactly zero.
+  - **Stay-silent control:** Myth against itself gives 0 everywhere.
+  - **Verdict:** the exact-sums Blendshape lane fails a twin-relative bound by more than an order of magnitude. Calibration does not transfer from the one-sample fixture to the video coordinate range.
+- Artifacts: `twin/dump/`, `twin/p12.out`, `twin/p3_fold.out`, `twin/p3_control.out`, `twin/p3.log`, `twin/scripts/codec9_video.py`.
+
 **OPEN:**
 - Frozen-graph gain-curve test with simultaneous lower bounds through h = 13, on graphs large enough to reach it.
 - Twin run on the WIDER clips with MediaPipe references; longer stable segments.
