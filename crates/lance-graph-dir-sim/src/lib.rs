@@ -178,7 +178,8 @@ pub(crate) fn users_matching(v: &View<'_>, a: Attribute, key: KeyId, p: &Program
     }
     debug_assert_eq!(base_key.len(), s.users.len());
     let created = ov.created.key(a);
-    base.concat(&run(&snapshot::ones(created.len()), created))
+    // A vacant created slot (created, then deleted) is no live user.
+    base.concat(&run(&ov.created.live_plane(), created))
 }
 
 /// A subtree query in a directory the version does not describe. Codes are

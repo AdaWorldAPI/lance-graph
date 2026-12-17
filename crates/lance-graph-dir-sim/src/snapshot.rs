@@ -39,10 +39,12 @@
 //! so it is held there by identity too; validation tells it from a dangling
 //! row by checking that both sides are live groups.
 //!
-//! **Ordinal ≠ identity.** An ordinal is valid only inside one snapshot and
-//! never reaches provenance, diffs or plans; those carry [`Guid128`].
-//! Ordinals come from sorting by `Guid128`, so they — and every id interned
-//! while building — are independent of ingestion order.
+//! **Ordinal ≠ identity.** A snapshot's ordinals come from sorting by
+//! `Guid128`, so they — and every id interned while building — are
+//! independent of ingestion order. Every version folded on the snapshot keeps
+//! them and numbers the nodes it creates after them, append-only
+//! ([`crate::view`]). An ordinal never reaches provenance, diffs or plans;
+//! those carry [`Guid128`].
 //!
 //! [`Observation`] is the ingestion boundary: it owns its strings once, and
 //! [`Snapshot::build`] interns them into the store's [`Dicts`] (the cold
