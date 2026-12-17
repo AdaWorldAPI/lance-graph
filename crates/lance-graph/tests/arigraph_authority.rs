@@ -11,9 +11,24 @@ fn golden_dir() -> PathBuf {
 }
 
 fn fixture(path: &Path) -> (AuthorityFacts, BTreeSet<String>) {
+    parse(&fs::read_to_string(path).unwrap())
+}
+
+/// Removes exactly one donor line, so a control varies one fact and nothing else.
+fn without_line(text: &str, line: &str) -> String {
+    let kept: Vec<&str> = text.lines().filter(|l| *l != line).collect();
+    assert_eq!(
+        kept.len() + 1,
+        text.lines().count(),
+        "the control must remove exactly one line: {line}"
+    );
+    kept.join("\n")
+}
+
+fn parse(text: &str) -> (AuthorityFacts, BTreeSet<String>) {
     let mut facts = AuthorityFacts::new();
     let mut expected = BTreeSet::new();
-    for line in fs::read_to_string(path).unwrap().lines() {
+    for line in text.lines() {
         let cols: Vec<_> = line.split('\t').collect();
         match cols.as_slice() {
             ["fact", "world", w] => facts.insert(AuthorityFact::World((*w).into())),
@@ -126,22 +141,21 @@ fn every_donor_golden_matches_the_native_arigraph_realization() {
 
 #[test]
 fn accessibility_is_load_bearing_not_a_name_equivalence() {
-    let (facts, expected) = fixture(&golden_dir().join("F1-modes.tsv"));
-    let first = atoms(&facts.solve().unwrap());
-    assert_eq!(first, expected);
-    let mut rebuilt = AuthorityFacts::new();
-    rebuilt.extend(
-        facts
-            .solve()
-            .unwrap()
-            .holdings()
-            .iter()
-            .map(|h| AuthorityFact::Asserts {
-                world: h.world.clone(),
-                proposition: h.proposition.clone(),
-            }),
-    );
-    assert_ne!(atoms(&rebuilt.solve().unwrap()), first);
+    // Same donor facts, World declarations included; only the a -> base edge differs.
+    let text = fs::read_to_string(golden_dir().join("F1-modes.tsv")).unwrap();
+    let (with_edge, expected) = parse(&text);
+    let with_edge = with_edge.solve().unwrap();
+    assert_eq!(atoms(&with_edge), expected);
+    let (without_edge, _) = parse(&without_line(&text, "fact\taccessible\ta\tbase"));
+    let without_edge = without_edge.solve().unwrap();
+
+    // The child holds p and g only through its accessibility edge.
+    assert!(with_edge.holds("p", "a") && with_edge.holds("g", "a"));
+    assert!(!without_edge.holds("p", "a") && !without_edge.holds("g", "a"));
+    // The parent's direct holdings do not depend on the child's edge.
+    for h in [&with_edge, &without_edge] {
+        assert!(h.holds("p", "base") && h.holds("g", "base"));
+    }
 }
 
 #[test]
@@ -225,15 +239,10 @@ fn unknown_is_not_false_and_orphan_provenance_mints_no_holding() {
 
 #[test]
 fn removing_override_is_a_red_disable_control() {
-    let path = golden_dir().join("F1-modes.tsv");
-    let text = fs::read_to_string(path)
-        .unwrap()
-        .replace("fact\toverride\tc\tp\tq\n", "");
-    let mutant_path = std::env::temp_dir().join("arigraph-authority-no-override.tsv");
-    fs::write(&mutant_path, text).unwrap();
-    let (mutant, _) = fixture(&mutant_path);
+    // In memory: no shared temporary file, so concurrent test runs cannot interfere.
+    let text = fs::read_to_string(golden_dir().join("F1-modes.tsv")).unwrap();
+    let (mutant, _) = parse(&without_line(&text, "fact\toverride\tc\tp\tq"));
     assert!(mutant.solve().unwrap().holds("p", "c"));
-    let _ = fs::remove_file(mutant_path);
 }
 
 #[test]
