@@ -1091,8 +1091,13 @@ impl Codegraph {
         self.id_of(p).map(|id| self.symbols.name(id))
     }
 
-    /// Interner id of the symbol at position `p`.
-    pub(crate) fn id_of(&self, p: Pos) -> Option<u32> {
+    /// Interner id of the symbol at position `p` — the global id [`Cube`]
+    /// edge logging ([`Cube::add_edge`]) and the resident map resolve.
+    /// Part of the P1 exposure (see [`Codegraph::with_cube`]): an external
+    /// driver composing a view through `with_cube` needs the same id domain
+    /// the crate-internal precursor witness logs edges in, e.g. to exercise
+    /// the held-space drift refusal (`ViewFoldRefusal::Space`).
+    pub fn id_of(&self, p: Pos) -> Option<u32> {
         self.pos.id_of.get(p as usize).copied()
     }
 
@@ -1226,6 +1231,26 @@ impl Codegraph {
     /// built through `&mut Cube` and every view constructor needs the table.
     pub(crate) fn cube_and_table_mut(&mut self) -> (&mut Cube, &MapTable) {
         (&mut self.cube, &self.table)
+    }
+
+    /// P1 exposure (D-COGFLOW-0 / EXO-547, per the revised diagnosis in the
+    /// EXO-555 coordination channel): run `f` against the resident cube and
+    /// the map table it reads under, with neither reference leaving this
+    /// crate. This is the production seam for the composition the
+    /// crate-internal precursor witness (`exo547_native_precursor.rs`)
+    /// performs through `cube_and_table_mut`: a downstream driver composes
+    /// its [`View`] through the `&mut Cube`, captures the reference basis
+    /// (the cube's frame and every scanned relation's coordinate space),
+    /// and folds through [`Cube::bag_count_view_admitted`] on the shared
+    /// `&Cube` — the external contribution (its restriction and its admitted
+    /// method reference) gates the fold, and a disable control bypassing
+    /// only that contribution changes the answer.
+    ///
+    /// The closure form is deliberate: it exposes the composition, never
+    /// ownership. There is no new terminal, carrier, registry, or borrowing
+    /// primitive here — only the already-merged capability, reachable.
+    pub fn with_cube<R>(&mut self, f: impl FnOnce(&mut Cube, &MapTable) -> R) -> R {
+        f(&mut self.cube, &self.table)
     }
 
     /// The tile map table the cube reads under.
