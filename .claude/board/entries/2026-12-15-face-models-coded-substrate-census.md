@@ -546,6 +546,68 @@ Positional ops are exact in every model.
 
 **OPEN:** how the face path carries the distribution between ops instead of collapsing each tensor to a needle, and where it may collapse (the consumer boundary).
 
+## CE64 register path and Blendshape f / c on ndarray's power sums (2026-12-17; MEASURED, scratch only)
+
+**Settled while designing it (operator, 2026-12-16/17):**
+- **Per element, a 256:256 pair.** The pair refers to CausalEdge64, read in full:
+  - `isa.rs`: `CausalEdge64` is an ISA register state, nothing travels. `forward` composes S, P and O through one 256×256 table each (`lhs·256 + rhs`), and the truth (f, c) through the instruction's own truth code.
+  - "The ISA does not interpret the payload bytes; the caller declares what they mean by the tables it passes"; the reasoning layer above the crate chooses operands, instruction and order.
+  - `docs/architecture/ce64-semantic-upper-half.md`: the whole register may be used, orientation and activation included. Bits 46..49 are activation, a signed i4 (+7 excitation … −8 inhibition), never an opcode.
+- **f and c belong at the Blendshape boundary:**
+  - f = how often the face shows evidence for a coefficient (squint, smirk, frown, …);
+  - c = from the spread (standard deviation);
+  - both may come from power sums.
+- **ndarray's u8 power sums** (`simd_masking_ops.rs`, VERIFIED-IN-CODE):
+  - `masked_group_bounded_power_sums_u8` (`:2937`) folds into a 16-byte register `[n, Σx, Σx², reserved]` per group, in 2¹⁶-row tiles proven overflow-free at compile time (`:2840`).
+  - `masked_code_counts_u8` + `code_power_sums_u8` (`:5987`, `:6096`) give n, Σx…Σx⁴, min and max exactly from the 256-bin histogram of the codes.
+  - `masked_group_bounded_cross_power_sums_u8` (`:3053`) adds Σxy.
+- myth #14, asked to be rebased, was already merged (2026-12-17 13:37 UTC, `3bfc9255`); myth has no open PRs.
+
+**The register path (`probes/ce64_tree.py`, a HYPOTHESIS mapping):**
+- **O and the activation sign:** O is the value needle (magnitude 0..255); the activation sign is excitation or inhibition (polarity). S and P are identity.
+- **Conv taps:** one MUL-law 256:256 read per tap, then a pairwise `synthesis`-style tree of ADD-law reads, each level in its own calibrated scale, then one read that folds in the bias. MEAN / SUM use the same tree.
+- **Weights:** one scale per weight tensor.
+- **Everything else:** as the needle engine above. f and c are held constant inside the network.
+
+| model | isolated: tree (#2421 exact integer sums) | chained at the outputs: tree (exact sums) |
+|---|---|---|
+| detector | conv median 27 % (75 %), depthwise 66 % (90 %) | 16 % / 37 % (38 % / 59 %) |
+| landmarks | conv median 25 % (75 %) | landmarks 1.3 % (12.6 %); 159,139 lanes saturated at table reads |
+| Blendshape | conv median 45 % (86 %), MEAN 60 % (85 %) | 37 % (43 %) |
+
+**Reading (tree):**
+- A tree of table reads rounds once per level, so it loses more than exact integer accumulation rounded once.
+- In the landmark model, the per-level scales calibrated on the calibration set saturate heavily on held-out faces.
+- As a numeric path this tree is worse than #2421's exact sums. The register mapping, not the tree, is what the f / c result below relies on.
+
+**Blendshape f / c (`lut9probe/src/bin/fc.rs`, on ndarray's kernels):**
+- **Setup:** 34 held-out rows × 52 coefficients, score needle u = round(255·score).
+- **Folds:** each path's needles go through `masked_group_bounded_power_sums_u8` (keyed by coefficient), the 256-bin `code_power_sums_u8` (a column selected by mask, nothing gathered), and `masked_group_bounded_cross_power_sums_u8` (reference × coded).
+- **Read at the boundary only:**
+  - f = Σu / (255 n);
+  - σ_u from n·Σu² − (Σu)², exact;
+  - c = 1 − 2σ_u / 255 (my provisional mapping, not ruled);
+  - r = Pearson(reference, coded).
+- **Can-fire:** the 256-bin path equals the register fold on 104 / 104 coefficient folds.
+
+| coded path | coefficients with \|Δf\| ≤ 0.01 | active coefficients (f_ref > 0.01) with \|Δf\| ≤ 0.01 | active with r ≥ 0.9 | max \|Δf\| | max \|Δc\| |
+|---|---|---|---|---|---|
+| #2421 exact integer sums | 38 / 52 | 19 / 32 | 17 / 32 | 0.059 (coefficient 1) | 0.365 (coefficient 21) |
+| CE64 tree | 33 / 52 | 16 / 32 | 14 / 32 | 0.047 (coefficient 37) | 0.325 (coefficient 21) |
+
+**Reading (f / c):**
+- f, the share of evidence, survives better than per-row identity: the mean absorbs much of the per-row noise.
+- c is where the coded paths fail. Several near-silent coefficients gain spread that the reference does not have:
+  - coefficient 21: σ_u 1.3 becomes 47.8;
+  - coefficients 44 / 45: σ roughly doubles.
+- Coefficients 1 and 2 lose spread (39.5 becomes 10.3).
+- Low r marks the coefficients whose coded spread is noise: 21, 33, 38 and 17.
+
+**OPEN:**
+- The evidence threshold and the σ → c mapping (provisional here).
+- The register mapping (O value, S/P identity) is a hypothesis.
+- Which coded path is admitted: neither, on c.
+
 ## Open
 
 - **Domain:** Palette256 / LUT8 / LUT9 Codec9 is mandatory (operator, 2026-12-15). Still open:
