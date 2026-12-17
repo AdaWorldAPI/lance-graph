@@ -698,6 +698,14 @@ impl LaneBinding {
     /// `Err(Vanished { field })`, and a lane without a presence plane yields
     /// `Err(PresenceUnbound { field })`, at its position; the iterator does
     /// not stop there. Nothing is allocated.
+    ///
+    /// This is the read entry of the PRESENCE STRIDE pattern
+    /// (`ndarray::simd_presence`, `.claude/knowledge/presence-stride.md`):
+    /// the plane handed back beside each lane is the gate that lane is read
+    /// under, one AND in the same pass (mask-risc `MaskOp::Pred { under }`,
+    /// Quack `Filter::Plane`), never a position list. The same plane's live
+    /// tiles (`live_tiles`) are the tiles a DR advance lands
+    /// (`MapLog::advance_lanes`); a tile with no live row produces no write.
     pub fn borrow_all_present<'b, 's, V: ClassView + ?Sized, S: PresenceSource>(
         &'b self,
         store: &BindStore,

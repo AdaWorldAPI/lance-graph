@@ -14,6 +14,17 @@
 
 `.grok/board/CLAUDE_LANE_FOLD_CAPSTONE.md`. Settled numbers, the ten open points, the refusal list. Do not re-derive. Do not cite 0.6 ns as a join.
 
+## P0 — PRESENCE STRIDE, read before touching presence, validity, Quack, mask-risc or DR lanes
+
+`"{lo}..{hi}" -f $lane.split().and::mask($lane.presence)`: a lane is read
+together with the presence plane that qualifies it, one AND in the same pass,
+never a position list. The canonical forms live in `ndarray::simd_presence`
+(beside `simd_stride`), re-imported by mask-risc. The read entry is
+`LaneBinding::borrow_all_present`, the write whitelist is `live_tiles` for
+`MapLog::advance_lanes`, and Quack spells it as `Filter::Plane` or
+`Filter::present_in_record`. Within #2160 / #2332 / #2345. Full map, measured
+numbers and open points: `.claude/knowledge/presence-stride.md`.
+
 ## P0 — no millisecond results, anywhere, ever
 
 **Nanoseconds for a single operation. At most microseconds for a batch. A

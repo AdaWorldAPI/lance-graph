@@ -1169,3 +1169,192 @@ fn match_facet16_strided_rejects_a_view_four_bytes_short() {
     let got12 = execute_into(&p12, &planes, &Foreign::NONE, &mut s, Out::None);
     assert_eq!(got12, Ok(Value::Count(n)));
 }
+
+// ─────────────────────────────────────────────────────────────────────────
+// PRESENCE STRIDE: a resident presence plane gating every strided
+// predicate (the gated readers of `ndarray::simd_presence`), and the same
+// presence held as a bit inside the record.
+// ─────────────────────────────────────────────────────────────────────────
+
+/// A presence plane with dead words, full words and single bits, over `n`
+/// rows (tail bits zero).
+fn presence_plane(n: usize, seed: u64) -> Vec<u64> {
+    let mut s = seed;
+    let mut p: Vec<u64> = (0..words(n))
+        .map(|w| match w % 4 {
+            0 => 0,
+            1 => u64::MAX,
+            2 => 1 << (lcg(&mut s) % 64),
+            _ => lcg(&mut s) ^ (lcg(&mut s) << 21),
+        })
+        .collect();
+    if !n.is_multiple_of(64) {
+        if let Some(last) = p.last_mut() {
+            *last &= (1u64 << (n % 64)) - 1;
+        }
+    }
+    p
+}
+
+/// An independent per-row test of a predicate.
+type RowTest<'a> = Box<dyn Fn(usize) -> bool + 'a>;
+
+fn present(p: &[u64], r: usize) -> bool {
+    p[r / 64] >> (r % 64) & 1 == 1
+}
+
+/// FAILS IF: any strided predicate gated by a resident presence plane differs
+/// from the oracle, or from an independent count of matching present rows,
+/// across tiles, dead gate words and a ragged tail.
+#[test]
+fn every_strided_predicate_under_a_presence_plane() {
+    for n in [70usize, 3 * TILE_ROWS + 37] {
+        let f = Fixture::new(n, 503);
+        let plane = presence_plane(n, 17);
+        let masks: [&[u64]; 1] = [&plane];
+        let lanes = [
+            LaneRef::Strided(f.classid_view()),
+            LaneRef::Strided(f.facet_view()),
+        ];
+        let planes = Planes {
+            n_rows: n,
+            masks: &masks,
+            lanes: &lanes,
+        };
+        let mut care12 = [0u8; 12];
+        care12[1] = 0x0F;
+        let pattern12 = f.facet_at(0);
+        let mut care16 = [0u8; 16];
+        care16[15] = 0x03;
+        let pattern16 = field16_at(&f, 0);
+        let cases: [(Pred, RowTest<'_>); 4] = [
+            (
+                Pred::EqU32Strided {
+                    lane: 0,
+                    v: CLASSIDS[2],
+                },
+                Box::new(|r| f.classid_at(r) == CLASSIDS[2]),
+            ),
+            (
+                Pred::NeU32Strided {
+                    lane: 0,
+                    v: CLASSIDS[2],
+                },
+                Box::new(|r| f.classid_at(r) != CLASSIDS[2]),
+            ),
+            (
+                Pred::MatchFacetStrided {
+                    lane: 1,
+                    pattern: pattern12,
+                    care: care12,
+                },
+                Box::new(|r| (f.facet_at(r)[1] ^ pattern12[1]) & care12[1] == 0),
+            ),
+            (
+                Pred::MatchFacet16Strided {
+                    lane: 1,
+                    pattern: pattern16,
+                    care: care16,
+                },
+                Box::new(|r| (field16_at(&f, r)[15] ^ pattern16[15]) & care16[15] == 0),
+            ),
+        ];
+        for (pred, holds) in &cases {
+            let p = Program::new(
+                vec![MaskOp::Pred {
+                    pred: *pred,
+                    under: Some(Operand::Plane(0)),
+                    dst: 0,
+                }],
+                Terminal::Count {
+                    mask: Operand::Scratch(0),
+                },
+            );
+            let want = (0..n).filter(|&r| present(&plane, r) && holds(r)).count();
+            assert!(want > 0, "n={n} {pred:?}: vacuous");
+            let v = run_none(&f, &planes, &p, "strided under presence");
+            assert_eq!(v, Value::Count(want), "n={n} {pred:?}");
+        }
+    }
+}
+
+/// FAILS IF: presence held as a bit inside the record and tested in ONE
+/// 16-byte pass (`ndarray::simd::presence_in_record`) selects other rows than
+/// the field match under the equivalent resident presence plane.
+#[test]
+fn presence_in_record_equals_the_field_under_a_presence_plane() {
+    let n = 3 * TILE_ROWS + 37;
+    let mut f = Fixture::new(n, 509);
+    // The flag is bit 2 of byte 12 of the 16-byte view at +4 (record byte 16).
+    let mut plane = vec![0u64; words(n)];
+    for r in 0..n {
+        let at = r * RECORD_STRIDE + 4 + 12;
+        if r % 3 != 0 {
+            f.bytes[at] |= 1 << 2;
+            plane[r / 64] |= 1 << (r % 64);
+        } else {
+            f.bytes[at] &= !(1 << 2);
+        }
+    }
+    let masks: [&[u64]; 1] = [&plane];
+    let lanes = [LaneRef::Strided(f.facet_view())];
+    let planes = Planes {
+        n_rows: n,
+        masks: &masks,
+        lanes: &lanes,
+    };
+    let mut pattern = [0u8; 16];
+    let mut care = [0u8; 16];
+    pattern[0] = f.bytes[4];
+    care[0] = 0xF0;
+    let gated = Program::new(
+        vec![MaskOp::Pred {
+            pred: Pred::MatchFacet16Strided {
+                lane: 0,
+                pattern,
+                care,
+            },
+            under: Some(Operand::Plane(0)),
+            dst: 0,
+        }],
+        Terminal::Count {
+            mask: Operand::Scratch(0),
+        },
+    );
+    let (p1, c1) = ndarray::simd::presence_in_record(pattern, care, 12, 2);
+    let one_pass = Program::new(
+        vec![MaskOp::Pred {
+            pred: Pred::MatchFacet16Strided {
+                lane: 0,
+                pattern: p1,
+                care: c1,
+            },
+            under: None,
+            dst: 0,
+        }],
+        Terminal::Count {
+            mask: Operand::Scratch(0),
+        },
+    );
+    let a = run_none(&f, &planes, &gated, "field under plane");
+    let b = run_none(&f, &planes, &one_pass, "presence in record");
+    assert_eq!(a, b);
+    assert!(matches!(a, Value::Count(c) if c > 0), "vacuous fixture");
+    // Red twin: the flag at the wrong bit selects other rows.
+    let (pw, cw) = ndarray::simd::presence_in_record(pattern, care, 12, 5);
+    let wrong = Program::new(
+        vec![MaskOp::Pred {
+            pred: Pred::MatchFacet16Strided {
+                lane: 0,
+                pattern: pw,
+                care: cw,
+            },
+            under: None,
+            dst: 0,
+        }],
+        Terminal::Count {
+            mask: Operand::Scratch(0),
+        },
+    );
+    assert_ne!(run_none(&f, &planes, &wrong, "wrong bit"), a);
+}

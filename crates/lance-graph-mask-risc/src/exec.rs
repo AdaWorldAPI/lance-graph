@@ -23,23 +23,25 @@
 //! - **L5** exactly one materialiser: [`materialize_rows`].
 
 use ndarray::simd::{
-    blend_i32, eq_i32_to_mask, eq_i32_to_mask_under, eq_u32_strided_to_mask, eq_u32_to_mask,
-    eq_u32_to_mask_under, eq_u32_via_to_mask, eq_u8_to_mask, ge_i32_to_mask, ge_i32_to_mask_under,
-    gt_i32_to_mask, gt_i32_to_mask_under, le_i32_to_mask, le_i32_to_mask_under, lt_i32_to_mask,
-    lt_i32_to_mask_under, mask_all, mask_and, mask_and_assign, mask_andnot, mask_andnot_assign,
-    mask_any, mask_gather_u32, mask_gather_u32_under, mask_not, mask_not_assign, mask_or,
-    mask_or_assign, mask_scatter_or_u32, mask_set_range, mask_xor, mask_xor_assign,
-    masked_argmax_i32, masked_argmin_i32, masked_group_count_u32, masked_group_count_u32_pair,
-    masked_group_count_u32_via, masked_group_cross_power_sums_i32,
-    masked_group_cross_power_sums_i32_pair, masked_group_cross_power_sums_i32_via,
-    masked_group_max_i32, masked_group_max_i32_pair, masked_group_max_i32_via,
-    masked_group_min_i32, masked_group_min_i32_pair, masked_group_min_i32_via,
-    masked_group_power_sums_i32, masked_group_power_sums_i32_pair, masked_group_power_sums_i32_via,
-    masked_group_sum_i32, masked_group_sum_i32_via, masked_group_sum_sym_i32,
-    masked_group_sum_sym_i32_pair, masked_group_sum_sym_i32_via, masked_key_run_count_u32,
-    masked_max_i32, masked_min_i32, masked_strided_group_sum, masked_sum_i32, ne_i32_to_mask,
-    ne_i32_to_mask_under, ne_u32_to_mask, ne_u32_to_mask_under, ne_u8_to_mask, popcount_batch_u64,
-    ternary_match_strided16_to_mask, ternary_match_strided_to_mask, ternary_match_u32_to_mask,
+    blend_i32, eq_i32_to_mask, eq_i32_to_mask_under, eq_u32_strided_to_mask,
+    eq_u32_strided_to_mask_under, eq_u32_to_mask, eq_u32_to_mask_under, eq_u32_via_to_mask,
+    eq_u8_to_mask, ge_i32_to_mask, ge_i32_to_mask_under, gt_i32_to_mask, gt_i32_to_mask_under,
+    le_i32_to_mask, le_i32_to_mask_under, lt_i32_to_mask, lt_i32_to_mask_under, mask_all, mask_and,
+    mask_and_assign, mask_andnot, mask_andnot_assign, mask_any, mask_gather_u32,
+    mask_gather_u32_under, mask_not, mask_not_assign, mask_or, mask_or_assign, mask_scatter_or_u32,
+    mask_set_range, mask_xor, mask_xor_assign, masked_argmax_i32, masked_argmin_i32,
+    masked_group_count_u32, masked_group_count_u32_pair, masked_group_count_u32_via,
+    masked_group_cross_power_sums_i32, masked_group_cross_power_sums_i32_pair,
+    masked_group_cross_power_sums_i32_via, masked_group_max_i32, masked_group_max_i32_pair,
+    masked_group_max_i32_via, masked_group_min_i32, masked_group_min_i32_pair,
+    masked_group_min_i32_via, masked_group_power_sums_i32, masked_group_power_sums_i32_pair,
+    masked_group_power_sums_i32_via, masked_group_sum_i32, masked_group_sum_i32_via,
+    masked_group_sum_sym_i32, masked_group_sum_sym_i32_pair, masked_group_sum_sym_i32_via,
+    masked_key_run_count_u32, masked_max_i32, masked_min_i32, masked_strided_group_sum,
+    masked_sum_i32, ne_i32_to_mask, ne_i32_to_mask_under, ne_u32_to_mask, ne_u32_to_mask_under,
+    ne_u8_to_mask, popcount_batch_u64, ternary_match_strided16_to_mask,
+    ternary_match_strided16_to_mask_under, ternary_match_strided_to_mask,
+    ternary_match_strided_to_mask_under, ternary_match_u32_to_mask,
     ternary_match_u32_to_mask_under, ternary_match_u64_to_mask, ternary_match_u64_to_mask_under,
     CrossPowerSums, KeyRunCarry, PowerSums,
 };
@@ -692,21 +694,28 @@ fn run_pred<'a>(
                 mask_and_assign(dst, read(planes, s, u, t));
             }
         }
-        // No `_under` twin exists for any strided kernel — gated exactly like
-        // `EqU32Via` and `Range` above: the ungated read first, then one AND
-        // over the tile.
+        // The strided readers have gated twins in `ndarray::simd_presence`
+        // (the PRESENCE STRIDE pattern): with a gate, a record is read only
+        // inside a 64-row word whose gate word is live, so the cost follows
+        // the plane's live words, as for the contiguous `_under` kernels.
+        // Without a gate the ungated reader runs. `!=` keeps the ungated read
+        // and the AND: its complement must not be taken over gated-out rows.
         (Pred::EqU32Strided { lane, v }, under) => {
             if let Some(sv) = lane_strided(planes, lane) {
-                eq_u32_strided_to_mask(
-                    sv.bytes,
-                    strided_tile_offset(&sv, t),
-                    sv.stride,
-                    t.rows,
-                    v,
-                    dst,
-                );
-            }
-            if let Some(u) = under {
+                let off = strided_tile_offset(&sv, t);
+                match under {
+                    Some(u) => eq_u32_strided_to_mask_under(
+                        sv.bytes,
+                        off,
+                        sv.stride,
+                        t.rows,
+                        v,
+                        read(planes, s, u, t),
+                        dst,
+                    ),
+                    None => eq_u32_strided_to_mask(sv.bytes, off, sv.stride, t.rows, v, dst),
+                }
+            } else if let Some(u) = under {
                 mask_and_assign(dst, read(planes, s, u, t));
             }
         }
@@ -739,17 +748,23 @@ fn run_pred<'a>(
             under,
         ) => {
             if let Some(sv) = lane_strided(planes, lane) {
-                ternary_match_strided_to_mask(
-                    sv.bytes,
-                    strided_tile_offset(&sv, t),
-                    sv.stride,
-                    t.rows,
-                    &pattern,
-                    &care,
-                    dst,
-                );
-            }
-            if let Some(u) = under {
+                let off = strided_tile_offset(&sv, t);
+                match under {
+                    Some(u) => ternary_match_strided_to_mask_under(
+                        sv.bytes,
+                        off,
+                        sv.stride,
+                        t.rows,
+                        &pattern,
+                        &care,
+                        read(planes, s, u, t),
+                        dst,
+                    ),
+                    None => ternary_match_strided_to_mask(
+                        sv.bytes, off, sv.stride, t.rows, &pattern, &care, dst,
+                    ),
+                }
+            } else if let Some(u) = under {
                 mask_and_assign(dst, read(planes, s, u, t));
             }
         }
@@ -762,17 +777,23 @@ fn run_pred<'a>(
             under,
         ) => {
             if let Some(sv) = lane_strided(planes, lane) {
-                ternary_match_strided16_to_mask(
-                    sv.bytes,
-                    strided_tile_offset(&sv, t),
-                    sv.stride,
-                    t.rows,
-                    &pattern,
-                    &care,
-                    dst,
-                );
-            }
-            if let Some(u) = under {
+                let off = strided_tile_offset(&sv, t);
+                match under {
+                    Some(u) => ternary_match_strided16_to_mask_under(
+                        sv.bytes,
+                        off,
+                        sv.stride,
+                        t.rows,
+                        &pattern,
+                        &care,
+                        read(planes, s, u, t),
+                        dst,
+                    ),
+                    None => ternary_match_strided16_to_mask(
+                        sv.bytes, off, sv.stride, t.rows, &pattern, &care, dst,
+                    ),
+                }
+            } else if let Some(u) = under {
                 mask_and_assign(dst, read(planes, s, u, t));
             }
         }
