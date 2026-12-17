@@ -855,6 +855,10 @@ Rows 4–7 match the review's table. My independent reproduction, written from t
 - Artifacts (scratch): `sdxl/recal.log`, `sdxl/hold_{twin,coded,recal}.out`, `sdxl/scripts/codec9_recal.py`, `sdxl/dump_hold/`.
 
 **Residue between ops: wide accumulator and 256:256 on the coded Blendshape lane** (2026-12-17; MEASURED, scratch only):
+- **CORRECTION (2026-12-17, later the same day): the "256:256" arm below is NOT the #1336 reading, and the wide accumulator is a width measurement.**
+  - #1336 (`palette_perturbation`, SHIPPED): `PairAddress = (a<<8)|b` is the address of a read into one 256×256×u8 law, whose output is one Palette256 byte. Tenant 19 (SHIPPED layout): "two separate bytes, never one widened u16". This entry's #1336 / #1337 section, answer 5: decoding `centroid(coarse) + residue` as one value "is exactly the widening tenant 19 forbids; it was withdrawn".
+  - The arm below decoded each pair as `K[a] + n/255 · width`: one reconstructed 16-bit scalar per value, the withdrawn reading under a new name. Its two rows (5.0 % uniform, 10.1 % quantile) measure a widened scalar, not 256:256 as #1336 defines it. They are relabelled in the table; the numbers stay as measured.
+  - Carrying R residue bits between ops is a wider scalar too: the "how many bits does one reconstructed scalar need" census that the verdict of the #1336 / #1337 section calls the wrong abstraction. What stands as a measurement: one needle per op loses most of the accuracy, and a wider scalar recovers it. What it does not show: whether the #1336 route (keep the two bytes as addresses; a law read produces the next byte) recovers it. That is unmeasured.
 - **Correction first: a scale bug in the lane's dump mode** (VERIFIED-IN-CODE, `probes/codec9_e2e.py:223-224`). With `DUMP` set, the 1/255 score scale is set on the output and its direct positional source only. The LOGISTIC that computes the score (op 179) keeps its calibrated scale (max ≈ 0.86), and the RESHAPE / STRIDED_SLICE after it relabel those needles at 1/255. Found by a float-mode run of the emulation: every value op matched the oracle except those two positional ops, off by 16 %.
   - Every coded-lane figure taken in dump mode carries it, but its size is the gap between the LOGISTIC's calibrated max and 1.0, so it depends on the calibration set (MEASURED, `sdxl/scripts/logistic_max.py`): fixture rows 0–32 (P3) give max 0.9742, a 2.6 % inflation; SDXL clips 00–03 (recalibration) give 0.8588, a 14.1 % inflation.
   - Re-run with the original code on the recalibration split: 35.7 % off by more than 2, MSE 157 (reproduces the table). With the scale set along the whole chain back to op 179: **33.0 %, MSE 82, bias +0.55**.
@@ -881,23 +885,24 @@ Rows 4–7 match the review's table. My independent reproduction, written from t
   | wide R = 8, interp | 30.8 % | 4.6 % | 1.05 |
   | wide R = 16, interp | 31.0 % | 4.6 % | 1.05 |
   | wide R = 8, full table | 30.5 % | 4.3 % | 1.02 |
-  | 256:256 archetype:needle, uniform knots | 31.9 % | 5.0 % | 1.25 |
-  | 256:256 archetype:needle, quantile knots | 34.6 % | 10.1 % | 6.1 |
+  | widened scalar `K[a] + n/255 · width` (labelled "256:256"; NOT the #1336 pair), uniform knots | 31.9 % | 5.0 % | 1.25 |
+  | the same widened scalar, quantile knots | 34.6 % | 10.1 % | 6.1 |
   | wide R = 4, 12-bit weights | 20.9 % | 1.2 % | 0.42 |
   | wide R = 16, 12-bit weights | 8.3 % | 0.00 % | 0.087 |
   | wide R = 16, 16-bit weights | 4.6 % | 0.00 % | 0.046 |
 
-- **256:256** (`sdxl/scripts/wide_arch.py`): each value is two bytes, an archetype cell of 257 knots and a needle inside the cell (the `u8:u8` rail); nonlinear ops read F at the knots plus the needle times the cell's slope. Uniform knots over ±1.25 max|x| of calibration: 25 values outside the knots. Quantile knots: 3,370 outside, and the sparse tail cells are too wide to interpolate a LOGISTIC across.
+- **The "256:256" arm** (`sdxl/scripts/wide_arch.py`; see the correction above: a widened scalar, not the #1336 pair): each value is stored as two bytes, a cell of 257 knots and a position inside the cell, but decoded into one value `K[a] + n/255 · width` before every op; nonlinear ops read F at the knots plus the position times the cell's slope. Uniform knots over ±1.25 max|x| of calibration: 25 values outside the knots. Quantile knots: 3,370 outside, and the sparse tail cells are too wide to interpolate a LOGISTIC across.
 - **Reading:**
-  - The needle's missing residue is the main loss: about 4 residue bits take the lane from 33 % to 5.7 %; past R = 8 nothing changes.
+  - As a width measurement: one needle per op is the main loss; a scalar about 4 bits wider takes the lane from 33 % to 5.7 %; past R = 8 nothing changes.
   - LUT9 stays usable with the residue: interpolating the row by the residue is within 0.3 points of a full-width table.
-  - 256:256 with uniform knots matches the wide accumulator in two bytes per value; placing the knots at data quantiles is worse.
+  - The widened 16-bit scalar with uniform knots behaves like the wide accumulator; with quantile knots it is worse. Neither says anything about the #1336 pair reading.
   - With residue in place, the 9-bit weights set the floor (4.6 %); 12-bit weights reach 0.00 %, and R = 4 with 12-bit weights (1.2 %) is below the twin.
 - Artifacts (scratch): `sdxl/wide_{fixed,orig}.out`, `sdxl/arch_{uniform,quantile}.out`, `sdxl/scripts/wide_{acc,arch,debug}.py`, `sdxl/scripts/logistic_max.py`, `{sdxl,twin}/p3_fold_fixed.out`, `{sdxl,twin}/p3_fixed.log`; the pre-fix dumps are kept as `*_scalebug`.
 - Frame sizes: every Face Synthetics and SDXL clip frame is 480 × 360, so myth #16's resampler tie fix (fractional shrink factors) does not touch P1–P3 here.
 
 **OPEN:**
-- Composition of the residue with the 9-bit weight floor: which weight width and residue width meet the twin at least cost.
+- The #1336 route on the Blendshape lane: which law each op reads its pair through, checked against `palette_perturbation.rs` before any code; then whether keeping pairs as addresses recovers what the per-op needle loses.
+- Composition of the residue with the 9-bit weight floor (a width measurement, labelled as such): which weight width and residue width meet the twin at least cost.
 - The R = 0 equivalence control (11.8 % of needles differ).
 - Frozen-graph gain-curve test with simultaneous lower bounds through h = 13, on graphs large enough to reach it.
 - Twin run on the WIDER clips with MediaPipe references; longer stable segments.
