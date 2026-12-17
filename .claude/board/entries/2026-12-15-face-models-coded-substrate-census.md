@@ -742,6 +742,15 @@ Rows 4–7 match the review's table. My independent reproduction, written from t
   - Clips 03 and 06 re-detect mid-motion, so on these synthetic faces G4's fixed detector-schedule assertion would not hold. This is a fixture difference, not a claim about myth.
 - Artifacts: `twin/twin_lag.tsv`, `twin/lag_profile.out`, `twin/scripts/clips.py`.
 
+**Synergies with myth #15** ("G4 admission: licensed fixtures", head `fe64fc22d`, open; read in full):
+- **Licence:** #15 rejects Microsoft Face Synthetics as non-commercial (Research Use of Data Agreement). Every face image used by this entry's detector and landmark probes and by the twin run is from that sample. Under #15's ruling they serve only as lab evidence, and admission evidence moves to SFHQ-T2I SDXL (dataset MIT; SDXL output unclaimed). This answers the Licence open point below, pending the SDXL `tiny-sample.zip`, which is not in this container.
+- **Schedule rule:** #15 replaces G4's fixed detector schedule with the G3 rule (the detector runs exactly when the previous frame left no face).
+  - On the twin clips here: 0 breaks on either side over 328 frames. The old fixed schedule fails 2 of 8 clips.
+  - The rule's reset points are the segment boundaries the weak-dependence estimator needs.
+- **Gap in the twin sensitivity:** both versions of `admission.rs` measure the twin only where Myth, MediaPipe and the twin all have a face. A presence disagreement between Myth and its twin therefore never registers. Here clip 06, frames 17–19, has three such frames.
+- **Max bound:** the max bound (≤ 2 × twin max) inherits single control-flow events. Here one schedule shift gave 10.3 px, against 0.4–3.9 px elsewhere. The p95 bound is the informative one.
+- **Coded lanes:** #15's sensitivity-relative bound is the natural yardstick for a coded `ExecutionPolicy` (#2421, #2424). It needs a needle-domain analogue for blendshapes, where #15 keeps an absolute 0.5. The paired-needle folds above can provide it.
+
 **OPEN:**
 - Frozen-graph gain-curve test with simultaneous lower bounds through h = 13, on graphs large enough to reach it.
 - Twin run on the WIDER clips with MediaPipe references; longer stable segments.
