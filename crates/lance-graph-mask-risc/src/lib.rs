@@ -166,6 +166,11 @@ pub use ir::{
 /// position list. The gated strided readers of the same module back
 /// [`Pred::EqU32Strided`], [`Pred::MatchFacetStrided`] and
 /// [`Pred::MatchFacet16Strided`] whenever they run `under` a plane.
+///
+/// A plane that is polarity rather than presence is never a gate on its own:
+/// for a Codec9 lane (`u8` magnitude `M` plus a `u64` polarity plane `P`),
+/// `P = 0` with `M != 0` is a present negative value, so present is
+/// `P ∨ M ≠ 0` and `under: Some(P)` alone would drop it.
 pub use ndarray::simd::{live_tiles, presence_in_record};
 pub use reference::{
     reference_execute, reference_execute_into, reference_execute_sel, reference_scratch,
