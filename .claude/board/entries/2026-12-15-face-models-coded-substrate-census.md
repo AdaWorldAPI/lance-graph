@@ -836,6 +836,24 @@ Rows 4–7 match the review's table. My independent reproduction, written from t
 - **Verdict:** on licensed faces the picture holds. Myth's own one-level sensitivity and an independent float implementation sit at 3.5–4.9 %, and the coded lane at 36 %. M4 stays parked.
 - Artifacts (scratch): `sdxl/lag_profile.out`, `sdxl/p12.out`, `sdxl/control.out`, `sdxl/p3_fold.out`, `sdxl/p3.log`, `sdxl/scripts/`.
 
+**The coded Blendshape lane recalibrated on SDXL frames** (2026-12-17; MEASURED, scratch only):
+- **Split:** per-tensor scales fitted on Myth's Blendshape inputs from SDXL clips 00–03 (150 present rows); measured on the held-out clips 04–07 (152 present rows). The engine (`codec9_e2e.py`) is unchanged; only the calibration rows differ. Every source is scored on exactly the same held-out rows (`collab.rs`).
+- **Held-out result, against Myth's oracle:**
+
+  | source | rows | MSE | \|d\| > 2 | bias |
+  |---|---|---|---|---|
+  | twin (one-level sensitivity) | 152 | 1.51 | 244 / 7,904 (3.1 %) | +0.02 |
+  | lane, fixture calibration | 152 | 163.3 | 2,991 / 7,904 (37.8 %) | +1.39 |
+  | lane, SDXL calibration | 142 | 154.4 | 2,649 / 7,384 (35.9 %) | +3.79 |
+
+- **What changed:**
+  - saturated table reads fell from 26 to 11 per row;
+  - chained output identity stayed at 42.9 % (43.7 % before);
+  - the input-centering SUB fell further in isolation (19.7 %, from 28 %);
+  - 10 held-out rows (clips 04 and 07) produced wide output needles and are excluded, counted. The clips 00–03 maxima do not cover clips 04–07.
+- **Reading:** recalibration moves the rate by about 2 points and roughly triples the upward bias. Calibration is not the lever. With saturation mostly gone, the residual error comes from rounding every op once into a u8 needle, which is the designed loss of a needle-only path (DECISION, 2026-12-16, above). The lane is still about 12× the twin's rate on the same rows. M4 stays parked.
+- Artifacts (scratch): `sdxl/recal.log`, `sdxl/hold_{twin,coded,recal}.out`, `sdxl/scripts/codec9_recal.py`, `sdxl/dump_hold/`.
+
 **OPEN:**
 - Frozen-graph gain-curve test with simultaneous lower bounds through h = 13, on graphs large enough to reach it.
 - Twin run on the WIDER clips with MediaPipe references; longer stable segments.
