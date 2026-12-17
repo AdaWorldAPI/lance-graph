@@ -750,6 +750,15 @@ Rows 4–7 match the review's table. My independent reproduction, written from t
 - **Gap in the twin sensitivity:** both versions of `admission.rs` measure the twin only where Myth, MediaPipe and the twin all have a face. A presence disagreement between Myth and its twin therefore never registers. Here clip 06, frames 17–19, has three such frames.
 - **Max bound:** the max bound (≤ 2 × twin max) inherits single control-flow events. Here one schedule shift gave 10.3 px, against 0.4–3.9 px elsewhere. The p95 bound is the informative one.
 - **Coded lanes:** #15's sensitivity-relative bound is the natural yardstick for a coded `ExecutionPolicy` (#2421, #2424). It needs a needle-domain analogue for blendshapes, where #15 keeps an absolute 0.5. The paired-needle folds above can provide it.
+- The two halves were posted on myth #15 (2026-12-17): the twin-run findings, then what #2424 brings to #15.
+
+**Plan for the coded lanes: what #15 brings to EXO-631** (#15 was written without reading this entry):
+1. **Fixtures:** rerun every face probe in this entry (detector, landmarks, Blendshape, twin) on SFHQ-T2I SDXL through `fixtures.py`. Face Synthetics results stay lab evidence only.
+2. **Many base samples:** the Blendshape evidence here is conditional on one base sample. #15's references give 68 IMAGE faces and 328 VIDEO frames with MediaPipe blendshapes. Fold their needles through the same paired cross power sums, which gives the multi-sample population the weak-dependence review requires before any coverage claim.
+3. **Time series:** the VIDEO clips, split at #15's G3 reset points, are the segments for the long-run variance (exact lag folds above). Report n, b and V̂ per segment, and withhold V̂ ≤ 0.
+4. **Noise yardstick:** judge coded divergence in needles against the oracle twin's needle divergence (54–113 of 416 needles per frame on the synthetic clips), never against zero.
+5. **Admission shape:** a coded lane runs through #15's harness as a new `ExecutionPolicy`. It is admitted only if its tracked p95 and max stay within #15's twin-relative bounds, and its blendshape needle residual passes the relative bound described above, alongside the closed-eye lid contrast.
+6. **Precision bar:** #15's SDXL IMAGE landmark max is 0.0756 px against MediaPipe. Today's coded landmark paths (1.3–12.6 % needle identity) are far from it. The landmark lane is the furthest from admission.
 
 **OPEN:**
 - Frozen-graph gain-curve test with simultaneous lower bounds through h = 13, on graphs large enough to reach it.
