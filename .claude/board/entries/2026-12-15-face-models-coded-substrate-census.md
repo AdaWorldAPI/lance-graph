@@ -667,6 +667,67 @@ The two tests disagree on a few pairs (for example 581 vs 579), so they are repo
 
 **OPEN:** why both coded paths collapse the lid response (on both closed-eye rows they push several near-silent coefficients high, e.g. 21, 17 and 36); whether the meter should be fitted on more than one base sample.
 
+## Weak dependence, Blendshape confidence and the EWA field's range (2026-12-17; MEASURED, scratch only)
+
+Review: EXO-631 "Weak dependence, Blendshape confidence and the range of an EWA field". Pins: lance-graph `b9d0dc82`, ndarray `5f85d089`, myth `3bfc9255` (its `blendshape-v2-bridge/` is byte-identical to `603d3fd`).
+
+**DECISION (review):**
+- Keep the long-run standard error as a separate output. NARS revision keeps c = w/(w + k), which stands for independently sourced evidence.
+- The factor 2/255 from JC quorum normalizes dispersion across an even number of lenses on one pair. Applied to a time average it has no coverage meaning. Here it is printed only as `c_diag`, a diagnostic; it is never a NARS confidence.
+- Four separate questions per coefficient:
+  - activity: f = ū/255, with SE_f;
+  - mean shift: d̄ = mean(y − x), with an interval;
+  - preservation of individual outputs: d², and the share of |d| > 2;
+  - field gain: per-frame paired MSE reduction at graph distance h.
+- Mean gate (illustrative, fixed window, normal approximation): |d̄| + 1.96·√(V̂_d/n) ≤ 2.55 codes. It assesses mean bias only. Repeated or 52 simultaneous decisions need a joint error budget. The deterministic HDR bucket bounds stay the exact early exit.
+
+**Jirak 2025:** b ≍ n^{1/4}/log n is a sufficient example only for a > 3. The O(n^{-1/2}) rate to the standard normal needs |σ² − σ_b²| = O(n^{-1/2}) (Cor. 2.4). The workspace rule cites Jirak 2016, whose rate n^{1−p/2} holds for 2 < p ≤ 3. JC's current noise check cancels by construction: the prefix contributes zero distance and the shared XOR mask cancels. It needs a bounded refresh process with known covariance, plus a matched independent control.
+
+**Exact lag arithmetic on ndarray folds** (`hdrprobe/src/bin/lag.rs`):
+- N_ℓ = n²C_ℓ − nS(A_ℓ + B_ℓ) + mS² from `masked_group_bounded_cross_power_sums_u8`, folded over aligned borrowed slices.
+- Residuals use C_dd = C_yy − C_yx − C_xy + C_xx: four aligned folds per lag, no residual buffer.
+- 42,642 / 42,642 equal to direct integer centering. It is the same enumeration as the review's `exo631_checks.py` (y over {0, 1, 255}ⁿ, n = 2…7, with and without x).
+- The review's script also reproduces here end to end: the controls, the DAV depths, the JC path CVs (h = 10: 0.879991) and the ring table to four decimals.
+
+**Controls (match the review):**
+- Alternating 0/2, n = 10,000, b = 1: V̂ = −0.9998, so the result is withheld, not clamped.
+- 9/11 against the same scores +20, n = 100, b = 0: both give V = 1 and the same diagnostic index 0.999216. The paired V_d = 0 with a bias of 20 codes (0.07843) is an exact observed discrepancy, and the mean gate fails.
+
+**Bandwidth sensitivity:** refresh process ρ = 0.9 on codes 100/102, n = 10,000; population long-run variance 19, marginal 1.
+
+| b | 0 | 1 | 2 | 5 | 10 | 20 | 40 | 80 |
+|---|---|---|---|---|---|---|---|---|
+| V̂ | 1.00 | 2.79 | 4.40 | 8.23 | 12.24 | 15.49 | 15.72 | 13.62 |
+
+The literal bandwidth gives b = 1 and recovers 2.79 of 19, an SE understated by about 2.6×.
+
+**Fixture readouts:** the 32 perturbation rows, conditional on one base sample, at b = 0 because the row order has no temporal meaning. The lid contrast stays in the section above. Per-coefficient table: `exo631/lag.out`.
+
+| path | mean gate passes | V_d = 0, interval withheld | notes |
+|---|---|---|---|
+| #2421 exact sums | 20 / 52 | 9 (all exact zero discrepancy) | coef 47 passes on mean (d̄ −0.06) with MSE 42 and 14 / 32 rows off by more than 2 codes |
+| CE64 tree | 14 / 52 | 7 | |
+
+The mean gate and output preservation are different questions, as the review says. A mean pass says nothing about individual outputs.
+
+**Masked ring check** (`closed_eyes.json`; 30 eyelid targets; one coarse/refined pair; geometry from the coarse mesh only):
+
+| h | coarse | equal | isotropic | anisotropic | anisotropic beats coarse |
+|---|---|---|---|---|---|
+| 1 | 21.334 | 3.230 | 2.481 | 2.316 | 30 / 30 |
+| 2 | 21.334 | 8.360 | 9.671 | 8.231 | 29 / 30 |
+| 3 | 21.334 | 13.522 | 18.167 | 17.465 | 22 / 30 |
+
+Rows 4–7 match the review's table. My independent reproduction, written from the prose description, matches only when the Gaussian weight carries 1/√det S. Without it, isotropic beats anisotropic at h = 1 (2.325 vs 2.523). The edge-length median must be taken per ring. The anisotropic advantage at h = 1 therefore depends on the kernel normalization, and any spec must name it.
+
+**Range (hypothesis only):** in the refresh model the gain is G(h) = ρ^{2h}. If the aperture values 1.45 / 1.55 / 1.65 were Fisher z values, a 10 % gain floor would give 10 / 12 / 15 hops. No mapping between these values and the DAV aperture has been established. The DAV floor 0.0025 at a = 0.62 gives depth 12, a chosen probe setting. JC's sampled CVs (0.86–0.90 at h = 5…13) lie above the 0.45–0.65 band and inside the looser 1.75× path-dispersion criterion.
+
+**OPEN:**
+- Frozen-graph gain-curve test with simultaneous lower bounds through h = 13, on graphs large enough to reach it.
+- Myth #14 twin-run sensitivity by lag: not run here, it needs the myth video path.
+- Segmenting at gaps and resets; a coverage study on multi-clip stable segments.
+- Jirak–Wahl ellipse stability needs an independent perturbation bound x; the moments alone do not supply it.
+
 ## Open
 
 - **Domain:** Palette256 / LUT8 / LUT9 Codec9 is mandatory (operator, 2026-12-15). Still open:
