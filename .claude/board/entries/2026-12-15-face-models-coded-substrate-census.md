@@ -814,6 +814,28 @@ Rows 4–7 match the review's table. My independent reproduction, written from t
 
   Against P3: on the same metric, an independent float implementation (MediaPipe) is 3.5 % (VIDEO) and 0 % (IMAGE) from Myth, and the twin is 4.9 %. The exact-sums coded lane is 34.8 %, about 10× further. M4 stays parked.
 
+**Twin probe and P1–P3 rerun on SFHQ-T2I SDXL (licensed fixtures)** (2026-12-17; MEASURED, scratch only; no face data committed):
+- **Fixtures:** `tiny-sample.zip` from the HF mirror `bitmind/SyntheticFacesHighQuality-T2I` (48,592,609 bytes, sha256 `d0f25d45…a1488`), through myth #15's `fixtures.py` (rev `aeb7fe7`, read in full): 69 SDXL images.
+- **Clips:** #15's `reference.py` `clip_frame` and selection rule (landmark bounding box of the photo; frame 0 must show a face; first 8 in manifest order). MediaPipe can't run here (no libEGL), so Myth's IMAGE-mode landmarks frame the clips. The clips therefore differ in pixels from the myth session's MediaPipe-framed SDXL clips.
+- **Cross-check against #15:** Myth finds a face on 68 / 69 photos, the same count #15 reports for MediaPipe.
+- **Twin lag profile** (8 clips × 41 frames):
+  - Divergence on motion frames 1–29: 0.05–0.18 px mean, no trend in lag. 61–151 of 416 needles differ per frame, up to 158 codes on one coefficient at frame 27.
+  - 0 presence splits and 0 diverged detector frames, so the clip 06 control-flow event on Face Synthetics does not recur here, matching the myth session's SDXL result.
+  - Clip 00 loses the face at return frames 33–34 on both sides, with re-detection exactly there.
+  - Every return frame is bit-identical.
+- **P1/P2, Myth vs twin** (302 jointly present rows, 34 joint segments; stay-silent control 0 everywhere):
+  - bias +0.009, MSE 7.55; 739 of 15,704 needles off by more than 2 (4.71 %); 2,932 differ at all.
+  - The myth session's MediaPipe-framed SDXL clips gave 4.88 % and 2,936: close agreement across independent framings.
+  - The higher MSE comes from one coefficient: coefficient 12 at MSE 84.7, with a single 158-code event.
+  - V̂ again rises with b in most motion segments (for example clip 04, 55 → 151).
+- **P3, the #2421 exact-sums lane** (calibration frozen on the fixture):
+  - isolated 14 / 117 ops within budget; input-centering SUB 28 %; 7,897 saturated reads; no wide output needles;
+  - against Myth's oracle: bias +1.09, MSE 158.8, 5,636 of 15,704 needles off by more than 2 (35.9 %);
+  - that is 7.6× the twin's rate and 21× its MSE, and about 10× MediaPipe's 3.5 %;
+  - sanity: the f64 reference needles equal Myth's oracle needles on all but 4.
+- **Verdict:** on licensed faces the picture holds. Myth's own one-level sensitivity and an independent float implementation sit at 3.5–4.9 %, and the coded lane at 36 %. M4 stays parked.
+- Artifacts (scratch): `sdxl/lag_profile.out`, `sdxl/p12.out`, `sdxl/control.out`, `sdxl/p3_fold.out`, `sdxl/p3.log`, `sdxl/scripts/`.
+
 **OPEN:**
 - Frozen-graph gain-curve test with simultaneous lower bounds through h = 13, on graphs large enough to reach it.
 - Twin run on the WIDER clips with MediaPipe references; longer stable segments.
