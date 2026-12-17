@@ -854,7 +854,43 @@ Rows 4–7 match the review's table. My independent reproduction, written from t
 - **Reading:** recalibration moves the rate by about 2 points and roughly triples the upward bias. Calibration is not the lever. With saturation mostly gone, the residual error comes from rounding every op once into a u8 needle, which is the designed loss of a needle-only path (DECISION, 2026-12-16, above). The lane is still about 12× the twin's rate on the same rows. M4 stays parked.
 - Artifacts (scratch): `sdxl/recal.log`, `sdxl/hold_{twin,coded,recal}.out`, `sdxl/scripts/codec9_recal.py`, `sdxl/dump_hold/`.
 
+**Residue between ops: wide accumulator and 256:256 on the coded Blendshape lane** (2026-12-17; MEASURED, scratch only):
+- **Correction first: a scale bug in the lane's dump mode** (VERIFIED-IN-CODE, `probes/codec9_e2e.py:223-224`). With `DUMP` set, the 1/255 score scale is set on the output and its direct positional source only. The LOGISTIC that computes the score (op 179) keeps its calibrated scale (max ≈ 0.86), and the RESHAPE / STRIDED_SLICE after it relabel those needles at 1/255. Found by a float-mode run of the emulation: every value op matched the oracle except those two positional ops, off by 16 %.
+  - Every coded-lane figure taken in dump mode carries it: P3 on Face Synthetics and on SDXL (above) and the recalibration table just above.
+  - Re-run with the original code on the recalibration split: 35.7 % off by more than 2, MSE 157 (reproduces the table). With the scale set along the whole chain back to op 179: **33.0 %, MSE 82, bias +0.55**.
+  - The conclusion "calibration is not the lever" stands; the size of the gap to the twin was overstated.
+- **Method** (`sdxl/scripts/wide_acc.py`): same graph, same calibration (clips 00–03), same 152 held-out rows (clips 04–07), scored against the f64 oracle's needle u = round(255 · score). Each tensor travels as an integer at its needle scale / 2^R (R residue bits), no saturation. Linear ops (conv, mean, add, mul, div, PReLU, concat) are one rounding of the exact value. LOGISTIC / SQRT / RSQRT either read the LUT9 row at the needle plus linear interpolation by the residue (`interp`, integer only), or a full-width table (`full`). One rounding into the output needle at the end.
+- **Controls:**
+  - stay-silent: float weights, R = 16, `full`: **0.00 % differ** (all 133 ops match the oracle in float mode);
+  - equivalence: R = 0 with saturating reads vs the needle lane: aggregate 33.15 % vs 33.02 %, but 11.8 % of needles differ (mostly ±1). Probable cause: the interpolation clamps code +255 to the +254 row. Not resolved.
+- **Results** (held-out, 9-bit per-channel weights unless noted; twin on the same rows 3.1 %, MSE 1.51):
+
+  | lane | differ | \|d\| > 2 | MSE |
+  |---|---|---|---|
+  | needle after every op (scale fixed) | 55.1 % | 33.0 % | 82 |
+  | wide R = 2, interp | 41.7 % | 14.0 % | 5.9 |
+  | wide R = 4, interp | 32.7 % | 5.7 % | 1.37 |
+  | wide R = 8, interp | 30.8 % | 4.6 % | 1.05 |
+  | wide R = 16, interp | 31.0 % | 4.6 % | 1.05 |
+  | wide R = 8, full table | 30.5 % | 4.3 % | 1.02 |
+  | 256:256 archetype:needle, uniform knots | 31.9 % | 5.0 % | 1.25 |
+  | 256:256 archetype:needle, quantile knots | 34.6 % | 10.1 % | 6.1 |
+  | wide R = 4, 12-bit weights | 20.9 % | 1.2 % | 0.42 |
+  | wide R = 16, 12-bit weights | 8.3 % | 0.00 % | 0.087 |
+  | wide R = 16, 16-bit weights | 4.6 % | 0.00 % | 0.046 |
+
+- **256:256** (`sdxl/scripts/wide_arch.py`): each value is two bytes, an archetype cell of 257 knots and a needle inside the cell (the `u8:u8` rail); nonlinear ops read F at the knots plus the needle times the cell's slope. Uniform knots over ±1.25 max|x| of calibration: 25 values outside the knots. Quantile knots: 3,370 outside, and the sparse tail cells are too wide to interpolate a LOGISTIC across.
+- **Reading:**
+  - The needle's missing residue is the main loss: about 4 residue bits take the lane from 33 % to 5.7 %; past R = 8 nothing changes.
+  - LUT9 stays usable with the residue: interpolating the row by the residue is within 0.3 points of a full-width table.
+  - 256:256 with uniform knots matches the wide accumulator in two bytes per value; placing the knots at data quantiles is worse.
+  - With residue in place, the 9-bit weights set the floor (4.6 %); 12-bit weights reach 0.00 %, and R = 4 with 12-bit weights (1.2 %) is below the twin.
+- Artifacts (scratch): `sdxl/wide_{fixed,orig}.out`, `sdxl/arch_{uniform,quantile}.out`, `sdxl/scripts/wide_{acc,arch,debug}.py`.
+
 **OPEN:**
+- Fix the dump-mode scale chain in the lane itself and re-take P3 on both corpora.
+- Composition of the residue with the 9-bit weight floor: which weight width and residue width meet the twin at least cost.
+- The R = 0 equivalence control (11.8 % of needles differ).
 - Frozen-graph gain-curve test with simultaneous lower bounds through h = 13, on graphs large enough to reach it.
 - Twin run on the WIDER clips with MediaPipe references; longer stable segments.
 - Segmenting at gaps and resets; a coverage study on multi-clip stable segments.
