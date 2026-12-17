@@ -546,6 +546,280 @@ Positional ops are exact in every model.
 
 **OPEN:** how the face path carries the distribution between ops instead of collapsing each tensor to a needle, and where it may collapse (the consumer boundary).
 
+## CE64 register path and Blendshape f / c on ndarray's power sums (2026-12-17; MEASURED, scratch only)
+
+**Settled while designing it (operator, 2026-12-16/17):**
+- **Per element, a 256:256 pair.** The pair refers to CausalEdge64, read in full:
+  - `isa.rs`: `CausalEdge64` is an ISA register state, nothing travels. `forward` composes S, P and O through one 256×256 table each (`lhs·256 + rhs`), and the truth (f, c) through the instruction's own truth code.
+  - "The ISA does not interpret the payload bytes; the caller declares what they mean by the tables it passes"; the reasoning layer above the crate chooses operands, instruction and order.
+  - `docs/architecture/ce64-semantic-upper-half.md`: the whole register may be used, orientation and activation included. Bits 46..49 are activation, a signed i4 (+7 excitation … −8 inhibition), never an opcode.
+- **f and c belong at the Blendshape boundary:**
+  - f = how often the face shows evidence for a coefficient (squint, smirk, frown, …);
+  - c = from the spread (standard deviation);
+  - both may come from power sums.
+- **ndarray's u8 power sums** (`simd_masking_ops.rs`, VERIFIED-IN-CODE):
+  - `masked_group_bounded_power_sums_u8` (`:2937`) folds into a 16-byte register `[n, Σx, Σx², reserved]` per group, in 2¹⁶-row tiles proven overflow-free at compile time (`:2840`).
+  - `masked_code_counts_u8` + `code_power_sums_u8` (`:5987`, `:6096`) give n, Σx…Σx⁴, min and max exactly from the 256-bin histogram of the codes.
+  - `masked_group_bounded_cross_power_sums_u8` (`:3053`) adds Σxy.
+- myth #14, asked to be rebased, was already merged (2026-12-17 13:37 UTC, `3bfc9255`); myth has no open PRs.
+
+**The register path (`probes/ce64_tree.py`, a HYPOTHESIS mapping):**
+- **O and the activation sign:** O is the value needle (magnitude 0..255); the activation sign is excitation or inhibition (polarity). S and P are identity.
+- **Conv taps:** one MUL-law 256:256 read per tap, then a pairwise `synthesis`-style tree of ADD-law reads, each level in its own calibrated scale, then one read that folds in the bias. MEAN / SUM use the same tree.
+- **Weights:** one scale per weight tensor.
+- **Everything else:** as the needle engine above. f and c are held constant inside the network.
+
+| model | isolated: tree (#2421 exact integer sums) | chained at the outputs: tree (exact sums) |
+|---|---|---|
+| detector | conv median 27 % (75 %), depthwise 66 % (90 %) | 16 % / 37 % (38 % / 59 %) |
+| landmarks | conv median 25 % (75 %) | landmarks 1.3 % (12.6 %); 159,139 lanes saturated at table reads |
+| Blendshape | conv median 45 % (86 %), MEAN 60 % (85 %) | 37 % (43 %) |
+
+**Reading (tree):**
+- A tree of table reads rounds once per level, so it loses more than exact integer accumulation rounded once.
+- In the landmark model, the per-level scales calibrated on the calibration set saturate heavily on held-out faces.
+- As a numeric path this tree is worse than #2421's exact sums. The register mapping, not the tree, is what the f / c result below relies on.
+
+**Blendshape f / c (`lut9probe/src/bin/fc.rs`, on ndarray's kernels):**
+- **Setup:** 34 held-out rows × 52 coefficients, score needle u = round(255·score).
+- **Folds:** each path's needles go through `masked_group_bounded_power_sums_u8` (keyed by coefficient), the 256-bin `code_power_sums_u8` (a column selected by mask, nothing gathered), and `masked_group_bounded_cross_power_sums_u8` (reference × coded).
+- **Read at the boundary only:**
+  - f = Σu / (255 n);
+  - σ_u from n·Σu² − (Σu)², exact;
+  - c = 1 − 2σ_u / 255 (my provisional mapping, not ruled);
+  - r = Pearson(reference, coded).
+- **Can-fire:** the 256-bin path equals the register fold on 104 / 104 coefficient folds.
+
+| coded path | coefficients with \|Δf\| ≤ 0.01 | active coefficients (f_ref > 0.01) with \|Δf\| ≤ 0.01 | active with r ≥ 0.9 | max \|Δf\| | max \|Δc\| |
+|---|---|---|---|---|---|
+| #2421 exact integer sums | 38 / 52 | 19 / 32 | 17 / 32 | 0.059 (coefficient 1) | 0.365 (coefficient 21) |
+| CE64 tree | 33 / 52 | 16 / 32 | 14 / 32 | 0.047 (coefficient 37) | 0.325 (coefficient 21) |
+
+**Reading (f / c):**
+- f, the share of evidence, survives better than per-row identity: the mean absorbs much of the per-row noise.
+- c is where the coded paths fail. Several near-silent coefficients gain spread that the reference does not have:
+  - coefficient 21: σ_u 1.3 becomes 47.8 (rows 65 and 66 carry it; see the HDR section below);
+  - coefficients 44 / 45: σ roughly doubles.
+- Coefficients 1 and 2 lose spread: coefficient 1, σ 39.50 becomes 10.29; coefficient 2, σ 40.68 becomes 13.90. (Corrected 2026-12-17: this line first gave 39.5 → 10.3 for both.)
+- Low r marks the coefficients whose coded spread is noise: 21, 33, 38 and 17.
+
+**OPEN:**
+- The evidence threshold and the σ → c mapping (provisional here).
+- The register mapping (O value, S/P identity) is a hypothesis.
+- Which coded path is admitted: neither, on c.
+
+## HDR exposure and paired power sums for Blendshape (2026-12-17; MEASURED, scratch only)
+
+Spec: EXO-631 "HDR exposure and paired power sums for Blendshape". Probe: `hdrprobe/src/bin/hdr.rs` on ndarray `5f85d089`. It changes no production path and admits no coded model.
+
+**Setup:**
+- Fixture: myth `3bfc9255`, `blendshape-v2-oracle`. One base sample, 64 perturbations, then the same closed-eye mesh twice (row 65 coarse, row 66 refined lid).
+- x = oracle needle, u = round(255·score) of LiteRT f32. y = candidate needle (#2421 exact sums, or the CE64 tree).
+- Strata: rows 33–64, row 65, row 66. The exposure meter is fitted on oracle rows 0–32 and then frozen.
+- My f64 reference needles equal the LiteRT needles on all of rows 33–66.
+- LiteRT vs NumPy needles differ at two codes: row 47 / coefficient 41 (35 vs 36), as the spec found, and row 3 / coefficient 20 (145 vs 146), a calibration row.
+
+**Reproduction targets: all met exactly.**
+
+| check | result |
+|---|---|
+| threshold-popcount identity, Σuᵏ = Σₜ((t+1)ᵏ − tᵏ)·H(t), k = 1…4, against `code_power_sums_u8` | 104 / 104 per path; the 256-bin suffix counts equal the `gt_u8_to_mask` popcounts at every cut, 104 / 104 |
+| meters (levels 4, 6, 8, 12 quarter-σ; strict shade) | 15 / 52 coefficients with zero integer σ; 44 / 52 with repeated cuts on at least one side (low side 39, high side 22) |
+| early exit, 52 coarse/refined oracle pairs | 15 proven passes, 4 proven failures, 33 exact reads, which find 15 more failures |
+| negative control (rows 65 / 66 swapped on y) | histograms identical 52 / 52; 38 paired violations across 19 coefficients; equal signed shade hides 11 of those 19 |
+| full grid 52 × 256 × 256 | 183 passes, 864,092 failures, 2,543,597 unresolved; zero incorrect early decisions |
+
+The spec's examples hold: coefficient 1 puts both 107 and 33 in bucket [0, 180]; coefficient 9 proves failure from buckets [2, 18] and [174, 255].
+
+**Paired residual y − x** (`masked_group_bounded_cross_power_sums_u8` keyed by coefficient × stratum, then `checked_affine([1, 0, −1, 1], [0, 0]).y()`; code units; 0 missing pairs; scalar cross-check of every group's Σx, Σy, Σxy passed):
+
+| path | stratum | n | bias S/n | MSE Q/n | descriptive var | violations \|x − y\| > 2 | f64 gate failures \|y/255 − s\| > 0.01 |
+|---|---|---|---|---|---|---|---|
+| #2421 exact sums | 33–64 | 1664 | +1.090 | 36.69 | 35.50 | 581 | 579 |
+| | 65 | 52 | +14.58 | 4212.9 | 4000.4 | 32 | 32 |
+| | 66 | 52 | +9.58 | 5468.9 | 5377.2 | 33 | 32 |
+| CE64 tree | 33–64 | 1664 | +1.701 | 99.06 | 96.16 | 699 | 697 |
+| | 65 | 52 | +10.48 | 3719.6 | 3609.8 | 36 | 36 |
+| | 66 | 52 | +4.67 | 4949.6 | 4927.8 | 34 | 34 |
+
+The two tests disagree on a few pairs (for example 581 vs 579), so they are reported independently. Per-coefficient rows, including the sample variance for n > 1, are in `fc/hdr.out`.
+
+**Lid contrast (y66 − y65) − (x66 − x65):**
+- 19 coefficients have an oracle lid response |x66 − x65| > 2. The response keeps its sign on 10 of them on exact sums and 15 on the tree (a zero response counts as a flip).
+- The amplitude does not survive on either path:
+  - coefficient 1: −74 becomes −11 (exact sums) and −18 (tree);
+  - coefficient 9: +189 becomes 0 and +1;
+  - coefficient 10: +146 becomes +24 and 0.
+- Rows 65 and 66 dominate the error: their MSE is 115× and 149× that of the perturbation rows on exact sums, and 38× and 50× on the tree.
+
+**Coefficient 21:** the oracle spans 0–6 on rows 33–66. The large coded outliers are the two lid rows: 4 → 203 and 0 → 206 on exact sums, 4 → 201 and 0 → 163 on the tree. The only other violation is row 49, 6 → 9, on exact sums. On rows 33–64 coefficient 21 is nearly exact (MSE 0.47 and 0.56).
+
+**Early exit on the coded paths** (52 × 34 pairs, oracle vs candidate, same frozen meters):
+- exact sums: 502 pass, 67 fail, 1,199 unresolved; the exact reads find 579 more failures;
+- tree: 495 pass, 86 fail, 1,187 unresolved; the exact reads find 683 more failures;
+- zero incorrect early decisions on either path.
+
+**Reading:**
+- Everything above is conditional on one base sample: a perturbation response, plus one lid contrast. No coverage claim follows from 34 rows.
+- On the perturbation rows exact sums is closer (MSE 36.7 vs 99.1). On the lid rows both paths fail by the same order of magnitude.
+- The meter's buckets are coarse where σ is small. 15 coefficients have only two buckets, so most pairs need the exact read.
+- CE64 evidence law, kept separate as the spec asks: the proposed σ → c quality curve is dropped, and CE64 confidence stays an evidence weight. This supersedes the provisional c = 1 − 2σ_u/255 above.
+
+**OPEN:** why both coded paths collapse the lid response (on both closed-eye rows they push several near-silent coefficients high, e.g. 21, 17 and 36); whether the meter should be fitted on more than one base sample.
+
+## Weak dependence, Blendshape confidence and the EWA field's range (2026-12-17; MEASURED, scratch only)
+
+Review: EXO-631 "Weak dependence, Blendshape confidence and the range of an EWA field". Pins: lance-graph `b9d0dc82`, ndarray `5f85d089`, myth `3bfc9255` (its `blendshape-v2-bridge/` is byte-identical to `603d3fd`).
+
+**DECISION (review):**
+- Keep the long-run standard error as a separate output. NARS revision keeps c = w/(w + k), which stands for independently sourced evidence.
+- The factor 2/255 from JC quorum normalizes dispersion across an even number of lenses on one pair. Applied to a time average it has no coverage meaning. Here it is printed only as `c_diag`, a diagnostic; it is never a NARS confidence.
+- Four separate questions per coefficient:
+  - activity: f = ū/255, with SE_f;
+  - mean shift: d̄ = mean(y − x), with an interval;
+  - preservation of individual outputs: d², and the share of |d| > 2;
+  - field gain: per-frame paired MSE reduction at graph distance h.
+- Mean gate (illustrative, fixed window, normal approximation): |d̄| + 1.96·√(V̂_d/n) ≤ 2.55 codes. It assesses mean bias only. Repeated or 52 simultaneous decisions need a joint error budget. The deterministic HDR bucket bounds stay the exact early exit.
+
+**Jirak 2025:** b ≍ n^{1/4}/log n is a sufficient example only for a > 3. The O(n^{-1/2}) rate to the standard normal needs |σ² − σ_b²| = O(n^{-1/2}) (Cor. 2.4). The workspace rule cites Jirak 2016, whose rate n^{1−p/2} holds for 2 < p ≤ 3. JC's current noise check cancels by construction: the prefix contributes zero distance and the shared XOR mask cancels. It needs a bounded refresh process with known covariance, plus a matched independent control.
+
+**Exact lag arithmetic on ndarray folds** (`hdrprobe/src/bin/lag.rs`):
+- N_ℓ = n²C_ℓ − nS(A_ℓ + B_ℓ) + mS² from `masked_group_bounded_cross_power_sums_u8`, folded over aligned borrowed slices.
+- Residuals use C_dd = C_yy − C_yx − C_xy + C_xx: four aligned folds per lag, no residual buffer.
+- 42,642 / 42,642 equal to direct integer centering. It is the same enumeration as the review's `exo631_checks.py` (y over {0, 1, 255}ⁿ, n = 2…7, with and without x).
+- The review's script also reproduces here end to end: the controls, the DAV depths, the JC path CVs (h = 10: 0.879991) and the ring table to four decimals.
+
+**Controls (match the review):**
+- Alternating 0/2, n = 10,000, b = 1: V̂ = −0.9998, so the result is withheld, not clamped.
+- 9/11 against the same scores +20, n = 100, b = 0: both give V = 1 and the same diagnostic index 0.999216. The paired V_d = 0 with a bias of 20 codes (0.07843) is an exact observed discrepancy, and the mean gate fails.
+
+**Bandwidth sensitivity:** refresh process ρ = 0.9 on codes 100/102, n = 10,000; population long-run variance 19, marginal 1.
+
+| b | 0 | 1 | 2 | 5 | 10 | 20 | 40 | 80 |
+|---|---|---|---|---|---|---|---|---|
+| V̂ | 1.00 | 2.79 | 4.40 | 8.23 | 12.24 | 15.49 | 15.72 | 13.62 |
+
+The literal bandwidth gives b = 1 and recovers 2.79 of 19, an SE understated by about 2.6×.
+
+**Fixture readouts:** the 32 perturbation rows, conditional on one base sample, at b = 0 because the row order has no temporal meaning. The lid contrast stays in the section above. Per-coefficient table: `exo631/lag.out`.
+
+| path | mean gate passes | V_d = 0, interval withheld | notes |
+|---|---|---|---|
+| #2421 exact sums | 20 / 52 | 9 (all exact zero discrepancy) | coef 47 passes on mean (d̄ −0.06) with MSE 42 and 14 / 32 rows off by more than 2 codes |
+| CE64 tree | 14 / 52 | 7 | |
+
+The mean gate and output preservation are different questions, as the review says. A mean pass says nothing about individual outputs.
+
+**Masked ring check** (`closed_eyes.json`; 30 eyelid targets; one coarse/refined pair; geometry from the coarse mesh only):
+
+| h | coarse | equal | isotropic | anisotropic | anisotropic beats coarse |
+|---|---|---|---|---|---|
+| 1 | 21.334 | 3.230 | 2.481 | 2.316 | 30 / 30 |
+| 2 | 21.334 | 8.360 | 9.671 | 8.231 | 29 / 30 |
+| 3 | 21.334 | 13.522 | 18.167 | 17.465 | 22 / 30 |
+
+Rows 4–7 match the review's table. My independent reproduction, written from the prose description, matches only when the Gaussian weight carries 1/√det S. Without it, isotropic beats anisotropic at h = 1 (2.325 vs 2.523). The edge-length median must be taken per ring. The anisotropic advantage at h = 1 therefore depends on the kernel normalization, and any spec must name it.
+
+**Range (hypothesis only):** in the refresh model the gain is G(h) = ρ^{2h}. If the aperture values 1.45 / 1.55 / 1.65 were Fisher z values, a 10 % gain floor would give 10 / 12 / 15 hops. No mapping between these values and the DAV aperture has been established. The DAV floor 0.0025 at a = 0.62 gives depth 12, a chosen probe setting. JC's sampled CVs (0.86–0.90 at h = 5…13) lie above the 0.45–0.65 band and inside the looser 1.75× path-dispersion criterion.
+
+**Myth #14 twin run, as a lag profile** (2026-12-17; MEASURED, scratch only; sensitivity, not physical dependence):
+- **Setup:**
+  - myth `3bfc9255`, `detect_for_video`, oracle lane, through a scratch test (`twin_lag.rs`) in an extracted copy, never committed to myth.
+  - Two landmarkers per clip; the twin sees frame 0 one level brighter.
+  - Clips: `reference.py`'s own `clip_frame`, copied verbatim; 41 frames, with frames 30–32 blank.
+  - Source images: Face Synthetics 30–37, not WIDER, with the f64 detector box standing in for the annotation. No MediaPipe. Images stay in the scratchpad.
+- **The lag profile across 8 clips, with frame index = lag:**
+  - motion frames 1–29: mean landmark distance 0.04–0.13 px, with no trend in lag;
+  - 54–113 of the 8 × 52 blendshape needles differ per frame;
+  - max needle difference up to 46 codes at lag 2.
+  - Per clip, the mean at frame 29 against frame 0: clip 00 decays (0.25 → 0.014 px); clip 05 grows (0.19 → 0.44 px, peak 0.59).
+  - Without a reset, no clip returns to identity inside 29 frames.
+- **Control flow can diverge.** In clip 06 the original loses the face at frame 18, the twin at frame 17. The two re-detect one frame apart. At frame 20 they differ by 2.88 px mean and 10.3 px max, and by 78 codes on one blendshape. That is 20 frames after a one-level input change.
+- **Reset is exact.** On both sides a detector run restores bit-identity: clip 03 from frame 2, clip 06 from frame 22, and every clip on frames 33–40.
+- **Reading:**
+  - The tracking ROI carries frame 0's perturbation until the next detector run. Within a segment the effect does not decay over 29 frames, so no summable dependence can be read off this.
+  - Segments for any variance estimate must split at detector runs, as the review asks.
+  - Clips 03 and 06 re-detect mid-motion, so on these synthetic faces G4's fixed detector-schedule assertion would not hold. This is a fixture difference, not a claim about myth.
+- Artifacts: `twin/twin_lag.tsv`, `twin/lag_profile.out`, `twin/scripts/clips.py`.
+
+**Synergies with myth #15** ("G4 admission: licensed fixtures", head `fe64fc22d`, open; read in full):
+- **Licence:** #15 rejects Microsoft Face Synthetics as non-commercial (Research Use of Data Agreement). Every face image used by this entry's detector and landmark probes and by the twin run is from that sample. Under #15's ruling they serve only as lab evidence, and admission evidence moves to SFHQ-T2I SDXL (dataset MIT; SDXL output unclaimed). This answers the Licence open point below, pending the SDXL `tiny-sample.zip`, which is not in this container.
+- **Schedule rule:** #15 replaces G4's fixed detector schedule with the G3 rule (the detector runs exactly when the previous frame left no face).
+  - On the twin clips here: 0 breaks on either side over 328 frames. The old fixed schedule fails 2 of 8 clips.
+  - The rule's reset points are the segment boundaries the weak-dependence estimator needs.
+- **Gap in the twin sensitivity:** both versions of `admission.rs` measure the twin only where Myth, MediaPipe and the twin all have a face. A presence disagreement between Myth and its twin therefore never registers. Here clip 06, frames 17–19, has three such frames.
+- **Max bound:** the max bound (≤ 2 × twin max) inherits single control-flow events. Here one schedule shift gave 10.3 px, against 0.4–3.9 px elsewhere. The p95 bound is the informative one.
+- **Coded lanes:** #15's sensitivity-relative bound is the natural yardstick for a coded `ExecutionPolicy` (#2421, #2424). It needs a needle-domain analogue for blendshapes, where #15 keeps an absolute 0.5. The paired-needle folds above can provide it.
+- The two halves were posted on myth #15 (2026-12-17): the twin-run findings, then what #2424 brings to #15.
+
+**Plan for the coded lanes: what #15 brings to EXO-631** (#15 was written without reading this entry):
+1. **Fixtures:** rerun every face probe in this entry (detector, landmarks, Blendshape, twin) on SFHQ-T2I SDXL through `fixtures.py`. Face Synthetics results stay lab evidence only.
+2. **Many base samples:** the Blendshape evidence here is conditional on one base sample. #15's references give 68 IMAGE faces and 328 VIDEO frames with MediaPipe blendshapes. Fold their needles through the same paired cross power sums, which gives the multi-sample population the weak-dependence review requires before any coverage claim.
+3. **Time series:** the VIDEO clips, split at #15's G3 reset points, are the segments for the long-run variance (exact lag folds above). Report n, b and V̂ per segment, and withhold V̂ ≤ 0.
+4. **Noise yardstick:** judge coded divergence in needles against the oracle twin's needle divergence (54–113 of 416 needles per frame on the synthetic clips), never against zero.
+5. **Admission shape:** a coded lane runs through #15's harness as a new `ExecutionPolicy`. It is admitted only if its tracked p95 and max stay within #15's twin-relative bounds, and its blendshape needle residual passes the relative bound described above, alongside the closed-eye lid contrast.
+6. **Precision bar:** #15's SDXL IMAGE landmark max is 0.0756 px against MediaPipe. Today's coded landmark paths (1.3–12.6 % needle identity) are far from it. The landmark lane is the furthest from admission.
+
+**Collab probes P1–P3, lance-graph side** (2026-12-17; MEASURED, scratch only; Face Synthetics, so lab evidence only; the split was sent to the myth session as M1–M4):
+- **Data contract:**
+  - `rows.tsv` with segment ids per side (incremented at every detector run) and presence per source;
+  - `needles_<src>.u8`, [row][52], u = round_ties_even(255·clamp(score, 0, 1));
+  - Myth's exact Blendshape inputs (`gather_pixels` on the smoothed landmarks).
+  - Dumped by a scratch test in the myth copy and folded by one probe, `hdrprobe/src/bin/collab.rs`, on ndarray `5f85d089`.
+- **P1, the twin needle yardstick (Myth vs one-level twin, 296 jointly present rows):**
+  - n 15,392 needles; bias −0.008; MSE 3.99 codes²; 416 needles off by more than 2 (2.7 %); 2,290 differ at all, equal to the first twin run's count.
+  - The largest per-coefficient MSE is 22.0 (coefficient 14).
+- **P2, per segment:**
+  - 3 presence disagreements, exactly clip 06 frames 17–19 (can-fire), and none elsewhere.
+  - Every return segment is all zero, with V̂ withheld (stay-silent).
+  - In the motion segments, V̂ of the per-frame differing-needle count roughly doubles from b = 0 to b = 2 (for example 39 → 90 and 10 → 22). The divergence is positively autocorrelated, so the effective n is below the frame count.
+- **P3, the #2421 exact-sums lane on Myth's video inputs** (calibration frozen on fixture rows 0–32, 298 present rows):
+  - **Sanity:** the f64 reference needles equal Myth's oracle needles on all but 2 of 15,496.
+  - **Calibration transfer:** isolated accuracy 8 / 117 value ops (17 / 117 on the fixture); the input-centering SUB is at 28 %; 12,088 saturated table reads.
+  - **Output:** chained identity 43.6 %; one output needle escaped wide (258), so that row is excluded and counted.
+  - **Against Myth's oracle:** bias +0.95, MSE 116.5, 5,373 of 15,444 needles off by more than 2 (34.8 %).
+  - **Against the twin yardstick:** 13× the rate of needles off by more than 2 and 29× the MSE. The coded lane also differs on return segments, where the twin is exactly zero.
+  - **Stay-silent control:** Myth against itself gives 0 everywhere.
+  - **Verdict:** the exact-sums Blendshape lane fails a twin-relative bound by more than an order of magnitude. Calibration does not transfer from the one-sample fixture to the video coordinate range.
+- Artifacts: `twin/dump/`, `twin/p12.out`, `twin/p3_fold.out`, `twin/p3_control.out`, `twin/p3.log`, `twin/scripts/codec9_video.py`.
+
+**Myth side, as reported by the myth session** (myth #15 commit `42f8213`; their measurements, not re-run here):
+- **M1:** `oracle_lane.rs::blendshape_stage_keeps_the_closed_eye_lid_contrast` runs in CI and accepts any Blendshape stage.
+  - It asserts the lid deltas from this entry (coefficients 1 −74, 2 −62, 9 +189, 10 +146, 44 +18, 45 +25), reproduced exactly from LiteRT needles.
+  - The oracle lane passes 19 / 19 responsive coefficients; scores × 0.1 fail 19 / 19.
+- **M2:** `admission.rs` VIDEO.
+  - Every detector frame is held to < 0.05 px against MediaPipe.
+  - Tracked frames are bounded relative to the twin's opening-motion sensitivity, counting only frames where Myth and the twin share detector history.
+  - Presence splits and diverged frames are reported, not asserted: 0 and 0 on WIDER and SDXL. The clip 06 divergence here was specific to Face Synthetics.
+  - Ratios to the sensitivity (p95, max): WIDER 0.66, 1.03; SDXL 0.63, 1.22.
+  - Per segment on SDXL, Myth-vs-MediaPipe p95 is at or below the twin's p95 in every opening-motion segment.
+- **M3:** this entry's `collab.rs`, run by the myth session on SFHQ-T2I SDXL with MediaPipe 1.4.0 references (myth #15 `aeb7fe7` for the dump contract; only aggregates were returned; ndarray `5f85d089`, rustc 1.100.1). Stay-silent control (Myth vs Myth): 0 everywhere.
+
+  VIDEO, 8 clips × 41 frames, 302 jointly present rows (15,704 needles), 0 presence disagreements:
+
+  | pair | bias | MSE | \|d\| > 2 | differ |
+  |---|---|---|---|---|
+  | Myth vs MediaPipe | +0.024 | 4.168 | 549 (3.50 %) | 2,686 (17.1 %) |
+  | Myth vs twin | +0.044 | 5.509 | 767 (4.88 %) | 2,936 (18.7 %) |
+
+  - **The needle-domain blendshape bound:** MediaPipe ÷ twin gives MSE 0.757, |d| > 2 0.716 and differ 0.915. Myth's gap to MediaPipe is inside its own one-level sensitivity, consistent with #15's landmark ratios on the same clips (p95 0.63, max 1.22).
+  - **No outlier coefficient:** the largest per-coefficient MSEs against MediaPipe (coefficients 20, 1, 18, 40, 14; 17–30) match the twin's on the same coefficients (16–32).
+  - **Per segment:** clip 00's opening carries most of it (376 vs MediaPipe, 443 vs twin). Return segments are 0 against the twin (exact reset) but small and nonzero against MediaPipe (21, 4, 0, 0, 0, 0, 13, 0).
+  - **Autocorrelation:** V̂ rises from b = 0 to b = 2 in most motion segments (clip 00 vs MediaPipe 52.8 → 176.7), as P2 found here.
+
+  IMAGE, 68 independent faces (3,536 needles):
+  - Myth vs MediaPipe: bias +0.0003, MSE 0.0054, 0 needles off by more than 2, 19 differ by one code (0.54 %).
+  - Landmark divergence max 0.0756 px.
+  - No coefficient's mean moves by more than 0.03 codes across independent faces: the first population result (P5).
+
+  Against P3: on the same metric, an independent float implementation (MediaPipe) is 3.5 % (VIDEO) and 0 % (IMAGE) from Myth, and the twin is 4.9 %. The exact-sums coded lane is 34.8 %, about 10× further. M4 stays parked.
+
+**OPEN:**
+- Frozen-graph gain-curve test with simultaneous lower bounds through h = 13, on graphs large enough to reach it.
+- Twin run on the WIDER clips with MediaPipe references; longer stable segments.
+- Segmenting at gaps and resets; a coverage study on multi-clip stable segments.
+- Jirak–Wahl ellipse stability needs an independent perturbation bound x; the moments alone do not supply it.
+
 ## Open
 
 - **Domain:** Palette256 / LUT8 / LUT9 Codec9 is mandatory (operator, 2026-12-15). Still open:
