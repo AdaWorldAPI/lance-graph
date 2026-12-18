@@ -100,11 +100,6 @@ stage **only when a separate presence condition is true**.
 > implementation divergence; this ruling governs. Inventory:
 > `2026-12-13-ce64-46-52-legacy-reader-inventory.md`.
 
-> ⊘ **2026-12-18 (operator decision):** the presence condition lives in the
-> maturation field's presence-stride plane. `CausalEdge64::maturation(present)`
-> reads the stage only under it; the ISA-LEGACY reader is
-> `CausalEdge64::isa_legacy_opcode`. Remaining sites: the ISSUES row.
-
 ## 4. ACTION-GATE — option A, fail closed
 
 **DECISION:** `commit_via` is the only authoritative commit path.
