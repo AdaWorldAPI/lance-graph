@@ -1,0 +1,37 @@
+# Finding: a 9-bit lane on the int8 Blendshape — resolution helps, range does not
+
+**Date:** 2026-12-18 · **Status:** MEASURED (simulation; aggregates only; probe in the session scratchpad) · **Coordination:** EXO-631 · **Follows:** `2026-12-18-tflite-int8-sum-signed.md` (its first OPEN item).
+
+## Method
+
+- **Graph:** the FP32 graph (NEG as `MUL(-1)`; the same 133 ops and 246 tensor names as the closed int8 export), run on the reference float kernels.
+- **Rounding:** a `Hook` rounds every op output onto a grid derived from that tensor's int8 range in the export. Weights are optionally rounded the same way (per channel); biases stay float.
+- **Rows and scoring:** 302 SDXL rows, scored with `compare9` (identity table) against the f64 oracle.
+- **Validation:** the int8 arm (B) reproduces the real int8 kernels (R).
+
+## Results
+
+| arm | activations | weights | equal codes | max code diff | mean Pearson |
+|---|---|---|---|---|---|
+| R | real int8 kernels (signed SUM) | int8 | 38.49 % | 222 | 0.926 |
+| B | int8 grid (simulated) | int8 | 38.61 % | 226 | 0.926 |
+| G | int8 step, no clamp | int8 | 39.03 % | 241 | 0.926 |
+| F | Codec9, int8 step, ±255 steps (range doubled) | int8 | 38.92 % | 224 | 0.926 |
+| C | Codec9 ±255 over the int8 range (half step on two-sided tensors) | int8 | 40.30 % | 219 | 0.946 |
+| D | Codec9 | Codec9 | 40.07 % | 219 | 0.945 |
+| E | asymmetric 9-bit, 511 levels (half step everywhere) | Codec9 | 43.83 % | 172 | 0.978 |
+| A | FP32, no rounding | float | 99.96 % | 1 | 1.000 |
+
+## What it shows
+
+- **Range is not the limit.** Removing every clamp (G) recovers 0.4 points; doubling the range with the carry (F) recovers 0.3. This corrects item 4 of `2026-12-18-int8-blendshape-accuracy-loss-sites.md`. The per-site clipping it measured is real, but its end-to-end cost is small.
+- **Resolution is the limit.**
+  - A half step on every activation (E) lifts Pearson from 0.926 to 0.978.
+  - Codec9 symmetric over the same range (C) gets only part of that, 0.946. Its half step lands on two-sided tensors only; on the one-sided ones (variances, RSQRT outputs, the sigmoid output) its step equals int8's.
+- **Weights are not the limit.** 9-bit weights (D) change nothing against C.
+- **The −128 asymmetry is not hit on these rows.** At the eight `MUL(x, −1)` sites, 0 of 234,352 inputs have a negation outside the output range.
+
+## OPEN
+
+- How a Codec9 lane should use its 9th bit on one-sided tensors: as resolution (step `s/2` over `[0, hi]`), not as a sign that is never set. E suggests that is worth about 0.03 in Pearson over C. Not designed.
+- The remaining gap to FP32 is resolution beyond 9 bits. An earlier width sweep in this thread matched the FP16 twin only at 13-bit activations. Not re-measured here.
