@@ -119,8 +119,12 @@ jobs:
       # shown to match before its absence counts.
       - name: Default build does not resolve OGAR (FLOAT-REFS B)
         run: |
-          default=$(cargo tree -p lance-graph -e normal,build --prefix none | grep -c 'github.com/AdaWorldAPI/OGAR' || true)
-          fold=$(cargo tree -p lance-graph -e normal,build --features fold --prefix none | grep -c 'github.com/AdaWorldAPI/OGAR' || true)
+          # Each graph query must succeed on its own; only grep's
+          # "no match" exit is tolerated, so a failed query cannot read as 0.
+          default_tree=$(cargo tree -p lance-graph -e normal,build --prefix none)
+          fold_tree=$(cargo tree -p lance-graph -e normal,build --features fold --prefix none)
+          default=$(printf '%s\n' "$default_tree" | grep -c 'github.com/AdaWorldAPI/OGAR' || true)
+          fold=$(printf '%s\n' "$fold_tree" | grep -c 'github.com/AdaWorldAPI/OGAR' || true)
           echo "OGAR-sourced crates: default=$default fold=$fold"
           test "$default" -eq 0
           test "$fold" -gt 0
