@@ -54,7 +54,7 @@ use lance_graph_contract::epistemic_state5::{
     Certification3, Epi5Declarations, Epi5Gen, Epi5ReadError, EpistemicState5, Topology2,
 };
 use lance_graph_contract::rail_geometry::RailAxis;
-use lance_graph_contract::revision::CounterfactualVerdict;
+use lance_graph_contract::revision::{CounterfactualVerdict, EvidentialEffect, RevisionVerdict};
 
 use crate::chain_counterfactual::{counterfactual_replay, CutContext, Verdict};
 use crate::chain_replay::ChainStep;
@@ -262,6 +262,23 @@ impl Measured {
         match (self.reaction, self.factual_consistent) {
             (Some(r), Some(consistent)) => r.verdict(consistent),
             _ => CounterfactualVerdict::NotRun,
+        }
+    }
+    /// The docket this measurement completes (D-CGW-4): the gate's
+    /// `effect` paired with the counterfactual leg this cut measured.
+    ///
+    /// The leg comes only from [`counterfactual_verdict`](Self::counterfactual_verdict),
+    /// so `Necessary` cannot be supplied by hand. The verdict is the value
+    /// the Rubicon word (`KanbanColumn::advance_on_revision`, registered by
+    /// DT64) decides on: an acceptable docket advances the cycle to
+    /// `Commit`, landing the counterfactual thought in W0. It never moves
+    /// bits 59..63 here; [`revise`] stays the only certification write, and
+    /// `PO` stays the only path to `Causes`.
+    #[must_use]
+    pub fn revision_verdict(&self, effect: EvidentialEffect) -> RevisionVerdict {
+        RevisionVerdict {
+            effect,
+            counterfactual: self.counterfactual_verdict(),
         }
     }
     /// Whether the observational and interventional directions disagree
@@ -947,6 +964,64 @@ mod tests {
         // Silence twin: the same reaction from a consistent chain accepts.
         m.factual_consistent = Some(true);
         assert_eq!(m.counterfactual_verdict(), CounterfactualVerdict::Necessary);
+    }
+
+    /// D-CGW-4: the measured docket drives the Rubicon word. Only an eligible
+    /// root together with a load-bearing cut lands the counterfactual thought
+    /// (`Evaluation → Commit`); every other docket re-deliberates or holds.
+    /// The docket never writes the certification: `PO` stays the only path to
+    /// `Causes` (F3).
+    #[test]
+    fn d_cgw4_the_measured_docket_routes_the_rubicon_word() {
+        use lance_graph_contract::kanban::KanbanColumn;
+        let d = declarations();
+        let rp = Replay::new();
+        let model = with_trial(related_population());
+        let ev = rp.evidence(&model);
+        let e = query(
+            CausalMask::SPO,
+            Certification3::CausalCandidate,
+            Topology2::IndirectKnown,
+        );
+        let route = |m: &Measured, effect| {
+            KanbanColumn::Evaluation.advance_on_revision(m.revision_verdict(effect))
+        };
+
+        // The load-bearing cut: Necessary.
+        let (after, cut) = step(e, CausalMask::SPO, &ev, Edit::CutStep(1), &d);
+        assert_eq!(
+            cut.counterfactual_verdict(),
+            CounterfactualVerdict::Necessary
+        );
+        // Both legs: the counterfactual lands in W0.
+        assert_eq!(
+            route(&cut, EvidentialEffect::IncreaseEligible),
+            Some(KanbanColumn::Commit)
+        );
+        // Necessary without IncreaseEligible stays a candidate.
+        assert_eq!(
+            route(&cut, EvidentialEffect::NoIncrease),
+            Some(KanbanColumn::Plan)
+        );
+        assert_eq!(route(&cut, EvidentialEffect::Suspend), None);
+        // The docket moved no certification bit.
+        assert_eq!(after.epistemic_raw5(), e.epistemic_raw5());
+        assert_eq!(state(after).1, Certification3::CausalCandidate);
+
+        // IncreaseEligible without a Necessary leg re-deliberates.
+        let (_, truth_only) = step(e, CausalMask::SPO, &ev, Edit::CutStep(0), &d);
+        let (_, no_cut) = step(e, CausalMask::SPO, &ev, Edit::None, &d);
+        let (_, other_op) = step(e, CausalMask::PO, &ev, Edit::None, &d);
+        let mut repaired = Measured::new(CausalEdge64(0), Operation::Counterfactual);
+        repaired.reaction = Some(Reaction::classify(true, (100, 200), (200, 200)));
+        repaired.factual_consistent = Some(false);
+        for m in [&truth_only, &no_cut, &other_op, &repaired] {
+            assert_ne!(m.counterfactual_verdict(), CounterfactualVerdict::Necessary);
+            assert_eq!(
+                route(m, EvidentialEffect::IncreaseEligible),
+                Some(KanbanColumn::Plan)
+            );
+        }
     }
 
     /// F1. Observation alone never reaches `Causes`, even when the sealed
