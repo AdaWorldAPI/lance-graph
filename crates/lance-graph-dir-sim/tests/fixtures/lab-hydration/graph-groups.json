@@ -323,6 +323,118 @@
    "onPremisesSyncEnabled": true,
    "onPremisesSamAccountName": "GG_Role_Separatists_Member",
    "onPremisesDomainName": "galaxy.test"
+  },
+  {
+   "id": "ddd03c38-e83e-57be-874b-f06790f8566a",
+   "displayName": "SG_Team_Empire",
+   "description": "LAB SG_Team_Empire",
+   "mail": "team-empire@galaxy.test",
+   "mailNickname": "team-empire",
+   "proxyAddresses": [
+    "SMTP:team-empire@galaxy.test"
+   ],
+   "groupTypes": [],
+   "mailEnabled": true,
+   "securityEnabled": true,
+   "onPremisesSyncEnabled": true,
+   "onPremisesSamAccountName": "SG_Team_Empire",
+   "onPremisesDomainName": "galaxy.test"
+  },
+  {
+   "id": "2fb3e601-8285-5b43-9c57-0f45ac167ece",
+   "displayName": "SG_Team_JediOrder",
+   "description": "LAB SG_Team_JediOrder",
+   "mail": "team-jediorder@galaxy.test",
+   "mailNickname": "team-jediorder",
+   "proxyAddresses": [
+    "SMTP:team-jediorder@galaxy.test"
+   ],
+   "groupTypes": [],
+   "mailEnabled": true,
+   "securityEnabled": true,
+   "onPremisesSyncEnabled": true,
+   "onPremisesSamAccountName": "SG_Team_JediOrder",
+   "onPremisesDomainName": "galaxy.test"
+  },
+  {
+   "id": "4daf68c6-55c7-5181-a290-72f3eb8b73d7",
+   "displayName": "SG_Team_OuterRim",
+   "description": "LAB SG_Team_OuterRim",
+   "mail": "team-outerrim@galaxy.test",
+   "mailNickname": "team-outerrim",
+   "proxyAddresses": [
+    "SMTP:team-outerrim@galaxy.test"
+   ],
+   "groupTypes": [],
+   "mailEnabled": true,
+   "securityEnabled": true,
+   "onPremisesSyncEnabled": true,
+   "onPremisesSamAccountName": "SG_Team_OuterRim",
+   "onPremisesDomainName": "galaxy.test"
+  },
+  {
+   "id": "e0494a5c-cee6-5bff-b376-972d849fb200",
+   "displayName": "SG_Team_RebelAlliance",
+   "description": "LAB SG_Team_RebelAlliance",
+   "mail": "team-rebelalliance@galaxy.test",
+   "mailNickname": "team-rebelalliance",
+   "proxyAddresses": [
+    "SMTP:team-rebelalliance@galaxy.test"
+   ],
+   "groupTypes": [],
+   "mailEnabled": true,
+   "securityEnabled": true,
+   "onPremisesSyncEnabled": true,
+   "onPremisesSamAccountName": "SG_Team_RebelAlliance",
+   "onPremisesDomainName": "galaxy.test"
+  },
+  {
+   "id": "a658996f-3cd4-5cef-a198-99a9be3db22d",
+   "displayName": "SG_Team_Republic",
+   "description": "LAB SG_Team_Republic",
+   "mail": "team-republic@galaxy.test",
+   "mailNickname": "team-republic",
+   "proxyAddresses": [
+    "SMTP:team-republic@galaxy.test"
+   ],
+   "groupTypes": [],
+   "mailEnabled": true,
+   "securityEnabled": true,
+   "onPremisesSyncEnabled": true,
+   "onPremisesSamAccountName": "SG_Team_Republic",
+   "onPremisesDomainName": "galaxy.test"
+  },
+  {
+   "id": "2467a884-f315-52eb-8bdd-d6113e2d673c",
+   "displayName": "SG_Team_Resistance",
+   "description": "LAB SG_Team_Resistance",
+   "mail": "team-resistance@galaxy.test",
+   "mailNickname": "team-resistance",
+   "proxyAddresses": [
+    "SMTP:team-resistance@galaxy.test"
+   ],
+   "groupTypes": [],
+   "mailEnabled": true,
+   "securityEnabled": true,
+   "onPremisesSyncEnabled": true,
+   "onPremisesSamAccountName": "SG_Team_Resistance",
+   "onPremisesDomainName": "galaxy.test"
+  },
+  {
+   "id": "e4a0f076-092a-54dd-8b3d-3a26e3a3b3f0",
+   "displayName": "SG_Team_Separatists",
+   "description": "LAB SG_Team_Separatists",
+   "mail": "team-separatists@galaxy.test",
+   "mailNickname": "team-separatists",
+   "proxyAddresses": [
+    "SMTP:team-separatists@galaxy.test"
+   ],
+   "groupTypes": [],
+   "mailEnabled": true,
+   "securityEnabled": true,
+   "onPremisesSyncEnabled": true,
+   "onPremisesSamAccountName": "SG_Team_Separatists",
+   "onPremisesDomainName": "galaxy.test"
   }
  ]
 }

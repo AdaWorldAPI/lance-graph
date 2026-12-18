@@ -10,7 +10,7 @@
 `BindStore::declare_algebra` (in `crates/lance-graph-dt64/src/lib.rs`) declares the polyfill lens at runtime, and `lance-graph-r2il::binding` resolves every word through `ogar_r2il::R2ILVocabulary` and refuses any lens whose concept is not `ogar_r2il::CONCEPT_R2IL_FOLD` (`binding.rs:278`, `:496-525`; `0xC401` is provisional, not minted). By D-DT64-7 D2/D3 the polyfill is Frozen (compile time) and R2IL is harvest-side.
 
 **Fruit:** High-signal
-**Status:** OPEN. **Basis:** VERIFIED-IN-CODE (lines above, `main` `b38d88e`). 2026-12-18: still OPEN after `ISS-SIX-DECISIONS-NOT-EXECUTED-FLOAT-REFS` was resolved; that made OGAR optional for `lance-graph`'s default build, but inside `lance-graph-r2il` `ogar-loco` / `ogar-r2il` are still unconditional and the compile-time table does not exist.
+**Status:** OPEN. **Basis:** VERIFIED-IN-CODE (lines above, `main` `b38d88e`). 2026-12-18: still OPEN after `ISS-SIX-DECISIONS-NOT-EXECUTED-FLOAT-REFS` closed; that row made OGAR optional for `lance-graph`'s default build, but inside `lance-graph-r2il` `ogar-loco` / `ogar-r2il` are still unconditional and the compile-time table does not exist.
 
 - **Overlap (2026-11-22):** shares its closing edit with `ISS-SIX-DECISIONS-NOT-EXECUTED-FLOAT-REFS` — `lance-graph-r2il/Cargo.toml:25-26` still pulls `ogar-loco`/`ogar-r2il` from OGAR `main` unconditionally. #1899/#1902 moved the lens to binding by position with alias views; neither made OGAR optional. Land both rows in one PR.
 - **What closes it:** D-DT64-7-3: a compile-time lance-graph table at `0xFFFF :: 0xF000`, registered by DT64 (D-DT64-7 §1a), with a parity test against `R2ILVocabulary`, and `ogar-loco` / `ogar-r2il` optional in `lance-graph-r2il`.
@@ -52,7 +52,7 @@ needs per-side counts near 3·10⁹ rows.
 
 ## TD-NARS-REVISION-UNGUARDED-CAUSAL-EDGE-ISA-1 — `Opcode::Revision` pools a duplicated source; a measured site of TD-NARS-REVISION-UNGUARDED (2026-10-23)
 
-**Status:** OPEN. **Basis:** VERIFIED-IN-CODE + MEASURED.
+**Status:** REJECTED 2026-12-18 (operator): not a defect. CausalEdge64 is the ISA register contract of a thought, and an ISA is a state: when sources accumulate to a higher confidence, that may be exactly what is wanted (a power sum). The register already separates the two concerns: F/C (bits 24..39) is the accumulated magnitude, and the EPI5 certification coordinate (bits 61..63, `lance_graph_contract::epistemic_state5`) is what a claim is licensed as. Certification moves only on the evidence path, where `SupportLedger::distinct_sources_for` counts distinct sources, so a duplicated source raises confidence but cannot raise certification. No guard is added at revision. P-E2's measurement stands as a description of the F/C accumulation (c 128 → 170 / 204 / 227 at k = 2 / 4 / 8); its "defect" framing does not. `CausalEdge64::revision`'s doc now says this. The older TD-NARS-REVISION-UNGUARDED row (ndarray `nars.rs`, planner `nars_engine.rs`) is not changed by this. Was: OPEN, VERIFIED-IN-CODE + MEASURED.
 **Fruit:** High-signal
 
 - `crates/causal-edge/src/isa.rs:209` `truth_code` (and `:197` `truth`) runs

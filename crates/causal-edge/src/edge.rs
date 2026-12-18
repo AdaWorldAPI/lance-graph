@@ -695,9 +695,14 @@ impl CausalEdge64 {
     /// ([`contracts::REVISION`](crate::isa::contracts::REVISION)).
     ///
     /// With no evidence on either side the result is unknown, `(0.5, 0.0)`.
-    /// Whether two edges are independent enough to pool is the caller's
-    /// decision (a reasoning policy, such as a Gadamer-style revision gate),
-    /// never this method's.
+    ///
+    /// Revision accumulates: the evidence weights of both operands add, so
+    /// frequency and confidence are a power sum over what was revised in,
+    /// repeats included. Independence is not judged here. It is accounted on
+    /// the certification coordinate of the epistemic field (bits 61..63, see
+    /// `lance_graph_contract::epistemic_state5`), which moves only on the
+    /// evidence path, where `SupportLedger` counts distinct sources: a
+    /// repeated source can raise confidence, it cannot raise certification.
     #[inline]
     #[must_use]
     pub fn revision(self, rhs: Self) -> Self {
