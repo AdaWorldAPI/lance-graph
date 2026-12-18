@@ -494,8 +494,8 @@ fn a_simulated_leaver_plans_the_leaver_process() {
         .collect();
     assert_eq!(
         direct.len(),
-        3,
-        "a lead holds its member role, its lead role and its mail list"
+        4,
+        "a lead holds its member role, its lead role, its mail list and its team"
     );
     let state = view.node_state(&lead).unwrap();
     let Some(Recipient::RemoteMailbox(mailbox)) = state.recipient else {
@@ -551,7 +551,7 @@ fn a_simulated_leaver_plans_the_leaver_process() {
         .iter()
         .filter(|p| matches!(p.op, Operation::RemoveGroupMember { member, .. } if member == lead))
         .count();
-    assert_eq!(removed, 3);
+    assert_eq!(removed, 4);
     assert!(plan.ops.iter().any(|p| p.op
         == Operation::SetEnabled {
             object: lead,
@@ -567,7 +567,7 @@ fn a_simulated_leaver_plans_the_leaver_process() {
             object: lead,
             op: RemoteMailboxOp::Disable
         }));
-    assert_eq!(plan.ops.len(), 6, "nothing else is planned");
+    assert_eq!(plan.ops.len(), 7, "nothing else is planned");
 }
 
 // The cloud side shown as AD: users mirrored at their on-premises OU, groups
@@ -674,7 +674,11 @@ fn a_simulated_conversion_to_shared_plans_set_type() {
     let v = st.observe("ad", 0, a.obs.clone()).unwrap();
     let view = st.view(v).unwrap();
     let (who, direct) = a_staff_member(&a, &view, "Empire");
-    assert_eq!(direct.len(), 2, "its role group and its mail list");
+    assert_eq!(
+        direct.len(),
+        3,
+        "its role group, its mail list and its team"
+    );
     let state = view.node_state(&who).unwrap();
     let Some(Recipient::RemoteMailbox(m)) = state.recipient else {
         panic!("{:?}", state.recipient);
@@ -724,12 +728,12 @@ fn a_simulated_conversion_to_shared_plans_set_type() {
             ..
         }
     )));
-    assert_eq!(plan.ops.len(), 5, "2 removals, disable, move, convert");
+    assert_eq!(plan.ops.len(), 6, "3 removals, disable, move, convert");
 }
 
-// A mover, simulated: from the Empire to the Republic. The old role group and
-// mail list go, the new ones come, the account moves; the mailbox and the
-// enabled flag stay. The plan is exactly those five operations.
+// A mover, simulated: from the Empire to the Republic. The old role group,
+// mail list and team go, the new ones come, the account moves; the mailbox and the
+// enabled flag stay. The plan is exactly those seven operations.
 #[test]
 fn a_simulated_mover_plans_the_move() {
     let mut a = ad();
@@ -742,6 +746,7 @@ fn a_simulated_mover_plans_the_move() {
     let new = [
         a.by_cn["GG_Role_Republic_Member"],
         a.by_cn["DG_All_Republic"],
+        a.by_cn["SG_Team_Republic"],
     ];
     let mut changes: Vec<Change> = old
         .iter()
@@ -768,6 +773,14 @@ fn a_simulated_mover_plans_the_move() {
         !sids.contains(&a.by_cn["DL_Res_Fleet-Ops_RO"]),
         "no Empire access left"
     );
+    assert!(
+        sids.contains(&a.by_cn["SG_Team_Republic"]),
+        "the new team's SID"
+    );
+    assert!(
+        !sids.contains(&a.by_cn["SG_Team_Empire"]),
+        "not the old team's"
+    );
     assert!(after.is_mail_recipient(&who));
     drop(after);
     st.promote_desired(s).unwrap();
@@ -775,9 +788,9 @@ fn a_simulated_mover_plans_the_move() {
     let count = |f: fn(&Operation) -> bool| plan.ops.iter().filter(|p| f(&p.op)).count();
     assert_eq!(
         count(|o| matches!(o, Operation::RemoveGroupMember { .. })),
-        2
+        3
     );
-    assert_eq!(count(|o| matches!(o, Operation::AddGroupMember { .. })), 2);
+    assert_eq!(count(|o| matches!(o, Operation::AddGroupMember { .. })), 3);
     assert_eq!(count(|o| matches!(o, Operation::MoveObject { .. })), 1);
-    assert_eq!(plan.ops.len(), 5, "the mailbox and the flag stay");
+    assert_eq!(plan.ops.len(), 7, "the mailbox and the flag stay");
 }
