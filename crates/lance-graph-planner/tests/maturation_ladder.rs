@@ -13,6 +13,11 @@
 //!
 //! # Why this is test-local (CONTRACT DECISION, OPEN)
 //!
+//! ⊘ **2026-12-18:** the contract decision is made. The codebook moved to
+//! `causal_edge::Maturation3`, and presence is the maturation field's
+//! presence-stride plane (`CausalEdge64::maturation(present)`). This file
+//! keeps its provenance refusal as the test-local stand-in for that plane.
+//!
 //! Bits 50..52 of `CausalEdge64` are plasticity under the v2 layout:
 //! `CausalEdge64::learn` gates S/P/O adoption on them, `MooreNars16` packs the
 //! same field at bit 50, and `CausalEdgeV3` carries it in byte 3. The
@@ -40,7 +45,7 @@ use std::cell::Cell;
 use std::time::Instant;
 
 use causal_edge::edge::InferenceType;
-use causal_edge::{CausalEdge64, CausalMask, PlasticityState};
+use causal_edge::{CausalEdge64, CausalMask, Maturation3, PlasticityState};
 use lance_graph_contract::band_reading::EdgeProvenance;
 use lance_graph_contract::class_view::ClassId;
 use lance_graph_contract::epistemic_state5::{
@@ -76,44 +81,7 @@ static GLOBAL: Counting = Counting;
 
 // ── The codebook ──────────────────────────────────────────────────────────
 
-/// Eight cognitive maturation stages. The value IS the 3-bit code.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-#[repr(u8)]
-enum Maturation3 {
-    /// Consolidated explanation, demonstrably reusable as an anchor.
-    Wisdom = 0,
-    /// The validated explanation produced an inference in another context.
-    Integration = 1,
-    /// The mechanism passed a discriminating test.
-    Falsification = 2,
-    /// An explanatory mechanism exists and can be tested.
-    Mechanism = 3,
-    /// Candidate bridges identified.
-    Candidates = 4,
-    /// Missing link localized and bookmarked.
-    DogEar = 5,
-    /// The discrepancy is independently substantiated.
-    Anomaly = 6,
-    /// A new expectation violation.
-    Astonishment = 7,
-}
-
-impl Maturation3 {
-    const ALL: [Maturation3; 8] = [
-        Maturation3::Wisdom,
-        Maturation3::Integration,
-        Maturation3::Falsification,
-        Maturation3::Mechanism,
-        Maturation3::Candidates,
-        Maturation3::DogEar,
-        Maturation3::Anomaly,
-        Maturation3::Astonishment,
-    ];
-
-    const fn from_code(c: u8) -> Self {
-        Self::ALL[(c & 0b111) as usize]
-    }
-}
+// The codebook is `causal_edge::Maturation3` (WIRE-50 A, pyramid order).
 
 const M3_SHIFT: u32 = 50;
 const M3_MASK: u64 = 0b111 << M3_SHIFT;

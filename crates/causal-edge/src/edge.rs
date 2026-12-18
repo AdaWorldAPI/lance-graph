@@ -631,6 +631,51 @@ impl CausalEdge64 {
         d
     }
 
+    // ─── ISA-LEGACY: the opcode reading of bits 46..49 ──────────────
+
+    /// **The declared ISA-LEGACY reader** (decision C40, 2026-10-17): bits
+    /// 46..49 read as an executable instruction. The canonical meaning of the
+    /// field is [`Self::activation`], a signed semantic pressure; the opcode
+    /// reading survives only here and in [`Self::with_isa_legacy_opcode`], so
+    /// every site that decodes the field as an instruction says so by name.
+    ///
+    /// Decoding is strict ([`Opcode::decode`], or [`Opcode::decode_v1`] on the
+    /// v1 layout): a code with no implementation is an [`IsaFault`].
+    ///
+    /// # Errors
+    ///
+    /// [`IsaFault::Unsupported`] when the field carries no executable code.
+    #[inline]
+    pub fn isa_legacy_opcode(self) -> Result<Opcode, IsaFault> {
+        #[cfg(feature = "causal-edge-v2-layout")]
+        {
+            Opcode::decode(self.inference_mantissa())
+        }
+        #[cfg(not(feature = "causal-edge-v2-layout"))]
+        {
+            #[allow(deprecated)] // v1 layout: the 3-bit code is the canonical read
+            Opcode::decode_v1(self.inference_type())
+        }
+    }
+
+    /// The ISA-LEGACY writer of bits 46..49: the instruction's signed code
+    /// ([`Opcode::encoding`]) under v2, the 3-bit inference code under v1.
+    /// Nothing else moves.
+    #[inline]
+    #[must_use]
+    pub fn with_isa_legacy_opcode(self, op: Opcode) -> Self {
+        #[cfg(feature = "causal-edge-v2-layout")]
+        {
+            self.with_inference_mantissa(op.encoding())
+        }
+        #[cfg(not(feature = "causal-edge-v2-layout"))]
+        {
+            let mut e = self;
+            e.set_inference(op.inference_type());
+            e
+        }
+    }
+
     // ─── Forward Pass (BNN-style) ───────────────────────────────────
 
     /// The forward pass: decode `weight`'s inference code, then execute
@@ -652,11 +697,7 @@ impl CausalEdge64 {
         compose_p: &[u8; 256 * 256],
         compose_o: &[u8; 256 * 256],
     ) -> Result<Self, IsaFault> {
-        #[cfg(feature = "causal-edge-v2-layout")]
-        let op = Opcode::decode(weight.inference_mantissa())?;
-        #[cfg(not(feature = "causal-edge-v2-layout"))]
-        #[allow(deprecated)] // v1 layout: the 3-bit code is the canonical read
-        let op = Opcode::decode_v1(weight.inference_type())?;
+        let op = weight.isa_legacy_opcode()?;
         Ok(self.execute(
             op,
             weight,
@@ -795,11 +836,8 @@ impl CausalEdge64 {
             rhs.plasticity(),
             t_out,
         );
-        // Under v2 the inference field holds the signed code; `pack` writes the
-        // 3-bit enum discriminant.
-        #[cfg(feature = "causal-edge-v2-layout")]
-        let result = result.with_inference_mantissa(op.encoding());
-        result
+        // The result carries the instruction that made it (ISA-LEGACY).
+        result.with_isa_legacy_opcode(op)
     }
 
     // ─── Learning (Evidence-Driven Plasticity) ──────────────────────
@@ -1089,11 +1127,14 @@ impl CausalEdge64 {
         Self((self.0 & !W_MASK) | (((w as u64) & BITS6_MASK) << W_SHIFT))
     }
 
-    /// Rung on the novelty → wisdom ladder over bits 50..52: `0` = not on the
-    /// ladder (unaddressed, the zero-fallback), `1` = Staunen (first sighting,
-    /// unresolved) ..= `7` = wisdom (settled). A rung is climbed one step at a
-    /// time and only while the step below holds (the Maslow shape); the
-    /// semantic pressure in bits 46..49 ([`Self::activation`]) is what moves it.
+    /// The raw three bits 50..52, with no reading applied.
+    ///
+    /// ⊘ This doc used to give the field an order of its own (`0` = not on
+    /// the ladder, `1` = Staunen … `7` = wisdom). WIRE-50 A governs instead:
+    /// the bits are a maturation stage in pyramid order (`7` Astonishment …
+    /// `0` Wisdom) only under the field's presence plane, read through
+    /// [`Self::maturation`]; this accessor is the raw value either reading
+    /// starts from.
     ///
     /// These are the same three bits [`Self::plasticity`] reads. The CE64
     /// semantic upper-half contract (2026-10-16: 40..42 Pearl ladder, 43..45
@@ -1114,6 +1155,29 @@ impl CausalEdge64 {
         use crate::layout::{BITS3_MASK, PLAST_MASK, PLAST_SHIFT};
         let level = u64::from(level.min(7));
         Self((self.0 & !PLAST_MASK) | ((level & BITS3_MASK) << PLAST_SHIFT))
+    }
+
+    /// The maturation stage over bits 50..52 (WIRE-50 A, pyramid order
+    /// `7` Astonishment … `0` Wisdom), or `None` when `present` is false.
+    ///
+    /// `present` is this edge's bit in the maturation field's presence plane
+    /// (PRESENCE STRIDE: the plane handed beside the lane, read in the same
+    /// pass). It is never inferred from the bits: without it the same three
+    /// bits are per-plane plasticity ([`Self::plasticity`]), and a raw zero is
+    /// not Wisdom.
+    #[inline(always)]
+    #[must_use]
+    pub fn maturation(self, present: bool) -> Option<crate::Maturation3> {
+        present.then(|| crate::Maturation3::from_code(self.novelty_wisdom()))
+    }
+
+    /// Return new edge with the maturation stage in bits 50..52; nothing else
+    /// moves. The writer sets the edge's bit in the maturation presence plane
+    /// in the same pass; until it does, [`Self::maturation`] reads `None`.
+    #[inline]
+    #[must_use]
+    pub fn with_maturation(self, m: crate::Maturation3) -> Self {
+        self.with_novelty_wisdom(m.code())
     }
 
     /// Semantic pressure over bits 46..49, a signed i4 (`+7` excitation, `0`
@@ -1373,6 +1437,15 @@ impl CausalEdge64 {
     pub fn with_novelty_wisdom(self, _level: u8) -> Self {
         self
     }
+    /// v1 layout: bits 50..52 hold no maturation field.
+    #[inline(always)]
+    pub fn maturation(self, _present: bool) -> Option<crate::Maturation3> {
+        None
+    }
+    #[inline]
+    pub fn with_maturation(self, _m: crate::Maturation3) -> Self {
+        self
+    }
     #[inline(always)]
     pub fn activation(self) -> i8 {
         0
@@ -1480,6 +1553,57 @@ mod tests {
             CausalEdge64::ZERO.with_novelty_wisdom(200).novelty_wisdom(),
             7
         );
+    }
+
+    /// WIRE-50 A: maturation moves bits 50..52 only, reads back exactly under
+    /// presence, and reads `None` without it, a raw zero included.
+    #[cfg(feature = "causal-edge-v2-layout")]
+    #[test]
+    fn maturation_owns_bits_50_to_52_and_needs_presence() {
+        use crate::Maturation3;
+        let base = CausalEdge64(0xFFFF_FFFF_FFFF_FFFF ^ (0b111 << 50));
+        for m in Maturation3::ALL {
+            let e = base.with_maturation(m);
+            assert_eq!(e.maturation(true), Some(m));
+            assert_eq!(e.maturation(false), None, "no presence, no stage");
+            assert_eq!(e.0 & !(0b111 << 50), base.0, "no other bit moved");
+        }
+        // Pyramid order: 7 is Astonishment, 0 is Wisdom.
+        assert_eq!(Maturation3::from_code(7), Maturation3::Astonishment);
+        assert_eq!(Maturation3::from_code(0), Maturation3::Wisdom);
+        // A raw zero is not Wisdom without presence.
+        assert_eq!(CausalEdge64::ZERO.maturation(false), None);
+        assert_eq!(
+            CausalEdge64::ZERO.maturation(true),
+            Some(Maturation3::Wisdom)
+        );
+        // Without presence the bits keep their plasticity reading.
+        let hot = CausalEdge64::ZERO.with_maturation(Maturation3::Astonishment);
+        assert_eq!(hot.plasticity().bits(), 0b111);
+    }
+
+    /// ISA-LEGACY: the named reader and writer are the only opcode reading of
+    /// bits 46..49 and round-trip every executable opcode; nothing else moves.
+    #[cfg(feature = "causal-edge-v2-layout")]
+    #[test]
+    fn isa_legacy_opcode_round_trips_on_bits_46_to_49_only() {
+        let base = CausalEdge64(0xFFFF_FFFF_FFFF_FFFF ^ (0b1111 << 46));
+        for op in [
+            Opcode::Deduction,
+            Opcode::Induction,
+            Opcode::Abduction,
+            Opcode::Revision,
+        ] {
+            let e = base.with_isa_legacy_opcode(op);
+            assert_eq!(e.isa_legacy_opcode(), Ok(op));
+            assert_eq!(e.activation(), op.encoding(), "same four bits");
+            assert_eq!(e.0 & !(0b1111 << 46), base.0, "no other bit moved");
+        }
+        // A pressure with no instruction behind it is a fault, not an opcode.
+        assert!(CausalEdge64::ZERO
+            .with_activation(0)
+            .isa_legacy_opcode()
+            .is_err());
     }
 
     /// Activation reads and writes bits 46..49 only, as a signed i4, clamps
