@@ -697,9 +697,12 @@ impl CausalEdge64 {
     /// With no evidence on either side the result is unknown, `(0.5, 0.0)`.
     ///
     /// Revision accumulates: the evidence weights of both operands add, so
-    /// confidence rises with every revision, including when the same evidence
-    /// arrives again. That is the register's state by design (a power sum over
-    /// its sources), not a fault to be gated here.
+    /// frequency and confidence are a power sum over what was revised in,
+    /// repeats included. Independence is not judged here. It is accounted on
+    /// the certification coordinate of the epistemic field (bits 61..63, see
+    /// `lance_graph_contract::epistemic_state5`), which moves only on the
+    /// evidence path, where `SupportLedger` counts distinct sources: a
+    /// repeated source can raise confidence, it cannot raise certification.
     #[inline]
     #[must_use]
     pub fn revision(self, rhs: Self) -> Self {
