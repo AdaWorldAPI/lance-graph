@@ -214,7 +214,8 @@ operator decision (raised on EXO-50 by session 01G22 /036).
 
 ## ISS-SIX-DECISIONS-NOT-EXECUTED-ACTION-GATE — `commit` still fails open where the decision says fail closed (2026-10-23)
 
-**Status:** IN PR (2026-12-13, EXO-144): `ActionAccess` + one gate on branch `claude/blissful-dijkstra-9yymwm`; merge waits on the rs-graph-llm and durable-rs companion changes. **Basis:** VERIFIED-IN-CODE (`crates/lance-graph-contract/src/action.rs`, `pub fn commit` and `pub fn commit_via`; read at `main` `19c1324a`).
+**Status:** RESOLVED (2026-12-18). lance-graph #2369 merged 2026-12-13 (EXO-144): `ActionDef.access: ActionAccess { Public, Restricted(role) }` with no default, `commit_via` the one gate, legacy `commit` deprecated and delegating to `commit_via` with an empty registry, so it refuses every `Restricted` action. Companions merged: rs-graph-llm #33 (`dispatch` moved to the `commit_via` path, every literal declares `access`) and durable-rs #18 (`probes/d2r-gate/tests/gate.rs`: F23 kept as the historical baseline, Public / Restricted / empty-role witnesses added). Inventory at `main` `0503abf1`: the only remaining `ActionInvocation::commit` callers are the contract's own legacy tests (`action.rs:792-826`); rs-graph-llm and durable-rs have none. Not run: the Foundry G4 end-to-end check below. **Basis:** VERIFIED-IN-CODE (`crates/lance-graph-contract/src/action.rs` at `0503abf1`; rs-graph-llm `ea21015`; durable-rs `8f58a7f`).
+The bullets below describe the state before #2369 and are kept as the record.
 **Fruit:** High-signal
 
 - DECISION ACTION-GATE A (`entries/2026-10-20-six-decisions.md`): `commit_via` canonical, fail closed, a `Public` / `Restricted` declaration on every action.
