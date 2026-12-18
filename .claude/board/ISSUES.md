@@ -103,7 +103,7 @@ A route batch through `Table::append_values` fails the nanosecond gate. The time
 
 ## ISS-RECIPE-LOCO-VOCABULARY-EXISTS-TWICE — two `impl Vocabulary` claim the same 34 op bytes and disagree (2026-10-26)
 
-**Status:** OPEN (latent). **Basis:** VERIFIED-IN-CODE (OGAR `crates/ogar-loco/src/nars.rs:133-175`, read at OGAR `68cb29b`; lance-graph `crates/lance-graph-ogar/src/recipe_vocab.rs:134-185`, read at `main` `87b2899b`).
+**Status:** RESOLVED 2026-12-18 by OGAR #444. DECISION (operator, 2026-12-18, answers Q7): a recipe takes one operand. `RecipeVocabulary` (`crates/lance-graph-ogar/src/recipe_vocab.rs`) is the one vocabulary for the 34 recipe bytes; OGAR's `NarsVocabulary` impl is deleted, and `ogar-loco::nars` keeps only the catalogue-derived byte map and tier (`recipe_at`, `tier_of`, `is_mask_op`, `byte_of_id`). Was: OPEN (latent), VERIFIED-IN-CODE (OGAR `nars.rs` read at `68cb29b`; `recipe_vocab.rs` read at `87b2899b`).
 **Fruit:** High-signal
 
 - Both map recipe `id` to `FnIndex(DOMAIN_FLOOR + id - 1)` and both
