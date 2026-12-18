@@ -5,7 +5,9 @@
 //! `quantize_multiplier`), the gemmlowp/TFLM double-rounding port. Float
 //! kernels keep the reference accumulation order (sequential sums, no FMA),
 //! so they can be compared bit for bit. Every operand shape or parameter
-//! outside what a kernel implements is a [`KernelError`].
+//! outside what a kernel implements is a [`KernelError`]. The int8 MEAN, SUM,
+//! SQUARED_DIFFERENCE, DIV, SQRT, RSQRT and LOGISTIC are in
+//! [`crate::kernels_i8`].
 
 use ndarray::simd::{
     multiply_by_quantized_multiplier_i32, multiply_by_quantized_multiplier_single_rounding_i32,
@@ -1459,7 +1461,12 @@ pub fn eval(
     cfg: Config,
 ) -> KResult<Vec<Value>> {
     let r = cfg.rounding;
-    if cfg.math.is_improved() {
+    let int8 = ins
+        .first()
+        .and_then(Option::as_ref)
+        .is_some_and(|o| o.value.dtype() == crate::model::DType::I8);
+    // The int8 kernels ignore `Math`: the improved lane is float only.
+    if cfg.math.is_improved() && !int8 {
         if let Some(v) = crate::improved::eval(op, ins, outs, cfg)? {
             return Ok(v);
         }
@@ -1505,6 +1512,35 @@ pub fn eval(
             &op.options,
             r,
         )),
+        Builtin::Div if int8 => one(crate::kernels_i8::div_i8(
+            req(0)?,
+            req(1)?,
+            out0,
+            act_of(&op.options),
+            r,
+        )),
+        Builtin::SquaredDifference if int8 => one(crate::kernels_i8::squared_difference_i8(
+            req(0)?,
+            req(1)?,
+            out0,
+            r,
+        )),
+        Builtin::Sqrt if int8 => one(crate::kernels_i8::sqrt_i8(req(0)?, out0)),
+        Builtin::Rsqrt if int8 => one(crate::kernels_i8::rsqrt_i8(req(0)?, out0, r)),
+        Builtin::Logistic if int8 => one(crate::kernels_i8::logistic_i8(req(0)?, out0)),
+        Builtin::Mean | Builtin::Sum if int8 => {
+            let Options::Reducer { keep_dims } = op.options else {
+                return err("reducer options");
+            };
+            one(crate::kernels_i8::reduce_i8(
+                req(0)?,
+                req(1)?.value,
+                keep_dims,
+                out0,
+                op.op,
+                r,
+            ))
+        }
         Builtin::Div | Builtin::SquaredDifference => one(arith_f32_ext(
             req(0)?.value,
             req(1)?.value,
