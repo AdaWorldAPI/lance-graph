@@ -695,9 +695,11 @@ impl CausalEdge64 {
     /// ([`contracts::REVISION`](crate::isa::contracts::REVISION)).
     ///
     /// With no evidence on either side the result is unknown, `(0.5, 0.0)`.
-    /// Whether two edges are independent enough to pool is the caller's
-    /// decision (a reasoning policy, such as a Gadamer-style revision gate),
-    /// never this method's.
+    ///
+    /// Revision accumulates: the evidence weights of both operands add, so
+    /// confidence rises with every revision, including when the same evidence
+    /// arrives again. That is the register's state by design (a power sum over
+    /// its sources), not a fault to be gated here.
     #[inline]
     #[must_use]
     pub fn revision(self, rhs: Self) -> Self {

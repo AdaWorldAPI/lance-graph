@@ -52,7 +52,7 @@ needs per-side counts near 3·10⁹ rows.
 
 ## TD-NARS-REVISION-UNGUARDED-CAUSAL-EDGE-ISA-1 — `Opcode::Revision` pools a duplicated source; a measured site of TD-NARS-REVISION-UNGUARDED (2026-10-23)
 
-**Status:** OPEN. **Basis:** VERIFIED-IN-CODE + MEASURED.
+**Status:** REJECTED 2026-12-18 (operator): not a defect. CausalEdge64 is the ISA register contract of a thought, and an ISA is a state: when sources accumulate to a higher confidence, that may be exactly what is wanted (a power sum). No guard is added at the ISA, and none is wanted in callers on this row's account. P-E2's measurement stands as a description of the accumulation (c 128 → 170 / 204 / 227 at k = 2 / 4 / 8); its "defect" framing does not. `CausalEdge64::revision`'s doc now says this. The older TD-NARS-REVISION-UNGUARDED row (ndarray `nars.rs`, planner `nars_engine.rs`) is not changed by this. Was: OPEN, VERIFIED-IN-CODE + MEASURED.
 **Fruit:** High-signal
 
 - `crates/causal-edge/src/isa.rs:209` `truth_code` (and `:197` `truth`) runs
