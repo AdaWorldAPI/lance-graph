@@ -49,14 +49,19 @@ datafusion-functions-aggregate = { workspace = true }
 futures = "0.3"
 lance-graph-catalog = { path = "../lance-graph-catalog", version = "0.5.4" }
 lance-graph-contract = { path = "../lance-graph-contract" }
-# The fold path, as a core capability (D-FOLD-CORE-b): mask-risc is the only
-# bulk execution engine; Quack and R2IL are the two frontends that lower onto
-# it (Quack for set/aggregate queries, R2IL for procedures such as NAL).
-# Unconditional on purpose: the polyfill is part of core, not an add-on.
-# Re-exported as `lance_graph::fold`.
-lance-graph-mask-risc = { path = "../lance-graph-mask-risc" }
-lance-graph-quack = { path = "../lance-graph-quack" }
-lance-graph-r2il = { path = "../lance-graph-r2il" }
+# The fold path (D-FOLD-CORE-b): mask-risc is the only bulk execution engine;
+# Quack and R2IL are the two frontends that lower onto it (Quack for
+# set/aggregate queries, R2IL for procedures such as NAL). Re-exported as
+# `lance_graph::fold`, behind the `fold` feature.
+# ⊘ This read "Unconditional on purpose: the polyfill is part of core, not an
+# add-on." Superseded by DECISION FLOAT-REFS B
+# (`.claude/board/entries/2026-10-20-six-decisions.md` §5): `fold` is optional
+# and off by default, because `lance-graph-r2il` takes `ogar-loco` and
+# `ogar-r2il` from OGAR `branch = "main"`, and the default build must not
+# follow a moving branch. This is isolation, not reproducibility.
+lance-graph-mask-risc = { path = "../lance-graph-mask-risc", optional = true }
+lance-graph-quack = { path = "../lance-graph-quack", optional = true }
+lance-graph-r2il = { path = "../lance-graph-r2il", optional = true }
 lance = { workspace = true }
 lance-linalg = { workspace = true }
 lance-namespace = "15.*"
@@ -142,6 +147,10 @@ unity-catalog = ["lance-graph-catalog/unity-catalog"]
 # (2026-12-03). It stays off by default by choice, not because it breaks.
 aws-sdk = ["lance/aws"]
 lancedb-sdk = ["dep:lancedb"]
+# fold: `lance_graph::fold` (mask-risc, Quack, R2IL). OFF by default
+# (DECISION FLOAT-REFS B): it is the only path in this crate that resolves OGAR,
+# through `lance-graph-r2il`'s git dependency on OGAR `main`.
+fold = ["dep:lance-graph-mask-risc", "dep:lance-graph-quack", "dep:lance-graph-r2il"]
 # ndarray-hpc: use AdaWorldAPI/ndarray for Fingerprint<256>, CAM-PQ, CLAM, BLAS, ZeckF64.
 # Disable for minimal builds (CI, wasm, embedded) — falls back to standalone ndarray_bridge.rs.
 ndarray-hpc = ["dep:ndarray"]
