@@ -24,7 +24,8 @@
 
 ## What it shows
 
-- **Range is not the limit.** Removing every clamp (G) recovers 0.4 points; doubling the range with the carry (F) recovers 0.3. This corrects item 4 of `2026-12-18-int8-blendshape-accuracy-loss-sites.md`. The per-site clipping it measured is real, but its end-to-end cost is small.
+- **Range is not the limit — on these SDXL rows.** Removing every clamp (G) recovers 0.4 points; doubling the range with the carry (F) recovers 0.3. This corrects item 4 of `2026-12-18-int8-blendshape-accuracy-loss-sites.md`. The per-site clipping it measured is real, but its end-to-end cost is small here.
+  - **Scope (added 2026-12-18, from the myth session's NSA-01 on EXO-631).** This holds only because the SDXL faces sit inside the calibration's face scale: the entry chain saturates at 0.03 % at op 6 DIV, and not at all at the SUB and MUL before it. The calibration rows (fixture 0..32) all have a face radius of 73.97–75.07 px. On faces of 69.5–120.5 px (myth's ChatGPT set), the radius code saturates on 50 of 58 faces and the DIV's operand saturation becomes the first-order loss: substituting the oracle at that DIV alone takes L1 from 19,040 to 3,663. So a calibration population spanning the deployment face scale comes before width or residue work.
 - **Resolution is the limit.**
   - A half step on every activation (E) lifts Pearson from 0.926 to 0.978.
   - Codec9 symmetric over the same range (C) gets only part of that, 0.946. Its half step lands on two-sided tensors only; on the one-sided ones (variances, RSQRT outputs, the sigmoid output) its step equals int8's.
