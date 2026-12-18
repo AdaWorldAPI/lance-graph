@@ -112,6 +112,24 @@ jobs:
         run: cargo test --manifest-path crates/lance-graph/Cargo.toml --test '*'
       - name: Run doc tests
         run: cargo test --manifest-path crates/lance-graph/Cargo.toml --doc
+      # DECISION FLOAT-REFS B (`.claude/board/entries/2026-10-20-six-decisions.md`
+      # §5): `fold` is off by default so the default build does not follow OGAR
+      # `main`. Two-sided: the default graph must hold no crate sourced from the
+      # OGAR repository, and the `fold` graph must hold some, so the pattern is
+      # shown to match before its absence counts.
+      - name: Default build does not resolve OGAR (FLOAT-REFS B)
+        run: |
+          default=$(cargo tree -p lance-graph -e normal,build --prefix none | grep -c 'github.com/AdaWorldAPI/OGAR' || true)
+          fold=$(cargo tree -p lance-graph -e normal,build --features fold --prefix none | grep -c 'github.com/AdaWorldAPI/OGAR' || true)
+          echo "OGAR-sourced crates: default=$default fold=$fold"
+          test "$default" -eq 0
+          test "$fold" -gt 0
+      # The other configuration the decision requires: core with `fold` on, its
+      # unit tests and the `fold_path` fixture.
+      - name: Run fold-path tests (feature fold)
+        run: |
+          cargo test --manifest-path crates/lance-graph/Cargo.toml --features fold --lib fold::
+          cargo test --manifest-path crates/lance-graph/Cargo.toml --features fold --test fold_path
 
 
 
