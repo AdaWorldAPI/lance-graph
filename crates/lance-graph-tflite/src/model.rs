@@ -5,7 +5,8 @@
 //! interpreter reads. Every builtin operator, option value and tensor feature
 //! this probe does not implement is a typed refusal ([`Refusal`]), never a
 //! silent default: an unknown op, a custom op, a non-zero dilation that is not
-//! handled, sparsity, variable tensors, external buffers, and so on.
+//! handled, sparsity, variable tensors, a buffer offset outside the file, and
+//! so on.
 
 use crate::fb::{Buf, FbError, Table};
 
@@ -611,13 +612,35 @@ pub fn decode(bytes: &[u8]) -> Result<Model<'_>, Refusal> {
     }
     let mut buffers = Vec::new();
     for b in root.tables(4)? {
-        // Buffer: data 0, offset 1, size 2. An offset means the data lives
-        // outside the FlatBuffer; refused.
-        if b.u64_or(1, 0)? != 0 {
-            return Err(Refusal::BadIndex {
-                what: "external buffer offset",
-                index: b.u64_or(1, 0)? as i64,
-            });
+        // Buffer: data 0, offset 1, size 2. An offset above 1 means the data
+        // follows the FlatBuffer in the same file (the layout `ai_edge_quantizer`
+        // exports): `bytes[offset..offset + size]`, bounds-checked; 1 is the
+        // schema's placeholder for an empty buffer.
+        let off = b.u64_or(1, 0)?;
+        if off != 0 {
+            let size = b.u64_or(2, 0)?;
+            if off == 1 && size != 0 {
+                return Err(Refusal::BadIndex {
+                    what: "placeholder buffer with a size",
+                    index: size as i64,
+                });
+            }
+            let slice = usize::try_from(off)
+                .ok()
+                .zip(usize::try_from(size).ok())
+                .filter(|_| off > 1)
+                .and_then(|(o, n)| bytes.get(o..o.checked_add(n)?));
+            match (off, slice) {
+                (1, _) => buffers.push(&bytes[..0]),
+                (_, Some(s)) => buffers.push(s),
+                _ => {
+                    return Err(Refusal::BadIndex {
+                        what: "external buffer outside the file",
+                        index: off as i64,
+                    })
+                }
+            }
+            continue;
         }
         buffers.push(b.bytes(0)?);
     }

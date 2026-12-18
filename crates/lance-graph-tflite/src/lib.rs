@@ -21,6 +21,7 @@ pub mod fb;
 pub mod fixtures;
 pub mod improved;
 pub mod kernels;
+pub mod kernels_i8;
 pub mod lanes;
 pub mod model;
 pub mod registered;
