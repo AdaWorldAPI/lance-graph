@@ -63,6 +63,8 @@ unicode-normalization = "0.1"
 unicase = "2"
 
 [dev-dependencies]
+# `tests/lab_hydration.rs` only: the Graph members fixture is one page per group.
+serde_json = "1"
 tokio = { version = "1", features = ["rt", "time"] }
 tempfile = "3"
 # `tests/land.rs` only: the real canonical writer to land through.

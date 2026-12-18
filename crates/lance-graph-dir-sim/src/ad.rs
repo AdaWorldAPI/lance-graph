@@ -7,6 +7,10 @@
 //! the cloud and mirrored at its on-premises location, placed synthetically
 //! because the cloud reported no on-premises location, or created by a
 //! simulation. An emulation never passes for the directory it emulates.
+//! A cloud group has no on-premises location (Graph reports no DN for a
+//! group), so in a cloud projection it is shown under the same marked
+//! container as a cloud-only user, as [`Origin::Synthetic`]; the version is
+//! not given a location for it.
 //!
 //! The projection is read-only: it writes nothing anywhere, and the LDIF it
 //! produces is for export and diffing, not for import into AD.
@@ -244,10 +248,21 @@ pub fn project(
         Origin::Observed
     };
     let snap = v.snapshot();
+    // A cloud group has no on-premises location (Graph reports no DN for a
+    // group, `observe::from_graph`): shown under the synthetic container, as
+    // synthetic, like a cloud-only user. The version itself stays unlocated.
+    let unplaced_groups: std::collections::BTreeSet<Guid128> = if cloud {
+        (0..v.len_in(NodeKind::Group))
+            .filter_map(|i| v.guid_in(NodeKind::Group, i))
+            .filter(|g| v.node_state(g).is_some_and(|s| s.dn.is_none()))
+            .collect()
+    } else {
+        Default::default()
+    };
     let origin_of = |g: &Guid128| {
         if snap.user_ordinal(g).is_none() && snap.group_ordinal(g).is_none() {
             Origin::Simulated
-        } else if cloud && synthetic.binary_search(g).is_ok() {
+        } else if unplaced_groups.contains(g) || (cloud && synthetic.binary_search(g).is_ok()) {
             Origin::Synthetic
         } else if cloud && native.binary_search(g).is_ok() {
             Origin::Native
@@ -267,8 +282,12 @@ pub fn project(
                 continue;
             };
             let s = v.node_state(&g).expect("existing node");
-            let dn = s.dn.ok_or(ProjectError::Unlocated { node: g })?;
-            let path = ou_names(&dn, dict).ok_or(ProjectError::UnknownOu { node: g })?;
+            let path = if unplaced_groups.contains(&g) {
+                vec![SYNTHETIC_OU.to_string()]
+            } else {
+                let dn = s.dn.ok_or(ProjectError::Unlocated { node: g })?;
+                ou_names(&dn, dict).ok_or(ProjectError::UnknownOu { node: g })?
+            };
             let native_node = origin_of(&g) == Origin::Native;
             for d in 1..=path.len() {
                 ous.entry(path[..d].to_vec())

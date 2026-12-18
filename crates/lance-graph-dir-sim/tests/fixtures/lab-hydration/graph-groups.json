@@ -1,0 +1,328 @@
+{
+ "value": [
+  {
+   "id": "f4697805-baa0-59b8-bd4b-9a0936e6eaba",
+   "displayName": "DG_All_Empire",
+   "description": "LAB DG_All_Empire",
+   "mail": "dg-all-empire@galaxy.test",
+   "mailNickname": "dg-all-empire",
+   "proxyAddresses": [
+    "SMTP:dg-all-empire@galaxy.test"
+   ],
+   "groupTypes": [],
+   "mailEnabled": true,
+   "securityEnabled": false,
+   "onPremisesSyncEnabled": true,
+   "onPremisesSamAccountName": "DG_All_Empire",
+   "onPremisesDomainName": "galaxy.test"
+  },
+  {
+   "id": "e3228455-90d7-50fa-9ca8-71f14e25145e",
+   "displayName": "DG_All_JediOrder",
+   "description": "LAB DG_All_JediOrder",
+   "mail": "dg-all-jediorder@galaxy.test",
+   "mailNickname": "dg-all-jediorder",
+   "proxyAddresses": [
+    "SMTP:dg-all-jediorder@galaxy.test"
+   ],
+   "groupTypes": [],
+   "mailEnabled": true,
+   "securityEnabled": false,
+   "onPremisesSyncEnabled": true,
+   "onPremisesSamAccountName": "DG_All_JediOrder",
+   "onPremisesDomainName": "galaxy.test"
+  },
+  {
+   "id": "5f65f1f7-59e8-5201-907e-aeb250886d79",
+   "displayName": "DG_All_OuterRim",
+   "description": "LAB DG_All_OuterRim",
+   "mail": "dg-all-outerrim@galaxy.test",
+   "mailNickname": "dg-all-outerrim",
+   "proxyAddresses": [
+    "SMTP:dg-all-outerrim@galaxy.test"
+   ],
+   "groupTypes": [],
+   "mailEnabled": true,
+   "securityEnabled": false,
+   "onPremisesSyncEnabled": true,
+   "onPremisesSamAccountName": "DG_All_OuterRim",
+   "onPremisesDomainName": "galaxy.test"
+  },
+  {
+   "id": "98156110-b105-5ba0-961c-1bf5b76c2e33",
+   "displayName": "DG_All_RebelAlliance",
+   "description": "LAB DG_All_RebelAlliance",
+   "mail": "dg-all-rebelalliance@galaxy.test",
+   "mailNickname": "dg-all-rebelalliance",
+   "proxyAddresses": [
+    "SMTP:dg-all-rebelalliance@galaxy.test"
+   ],
+   "groupTypes": [],
+   "mailEnabled": true,
+   "securityEnabled": false,
+   "onPremisesSyncEnabled": true,
+   "onPremisesSamAccountName": "DG_All_RebelAlliance",
+   "onPremisesDomainName": "galaxy.test"
+  },
+  {
+   "id": "0317e6ca-6d92-58bc-af42-aaccea923f00",
+   "displayName": "DG_All_Republic",
+   "description": "LAB DG_All_Republic",
+   "mail": "dg-all-republic@galaxy.test",
+   "mailNickname": "dg-all-republic",
+   "proxyAddresses": [
+    "SMTP:dg-all-republic@galaxy.test"
+   ],
+   "groupTypes": [],
+   "mailEnabled": true,
+   "securityEnabled": false,
+   "onPremisesSyncEnabled": true,
+   "onPremisesSamAccountName": "DG_All_Republic",
+   "onPremisesDomainName": "galaxy.test"
+  },
+  {
+   "id": "32488480-2fbe-5d74-82dd-3f3db293629f",
+   "displayName": "DG_All_Resistance",
+   "description": "LAB DG_All_Resistance",
+   "mail": "dg-all-resistance@galaxy.test",
+   "mailNickname": "dg-all-resistance",
+   "proxyAddresses": [
+    "SMTP:dg-all-resistance@galaxy.test"
+   ],
+   "groupTypes": [],
+   "mailEnabled": true,
+   "securityEnabled": false,
+   "onPremisesSyncEnabled": true,
+   "onPremisesSamAccountName": "DG_All_Resistance",
+   "onPremisesDomainName": "galaxy.test"
+  },
+  {
+   "id": "a41192ea-c7a7-5872-9241-d772f23698a5",
+   "displayName": "DG_All_Separatists",
+   "description": "LAB DG_All_Separatists",
+   "mail": "dg-all-separatists@galaxy.test",
+   "mailNickname": "dg-all-separatists",
+   "proxyAddresses": [
+    "SMTP:dg-all-separatists@galaxy.test"
+   ],
+   "groupTypes": [],
+   "mailEnabled": true,
+   "securityEnabled": false,
+   "onPremisesSyncEnabled": true,
+   "onPremisesSamAccountName": "DG_All_Separatists",
+   "onPremisesDomainName": "galaxy.test"
+  },
+  {
+   "id": "12ba8f5a-a5d9-5a6d-962b-ac488ab49770",
+   "displayName": "DG_All_Staff",
+   "description": "LAB DG_All_Staff",
+   "mail": "dg-all-staff@galaxy.test",
+   "mailNickname": "dg-all-staff",
+   "proxyAddresses": [
+    "SMTP:dg-all-staff@galaxy.test"
+   ],
+   "groupTypes": [],
+   "mailEnabled": true,
+   "securityEnabled": false,
+   "onPremisesSyncEnabled": true,
+   "onPremisesSamAccountName": "DG_All_Staff",
+   "onPremisesDomainName": "galaxy.test"
+  },
+  {
+   "id": "a242a281-cf0e-576d-80f2-9ff9ecca9840",
+   "displayName": "GG_Role_Empire_Lead",
+   "description": "LAB GG_Role_Empire_Lead",
+   "mail": null,
+   "mailNickname": "gg_role_empire_lead",
+   "proxyAddresses": [],
+   "groupTypes": [],
+   "mailEnabled": false,
+   "securityEnabled": true,
+   "onPremisesSyncEnabled": true,
+   "onPremisesSamAccountName": "GG_Role_Empire_Lead",
+   "onPremisesDomainName": "galaxy.test"
+  },
+  {
+   "id": "f85b382b-e2be-5d4b-ae97-40b11de26bcb",
+   "displayName": "GG_Role_Empire_Member",
+   "description": "LAB GG_Role_Empire_Member",
+   "mail": null,
+   "mailNickname": "gg_role_empire_member",
+   "proxyAddresses": [],
+   "groupTypes": [],
+   "mailEnabled": false,
+   "securityEnabled": true,
+   "onPremisesSyncEnabled": true,
+   "onPremisesSamAccountName": "GG_Role_Empire_Member",
+   "onPremisesDomainName": "galaxy.test"
+  },
+  {
+   "id": "99d310be-d22c-5b9a-be40-22937310fdbc",
+   "displayName": "GG_Role_JediOrder_Lead",
+   "description": "LAB GG_Role_JediOrder_Lead",
+   "mail": null,
+   "mailNickname": "gg_role_jediorder_lead",
+   "proxyAddresses": [],
+   "groupTypes": [],
+   "mailEnabled": false,
+   "securityEnabled": true,
+   "onPremisesSyncEnabled": true,
+   "onPremisesSamAccountName": "GG_Role_JediOrder_Lead",
+   "onPremisesDomainName": "galaxy.test"
+  },
+  {
+   "id": "d1a0a031-7e9f-5e53-a905-322af95545d9",
+   "displayName": "GG_Role_JediOrder_Member",
+   "description": "LAB GG_Role_JediOrder_Member",
+   "mail": null,
+   "mailNickname": "gg_role_jediorder_member",
+   "proxyAddresses": [],
+   "groupTypes": [],
+   "mailEnabled": false,
+   "securityEnabled": true,
+   "onPremisesSyncEnabled": true,
+   "onPremisesSamAccountName": "GG_Role_JediOrder_Member",
+   "onPremisesDomainName": "galaxy.test"
+  },
+  {
+   "id": "3d452bad-389c-5e3c-9c98-5d89a645ea86",
+   "displayName": "GG_Role_OuterRim_Lead",
+   "description": "LAB GG_Role_OuterRim_Lead",
+   "mail": null,
+   "mailNickname": "gg_role_outerrim_lead",
+   "proxyAddresses": [],
+   "groupTypes": [],
+   "mailEnabled": false,
+   "securityEnabled": true,
+   "onPremisesSyncEnabled": true,
+   "onPremisesSamAccountName": "GG_Role_OuterRim_Lead",
+   "onPremisesDomainName": "galaxy.test"
+  },
+  {
+   "id": "b4c8332f-dcb0-52fb-ab23-a0e78d7f506d",
+   "displayName": "GG_Role_OuterRim_Member",
+   "description": "LAB GG_Role_OuterRim_Member",
+   "mail": null,
+   "mailNickname": "gg_role_outerrim_member",
+   "proxyAddresses": [],
+   "groupTypes": [],
+   "mailEnabled": false,
+   "securityEnabled": true,
+   "onPremisesSyncEnabled": true,
+   "onPremisesSamAccountName": "GG_Role_OuterRim_Member",
+   "onPremisesDomainName": "galaxy.test"
+  },
+  {
+   "id": "63e990a7-292f-5d3e-99b8-8221e4ce1962",
+   "displayName": "GG_Role_RebelAlliance_Lead",
+   "description": "LAB GG_Role_RebelAlliance_Lead",
+   "mail": null,
+   "mailNickname": "gg_role_rebelalliance_lead",
+   "proxyAddresses": [],
+   "groupTypes": [],
+   "mailEnabled": false,
+   "securityEnabled": true,
+   "onPremisesSyncEnabled": true,
+   "onPremisesSamAccountName": "GG_Role_RebelAlliance_Lead",
+   "onPremisesDomainName": "galaxy.test"
+  },
+  {
+   "id": "5cbdade5-ba41-5d2e-bf06-e90882315380",
+   "displayName": "GG_Role_RebelAlliance_Member",
+   "description": "LAB GG_Role_RebelAlliance_Member",
+   "mail": null,
+   "mailNickname": "gg_role_rebelalliance_member",
+   "proxyAddresses": [],
+   "groupTypes": [],
+   "mailEnabled": false,
+   "securityEnabled": true,
+   "onPremisesSyncEnabled": true,
+   "onPremisesSamAccountName": "GG_Role_RebelAlliance_Member",
+   "onPremisesDomainName": "galaxy.test"
+  },
+  {
+   "id": "2d9ff6bf-3cd9-59fa-8d1a-e90b8b4dc665",
+   "displayName": "GG_Role_Republic_Lead",
+   "description": "LAB GG_Role_Republic_Lead",
+   "mail": null,
+   "mailNickname": "gg_role_republic_lead",
+   "proxyAddresses": [],
+   "groupTypes": [],
+   "mailEnabled": false,
+   "securityEnabled": true,
+   "onPremisesSyncEnabled": true,
+   "onPremisesSamAccountName": "GG_Role_Republic_Lead",
+   "onPremisesDomainName": "galaxy.test"
+  },
+  {
+   "id": "51e63feb-ab4c-5c5a-a7c3-74150dd1e8e7",
+   "displayName": "GG_Role_Republic_Member",
+   "description": "LAB GG_Role_Republic_Member",
+   "mail": null,
+   "mailNickname": "gg_role_republic_member",
+   "proxyAddresses": [],
+   "groupTypes": [],
+   "mailEnabled": false,
+   "securityEnabled": true,
+   "onPremisesSyncEnabled": true,
+   "onPremisesSamAccountName": "GG_Role_Republic_Member",
+   "onPremisesDomainName": "galaxy.test"
+  },
+  {
+   "id": "c80d5ee5-e3c8-57ed-aace-8f2e83d34bae",
+   "displayName": "GG_Role_Resistance_Lead",
+   "description": "LAB GG_Role_Resistance_Lead",
+   "mail": null,
+   "mailNickname": "gg_role_resistance_lead",
+   "proxyAddresses": [],
+   "groupTypes": [],
+   "mailEnabled": false,
+   "securityEnabled": true,
+   "onPremisesSyncEnabled": true,
+   "onPremisesSamAccountName": "GG_Role_Resistance_Lead",
+   "onPremisesDomainName": "galaxy.test"
+  },
+  {
+   "id": "1db76a49-bf05-581c-be89-fddcae8f4361",
+   "displayName": "GG_Role_Resistance_Member",
+   "description": "LAB GG_Role_Resistance_Member",
+   "mail": null,
+   "mailNickname": "gg_role_resistance_member",
+   "proxyAddresses": [],
+   "groupTypes": [],
+   "mailEnabled": false,
+   "securityEnabled": true,
+   "onPremisesSyncEnabled": true,
+   "onPremisesSamAccountName": "GG_Role_Resistance_Member",
+   "onPremisesDomainName": "galaxy.test"
+  },
+  {
+   "id": "4fc6e0c5-052f-5d8c-a2b5-ea06adbd94bc",
+   "displayName": "GG_Role_Separatists_Lead",
+   "description": "LAB GG_Role_Separatists_Lead",
+   "mail": null,
+   "mailNickname": "gg_role_separatists_lead",
+   "proxyAddresses": [],
+   "groupTypes": [],
+   "mailEnabled": false,
+   "securityEnabled": true,
+   "onPremisesSyncEnabled": true,
+   "onPremisesSamAccountName": "GG_Role_Separatists_Lead",
+   "onPremisesDomainName": "galaxy.test"
+  },
+  {
+   "id": "e398ed81-d84e-53f3-858a-1afe91e904a7",
+   "displayName": "GG_Role_Separatists_Member",
+   "description": "LAB GG_Role_Separatists_Member",
+   "mail": null,
+   "mailNickname": "gg_role_separatists_member",
+   "proxyAddresses": [],
+   "groupTypes": [],
+   "mailEnabled": false,
+   "securityEnabled": true,
+   "onPremisesSyncEnabled": true,
+   "onPremisesSamAccountName": "GG_Role_Separatists_Member",
+   "onPremisesDomainName": "galaxy.test"
+  }
+ ]
+}
