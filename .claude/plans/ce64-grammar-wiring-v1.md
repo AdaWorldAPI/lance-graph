@@ -140,6 +140,8 @@ inputs); files; dependencies; the decision it needs, if any.
 
 ### D-CGW-4 — counterfactual lanes: `CausalCandidate` → `Causes`
 
+> ⊘ **Corrected 2026-12-18.** The `→ Causes` reading below conflicts with EPI5 (`Causes` = intervention-certified) and `pearl.rs` ("PO is the only path to `Causes`", F3). An acceptable docket instead lands the W5 counterfactual thought in W0 through the existing Rubicon word (`KanbanColumn::advance_on_revision` → `Commit`); bits 59..63 are not written. Shipped as `Measured::revision_verdict(effect)`.
+
 - **Goal.** A row is certified `Causes` only when `RevisionVerdict::is_acceptable`
   holds: the gate said `IncreaseEligible` AND a counterfactual said `Necessary`.
   The counterfactual removes the cause's contributing verses from the causes arena

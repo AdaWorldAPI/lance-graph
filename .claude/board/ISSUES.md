@@ -254,7 +254,7 @@ The bullets below describe the state before #2369 and are kept as the record.
 
 ## ISS-D-CGW-4-PROMOTION-GATE — the counterfactual verdict is computed but promotes nothing (2026-10-23)
 
-**Status:** OPEN. **Basis:** VERIFIED-IN-CODE (`crates/lance-graph-planner/src/pearl.rs:259-263` `counterfactual_verdict` calls `Reaction::verdict`; callers found only in `pearl.rs` tests `:747-815`; STATUS_BOARD row D-CGW-4 Queued).
+**Status:** RESOLVED 2026-12-18. `Measured::revision_verdict(effect)` pairs the gate's effect with the measured counterfactual leg, and the Rubicon word `KanbanColumn::advance_on_revision` (registered by DT64, run by `lance-graph-flow`) lands an acceptable docket at `Commit`: the W5 counterfactual reaches W0. The gate does not write certification; `Causes` stays intervention-only (`PO`, F3). Test `d_cgw4_the_measured_docket_routes_the_rubicon_word`: `Necessary` without `IncreaseEligible` goes to `Plan` with `CausalCandidate` unchanged; two disable runs red. Was: OPEN. **Basis:** VERIFIED-IN-CODE (`crates/lance-graph-planner/src/pearl.rs` `revision_verdict`; `crates/lance-graph-contract/src/kanban.rs` `advance_on_revision`).
 **Fruit:** High-signal
 
 - D-CGW-4: `CausalCandidate` → `Causes` only with `IncreaseEligible` ∧ `Necessary`. The verdict exists; the promotion gate does not.
