@@ -82,7 +82,13 @@ fn step(s: u16, p: u8, o: u16) -> ChainStep {
 }
 
 fn query() -> CausalEdge64 {
-    edge(A, OWN, Y, Topology2::IndirectUnknown, Certification3::Causes)
+    edge(
+        A,
+        OWN,
+        Y,
+        Topology2::IndirectUnknown,
+        Certification3::Causes,
+    )
 }
 
 #[test]
@@ -93,9 +99,20 @@ fn a_foreign_predicate_binding_is_testable_for_scent_but_not_a_binding_for_hydra
     // The only chain step touching A→B belongs to another relation.
     let mut sealed = vec![step(A, FOREIGN, B)];
 
-    let leads = scent(&ledger, query(), imp(A, Y), &[NOISE, B], &sealed, reading(&d)).unwrap();
+    let leads = scent(
+        &ledger,
+        query(),
+        imp(A, Y),
+        &[NOISE, B],
+        &sealed,
+        reading(&d),
+    )
+    .unwrap();
     let lead_b = leads.iter().find(|l| l.mediator == B).unwrap();
-    println!("scent on B: status {:?}, hydration {:?}", lead_b.status, lead_b.hydration);
+    println!(
+        "scent on B: status {:?}, hydration {:?}",
+        lead_b.status, lead_b.hydration
+    );
 
     // scent: A→B counts as in the chain (predicate ignored) and grounded.
     assert!(lead_b.first.in_chain, "scent binds the foreign step");
@@ -110,13 +127,7 @@ fn a_foreign_predicate_binding_is_testable_for_scent_but_not_a_binding_for_hydra
     ledger.observe(imp(B, Y), TruthValue::new(0.9, 0.9), 2);
     sealed.push(step(B, OWN, Y));
     let after = scent(&ledger, query(), imp(A, Y), &[B], &sealed, reading(&d)).unwrap();
-    let (out, h) = hydrate(
-        query(),
-        (A as u8, B as u8, Y as u8),
-        &sealed,
-        reading(&d),
-    )
-    .unwrap();
+    let (out, h) = hydrate(query(), (A as u8, B as u8, Y as u8), &sealed, reading(&d)).unwrap();
     println!(
         "after B→Y: scent status {:?}; hydrate {:?}, topology moved: {}",
         after[0].status,

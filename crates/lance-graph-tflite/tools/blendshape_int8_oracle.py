@@ -32,11 +32,11 @@ shutil.copyfile(model, os.path.join(out, "model.tflite"))
 X = np.fromfile(os.path.join(corpus, "inputs_67x146x2.f32"), "<f4").reshape(67, 1, 146, 2)
 
 
-def run(x, keep):
+def run(x, keep, resolver=I.OpResolverType.BUILTIN_REF):
     it = I.Interpreter(
         model_content=raw,
         num_threads=1,
-        experimental_op_resolver_type=I.OpResolverType.BUILTIN_REF,
+        experimental_op_resolver_type=resolver,
         experimental_preserve_all_tensors=keep,
     )
     it.allocate_tensors()
@@ -53,35 +53,48 @@ sc, zp = inp["quantization"]
 Q = np.clip(np.sign(X / sc) * np.floor(np.abs(X / sc) + 0.5) + zp, -128, 127).astype(np.int8)
 Q.tofile(os.path.join(out, "inputs_67x146x2.i8"))
 oi = probe.get_output_details()[0]["index"]
-Y = np.stack([run(Q[r], False).get_tensor(oi).ravel() for r in range(67)])
-assert Y.dtype == np.int8 and Y.shape == (67, 52)
-Y.tofile(os.path.join(out, "litert_67x52.i8"))
 
-for s in STRATA:
-    d = os.path.join(out, f"s{s:02d}")
-    os.makedirs(d, exist_ok=True)
-    ref = run(Q[s], True)
-    assert np.array_equal(ref.get_tensor(oi).ravel(), Y[s]), f"stratum {s}: preserve-all differs"
-    index = []
-    for t in ref.get_tensor_details():
-        if t["index"] >= MODEL_TENSORS:
-            continue
-        try:
-            v = ref.get_tensor(t["index"])
-        except ValueError:
-            continue
-        np.ascontiguousarray(v).tofile(os.path.join(d, f"{t['index']}.bin"))
-        index.append(
-            {
-                "index": t["index"],
-                "name": t["name"],
-                "dtype": str(v.dtype),
-                "shape": list(v.shape),
-                "scales": [],
-                "zero_points": [],
-            }
-        )
-    with open(os.path.join(d, "index.json"), "w") as fh:
-        json.dump({"text": "", "tensors": index}, fh, indent=1)
-    print(f"stratum s{s:02d}: {len(index)} tensors")
-print(f"input scale {sc} zero point {zp}; 67 outputs written")
+def dump(root, resolver):
+    """The 67 outputs and the strata of every main-graph tensor under one resolver."""
+    os.makedirs(root, exist_ok=True)
+    Y = np.stack([run(Q[r], False, resolver).get_tensor(oi).ravel() for r in range(67)])
+    assert Y.dtype == np.int8 and Y.shape == (67, 52)
+    Y.tofile(os.path.join(root, "litert_67x52.i8"))
+    for s in STRATA:
+        d = os.path.join(root, f"s{s:02d}")
+        os.makedirs(d, exist_ok=True)
+        ref = run(Q[s], True, resolver)
+        assert np.array_equal(ref.get_tensor(oi).ravel(), Y[s]), f"stratum {s}: preserve-all differs"
+        index = []
+        for t in ref.get_tensor_details():
+            if t["index"] >= MODEL_TENSORS:
+                continue
+            try:
+                v = ref.get_tensor(t["index"])
+            except ValueError:
+                continue
+            np.ascontiguousarray(v).tofile(os.path.join(d, f"{t['index']}.bin"))
+            index.append(
+                {
+                    "index": t["index"],
+                    "name": t["name"],
+                    "dtype": str(v.dtype),
+                    "shape": list(v.shape),
+                    "scales": [],
+                    "zero_points": [],
+                }
+            )
+        with open(os.path.join(d, "index.json"), "w") as fh:
+            json.dump({"text": "", "tensors": index}, fh, indent=1)
+        print(f"{root} s{s:02d}: {len(index)} tensors")
+
+
+# Two oracles: the reference kernels (BUILTIN_REF) in OUTROOT, and LiteRT's optimized
+# kernels without delegates (BUILTIN_WITHOUT_DEFAULT_DELEGATES) in OUTROOT/opt. The
+# reference SUM hands int8 data to its kernel as uint8_t; the optimized SUM reads int8.
+for sub, resolver in (
+    ("", I.OpResolverType.BUILTIN_REF),
+    ("opt", I.OpResolverType.BUILTIN_WITHOUT_DEFAULT_DELEGATES),
+):
+    dump(os.path.join(out, sub), resolver)
+print(f"input scale {sc} zero point {zp}; 67 outputs written per oracle")

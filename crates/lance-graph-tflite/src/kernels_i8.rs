@@ -1,6 +1,7 @@
 //! The int8 kernels a closed int8 graph needs beyond conv / FC / pool / ADD /
 //! SUB / MUL: MEAN, SUM, SQUARED_DIFFERENCE, DIV, SQRT, RSQRT and LOGISTIC,
-//! each the LiteRT v2.3.0 `BUILTIN_REF` path.
+//! each the LiteRT v2.3.0 `BUILTIN_REF` path, except SUM, which follows
+//! LiteRT's optimized kernel (see [`reduce_i8`]).
 //!
 //! Requantization is `ndarray::simd` (`srdhm_i32`, `rounding_divide_by_pot_i32`,
 //! `quantize_multiplier`, through [`Rounding`]). ndarray holds no gemmlowp
@@ -12,7 +13,7 @@
 //! | kernel | LiteRT source |
 //! |---|---|
 //! | [`reduce_i8`] MEAN | `reduce.cc` `PrepareMeanOrSum` + `EvalQuantizedMean` → `reference_ops::QuantizedMeanOrSum<int8_t>` |
-//! | [`reduce_i8`] SUM | `reduce.cc` `QuantizedMeanOrSum<int8_t, kReference>`, which passes the data as `uint8_t` |
+//! | [`reduce_i8`] SUM | `optimized/reduce.h` `QuantizedMeanOrSum<int8_t>` (LiteRT's default kernel; the `BUILTIN_REF` wrapper's `uint8_t` reading is not reproduced) |
 //! | [`squared_difference_i8`] | `squared_difference.cc` `Prepare` + `SquaredDifference(int8_t, int8_t, …)` |
 //! | [`div_i8`] | `div.cc` `Prepare` + `reference/div.h` `DivElementwise` |
 //! | [`sqrt_i8`] | `elementwise.cc` `SqrtEvalQuantized<int8_t>` (float, truncating) |
@@ -173,14 +174,19 @@ fn reduce_slots(
     Ok((slots, out, count))
 }
 
-/// MEAN / SUM on int8 (`reference_ops::QuantizedMeanOrSum`).
+/// MEAN / SUM on int8; the int8 codes are summed signed in both.
 ///
-/// The multiplier is `QuantizeMultiplier(double(s_in) / double(s_out))`. MEAN
-/// folds `1/n` into it (`(m << shift) / n` with `shift = min(floor(log2 n),
-/// 32, 31 + out_shift)`) and clamps to int8. SUM runs on the reference
-/// wrapper that hands the kernel the bytes as `uint8_t`: the codes are summed
-/// as 0..=255, the int8 zero point is subtracted as is, and the result is
-/// clamped to 0..=255 and stored as the same byte.
+/// MEAN is `reference_ops::QuantizedMeanOrSum`: the multiplier is
+/// `QuantizeMultiplier(double(s_in) / double(s_out))` with `1/n` folded in
+/// (`(m << shift) / n`, `shift = min(floor(log2 n), 32, 31 + out_shift)`).
+///
+/// SUM is `optimized_ops::QuantizedMeanOrSum` (`optimized/reduce.h:507-516`),
+/// LiteRT's default kernel: `round(sum · scale + bias) + zp_out` in f32 with
+/// `scale = s_in / s_out` and `bias = -zp_in · scale · n`. The reference
+/// wrapper (`reduce.cc` `QuantizedMeanOrSum<int8_t, kReference>`) instead hands
+/// the kernel the int8 data as `uint8_t`, so every negative code counts as
+/// 128..=255. That is a defect of the `BUILTIN_REF` resolver alone, and it is
+/// not reproduced here.
 pub fn reduce_i8(
     x: &Operand,
     axes: &Value,
@@ -191,43 +197,36 @@ pub fn reduce_i8(
 ) -> KResult<Value> {
     let (si, zi) = q1(x.tensor)?;
     let (so, zo) = q1(out)?;
-    let (mut m, mut s) = quantize_multiplier(f64::from(si) / f64::from(so));
     let (slots, shape, count) = reduce_slots(&x.value.shape, axes, keep_dims)?;
     let v = x.value.i8()?;
     let n_out: usize = shape.iter().product::<usize>().max(1);
-    let as_u8 = op == Builtin::Sum;
     let mut sum = vec![0i32; n_out];
     for (&q, &slot) in v.iter().zip(&slots) {
-        sum[slot] += if as_u8 {
-            i32::from(q as u8)
-        } else {
-            i32::from(q)
-        };
+        sum[slot] += i32::from(q);
     }
     if count == 0 {
         return err("reduction over an empty axis");
     }
-    let n = count as i64;
-    if op == Builtin::Mean {
+    let data = if op == Builtin::Sum {
+        let scale = si / so;
+        let bias = (-zi) as f32 * scale * count as f32;
+        sum.iter()
+            .map(|&t| (((t as f32 * scale + bias).round() as i32) + zo).clamp(-128, 127) as i8)
+            .collect()
+    } else {
+        let (m, s) = quantize_multiplier(f64::from(si) / f64::from(so));
+        let n = count as i64;
         let shift = (63 - (count as u64).leading_zeros() as i32)
             .min(32)
             .min(31 + s);
-        m = ((i64::from(m) << shift) / n) as i32;
-        s -= shift;
-    }
-    let (lo, hi) = if as_u8 { (0, 255) } else { (-128, 127) };
-    let data = sum
-        .iter()
-        .map(|&t| {
-            let shifted = (i64::from(t) - i64::from(zi) * n) as i32;
-            let o = (r.mbqm(shifted, m, s) + zo).clamp(lo, hi);
-            if as_u8 {
-                o as u8 as i8
-            } else {
-                o as i8
-            }
-        })
-        .collect();
+        let (m, s) = (((i64::from(m) << shift) / n) as i32, s - shift);
+        sum.iter()
+            .map(|&t| {
+                let shifted = (i64::from(t) - i64::from(zi) * n) as i32;
+                (r.mbqm(shifted, m, s) + zo).clamp(-128, 127) as i8
+            })
+            .collect()
+    };
     Ok(Value {
         shape,
         data: Data::I8(data),
@@ -448,7 +447,7 @@ mod tests {
     }
 
     #[test]
-    fn mean_folds_one_over_n_and_sum_reads_bytes_unsigned() {
+    fn mean_folds_one_over_n_and_sum_reads_codes_signed() {
         let t = qt(0.5, 0, &[1, 4]);
         let x = i8v(&[1, 4], &[2, 4, 6, -8]);
         let axes = Value {
@@ -460,16 +459,21 @@ mod tests {
             (m.shape.clone(), m.i8().unwrap().to_vec()),
             (vec![1], vec![1])
         );
-        // SUM reads -8 as byte 248: 2 + 4 + 6 + 248 = 260, clamped to 255 = byte -1.
+        // SUM reads -8 as -8: 2 + 4 + 6 - 8 = 4. The BUILTIN_REF reading
+        // (byte 248) would give 260, clamped to byte 255 = -1.
         let s = reduce_i8(&op(&x, &t), &axes, true, &t, Builtin::Sum, R).unwrap();
         assert_eq!(
             (s.shape.clone(), s.i8().unwrap().to_vec()),
-            (vec![1, 1], vec![-1])
+            (vec![1, 1], vec![4])
         );
-        // Without the negative code the unsigned reading is the plain sum.
-        let y = i8v(&[1, 4], &[2, 4, 6, 8]);
-        let s = reduce_i8(&op(&y, &t), &axes, false, &t, Builtin::Sum, R).unwrap();
-        assert_eq!(s.i8().unwrap(), &[20]);
+        // The zero point enters as -zp * scale * n: zp 10, scale 1, n 4.
+        let tz = qt(0.5, 10, &[1, 4]);
+        let s = reduce_i8(&op(&x, &tz), &axes, false, &t, Builtin::Sum, R).unwrap();
+        assert_eq!(s.i8().unwrap(), &[-36]);
+        // And the int8 clamp, not a byte clamp.
+        let big = i8v(&[1, 4], &[100, 100, 100, -10]);
+        let s = reduce_i8(&op(&big, &t), &axes, false, &t, Builtin::Sum, R).unwrap();
+        assert_eq!(s.i8().unwrap(), &[127]);
     }
 
     #[test]
