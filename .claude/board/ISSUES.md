@@ -322,8 +322,10 @@ operator decision (raised on EXO-50 by session 01G22 /036).
 
 ## ISS-BF16-POLYFILL-PER-ELEMENT-ALLOC — ndarray's BF16 16×16 polyfill allocates per output element (2026-10-20)
 
-**Status:** OPEN. **Basis:** VERIFIED-IN-CODE (`ndarray/src/simd_ops.rs`, `bf16_tile_gemm_16x16`) and MEASURED (D-RMAP-2 §5a: a 256 × 256 `A·A` takes about 19 ms, about 0.9 GMAC/s, on an AVX-512 host without AMX or `avx512_bf16`).
+**Status:** RESOLVED 2026-12-18 by ndarray #465 (merged, `de883b1b`): the polyfill is the outer-product form, B rows read in place as one `F32x16` each, one broadcast and one FMA per step, no per-element buffer; two allocations per call remain (the A and B decode). **Basis:** MEASURED (`ndarray::simd::bf16_tile_gemm_16x16`, the polyfill itself, release, `-Ctarget-cpu=native`, best of 7, three runs: one 16 × 16 tile at K = 256 3 926–4 137 ns; the 256 × 256 square as 256 such calls 996–1 051 µs, against the 19 000 µs recorded below) and TEST-PINNED (ndarray #465: the 16 `bf16_tile_gemm` tests on native, `x86-64-v3` and plain `x86-64`; disables of the accumulate and of the B-row read fail 1 and 4 tests). Was: OPEN, VERIFIED-IN-CODE and MEASURED (D-RMAP-2 §5a: a 256 × 256 `A·A` takes about 19 ms, about 0.9 GMAC/s, on an AVX-512 host without AMX or `avx512_bf16`).
 **Fruit:** High-signal
+
+- **Re-run note (2026-12-18):** the D-RMAP-2 §5a probe (`examples/tile_gemm_cost.rs`) was re-run, but this host has AMX, so its BF16 columns took the AMX tier and do not exercise the polyfill; the figures above call the polyfill directly at the probe's shape. The square still sits at the 1 000 µs line: this closes the allocation defect, not the bit-arm cost comparison. Still open: `bf16_tile_gemm_16x16_packed` on this tier unpacks the VNNI buffer to row-major once per call (bullet 2), and the BF16 decode has no register-level primitive in `ndarray::simd`.
 
 - Per 16 × 16 call: two decode buffers (`vec!` for A and B), then for each of the 256 output elements a fresh `vec![0.0; k]` filled by a strided read of a B column, an FMA chain and a horizontal `reduce_sum`. About 257 heap allocations per call.
 - `bf16_tile_gemm_16x16_packed` on the same tier unpacks the VNNI buffer back to row-major (another allocation) before calling it.
