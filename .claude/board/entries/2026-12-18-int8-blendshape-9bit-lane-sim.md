@@ -33,5 +33,5 @@
 
 ## OPEN
 
-- How a Codec9 lane should use its 9th bit on one-sided tensors: as resolution (step `s/2` over `[0, hi]`), not as a sign that is never set. E suggests that is worth about 0.03 in Pearson over C. Not designed.
+- ⊘ WITHDRAWN (2026-12-18): "use the 9th bit as resolution on one-sided tensors". That is an Asym mode, and the Codec9 contract forbids it (`codec9.rs:18-21`: Sym only, `ZERO_POINT=0`). Arms E and the later centered arm are asymmetric grids, measurements only, not Codec9 lanes. See `2026-12-18-codec9-one-sided-centered-reading.md`.
 - The remaining gap to FP32 is resolution beyond 9 bits. An earlier width sweep in this thread matched the FP16 twin only at 13-bit activations. Not re-measured here.
