@@ -225,8 +225,10 @@ operator decision (raised on EXO-50 by session 01G22 /036).
 
 ## ISS-SIX-DECISIONS-NOT-EXECUTED-FLOAT-REFS — the fold path still pulls OGAR `main` into the default build (2026-10-23)
 
-**Status:** OPEN. **Basis:** VERIFIED-IN-CODE (`crates/lance-graph/Cargo.toml:58` unconditional `lance-graph-r2il`; `crates/lance-graph-r2il/Cargo.toml:19-20` OGAR `branch = "main"`; no `fold` feature in any `crates/*/Cargo.toml`, 39 manifests read in full by a Haiku scout, `:51-58` re-read).
+**Status:** RESOLVED 2026-12-18 (branch `claude/fold-feature-float-refs`): `fold` is an optional feature of `lance-graph`, off by default; mask-risc, Quack and R2IL are optional deps behind it, and `pub mod fold` plus `tests/fold_path.rs` are gated on it. **Basis:** MEASURED (`cargo tree -p lance-graph -e normal,build --prefix none | grep -c github.com/AdaWorldAPI/OGAR`: default 0, `--features fold` 3; CI `rust-test.yml` asserts both) and TEST-PINNED (default `--lib` 1069 pass; `--features fold`: `fold::` 6 and `fold_path` 2 pass; removing the `cfg` on `pub mod fold` breaks the default build with E0432 on the three optional crates). Was: OPEN, VERIFIED-IN-CODE (`crates/lance-graph/Cargo.toml:58` unconditional `lance-graph-r2il`; `crates/lance-graph-r2il/Cargo.toml:19-20` OGAR `branch = "main"`).
 **Fruit:** High-signal
+
+- **Census (2026-12-18):** across every checkout under `/home/user`, the only reference to `lance_graph::fold` is `crates/lance-graph/tests/fold_path.rs`. Still OPEN from the decision: where the deploying application's lockfile lives.
 
 - DECISION FLOAT-REFS B: the fold path off by default.
 - **Overlap (2026-11-22):** the same optional-OGAR edit closes `TD-FROZEN-POLYFILL-NAMED-BY-R2IL`; land both in one PR. Re-read 2026-11-22: `crates/lance-graph/Cargo.toml:58` still unconditional.

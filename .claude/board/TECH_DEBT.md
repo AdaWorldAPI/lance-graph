@@ -14,6 +14,7 @@
 
 - **Overlap (2026-11-22):** shares its closing edit with `ISS-SIX-DECISIONS-NOT-EXECUTED-FLOAT-REFS` — `lance-graph-r2il/Cargo.toml:25-26` still pulls `ogar-loco`/`ogar-r2il` from OGAR `main` unconditionally. #1899/#1902 moved the lens to binding by position with alias views; neither made OGAR optional. Land both rows in one PR.
 - **What closes it:** D-DT64-7-3: a compile-time lance-graph table at `0xFFFF :: 0xF000`, registered by DT64 (D-DT64-7 §1a), with a parity test against `R2ILVocabulary`, and `ogar-loco` / `ogar-r2il` optional in `lance-graph-r2il`.
+- **2026-12-18:** the shared edge is closed one level up. `ISS-SIX-DECISIONS-NOT-EXECUTED-FLOAT-REFS` is RESOLVED: `lance-graph`'s default build no longer resolves OGAR (`fold` feature, off by default). Inside `lance-graph-r2il`, `ogar-loco` / `ogar-r2il` are still unconditional, and the compile-time table does not exist, so this row stays OPEN.
 
 ## TD-CLASSID-CANON-COMPAT-MISREADS-LEFT-EMPTY — `classid_canon_compat(0x0000_F123)` returns `0xF123` (2026-10-31) — OPEN
 
