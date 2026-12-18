@@ -46,7 +46,10 @@ needs `ai_edge_litert` and `tflite`. MODEL is the closed int8 export pinned in
 the script; its board entry is
 `.claude/board/entries/2026-12-18-tflite-int8-kernels-blendshape.md`.
 CORPUS_DIR is myth `tests/fixtures/blendshape-v2-oracle`. The script writes four
-strata of every tensor, the corpus quantized to int8, and LiteRT's int8 outputs.
+strata of every tensor, the corpus quantized to int8, and LiteRT's int8 outputs,
+twice: from the reference kernels (`BUILTIN_REF`) and, under `opt/`, from the
+optimized kernels without delegates. The SUM is certified against `opt/`,
+because the reference SUM reads int8 data as `uint8_t`.
 Then run `cargo test --release --test blendshape_int8 -- --ignored`.
 
 ## Three-lane comparison (Tesseract LSTM, PaddleOCR ONNX, EasyOCR TFLite)
