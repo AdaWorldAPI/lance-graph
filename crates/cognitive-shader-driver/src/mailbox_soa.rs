@@ -386,9 +386,9 @@ impl<const N: usize> MailboxSoA<N> {
             if edge.w_slot() != self.w_slot {
                 continue; // wrong corpus, skip
             }
-            // Energy from edge: the signed activation (bits 46..49, -8..+7,
-            // the canonical reading, C40) scaled by confidence; /8.0 → about ±1.0.
-            let m = edge.activation() as f32 / 8.0;
+            // Energy from edge: signed mantissa scaled by confidence.
+            // mantissa range: -8..+7, divided by 8.0 → approximately ±1.0.
+            let m = edge.inference_mantissa() as f32 / 8.0;
             let c = edge.confidence();
             self.energy[row] += m * c;
             self.plasticity_counter[row] = self.plasticity_counter[row].saturating_add(1);
