@@ -1,8 +1,14 @@
-//! D-FOLD-CORE-b: the fold path is a core capability.
+//! D-FOLD-CORE-b: the fold path through core.
 //!
 //! `lance-graph` reaches mask-risc, Quack and R2IL through `lance_graph::fold`
-//! with no extra dependency or feature. Each test runs a query through one
-//! frontend and checks it against a plain row loop over the same lane.
+//! when its `fold` feature is on (off by default, DECISION FLOAT-REFS B). Each
+//! test runs a query through one frontend and checks it against a plain row
+//! loop over the same lane.
+//!
+//! Gated in the file, not with `required-features`: CI runs
+//! `cargo test --test '*'`, and cargo refuses an explicitly selected target
+//! whose required features are off.
+#![cfg(feature = "fold")]
 
 use lance_graph::fold::mask_risc::{self, Foreign, LaneRef, Planes, Pred, Scratch, Value};
 use lance_graph::fold::quack::{self, Agg, Cmp, Col, Filter, Query};

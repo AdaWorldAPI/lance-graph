@@ -43,6 +43,9 @@ pub mod csr_index;
 pub mod datafusion_planner;
 pub mod dev_s3_env;
 pub mod error;
+/// The fold path: mask-risc, Quack and R2IL. Behind the `fold` feature, off by
+/// default, because R2IL takes OGAR from a moving branch (DECISION FLOAT-REFS B).
+#[cfg(feature = "fold")]
 pub mod fold;
 pub mod graph;
 pub mod lance_native_planner;

@@ -25,10 +25,11 @@ index row, (3) no duplicate entry id. Checks 1 and 2 are deliberately
 opposite directions; the stranding this convention prevents shows up in
 exactly one of them, never both.
 
-794 entries, 2026-08-06 .. 2026-12-18.
+795 entries, 2026-08-06 .. 2026-12-18.
 
 | date | entry id | finding | file |
 |---|---|---|---|
+| 2026-12-18 | `tflite-int8-kernels-blendshape` |  | [2026-12-18-tflite-int8-kernels-blendshape.md](2026-12-18-tflite-int8-kernels-blendshape.md) |
 | 2026-12-18 | `dir-sim-lab-jml-exchange` |  | [2026-12-18-dir-sim-lab-jml-exchange.md](2026-12-18-dir-sim-lab-jml-exchange.md) |
 | 2026-12-17 | `dir-sim-ordinals-append-only` |  | [2026-12-17-dir-sim-ordinals-append-only.md](2026-12-17-dir-sim-ordinals-append-only.md) |
 | 2026-12-17 | `dir-sim-lab-hydration` |  | [2026-12-17-dir-sim-lab-hydration.md](2026-12-17-dir-sim-lab-hydration.md) |
