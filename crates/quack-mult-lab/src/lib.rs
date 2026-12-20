@@ -621,7 +621,8 @@ pub fn interpret_bag(deg_l: &[i64], deg_r: &[i64]) -> ThreeAnswers {
         multiplicity,
     }
 }
-0: the L1 working set of selection ─────────────────────────
+
+// ─── QUACK-02 §10: the L1 working set of selection ─────────────────────────
 //
 // The brief: an explicit 2048-entry 32-bit SelectionVector is 8,192 B — a
 // quarter of a 32 KiB L1 (and ~17% of the 48 KiB L1d on the measurement
