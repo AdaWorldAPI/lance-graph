@@ -1,0 +1,10 @@
+q1_bag_multiplicity	SELECT count(*) FROM R JOIN S ON R.b = S.b WHERE R.a = 1 AND S.y = 3	5
+q2_distinct_witnesses	SELECT count(DISTINCT R.b) FROM R JOIN S ON R.b = S.b WHERE R.a = 1 AND S.y = 3	2
+q3_support	SELECT EXISTS(SELECT 1 FROM R JOIN S ON R.b = S.b WHERE R.a = 1 AND S.y = 3)	1
+q4_empty_join	SELECT count(*) FROM R JOIN S ON R.b = S.b WHERE R.a = 99 AND S.y = 3	0
+q5_count_star_vs_count_x	SELECT count(*), count(x), sum(x) FROM T	4:3:12
+q6_null_three_valued	SELECT count(*) FROM T WHERE x = 0	1
+q7_union_all	SELECT x FROM U UNION ALL SELECT x FROM V	1,1,1,2,3,3,3,3,3,4
+q8_intersect_all	SELECT x FROM U INTERSECT ALL SELECT x FROM V	1,3,3
+q9_except_all	SELECT x FROM U EXCEPT ALL SELECT x FROM V	1,2,3
+q10_per_witness_distribution	SELECT R.b, count(*) FROM R JOIN S ON R.b = S.b WHERE R.a = 1 AND S.y = 3 GROUP BY R.b ORDER BY R.b	7:4;8:1
