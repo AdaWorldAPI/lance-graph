@@ -1,4 +1,8 @@
 # QUACK-02 §10 — The L1 Working Set of Selection (Eliminating the SelectionVector)
+**D-ids:** D-QUACK-02-L1-0 (the six selection arms), D-QUACK-02-L1-1 (the
+three crossovers), D-QUACK-02-L1-2 (multiplicity tile residency);
+continues D-QUACK-02-1.
+
 
 **Status:** RESEARCH REPORT v1.1, revised 2026-12-20 per Ada's source
 review of #2449 (items A–E). Continues QUACK-02 (PR #2448). Same lab crate
