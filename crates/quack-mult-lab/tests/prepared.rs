@@ -204,7 +204,7 @@ fn prepared_program_survives_arena_growth_and_reuse() {
     let mut arena: Vec<u64> = Vec::new();
     let mut grows = 0u32;
     while Scratch::over_for_program(&mut arena, prep.program(), ROWS).is_err() {
-        arena.extend(std::iter::repeat(0u64).take(1_024));
+        arena.extend(std::iter::repeat_n(0u64, 1_024));
         grows += 1;
         assert!(grows < 65_536, "arena grows to fit");
     }
@@ -214,7 +214,7 @@ fn prepared_program_survives_arena_growth_and_reuse() {
     assert_eq!(run_prepared(&prep, &f, &f.live, &mut arena), want);
 
     // 3. Grow once more; the same program still answers from the front.
-    arena.extend(std::iter::repeat(0u64).take(1_024));
+    arena.extend(std::iter::repeat_n(0u64, 1_024));
     assert_eq!(run_prepared(&prep, &f, &f.live, &mut arena), want);
 
     // 4. Reuse the GROWN arena for the smaller shape.
