@@ -342,3 +342,333 @@ impl Gen {
         out
     }
 }
+
+// ─── QUACK-02: free-column set restriction without the dense table ──────────
+//
+// `Cube::restricted_degrees` answers "rows per join coordinate, with the
+// free column restricted to a stored SET" from the dense `n²` `mults`
+// table — the only consumer of that table, and the reason a tiled cube
+// refuses (`CubeRefusal::Tiled`). QUACK-02's candidate: the same answer
+// from ONE guarded grouped-count program per side, where the guard is
+// `free_col IN (members of the set)`.
+//
+// Why this is lawful where a gather is not (ADMISSION B: no lane value is
+// ever a read address):
+//
+// - the set's members are enumerated from the RESIDENT coordinate mask —
+//   reading the operand (the set), never indexing anything by a lane value;
+// - the lowered guard is a chain of `Pred::EqU32` comparisons against
+//   CONSTANTS (`Filter::in_u32` is exactly that OR-chain, gated and
+//   word-skipping like any other predicate);
+// - the group key is a WRITE address (`GroupReduce` scatters by key),
+//   exactly as in the unrestricted degree program.
+//
+// The guard rides the same live plane and the same lanes the dense arm
+// reads; the sink is `O(n)` per side; nothing `O(n²)` exists at any point.
+
+use lance_graph_contract::class_view::{ClassId, ClassView, WideFieldMask};
+use lance_graph_contract::ontology::{DisplayTemplate, FieldRef};
+use lance_graph_dt64::dr::{Frame, Scope};
+use lance_graph_dt64::{
+    BasisDigest, BindStore, ClassSchema, Extent, LaneRefusal, LaneRequest, RouteAt, SchemaRev,
+};
+use lance_graph_mask_risc::{execute_into, Foreign, LaneRef, Out, Planes, Scratch};
+use lance_graph_quack::{lower, Agg, Col, Filter, GroupAddr, GroupAgg, Mask, Query};
+use lance_graph_xlog::cube::CubeLanes;
+
+/// The members of a resident set mask, as coordinates. Reading a mask's
+/// set bits is operand access, never a value-as-address gather.
+pub fn set_members(set: &[u64], n: usize) -> Vec<u32> {
+    let mut out = Vec::new();
+    for (i, &w) in set.iter().enumerate() {
+        let mut w = w;
+        while w != 0 {
+            let b = w.trailing_zeros() as usize;
+            let p = i * 64 + b;
+            if p < n {
+                out.push(p as u32);
+            }
+            w &= w - 1;
+        }
+    }
+    out
+}
+
+/// A lab lane socket over `CubeLanes` (the lend.rs recipe, reused): one
+/// class, two fields (x = col 0, y = col 1), one reader scope. The socket
+/// owns nothing; it registers and routes once, then lends per relation.
+pub struct Socket {
+    /// The binding store the class is registered in.
+    pub store: BindStore,
+    view: RelView,
+    route: RouteAt,
+    /// The class id and schema revision the relations are lent under.
+    pub class: u32,
+    /// See `class`.
+    pub rev: SchemaRev,
+    /// The reader scope every borrow is checked against.
+    pub scope: Scope,
+    /// Field positions of col 0 and col 1 in the basis.
+    pub fields: [u8; 2],
+}
+
+struct RelView {
+    class: u32,
+    basis: Vec<FieldRef>,
+}
+
+impl ClassView for RelView {
+    fn fields(&self, class: ClassId) -> &[FieldRef] {
+        if class == lance_graph_dt64::view_class(self.class) {
+            &self.basis
+        } else {
+            &[]
+        }
+    }
+    fn template(&self, _class: ClassId) -> DisplayTemplate {
+        DisplayTemplate::Card
+    }
+    fn dolce_category_id(&self, _class: ClassId) -> u8 {
+        0
+    }
+}
+
+impl Socket {
+    /// One registered class with a two-field basis (`y` at position 0,
+    /// `x` at position 1 — the socket must map by predicate, and the tests
+    /// prove it does), routed at `position`.
+    pub fn new(class: u32, position: u16, scope: Scope) -> Self {
+        let view = RelView {
+            class,
+            basis: vec![
+                FieldRef::new("urn:quack02/y", "y"),
+                FieldRef::new("urn:quack02/x", "x"),
+            ],
+        };
+        let rev = SchemaRev(1);
+        let mut store = BindStore::new();
+        store
+            .register(
+                &view,
+                class,
+                ClassSchema {
+                    schema_rev: rev,
+                    field_count: 2,
+                    extent: Extent::DR64_CUBE,
+                },
+                Vec::new(),
+            )
+            .expect("register");
+        let version = store.route(position, class).expect("route");
+        Socket {
+            store,
+            view,
+            route: RouteAt { position, version },
+            class,
+            rev,
+            scope,
+            fields: [1, 0],
+        }
+    }
+
+    /// The basis witness of this socket's view.
+    pub fn basis(&self) -> BasisDigest {
+        BasisDigest::registered(&self.view, self.class, self.rev).expect("basis")
+    }
+
+    /// Lend relation `rel`'s lanes as `(x, y, live)` under `frame`,
+    /// admitted through the full `LaneBinding` check.
+    pub fn lent<'s>(
+        &self,
+        source: &'s CubeLanes<'s>,
+        table: &MapTable,
+        frame: &Frame,
+    ) -> Result<LentLanes<'s>, LaneRefusal> {
+        let binding = self.store.bind_lanes(
+            &self.view,
+            table.frames(),
+            source,
+            LaneRequest {
+                route: self.route,
+                rev: self.rev,
+                fields: &WideFieldMask::from_positions(&[0, 1]),
+                frame,
+                scope: self.scope,
+                selection: source.space(),
+            },
+        )?;
+        let (mut x, mut y, mut live) = (None, None, None);
+        for item in binding.borrow_all_present(&self.store, &self.view, table.frames(), source)? {
+            let (field, lane, plane) = item?;
+            let LaneRef::U32(values) = lane else {
+                panic!("a relation lane is u32")
+            };
+            if field == 0 {
+                y = Some(values);
+            } else {
+                x = Some(values);
+            }
+            live = Some(plane);
+        }
+        Ok((x.unwrap(), y.unwrap(), live.unwrap()))
+    }
+}
+
+/// Rows per join coordinate of one side, with the free column restricted
+/// to `members` (coordinates of a resident set) or to one `bound` value —
+/// ONE guarded `GroupReduce Count` program over the borrowed lanes. This
+/// is the QUACK-02 candidate arm: no `n²` table, no gather, no per-value
+/// programs. `n` is the cube's coordinate count (the sink size).
+///
+/// The query shape `guarded_degrees` lowers and executes, extracted so the
+/// structural ADMISSION B test (`tests/free_column.rs`) inspects EXACTLY the
+/// program the execution path runs — not a separately constructed lookalike.
+/// `None` for an empty set: `x IN ()` is refused at lowering (it is an
+/// empty OR), and its degrees are identically zero.
+pub fn guarded_count_query(join_col: u8, free: &FreeRestriction) -> Option<Query> {
+    let free_col = 1 - join_col;
+    let guard = match free {
+        FreeRestriction::Any => Filter::plane(Mask(0)),
+        FreeRestriction::Value(v) => Filter::and([
+            Filter::plane(Mask(0)),
+            Filter::cmp(Col(u16::from(free_col)), lance_graph_quack::Cmp::EqU32(*v)),
+        ]),
+        FreeRestriction::Set(members) => {
+            if members.is_empty() {
+                return None;
+            }
+            Filter::and([
+                Filter::plane(Mask(0)),
+                Filter::in_u32(Col(u16::from(free_col)), members.iter().copied()),
+            ])
+        }
+    };
+    Some(Query {
+        filter: guard,
+        agg: Agg::GroupReduce {
+            key: GroupAddr::Local(Col(u16::from(join_col))),
+            agg: GroupAgg::Count,
+        },
+    })
+}
+
+/// Rows per join coordinate of one side, with the free column restricted
+/// per `free` — ONE guarded `GroupReduce Count` program over the borrowed
+/// lanes. The returned vector is indexed by COORDINATE, matching
+/// `Cube::column_counts` / `Cube::degrees` positionally.
+pub fn guarded_degrees(
+    x: &[u32],
+    y: &[u32],
+    live: &[u64],
+    join_col: u8,
+    free: FreeRestriction,
+    n: usize,
+) -> Vec<i64> {
+    // An empty set restricts to nothing: the degrees are identically zero.
+    let Some(q) = guarded_count_query(join_col, &free) else {
+        return vec![0i64; n];
+    };
+    let lanes = [LaneRef::U32(x), LaneRef::U32(y)];
+    let masks: [&[u64]; 1] = [live];
+    let planes = Planes {
+        n_rows: x.len(),
+        masks: &masks,
+        lanes: &lanes,
+    };
+    let program = lower(&q).expect("lower");
+    let mut sink = vec![0i64; n];
+    let mut scratch = Scratch::for_program(&program, x.len()).expect("scratch");
+    execute_into(
+        &program,
+        &planes,
+        &Foreign::NONE,
+        &mut scratch,
+        Out::I64(&mut sink),
+    )
+    .expect("execute");
+    sink
+}
+
+/// A relation's two lanes and its live plane, lent in place.
+pub type LentLanes<'s> = (&'s [u32], &'s [u32], &'s [u64]);
+
+/// The free-column restriction of one side.
+pub enum FreeRestriction<'a> {
+    /// No restriction.
+    Any,
+    /// One coordinate value (the `bind` shape).
+    Value(u32),
+    /// The members of a resident set (the `restrict` shape).
+    Set(&'a [u32]),
+}
+
+/// The fused terminal interpretation (brief §7): one per-coordinate
+/// product vector answers support, witness cardinality and multiplicity
+/// with ONE `O(n)` pass. The products themselves come from the two
+/// guarded degree programs; this is the only arithmetic past them.
+pub fn interpret_bag(deg_l: &[i64], deg_r: &[i64]) -> ThreeAnswers {
+    let (mut witnesses, mut multiplicity) = (0u64, 0i128);
+    for (&a, &b) in deg_l.iter().zip(deg_r) {
+        let p = a as i128 * b as i128;
+        if p > 0 {
+            witnesses += 1;
+            multiplicity += p;
+        }
+    }
+    ThreeAnswers {
+        support: witnesses > 0,
+        witnesses,
+        multiplicity,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! In-module unit tests for the pure functions (the integration tests
+    //! under `tests/` drive the register path; DuckDB comparisons stay in
+    //! `tests/duckdb_cases.rs`).
+    use super::*;
+
+    #[test]
+    fn scalar_three_answers_the_briefs_fixture() {
+        let t = scalar_three(&R_FIXTURE, &S_FIXTURE, 1, 3);
+        assert!(t.support);
+        assert_eq!(t.witnesses, 2);
+        assert_eq!(t.multiplicity, 5);
+        // The empty side: y = 9 occurs in no S row.
+        let none = scalar_three(&R_FIXTURE, &S_FIXTURE, 2, 9);
+        assert_eq!(
+            (none.support, none.witnesses, none.multiplicity),
+            (false, 0, 0)
+        );
+    }
+
+    #[test]
+    fn bag_merge_operations_are_the_sql_set_algebra() {
+        let u = [1u32, 1, 2, 3, 3, 3];
+        let v = [1u32, 3, 3, 4];
+        assert_eq!(bag::union_all(&u, &v), [1, 1, 1, 2, 3, 3, 3, 3, 3, 4]);
+        assert_eq!(bag::intersect_all(&u, &v), [1, 3, 3]);
+        assert_eq!(bag::except_all(&u, &v), [1, 2, 3]);
+        assert_eq!(bag::except_all(&v, &u), [4]);
+    }
+
+    #[test]
+    fn interpret_bag_is_one_pass_over_the_product_vector() {
+        // deg_l = [2, 0, 1], deg_r = [2, 3, 1]: products 4, 0, 1 →
+        // witnesses 2, multiplicity 5 — the fixture's own numbers.
+        let t = interpret_bag(&[2, 0, 1], &[2, 3, 1]);
+        assert!(t.support);
+        assert_eq!(t.witnesses, 2);
+        assert_eq!(t.multiplicity, 5);
+        let z = interpret_bag(&[0, 0], &[7, 7]);
+        assert_eq!((z.support, z.witnesses, z.multiplicity), (false, 0, 0));
+    }
+
+    #[test]
+    fn guarded_count_query_refuses_the_empty_set_at_construction() {
+        assert!(guarded_count_query(1, &FreeRestriction::Set(&[])).is_none());
+        assert!(guarded_count_query(1, &FreeRestriction::Set(&[7])).is_some());
+        assert!(guarded_count_query(1, &FreeRestriction::Any).is_some());
+    }
+}
