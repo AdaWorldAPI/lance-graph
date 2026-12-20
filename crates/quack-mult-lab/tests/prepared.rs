@@ -181,14 +181,101 @@ fn fused_equivalents_match_the_oracle_across_operands_and_planes() {
 
 #[test]
 fn prepared_program_survives_arena_growth_and_reuse() {
-    // A consumer keeps ONE arena, grown to the largest shape seen; carving a
-    // smaller program out of its front must answer identically (Scratch::over
-    // documents the untouched-excess contract).
+    // CodeRabbit review on #2450: exercise the claim, don't label it. A
+    // consumer keeps ONE arena, grown to the largest shape seen. Full
+    // lifecycle: an EMPTY arena (carve refused) → grow until the carve
+    // fits → execute → GROW once more, re-verify → REUSE the grown arena
+    // for a SMALLER program shape (carving the front must leave the
+    // excess untouched — Scratch::over's documented contract).
     let f = Fixture::seeded(0xAE51);
     let prep = CompiledProgram::new(guarded_count_program(99));
     let want = oracle(&f.x, &f.y, &f.live, 99);
-    let mut arena = vec![0u64; 64 * 1024]; // deliberately oversized
-    for _ in 0..8 {
-        assert_eq!(run_prepared(&prep, &f, &f.live, &mut arena), want);
+    // A strictly smaller shape: the planes-only count (a scalar out, no
+    // degree sink) — much less scratch than the guarded group-count.
+    let small_q = Query {
+        filter: Filter::plane(Mask(0)),
+        agg: Agg::Count,
+    };
+    let small = CompiledProgram::new(lower(&small_q).expect("lower"));
+    let live_count: usize = f.live.iter().map(|w| w.count_ones() as usize).sum();
+
+    // 1. Growth: the arena starts EMPTY and is extended until the carve
+    //    of the large program fits. Growth fixes ONLY an insufficient
+    //    buffer — an unaddressable-slots error is a property of the program
+    //    and is reported, not retried (CodeRabbit nitpick on #2451).
+    let mut arena: Vec<u64> = Vec::new();
+    let mut grows = 0u32;
+    loop {
+        match Scratch::over_for_program(&mut arena, prep.program(), ROWS) {
+            Ok(_) => break,
+            Err(lance_graph_mask_risc::ExecError::ScratchBufferTooSmall { .. }) => {
+                arena.extend(std::iter::repeat_n(0u64, 1_024));
+                grows += 1;
+                assert!(grows < 65_536, "arena grows to fit");
+            }
+            Err(e) => panic!("carve failed for a reason growth cannot fix: {e:?}"),
+        }
     }
+    assert!(grows > 0, "the arena genuinely grew before the first carve");
+
+    // 2. Same program after growth.
+    assert_eq!(run_prepared(&prep, &f, &f.live, &mut arena), want);
+
+    // 3. Grow once more; the same program still answers from the front.
+    arena.extend(std::iter::repeat_n(0u64, 1_024));
+    assert_eq!(run_prepared(&prep, &f, &f.live, &mut arena), want);
+
+    // 4. Reuse the GROWN arena for the smaller shape — and pin the
+    //    untouched-excess contract: everything PAST the smaller carve's
+    //    required prefix must survive the carve AND the execution
+    //    byte-identically (CodeRabbit nitpick on #2451). The exact prefix
+    //    size is taken from the ScratchBufferTooSmall error itself.
+    const SENTINEL: u64 = 0x5AFE_5AFE_5AFE_5AFE;
+    let need = match Scratch::over_for_program(&mut [], small.program(), ROWS) {
+        Err(lance_graph_mask_risc::ExecError::ScratchBufferTooSmall { need_words, .. }) => {
+            need_words
+        }
+        // The planes-only count needs no scratch at all: an empty buffer
+        // already carves, and the whole arena is excess.
+        Ok(_) => 0,
+        Err(e) => panic!("unexpected carve error probing the smaller shape: {e:?}"),
+    };
+    assert!(
+        need <= arena.len(),
+        "the grown arena fits the smaller carve"
+    );
+    for w in &mut arena[need..] {
+        *w = SENTINEL;
+    }
+    let lanes = [LaneRef::U32(&f.x), LaneRef::U32(&f.y)];
+    let masks: [&[u64]; 1] = [&f.live];
+    let planes = Planes {
+        n_rows: ROWS,
+        masks: &masks,
+        lanes: &lanes,
+    };
+    let mut sc = Scratch::over_for_program(&mut arena, small.program(), ROWS).expect("small carve");
+    let got = execute_compiled(
+        &small.compiled(),
+        &planes,
+        &Foreign::NONE,
+        &mut sc,
+        Out::None,
+        0..ROWS,
+    )
+    .expect("small run");
+    assert_eq!(
+        got,
+        lance_graph_mask_risc::Value::Count(live_count),
+        "smaller shape reuses the grown arena"
+    );
+    // The carve is released before the arena is inspected: the excess past
+    // the smaller prefix must still hold the sentinels, untouched.
+    drop(sc);
+    assert!(
+        arena[need..].iter().all(|&w| w == SENTINEL),
+        "the smaller carve left its excess untouched"
+    );
+    // ...and the large program still carves correctly afterwards.
+    assert_eq!(run_prepared(&prep, &f, &f.live, &mut arena), want);
 }
