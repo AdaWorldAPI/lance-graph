@@ -680,6 +680,19 @@ pub mod l1 {
         out
     }
 
+    /// The Positions form into a REUSED buffer (Ada's review B): capacity is
+    /// kept across queries, so allocation is isolated from selection
+    /// transport. The buffer is truncated, never shrunk.
+    #[inline(never)]
+    pub fn select_positions_into(vals: &[u32], pred: impl Fn(u32) -> bool, out: &mut Vec<u32>) {
+        out.clear();
+        for (i, &v) in vals.iter().enumerate() {
+            if pred(v) {
+                out.push(i as u32);
+            }
+        }
+    }
+
     /// Stage 2 of the Positions form: gather-fold through the positions.
     /// This second pass re-reads the selection (K loads) and gathers the
     /// column (K scattered loads) — the column lines may already be evicted.
