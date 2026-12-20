@@ -520,7 +520,41 @@ impl Socket {
 /// is the QUACK-02 candidate arm: no `n²` table, no gather, no per-value
 /// programs. `n` is the cube's coordinate count (the sink size).
 ///
-/// The returned vector is indexed by COORDINATE, matching
+/// The query shape `guarded_degrees` lowers and executes, extracted so the
+/// structural ADMISSION B test (`tests/free_column.rs`) inspects EXACTLY the
+/// program the execution path runs — not a separately constructed lookalike.
+/// `None` for an empty set: `x IN ()` is refused at lowering (it is an
+/// empty OR), and its degrees are identically zero.
+pub fn guarded_count_query(join_col: u8, free: &FreeRestriction) -> Option<Query> {
+    let free_col = 1 - join_col;
+    let guard = match free {
+        FreeRestriction::Any => Filter::plane(Mask(0)),
+        FreeRestriction::Value(v) => Filter::and([
+            Filter::plane(Mask(0)),
+            Filter::cmp(Col(u16::from(free_col)), lance_graph_quack::Cmp::EqU32(*v)),
+        ]),
+        FreeRestriction::Set(members) => {
+            if members.is_empty() {
+                return None;
+            }
+            Filter::and([
+                Filter::plane(Mask(0)),
+                Filter::in_u32(Col(u16::from(free_col)), members.iter().copied()),
+            ])
+        }
+    };
+    Some(Query {
+        filter: guard,
+        agg: Agg::GroupReduce {
+            key: GroupAddr::Local(Col(u16::from(join_col))),
+            agg: GroupAgg::Count,
+        },
+    })
+}
+
+/// Rows per join coordinate of one side, with the free column restricted
+/// per `free` — ONE guarded `GroupReduce Count` program over the borrowed
+/// lanes. The returned vector is indexed by COORDINATE, matching
 /// `Cube::column_counts` / `Cube::degrees` positionally.
 pub fn guarded_degrees(
     x: &[u32],
@@ -530,29 +564,9 @@ pub fn guarded_degrees(
     free: FreeRestriction,
     n: usize,
 ) -> Vec<i64> {
-    let free_col = 1 - join_col;
-    // An empty set restricts to nothing: `x IN ()` is refused at lowering
-    // (it is an empty OR), and its degrees are identically zero.
-    if matches!(free, FreeRestriction::Set(m) if m.is_empty()) {
+    // An empty set restricts to nothing: the degrees are identically zero.
+    let Some(q) = guarded_count_query(join_col, &free) else {
         return vec![0i64; n];
-    }
-    let guard = match free {
-        FreeRestriction::Any => Filter::plane(Mask(0)),
-        FreeRestriction::Value(v) => Filter::and([
-            Filter::plane(Mask(0)),
-            Filter::cmp(Col(u16::from(free_col)), lance_graph_quack::Cmp::EqU32(v)),
-        ]),
-        FreeRestriction::Set(members) => Filter::and([
-            Filter::plane(Mask(0)),
-            Filter::in_u32(Col(u16::from(free_col)), members.iter().copied()),
-        ]),
-    };
-    let q = Query {
-        filter: guard,
-        agg: Agg::GroupReduce {
-            key: GroupAddr::Local(Col(u16::from(join_col))),
-            agg: GroupAgg::Count,
-        },
     };
     let lanes = [LaneRef::U32(x), LaneRef::U32(y)];
     let masks: [&[u64]; 1] = [live];
@@ -605,5 +619,56 @@ pub fn interpret_bag(deg_l: &[i64], deg_r: &[i64]) -> ThreeAnswers {
         support: witnesses > 0,
         witnesses,
         multiplicity,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! In-module unit tests for the pure functions (the integration tests
+    //! under `tests/` drive the register path; DuckDB comparisons stay in
+    //! `tests/duckdb_cases.rs`).
+    use super::*;
+
+    #[test]
+    fn scalar_three_answers_the_briefs_fixture() {
+        let t = scalar_three(&R_FIXTURE, &S_FIXTURE, 1, 3);
+        assert!(t.support);
+        assert_eq!(t.witnesses, 2);
+        assert_eq!(t.multiplicity, 5);
+        // The empty side: y = 9 occurs in no S row.
+        let none = scalar_three(&R_FIXTURE, &S_FIXTURE, 2, 9);
+        assert_eq!(
+            (none.support, none.witnesses, none.multiplicity),
+            (false, 0, 0)
+        );
+    }
+
+    #[test]
+    fn bag_merge_operations_are_the_sql_set_algebra() {
+        let u = [1u32, 1, 2, 3, 3, 3];
+        let v = [1u32, 3, 3, 4];
+        assert_eq!(bag::union_all(&u, &v), [1, 1, 1, 2, 3, 3, 3, 3, 3, 4]);
+        assert_eq!(bag::intersect_all(&u, &v), [1, 3, 3]);
+        assert_eq!(bag::except_all(&u, &v), [1, 2, 3]);
+        assert_eq!(bag::except_all(&v, &u), [4]);
+    }
+
+    #[test]
+    fn interpret_bag_is_one_pass_over_the_product_vector() {
+        // deg_l = [2, 0, 1], deg_r = [2, 3, 1]: products 4, 0, 1 →
+        // witnesses 2, multiplicity 5 — the fixture's own numbers.
+        let t = interpret_bag(&[2, 0, 1], &[2, 3, 1]);
+        assert!(t.support);
+        assert_eq!(t.witnesses, 2);
+        assert_eq!(t.multiplicity, 5);
+        let z = interpret_bag(&[0, 0], &[7, 7]);
+        assert_eq!((z.support, z.witnesses, z.multiplicity), (false, 0, 0));
+    }
+
+    #[test]
+    fn guarded_count_query_refuses_the_empty_set_at_construction() {
+        assert!(guarded_count_query(1, &FreeRestriction::Set(&[])).is_none());
+        assert!(guarded_count_query(1, &FreeRestriction::Set(&[7])).is_some());
+        assert!(guarded_count_query(1, &FreeRestriction::Any).is_some());
     }
 }

@@ -194,13 +194,15 @@ fn torque_negative_controls() {
     let s = store();
     let r = s.method_ref(CLASS, BAGCOUNT).expect("issued");
 
-    // 1. A foreign frame store, even with its own seal.
+    // 1. A foreign frame store, even with its own seal. The refusal comes
+    //    BEFORE any program runs: the cube's program counter cannot move.
     let foreign = FrameStore::new(FrameRevisions {
         source: 0xF0,
         relation_map: 0xF0,
         coordinates: 0xF0,
     });
     let foreign_under = foreign.seal();
+    let programs_before = cube.stats().programs;
     let err = cube
         .bag_count_view_admitted(&s, &foreign, &r, words, &t, view, &foreign_under, &held)
         .unwrap_err();
@@ -208,13 +210,24 @@ fn torque_negative_controls() {
         matches!(err, ViewFoldRefusal::Frame(_)),
         "foreign store: {err:?}"
     );
+    assert_eq!(
+        cube.stats().programs,
+        programs_before,
+        "control 1 refused before execution"
+    );
 
     // 2. A stale caller frame: advance the resident table past `under`.
     t.advance(2, 2, vec![]);
+    let programs_before = cube.stats().programs;
     let err = cube
         .bag_count_view_admitted(&s, t.frames(), &r, words, &t, view, &under, &held)
         .unwrap_err();
     assert!(matches!(err, ViewFoldRefusal::Frame(_)), "stale: {err:?}");
+    assert_eq!(
+        cube.stats().programs,
+        programs_before,
+        "control 2 refused before execution"
+    );
 
     // 3. A drifted relation space: log an edge after the spaces were held.
     //    Fresh fixture: the frame stays current, so the SPACE check is the
@@ -222,12 +235,18 @@ fn torque_negative_controls() {
     let (t2, mut cube2, view2, _under2, held2) = composed();
     cube2.add_edge(&t2, 0, 2, 7).unwrap();
     let current2 = t2.seal();
+    let programs_before = cube2.stats().programs;
     let err = cube2
         .bag_count_view_admitted(&s, t2.frames(), &r, words, &t2, view2, &current2, &held2)
         .unwrap_err();
     assert!(
         matches!(err, ViewFoldRefusal::Space { .. }),
         "drift: {err:?}"
+    );
+    assert_eq!(
+        cube2.stats().programs,
+        programs_before,
+        "control 3 refused before execution"
     );
 
     // Controls 4-5 run on the drift fixture: frame current, spaces held
@@ -236,17 +255,29 @@ fn torque_negative_controls() {
 
     // 4. Wrong method shape (admitted method, wrong step sequence).
     let rw = s.method_ref(CLASS, WRONG_STEP).expect("issued");
+    let programs_before = cube2.stats().programs;
     let err = cube2
         .bag_count_view_admitted(&s, t2.frames(), &rw, words, &t2, view2, &current2, &held2)
         .unwrap_err();
     assert!(matches!(err, ViewFoldRefusal::Shape(_)), "shape: {err:?}");
+    assert_eq!(
+        cube2.stats().programs,
+        programs_before,
+        "control 4 refused before execution"
+    );
 
     // 5. A word without a reading.
     let ra = s.method_ref(CLASS, ALIEN_WORD).expect("issued");
+    let programs_before = cube2.stats().programs;
     let err = cube2
         .bag_count_view_admitted(&s, t2.frames(), &ra, words, &t2, view2, &current2, &held2)
         .unwrap_err();
     assert!(matches!(err, ViewFoldRefusal::Shape(_)), "word: {err:?}");
+    assert_eq!(
+        cube2.stats().programs,
+        programs_before,
+        "control 5 refused before execution"
+    );
 }
 
 /// The spaces as they are NOW (for the post-drift negative controls).

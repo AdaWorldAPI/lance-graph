@@ -1,7 +1,12 @@
 # QUACK-02 — Silver/Golden SoA, Resident Selection and Virtual Tuple Bags
 
 **Status:** RESEARCH REPORT + LAB EXTENSION, measured 2026-12-20. Continues
-QUACK-01 (PR #2447). Same lab crate (`crates/quack-mult-lab`), same pins
+QUACK-01 (PR #2447).
+**D-ids:** D-QUACK-02-0 (Silver/Golden census), D-QUACK-02-1 (free-column
+set restriction without the dense table), D-QUACK-02-2 (fused terminal),
+D-QUACK-02-3 (TORQUE admitted continuation); builds on D-DYNBAG and
+D-DR-SELECT-K-SV-1.
+ Same lab crate (`crates/quack-mult-lab`), same pins
 (lance-graph `d4017f0` base + the QUACK-01 branch; ndarray `0a24b1f`). No
 production API changed; no new owner, store, executor or selection type.
 
@@ -110,10 +115,13 @@ Measured (release, this host, medians of 201):
 | dense-skew | 256 | 1024+1024 | 45 | 45 | 1,030 | 75,050 |
 | dense-high-mult | 256 | 4096+4096 | 122 | 174 | 1,970 | 75,180 |
 
-Preparation: guarded cold 1.9–6.5 µs (two programs); dense cold 18 µs
-(n=64) to 463 µs (n=256, the n² build). Intake + correspondence (the cost
-of establishing the conditions of §2) is tens of µs once per version —
-µs, reported, not gated.
+Preparation (cold = single samples, SAME operation both arms — corrected
+after review: the first version timed a full three-answer query here):
+guarded cold 0.86–17.4 µs (two programs; the 17.4 µs outlier is the first
+scenario paying one-time costs); dense cold 5.8 µs (n=64) to 472 µs
+(n=256, the n² build). Intake + correspondence (the cost of establishing
+the conditions of §2) is tens of µs once per version — µs, reported, not
+gated.
 
 **Redistribution witness** (`tests/redistribution.rs`): variants A
 (7→3, 8→1) and B (7→1, 8→3) share support mask, witness cardinality 2 and

@@ -18,9 +18,11 @@
 use lance_graph_dt64::dr::Scope;
 use lance_graph_dt64::dr::Width;
 use lance_graph_mask_risc::Program;
-use lance_graph_quack::{lower, Agg, Col, Filter, GroupAddr, GroupAgg, Mask, Query};
+use lance_graph_quack::lower;
 use lance_graph_xlog::cube::CubeLanes;
-use quack_mult_lab::{guarded_degrees, table_over, FreeRestriction, Gen, Resident, Socket};
+use quack_mult_lab::{
+    guarded_count_query, guarded_degrees, table_over, FreeRestriction, Gen, Resident, Socket,
+};
 
 const TILE: u32 = 7;
 const READER: Scope = Scope { id: 9 };
@@ -95,17 +97,14 @@ fn guarded_arm(
 }
 
 /// The lowered guard must be constant comparisons ONLY (ADMISSION B).
-/// FAILS IF: a lane-value-as-address predicate (EqU32Via, Gather, …)
-/// appears in the program.
+/// The inspected program comes from `guarded_count_query` — the SAME
+/// builder `guarded_degrees` executes — so this test pins the execution
+/// path, not a lookalike. FAILS IF: a lane-value-as-address predicate
+/// (EqU32Via, Gather, …) appears in the program.
 #[test]
 fn the_guarded_program_uses_no_value_as_an_address() {
-    let q = Query {
-        filter: Filter::and([Filter::plane(Mask(0)), Filter::in_u32(Col(0), [7u32, 8, 9])]),
-        agg: Agg::GroupReduce {
-            key: GroupAddr::Local(Col(1)),
-            agg: GroupAgg::Count,
-        },
-    };
+    let q =
+        guarded_count_query(1, &FreeRestriction::Set(&[7, 8, 9])).expect("a non-empty set lowers");
     let program: Program = lower(&q).unwrap();
     let text = format!("{program:?}");
     for forbidden in ["EqU32Via", "Gather", "Semijoin", "Foreign"] {
