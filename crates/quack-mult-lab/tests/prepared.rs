@@ -181,14 +181,65 @@ fn fused_equivalents_match_the_oracle_across_operands_and_planes() {
 
 #[test]
 fn prepared_program_survives_arena_growth_and_reuse() {
-    // A consumer keeps ONE arena, grown to the largest shape seen; carving a
-    // smaller program out of its front must answer identically (Scratch::over
-    // documents the untouched-excess contract).
+    // CodeRabbit review on #2450: exercise the claim, don't label it. A
+    // consumer keeps ONE arena, grown to the largest shape seen. Full
+    // lifecycle: an EMPTY arena (carve refused) → grow until the carve
+    // fits → execute → GROW once more, re-verify → REUSE the grown arena
+    // for a SMALLER program shape (carving the front must leave the
+    // excess untouched — Scratch::over's documented contract).
     let f = Fixture::seeded(0xAE51);
     let prep = CompiledProgram::new(guarded_count_program(99));
     let want = oracle(&f.x, &f.y, &f.live, 99);
-    let mut arena = vec![0u64; 64 * 1024]; // deliberately oversized
-    for _ in 0..8 {
-        assert_eq!(run_prepared(&prep, &f, &f.live, &mut arena), want);
+    // A strictly smaller shape: the planes-only count (a scalar out, no
+    // degree sink) — much less scratch than the guarded group-count.
+    let small_q = Query {
+        filter: Filter::plane(Mask(0)),
+        agg: Agg::Count,
+    };
+    let small = CompiledProgram::new(lower(&small_q).expect("lower"));
+    let live_count: usize = f.live.iter().map(|w| w.count_ones() as usize).sum();
+
+    // 1. Growth: the arena starts EMPTY and is extended until the carve
+    //    of the large program fits.
+    let mut arena: Vec<u64> = Vec::new();
+    let mut grows = 0u32;
+    while Scratch::over_for_program(&mut arena, prep.program(), ROWS).is_err() {
+        arena.extend(std::iter::repeat(0u64).take(1_024));
+        grows += 1;
+        assert!(grows < 65_536, "arena grows to fit");
     }
+    assert!(grows > 0, "the arena genuinely grew before the first carve");
+
+    // 2. Same program after growth.
+    assert_eq!(run_prepared(&prep, &f, &f.live, &mut arena), want);
+
+    // 3. Grow once more; the same program still answers from the front.
+    arena.extend(std::iter::repeat(0u64).take(1_024));
+    assert_eq!(run_prepared(&prep, &f, &f.live, &mut arena), want);
+
+    // 4. Reuse the GROWN arena for the smaller shape.
+    let lanes = [LaneRef::U32(&f.x), LaneRef::U32(&f.y)];
+    let masks: [&[u64]; 1] = [&f.live];
+    let planes = Planes {
+        n_rows: ROWS,
+        masks: &masks,
+        lanes: &lanes,
+    };
+    let mut sc = Scratch::over_for_program(&mut arena, small.program(), ROWS).expect("small carve");
+    let got = execute_compiled(
+        &small.compiled(),
+        &planes,
+        &Foreign::NONE,
+        &mut sc,
+        Out::None,
+        0..ROWS,
+    )
+    .expect("small run");
+    assert_eq!(
+        got,
+        lance_graph_mask_risc::Value::Count(live_count),
+        "smaller shape reuses the grown arena"
+    );
+    // ...and the large program still carves correctly afterwards.
+    assert_eq!(run_prepared(&prep, &f, &f.live, &mut arena), want);
 }

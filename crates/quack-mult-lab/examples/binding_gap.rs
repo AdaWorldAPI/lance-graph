@@ -117,8 +117,15 @@ fn main() {
     let x: Vec<u32> = (0..ROWS).map(|_| g.below(COORDS as u32)).collect();
     let y: Vec<u32> = (0..ROWS).map(|_| g.below(COORDS as u32)).collect();
     let mut g2 = Gen::new(0x1A1E);
+    // The main comparison plane is U32-WIDENED: the upper 32 bits of every
+    // word are zero, so its actual popcount density is ~25 %, NOT 50 %
+    // (CodeRabbit review on #2450). Kept as-is — every release-measured arm
+    // below uses THIS plane, and the report states the actual density; the
+    // exact 1/64 and all-live fixtures live in section [4].
     let live: Vec<u64> = (0..ROWS / 64).map(|_| g2.below(u32::MAX) as u64).collect();
     let live_alt: Vec<u64> = (0..ROWS / 64).map(|_| g2.below(u32::MAX) as u64).collect();
+    let density_pct = live.iter().map(|w| w.count_ones() as usize).sum::<usize>() * 100 / ROWS;
+    println!("main plane: {density_pct}% live (u32-widened words, upper halves zero)");
     let lanes = [LaneRef::U32(&x), LaneRef::U32(&y)];
     let masks: [&[u64]; 1] = [&live];
     let planes = Planes {
@@ -369,7 +376,7 @@ fn main() {
         "planes-only count",
         "fused group-count (SAME workload)",
         "degrees pair (different workload)",
-        "fused group-count + word-skip",
+        "fused group-count + set-bit scan",
     ];
     for (ai, label) in labels.iter().enumerate() {
         let (p10, p50, p90) = dist(std::mem::take(&mut samples[ai]));
@@ -488,7 +495,12 @@ fn main() {
         let (p10, p50, p90) = dist(ts);
         println!("    {:>12} {:>8} {:>8} {:>8}", label, p10, p50, p90);
     }
-    // The quantified fruit: the SAME count with empty-word elimination.
+    // The quantified fruit: the SAME count through the live-row bit-scan
+    // loop (visits set bits only, with a per-word zero gate). Attribution
+    // per the #2450 review: the 1/64 fixture sets exactly one bit per word,
+    // so it has NO empty words — the measured gain is the SET-BIT PATH; the
+    // zero gate fires only on clustered presence and is not isolated here
+    // (a clustered fixture is filed as a follow-up).
     for (label, plane) in [("sparse 1/64", &sparse), ("dense 1/1", &dense)] {
         let ts: Vec<u64> = (0..ROUNDS)
             .map(|_| {
@@ -506,7 +518,7 @@ fn main() {
             .collect();
         let (p10, p50, p90) = dist(ts);
         println!(
-            "    {:>12} word-skip fused: {:>8} {:>8} {:>8}",
+            "    {:>12} set-bit-scan fused: {:>8} {:>8} {:>8}",
             label, p10, p50, p90
         );
     }
@@ -629,8 +641,9 @@ fn main() {
             .collect();
         let (p10, p50, p90) = dist(ts);
         println!(
-            "    register+route (Socket::new, once): {t_sock} ticks; intake map+seal: {t_reg}"
+            "    register+route (Socket::new, once): {t_sock} ticks; intake map (MapTable::advance + LocalMap::prepare, once): {t_reg}"
         );
+        println!("    (Cube::new — lanes + presence — and table.seal() run OUTSIDE this timer: one-time, not reported here)");
         println!("    bind_lanes+borrow per call (p10/p50/p90): {p10} {p50} {p90}");
         println!("    → per-call admission ≈ {p50} ticks vs per-query execute ~720: binding recurs per call,");
         println!("      but it is O(fields) pointer admission — nothing per-row survives it");

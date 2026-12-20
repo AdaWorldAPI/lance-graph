@@ -805,10 +805,15 @@ pub mod l1 {
         sink
     }
 
-    /// The word-wise variant of `group_count_fused` with empty-word
-    /// elimination: a live plane word of zero skips all 64 rows. This is the
-    /// shape the tiled production executor does NOT have today (measured:
-    /// sparse ≡ dense there) — the quantified fruit for §G of the report.
+    /// The word-wise variant of `group_count_fused` with live-row (set-bit)
+    /// iteration behind a per-word zero gate: an empty word skips all 64
+    /// rows; a non-empty word visits only its set bits. This is the loop
+    /// shape the tiled production executor does NOT have today (measured in
+    /// `binding_gap` [4]: it visits every row — sparse ≡ dense there).
+    /// Attribution (CodeRabbit review on #2450): the measured 1/64 gain is
+    /// the SET-BIT PATH — that fixture has one bit per word and therefore
+    /// no empty words; the zero gate itself fires only on clustered
+    /// presence (a clustered fixture is filed as a follow-up measurement).
     #[inline(never)]
     pub fn group_count_fused_words(
         x: &[u32],
@@ -934,5 +939,38 @@ mod tests {
         assert!(guarded_count_query(1, &FreeRestriction::Set(&[])).is_none());
         assert!(guarded_count_query(1, &FreeRestriction::Set(&[7])).is_some());
         assert!(guarded_count_query(1, &FreeRestriction::Any).is_some());
+    }
+
+    #[test]
+    fn both_fused_group_count_helpers_gate_on_live_and_visit_set_bits() {
+        // CodeRabbit review on #2450: colocated unit tests for both fused
+        // helpers. 130 rows over 3 words: a FULL word (rows 0..64, bit 63
+        // included), an EMPTY word (rows 64..128), and a PARTIAL FINAL word
+        // (rows 128,129). y == v even on NON-live rows (e.g. row 65: y = 7,
+        // live bit 0) — the live gate must reject them. x alternates so the
+        // sink splits by parity.
+        let n = 2usize;
+        let x: Vec<u32> = (0..130).map(|i| (i % 2) as u32).collect();
+        let y = vec![7u32; 130];
+        let mut live = vec![0u64; 3];
+        live[0] = u64::MAX; // full word
+        live[1] = 0; // empty word — exercises the zero gate in `_words`
+        live[2] = 0b11; // partial final word
+        let want = {
+            let mut w = vec![0i64; n];
+            w[0] += 32; // even rows 0..64
+            w[1] += 32; // odd rows 0..64
+            w[0] += 1; // row 128
+            w[1] += 1; // row 129
+            w
+        };
+        assert_eq!(l1::group_count_fused(&x, &y, &live, 7, n), want);
+        assert_eq!(l1::group_count_fused_words(&x, &y, &live, 7, n), want);
+        // A predicate miss answers zero on every sink.
+        assert_eq!(l1::group_count_fused(&x, &y, &live, 8, n), vec![0i64; n]);
+        assert_eq!(
+            l1::group_count_fused_words(&x, &y, &live, 8, n),
+            vec![0i64; n]
+        );
     }
 }

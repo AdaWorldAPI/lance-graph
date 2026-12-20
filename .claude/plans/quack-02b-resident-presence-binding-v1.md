@@ -34,7 +34,7 @@ Traced production path for the QUACK workload (guarded degree count:
 
 | stage | where | resolved when | per-query cost if repeated |
 |---|---|---|---|
-| intake (map, lanes, presence, seal) | `MapTable::advance`, `Cube::new` | once per source version | 260,505 ticks (measured, once) |
+| intake map | `MapTable::advance` + `LocalMap::prepare` | once per source version | 260,505 ticks (measured — timed span is advance+prepare ONLY; `Cube::new` — lanes + presence — and `table.seal()` run outside this timer, one-time, not reported) |
 | class register + route | `BindStore::register` / `route` | once per class | 4,883 ticks (measured, once) |
 | lane binding (admission) | `bind_lanes` (lane.rs:294): store identity, frame check, route lookup, arity+rev check, ONE `u128` basis compare (lane.rs:279,352), one `lane_of` per field, `admit_lane` per field | SAFE to hold per (class, rev, frame, scope); recurs only if the consumer re-binds | 968 ticks per call (measured) |
 | lowering | quack `lower()` → `Program` | once per query SHAPE | 315 ticks (measured) |
@@ -64,7 +64,7 @@ Codex review corrections), p50:
 | changed presence (same plan, other plane) | 742 | NOTHING extra — presence is data, not program |
 | planes-only membership count | 135 | the per-query floor: validate + tile loop + popcount |
 | fused group-count, per-row scalar (SAME workload) | 2,025 | one branchy pass, no mask store |
-| fused group-count, word-skip (SAME workload) | 765 | bit-scan over live words, zero-word elimination |
+| fused group-count, set-bit scan (SAME workload) | 765 | live-row bit-scan — visits set bits only |
 | degrees pair (DIFFERENT workload — two unguarded sinks) | 2,678 | never cited for the gap |
 
 The brief's five "without" items, answered against the prepared arm: no
@@ -99,7 +99,8 @@ Identical queries over the unchanged sealed source (`binding_gap` [3]):
 | 1,000 | 1,011,510 | 711,270 | 711 |
 | 10,000 | 10,383,953 | 7,076,137 | 708 |
 
-- Genuinely paid once: intake+seal (260k, per source version),
+- Genuinely paid once: intake map (260,505 timed ticks — `advance` +
+  `prepare` only; `Cube::new` and `seal` run outside that timer),
   register+route (4.9k, per class), prepare (540, per query shape).
 - Silently recurring in the oneshot arm: lower (315), scratch alloc (90),
   recognition — ~32 % of steady-state per-query cost.
@@ -122,10 +123,12 @@ Identical queries over the unchanged sealed source (`binding_gap` [3]):
   is itself reusable against every sealed version it was admitted under.
 - Sparse (1/64) vs dense (1/1) presence through the same prepared program:
   720 vs 742 ticks — **identical**. The tiled executor visits every word
-  of every tile; there is no empty-word elimination today. The quantified
-  fruit: the same count through the word-skip fused form costs 135 ticks
-  at 1/64 live (5.3× less) and 3,037 at 1/1 (word-skip LOSES dense;
-  per-word, not per-query, is the honest shape).
+  of every tile; there is no live-row iteration today. The quantified
+  fruit through the lab's set-bit-scan loop: 135 ticks at 1/64 live
+  (the loop visits only the 32 live rows — 5.3× less) and 3,037 at 1/1
+  (all rows visited; the production prepared path answers the same all-live
+  query in ~742, so the per-row loop is 4× WORSE at dense — per-word
+  gating is the honest shape, never per-query).
 - Two aggregates sharing one guard: 2 programs → the guard is re-derived
   into each program's own scratch slot; the pair costs 2× (1,395).
   Sharing one derived guard across terminals is not expressible today
@@ -143,25 +146,31 @@ against the same oracle (`fused_equivalents_match_the_oracle_across_operands_and
 |---|---|
 | production prepared (`execute_compiled`, tiled) | 720 |
 | fused, per-row scalar | 2,025 |
-| fused, word-skip (zero-word elimination) | 765 |
+| fused, set-bit scan (live-row iteration) | 765 |
 
 **There is no gap favoring a naive fused kernel — the production path is
-2.8× FASTER than the per-row scalar fold at this workload** (≈50 % live ×
-0.4 % predicate selectivity), because `eq_u32_to_mask` vectorizes the
+2.8× FASTER than the per-row scalar fold at this workload** (the main
+comparison plane is ≈25 % live — u32-widened words, upper halves zero —
+× 0.4 % predicate selectivity), because `eq_u32_to_mask` vectorizes the
 predicate 16-wide and the terminal's bit-scan touches only selected rows.
 And the production path is already AT the level of the best equivalent
-fused form (720 vs 765 for the word-skip variant at half-live presence).
+fused form (720 vs 765 for the set-bit-scan variant on the same plane).
 
 The remaining measured headroom is not fusion but SPARSITY: at 1/64 live,
-the word-skip fused form answers in 135 ticks where the tiled production
-executor pays 720 (it visits every word — sparse ≡ dense there, §C). At
-dense presence word-skip LOSES (3,037 vs 2,025 scalar) — bit-scan overhead
-dominates when nothing is skipped.
+the set-bit-scan loop answers in 135 ticks where the tiled production
+executor pays 720 (it visits every row — sparse ≡ dense there, §C). At
+dense (all-live) presence the same loop costs 3,037 vs the production
+prepared path's ~742 — per-row iteration overhead dominates when nothing
+is skipped. (The earlier "loses to the scalar fold (3,037 vs 2,025)"
+compared planes — the scalar figure was measured on the ≈25 % plane, not
+the all-live one — and is withdrawn per the #2450 review.)
 
 Revised conclusion: the production path realizes the fusion advantage for
-this workload TODAY; the one quantified missing capability is empty-word
-elimination in the tiled executor (measured 5.3× at 1/64 live, losing at
-dense — a density-adaptive or word-gated variant is the fruit).
+this workload TODAY; the one quantified missing capability is live-row
+(set-bit) iteration in the tiled executor (5.3× measured at 1/64 live via
+the set-bit path; the per-word zero gate needs the clustered-presence
+fixture follow-up; the loop loses at dense, so any gate must be per-word,
+never per-query).
 
 ## E. Executable witness
 
@@ -179,14 +188,17 @@ REVISED after the corrected gap measurement (§D): the fused-GroupReduce
 lowering's expected gain at moderate density is small (production 720 ≈
 equivalent fused 765). The measured headroom is sparsity, not fusion:
 
-**Proposal: zero-word elimination in the tiled executor.** A live/guard
-word of zero currently still walks the op chain and the terminal for that
-word. Skipping zero guard words at the word level (the `live_tiles` /
-word-gated pattern that already exists in ndarray's presence stride
-family) is measured at 5.3× for sparse membership (720 → 135 ticks at
-1/64 live) and must be density-honest: word-skip loses at dense presence
-(3,037 vs 2,025 scalar), so the skip should be per-word, not per-query —
-a zero-word test per 64 rows, never a strategy switch.
+**Proposal: live-row (set-bit) iteration with a per-word zero gate in the
+tiled executor.** The production tiled loop visits every row of every
+tile. The lab loop visits only set bits and skips empty words — measured
+at 1/64 live: 135 ticks vs production's 720 (5.3×). ATTRIBUTION (CodeRabbit
+review on #2450): the 1/64 fixture sets exactly one bit per word, so it
+contains no empty words — the measured gain is the SET-BIT PATH; the zero
+gate fires only on clustered presence and is NOT yet isolated. A
+clustered-presence fixture at equal density (empty words present, same
+executor, gate on/off) is filed as the follow-up that earns the zero-gate
+claim. Density-honest either way: at all-live the loop loses (3,037 vs
+~742), so the gate must be per-word, never per-query.
 
 The fused-GroupReduce lowering (predicate bitmask in registers, no scratch
 slot) remains recorded as a smaller, independent fruit; its benefit is
@@ -196,11 +208,13 @@ new shape) is a third, independent, small change.
 
 ## G. Research fruits (recorded, not built)
 
-- **Multiplicity geometry (§8):** the tiled executor has no empty-word /
-  zero-degree skipping (sparse ≡ dense, measured). Word-level zero-skip in
-  the tiled loop would move the production path toward the consume-only
-  sparse economics of the lab. `|Ω_P| ≤ ∏|P_i|` remains implicit — no
-  Cartesian materialization anywhere in the cube path.
+- **Multiplicity geometry (§8):** the tiled executor has no live-row
+  (set-bit) iteration or empty-word gating (sparse ≡ dense, measured).
+  Set-bit iteration behind a per-word zero gate in the tiled loop would
+  move the production path toward the consume-only sparse economics of
+  the lab — 5.3× measured on uniform 1/64 (set-bit path; the zero gate
+  needs the clustered fixture follow-up). `|Ω_P| ≤ ∏|P_i|` remains
+  implicit — no Cartesian materialization anywhere in the cube path.
 - **Shared guards:** one derived guard mask feeding several terminals is
   not expressible across `Program`s today; a "prepared guard" operand
   would let N aggregates share it (2× duplication measured).
@@ -261,8 +275,7 @@ new shape) is a third, independent, small change.
 ## H. A2A handoff and exclusions
 
 Handoff posted on EXO-489: pins, the census table, amortization numbers,
-the CORRECTED gap measurement (production at par with the equivalent fused form; sparsity headroom 5.3×), the revised F proposal, negative results (no
-zero-word skip in the tiled executor; guard duplication; re-bind > prepared query).
+the CORRECTED gap measurement (production at par with the equivalent fused form; sparsity headroom 5.3× via the set-bit path), the revised F proposal, negative results (no live-row iteration in the tiled executor; guard duplication; re-bind > prepared query).
 
 Exclusions: no PMU (byte-ledger hypotheses only; CC counter verification
 requested for `binding_gap` + `l1_selection` arms with perf stat);
