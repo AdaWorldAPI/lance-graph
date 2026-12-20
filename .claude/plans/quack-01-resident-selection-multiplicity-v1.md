@@ -155,7 +155,7 @@ requirement.** Verified in code and by measurement:
   through `store.admit`.
 
 **Reusable / simplifiable:** `restricted_degrees`' table read could be
-replaced by \|A\|+\|Y\| guarded programs (or one program per side under an
+replaced by |A|+|Y| guarded programs (or one program per side under an
 `IN` guard over set members), at O(n) sinks; the table becomes a pure
 performance cache candidate for repeated set×set restriction on a single
 tile. Not changed here — that is the production proposal (§F), not lab
