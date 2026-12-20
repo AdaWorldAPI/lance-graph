@@ -787,6 +787,53 @@ pub mod l1 {
         (deg_x, deg_y)
     }
 
+    /// The EXACT production workload of `examples/binding_gap.rs`, fused:
+    /// `live ∧ (y == v)` evaluated in registers, counts scattered into the
+    /// x-sink in the same pass — one pass, no mask store, no reload, no
+    /// position vector. This is the equivalent-computation baseline for the
+    /// production-gap claim (Codex review on #2450): same guard, same
+    /// terminal, same sink as `Terminal::GroupReduce` over `plane ∧ EqU32`.
+    /// Returns the sink.
+    #[inline(never)]
+    pub fn group_count_fused(x: &[u32], y: &[u32], live: &[u64], v: u32, n: usize) -> Vec<i64> {
+        let mut sink = vec![0i64; n];
+        for (i, (&a, &b)) in x.iter().zip(y).enumerate() {
+            if live[i / 64] >> (i % 64) & 1 == 1 && b == v {
+                sink[a as usize] += 1;
+            }
+        }
+        sink
+    }
+
+    /// The word-wise variant of `group_count_fused` with empty-word
+    /// elimination: a live plane word of zero skips all 64 rows. This is the
+    /// shape the tiled production executor does NOT have today (measured:
+    /// sparse ≡ dense there) — the quantified fruit for §G of the report.
+    #[inline(never)]
+    pub fn group_count_fused_words(
+        x: &[u32],
+        y: &[u32],
+        live: &[u64],
+        v: u32,
+        n: usize,
+    ) -> Vec<i64> {
+        let mut sink = vec![0i64; n];
+        for (wi, &w) in live.iter().enumerate() {
+            if w == 0 {
+                continue;
+            }
+            let mut w = w;
+            while w != 0 {
+                let i = wi * 64 + w.trailing_zeros() as usize;
+                if i < x.len() && y[i] == v {
+                    sink[x[i] as usize] += 1;
+                }
+                w &= w - 1;
+            }
+        }
+        sink
+    }
+
     /// The same two degree sinks via an explicit position vector: build the
     /// live positions (4·K B intermediate), then scatter through them.
     /// Returns `(deg_x, deg_y, positions)` so a witness can assert the
