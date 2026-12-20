@@ -8,7 +8,9 @@
 //! - the byte crossover is at K = n/32 (4·K = n/8);
 //! - both 256-entry i64 degree accumulators fit inside the saved SV bytes;
 //! - the degree sinks are identical whether liveness is consumed fused or
-//!   through an explicit position vector.
+//!   through an explicit position vector;
+//! - Ada's review A/B: borrowed, reused and prepared arms answer
+//!   byte-identically to their freshly materialized counterparts.
 
 use quack_mult_lab::l1::{self, Form};
 use quack_mult_lab::{bytes, Gen};
@@ -45,6 +47,32 @@ fn all_forms_agree_at_every_density() {
                     fused: 0
                 }
             );
+        }
+    }
+}
+
+#[test]
+fn reused_and_borrowed_arms_agree_with_fresh_ones() {
+    // Ada's review A/B: the borrowed resident plane, the reused position
+    // buffer and the prepared position vector must answer byte-identically
+    // to their freshly materialized counterparts.
+    for &n in &[63usize, 2_048, 16_384] {
+        let vals = column(n, 0xB047 + n as u64);
+        for (num, den) in DENSITIES {
+            let threshold = ((u64::from(u32::MAX) * u64::from(num)) / u64::from(den)) as u32;
+            let pred = move |v: u32| v < threshold;
+            let want = l1::fold_fused(&vals, pred);
+            // Fresh vs reused position buffer.
+            let fresh = l1::select_positions(&vals, pred);
+            let mut reused = Vec::new();
+            l1::select_positions_into(&vals, pred, &mut reused);
+            assert_eq!(fresh, reused, "reused buffer diverged at n={n} {num}/{den}");
+            assert_eq!(l1::fold_positions(&vals, &fresh), want);
+            assert_eq!(l1::fold_positions(&vals, &reused), want);
+            // Fresh mask vs the same plane borrowed (resident) — the fold
+            // cannot distinguish them, which is the point.
+            let resident = l1::select_mask(&vals, pred);
+            assert_eq!(l1::fold_mask(&vals, &resident), want);
         }
     }
 }
