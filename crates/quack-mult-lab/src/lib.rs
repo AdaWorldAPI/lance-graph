@@ -621,6 +621,209 @@ pub fn interpret_bag(deg_l: &[i64], deg_r: &[i64]) -> ThreeAnswers {
         multiplicity,
     }
 }
+0: the L1 working set of selection ─────────────────────────
+//
+// The brief: an explicit 2048-entry 32-bit SelectionVector is 8,192 B — a
+// quarter of a 32 KiB L1 (and ~17% of the 48 KiB L1d on the measurement
+// host). A packed presence plane over the same 2048 rows is 256 B. Presence
+// derived in registers from lines the fold already reads is 0 B. This
+// module is the executable ledger for those three claims plus the physical
+// question behind them: what does the selection intermediate COST, and what
+// could live in the cache lines it evicts (answer: both 256-entry i64
+// degree accumulators, 4 KiB, with 4 KiB to spare)?
+//
+// Five selection forms, from heaviest to lightest (brief §10):
+//   Positions  — explicit position vector, 4·K B, built then re-loaded;
+//   Mask       — borrowed packed presence plane, n/8 B, built then scanned;
+//   Fused      — predicate evaluated in registers inside the fold's own
+//                pass over the column: no intermediate store, no reload,
+//                no persistent selection ownership.
+// (The brief's remaining two forms are physical instances of these:
+// "embedded presence in already-required lines" is `Fused` when the
+// predicate reads the fold's own column, and "transient SIMD register
+// masks" is what `Fused` lowers to under autovectorization.)
+//
+// Everything here is a plain fold over plain resident columns — that is
+// what the lanes ARE in memory once lent (`LentLanes`); the forms differ
+// ONLY in where selection lives between "derived" and "consumed".
+pub mod l1 {
+    /// Sum-and-count fold result (enough arithmetic to keep the fold honest).
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub struct Fold {
+        /// Sum of the selected values.
+        pub sum: u64,
+        /// Number of selected rows.
+        pub count: u64,
+    }
+
+    /// The three physical selection forms the brief asks to compare.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum Form {
+        /// Explicit position vector (DuckDB `SelectionVector` shape).
+        Positions,
+        /// Borrowed packed presence plane.
+        Mask,
+        /// Fused predicate-to-fold, in registers.
+        Fused,
+    }
+
+    /// Stage 1 of the Positions form: materialize the selected positions.
+    #[inline(never)]
+    pub fn select_positions(vals: &[u32], pred: impl Fn(u32) -> bool) -> Vec<u32> {
+        let mut out = Vec::new();
+        for (i, &v) in vals.iter().enumerate() {
+            if pred(v) {
+                out.push(i as u32);
+            }
+        }
+        out
+    }
+
+    /// Stage 2 of the Positions form: gather-fold through the positions.
+    /// This second pass re-reads the selection (K loads) and gathers the
+    /// column (K scattered loads) — the column lines may already be evicted.
+    #[inline(never)]
+    pub fn fold_positions(vals: &[u32], positions: &[u32]) -> Fold {
+        let (mut sum, mut count) = (0u64, 0u64);
+        for &p in positions {
+            sum += u64::from(vals[p as usize]);
+            count += 1;
+        }
+        Fold { sum, count }
+    }
+
+    /// Stage 1 of the Mask form: materialize the packed presence plane.
+    #[inline(never)]
+    pub fn select_mask(vals: &[u32], pred: impl Fn(u32) -> bool) -> Vec<u64> {
+        let mut plane = vec![0u64; vals.len().div_ceil(64)];
+        for (i, &v) in vals.iter().enumerate() {
+            if pred(v) {
+                plane[i / 64] |= 1u64 << (i % 64);
+            }
+        }
+        plane
+    }
+
+    /// Stage 2 of the Mask form: bit-scan the plane and fold the selected
+    /// values. The plane reload is n/8 B; the column is re-gathered at the
+    /// set bits.
+    #[inline(never)]
+    pub fn fold_mask(vals: &[u32], plane: &[u64]) -> Fold {
+        let (mut sum, mut count) = (0u64, 0u64);
+        for (wi, &w) in plane.iter().enumerate() {
+            let mut w = w;
+            while w != 0 {
+                let i = wi * 64 + w.trailing_zeros() as usize;
+                if i < vals.len() {
+                    sum += u64::from(vals[i]);
+                    count += 1;
+                }
+                w &= w - 1;
+            }
+        }
+        Fold { sum, count }
+    }
+
+    /// The Fused form: predicate and fold share ONE pass over the column.
+    /// No selection is ever stored, re-loaded or owned past the iteration.
+    #[inline(never)]
+    pub fn fold_fused(vals: &[u32], pred: impl Fn(u32) -> bool) -> Fold {
+        let (mut sum, mut count) = (0u64, 0u64);
+        for &v in vals {
+            if pred(v) {
+                sum += u64::from(v);
+                count += 1;
+            }
+        }
+        Fold { sum, count }
+    }
+
+    /// End-to-end run of one form: derive selection, consume it, and report
+    /// the intermediate's byte size alongside the answer.
+    pub fn run(form: Form, vals: &[u32], pred: impl Fn(u32) -> bool + Copy) -> (Fold, usize) {
+        match form {
+            Form::Positions => {
+                let pos = select_positions(vals, pred);
+                let bytes = crate::bytes::positions(pos.len());
+                (fold_positions(vals, &pos), bytes)
+            }
+            Form::Mask => {
+                let plane = select_mask(vals, pred);
+                let bytes = crate::bytes::mask(vals.len());
+                (fold_mask(vals, &plane), bytes)
+            }
+            Form::Fused => (fold_fused(vals, pred), 0),
+        }
+    }
+
+    /// One guarded degree sink per side with the live plane FUSED into the
+    /// scatter pass: membership is a register test on a plane word that the
+    /// row index already addresses; no selection intermediate exists.
+    /// Returns `(deg_x, deg_y)`.
+    #[inline(never)]
+    pub fn degrees_fused(x: &[u32], y: &[u32], live: &[u64], n: usize) -> (Vec<i64>, Vec<i64>) {
+        let mut deg_x = vec![0i64; n];
+        let mut deg_y = vec![0i64; n];
+        for (i, (&a, &b)) in x.iter().zip(y).enumerate() {
+            if live[i / 64] >> (i % 64) & 1 == 1 {
+                deg_x[a as usize] += 1;
+                deg_y[b as usize] += 1;
+            }
+        }
+        (deg_x, deg_y)
+    }
+
+    /// The same two degree sinks via an explicit position vector: build the
+    /// live positions (4·K B intermediate), then scatter through them.
+    /// Returns `(deg_x, deg_y, positions)` so a witness can assert the
+    /// intermediate exists and is consumed.
+    #[inline(never)]
+    pub fn degrees_via_positions(
+        x: &[u32],
+        y: &[u32],
+        live: &[u64],
+        n: usize,
+    ) -> (Vec<i64>, Vec<i64>, Vec<u32>) {
+        let mut pos = Vec::new();
+        for i in 0..x.len() {
+            if live[i / 64] >> (i % 64) & 1 == 1 {
+                pos.push(i as u32);
+            }
+        }
+        let mut deg_x = vec![0i64; n];
+        let mut deg_y = vec![0i64; n];
+        for &p in &pos {
+            deg_x[x[p as usize] as usize] += 1;
+            deg_y[y[p as usize] as usize] += 1;
+        }
+        (deg_x, deg_y, pos)
+    }
+
+    /// Byte ledger for one selection at `rows` rows and `k` selected.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub struct Ledger {
+        /// Positions-form intermediate.
+        pub positions: usize,
+        /// Mask-form intermediate.
+        pub mask: usize,
+        /// Fused-form intermediate (always zero).
+        pub fused: usize,
+    }
+
+    /// The ledger: what each form must store and later re-load.
+    pub const fn ledger(rows: usize, k: usize) -> Ledger {
+        Ledger {
+            positions: crate::bytes::positions(k),
+            mask: crate::bytes::mask(rows),
+            fused: 0,
+        }
+    }
+
+    /// Cache-line footprint (64 B lines) of a byte count.
+    pub const fn lines(bytes: usize) -> usize {
+        bytes.div_ceil(64)
+    }
+}
 
 #[cfg(test)]
 mod tests {
