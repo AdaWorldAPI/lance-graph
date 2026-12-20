@@ -1,25 +1,47 @@
 # QUACK-02 §10 — The L1 Working Set of Selection (Eliminating the SelectionVector)
 
-**Status:** RESEARCH REPORT + LAB EXTENSION, measured 2026-12-20. Continues
-QUACK-02 (PR #2448). Same lab crate (`crates/quack-mult-lab`), same pins, no
-production API changed, no new owner/store/executor/selection type. The new
-surface is one library module (`quack_mult_lab::l1`), one measurement
-example (`examples/l1_selection.rs`), one deterministic test file
-(`tests/l1_selection.rs`, 6 tests) and one DuckDB oracle script
-(`tests/duckdb/l1_strategy.py`).
+**Status:** RESEARCH REPORT v1.1, revised 2026-12-20 per Ada's source
+review of #2449 (items A–E). Continues QUACK-02 (PR #2448). Same lab crate
+(`crates/quack-mult-lab`), same pins, no production API changed.
 
-**Measurement honesty.** The sandbox exposes no PMU (`perf_event_paranoid`
-unusable, no perf/valgrind). Timing is TSC cycles via `rdtsc` (a precise
-clock, not core cycles and not cache-miss counters); cache-line traffic is
-ACCOUNTED from exact byte sizes (64 B lines), not measured. Host: AMD EPYC,
-L1d 48 KiB per core, L2 1 MiB, L3 32 MiB, AVX-512. Every number below is a
-median of 401 rounds, release build, forms asserted to answer identically.
+**v1.1 corrections (Ada's review):**
+- **A.** The borrowed resident plane is now measured independently from
+  fresh mask construction (`mask-borrowed` arm builds nothing).
+- **B.** Allocation is isolated from transport: `pos-fresh` (allocates),
+  `pos-reused` (capacity kept), `pos-prepared` (built once, consume-only).
+- **C.** Working-set arithmetic corrected: at the brief anchor (2,048 rows,
+  256 coordinates) the resident multiplicity state is sinks 4,096 B + plane
+  256 B = **4,352 B**; the 6,144 B figure of v1.0 belonged to the
+  16,384-row experiment (sinks 4,096 + plane 2,048). Streamed source
+  columns are accounted separately and never folded into resident bytes.
+- **D.** The DuckDB comparison now uses EQUIVALENT TERMINALS: the same
+  rows, sum and count, once consumed inside the pipeline and once with
+  positions materialized and carried across a hash-join boundary. The
+  value-semijoin shape is kept only as a separately-labeled workload and is
+  never cited as SV-transport evidence. Physical plans captured via
+  EXPLAIN; strategies identified from the pinned v2.0.1 source.
+- **E.** Timing: serialized `lfence;rdtsc` / `rdtscp;lfence` boundaries,
+  arm order rotated per round with samples indexed BY ARM (v1.0's first
+  interleaved run indexed by rotation slot — caught and fixed; the phase-
+  shifted numbers were discarded), p10/p50/p90 next to medians, black_box
+  on inputs and outputs, host/build facts below, generated code inspected
+  (§7).
+- **F.** No PMU in this sandbox. Every cache-residency explanation below is
+  a HYPOTHESIS from the exact byte ledger, flagged where made, and is
+  handed to CC for counter verification (§8).
+
+**Measurement facts.** Host: AMD EPYC, L1d 48 KiB/core, L2 1 MiB,
+L3 32 MiB, AVX-512 (LLVM chose 256-bit ymm kernels, 4 accumulators
+unrolled — §7). Build: Rust 1.100.1 `--release`, default codegen flags.
+Timing unit: TSC ticks (rdtsc), NOT core cycles. 401 rounds, interleaved
+arm order, per-arm p10/p50/p90. Every arm asserts the identical fold
+result in every round.
 
 ---
 
 ## 1. The brief's anchor table — exact, asserted
 
-2048-row batch, 32-bit indices (`tests/l1_selection.rs::the_briefs_anchor_row_is_exact`):
+2048-row batch, 32-bit indices (`the_briefs_anchor_row_is_exact`):
 
 | selection form | bytes | 64 B lines | vs 48 KiB L1d |
 |---|---|---|---|
@@ -27,184 +49,181 @@ median of 401 rounds, release build, forms asserted to answer identically.
 | packed presence plane | 256 | 4 | 0.5 % |
 | fused predicate in registers | 0 | 0 | 0 |
 
-The brief's "25 % of 32 KiB" is exact; on this host's 48 KiB L1d the same
-vector is still one-sixth of L1 — for *describing membership that the fold
-could have derived from lines it already reads*.
+## 2. The six arms
 
-The German footnote, executable: both 256-entry `i64` degree accumulators
-are `bytes::degree_sinks(256) = 4,096 B` — they fit inside the saved 8,192 B
-with 4,096 B to spare, and they fit *plus* the 256 B presence plane
-(`both_degree_accumulators_fit_inside_the_saved_selection_vector`).
+| arm | construction in the measured region | intermediate |
+|---|---|---|
+| `pos-fresh` | Vec grown per query | 4·K B |
+| `pos-reused` | none (capacity kept) | 4·K B |
+| `pos-prepared` | none (built before the query) | 4·K B, consume-only |
+| `mask-fresh` | plane built per query | n/8 B |
+| `mask-borrowed` | none — the resident plane predates the query | 0 (resident) |
+| `fused` | none — predicate in registers | 0 |
 
-## 2. Five forms, three implementations
+All six answer byte-identically at densities 1/64…1/1 and
+n ∈ {63, 64, 65, 2048, 16384} (`all_forms_agree_at_every_density`,
+`reused_and_borrowed_arms_agree_with_fresh_ones`).
 
-The brief's five forms collapse to three physical implementations:
+## 3. Measured: six arms, end-to-end, TSC ticks (p50)
 
-| brief form | implementation |
-|---|---|
-| explicit position vectors | `l1::select_positions` + `fold_positions` (4·K B, built then re-loaded, then a K-wide gather) |
-| borrowed presence planes | `l1::select_mask` + `fold_mask` (n/8 B, built then bit-scanned) |
-| embedded presence in already-required lines | `l1::Fused` when the predicate reads the fold's own column |
-| transient SIMD register masks | what `l1::fold_fused` lowers to — the compiler emits vector compares and mask registers; the selection never touches memory |
-| fused predicate-to-terminal-fold | `l1::fold_fused` / `l1::degrees_fused` |
+n = 2,048 (source column 8,192 B streamed, obligatory under every arm):
 
-Correctness witness: all forms answer byte-identically at densities
-1/64…1/1 and n ∈ {63, 64, 65, 2048, 16384} (`all_forms_agree_at_every_density`).
+| density | K | pos-fresh | pos-reused | pos-prepared | mask-fresh | mask-borrowed | fused |
+|---|---|---|---|---|---|---|---|
+| 1/64 | 34 | 1,867 | 1,733 | 67 | 1,777 | 90 | **292** |
+| 1/16 | 121 | 1,598 | 1,485 | 112 | 1,507 | 180 | **292** |
+| 1/4 | 488 | 2,272 | 2,092 | 383 | 2,273 | 585 | **292** |
+| 1/2 | 972 | 3,105 | 2,250 | 697 | 4,118 | 1,103 | **292** |
+| 7/8 | 1,780 | 4,252 | 2,948 | 1,192 | 5,310 | 2,047 | **292** |
+| 1/1 | 2,048 | 4,747 | 3,780 | 1,350 | 5,760 | 2,205 | **292** |
 
-## 3. Measured: end-to-end (derive + consume), TSC cycles
+n = 16,384 (source column 65,536 B streamed — past L1d):
 
-u32 column, n = 2048 (column = 8 KiB, L1-resident):
-
-| density | K | pos B | mask B | pos cyc | mask cyc | fused cyc |
-|---|---|---|---|---|---|---|
-| 1/64 | 34 | 136 | 256 | 1,822 | 1,710 | **225** |
-| 1/16 | 121 | 484 | 256 | 1,485 | 1,485 | **225** |
-| 1/4 | 488 | 1,952 | 256 | 2,723 | 2,295 | **225** |
-| 1/2 | 972 | 3,888 | 256 | 2,453 | 4,073 | **225** |
-| 7/8 | 1,780 | 7,120 | 256 | 3,195 | 5,513 | **225** |
-| 1/1 | 2,048 | 8,192 | 256 | 3,533 | 6,682 | **225** |
-
-n = 16,384 (column = 64 KiB, no longer L1-resident):
-
-| density | K | pos cyc | mask cyc | fused cyc |
-|---|---|---|---|---|
-| 1/64 | 242 | 14,693 | 14,603 | **2,002** |
-| 1/4 | 4,059 | 14,490 | 25,020 | **2,002** |
-| 1/2 | 8,120 | 18,135 | 66,442 | **2,002** |
-| 1/1 | 16,384 | 26,752 | 45,967 | **2,002** |
+| density | K | pos-fresh | pos-reused | pos-prepared | mask-fresh | mask-borrowed | fused |
+|---|---|---|---|---|---|---|---|
+| 1/64 | 242 | 15,097 | 15,052 | 225 | 14,693 | 450 | 2,048 |
+| 1/16 | 986 | 12,150 | 11,993 | 765 | 11,677 | 1,282 | 2,048 |
+| 1/4 | 4,059 | 15,705 | 15,165 | 2,610 | 25,560 | 5,040 | 2,048 |
+| 1/2 | 8,120 | 70,875 | 70,582 | 5,175 | 80,730 | 8,775 | 2,048 |
+| 7/8 | 14,302 | 28,733 | 25,425 | 9,000 | 44,685 | 18,225 | 2,048 |
+| 1/1 | 16,384 | 31,162 | 30,083 | 10,125 | 44,617 | 17,212 | 2,048 |
 
 Read-outs:
 
-1. **The fused form is flat at 0.11 TSC cycles/row at every density and
-   both sizes** — the predicate rides the column's own cache lines and the
-   fold never leaves the vector unit. This is the brief's desired path
-   (load resident source → derive membership in registers → combine →
-   terminal fold) with no intermediate selection store, no reload, no
-   persistent selection ownership.
-2. **Both materializing forms pay the second pass**: even at the friendliest
-   density the cheapest intermediate (136 B positions) costs 6.6× the fused
-   fold at n = 2048. The cost is not the bytes themselves — 136 B fits any
-   cache — it is the extra pass over the column plus the store/reload of
-   the intermediate. Materialization itself is the tax.
-3. **The mask bit-scan degrades with density** (per-set-bit work), the
-   position vector with K (build + gather). The plane's fixed 256 B is
-   cheaper than positions above the crossover; see §4.
-4. At n = 16,384 the column itself no longer fits L1; fused stays flat
-   (streaming), while the materializing forms pay both passes against a
-   streaming column.
+1. **The per-query construction toll is the dominant cost of any
+   materialized selection**: fresh − prepared ≈ 1.3k–4.4k ticks at
+   n = 2,048 and up to ~35k at n = 16,384. Reusing the buffer removes the
+   allocation but not the construction pass (pos-reused ≈ pos-fresh within
+   noise at n = 16,384; saves ~10–25 % at n = 2,048).
+2. **Resident presence pays zero construction** — `mask-borrowed` builds
+   nothing and at low density touches almost nothing (90 ticks at 1/64,
+   n = 2,048: the fold scans 2 words and 34 set bits). This is the
+   architectural claim of QUACK-02b measured directly: membership that
+   exists before the query is cheaper than any per-query derivation.
+3. **Fused is flat at 292 ticks (n = 2,048; 0.14 ticks/row) and 2,048
+   ticks (n = 16,384; 0.125 ticks/row) at every density** — the full scan
+   is its only cost. (v1.0's "0.11 cycles/row" was an unserialized,
+   non-interleaved hot loop; under serialized interleaved timing the fused
+   p10 is 270 and the p50 is 292 — same order, now honest.)
+4. **Consume-only sparse selections beat fused below ≈ 1/8 density**
+   (n = 16,384: borrowed 450 vs fused 2,048 at 1/64; 1,282 vs 2,048 at
+   1/16; fused wins from 1/8 up: 2,048 vs 2,475 … 17,212). The mask
+   bit-scan and the position gather both process K rows; fused scans n.
+   The crossover against *freshly built* selections is much simpler:
+   nothing fresh ever wins.
 
-## 4. The crossover, explicit
+## 4. The crossover, stated precisely
 
-Bytes: `4·K = n/8` → **K = n/32 ≈ 3.1 % selectivity**
-(`byte_crossover_is_at_k_equals_n_over_32`, asserted). Below it the
-position vector is the smaller intermediate; above it the plane.
+Three distinct crossovers, no longer conflated:
 
-Measured cycles (n = 16,384, end-to-end): positions and mask are within
-noise of each other between 1/64 and 1/32 (14,287 vs 14,198 at 1/64;
-13,815 vs 13,095 at 1/32); positions win clearly from 1/16 up (11,745 vs
-11,947 widening to 18,203 vs 33,390 at 1/2). So the *cycle* crossover sits
-near the *byte* crossover — at this host's vector width the gather and the
-bit-scan cost roughly their byte traffic — and **both lose to fused at
-every point of the sweep by 6–33×**. Sparse position vectors beat scanning
-resident membership only against each other, never against not
-materializing at all. Where DuckDB carries a sparse SV because a later
-operator needs positions (gather, join probe), the position vector is a
-*consumer requirement*, not a selection requirement; where the consumer is
-a fold, the SV is pure overhead.
+- **Bytes:** 4·K vs n/8 cross at **K = n/32 ≈ 3.1 %** (asserted).
+- **Cycles, consume-only:** fused vs borrowed-plane crosses at **density
+  ≈ 1/8** (measured, n = 16,384): below it the sparse consume wins, above
+  it the flat fused scan wins.
+- **Cycles, end-to-end:** every form that materializes per query loses to
+  fused at every density measured; the construction pass exceeds the fused
+  fold by 5–20×.
 
-## 5. Does eliminating selection traffic keep larger multiplicity tiles L1-resident? — Yes
+Sparse position vectors beat scanning resident membership only when the
+positions (or the plane) ALREADY exist — i.e., when they are resident
+state, not query products.
 
-Experiment: both degree sinks (`2·n·8 B`) + live plane (2 KiB), rows =
-16,384, half live; arm A consumes liveness fused (`degrees_fused`), arm B
-through an explicit position vector (`degrees_via_positions`, +32 KiB
-intermediate). Sinks asserted identical.
+## 5. Multiplicity tile residency — corrected accounting
 
-| coords n | sinks B | working set fused | ws + position vector | fused cyc | posvec cyc |
+Rows fixed, half live; source columns (2 × rows × 4 B) are streamed under
+every arm and accounted separately; "resident ws" = sinks + live plane.
+
+**Brief anchor (rows = 2,048):** sources 16,384 B streamed; resident ws
+4,352 B at 256 coords; position vector 4,096 B.
+
+| coords | sinks B | resident ws | +posvec | fused p50 | posvec p50 |
 |---|---|---|---|---|---|
-| 256 | 4,096 | 6,144 | 38,912 | 21,983 | 35,505 |
-| 512 | 8,192 | 10,240 | 43,008 | 22,095 | 35,302 |
-| 1,024 | 16,384 | 18,432 | 51,200 | 22,207 | 35,438 |
-| 2,048 | 32,768 | 34,816 | 67,584 | 22,635 | 36,225 |
-| 4,096 | 65,536 | 67,584 | 100,352 | 24,637 | 38,970 |
-| 8,192 | 131,072 | 133,120 | 165,888 | 26,685 | 67,545 |
+| 256 | 4,096 | 4,352 | 8,448 | 2,902 | 5,220 |
+| 512 | 8,192 | 8,448 | 12,544 | 3,015 | 5,423 |
+| 1,024 | 16,384 | 16,640 | 20,736 | 3,217 | 5,648 |
+| 2,048 | 32,768 | 33,024 | 37,120 | 3,488 | 6,007 |
+| 4,096 | 65,536 | 65,792 | 69,888 | 4,230 (p90 10,912) | 13,207 |
+| 8,192 | 131,072 | 131,328 | 135,424 | 21,735 (p90 115,987) | 116,978 |
 
-Read-outs:
+**Knee sweep (rows = 16,384):** sources 131,072 B streamed; position
+vector 32,768 B.
 
-1. **The SV toll is ~13.5k cycles flat** — the price of building,
-   re-loading and scattering through 32 KiB of positions — paid at every
-   coordinate count, exactly the "no useful computation per cache line
-   already loaded" the brief targets.
-2. **The L1 knee shifts a full octave.** Fused stays flat while the working
-   set is ≤ L1 (through n = 2,048: 34.8 KiB), bends at n = 4,096 (sinks
-   alone 64 KiB). The position-vector arm crosses 48 KiB already at
-   n = 1,024 (51.2 KiB) and collapses at n = 8,192: 67,545 vs 26,685 —
-   **2.5× worse**, because 32 KiB of selection intermediate evicts the
-   sinks the scatter depends on.
-3. At the brief's own scale (n = 256 coordinates, 2,048-row batch) the
-   entire fused multiplicity working set — both accumulators, the live
-   plane, and the predicate — is **6,144 B: one-eighth of this L1d, inside
-   three-quarters of the SelectionVector it replaces**. The saved 8 KiB
-   does host both accumulators; it also hosts them at four times the
-   coordinate count before the knee moves.
-
-## 6. DuckDB's actual strategies, measured (duckdb 2.0.1, n = 2²¹)
-
-`tests/duckdb/l1_strategy.py`, medians of 7:
-
-| selectivity | K | Q_fused ms | Q_carry ms | carry/fused |
+| coords | resident ws | +posvec | fused p50 | posvec p50 |
 |---|---|---|---|---|
-| 1/64 | 32,312 | 2.15 | 3.31 | 1.54 |
-| 1/16 | 130,802 | 1.55 | 2.03 | 1.31 |
-| 1/4 | 523,906 | 1.73 | 2.37 | 1.37 |
-| 1/2 | 1,048,059 | 2.27 | 3.12 | 1.38 |
-| 1/1 | 2,097,152 | 2.64 | 4.41 | 1.67 |
+| 256 | 6,144 | 38,912 | 22,117 | 36,135 |
+| 2,048 | 34,816 | 67,584 | 22,838 | 36,990 |
+| 4,096 | 67,584 | 100,352 | 48,060 | 65,070 |
+| 8,192 | 133,120 | 165,888 | 129,083 | 170,842 |
 
-Identity fast path: unfiltered scan 2.49 ms vs trivially-true filter
-2.74 ms — ratio 1.10: DuckDB detects the identity selection and stops
-paying for it.
+Read-outs (cache explanations are byte-ledger HYPOTHESES, pending PMU):
 
-Interpretation, consistent with the source reading from QUACK-01:
+1. **The position-vector toll is flat** (+2,300 ticks at rows = 2,048;
+   +14,000 at rows = 16,384) at every coordinate count — the price of
+   building, re-loading and scattering through 4·K B of positions.
+2. **Both arms bend at sinks ≈ 64 KiB (coords 4,096)** and the bend is
+   bimodal (p50 vs p90 spread) — consistent with the sinks straddling the
+   48 KiB L1d. v1.0's "knee shifts a full octave" is NOT reproduced under
+   serialized interleaved timing and is withdrawn; what survives: the
+   posvec arm pays its flat toll everywhere and degrades strictly harder
+   past the knee (at coords 8,192, rows 2,048: 117k vs 22k p50 — 5.4×;
+   rows 16,384: 171k vs 129k — 1.3× at p50, 2.6× at p10).
+3. At the brief's anchor the whole resident multiplicity state is
+   **4,352 B — 53 % of the 8,192 B SelectionVector it replaces**, leaving
+   3,840 B spare. The 16,384-row resident state is 6,144 B at 256 coords.
 
-- DuckDB's vector is STANDARD_VECTOR_SIZE = 2048 — the brief's anchor row
-  is literally DuckDB's batch.
-- **Filter→aggregate keeps the SV inside the pipeline**; the scan cost is
-  roughly flat in selectivity (2.15 vs 2.64 ms across 64× selectivity
-  range) because the SV is a per-vector scratch buffer, reused, L1-warm.
-  DuckDB has already minimized — not eliminated — the SV working set.
-- **The position-carrying cost appears exactly where positions cross an
-  operator boundary**: adding the `IN`-probe costs 1.3–1.7×, growing with
-  K. That is the SV doing its one irreducible job (moving positions to a
-  gather/probe), and it is the cost the resident architecture removes by
-  keeping the consumer *at* the resident data.
-- DuckDB's own fast paths (identity selection, filter pushdown into zone
-  maps) are admissions that the best SelectionVector is the one never
-  interpreted.
+## 6. DuckDB, equivalent terminals (v2.0.1, n = 2²¹, medians of 9)
 
-## 7. Consequences for the QUACK line
+Same rows, same sum/count (asserted equal per query), positions carried or
+not (`tests/duckdb/l1_strategy.py`):
 
-1. QUACK-01's classification stands and sharpens: membership needs no
-   carrier; the position vector is justified only when a consumer needs
-   positions (order, gather across a boundary). Inside the resident fold,
-   any materialized selection is measured overhead — 6–33× on the fold
-   itself, ~1.6× on the multiplicity working set at modest n, 2.5× past
-   the knee.
-2. The production reading of the fused path already exists in the crate:
-   `guarded_degrees` + `interpret_bag` is this report's arm A over real
-   lent lanes; `degrees_via_positions` is what a SelectionVector-shaped
-   consumer would force. The elimination requires no new machinery — it is
-   the *absence* of one.
-3. Optimization target, answered: useful computation per cache line
-   already loaded is maximized by the fused form — every loaded line
-   carries either a source value or a sink, never a description of which
-   lines to load.
+| selectivity | K | Q_direct ms | Q_carried ms | carried/direct |
+|---|---|---|---|---|
+| 1/64 | 32,827 | 2.09 | 6.49 | 3.1× |
+| 1/16 | 131,062 | 1.61 | 9.71 | 6.0× |
+| 1/4 | 524,981 | 2.15 | 22.63 | 10.5× |
+| 1/2 | 1,049,704 | 2.63 | 49.99 | 19.0× |
+| 1/1 | 2,097,152 | 3.06 | 79.59 | 26.0× |
 
-## 8. Exclusions
+Q_direct plan: `Ungrouped Aggregate ← Projection(CAST) ← Seq Scan
+(Filters: v < T)` — the predicate is consumed inside the scan pipeline.
+Q_carried plan: `… ← Hash Join (rowid = #0) ← Seq Scan(v) | Seq Scan
+(Filters)` — positions materialized by the inner scan, transported through
+a hash join, dereferenced by the outer. The cost grows with K — per
+carried position, not per row.
 
-No PMU counters (unavailable in this sandbox; traffic is accounted, timing
-is TSC). No SIMD intrinsics forced — the fused form's vectorization is the
-compiler's, which is the honest measurement of what the *shape* allows.
-Single-threaded; NUMA/SMT effects out of scope. The 48 KiB L1d host is
-larger than the brief's 32 KiB assumption; percentages reported against
-both where relevant. DuckDB timings are wall-clock medians of its full
-pipeline, used qualitatively (where does position-carrying cost appear),
-not as a head-to-head against the lab folds.
+Identity fast path (same terminal): no filter 3.19 ms vs trivially-true
+filter 2.68 ms — ratio 0.84 (noise; they are the same speed).
+
+Pinned source (v2.0.1): `STANDARD_VECTOR_SIZE = 2048`
+(`src/include/duckdb/common/vector_size.hpp:16-20`) — the brief's anchor
+batch IS DuckDB's vector; `SelectionVector` is a per-vector scratch
+structure reused by the pipeline (`common/types/selection_vector.hpp`),
+so DuckDB already runs our `pos-reused` arm internally — its remaining SV
+cost is the per-vector construction and the operator-boundary transport
+measured above.
+
+The earlier value-semijoin comparison (1.3–1.7×) measured a DIFFERENT task
+(probing values) and is withdrawn as SV-transport evidence; it is kept in
+the script as a separately labeled workload.
+
+## 7. Generated code (inspected)
+
+`fold_fused` at opt-level 3 (objdump, host above): the main loop is
+256-bit vector code — `vmovdqu ymm` loads, `vpbroadcastd` threshold,
+4 unrolled accumulator pairs; the selection exists ONLY as vector mask
+registers between the compare and the masked accumulate. No store of any
+intermediate exists in the loop. This is the physical content of "fused":
+there is no representation left to eliminate.
+
+## 8. Exclusions and verification handoff
+
+No PMU counters in this sandbox: instructions retired, core cycles, L1D
+misses, branch misses are NOT measured; every cache-residency reading in
+§3–§5 is a hypothesis from exact byte accounting plus timing structure.
+CC verification opportunity: `perf stat -e
+cycles,instructions,L1-dcache-loads,L1-dcache-load-misses,branches,branch-misses`
+over `examples/l1_selection` arms, plus the experiment-3 knee sweep.
+Single-threaded; no NUMA/SMT. LLVM chose ymm over zmm on this host;
+vector-width effects are reported, not controlled. DuckDB timings are
+wall-clock medians of its full pipeline, used with identical terminals
+only.
