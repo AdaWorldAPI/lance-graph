@@ -1,5 +1,7 @@
 //! QUACK-01 §12: measured costs of the multiplicity arms. Reported, not
-//! gated (cold terms in µs, folds in ns; medians of ROUNDS).
+//! gated (cold terms in µs, folds in ns). WARM columns are medians of
+//! ROUNDS; COLD columns are SINGLE SAMPLES (one timed call), and both
+//! guarded columns time the SAME operation (`multiplicity_guarded`).
 //!
 //! Run: `cargo run -p quack-mult-lab --release --example mult_cost`
 
@@ -17,7 +19,7 @@ fn median(mut xs: Vec<u128>) -> u128 {
 }
 
 fn main() {
-    println!("host: quack-mult-lab mult_cost, medians of {ROUNDS}, release");
+    println!("host: quack-mult-lab mult_cost; warm = medians of {ROUNDS}, cold = single samples, release");
     println!(
         "{:>6} {:>12} {:>12} {:>12} {:>14} {:>14} {:>14}",
         "n", "mask B", "sinks B", "dense B", "guard cold ns", "guard warm ns", "dense warm ns"
@@ -33,11 +35,13 @@ fn main() {
         let want = scalar_three(&r, &s, a, y);
 
         // Guarded: first call (view composition + two programs) vs warm.
+        // The SAME operation as the warm arm; validation after the timer.
         let cold = {
             let t = Instant::now();
-            let got = res.three(a, y);
-            assert_eq!(got, want);
-            t.elapsed().as_nanos()
+            let got = res.multiplicity_guarded(a, y);
+            let dt = t.elapsed().as_nanos();
+            assert_eq!(got, want.multiplicity, "guarded cold == oracle");
+            dt
         };
         let warm_guarded = (0..ROUNDS)
             .map(|_| {
@@ -69,7 +73,7 @@ fn main() {
             median(warm_guarded),
             median(warm_dense),
         );
-        println!("       (dense cold, incl. the one n^2 build: {dense_cold} ns)");
+        println!("       (dense cold, single sample incl. the one n^2 build: {dense_cold} ns)");
     }
     println!("note: warm dense excludes the n^2 build; that is the cache's point.");
     println!("note: no row is materialized by any arm; outputs are 16 B scalars.");

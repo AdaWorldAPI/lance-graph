@@ -82,14 +82,21 @@ fn order_is_not_membership() {
     );
     // MIN/MAX/ARGMIN over positions would be order-relevant only for ties;
     // Top-K would be order-defined. Neither is admitted as a SelFold —
-    // the refusal is the boundary, and it is structural:
-    // SelFold has exactly three variants, all order-free.
+    // the refusal is the boundary, and it is structural: every SelFold
+    // variant is order-free, enforced by an EXHAUSTIVE match — a new
+    // variant fails compilation until it receives an explicit admission
+    // decision here.
     let variants = [
         SelFold::SumI32 { lane: 0 },
         SelFold::CountGtI32 { lane: 0, t: 0 },
         SelFold::CountSet { plane: 0 },
     ];
-    assert_eq!(variants.len(), 3, "only order-free folds are admitted");
+    for f in &variants {
+        match f {
+            // The admitted, order-free folds: sum, threshold-count, set-count.
+            SelFold::SumI32 { .. } | SelFold::CountGtI32 { .. } | SelFold::CountSet { .. } => {}
+        }
+    }
 }
 
 /// Embedded presence (brief §3): a presence bit INSIDE a record rides the

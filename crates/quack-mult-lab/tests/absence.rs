@@ -70,7 +70,10 @@ fn present_zero_is_not_absent() {
 #[test]
 fn sql_null_is_neither_absent_nor_zero() {
     // rows: 0 → 0, 1 → 5, 2 → NULL, 3 → 7. All four rows live.
-    let values = [0i32, 5, 999_999, 7]; // payload at 2 is stale garbage
+    // The NULL row's payload is 0 ON PURPOSE: if `sql_where` ignored the
+    // validity plane, row 2 would satisfy `x = 0` and the count below
+    // would be 2, not 1 — broken NULL handling cannot pass unnoticed.
+    let values = [0i32, 5, 0, 7]; // payload at 2 is NULL's zero decoy
     let live = [0b1111u64];
     let valid = [0b1011u64]; // row 2 is NULL
     let n = 4;
@@ -90,7 +93,7 @@ fn sql_null_is_neither_absent_nor_zero() {
     assert_eq!(count_star, lance_graph_mask_risc::Value::Count(4));
 
     // WHERE x = 0 under SQL K3: keeps row 0 only. The NULL row is neither
-    // TRUE nor FALSE, and its stale payload (999_999) must not leak.
+    // TRUE nor FALSE, and its zero payload must not leak through.
     let q = Query {
         filter: Filter::cmp(Col(0), lance_graph_quack::Cmp::EqI32(0))
             .sql_where(&[(Col(0), Mask(1))]),
@@ -101,6 +104,52 @@ fn sql_null_is_neither_absent_nor_zero() {
         kept,
         lance_graph_mask_risc::Value::Count(1),
         "K3: the present zero passes, the NULL row is UNKNOWN, 5 and 7 fail"
+    );
+
+    // WHERE NOT (x = 0) under K3: rows 1 and 3 pass, row 0 is FALSE, the
+    // NULL row stays UNKNOWN — 2, not 3 and not 1.
+    let qn = Query {
+        filter: Filter::negate(Filter::cmp(Col(0), lance_graph_quack::Cmp::EqI32(0)))
+            .sql_where(&[(Col(0), Mask(1))]),
+        agg: Agg::Count,
+    };
+    let kept_not = run(n, &masks, &lanes, &qn);
+    assert_eq!(
+        kept_not,
+        lance_graph_mask_risc::Value::Count(2),
+        "K3 negation: 5 and 7 pass, the NULL row is still UNKNOWN"
+    );
+
+    // COUNT(x) skips NULL through the validity plane: 3, not 4.
+    let count_x = run(
+        n,
+        &masks,
+        &lanes,
+        &Query {
+            filter: Filter::and([Filter::plane(Mask(0)), Filter::plane(Mask(1))]),
+            agg: Agg::Count,
+        },
+    );
+    assert_eq!(
+        count_x,
+        lance_graph_mask_risc::Value::Count(3),
+        "COUNT(x) counts valid rows only"
+    );
+
+    // SUM(x) skips NULL: 0 + 5 + 7 = 12 (the NULL decoy adds nothing).
+    let sum_x = run(
+        n,
+        &masks,
+        &lanes,
+        &Query {
+            filter: Filter::and([Filter::plane(Mask(0)), Filter::plane(Mask(1))]),
+            agg: Agg::SumI32(Col(0)),
+        },
+    );
+    assert_eq!(
+        sum_x,
+        lance_graph_mask_risc::Value::SumI64(12),
+        "SUM(x) over valid rows — the DuckDB q5 fixture's third number"
     );
 }
 

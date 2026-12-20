@@ -153,8 +153,10 @@ fn retire_and_restore_are_exact() {
 }
 
 /// Versioned replay: a `MapTable` advance seals a new frame; the cube's own
-/// frame keeps reading the layout it was sealed under (TileLog), and a
-/// rebase adopts the new one. `n` unchanged; the cube is not rebuilt.
+/// frame keeps reading the layout it was sealed under (TileLog), including
+/// after the resident tile's map is EXTENDED, and `Cube::rebase` adopts an
+/// extension (answers are layout-invariant) while refusing a renumbering
+/// (`CubeRefusal::Renumbered`, nothing changed). The cube is not rebuilt.
 #[test]
 fn historical_frames_keep_their_answers() {
     fn three(cube: &mut Cube, table: &MapTable, a: u32, y: u32) -> (u64, i128) {
@@ -192,6 +194,64 @@ fn historical_frames_keep_their_answers() {
         three(&mut cube, &table, 3, 5),
         (want.witnesses, want.multiplicity),
         "the sealed cube replays its own frame after an unrelated advance"
+    );
+
+    // Now advance the RESIDENT tile 7 itself to an EXTENDED layout (the
+    // original symbols plus new ones — a pure extension, positions of the
+    // old symbols unchanged). The sealed cube still reads the layout it was
+    // built under, so the answers cannot move (a regression reading the
+    // CURRENT layout would only survive if the layouts coincided — they
+    // differ in length, and the negative control below proves the cube
+    // distinguishes them). The original symbol set is the relations' own
+    // (the same set `table_over` mapped) — extending anything else would
+    // renumber.
+    let mut ids: Vec<u64> = r
+        .iter()
+        .chain(&s)
+        .flat_map(|&(a, b)| [u64::from(a), u64::from(b)])
+        .collect();
+    ids.sort_unstable();
+    ids.dedup();
+    let max = *ids.last().unwrap();
+    ids.push(max + 1);
+    ids.push(max + 2);
+    let extended = LocalMap::prepare(Width::W256, &ids).unwrap();
+    let v2 = table.advance(3, 3, vec![(TILE, Some(extended))]);
+    assert!(v2.0 >= 3);
+    let frame2 = table.seal();
+    assert_eq!(
+        three(&mut cube, &table, 3, 5),
+        (want.witnesses, want.multiplicity),
+        "the sealed cube replays its own layout after the tile's map grew"
+    );
+
+    // The rebase the doc comment promises: adopt the extended frame. The
+    // relations are logically unchanged, so the answers hold under the new
+    // layout too.
+    cube.rebase(&table, &frame2)
+        .expect("pure extension rebases");
+    assert_eq!(
+        three(&mut cube, &table, 3, 5),
+        (want.witnesses, want.multiplicity),
+        "rebase adopts the extended frame; answers are layout-invariant"
+    );
+
+    // Negative control: a layout that is NOT a pure extension (a symbol
+    // dropped mid-range, so positions shift) is refused and changes
+    // nothing.
+    let renumbered = LocalMap::prepare(Width::W256, &ids[..ids.len() - 3]).unwrap();
+    let v3 = table.advance(4, 4, vec![(TILE, Some(renumbered))]);
+    assert!(v3.0 >= 4);
+    let frame3 = table.seal();
+    let err = cube.rebase(&table, &frame3).unwrap_err();
+    assert!(
+        matches!(err, CubeRefusal::Renumbered(t) if t == TILE),
+        "a renumbered layout is refused, naming the tile: {err:?}"
+    );
+    assert_eq!(
+        three(&mut cube, &table, 3, 5),
+        (want.witnesses, want.multiplicity),
+        "the refused rebase changed nothing"
     );
 }
 

@@ -133,11 +133,12 @@ requirement.** Verified in code and by measurement:
   n=256; `CubeRefusal::Tiled` at 257+ coordinates — while the guarded arm
   answers the same questions on a tiled cube
   (`multi_tile_boundaries_257_to_513`).
-- Measured (release, this host, medians of 201; guarded = 2 programs +
-  dot, dense warm = one `O(n²)` restricted-degrees pass over the cached
-  table):
+- Measured (release, this host; warm columns are medians of 201 runs,
+  cold columns are SINGLE samples — one timed call incl. build; guarded
+  = 2 programs + dot, dense warm = one `O(n²)` restricted-degrees pass
+  over the cached table):
 
-  | n | guarded warm | dense warm | dense cold (incl. build) |
+  | n | guarded warm | dense warm | dense cold, single sample (incl. build) |
   |---|---|---|---|
   | 64 | 540 ns | 4,880 ns | 32.7 µs |
   | 128 | 760 ns | 18,849 ns | 109.2 µs |
