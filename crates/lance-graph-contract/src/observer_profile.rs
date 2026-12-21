@@ -163,21 +163,29 @@ impl<const N: usize> Observed<N> {
     }
 }
 
-/// An unquantised PCS coordinate in `-1..=1`, axis order
+/// An unquantised PCS coordinate in `-1..=1`, brightness and hope in `0..=1`,
+/// axis order
 /// [`crate::qualia_profile::PCS_AXES`]. Subtractive side.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PcsPoint([f32; PCS_DIMS]);
 
 impl PcsPoint {
-    /// Clamps to `-1..=1`; a non-finite axis becomes `0`.
+    /// Clamps to `-1..=1`; a non-finite axis becomes `0`. The
+    /// [`EVALUATIVE_AXES`] are clamped to the range that is symmetric about
+    /// their neutral value, `0..=1` for brightness and hope, so that
+    /// [`Self::reversed`] never leaves it.
     pub fn new(axes: [f32; PCS_DIMS]) -> Self {
-        Self(axes.map(|v| {
+        let mut p = axes.map(|v| {
             if v.is_finite() {
                 v.clamp(-1.0, 1.0)
             } else {
                 0.0
             }
-        }))
+        });
+        for (axis, neutral) in EVALUATIVE_AXES {
+            p[axis] = p[axis].max(2.0 * neutral - 1.0);
+        }
+        Self(p)
     }
 
     /// The axis values.
@@ -927,6 +935,25 @@ mod tests {
         }
         let alone = profile().experience_layer(&seen(1, 1.0), 0.3);
         assert_eq!(alone, profile().experience(&one(1, 0.4), 0.3));
+    }
+
+    #[test]
+    fn reversal_holds_for_every_value_an_evaluative_axis_accepts() {
+        for (axis, neutral) in EVALUATIVE_AXES {
+            for v in [-1.0, -0.6, -0.1, 0.0, 0.3, 0.5, 1.0] {
+                let mut axes = [0.0; PCS_DIMS];
+                for (a, n) in EVALUATIVE_AXES {
+                    axes[a] = n;
+                }
+                axes[axis] = v;
+                let p = PcsPoint::new(axes);
+                let r = p.reversed();
+                assert!(p.axes()[axis] >= 2.0 * neutral - 1.0);
+                assert!((r.reversed().axes()[axis] - p.axes()[axis]).abs() < 1e-6);
+                assert!((r.evaluation() + p.evaluation()).abs() < 1e-6, "{axis} {v}");
+                assert_eq!(r.evaluation_i4(), -p.evaluation_i4(), "{axis} {v}");
+            }
+        }
     }
 
     #[test]
