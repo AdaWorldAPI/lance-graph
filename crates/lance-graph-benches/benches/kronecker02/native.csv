@@ -1,0 +1,5 @@
+rows,tiles,occurrences,distinct_y,group_prepare_execute_ns,cube_join_size_ns,pair_fold_ns
+64,1,4,2,100320,8103,80
+256,1,4,2,1466302,24287,130
+257,2,4,2,1690147,30305,191
+513,3,6,3,5980679,52268,250

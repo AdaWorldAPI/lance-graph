@@ -1,0 +1,12 @@
+[package]
+name="kronecker02"
+version="0.1.0"
+edition="2021"
+[dependencies]
+quack-mult-lab={path="../lance-graph/crates/quack-mult-lab"}
+lance-graph-dt64={path="../lance-graph/crates/lance-graph-dt64"}
+ndarray={path="../ndarray",default-features=false,features=["std"]}
+lance-graph-xlog={path="../lance-graph/crates/lance-graph-xlog"}
+lance-graph-contract={path="../lance-graph/crates/lance-graph-contract"}
+lance-graph-quack={path="../lance-graph/crates/lance-graph-quack"}
+lance-graph-mask-risc={path="../lance-graph/crates/lance-graph-mask-risc"}
