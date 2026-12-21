@@ -84,10 +84,6 @@ const ZERO_SQ: f32 = 1e-8;
 /// warmth are signed around `0`, brightness and hope run `0..=1` around `0.5`.
 pub const EVALUATIVE_AXES: [(usize, f32); 4] = [(0, 0.0), (3, 0.0), (4, 0.5), (14, 0.5)];
 
-/// Playfulness, either way, at which [`PcsPoint::playfulness_u3`] is at its end.
-/// The most playful palette row reaches `0.35`.
-pub const FULL_PLAYFULNESS: f32 = 0.35;
-
 const AROUSAL: usize = 1;
 const TENSION: usize = 5;
 const GRIEF: usize = 11;
@@ -238,16 +234,10 @@ impl PcsPoint {
     /// serious. It reads no evaluative axis, so [`Self::reversed`] keeps it and
     /// playful mockery stays apart from bitterness. It is linear on purpose: a
     /// mirrored state is a blend, and a blend never passes the rows it is made
-    /// of. A product such as `arousal * (1 - tension)` does.
+    /// of. A product such as `arousal * (1 - tension)` does. It is a reading of
+    /// the state, never a field of a `CausalEdge64`.
     pub fn playfulness(&self) -> f32 {
         self.0[AROUSAL] - self.0[TENSION] - self.0[GRIEF]
-    }
-
-    /// [`Self::playfulness`] as a 3-bit level: `0` serious, `7` playful, the
-    /// ends reached at [`FULL_PLAYFULNESS`] either way.
-    pub fn playfulness_u3(&self) -> u8 {
-        let level = (self.playfulness() / FULL_PLAYFULNESS + 1.0) * 3.5;
-        level.round().clamp(0.0, 7.0) as u8
     }
 
     /// Quantised to the table's hundredths.
@@ -627,30 +617,44 @@ impl<const N: usize> MirrorLoop<N> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::qualia_profile::{index_of, NAMED, UNNAMED};
+    use crate::qualia_profile::{NAMED, UNNAMED};
 
-    /// A test assignment, not a recommendation: five rows that point in
-    /// clearly different directions, and five witnessing rows.
+    /// A made-up state: neutral except for the axes given. The tests take no
+    /// palette row as the answer to a channel, that choice is the consumer's.
+    fn made(axes: &[(usize, f32)]) -> PcsPoint {
+        let mut p = *PcsPoint::new([0.0; PCS_DIMS]).unevaluated().axes();
+        for &(axis, v) in axes {
+            p[axis] = v;
+        }
+        PcsPoint::new(p)
+    }
+
+    /// Five made-up inks that overlap but point in clearly different directions.
+    fn inks() -> [PcsPoint; 5] {
+        [
+            made(&[(0, 0.8), (1, 0.6), (3, 0.6), (4, 0.9), (14, 0.9)]),
+            made(&[(0, -0.4), (1, -0.3), (11, 0.8)]),
+            made(&[(1, 0.4), (6, 0.8), (12, 0.6)]),
+            made(&[(1, 0.7), (5, 0.9), (15, 0.5)]),
+            made(&[(2, 0.8), (5, 0.3), (15, 0.6)]),
+        ]
+    }
+
+    /// Witnessing: a weaker form of the ink, plus an axis no ink has.
+    fn witnesses() -> [PcsPoint; 5] {
+        let white = made(&[]);
+        inks().map(|ink| {
+            let mut p = *white.axes();
+            for (v, i) in p.iter_mut().zip(ink.axes()) {
+                *v += 0.4 * (i - *v);
+            }
+            p[7] = 0.5;
+            PcsPoint::new(p)
+        })
+    }
+
     fn profile() -> ObserverProfile<5> {
-        let i = |id| index_of(id).unwrap();
-        ObserverProfile::from_palette(
-            i("witness_present"),
-            &[
-                i("play_childlike_energy"),
-                i("grief_private_weight"),
-                i("discovery_unexpected_truth"),
-                i("anger_feral_burst"),
-                i("anger_clean_no"),
-            ],
-            &[
-                i("witness_joy"),
-                i("witness_suffering"),
-                i("witness_present"),
-                i("witness_truth_uncomfortable"),
-                i("witness_truth_uncomfortable"),
-            ],
-        )
-        .unwrap()
+        ObserverProfile::from_points(made(&[]), &inks(), &witnesses()).unwrap()
     }
 
     fn one(channel: usize, v: f32) -> Observed<5> {
@@ -799,8 +803,7 @@ mod tests {
 
     #[test]
     fn unusable_profiles_and_loops_are_refused() {
-        let i = |id| index_of(id).unwrap();
-        let (w, a, b) = (i("witness_present"), i("anger_tired"), i("witness_joy"));
+        let (w, a, b) = (1, 2, 3);
         assert_eq!(
             ObserverProfile::from_palette(w, &[a, UNNAMED], &[w, w]),
             Err(ObserverProfileError::UnknownIndex(UNNAMED))
@@ -846,39 +849,26 @@ mod tests {
     }
 
     #[test]
-    fn playfulness_separates_play_from_the_serious_rows() {
+    fn playfulness_reads_its_three_axes_and_survives_reversal() {
         let axes = [AROUSAL, TENSION, GRIEF].map(|a| crate::qualia_profile::PCS_AXES[a]);
         assert_eq!(axes, ["arousal", "tension", "grief"]);
-        let level = |prefix: &str| -> Vec<u8> {
-            NAMED
-                .iter()
-                .filter(|r| r.id.starts_with(prefix))
-                .map(|r| PcsPoint::from(&r.pcs).playfulness_u3())
-                .collect()
-        };
-        let (play, grief) = (level("play_"), level("grief_"));
-        assert!(play.len() > 3 && grief.len() > 3);
-        assert!(play.iter().min() > grief.iter().max(), "{play:?} {grief:?}");
+        assert!(made(&[(AROUSAL, 0.5)]).playfulness() > 0.0);
+        assert!(made(&[(TENSION, 0.5)]).playfulness() < 0.0);
+        assert!(made(&[(GRIEF, 0.5)]).playfulness() < 0.0);
         for row in NAMED.iter() {
             let p = PcsPoint::from(&row.pcs);
-            assert!(p.playfulness() <= FULL_PLAYFULNESS + 1e-6, "{}", row.id);
             assert_eq!(p.reversed().playfulness(), p.playfulness(), "{}", row.id);
         }
     }
 
     #[test]
     fn polarity_turns_the_evaluation_and_leaves_the_intensity() {
-        let point = |id| PcsPoint::from(&named(index_of(id).unwrap()).unwrap().pcs);
-        let own = [
-            point("play_childlike_energy"),
-            point("grief_private_weight"),
-        ];
-        let p = ObserverProfile::from_points(point("witness_present").unevaluated(), &own, &own)
-            .unwrap();
-        let joy = Observed::new([0.8, 0.0]);
-        let at = |polarity| p.experience_as(&joy, 0.3, polarity);
+        let own = [inks()[0], inks()[1]];
+        let p = ObserverProfile::from_points(made(&[]), &own, &own).unwrap();
+        let first = Observed::new([0.8, 0.0]);
+        let at = |polarity| p.experience_as(&first, 0.3, polarity);
         let (meant, open, turned) = (at(1.0), at(0.0), at(-1.0));
-        assert_eq!(meant, p.experience(&joy, 0.3));
+        assert_eq!(meant, p.experience(&first, 0.3));
         assert!(meant.evaluation() > 0.3);
         assert!(open.evaluation().abs() < 1e-5);
         assert!((turned.evaluation() + meant.evaluation()).abs() < 1e-5);
@@ -886,9 +876,9 @@ mod tests {
         assert_eq!(turned.axes()[5], meant.axes()[5], "tension");
         assert_eq!(at(f32::NAN), open);
         assert_eq!(at(-7.0), turned);
-        // Less of it reads as joy once it is not meant that way.
-        let joy_shown = |s| p.express(&s).shown.channels()[0];
-        assert!(joy_shown(turned) < 0.6 * joy_shown(meant));
+        // Less of it reads as that channel once it is not meant that way.
+        let first_shown = |s| p.express(&s).shown.channels()[0];
+        assert!(first_shown(turned) < 0.6 * first_shown(meant));
     }
 
     #[test]
@@ -909,28 +899,33 @@ mod tests {
         let from_white = |l: MirrorLoop<5>| l.state().evaluation() - profile().white().evaluation();
         let (good, bad) = (from_white(kind), from_white(unkind));
         assert!(good > 0.0 && bad < 0.0, "{good} {bad}");
-        assert!((good + bad).abs() < 0.2 * good, "{good} {bad}");
+        // Without feedback the two are exact opposites.
+        let called_up = |polarity| {
+            let state = profile().experience_layer(&seen(0, polarity), 0.3);
+            state.evaluation() - profile().white().evaluation()
+        };
+        assert!(called_up(1.0) > 0.1);
+        assert!((called_up(1.0) + called_up(-1.0)).abs() < 1e-5);
 
-        let sad = run(&seen(1, 1.0)).expression().shown;
-        let glad = kind.expression().shown;
-        let both = glad.beside(&sad);
+        let second = run(&seen(1, 1.0)).expression().shown;
+        let first = kind.expression().shown;
+        let both = first.beside(&second);
         assert_eq!(
             both.channels()[0],
-            glad.channels()[0].max(sad.channels()[0])
+            first.channels()[0].max(second.channels()[0])
         );
         assert!(both.channels()[0] > 0.15 && both.channels()[1] > 0.15);
-        assert_eq!(both, sad.beside(&glad));
-        assert_eq!(both.beside(&glad), both);
+        assert_eq!(both, second.beside(&first));
+        assert_eq!(both.beside(&first), both);
 
-        // A named row that has a channel acts like that channel.
-        let point = |id| PcsPoint::from(&named(index_of(id).unwrap()).unwrap().pcs);
-        let grief = run(&Layer::Named {
-            own: point("grief_private_weight"),
-            witness: point("witness_suffering"),
+        // A named state that has a channel acts like that channel.
+        let by_name = run(&Layer::Named {
+            own: inks()[1],
+            witness: witnesses()[1],
             strength: 0.4,
         });
-        let sad = run(&seen(1, 1.0)).state();
-        for (a, b) in grief.state().axes().iter().zip(sad.axes()) {
+        let by_channel = run(&seen(1, 1.0)).state();
+        for (a, b) in by_name.state().axes().iter().zip(by_channel.axes()) {
             assert!((a - b).abs() < 1e-5);
         }
         let alone = profile().experience_layer(&seen(1, 1.0), 0.3);
