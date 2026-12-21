@@ -20,6 +20,10 @@
 //! consumer, which passes palette indices to [`ObserverProfile::from_palette`].
 //! The module assigns no channel names and holds no default assignment.
 //!
+//! It is also the scalar definition only. The crate has no dependencies and
+//! carries no SIMD path here; a batched kernel over many states belongs in
+//! `ndarray`, with this module as its reference.
+//!
 //! # The two ink sets
 //!
 //! Each channel has two rows, both taken as offsets from one white point:
