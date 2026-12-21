@@ -129,6 +129,17 @@ impl<const N: usize> Observed<N> {
         &self.0
     }
 
+    /// Two surfaces shown at once: every channel at the stronger of the two.
+    /// Neither weakens the other, and showing the same twice changes nothing.
+    #[must_use]
+    pub fn beside(&self, other: &Self) -> Self {
+        let mut out = self.0;
+        for (v, o) in out.iter_mut().zip(&other.0) {
+            *v = v.max(*o);
+        }
+        Self(out)
+    }
+
     /// Strongest channel and its evidence, `None` when every channel is zero.
     /// Ties go to the lowest channel.
     pub fn strongest(&self) -> Option<(usize, f32)> {
@@ -275,7 +286,7 @@ impl core::fmt::Display for ObserverProfileError {
 
 impl std::error::Error for ObserverProfileError {}
 
-/// One of several things that act on a state at once.
+/// One thing that acts on a state.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Layer<const N: usize> {
     /// Something seen; see [`ObserverProfile::experience_as`] for `polarity`.
@@ -402,8 +413,7 @@ impl<const N: usize> ObserverProfile<N> {
         self.at(&self.response(observed, distance, polarity))
     }
 
-    /// The state one [`Layer`] calls up on its own, before it is summed with
-    /// others. Layers read this way stay apart.
+    /// The state one [`Layer`] calls up on its own.
     pub fn experience_layer(&self, layer: &Layer<N>, distance: f32) -> PcsPoint {
         self.at(&self.layer(layer, distance))
     }
@@ -568,25 +578,19 @@ impl<const N: usize> MirrorLoop<N> {
     /// [`ObserverProfile::experience_as`] for `polarity`.
     pub fn step_as(&mut self, observed: &Observed<N>, distance: f32, polarity: f32, dt_s: f32) {
         let observed = *observed;
-        self.step_layers(&[Layer::Seen { observed, polarity }], distance, dt_s);
+        self.step_layer(&Layer::Seen { observed, polarity }, distance, dt_s);
     }
 
-    /// [`Self::step`] for several layers at once, such as a smile and the longing
-    /// it covers. Their responses add up, so the state holds all of them and its
-    /// expression shows a mixture. The caller keeps the sum of strengths within
-    /// what one observation may have.
-    pub fn step_layers(&mut self, layers: &[Layer<N>], distance: f32, dt_s: f32) {
+    /// [`Self::step`] for one [`Layer`]. A loop follows one layer. Things that
+    /// are felt at once, such as a smile and the longing it covers, are one loop
+    /// each: added into one state, opposites would cancel and leave nothing.
+    /// What several loops show together is [`Observed::beside`].
+    pub fn step_layer(&mut self, layer: &Layer<N>, distance: f32, dt_s: f32) {
         if !(dt_s.is_finite() && dt_s > 0.0) {
             return;
         }
         let a = 1.0 - (-dt_s / self.tau_s).exp();
-        let mut response = [0.0f32; PCS_DIMS];
-        for layer in layers {
-            let one = self.profile.layer(layer, distance);
-            for (sum, r) in response.iter_mut().zip(&one) {
-                *sum += r;
-            }
-        }
+        let response = self.profile.layer(layer, distance);
         let own = self.profile.cone_point(&self.profile.weights(&self.offset));
         for ((x, r), p) in self.offset.iter_mut().zip(&response).zip(&own) {
             let target = (1.0 - self.feedback) * r + self.feedback * p;
@@ -594,7 +598,7 @@ impl<const N: usize> MirrorLoop<N> {
         }
     }
 
-    /// The current state, clipped to the PCS range. Several strong layers can
+    /// The current state, clipped to the PCS range. Several strong channels can
     /// carry the loop past that range; [`Self::expression`] and
     /// [`Self::displacement`] read the unclipped state.
     pub fn state(&self) -> PcsPoint {
@@ -880,42 +884,49 @@ mod tests {
     }
 
     #[test]
-    fn layers_are_felt_and_shown_together() {
-        let run = |layers: &[Layer<5>]| {
+    fn layers_felt_at_once_stay_apart_and_show_together() {
+        let run = |layer: &Layer<5>| {
             let mut l = MirrorLoop::new(profile(), 0.3, 1.2).unwrap();
             for _ in 0..(20 * 24) {
-                l.step_layers(layers, 0.3, 1.0 / 24.0);
+                l.step_layer(layer, 0.3, 1.0 / 24.0);
             }
             l
         };
-        let seen = |observed| Layer::Seen {
-            observed,
-            polarity: 1.0,
+        let seen = |channel, polarity| Layer::Seen {
+            observed: one(channel, 0.4),
+            polarity,
         };
-        let point = |id| PcsPoint::from(&named(index_of(id).unwrap()).unwrap().pcs);
-        let near = |a: MirrorLoop<5>, b: MirrorLoop<5>| {
-            let (a, b) = (a.state(), b.state());
-            a.axes()
-                .iter()
-                .zip(b.axes())
-                .all(|(a, b)| (a - b).abs() < 1e-5)
-        };
-        let both = run(&[seen(one(0, 0.4)), seen(one(1, 0.4))]);
-        let shown = both.expression().shown;
-        assert!(shown.channels()[0] > 0.15 && shown.channels()[1] > 0.15);
-        // Two layers of one polarity are the same as one observation of both.
-        let merged = seen(Observed::new([0.4, 0.4, 0.0, 0.0, 0.0]));
-        assert!(near(both, run(&[merged])));
-        let alone = profile().experience_layer(&seen(one(1, 0.4)), 0.3);
-        assert_eq!(alone, profile().experience(&one(1, 0.4), 0.3));
+        let (kind, unkind) = (run(&seen(0, 1.0)), run(&seen(0, -1.0)));
+        // Opposites: added into one state their evaluation would be gone.
+        let from_white = |l: MirrorLoop<5>| l.state().evaluation() - profile().white().evaluation();
+        let (good, bad) = (from_white(kind), from_white(unkind));
+        assert!(good > 0.0 && bad < 0.0, "{good} {bad}");
+        assert!((good + bad).abs() < 0.2 * good, "{good} {bad}");
+
+        let sad = run(&seen(1, 1.0)).expression().shown;
+        let glad = kind.expression().shown;
+        let both = glad.beside(&sad);
+        assert_eq!(
+            both.channels()[0],
+            glad.channels()[0].max(sad.channels()[0])
+        );
+        assert!(both.channels()[0] > 0.15 && both.channels()[1] > 0.15);
+        assert_eq!(both, sad.beside(&glad));
+        assert_eq!(both.beside(&glad), both);
+
         // A named row that has a channel acts like that channel.
-        let grief = Layer::Named {
+        let point = |id| PcsPoint::from(&named(index_of(id).unwrap()).unwrap().pcs);
+        let grief = run(&Layer::Named {
             own: point("grief_private_weight"),
             witness: point("witness_suffering"),
             strength: 0.4,
-        };
-        assert!(near(both, run(&[seen(one(0, 0.4)), grief])));
-        assert_eq!(run(&[]).displacement(), 0.0);
+        });
+        let sad = run(&seen(1, 1.0)).state();
+        for (a, b) in grief.state().axes().iter().zip(sad.axes()) {
+            assert!((a - b).abs() < 1e-5);
+        }
+        let alone = profile().experience_layer(&seen(1, 1.0), 0.3);
+        assert_eq!(alone, profile().experience(&one(1, 0.4), 0.3));
     }
 
     #[test]
