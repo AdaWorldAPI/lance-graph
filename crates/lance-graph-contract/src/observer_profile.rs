@@ -302,7 +302,8 @@ pub enum Layer<const N: usize> {
 pub struct Expression<const N: usize> {
     /// The channels an outside eye would read.
     pub shown: Observed<N>,
-    /// Length of the part of the state no channel can show, in PCS units.
+    /// Length of the part of the state that `shown` does not carry, in PCS
+    /// units: what no channel can show, and what a channel at `1` cuts off.
     pub unshown: f32,
 }
 
@@ -502,14 +503,15 @@ impl<const N: usize> ObserverProfile<N> {
     }
 
     fn express_offset(&self, x: &[f32; PCS_DIMS]) -> Expression<N> {
-        let w = self.weights(x);
-        let p = self.cone_point(&w);
+        let shown = Observed::new(self.weights(x));
+        // From the bounded evidence, so what a full channel cuts off is unshown.
+        let p = self.cone_point(&shown.0);
         let mut rest = *x;
         for (r, v) in rest.iter_mut().zip(&p) {
             *r -= v;
         }
         Expression {
-            shown: Observed::new(w),
+            shown,
             unshown: dot(&rest, &rest).sqrt(),
         }
     }
@@ -528,8 +530,10 @@ pub struct MirrorLoop<const N: usize> {
 
 impl<const N: usize> MirrorLoop<N> {
     /// Starts at the profile's white point. `feedback` in `0..1`, `tau_s > 0`.
-    /// Without a stimulus the state decays at least as fast as
-    /// `tau_s / (1 − feedback)`.
+    /// Without a stimulus one step of `dt` leaves at most the share
+    /// `feedback + (1 − feedback)·exp(−dt/tau_s)` of the displacement. Only for
+    /// small steps is that a decay with time constant `tau_s / (1 − feedback)`;
+    /// a large step decays less than that constant suggests.
     pub fn new(
         profile: ObserverProfile<N>,
         feedback: f32,
@@ -590,7 +594,9 @@ impl<const N: usize> MirrorLoop<N> {
         }
     }
 
-    /// The current state.
+    /// The current state, clipped to the PCS range. Several strong layers can
+    /// carry the loop past that range; [`Self::expression`] and
+    /// [`Self::displacement`] read the unclipped state.
     pub fn state(&self) -> PcsPoint {
         self.profile.at(&self.offset)
     }
@@ -663,6 +669,24 @@ mod tests {
         let far = p.express(&p.experience(&one(1, 1.0), 1.0));
         assert!(far.shown.channels()[1] < 0.5 * near.shown.channels()[1]);
         assert!(far.unshown > near.unshown + 0.1);
+    }
+
+    #[test]
+    fn what_a_full_channel_cannot_carry_is_unshown() {
+        // Palette row 2 seen from row 1; twice its offset is still a valid state.
+        let p = ObserverProfile::from_palette(1, &[2], &[1]).unwrap();
+        let ink = p.own[0];
+        let state = p.at(&ink.map(|v| 2.0 * v));
+        for (s, (w, o)) in state.axes().iter().zip(p.white.iter().zip(&ink)) {
+            assert!((s - (w + 2.0 * o)).abs() < 1e-6, "the state was clipped");
+        }
+        let e = p.express(&state);
+        assert_eq!(e.shown.channels(), &[1.0]);
+        assert!(
+            (e.unshown - dot(&ink, &ink).sqrt()).abs() < 1e-3,
+            "{}",
+            e.unshown
+        );
     }
 
     #[test]
