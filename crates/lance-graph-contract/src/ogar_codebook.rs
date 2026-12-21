@@ -106,6 +106,11 @@ pub enum ConceptDomain {
     /// Studio's calibration world, operator ruling 2026-12-05). Mirrors
     /// `ogar_vocab::ConceptDomain::Chess`.
     Chess,
+    /// `0x19XX` — Proprioception (an agent's sense of its own state, on the
+    /// axes of [`crate::proprioception`]; the consumer that plugs in owns
+    /// every name for a state). Mirrors
+    /// `ogar_vocab::ConceptDomain::Proprioception`.
+    Proprioception,
     /// `0xC0XX` — Java runtime (**Panama FFM alone** — downcalls, segments,
     /// lanes, arenas, masks; the managed-runtime membrane over the SoA
     /// substrate, the FLOOR of the C-band). Valhalla deliberately has no
@@ -133,7 +138,7 @@ pub enum ConceptDomain {
     /// (OGAR PR #284, 2026-08-25).
     Mmio,
     /// Any high-byte slot not yet assigned a domain (`0x06XX`,
-    /// `0x10XX`–`0x16XX`, `0x19XX`–`0xBFXX`, `0xC2XX`–`0xC3XX` — a
+    /// `0x10XX`–`0x16XX`, `0x1AXX`–`0xBFXX`, `0xC2XX`–`0xC3XX` — a
     /// DELIBERATE gap, pinned like OGAR's own `0x10`–`0x16` — and
     /// `0x90XX` — reference (domain reference tree). HIGH byte = compartment, LOW
     /// byte = vocabulary, carried 1:1 from the retired `0x03XX` block. Zero
@@ -208,6 +213,7 @@ pub fn canonical_concept_domain(id: u16) -> ConceptDomain {
         0x0F => ConceptDomain::Geo,
         0x17 => ConceptDomain::Blocks,
         0x18 => ConceptDomain::Chess,
+        0x19 => ConceptDomain::Proprioception,
         0xC0 => ConceptDomain::JavaRuntime,
         0xC1 => ConceptDomain::Analytics,
         0xC4 => ConceptDomain::BinaryLifting,
@@ -831,6 +837,9 @@ pub const CODEBOOK: &[(&str, u16)] = &[
     ("chess_position", 0x1802),
     ("chess_move", 0x1803),
     ("chess_piece", 0x1804),
+    // ── 0x19XX — Proprioception domain. One container kind; states and
+    // expressions are consumer content. Mirrors ogar-vocab's 0x19 block.
+    ("proprioception", 0x1901),
     // ── 0xC6XX — MMIO hardware-platform domain (C64 = founding tenant;
     // OGAR PR #284). Container KINDS only, per the 0x08XX OCR precedent:
     // concrete VIC-II/SID/CIA registers and 6502 mnemonics are CONTENT
@@ -1004,7 +1013,11 @@ mod tests {
         assert_eq!(canonical_concept_domain(0x1701), ConceptDomain::Blocks);
         assert_eq!(canonical_concept_domain(0x17FF), ConceptDomain::Blocks);
         assert_eq!(canonical_concept_domain(0x1800), ConceptDomain::Chess);
-        assert_eq!(canonical_concept_domain(0x1900), ConceptDomain::Unassigned);
+        assert_eq!(
+            canonical_concept_domain(0x1900),
+            ConceptDomain::Proprioception
+        );
+        assert_eq!(canonical_concept_domain(0x1A00), ConceptDomain::Unassigned);
         // The C-band (OGAR PR #276): strata above the Rust substrate.
         assert_eq!(canonical_concept_domain(0xC000), ConceptDomain::JavaRuntime);
         assert_eq!(canonical_concept_domain(0xC0FF), ConceptDomain::JavaRuntime);
@@ -1089,6 +1102,7 @@ mod tests {
         assert_eq!(canonical_concept_id("chess_game"), Some(0x1801));
         assert_eq!(canonical_concept_id("chess_piece"), Some(0x1804));
         assert_eq!(canonical_concept_domain(0x1803), ConceptDomain::Chess);
+        assert_eq!(canonical_concept_id("proprioception"), Some(0x1901));
         assert_eq!(canonical_concept_id("weather_cell"), Some(0x0401));
         assert_eq!(canonical_concept_id("weather_static_cell"), Some(0x0402));
         assert_eq!(canonical_concept_id("crm_contact"), Some(0x0501));
