@@ -35,6 +35,20 @@
 //! only witnesses it. Reading a state back out ([`ObserverProfile::express`])
 //! always uses `own`, because an expression shows one's own state.
 //!
+//! # Evaluation is a sign, intensity is not
+//!
+//! The palette holds few negative rows: valence spans `-0.40..=0.80` and there
+//! is no row for hate, contempt or disgust. Negative states are therefore
+//! computed, by reversing the four [`EVALUATIVE_AXES`] and nothing else.
+//! Arousal, tension and the other axes keep their value, so a reversed state is
+//! as intense as the original. Reversing every axis would remove the intensity
+//! with the sign and end near the silent rows.
+//!
+//! The same sign serves an observation whose surface and meaning differ. A
+//! smile that is not meant kindly is the evidence "joy" at polarity `-1`
+//! ([`ObserverProfile::experience_as`]). The polarity has to come from another
+//! signal, such as tone or wording; this module does not infer it.
+//!
 //! # Why the loop cannot latch
 //!
 //! [`MirrorLoop`] feeds the persona's own expression back into its state. With
@@ -48,8 +62,9 @@
 //! `P` is a projection onto a convex cone, so `‖P(x)‖ ≤ ‖x‖`. Without a stimulus
 //! (`R = 0`) that gives `‖x'‖ ≤ (1 − a·(1 − f))·‖x‖`: for every `f < 1` the state
 //! returns to white, whatever rows the consumer chose. [`MirrorLoop::new`]
-//! refuses `f ≥ 1`. The bound holds for the unquantised state; feeding a packed
-//! 4-bit state back instead can stall on a code step, so pack outputs only.
+//! refuses `f ≥ 1`. Polarity only changes `R`, so it does not touch this. The
+//! bound holds for the unquantised state; feeding a packed 4-bit state back
+//! instead can stall on a code step, so pack outputs only.
 
 use crate::qualia_profile::{named, Pcs, PCS_DIMS};
 
@@ -65,8 +80,29 @@ const COLLINEAR_COS: f32 = 0.999;
 /// Squared length below which an offset or evidence vector counts as zero.
 const ZERO_SQ: f32 = 1e-8;
 
+/// The PCS axes that say good or bad, each with its neutral value: valence and
+/// warmth are signed around `0`, brightness and hope run `0..=1` around `0.5`.
+pub const EVALUATIVE_AXES: [(usize, f32); 4] = [(0, 0.0), (3, 0.0), (4, 0.5), (14, 0.5)];
+
+/// Playfulness, either way, at which [`PcsPoint::playfulness_u3`] is at its end.
+/// The most playful palette row reaches `0.35`.
+pub const FULL_PLAYFULNESS: f32 = 0.35;
+
+const AROUSAL: usize = 1;
+const TENSION: usize = 5;
+const GRIEF: usize = 11;
+
 fn dot<const D: usize>(a: &[f32; D], b: &[f32; D]) -> f32 {
     a.iter().zip(b).map(|(x, y)| x * y).sum()
+}
+
+/// A distance in `0..=1`; one that is not finite only witnesses.
+fn reach(distance: f32) -> f32 {
+    if distance.is_finite() {
+        distance.clamp(0.0, 1.0)
+    } else {
+        1.0
+    }
 }
 
 /// Evidence per observer channel, each in `0..=1`. Additive side.
@@ -138,6 +174,63 @@ impl PcsPoint {
         &self.0
     }
 
+    /// The same state with its evaluation reversed: each of the
+    /// [`EVALUATIVE_AXES`] is mirrored at its neutral value, every other axis is
+    /// kept. Applying it twice returns the original.
+    #[must_use]
+    pub fn reversed(&self) -> Self {
+        let mut p = self.0;
+        for (axis, neutral) in EVALUATIVE_AXES {
+            p[axis] = 2.0 * neutral - p[axis];
+        }
+        Self::new(p)
+    }
+
+    /// The same state with its evaluation removed: the [`EVALUATIVE_AXES`] at
+    /// their neutral value. The white point for a signed profile.
+    #[must_use]
+    pub fn unevaluated(&self) -> Self {
+        let mut p = self.0;
+        for (axis, neutral) in EVALUATIVE_AXES {
+            p[axis] = neutral;
+        }
+        Self(p)
+    }
+
+    /// How good or bad the state is, `-1..=1`: the mean over the
+    /// [`EVALUATIVE_AXES`] of the deviation from neutral, each scaled to its
+    /// range. [`Self::reversed`] flips the sign.
+    pub fn evaluation(&self) -> f32 {
+        let sum: f32 = EVALUATIVE_AXES
+            .iter()
+            .map(|&(axis, neutral)| (self.0[axis] - neutral) / (1.0 - neutral))
+            .sum();
+        (sum / EVALUATIVE_AXES.len() as f32).clamp(-1.0, 1.0)
+    }
+
+    /// [`Self::evaluation`] as a signed 4-bit level, `-7..=7`, for the
+    /// activation field of a `CausalEdge64`. `-8` is never produced, so the
+    /// levels are symmetric and reversing a state negates its level.
+    pub fn evaluation_i4(&self) -> i8 {
+        (self.evaluation() * 7.0).round() as i8
+    }
+
+    /// How playful the state is: arousal less tension and grief. Negative is
+    /// serious. It reads no evaluative axis, so [`Self::reversed`] keeps it and
+    /// playful mockery stays apart from bitterness. It is linear on purpose: a
+    /// mirrored state is a blend, and a blend never passes the rows it is made
+    /// of. A product such as `arousal * (1 - tension)` does.
+    pub fn playfulness(&self) -> f32 {
+        self.0[AROUSAL] - self.0[TENSION] - self.0[GRIEF]
+    }
+
+    /// [`Self::playfulness`] as a 3-bit level: `0` serious, `7` playful, the
+    /// ends reached at [`FULL_PLAYFULNESS`] either way.
+    pub fn playfulness_u3(&self) -> u8 {
+        let level = (self.playfulness() / FULL_PLAYFULNESS + 1.0) * 3.5;
+        level.round().clamp(0.0, 7.0) as u8
+    }
+
     /// Quantised to the table's hundredths.
     pub fn to_pcs(&self) -> Pcs {
         self.0.map(|v| (v * 100.0).round() as i8)
@@ -182,6 +275,28 @@ impl core::fmt::Display for ObserverProfileError {
 
 impl std::error::Error for ObserverProfileError {}
 
+/// One of several things that act on a state at once.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Layer<const N: usize> {
+    /// Something seen; see [`ObserverProfile::experience_as`] for `polarity`.
+    Seen {
+        /// The surface.
+        observed: Observed<N>,
+        /// How it is meant.
+        polarity: f32,
+    },
+    /// A state known by name, any palette row. It needs no channel of its own;
+    /// what of it shows is up to [`ObserverProfile::express`].
+    Named {
+        /// The state itself.
+        own: PcsPoint,
+        /// The state of seeing it in somebody else.
+        witness: PcsPoint,
+        /// How strongly it acts, `0..=1`.
+        strength: f32,
+    },
+}
+
 /// What a state shows, and what it does not.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Expression<const N: usize> {
@@ -210,22 +325,38 @@ impl<const N: usize> ObserverProfile<N> {
     ) -> Result<Self, ObserverProfileError> {
         let point = |idx: u8| {
             named(idx)
-                .map(|row| *PcsPoint::from(&row.pcs).axes())
+                .map(|row| PcsPoint::from(&row.pcs))
                 .ok_or(ObserverProfileError::UnknownIndex(idx))
         };
-        let white = point(white)?;
-        let offsets = |rows: &[u8; N]| {
-            let mut out = [[0.0f32; PCS_DIMS]; N];
+        let points = |rows: &[u8; N]| {
+            let mut out = [PcsPoint([0.0; PCS_DIMS]); N];
             for (o, &idx) in out.iter_mut().zip(rows) {
-                let p = point(idx)?;
-                for (v, (a, w)) in o.iter_mut().zip(p.iter().zip(&white)) {
-                    *v = a - w;
-                }
+                *o = point(idx)?;
             }
             Ok(out)
         };
-        let own = offsets(own)?;
-        let witness = offsets(witness)?;
+        Self::from_points(point(white)?, &points(own)?, &points(witness)?)
+    }
+
+    /// Builds a profile from points, for rows that are computed rather than
+    /// listed, such as a [`PcsPoint::reversed`] one.
+    pub fn from_points(
+        white: PcsPoint,
+        own: &[PcsPoint; N],
+        witness: &[PcsPoint; N],
+    ) -> Result<Self, ObserverProfileError> {
+        let white = white.0;
+        let offsets = |points: &[PcsPoint; N]| {
+            points.map(|p| {
+                let mut o = p.0;
+                for (v, w) in o.iter_mut().zip(&white) {
+                    *v -= w;
+                }
+                o
+            })
+        };
+        let own = offsets(own);
+        let witness = offsets(witness);
 
         let mut gram = [[0.0f32; N]; N];
         for (row, a) in gram.iter_mut().zip(&own) {
@@ -259,7 +390,21 @@ impl<const N: usize> ObserverProfile<N> {
     /// Observer → PCS: the state this observation calls up. `distance` is
     /// clamped to `0..=1` (`0` own state, `1` witnessing).
     pub fn experience(&self, observed: &Observed<N>, distance: f32) -> PcsPoint {
-        self.at(&self.response(observed, distance))
+        self.experience_as(observed, distance, 1.0)
+    }
+
+    /// [`Self::experience`] for an observation that is not meant as it looks.
+    /// `polarity` is clamped to `-1..=1` and scales the shift on the
+    /// [`EVALUATIVE_AXES`]: `1` meant as shown, `0` evaluation unknown, `-1`
+    /// meant the other way round. A non-finite polarity counts as `0`.
+    pub fn experience_as(&self, observed: &Observed<N>, distance: f32, polarity: f32) -> PcsPoint {
+        self.at(&self.response(observed, distance, polarity))
+    }
+
+    /// The state one [`Layer`] calls up on its own, before it is summed with
+    /// others. Layers read this way stay apart.
+    pub fn experience_layer(&self, layer: &Layer<N>, distance: f32) -> PcsPoint {
+        self.at(&self.layer(layer, distance))
     }
 
     /// PCS → observer: what an outside eye reads off this state.
@@ -279,17 +424,40 @@ impl<const N: usize> ObserverProfile<N> {
         PcsPoint::new(p)
     }
 
-    fn response(&self, observed: &Observed<N>, distance: f32) -> [f32; PCS_DIMS] {
-        let d = if distance.is_finite() {
-            distance.clamp(0.0, 1.0)
-        } else {
-            1.0
-        };
+    fn layer(&self, layer: &Layer<N>, distance: f32) -> [f32; PCS_DIMS] {
+        match layer {
+            Layer::Seen { observed, polarity } => self.response(observed, distance, *polarity),
+            Layer::Named {
+                own,
+                witness,
+                strength,
+            } => {
+                let d = reach(distance);
+                let e = Observed::new([*strength]).0[0];
+                let mut out = self.white;
+                for (v, (o, w)) in out.iter_mut().zip(own.0.iter().zip(&witness.0)) {
+                    *v = e * ((1.0 - d) * o + d * w - *v);
+                }
+                out
+            }
+        }
+    }
+
+    fn response(&self, observed: &Observed<N>, distance: f32, polarity: f32) -> [f32; PCS_DIMS] {
+        let d = reach(distance);
         let mut out = [0.0f32; PCS_DIMS];
         for ((own, witness), &e) in self.own.iter().zip(&self.witness).zip(&observed.0) {
             for (v, (o, w)) in out.iter_mut().zip(own.iter().zip(witness)) {
                 *v += e * ((1.0 - d) * o + d * w);
             }
+        }
+        let polarity = if polarity.is_finite() {
+            polarity.clamp(-1.0, 1.0)
+        } else {
+            0.0
+        };
+        for (axis, _) in EVALUATIVE_AXES {
+            out[axis] *= polarity;
         }
         out
     }
@@ -389,11 +557,32 @@ impl<const N: usize> MirrorLoop<N> {
     /// Advances by `dt_s` seconds. A step that is not positive and finite
     /// changes nothing. Scale the observation before the call to damp it.
     pub fn step(&mut self, observed: &Observed<N>, distance: f32, dt_s: f32) {
+        self.step_as(observed, distance, 1.0, dt_s);
+    }
+
+    /// [`Self::step`] for an observation that is not meant as it looks; see
+    /// [`ObserverProfile::experience_as`] for `polarity`.
+    pub fn step_as(&mut self, observed: &Observed<N>, distance: f32, polarity: f32, dt_s: f32) {
+        let observed = *observed;
+        self.step_layers(&[Layer::Seen { observed, polarity }], distance, dt_s);
+    }
+
+    /// [`Self::step`] for several layers at once, such as a smile and the longing
+    /// it covers. Their responses add up, so the state holds all of them and its
+    /// expression shows a mixture. The caller keeps the sum of strengths within
+    /// what one observation may have.
+    pub fn step_layers(&mut self, layers: &[Layer<N>], distance: f32, dt_s: f32) {
         if !(dt_s.is_finite() && dt_s > 0.0) {
             return;
         }
         let a = 1.0 - (-dt_s / self.tau_s).exp();
-        let response = self.profile.response(observed, distance);
+        let mut response = [0.0f32; PCS_DIMS];
+        for layer in layers {
+            let one = self.profile.layer(layer, distance);
+            for (sum, r) in response.iter_mut().zip(&one) {
+                *sum += r;
+            }
+        }
         let own = self.profile.cone_point(&self.profile.weights(&self.offset));
         for ((x, r), p) in self.offset.iter_mut().zip(&response).zip(&own) {
             let target = (1.0 - self.feedback) * r + self.feedback * p;
@@ -594,6 +783,129 @@ mod tests {
         }
         for tau in [0.0, -1.0, f32::NAN, f32::INFINITY] {
             assert!(MirrorLoop::new(profile(), 0.3, tau).is_err(), "{tau}");
+        }
+    }
+
+    #[test]
+    fn evaluative_axes_are_the_named_ones() {
+        let names = EVALUATIVE_AXES.map(|(axis, _)| crate::qualia_profile::PCS_AXES[axis]);
+        assert_eq!(names, ["valence", "warmth", "brightness", "hope"]);
+    }
+
+    #[test]
+    fn reversing_flips_the_evaluation_and_keeps_the_rest() {
+        for row in NAMED.iter() {
+            let p = PcsPoint::from(&row.pcs);
+            let r = p.reversed();
+            assert!((r.evaluation() + p.evaluation()).abs() < 1e-5, "{}", row.id);
+            assert_eq!(r.reversed().to_pcs(), row.pcs, "{}", row.id);
+            assert_eq!(r.evaluation_i4(), -p.evaluation_i4(), "{}", row.id);
+            assert!(p.unevaluated().evaluation().abs() < 1e-6);
+            for axis in 0..PCS_DIMS {
+                if !EVALUATIVE_AXES.iter().any(|&(a, _)| a == axis) {
+                    assert_eq!(r.axes()[axis], p.axes()[axis], "{} axis {axis}", row.id);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn playfulness_separates_play_from_the_serious_rows() {
+        let axes = [AROUSAL, TENSION, GRIEF].map(|a| crate::qualia_profile::PCS_AXES[a]);
+        assert_eq!(axes, ["arousal", "tension", "grief"]);
+        let level = |prefix: &str| -> Vec<u8> {
+            NAMED
+                .iter()
+                .filter(|r| r.id.starts_with(prefix))
+                .map(|r| PcsPoint::from(&r.pcs).playfulness_u3())
+                .collect()
+        };
+        let (play, grief) = (level("play_"), level("grief_"));
+        assert!(play.len() > 3 && grief.len() > 3);
+        assert!(play.iter().min() > grief.iter().max(), "{play:?} {grief:?}");
+        for row in NAMED.iter() {
+            let p = PcsPoint::from(&row.pcs);
+            assert!(p.playfulness() <= FULL_PLAYFULNESS + 1e-6, "{}", row.id);
+            assert_eq!(p.reversed().playfulness(), p.playfulness(), "{}", row.id);
+        }
+    }
+
+    #[test]
+    fn polarity_turns_the_evaluation_and_leaves_the_intensity() {
+        let point = |id| PcsPoint::from(&named(index_of(id).unwrap()).unwrap().pcs);
+        let own = [
+            point("play_childlike_energy"),
+            point("grief_private_weight"),
+        ];
+        let p = ObserverProfile::from_points(point("witness_present").unevaluated(), &own, &own)
+            .unwrap();
+        let joy = Observed::new([0.8, 0.0]);
+        let at = |polarity| p.experience_as(&joy, 0.3, polarity);
+        let (meant, open, turned) = (at(1.0), at(0.0), at(-1.0));
+        assert_eq!(meant, p.experience(&joy, 0.3));
+        assert!(meant.evaluation() > 0.3);
+        assert!(open.evaluation().abs() < 1e-5);
+        assert!((turned.evaluation() + meant.evaluation()).abs() < 1e-5);
+        assert_eq!(turned.axes()[1], meant.axes()[1], "arousal");
+        assert_eq!(turned.axes()[5], meant.axes()[5], "tension");
+        assert_eq!(at(f32::NAN), open);
+        assert_eq!(at(-7.0), turned);
+        // Less of it reads as joy once it is not meant that way.
+        let joy_shown = |s| p.express(&s).shown.channels()[0];
+        assert!(joy_shown(turned) < 0.6 * joy_shown(meant));
+    }
+
+    #[test]
+    fn layers_are_felt_and_shown_together() {
+        let run = |layers: &[Layer<5>]| {
+            let mut l = MirrorLoop::new(profile(), 0.3, 1.2).unwrap();
+            for _ in 0..(20 * 24) {
+                l.step_layers(layers, 0.3, 1.0 / 24.0);
+            }
+            l
+        };
+        let seen = |observed| Layer::Seen {
+            observed,
+            polarity: 1.0,
+        };
+        let point = |id| PcsPoint::from(&named(index_of(id).unwrap()).unwrap().pcs);
+        let near = |a: MirrorLoop<5>, b: MirrorLoop<5>| {
+            let (a, b) = (a.state(), b.state());
+            a.axes()
+                .iter()
+                .zip(b.axes())
+                .all(|(a, b)| (a - b).abs() < 1e-5)
+        };
+        let both = run(&[seen(one(0, 0.4)), seen(one(1, 0.4))]);
+        let shown = both.expression().shown;
+        assert!(shown.channels()[0] > 0.15 && shown.channels()[1] > 0.15);
+        // Two layers of one polarity are the same as one observation of both.
+        let merged = seen(Observed::new([0.4, 0.4, 0.0, 0.0, 0.0]));
+        assert!(near(both, run(&[merged])));
+        let alone = profile().experience_layer(&seen(one(1, 0.4)), 0.3);
+        assert_eq!(alone, profile().experience(&one(1, 0.4), 0.3));
+        // A named row that has a channel acts like that channel.
+        let grief = Layer::Named {
+            own: point("grief_private_weight"),
+            witness: point("witness_suffering"),
+            strength: 0.4,
+        };
+        assert!(near(both, run(&[seen(one(0, 0.4)), grief])));
+        assert_eq!(run(&[]).displacement(), 0.0);
+    }
+
+    #[test]
+    fn a_turned_stimulus_does_not_latch_either() {
+        for f in [0.0, 0.3, 0.9] {
+            let mut l = MirrorLoop::new(profile(), f, 1.2).unwrap();
+            for _ in 0..(30 * 24) {
+                l.step_as(&one(0, 0.8), 0.3, -1.0, 1.0 / 24.0);
+            }
+            assert!(l.displacement() > 0.2, "f={f}");
+            for _ in 0..(120 * 24) {
+                l.step(&Observed::NONE, 0.3, 1.0 / 24.0);
+            }
+            assert!(l.displacement() < 1e-3, "f={f}: latched");
         }
     }
 
