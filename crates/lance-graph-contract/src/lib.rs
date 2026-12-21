@@ -134,6 +134,9 @@ pub mod nan_projection;
 pub mod nars;
 /// LSTM `Network` layer-graph structure — base-header parse + `FacetCascade` sink.
 pub mod network;
+/// Observer ⇄ PCS algebra beside [`qualia_profile`]: what an outside eye sees versus what a
+/// state is from within, and the mirror loop over both. Channel assignment stays with the consumer.
+pub mod observer_profile;
 pub mod ocr;
 /// D-OVC-1 — OGAR concept codebook (`0xDDCC` domain layout), wire-compat mirror.
 pub mod ogar_codebook;

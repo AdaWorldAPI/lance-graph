@@ -34,7 +34,7 @@
 //! - **gamut** per rendering device ([`Gamut`], 256-bit mask) and three
 //!   **rendering intents** ([`RenderingIntent`]) adapted to a discrete palette;
 //! - the **mix** ([`Mix`]): up to three named qualia with weights — a living
-//!   state is rarely one patch (`ada:qualia:active` carries three);
+//!   state is rarely one patch;
 //! - the five axes the two spaces share **by name** ([`SHARED_AXES`]) and the
 //!   partial transform [`device_to_pcs_shared`].
 //!
@@ -337,7 +337,7 @@ pub fn render(idx: u8, gamut: &Gamut, intent: RenderingIntent) -> Rendered {
 
 /// A living state as a weighted mix of up to three named qualia. Weights are
 /// `0..=255`; a slot with weight `0` or index [`UNNAMED`] is unused. Three
-/// slots because that is what `ada:qualia:active` carries; 6 bytes.
+/// slots, 6 bytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Mix {
     pub inks: [(u8, u8); 3],
@@ -411,6 +411,22 @@ pub fn device_to_pcs_shared(device: &QualiaVector) -> (Pcs, [bool; PCS_DIMS]) {
         measured[p] = true;
     }
     (pcs, measured)
+}
+
+/// Partial PCS → device transform over the shared axes only, the inverse of
+/// [`device_to_pcs_shared`].
+///
+/// Returns the device vector and a `measured` mask over the *device* axes:
+/// `true` for the five shared ones, `false` for the rest (left at `0`, which
+/// here means "not known", never "neutral").
+pub fn pcs_to_device_shared(pcs: &Pcs) -> (QualiaVector, [bool; QUALIA_DIMS]) {
+    let mut device: QualiaVector = [0.0; QUALIA_DIMS];
+    let mut measured = [false; QUALIA_DIMS];
+    for &(d, p) in &SHARED_AXES {
+        device[d] = f32::from(pcs[p]) / 100.0;
+        measured[d] = true;
+    }
+    (device, measured)
 }
 
 const _: () = assert!(QUALIA_DIMS == 17);
@@ -669,6 +685,21 @@ mod tests {
         // a mix is a point off every patch unless the inks coincide — K > 0
         let (_, k) = nearest_named(&p);
         assert!(k > 0);
+    }
+
+    #[test]
+    fn shared_axes_round_trip_and_the_rest_stay_unmeasured() {
+        for row in NAMED.iter() {
+            let (device, measured) = pcs_to_device_shared(&row.pcs);
+            assert_eq!(measured.iter().filter(|&&m| m).count(), 5);
+            for (d, &m) in measured.iter().enumerate() {
+                assert!(m || device[d] == 0.0, "{} device {d}", row.id);
+            }
+            let (back, _) = device_to_pcs_shared(&device);
+            for &(_, p) in &SHARED_AXES {
+                assert_eq!(back[p], row.pcs[p], "{} pcs {p}", row.id);
+            }
+        }
     }
 
     #[test]
