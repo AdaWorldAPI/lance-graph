@@ -85,5 +85,5 @@ Generated from Cargo manifests — extracted relationships only.
 
 ```mermaid
 flowchart LR
-  n83["neural-debug"]
+  n85["neural-debug"]
 ```

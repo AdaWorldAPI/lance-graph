@@ -323,9 +323,12 @@ impl ShaderDriver {
                 let fp_i = backing.content_row(row_i as usize);
                 for (j_off, &row_j) in passed_rows.iter().enumerate().skip(i + 1) {
                     let fp_j = backing.content_row(row_j as usize);
+                    // SAFETY: `content_row` returns exactly `WORDS_PER_FP` u64 words,
+                    // which have no padding; `u8` has alignment 1.
                     let fp_i_bytes = unsafe {
                         std::slice::from_raw_parts(fp_i.as_ptr() as *const u8, WORDS_PER_FP * 8)
                     };
+                    // SAFETY: as for `fp_i_bytes`.
                     let fp_j_bytes = unsafe {
                         std::slice::from_raw_parts(fp_j.as_ptr() as *const u8, WORDS_PER_FP * 8)
                     };
@@ -1234,7 +1237,6 @@ mod tests {
         let mut planes = [[0u64; 64]; 8];
         // Indexes TWO plane rows (0 and 2) at position i plus i+1 arithmetic;
         // an iterator over one row cannot express that.
-        #[expect(clippy::needless_range_loop)]
         for i in 0..4 {
             if i + 1 < 4 {
                 planes[0][i] |= 1u64 << (i + 1);

@@ -39,6 +39,7 @@ pub struct KernelHandle {
 // SAFETY: KernelHandle is Send+Sync because the function pointer
 // points to immutable compiled code in the JIT engine's code space.
 unsafe impl Send for KernelHandle {}
+// SAFETY: as for `Send`.
 unsafe impl Sync for KernelHandle {}
 
 /// JIT compilation contract.

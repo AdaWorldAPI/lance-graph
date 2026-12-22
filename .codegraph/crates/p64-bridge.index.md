@@ -89,12 +89,12 @@ flowchart LR
   n2["bgz17"]
   n3["causal-edge"]
   n7["cognitive-shader-driver"]
-  n63["lance-graph-osint"]
-  n65["lance-graph-planner"]
-  n87["p64-bridge"]
-  n7 --> n87
-  n63 --> n87
-  n65 --> n87
-  n87 --> n2
-  n87 --> n3
+  n64["lance-graph-osint"]
+  n66["lance-graph-planner"]
+  n89["p64-bridge"]
+  n7 --> n89
+  n64 --> n89
+  n66 --> n89
+  n89 --> n2
+  n89 --> n3
 ```

@@ -132,9 +132,11 @@ struct Episode {
     ins: BTreeMap<String, Vec<u64>>,  // op_site -> ValueIds CONSUMED
 }
 
+type OpOrder = BTreeMap<(String, String), Vec<(u64, String, String)>>;
+
 fn episodes(rows: &[Row]) -> BTreeMap<(String, String), Episode> {
     let mut map: BTreeMap<(String, String), Episode> = BTreeMap::new();
-    let mut op_order: BTreeMap<(String, String), Vec<(u64, String, String)>> = BTreeMap::new();
+    let mut op_order: OpOrder = BTreeMap::new();
     for r in rows {
         let key = (r.binary.clone(), r.function.clone());
         let ep = map.entry(key.clone()).or_insert_with(|| Episode {
@@ -441,7 +443,7 @@ fn main() -> ExitCode {
             top_chain
                 .iter()
                 .take(3)
-                .map(|(k, n)| (k.clone(), **n))
+                .map(|(k, n)| ((*k).clone(), **n))
                 .collect::<Vec<_>>()
         );
         println!(
@@ -449,7 +451,7 @@ fn main() -> ExitCode {
             top_window
                 .iter()
                 .take(3)
-                .map(|(k, n)| (k.clone(), **n))
+                .map(|(k, n)| ((*k).clone(), **n))
                 .collect::<Vec<_>>()
         );
     }

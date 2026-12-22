@@ -70,13 +70,13 @@ Generated from Cargo manifests — extracted relationships only.
 
 ```mermaid
 flowchart LR
-  n45["lance-graph-contract"]
-  n51["lance-graph-glove-parity"]
-  n60["lance-graph-ogar"]
-  n62["lance-graph-ontology"]
-  n67["lance-graph-quack"]
-  n51 --> n45
-  n51 --> n60
-  n51 --> n62
-  n51 --> n67
+  n46["lance-graph-contract"]
+  n53["lance-graph-glove-parity"]
+  n61["lance-graph-ogar"]
+  n63["lance-graph-ontology"]
+  n68["lance-graph-quack"]
+  n53 --> n46
+  n53 --> n61
+  n53 --> n63
+  n53 --> n68
 ```

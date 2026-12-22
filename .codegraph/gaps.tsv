@@ -30,6 +30,7 @@ calls-missing	elixir-template	calls	-	UNKNOWN	ARTIFACT_MISSING
 calls-missing	foundry-parity-lab	calls	-	UNKNOWN	ARTIFACT_MISSING
 calls-missing	gkat-probe	calls	-	UNKNOWN	ARTIFACT_MISSING
 calls-missing	grammar-constraints-probe	calls	-	UNKNOWN	ARTIFACT_MISSING
+calls-missing	halfka-feature-index	calls	-	UNKNOWN	ARTIFACT_MISSING
 calls-missing	helix	calls	-	UNKNOWN	ARTIFACT_MISSING
 calls-missing	hidden-state-twins-probe	calls	-	UNKNOWN	ARTIFACT_MISSING
 calls-missing	highheelbgz	calls	-	UNKNOWN	ARTIFACT_MISSING
@@ -55,11 +56,11 @@ calls-missing	lance-graph-dir-sim	calls	-	UNKNOWN	ARTIFACT_MISSING
 calls-missing	lance-graph-dt64	calls	-	UNKNOWN	ARTIFACT_MISSING
 calls-missing	lance-graph-dt64-lance	calls	-	UNKNOWN	ARTIFACT_MISSING
 calls-missing	lance-graph-enrichment	calls	-	UNKNOWN	ARTIFACT_MISSING
+calls-missing	lance-graph-flow	calls	-	UNKNOWN	ARTIFACT_MISSING
 calls-missing	lance-graph-glove-parity	calls	-	UNKNOWN	ARTIFACT_MISSING
 calls-missing	lance-graph-hydrate	calls	-	UNKNOWN	ARTIFACT_MISSING
 calls-missing	lance-graph-intake	calls	-	UNKNOWN	ARTIFACT_MISSING
 calls-missing	lance-graph-lane-fold	calls	-	UNKNOWN	ARTIFACT_MISSING
-calls-missing	lance-graph-mailbox-lanes	calls	-	UNKNOWN	ARTIFACT_MISSING
 calls-missing	lance-graph-mask-risc	calls	-	UNKNOWN	ARTIFACT_MISSING
 calls-missing	lance-graph-metta	calls	-	UNKNOWN	ARTIFACT_MISSING
 calls-missing	lance-graph-nal	calls	-	UNKNOWN	ARTIFACT_MISSING
@@ -80,6 +81,7 @@ calls-missing	lance-graph-report-ogar	calls	-	UNKNOWN	ARTIFACT_MISSING
 calls-missing	lance-graph-sap	calls	-	UNKNOWN	ARTIFACT_MISSING
 calls-missing	lance-graph-spacy	calls	-	UNKNOWN	ARTIFACT_MISSING
 calls-missing	lance-graph-supervisor	calls	-	UNKNOWN	ARTIFACT_MISSING
+calls-missing	lance-graph-tflite	calls	-	UNKNOWN	ARTIFACT_MISSING
 calls-missing	lance-graph-thought-git	calls	-	UNKNOWN	ARTIFACT_MISSING
 calls-missing	lance-graph-turbovec	calls	-	UNKNOWN	ARTIFACT_MISSING
 calls-missing	lance-graph-vector	calls	-	UNKNOWN	ARTIFACT_MISSING
@@ -96,6 +98,7 @@ calls-missing	perturbation-sim	calls	-	UNKNOWN	ARTIFACT_MISSING
 calls-missing	pg-parity-harness	calls	-	UNKNOWN	ARTIFACT_MISSING
 calls-missing	pm-tile-fold-probe	calls	-	UNKNOWN	ARTIFACT_MISSING
 calls-missing	quack-boundary-lab	calls	-	UNKNOWN	ARTIFACT_MISSING
+calls-missing	quack-mult-lab	calls	-	UNKNOWN	ARTIFACT_MISSING
 calls-missing	quasicryth-research	calls	-	UNKNOWN	ARTIFACT_MISSING
 calls-missing	r2il-mask-abi-probe	calls	-	UNKNOWN	ARTIFACT_MISSING
 calls-missing	reader-lm	calls	-	UNKNOWN	ARTIFACT_MISSING

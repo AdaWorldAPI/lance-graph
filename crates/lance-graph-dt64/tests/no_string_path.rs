@@ -28,7 +28,9 @@ struct CountingAlloc;
 thread_local! {
     static ALLOCATIONS: Cell<u64> = const { Cell::new(0) };
 }
-#[allow(unsafe_code)] // test-only counting allocator
+// test-only counting allocator
+#[allow(unsafe_code)]
+// SAFETY: forwards to `System` unchanged; the counter is a const thread-local that never allocates.
 unsafe impl std::alloc::GlobalAlloc for CountingAlloc {
     unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {
         let _ = ALLOCATIONS.try_with(|c| c.set(c.get() + 1));

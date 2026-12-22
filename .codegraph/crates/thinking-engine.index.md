@@ -293,14 +293,14 @@ flowchart LR
   n1["bgz-tensor"]
   n3["causal-edge"]
   n7["cognitive-shader-driver"]
-  n28["highheelbgz"]
-  n32["jc"]
-  n45["lance-graph-contract"]
-  n104["thinking-engine"]
-  n7 --> n104
-  n104 --> n1
-  n104 --> n3
-  n104 --> n28
-  n104 --> n32
-  n104 --> n45
+  n29["highheelbgz"]
+  n33["jc"]
+  n46["lance-graph-contract"]
+  n107["thinking-engine"]
+  n7 --> n107
+  n107 --> n1
+  n107 --> n3
+  n107 --> n29
+  n107 --> n33
+  n107 --> n46
 ```

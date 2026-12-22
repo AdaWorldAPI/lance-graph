@@ -40,5 +40,5 @@ Generated from Cargo manifests — extracted relationships only.
 
 ```mermaid
 flowchart LR
-  n93["r2il-mask-abi-probe"]
+  n96["r2il-mask-abi-probe"]
 ```

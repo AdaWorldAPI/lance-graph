@@ -45,18 +45,22 @@ pub struct CountingAlloc;
 pub static ALLOCS: AtomicU64 = AtomicU64::new(0);
 pub static BYTES: AtomicU64 = AtomicU64::new(0);
 
+// SAFETY: every method forwards to `System` unchanged; it only adds atomic counters.
 unsafe impl GlobalAlloc for CountingAlloc {
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
         ALLOCS.fetch_add(1, Relaxed);
         BYTES.fetch_add(l.size() as u64, Relaxed);
+        // SAFETY: the caller's `alloc` contract is passed to `System` unchanged.
         unsafe { System.alloc(l) }
     }
     unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+        // SAFETY: `p` was allocated by `System` through this wrapper with `l`.
         unsafe { System.dealloc(p, l) }
     }
     unsafe fn realloc(&self, p: *mut u8, l: Layout, n: usize) -> *mut u8 {
         ALLOCS.fetch_add(1, Relaxed);
         BYTES.fetch_add(n as u64, Relaxed);
+        // SAFETY: `p` came from `System` with `l`; the caller guarantees `n`.
         unsafe { System.realloc(p, l, n) }
     }
 }

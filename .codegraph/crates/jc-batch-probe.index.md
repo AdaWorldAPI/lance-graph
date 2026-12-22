@@ -79,11 +79,11 @@ Generated from Cargo manifests — extracted relationships only.
 
 ```mermaid
 flowchart LR
-  n32["jc"]
-  n33["jc-batch-probe"]
-  n56["lance-graph-mask-risc"]
-  n70["lance-graph-relalg"]
-  n33 --> n32
-  n33 --> n56
-  n33 --> n70
+  n33["jc"]
+  n34["jc-batch-probe"]
+  n57["lance-graph-mask-risc"]
+  n71["lance-graph-relalg"]
+  n34 --> n33
+  n34 --> n57
+  n34 --> n71
 ```

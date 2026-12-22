@@ -3,7 +3,7 @@
 crate: lance-graph-supervisor
 path: crates/lance-graph-supervisor
 workspace: member
-digest: 1be0eb74f7557e58
+digest: 7306893d8a069a55
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
@@ -14,7 +14,12 @@ Generated; the code is the truth. See ../index.md.
 - dep jc dev — crates/lance-graph-supervisor/Cargo.toml:66 CONFIRMED
 - dep lance-graph-callcenter normal — crates/lance-graph-supervisor/Cargo.toml:14 CONFIRMED
 - dep lance-graph-contract normal — crates/lance-graph-supervisor/Cargo.toml:15 CONFIRMED
+- dep lance-graph-dt64 dev — crates/lance-graph-supervisor/Cargo.toml:70 CONFIRMED
+- dep lance-graph-mask-risc dev — crates/lance-graph-supervisor/Cargo.toml:71 CONFIRMED
 - dep lance-graph-planner normal optional — crates/lance-graph-supervisor/Cargo.toml:18 CONFIRMED
+- dep lance-graph-quack dev — crates/lance-graph-supervisor/Cargo.toml:72 CONFIRMED
+- dep lance-graph-r2il dev — crates/lance-graph-supervisor/Cargo.toml:73 CONFIRMED
+- dep ndarray dev — crates/lance-graph-supervisor/Cargo.toml:74 CONFIRMED
 - dep ractor normal optional — crates/lance-graph-supervisor/Cargo.toml:34 CONFIRMED
 - dep static_assertions dev — crates/lance-graph-supervisor/Cargo.toml:56 CONFIRMED
 - dep static_assertions normal optional — crates/lance-graph-supervisor/Cargo.toml:35 CONFIRMED
@@ -199,13 +204,13 @@ Generated from Cargo manifests — extracted relationships only.
 
 ```mermaid
 flowchart LR
-  n39["lance-graph-callcenter"]
-  n45["lance-graph-contract"]
-  n49["lance-graph-dt64-lance"]
-  n65["lance-graph-planner"]
-  n75["lance-graph-supervisor"]
-  n49 --> n75
-  n75 --> n39
-  n75 --> n45
-  n75 --> n65
+  n40["lance-graph-callcenter"]
+  n46["lance-graph-contract"]
+  n50["lance-graph-dt64-lance"]
+  n66["lance-graph-planner"]
+  n76["lance-graph-supervisor"]
+  n50 --> n76
+  n76 --> n40
+  n76 --> n46
+  n76 --> n66
 ```

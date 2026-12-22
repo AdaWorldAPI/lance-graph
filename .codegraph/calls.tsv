@@ -26,6 +26,7 @@ elixir-template	-	-	ARTIFACT_MISSING	-	-	UNKNOWN
 foundry-parity-lab	-	-	ARTIFACT_MISSING	-	-	UNKNOWN
 gkat-probe	-	-	ARTIFACT_MISSING	-	-	UNKNOWN
 grammar-constraints-probe	-	-	ARTIFACT_MISSING	-	-	UNKNOWN
+halfka-feature-index	-	-	ARTIFACT_MISSING	-	-	UNKNOWN
 helix	-	-	ARTIFACT_MISSING	-	-	UNKNOWN
 hidden-state-twins-probe	-	-	ARTIFACT_MISSING	-	-	UNKNOWN
 highheelbgz	-	-	ARTIFACT_MISSING	-	-	UNKNOWN
@@ -51,11 +52,11 @@ lance-graph-dir-sim	-	-	ARTIFACT_MISSING	-	-	UNKNOWN
 lance-graph-dt64	-	-	ARTIFACT_MISSING	-	-	UNKNOWN
 lance-graph-dt64-lance	-	-	ARTIFACT_MISSING	-	-	UNKNOWN
 lance-graph-enrichment	-	-	ARTIFACT_MISSING	-	-	UNKNOWN
+lance-graph-flow	-	-	ARTIFACT_MISSING	-	-	UNKNOWN
 lance-graph-glove-parity	-	-	ARTIFACT_MISSING	-	-	UNKNOWN
 lance-graph-hydrate	-	-	ARTIFACT_MISSING	-	-	UNKNOWN
 lance-graph-intake	-	-	ARTIFACT_MISSING	-	-	UNKNOWN
 lance-graph-lane-fold	-	-	ARTIFACT_MISSING	-	-	UNKNOWN
-lance-graph-mailbox-lanes	-	-	ARTIFACT_MISSING	-	-	UNKNOWN
 lance-graph-mask-risc	-	-	ARTIFACT_MISSING	-	-	UNKNOWN
 lance-graph-metta	-	-	ARTIFACT_MISSING	-	-	UNKNOWN
 lance-graph-nal	-	-	ARTIFACT_MISSING	-	-	UNKNOWN
@@ -76,6 +77,7 @@ lance-graph-report-ogar	-	-	ARTIFACT_MISSING	-	-	UNKNOWN
 lance-graph-sap	-	-	ARTIFACT_MISSING	-	-	UNKNOWN
 lance-graph-spacy	-	-	ARTIFACT_MISSING	-	-	UNKNOWN
 lance-graph-supervisor	-	-	ARTIFACT_MISSING	-	-	UNKNOWN
+lance-graph-tflite	-	-	ARTIFACT_MISSING	-	-	UNKNOWN
 lance-graph-thought-git	-	-	ARTIFACT_MISSING	-	-	UNKNOWN
 lance-graph-turbovec	-	-	ARTIFACT_MISSING	-	-	UNKNOWN
 lance-graph-vector	-	-	ARTIFACT_MISSING	-	-	UNKNOWN
@@ -92,6 +94,7 @@ perturbation-sim	-	-	ARTIFACT_MISSING	-	-	UNKNOWN
 pg-parity-harness	-	-	ARTIFACT_MISSING	-	-	UNKNOWN
 pm-tile-fold-probe	-	-	ARTIFACT_MISSING	-	-	UNKNOWN
 quack-boundary-lab	-	-	ARTIFACT_MISSING	-	-	UNKNOWN
+quack-mult-lab	-	-	ARTIFACT_MISSING	-	-	UNKNOWN
 quasicryth-research	-	-	ARTIFACT_MISSING	-	-	UNKNOWN
 r2il-mask-abi-probe	-	-	ARTIFACT_MISSING	-	-	UNKNOWN
 reader-lm	-	-	ARTIFACT_MISSING	-	-	UNKNOWN

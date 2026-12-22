@@ -3,7 +3,7 @@
 crate: causal-edge
 path: crates/causal-edge
 workspace: excluded
-digest: af8201a45debdc8e
+digest: 4904bb46ae7ac3e2
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
@@ -16,13 +16,15 @@ Generated; the code is the truth. See ../index.md.
 - rdep cognitive-shader-driver normal — crates/cognitive-shader-driver/Cargo.toml:237 CONFIRMED
 - rdep deepnsm-v2 normal — crates/deepnsm-v2/Cargo.toml:33 CONFIRMED
 - rdep grammar-constraints-probe dev — crates/grammar-constraints-probe/Cargo.toml:25 CONFIRMED
-- rdep lance-graph dev — crates/lance-graph/Cargo.toml:180 CONFIRMED
+- rdep halfka-feature-index normal — crates/halfka-feature-index/Cargo.toml:28 CONFIRMED
+- rdep lance-graph dev — crates/lance-graph/Cargo.toml:189 CONFIRMED
 - rdep lance-graph-codegraph normal — crates/lance-graph-codegraph/Cargo.toml:19 CONFIRMED
-- rdep lance-graph-mailbox-lanes dev — crates/lance-graph-mailbox-lanes/Cargo.toml:20 CONFIRMED
 - rdep lance-graph-mask-risc dev — crates/lance-graph-mask-risc/Cargo.toml:37 CONFIRMED
 - rdep lance-graph-osint normal — crates/lance-graph-osint/Cargo.toml:14 CONFIRMED
 - rdep lance-graph-planner normal — crates/lance-graph-planner/Cargo.toml:28 CONFIRMED
 - rdep lance-graph-quack dev — crates/lance-graph-quack/Cargo.toml:28 CONFIRMED
+- rdep lance-graph-tflite normal — crates/lance-graph-tflite/Cargo.toml:26 CONFIRMED
+- rdep lance-graph-thought-git normal — crates/lance-graph-thought-git/Cargo.toml:14 CONFIRMED
 - rdep nnue-dr64-probe normal — crates/nnue-dr64-probe/Cargo.toml:21 CONFIRMED
 - rdep p64-bridge normal — crates/p64-bridge/Cargo.toml:10 CONFIRMED
 - rdep sigma-tier-router normal — crates/sigma-tier-router/Cargo.toml:9 CONFIRMED
@@ -77,69 +79,69 @@ Generated; the code is the truth. See ../index.md.
 - fn CausalEdge64::deduction [pub] — crates/causal-edge/src/edge.rs:674 CONFIRMED
 - fn CausalEdge64::induction [pub] — crates/causal-edge/src/edge.rs:681 CONFIRMED
 - fn CausalEdge64::abduction [pub] — crates/causal-edge/src/edge.rs:688 CONFIRMED
-- fn CausalEdge64::revision [pub] — crates/causal-edge/src/edge.rs:703 CONFIRMED
-- fn CausalEdge64::synthesis [pub] — crates/causal-edge/src/edge.rs:719 CONFIRMED
-- fn CausalEdge64::counterfactual [pub] — crates/causal-edge/src/edge.rs:731 CONFIRMED
-- fn CausalEdge64::intervention [pub] — crates/causal-edge/src/edge.rs:743 CONFIRMED
-- fn CausalEdge64::execute [pub] — crates/causal-edge/src/edge.rs:761 CONFIRMED
-- fn CausalEdge64::learn [pub] — crates/causal-edge/src/edge.rs:807 CONFIRMED
-- fn CausalEdge64::is_interventional [pub] — crates/causal-edge/src/edge.rs:870 CONFIRMED
-- fn CausalEdge64::is_counterfactual [pub] — crates/causal-edge/src/edge.rs:876 CONFIRMED
-- fn CausalEdge64::counterfactual_ready [pub] — crates/causal-edge/src/edge.rs:883 CONFIRMED
-- fn CausalEdge64::is_frozen [pub] — crates/causal-edge/src/edge.rs:889 CONFIRMED
-- fn CausalEdge64::pack_v2 [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:910 CONFIRMED
-- fn CausalEdge64::w_slot [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:956 CONFIRMED
-- fn CausalEdge64::inference_mantissa [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:970 CONFIRMED
-- fn CausalEdge64::inference_direction [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:982 CONFIRMED
-- fn CausalEdge64::inference_rule_index [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:995 CONFIRMED
-- fn CausalEdge64::truth [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:1004 CONFIRMED
-- fn CausalEdge64::truth_raw [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:1012 CONFIRMED
-- fn CausalEdge64::topology [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:1029 CONFIRMED
-- fn CausalEdge64::spare [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:1044 CONFIRMED
-- fn CausalEdge64::reasoning_band [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:1056 CONFIRMED
-- fn CausalEdge64::epistemic_raw5 [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:1072 CONFIRMED
-- fn CausalEdge64::with_w_slot [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:1081 CONFIRMED
-- fn CausalEdge64::novelty_wisdom [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:1101 CONFIRMED
-- fn CausalEdge64::with_novelty_wisdom [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:1108 CONFIRMED
-- fn CausalEdge64::activation [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:1124 CONFIRMED
-- fn CausalEdge64::with_activation [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:1131 CONFIRMED
-- fn CausalEdge64::with_epistemic_raw5 [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:1143 CONFIRMED
-- fn CausalEdge64::with_truth [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:1158 CONFIRMED
-- fn CausalEdge64::with_topology [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:1177 CONFIRMED
-- fn CausalEdge64::with_inference_mantissa [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:1187 CONFIRMED
-- fn CausalEdge64::with_spare [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:1200 CONFIRMED
-- fn CausalEdge64::with_reasoning_band [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:1233 CONFIRMED
-- fn CausalEdge64::with_routing [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:1251 CONFIRMED
-- fn CausalEdge64::set_w_slot [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:1263 CONFIRMED
-- fn CausalEdge64::set_truth [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:1275 CONFIRMED
-- fn CausalEdge64::set_inference_mantissa [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:1282 CONFIRMED
-- fn CausalEdge64::set_spare [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:1295 CONFIRMED
-- fn CausalEdge64::w_slot [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1309 CONFIRMED
-- fn CausalEdge64::inference_mantissa [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1313 CONFIRMED
-- fn CausalEdge64::inference_direction [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1317 CONFIRMED
-- fn CausalEdge64::inference_rule_index [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1321 CONFIRMED
-- fn CausalEdge64::truth [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1325 CONFIRMED
-- fn CausalEdge64::truth_raw [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1329 CONFIRMED
-- fn CausalEdge64::topology [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1335 CONFIRMED
-- fn CausalEdge64::spare [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1339 CONFIRMED
-- fn CausalEdge64::reasoning_band [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1345 CONFIRMED
-- fn CausalEdge64::epistemic_raw5 [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1351 CONFIRMED
-- fn CausalEdge64::with_epistemic_raw5 [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1356 CONFIRMED
-- fn CausalEdge64::with_w_slot [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1360 CONFIRMED
-- fn CausalEdge64::novelty_wisdom [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1364 CONFIRMED
-- fn CausalEdge64::with_novelty_wisdom [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1368 CONFIRMED
-- fn CausalEdge64::activation [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1372 CONFIRMED
-- fn CausalEdge64::with_activation [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1376 CONFIRMED
-- fn CausalEdge64::with_truth [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1384 CONFIRMED
-- fn CausalEdge64::with_topology [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1388 CONFIRMED
-- fn CausalEdge64::with_inference_mantissa [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1392 CONFIRMED
-- fn CausalEdge64::with_spare [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1400 CONFIRMED
-- fn CausalEdge64::with_reasoning_band [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1408 CONFIRMED
-- fn CausalEdge64::with_routing [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1416 CONFIRMED
-- fn CausalEdge64::set_w_slot [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1420 CONFIRMED
-- fn CausalEdge64::set_truth [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1426 CONFIRMED
-- fn CausalEdge64::set_inference_mantissa [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1428 CONFIRMED
-- fn CausalEdge64::set_spare [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1434 CONFIRMED
+- fn CausalEdge64::revision [pub] — crates/causal-edge/src/edge.rs:708 CONFIRMED
+- fn CausalEdge64::synthesis [pub] — crates/causal-edge/src/edge.rs:724 CONFIRMED
+- fn CausalEdge64::counterfactual [pub] — crates/causal-edge/src/edge.rs:736 CONFIRMED
+- fn CausalEdge64::intervention [pub] — crates/causal-edge/src/edge.rs:748 CONFIRMED
+- fn CausalEdge64::execute [pub] — crates/causal-edge/src/edge.rs:766 CONFIRMED
+- fn CausalEdge64::learn [pub] — crates/causal-edge/src/edge.rs:812 CONFIRMED
+- fn CausalEdge64::is_interventional [pub] — crates/causal-edge/src/edge.rs:875 CONFIRMED
+- fn CausalEdge64::is_counterfactual [pub] — crates/causal-edge/src/edge.rs:881 CONFIRMED
+- fn CausalEdge64::counterfactual_ready [pub] — crates/causal-edge/src/edge.rs:888 CONFIRMED
+- fn CausalEdge64::is_frozen [pub] — crates/causal-edge/src/edge.rs:894 CONFIRMED
+- fn CausalEdge64::pack_v2 [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:915 CONFIRMED
+- fn CausalEdge64::w_slot [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:961 CONFIRMED
+- fn CausalEdge64::inference_mantissa [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:975 CONFIRMED
+- fn CausalEdge64::inference_direction [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:987 CONFIRMED
+- fn CausalEdge64::inference_rule_index [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:1000 CONFIRMED
+- fn CausalEdge64::truth [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:1009 CONFIRMED
+- fn CausalEdge64::truth_raw [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:1017 CONFIRMED
+- fn CausalEdge64::topology [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:1034 CONFIRMED
+- fn CausalEdge64::spare [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:1049 CONFIRMED
+- fn CausalEdge64::reasoning_band [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:1061 CONFIRMED
+- fn CausalEdge64::epistemic_raw5 [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:1077 CONFIRMED
+- fn CausalEdge64::with_w_slot [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:1086 CONFIRMED
+- fn CausalEdge64::novelty_wisdom [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:1106 CONFIRMED
+- fn CausalEdge64::with_novelty_wisdom [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:1113 CONFIRMED
+- fn CausalEdge64::activation [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:1129 CONFIRMED
+- fn CausalEdge64::with_activation [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:1136 CONFIRMED
+- fn CausalEdge64::with_epistemic_raw5 [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:1148 CONFIRMED
+- fn CausalEdge64::with_truth [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:1163 CONFIRMED
+- fn CausalEdge64::with_topology [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:1182 CONFIRMED
+- fn CausalEdge64::with_inference_mantissa [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:1192 CONFIRMED
+- fn CausalEdge64::with_spare [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:1205 CONFIRMED
+- fn CausalEdge64::with_reasoning_band [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:1238 CONFIRMED
+- fn CausalEdge64::with_routing [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:1256 CONFIRMED
+- fn CausalEdge64::set_w_slot [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:1268 CONFIRMED
+- fn CausalEdge64::set_truth [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:1280 CONFIRMED
+- fn CausalEdge64::set_inference_mantissa [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:1287 CONFIRMED
+- fn CausalEdge64::set_spare [pub] cfg=feature="causal-edge-v2-layout" — crates/causal-edge/src/edge.rs:1300 CONFIRMED
+- fn CausalEdge64::w_slot [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1314 CONFIRMED
+- fn CausalEdge64::inference_mantissa [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1318 CONFIRMED
+- fn CausalEdge64::inference_direction [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1322 CONFIRMED
+- fn CausalEdge64::inference_rule_index [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1326 CONFIRMED
+- fn CausalEdge64::truth [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1330 CONFIRMED
+- fn CausalEdge64::truth_raw [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1334 CONFIRMED
+- fn CausalEdge64::topology [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1340 CONFIRMED
+- fn CausalEdge64::spare [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1344 CONFIRMED
+- fn CausalEdge64::reasoning_band [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1350 CONFIRMED
+- fn CausalEdge64::epistemic_raw5 [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1356 CONFIRMED
+- fn CausalEdge64::with_epistemic_raw5 [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1361 CONFIRMED
+- fn CausalEdge64::with_w_slot [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1365 CONFIRMED
+- fn CausalEdge64::novelty_wisdom [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1369 CONFIRMED
+- fn CausalEdge64::with_novelty_wisdom [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1373 CONFIRMED
+- fn CausalEdge64::activation [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1377 CONFIRMED
+- fn CausalEdge64::with_activation [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1381 CONFIRMED
+- fn CausalEdge64::with_truth [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1389 CONFIRMED
+- fn CausalEdge64::with_topology [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1393 CONFIRMED
+- fn CausalEdge64::with_inference_mantissa [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1397 CONFIRMED
+- fn CausalEdge64::with_spare [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1405 CONFIRMED
+- fn CausalEdge64::with_reasoning_band [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1413 CONFIRMED
+- fn CausalEdge64::with_routing [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1421 CONFIRMED
+- fn CausalEdge64::set_w_slot [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1425 CONFIRMED
+- fn CausalEdge64::set_truth [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1431 CONFIRMED
+- fn CausalEdge64::set_inference_mantissa [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1433 CONFIRMED
+- fn CausalEdge64::set_spare [pub] cfg=not(feature="causal-edge-v2-layout") — crates/causal-edge/src/edge.rs:1439 CONFIRMED
 - struct CausalEdgeV3 [pub] — crates/causal-edge/src/edge_v3.rs:96 CONFIRMED
 - fn CausalEdgeV3::from_v1 [pub] — crates/causal-edge/src/edge_v3.rs:122 CONFIRMED
 - fn CausalEdgeV3::from_v1_tail_unstated [pub] — crates/causal-edge/src/edge_v3.rs:181 CONFIRMED
@@ -253,20 +255,26 @@ flowchart LR
   n3["causal-edge"]
   n7["cognitive-shader-driver"]
   n12["deepnsm-v2"]
-  n42["lance-graph-codegraph"]
-  n63["lance-graph-osint"]
-  n65["lance-graph-planner"]
-  n84["nnue-dr64-probe"]
-  n87["p64-bridge"]
-  n98["sigma-tier-router"]
-  n104["thinking-engine"]
+  n26["halfka-feature-index"]
+  n43["lance-graph-codegraph"]
+  n64["lance-graph-osint"]
+  n66["lance-graph-planner"]
+  n77["lance-graph-tflite"]
+  n78["lance-graph-thought-git"]
+  n86["nnue-dr64-probe"]
+  n89["p64-bridge"]
+  n101["sigma-tier-router"]
+  n107["thinking-engine"]
   n7 --> n3
   n12 --> n3
-  n42 --> n3
-  n63 --> n3
-  n65 --> n3
-  n84 --> n3
-  n87 --> n3
-  n98 --> n3
-  n104 --> n3
+  n26 --> n3
+  n43 --> n3
+  n64 --> n3
+  n66 --> n3
+  n77 --> n3
+  n78 --> n3
+  n86 --> n3
+  n89 --> n3
+  n101 --> n3
+  n107 --> n3
 ```

@@ -1091,13 +1091,9 @@ pub mod i4_eval {
             /// the correct signed value (negative i4s read as negative i64s).
             ///
             /// `SHIFT` must be a compile-time constant (required by `_mm512_srli_epi64`).
-            ///
-            /// # SAFETY
-            /// Caller must have verified avx512f + avx512bw at runtime before calling
-            /// any function in this module.
             #[target_feature(enable = "avx512f,avx512bw")]
             #[inline]
-            unsafe fn extract_dim_i8<const SHIFT: u32>(q_vec: __m512i) -> __m512i {
+            fn extract_dim_i8<const SHIFT: u32>(q_vec: __m512i) -> __m512i {
                 // Step 1: shift the target nibble to bits [3:0] of each i64 lane.
                 let shifted = _mm512_srli_epi64(q_vec, SHIFT);
                 // Step 2: mask to the 4-bit nibble; bits [63:4] of each i64 lane = 0.
@@ -1125,9 +1121,11 @@ pub mod i4_eval {
             #[inline]
             unsafe fn extract_8_lane0_bytes(result: __m512i, out: *mut u8) {
                 let mut buf = [0u8; 64];
-                _mm512_storeu_si512(buf.as_mut_ptr() as *mut __m512i, result);
+                // SAFETY: `buf` is 64 writable bytes; the store is unaligned.
+                unsafe { _mm512_storeu_si512(buf.as_mut_ptr() as *mut __m512i, result) };
                 for j in 0..8usize {
-                    *out.add(j) = buf[j * 8];
+                    // SAFETY: the caller guarantees 8 writable bytes at `out`.
+                    unsafe { *out.add(j) = buf[j * 8] };
                 }
             }
 
@@ -1146,22 +1144,22 @@ pub mod i4_eval {
                 let n = qualia.len();
                 let mut i = 0usize;
                 while i + 8 <= n {
+                    let q_ptr = qualia[i..i + 8].as_ptr() as *const __m512i;
                     // SAFETY: QualiaI4_16D is repr(C, align(8)); 8 consecutive elements
                     // occupy exactly 64 bytes — one __m512i word.
-                    let q_ptr = qualia[i..].as_ptr() as *const __m512i;
-                    let q_vec = _mm512_loadu_si512(q_ptr);
+                    let q_vec = unsafe { _mm512_loadu_si512(q_ptr) };
                     let coh = extract_dim_i8::<36>(q_vec); // DIM_COHERENCE=9 → nibble shift 36
 
-                    let m_ptr = mantissas.as_ptr().add(i);
+                    let m = &mantissas[i..i + 8];
                     let man_vec = _mm512_set_epi64(
-                        *m_ptr.add(7) as i64,
-                        *m_ptr.add(6) as i64,
-                        *m_ptr.add(5) as i64,
-                        *m_ptr.add(4) as i64,
-                        *m_ptr.add(3) as i64,
-                        *m_ptr.add(2) as i64,
-                        *m_ptr.add(1) as i64,
-                        *m_ptr.add(0) as i64,
+                        m[7] as i64,
+                        m[6] as i64,
+                        m[5] as i64,
+                        m[4] as i64,
+                        m[3] as i64,
+                        m[2] as i64,
+                        m[1] as i64,
+                        m[0] as i64,
                     );
                     let zero = _mm512_setzero_si512();
                     let neg_man = _mm512_sub_epi64(zero, man_vec);
@@ -1184,8 +1182,10 @@ pub mod i4_eval {
                         & _mm512_cmpge_epi64_mask(abs_man, _mm512_set1_epi64(4));
                     disc = _mm512_mask_blend_epi64(plat, disc, _mm512_set1_epi64(3));
 
-                    let out_ptr = out.as_mut_ptr().add(i) as *mut u8;
-                    extract_8_lane0_bytes(disc, out_ptr);
+                    let out_ptr = out[i..i + 8].as_mut_ptr() as *mut u8;
+                    // SAFETY: `out_ptr` covers 8 `repr(u8)` enums, and every lane of
+                    // `disc` holds one of their discriminants, 0..=3.
+                    unsafe { extract_8_lane0_bytes(disc, out_ptr) };
                     i += 8;
                 }
                 while i < n {
@@ -1203,10 +1203,10 @@ pub mod i4_eval {
                 let n = qualia.len();
                 let mut i = 0usize;
                 while i + 8 <= n {
+                    let q_ptr = qualia[i..i + 8].as_ptr() as *const __m512i;
                     // SAFETY: QualiaI4_16D is repr(C, align(8)); 8 consecutive elements
                     // occupy exactly 64 bytes — one __m512i word.
-                    let q_ptr = qualia[i..].as_ptr() as *const __m512i;
-                    let q_vec = _mm512_loadu_si512(q_ptr);
+                    let q_vec = unsafe { _mm512_loadu_si512(q_ptr) };
                     let coh = extract_dim_i8::<36>(q_vec); // DIM_COHERENCE=9
                     let val = extract_dim_i8::<4>(q_vec); // DIM_VALENCE=1
                     let ten = extract_dim_i8::<8>(q_vec); // DIM_TENSION=2
@@ -1225,8 +1225,10 @@ pub mod i4_eval {
                         & _mm512_cmpge_epi64_mask(ten, _mm512_set1_epi64(3));
                     disc = _mm512_mask_blend_epi64(unc, disc, _mm512_set1_epi64(2));
 
-                    let out_ptr = out.as_mut_ptr().add(i) as *mut u8;
-                    extract_8_lane0_bytes(disc, out_ptr);
+                    let out_ptr = out[i..i + 8].as_mut_ptr() as *mut u8;
+                    // SAFETY: `out_ptr` covers 8 `repr(u8)` enums, and every lane of
+                    // `disc` holds one of their discriminants, 0..=3.
+                    unsafe { extract_8_lane0_bytes(disc, out_ptr) };
                     i += 8;
                 }
                 while i < n {
@@ -1248,10 +1250,10 @@ pub mod i4_eval {
                 let n = qualia.len();
                 let mut i = 0usize;
                 while i + 8 <= n {
+                    let q_ptr = qualia[i..i + 8].as_ptr() as *const __m512i;
                     // SAFETY: QualiaI4_16D is repr(C, align(8)); 8 consecutive elements
                     // occupy exactly 64 bytes — one __m512i word.
-                    let q_ptr = qualia[i..].as_ptr() as *const __m512i;
-                    let q_vec = _mm512_loadu_si512(q_ptr);
+                    let q_vec = unsafe { _mm512_loadu_si512(q_ptr) };
                     let war = extract_dim_i8::<12>(q_vec); // DIM_WARMTH=3
                     let grd = extract_dim_i8::<56>(q_vec); // DIM_GROUNDEDNESS=14
                     let ten = extract_dim_i8::<8>(q_vec); // DIM_TENSION=2
@@ -1265,16 +1267,16 @@ pub mod i4_eval {
                     // for i4 inputs (the scalar clamps to i8, never triggered).
                     let fp = _mm512_sub_epi64(_mm512_add_epi64(war, grd), ten);
 
-                    let m_ptr = mantissas.as_ptr().add(i);
+                    let m = &mantissas[i..i + 8];
                     let man_vec = _mm512_set_epi64(
-                        *m_ptr.add(7) as i64,
-                        *m_ptr.add(6) as i64,
-                        *m_ptr.add(5) as i64,
-                        *m_ptr.add(4) as i64,
-                        *m_ptr.add(3) as i64,
-                        *m_ptr.add(2) as i64,
-                        *m_ptr.add(1) as i64,
-                        *m_ptr.add(0) as i64,
+                        m[7] as i64,
+                        m[6] as i64,
+                        m[5] as i64,
+                        m[4] as i64,
+                        m[3] as i64,
+                        m[2] as i64,
+                        m[1] as i64,
+                        m[0] as i64,
                     );
                     let zero = _mm512_setzero_si512();
 
@@ -1296,8 +1298,10 @@ pub mod i4_eval {
                     // Anxiety (3): always overrides (highest priority)
                     disc = _mm512_mask_blend_epi64(anx, disc, _mm512_set1_epi64(3));
 
-                    let out_ptr = out.as_mut_ptr().add(i) as *mut u8;
-                    extract_8_lane0_bytes(disc, out_ptr);
+                    let out_ptr = out[i..i + 8].as_mut_ptr() as *mut u8;
+                    // SAFETY: `out_ptr` covers 8 `repr(u8)` enums, and every lane of
+                    // `disc` holds one of their discriminants, 0..=3.
+                    unsafe { extract_8_lane0_bytes(disc, out_ptr) };
                     i += 8;
                 }
                 while i < n {
@@ -1335,23 +1339,16 @@ pub mod i4_eval {
                 ];
                 let n = qualia.len();
                 let mut i = 0usize;
-                let mut tex_disc = [0u8; 8];
-                let mut flow_disc = [0u8; 8];
+                let mut tex = [TrustTexture::Calibrated; 8];
+                let mut flow = [FlowState::Flow; 8];
                 while i + 8 <= n {
-                    // SAFETY: TrustTexture/FlowState are repr(u8); pointers derived from
-                    // properly-allocated arrays of the right size.
-                    let tex_slice = core::slice::from_raw_parts_mut(
-                        tex_disc.as_mut_ptr() as *mut TrustTexture,
-                        8,
-                    );
-                    trust_texture_batch(&qualia[i..i + 8], tex_slice);
-                    let flow_slice = core::slice::from_raw_parts_mut(
-                        flow_disc.as_mut_ptr() as *mut FlowState,
-                        8,
-                    );
-                    flow_state_batch(&qualia[i..i + 8], &mantissas[i..i + 8], flow_slice);
+                    // SAFETY: same CPU features as this function; all slices are 8 long.
+                    unsafe {
+                        trust_texture_batch(&qualia[i..i + 8], &mut tex);
+                        flow_state_batch(&qualia[i..i + 8], &mantissas[i..i + 8], &mut flow);
+                    }
                     for j in 0..8usize {
-                        let idx = (tex_disc[j] as usize) * 4 + (flow_disc[j] as usize);
+                        let idx = (tex[j] as usize) * 4 + (flow[j] as usize);
                         out[i + j] = LUT[idx];
                     }
                     i += 8;
@@ -1375,33 +1372,20 @@ pub mod i4_eval {
                 out: &mut [MulAssessment],
             ) {
                 let n = qualia.len();
-                let mut dk_disc = vec![0u8; n];
-                let mut tex_disc = vec![0u8; n];
-                let mut flow_disc = vec![0u8; n];
+                let mut dks = vec![DkPosition::MountStupid; n];
+                let mut textures = vec![TrustTexture::Calibrated; n];
+                let mut flows = vec![FlowState::Flow; n];
 
-                // SAFETY: DkPosition/TrustTexture/FlowState are repr(u8) with discriminants 0..3;
-                // vec storage is properly aligned and has length n.
-                dk_position_batch(
-                    qualia,
-                    mantissas,
-                    core::slice::from_raw_parts_mut(dk_disc.as_mut_ptr() as *mut DkPosition, n),
-                );
-                trust_texture_batch(
-                    qualia,
-                    core::slice::from_raw_parts_mut(tex_disc.as_mut_ptr() as *mut TrustTexture, n),
-                );
-                flow_state_batch(
-                    qualia,
-                    mantissas,
-                    core::slice::from_raw_parts_mut(flow_disc.as_mut_ptr() as *mut FlowState, n),
-                );
+                // SAFETY: same CPU features as this function; the caller asserted that
+                // `qualia` and `mantissas` have length n, as do the three outputs.
+                unsafe {
+                    dk_position_batch(qualia, mantissas, &mut dks);
+                    trust_texture_batch(qualia, &mut textures);
+                    flow_state_batch(qualia, mantissas, &mut flows);
+                }
 
                 for i in 0..n {
-                    // SAFETY: repr(u8) enums with locked discriminants 0..3; values
-                    // were written by the SIMD functions above which only produce 0..3.
-                    let dk: DkPosition = core::mem::transmute(dk_disc[i]);
-                    let texture: TrustTexture = core::mem::transmute(tex_disc[i]);
-                    let flow: FlowState = core::mem::transmute(flow_disc[i]);
+                    let (dk, texture, flow) = (dks[i], textures[i], flows[i]);
 
                     let intensity = qualia[i].magnitude();
                     let trust_value: f64 = match texture {

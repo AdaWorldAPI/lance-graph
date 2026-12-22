@@ -29,17 +29,22 @@ struct CountingAlloc;
 thread_local! {
     static ALLOCATIONS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
-#[allow(unsafe_code)] // test-only counting allocator; the library forbids unsafe
+// test-only counting allocator; the library forbids unsafe
+#[allow(unsafe_code)]
+// SAFETY: forwards to `System` unchanged; the counter is a const thread-local that never allocates.
 unsafe impl std::alloc::GlobalAlloc for CountingAlloc {
     unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {
         let _ = ALLOCATIONS.try_with(|c| c.set(c.get() + 1));
+        // SAFETY: the caller's `alloc` contract is passed to `System` unchanged.
         unsafe { std::alloc::System.alloc(layout) }
     }
     unsafe fn dealloc(&self, ptr: *mut u8, layout: std::alloc::Layout) {
+        // SAFETY: `ptr` was allocated by `System` through this wrapper with `layout`.
         unsafe { std::alloc::System.dealloc(ptr, layout) }
     }
     unsafe fn realloc(&self, ptr: *mut u8, layout: std::alloc::Layout, size: usize) -> *mut u8 {
         let _ = ALLOCATIONS.try_with(|c| c.set(c.get() + 1));
+        // SAFETY: `ptr` came from `System` with `layout`; the caller guarantees `size`.
         unsafe { std::alloc::System.realloc(ptr, layout, size) }
     }
 }

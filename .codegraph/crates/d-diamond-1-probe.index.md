@@ -102,10 +102,10 @@ Generated from Cargo manifests — extracted relationships only.
 ```mermaid
 flowchart LR
   n10["d-diamond-1-probe"]
-  n45["lance-graph-contract"]
-  n56["lance-graph-mask-risc"]
-  n67["lance-graph-quack"]
-  n10 --> n45
-  n10 --> n56
-  n10 --> n67
+  n46["lance-graph-contract"]
+  n57["lance-graph-mask-risc"]
+  n68["lance-graph-quack"]
+  n10 --> n46
+  n10 --> n57
+  n10 --> n68
 ```

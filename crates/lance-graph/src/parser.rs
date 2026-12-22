@@ -11,10 +11,10 @@ use crate::error::{GraphError, Result};
 use nom::{
     branch::alt,
     bytes::complete::{tag, tag_no_case, take_while1},
-    character::complete::{char, digit0, digit1, multispace0, multispace1, one_of},
-    combinator::{map, map_res, opt, peek, recognize},
+    character::complete::{char, digit0, digit1, multispace0, multispace1, one_of, satisfy},
+    combinator::{map, map_res, not, opt, peek, recognize},
     multi::{many0, separated_list0, separated_list1},
-    sequence::{delimited, pair, preceded, tuple},
+    sequence::{delimited, pair, preceded, terminated, tuple},
     IResult,
 };
 use std::collections::HashMap;
@@ -283,7 +283,7 @@ fn property_value(input: &str) -> IResult<&str, PropertyValue> {
         map(float_literal, PropertyValue::Float), // Try float BEFORE integer (more specific)
         map(integer_literal, PropertyValue::Integer),
         map(boolean_literal, PropertyValue::Boolean),
-        map(tag("null"), |_| PropertyValue::Null),
+        map(terminated(tag("null"), word_end), |_| PropertyValue::Null),
         map(parameter, PropertyValue::Parameter),
     ))(input)
 }
@@ -867,9 +867,9 @@ fn limit_clause(input: &str) -> IResult<&str, u64> {
     let (input, _) = multispace0(input)?;
     let (input, _) = tag_no_case("LIMIT")(input)?;
     let (input, _) = multispace1(input)?;
-    let (input, limit) = integer_literal(input)?;
+    let (input, limit) = map_res(integer_literal, u64::try_from)(input)?;
 
-    Ok((input, limit as u64))
+    Ok((input, limit))
 }
 
 // Parse a SKIP clause
@@ -877,9 +877,9 @@ fn skip_clause(input: &str) -> IResult<&str, u64> {
     let (input, _) = multispace0(input)?;
     let (input, _) = tag_no_case("SKIP")(input)?;
     let (input, _) = multispace1(input)?;
-    let (input, skip) = integer_literal(input)?;
+    let (input, skip) = map_res(integer_literal, u64::try_from)(input)?;
 
-    Ok((input, skip as u64))
+    Ok((input, skip))
 }
 
 // Parse pagination clauses (SKIP and LIMIT)
@@ -919,7 +919,7 @@ fn pagination_clauses(input: &str) -> IResult<&str, (Option<u64>, Option<u64>)> 
 
 // Parse an identifier
 fn identifier(input: &str) -> IResult<&str, &str> {
-    take_while1(|c: char| c.is_alphanumeric() || c == '_')(input)
+    take_while1(is_identifier_char)(input)
 }
 
 // Parse a string literal
@@ -948,7 +948,15 @@ fn integer_literal(input: &str) -> IResult<&str, i64> {
         take_while1(|c: char| c.is_ascii_digit()),
     ))(input)?;
 
-    Ok((input, digits.parse().unwrap()))
+    match digits.parse() {
+        Ok(value) => Ok((input, value)),
+        // Outside i64: a hard failure, so no other alternative re-reads the
+        // digits as a variable name.
+        Err(_) => Err(nom::Err::Failure(nom::error::Error::new(
+            digits,
+            nom::error::ErrorKind::Digit,
+        ))),
+    }
 }
 
 // Parse a float literal
@@ -966,9 +974,19 @@ fn float_literal(input: &str) -> IResult<&str, f64> {
 // Parse a boolean literal
 fn boolean_literal(input: &str) -> IResult<&str, bool> {
     alt((
-        map(tag_no_case("true"), |_| true),
-        map(tag_no_case("false"), |_| false),
+        map(terminated(tag_no_case("true"), word_end), |_| true),
+        map(terminated(tag_no_case("false"), word_end), |_| false),
     ))(input)
+}
+
+// Succeeds where an identifier could not continue, so a keyword such as `null`
+// does not match the start of `nullable`.
+fn word_end(input: &str) -> IResult<&str, ()> {
+    not(satisfy(is_identifier_char))(input)
+}
+
+fn is_identifier_char(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
 }
 
 // Parse a parameter reference

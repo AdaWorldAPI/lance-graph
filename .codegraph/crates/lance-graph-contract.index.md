@@ -3,7 +3,7 @@
 crate: lance-graph-contract
 path: crates/lance-graph-contract
 workspace: member
-digest: e641ca3e15b9c614
+digest: 793b01f6ae98e970
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
@@ -35,9 +35,10 @@ Generated; the code is the truth. See ../index.md.
 - rdep dt64-hotplug-probe normal — crates/dt64-hotplug-probe/Cargo.toml:19 CONFIRMED
 - rdep foundry-parity-lab normal — crates/foundry-parity-lab/Cargo.toml:25 CONFIRMED
 - rdep grammar-constraints-probe normal — crates/grammar-constraints-probe/Cargo.toml:19 CONFIRMED
+- rdep halfka-feature-index normal — crates/halfka-feature-index/Cargo.toml:30 CONFIRMED
 - rdep hidden-state-twins-probe normal — crates/hidden-state-twins-probe/Cargo.toml:19 CONFIRMED
 - rdep jc dev — crates/jc/Cargo.toml:35 CONFIRMED
-- rdep lance-graph dev — crates/lance-graph/Cargo.toml:169 CONFIRMED
+- rdep lance-graph dev — crates/lance-graph/Cargo.toml:178 CONFIRMED
 - rdep lance-graph normal — crates/lance-graph/Cargo.toml:51 CONFIRMED
 - rdep lance-graph-archetype normal — crates/lance-graph-archetype/Cargo.toml:11 CONFIRMED
 - rdep lance-graph-arm-discovery normal optional — crates/lance-graph-arm-discovery/Cargo.toml:53 CONFIRMED
@@ -46,15 +47,15 @@ Generated; the code is the truth. See ../index.md.
 - rdep lance-graph-codegraph normal — crates/lance-graph-codegraph/Cargo.toml:17 CONFIRMED
 - rdep lance-graph-cognitive normal — crates/lance-graph-cognitive/Cargo.toml:20 CONFIRMED
 - rdep lance-graph-consumer-conformance normal — crates/lance-graph-consumer-conformance/Cargo.toml:22 CONFIRMED
-- rdep lance-graph-dir-sim dev — crates/lance-graph-dir-sim/Cargo.toml:67 CONFIRMED
-- rdep lance-graph-dir-sim normal optional — crates/lance-graph-dir-sim/Cargo.toml:41 CONFIRMED
+- rdep lance-graph-dir-sim dev — crates/lance-graph-dir-sim/Cargo.toml:74 CONFIRMED
+- rdep lance-graph-dir-sim normal optional — crates/lance-graph-dir-sim/Cargo.toml:46 CONFIRMED
 - rdep lance-graph-dt64 normal — crates/lance-graph-dt64/Cargo.toml:11 CONFIRMED
 - rdep lance-graph-dt64-lance normal — crates/lance-graph-dt64-lance/Cargo.toml:28 CONFIRMED
 - rdep lance-graph-enrichment normal — crates/lance-graph-enrichment/Cargo.toml:12 CONFIRMED
+- rdep lance-graph-flow normal — crates/lance-graph-flow/Cargo.toml:15 CONFIRMED
 - rdep lance-graph-glove-parity normal — crates/lance-graph-glove-parity/Cargo.toml:15 CONFIRMED
 - rdep lance-graph-intake normal — crates/lance-graph-intake/Cargo.toml:10 CONFIRMED
 - rdep lance-graph-lane-fold normal — crates/lance-graph-lane-fold/Cargo.toml:16 CONFIRMED
-- rdep lance-graph-mailbox-lanes normal — crates/lance-graph-mailbox-lanes/Cargo.toml:11 CONFIRMED
 - rdep lance-graph-mask-risc dev — crates/lance-graph-mask-risc/Cargo.toml:38 CONFIRMED
 - rdep lance-graph-nal normal — crates/lance-graph-nal/Cargo.toml:16 CONFIRMED
 - rdep lance-graph-ogar normal — crates/lance-graph-ogar/Cargo.toml:90 CONFIRMED
@@ -66,9 +67,10 @@ Generated; the code is the truth. See ../index.md.
 - rdep lance-graph-rbac normal — crates/lance-graph-rbac/Cargo.toml:9 CONFIRMED
 - rdep lance-graph-relalg normal — crates/lance-graph-relalg/Cargo.toml:24 CONFIRMED
 - rdep lance-graph-report normal — crates/lance-graph-report/Cargo.toml:18 CONFIRMED
-- rdep lance-graph-report-ogar normal — crates/lance-graph-report-ogar/Cargo.toml:32 CONFIRMED
+- rdep lance-graph-report-ogar normal — crates/lance-graph-report-ogar/Cargo.toml:34 CONFIRMED
 - rdep lance-graph-sap normal — crates/lance-graph-sap/Cargo.toml:12 CONFIRMED
 - rdep lance-graph-supervisor normal — crates/lance-graph-supervisor/Cargo.toml:15 CONFIRMED
+- rdep lance-graph-tflite normal — crates/lance-graph-tflite/Cargo.toml:28 CONFIRMED
 - rdep lance-graph-thought-git normal — crates/lance-graph-thought-git/Cargo.toml:11 CONFIRMED
 - rdep lance-graph-vector normal — crates/lance-graph-vector/Cargo.toml:11 CONFIRMED
 - rdep lance-graph-vrl normal — crates/lance-graph-vrl/Cargo.toml:11 CONFIRMED
@@ -80,6 +82,7 @@ Generated; the code is the truth. See ../index.md.
 - rdep perturbation-sim normal optional — crates/perturbation-sim/Cargo.toml:31 CONFIRMED
 - rdep pm-tile-fold-probe normal — crates/pm-tile-fold-probe/Cargo.toml:21 CONFIRMED
 - rdep quack-boundary-lab normal — crates/quack-boundary-lab/Cargo.toml:10 CONFIRMED
+- rdep quack-mult-lab normal — crates/quack-mult-lab/Cargo.toml:13 CONFIRMED
 - rdep r2il-mask-abi-probe dev — crates/r2il-mask-abi-probe/Cargo.toml:34 CONFIRMED
 - rdep sigma-tier-router normal — crates/sigma-tier-router/Cargo.toml:10 CONFIRMED
 - rdep soa64-u64-lab normal — crates/soa64-u64-lab/Cargo.toml:18 CONFIRMED
@@ -109,18 +112,19 @@ Generated; the code is the truth. See ../index.md.
 - enum ConsensusStrategy [pub] — crates/lance-graph-contract/src/a2a_blackboard.rs:183 CONFIRMED
 - struct ConsensusResult [pub] — crates/lance-graph-contract/src/a2a_blackboard.rs:196 CONFIRMED
 - fn compute_consensus [pub] — crates/lance-graph-contract/src/a2a_blackboard.rs:211 CONFIRMED
-- enum ActionState [pub] — crates/lance-graph-contract/src/action.rs:44 CONFIRMED
-- fn ActionState::is_terminal [pub] — crates/lance-graph-contract/src/action.rs:59 CONFIRMED
-- struct StateGuard [pub] — crates/lance-graph-contract/src/action.rs:67 CONFIRMED
-- struct ActionDef [pub] — crates/lance-graph-contract/src/action.rs:79 CONFIRMED
-- fn ActionDef::is_override [pub] — crates/lance-graph-contract/src/action.rs:100 CONFIRMED
-- struct ClassActions [pub] — crates/lance-graph-contract/src/action.rs:109 CONFIRMED
-- fn actions_for [pub] — crates/lance-graph-contract/src/action.rs:120 CONFIRMED
-- fn effective_actions [pub] — crates/lance-graph-contract/src/action.rs:137 CONFIRMED
-- struct ActionInvocation [pub] — crates/lance-graph-contract/src/action.rs:185 CONFIRMED
-- fn ActionInvocation::pending [pub] — crates/lance-graph-contract/src/action.rs:218 CONFIRMED
-- fn ActionInvocation::commit [pub] — crates/lance-graph-contract/src/action.rs:266 CONFIRMED
-- fn ActionInvocation::commit_via [pub] — crates/lance-graph-contract/src/action.rs:328 CONFIRMED
+- enum ActionState [pub] — crates/lance-graph-contract/src/action.rs:54 CONFIRMED
+- fn ActionState::is_terminal [pub] — crates/lance-graph-contract/src/action.rs:69 CONFIRMED
+- struct StateGuard [pub] — crates/lance-graph-contract/src/action.rs:77 CONFIRMED
+- enum ActionAccess [pub] — crates/lance-graph-contract/src/action.rs:111 CONFIRMED
+- struct ActionDef [pub] — crates/lance-graph-contract/src/action.rs:126 CONFIRMED
+- fn ActionDef::is_override [pub] — crates/lance-graph-contract/src/action.rs:147 CONFIRMED
+- struct ClassActions [pub] — crates/lance-graph-contract/src/action.rs:156 CONFIRMED
+- fn actions_for [pub] — crates/lance-graph-contract/src/action.rs:167 CONFIRMED
+- fn effective_actions [pub] — crates/lance-graph-contract/src/action.rs:184 CONFIRMED
+- struct ActionInvocation [pub] — crates/lance-graph-contract/src/action.rs:232 CONFIRMED
+- fn ActionInvocation::pending [pub] — crates/lance-graph-contract/src/action.rs:265 CONFIRMED
+- fn ActionInvocation::commit [pub] — crates/lance-graph-contract/src/action.rs:305 CONFIRMED
+- fn ActionInvocation::commit_via [pub] — crates/lance-graph-contract/src/action.rs:371 CONFIRMED
 - struct AiwarClassView [pub] — crates/lance-graph-contract/src/aiwar.rs:25 CONFIRMED
 - fn AiwarClassView::from_graph [pub] — crates/lance-graph-contract/src/aiwar.rs:32 CONFIRMED
 - fn AiwarClassView::family_of [pub] — crates/lance-graph-contract/src/aiwar.rs:48 CONFIRMED
@@ -291,8 +295,7 @@ Generated; the code is the truth. See ../index.md.
 - trait CognitiveBridgeGate [pub] — crates/lance-graph-contract/src/bridge_gate.rs:140 CONFIRMED
 - struct PassthroughGate [pub] — crates/lance-graph-contract/src/bridge_gate.rs:178 CONFIRMED
 - struct DenyAllGate [pub] — crates/lance-graph-contract/src/bridge_gate.rs:212 CONFIRMED
-- mod ogit_uris [pub] — crates/lance-graph-contract/src/callcenter/mod.rs:26 CONFIRMED
-- truncated (2906 total), see symbols.tsv
+- truncated (2953 total), see symbols.tsv
 
 ## Imports from in-scope crates
 
@@ -306,8 +309,8 @@ CALL_GRAPH=ARTIFACT_MISSING
 ## Architecture
 
 - arch ClassView defined-in lance-graph-contract [CONFIRMED] validation=OK — crates/lance-graph-contract/src/class_view.rs:1057 CONFIRMED
-- arch DT64 interprets-via ClassView [CONFIRMED] validation=OK — crates/lance-graph-dt64/src/lib.rs:849 CONFIRMED
-- arch DT64 selects-fields-with WideFieldMask [CONFIRMED] validation=OK — crates/lance-graph-dt64/src/lib.rs:754 CONFIRMED
+- arch DT64 interprets-via ClassView [CONFIRMED] validation=OK — crates/lance-graph-dt64/src/lib.rs:876 CONFIRMED
+- arch DT64 selects-fields-with WideFieldMask [CONFIRMED] validation=OK — crates/lance-graph-dt64/src/lib.rs:781 CONFIRMED
 - arch WideFieldMask defined-in lance-graph-contract [CONFIRMED] validation=OK — crates/lance-graph-contract/src/class_view.rs:243 CONFIRMED
 
 Generated from Cargo manifests — extracted relationships only.
@@ -329,118 +332,124 @@ flowchart LR
   n19["dt64-hotplug-probe"]
   n23["foundry-parity-lab"]
   n25["grammar-constraints-probe"]
-  n27["hidden-state-twins-probe"]
-  n34["lance-graph"]
-  n36["lance-graph-archetype"]
-  n37["lance-graph-arm-discovery"]
-  n38["lance-graph-benches"]
-  n39["lance-graph-callcenter"]
-  n42["lance-graph-codegraph"]
-  n43["lance-graph-cognitive"]
-  n44["lance-graph-consumer-conformance"]
-  n45["lance-graph-contract"]
-  n47["lance-graph-dir-sim"]
-  n48["lance-graph-dt64"]
-  n49["lance-graph-dt64-lance"]
-  n50["lance-graph-enrichment"]
-  n51["lance-graph-glove-parity"]
-  n53["lance-graph-intake"]
-  n54["lance-graph-lane-fold"]
-  n55["lance-graph-mailbox-lanes"]
-  n58["lance-graph-nal"]
-  n60["lance-graph-ogar"]
-  n62["lance-graph-ontology"]
-  n64["lance-graph-pg-row"]
-  n65["lance-graph-planner"]
-  n67["lance-graph-quack"]
-  n68["lance-graph-r2il"]
-  n69["lance-graph-rbac"]
-  n70["lance-graph-relalg"]
-  n71["lance-graph-report"]
-  n72["lance-graph-report-ogar"]
-  n73["lance-graph-sap"]
-  n75["lance-graph-supervisor"]
-  n76["lance-graph-thought-git"]
-  n78["lance-graph-vector"]
-  n79["lance-graph-vrl"]
-  n80["lance-graph-xlog"]
-  n81["learning"]
-  n84["nnue-dr64-probe"]
-  n85["ogar-behavior-probe"]
-  n86["onebrc-probe"]
-  n88["perturbation-sim"]
-  n90["pm-tile-fold-probe"]
-  n91["quack-boundary-lab"]
-  n98["sigma-tier-router"]
-  n99["soa64-u64-lab"]
-  n100["surreal_container"]
-  n101["symbiont"]
-  n104["thinking-engine"]
-  n105["tract-harvest-probe"]
-  n106["virtual-address-lab"]
-  n107["weather-poc"]
-  n1 --> n45
-  n4 --> n45
-  n7 --> n45
-  n8 --> n45
-  n9 --> n45
-  n10 --> n45
-  n11 --> n45
-  n12 --> n45
-  n13 --> n45
-  n15 --> n45
-  n17 --> n45
-  n18 --> n45
-  n19 --> n45
-  n23 --> n45
-  n25 --> n45
-  n27 --> n45
-  n34 --> n45
-  n36 --> n45
-  n37 --> n45
-  n38 --> n45
-  n39 --> n45
-  n42 --> n45
-  n43 --> n45
-  n44 --> n45
-  n47 --> n45
-  n48 --> n45
-  n49 --> n45
-  n50 --> n45
-  n51 --> n45
-  n53 --> n45
-  n54 --> n45
-  n55 --> n45
-  n58 --> n45
-  n60 --> n45
-  n62 --> n45
-  n64 --> n45
-  n65 --> n45
-  n67 --> n45
-  n68 --> n45
-  n69 --> n45
-  n70 --> n45
-  n71 --> n45
-  n72 --> n45
-  n73 --> n45
-  n75 --> n45
-  n76 --> n45
-  n78 --> n45
-  n79 --> n45
-  n80 --> n45
-  n81 --> n45
-  n84 --> n45
-  n85 --> n45
-  n86 --> n45
-  n88 --> n45
-  n90 --> n45
-  n91 --> n45
-  n98 --> n45
-  n99 --> n45
-  n100 --> n45
-  n101 --> n45
-  n104 --> n45
-  n105 --> n45
-  n106 --> n45
-  n107 --> n45
+  n26["halfka-feature-index"]
+  n28["hidden-state-twins-probe"]
+  n35["lance-graph"]
+  n37["lance-graph-archetype"]
+  n38["lance-graph-arm-discovery"]
+  n39["lance-graph-benches"]
+  n40["lance-graph-callcenter"]
+  n43["lance-graph-codegraph"]
+  n44["lance-graph-cognitive"]
+  n45["lance-graph-consumer-conformance"]
+  n46["lance-graph-contract"]
+  n48["lance-graph-dir-sim"]
+  n49["lance-graph-dt64"]
+  n50["lance-graph-dt64-lance"]
+  n51["lance-graph-enrichment"]
+  n52["lance-graph-flow"]
+  n53["lance-graph-glove-parity"]
+  n55["lance-graph-intake"]
+  n56["lance-graph-lane-fold"]
+  n59["lance-graph-nal"]
+  n61["lance-graph-ogar"]
+  n63["lance-graph-ontology"]
+  n65["lance-graph-pg-row"]
+  n66["lance-graph-planner"]
+  n68["lance-graph-quack"]
+  n69["lance-graph-r2il"]
+  n70["lance-graph-rbac"]
+  n71["lance-graph-relalg"]
+  n72["lance-graph-report"]
+  n73["lance-graph-report-ogar"]
+  n74["lance-graph-sap"]
+  n76["lance-graph-supervisor"]
+  n77["lance-graph-tflite"]
+  n78["lance-graph-thought-git"]
+  n80["lance-graph-vector"]
+  n81["lance-graph-vrl"]
+  n82["lance-graph-xlog"]
+  n83["learning"]
+  n86["nnue-dr64-probe"]
+  n87["ogar-behavior-probe"]
+  n88["onebrc-probe"]
+  n90["perturbation-sim"]
+  n92["pm-tile-fold-probe"]
+  n93["quack-boundary-lab"]
+  n94["quack-mult-lab"]
+  n101["sigma-tier-router"]
+  n102["soa64-u64-lab"]
+  n103["surreal_container"]
+  n104["symbiont"]
+  n107["thinking-engine"]
+  n108["tract-harvest-probe"]
+  n109["virtual-address-lab"]
+  n110["weather-poc"]
+  n1 --> n46
+  n4 --> n46
+  n7 --> n46
+  n8 --> n46
+  n9 --> n46
+  n10 --> n46
+  n11 --> n46
+  n12 --> n46
+  n13 --> n46
+  n15 --> n46
+  n17 --> n46
+  n18 --> n46
+  n19 --> n46
+  n23 --> n46
+  n25 --> n46
+  n26 --> n46
+  n28 --> n46
+  n35 --> n46
+  n37 --> n46
+  n38 --> n46
+  n39 --> n46
+  n40 --> n46
+  n43 --> n46
+  n44 --> n46
+  n45 --> n46
+  n48 --> n46
+  n49 --> n46
+  n50 --> n46
+  n51 --> n46
+  n52 --> n46
+  n53 --> n46
+  n55 --> n46
+  n56 --> n46
+  n59 --> n46
+  n61 --> n46
+  n63 --> n46
+  n65 --> n46
+  n66 --> n46
+  n68 --> n46
+  n69 --> n46
+  n70 --> n46
+  n71 --> n46
+  n72 --> n46
+  n73 --> n46
+  n74 --> n46
+  n76 --> n46
+  n77 --> n46
+  n78 --> n46
+  n80 --> n46
+  n81 --> n46
+  n82 --> n46
+  n83 --> n46
+  n86 --> n46
+  n87 --> n46
+  n88 --> n46
+  n90 --> n46
+  n92 --> n46
+  n93 --> n46
+  n94 --> n46
+  n101 --> n46
+  n102 --> n46
+  n103 --> n46
+  n104 --> n46
+  n107 --> n46
+  n108 --> n46
+  n109 --> n46
+  n110 --> n46
 ```

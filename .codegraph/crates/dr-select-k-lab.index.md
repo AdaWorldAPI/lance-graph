@@ -129,6 +129,6 @@ Generated from Cargo manifests — extracted relationships only.
 ```mermaid
 flowchart LR
   n14["dr-select-k-lab"]
-  n56["lance-graph-mask-risc"]
-  n14 --> n56
+  n57["lance-graph-mask-risc"]
+  n14 --> n57
 ```

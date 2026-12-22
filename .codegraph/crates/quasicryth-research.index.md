@@ -147,5 +147,5 @@ Generated from Cargo manifests — extracted relationships only.
 
 ```mermaid
 flowchart LR
-  n92["quasicryth-research"]
+  n95["quasicryth-research"]
 ```

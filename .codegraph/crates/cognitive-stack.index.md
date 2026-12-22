@@ -61,16 +61,16 @@ flowchart LR
   n5["cognitive-compiler"]
   n8["cognitive-stack"]
   n22["elixir-template"]
-  n34["lance-graph"]
-  n45["lance-graph-contract"]
-  n60["lance-graph-ogar"]
-  n102["template-equivalence"]
-  n103["template-runtime"]
+  n35["lance-graph"]
+  n46["lance-graph-contract"]
+  n61["lance-graph-ogar"]
+  n105["template-equivalence"]
+  n106["template-runtime"]
   n8 --> n5
   n8 --> n22
-  n8 --> n34
-  n8 --> n45
-  n8 --> n60
-  n8 --> n102
-  n8 --> n103
+  n8 --> n35
+  n8 --> n46
+  n8 --> n61
+  n8 --> n105
+  n8 --> n106
 ```

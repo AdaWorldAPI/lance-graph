@@ -3,7 +3,7 @@
 crate: lance-graph-mask-risc
 path: crates/lance-graph-mask-risc
 workspace: member
-digest: 3582e45d69d7eb20
+digest: 5aa57ba3a5e6c832
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
@@ -30,50 +30,52 @@ Generated; the code is the truth. See ../index.md.
 - rdep holo-h14d-probe normal — crates/holo-h14d-probe/Cargo.toml:18 CONFIRMED
 - rdep jc dev — crates/jc/Cargo.toml:45 CONFIRMED
 - rdep jc-batch-probe normal — crates/jc-batch-probe/Cargo.toml:17 CONFIRMED
-- rdep lance-graph normal — crates/lance-graph/Cargo.toml:57 CONFIRMED
+- rdep lance-graph normal optional — crates/lance-graph/Cargo.toml:62 CONFIRMED
 - rdep lance-graph-benches normal — crates/lance-graph-benches/Cargo.toml:33 CONFIRMED
 - rdep lance-graph-codegraph normal — crates/lance-graph-codegraph/Cargo.toml:16 CONFIRMED
 - rdep lance-graph-cypher-quack normal — crates/lance-graph-cypher-quack/Cargo.toml:18 CONFIRMED
-- rdep lance-graph-dir-sim normal — crates/lance-graph-dir-sim/Cargo.toml:34 CONFIRMED
+- rdep lance-graph-dir-sim normal — crates/lance-graph-dir-sim/Cargo.toml:39 CONFIRMED
 - rdep lance-graph-glove-parity dev — crates/lance-graph-glove-parity/Cargo.toml:23 CONFIRMED
 - rdep lance-graph-intake normal — crates/lance-graph-intake/Cargo.toml:12 CONFIRMED
-- rdep lance-graph-mailbox-lanes normal — crates/lance-graph-mailbox-lanes/Cargo.toml:13 CONFIRMED
 - rdep lance-graph-metta normal — crates/lance-graph-metta/Cargo.toml:16 CONFIRMED
 - rdep lance-graph-nal normal — crates/lance-graph-nal/Cargo.toml:18 CONFIRMED
 - rdep lance-graph-onnx dev — crates/lance-graph-onnx/Cargo.toml:18 CONFIRMED
+- rdep lance-graph-ontology dev — crates/lance-graph-ontology/Cargo.toml:70 CONFIRMED
 - rdep lance-graph-pg-row normal — crates/lance-graph-pg-row/Cargo.toml:12 CONFIRMED
 - rdep lance-graph-quack normal — crates/lance-graph-quack/Cargo.toml:14 CONFIRMED
 - rdep lance-graph-r2il normal — crates/lance-graph-r2il/Cargo.toml:20 CONFIRMED
 - rdep lance-graph-relalg normal — crates/lance-graph-relalg/Cargo.toml:16 CONFIRMED
 - rdep lance-graph-report normal — crates/lance-graph-report/Cargo.toml:16 CONFIRMED
 - rdep lance-graph-sap normal — crates/lance-graph-sap/Cargo.toml:13 CONFIRMED
+- rdep lance-graph-supervisor dev — crates/lance-graph-supervisor/Cargo.toml:71 CONFIRMED
 - rdep lance-graph-vrl normal — crates/lance-graph-vrl/Cargo.toml:16 CONFIRMED
 - rdep lance-graph-xlog normal — crates/lance-graph-xlog/Cargo.toml:12 CONFIRMED
 - rdep mork-pathmap-probe normal — crates/mork-pathmap-probe/Cargo.toml:38 CONFIRMED
 - rdep quack-boundary-lab normal — crates/quack-boundary-lab/Cargo.toml:12 CONFIRMED
+- rdep quack-mult-lab normal — crates/quack-mult-lab/Cargo.toml:15 CONFIRMED
 - rdep r2il-mask-abi-probe dev — crates/r2il-mask-abi-probe/Cargo.toml:19 CONFIRMED
 - rdep virtual-address-lab normal — crates/virtual-address-lab/Cargo.toml:12 CONFIRMED
 
 ## Public items
 
-- const TILE_WORDS [pub] — crates/lance-graph-mask-risc/src/exec.rs:111 CONFIRMED
-- fn tile_words_for [pub] — crates/lance-graph-mask-risc/src/exec.rs:115 CONFIRMED
-- fn scratch_words_for [pub] — crates/lance-graph-mask-risc/src/exec.rs:119 CONFIRMED
-- struct Scratch [pub] — crates/lance-graph-mask-risc/src/exec.rs:175 CONFIRMED
-- fn Scratch<'static>::new [pub] — crates/lance-graph-mask-risc/src/exec.rs:187 CONFIRMED
-- fn Scratch<'static>::for_program [pub] — crates/lance-graph-mask-risc/src/exec.rs:209 CONFIRMED
-- fn Scratch<'a>::over [pub] — crates/lance-graph-mask-risc/src/exec.rs:233 CONFIRMED
-- fn Scratch<'a>::over_for_program [pub] — crates/lance-graph-mask-risc/src/exec.rs:263 CONFIRMED
-- fn Scratch<'a>::words [pub] — crates/lance-graph-mask-risc/src/exec.rs:277 CONFIRMED
-- fn Scratch<'a>::slots [pub] — crates/lance-graph-mask-risc/src/exec.rs:282 CONFIRMED
-- fn Scratch<'a>::slot [pub] — crates/lance-graph-mask-risc/src/exec.rs:289 CONFIRMED
-- fn materialize_rows [pub] — crates/lance-graph-mask-risc/src/exec.rs:344 CONFIRMED
-- fn execute [pub] — crates/lance-graph-mask-risc/src/exec.rs:791 CONFIRMED
-- fn extent_tiles [pub(crate)] — crates/lance-graph-mask-risc/src/exec.rs:1274 CONFIRMED
-- struct ExtentTiles [pub(crate)] — crates/lance-graph-mask-risc/src/exec.rs:1290 CONFIRMED
-- fn execute_into [pub] — crates/lance-graph-mask-risc/src/exec.rs:1371 CONFIRMED
-- fn execute_extent [pub] — crates/lance-graph-mask-risc/src/exec.rs:1421 CONFIRMED
-- fn execute_compiled [pub] — crates/lance-graph-mask-risc/src/exec.rs:1499 CONFIRMED
+- const TILE_WORDS [pub] — crates/lance-graph-mask-risc/src/exec.rs:113 CONFIRMED
+- fn tile_words_for [pub] — crates/lance-graph-mask-risc/src/exec.rs:117 CONFIRMED
+- fn scratch_words_for [pub] — crates/lance-graph-mask-risc/src/exec.rs:121 CONFIRMED
+- struct Scratch [pub] — crates/lance-graph-mask-risc/src/exec.rs:177 CONFIRMED
+- fn Scratch<'static>::new [pub] — crates/lance-graph-mask-risc/src/exec.rs:189 CONFIRMED
+- fn Scratch<'static>::for_program [pub] — crates/lance-graph-mask-risc/src/exec.rs:211 CONFIRMED
+- fn Scratch<'a>::over [pub] — crates/lance-graph-mask-risc/src/exec.rs:235 CONFIRMED
+- fn Scratch<'a>::over_for_program [pub] — crates/lance-graph-mask-risc/src/exec.rs:265 CONFIRMED
+- fn Scratch<'a>::words [pub] — crates/lance-graph-mask-risc/src/exec.rs:279 CONFIRMED
+- fn Scratch<'a>::slots [pub] — crates/lance-graph-mask-risc/src/exec.rs:284 CONFIRMED
+- fn Scratch<'a>::slot [pub] — crates/lance-graph-mask-risc/src/exec.rs:291 CONFIRMED
+- fn materialize_rows [pub] — crates/lance-graph-mask-risc/src/exec.rs:346 CONFIRMED
+- fn execute [pub] — crates/lance-graph-mask-risc/src/exec.rs:812 CONFIRMED
+- fn extent_tiles [pub(crate)] — crates/lance-graph-mask-risc/src/exec.rs:1295 CONFIRMED
+- struct ExtentTiles [pub(crate)] — crates/lance-graph-mask-risc/src/exec.rs:1311 CONFIRMED
+- fn execute_into [pub] — crates/lance-graph-mask-risc/src/exec.rs:1392 CONFIRMED
+- fn execute_extent [pub] — crates/lance-graph-mask-risc/src/exec.rs:1442 CONFIRMED
+- fn execute_compiled [pub] — crates/lance-graph-mask-risc/src/exec.rs:1520 CONFIRMED
 - enum BoolExpr [pub] — crates/lance-graph-mask-risc/src/fuse.rs:14 CONFIRMED
 - struct Fused [pub] — crates/lance-graph-mask-risc/src/fuse.rs:30 CONFIRMED
 - enum FuseError [pub] — crates/lance-graph-mask-risc/src/fuse.rs:45 CONFIRMED
@@ -151,7 +153,7 @@ Generated; the code is the truth. See ../index.md.
 - mod sel [pub] — crates/lance-graph-mask-risc/src/lib.rs:145 CONFIRMED
 - mod ternlog_dispatch [pub] — crates/lance-graph-mask-risc/src/lib.rs:146 CONFIRMED
 - mod value [pub] — crates/lance-graph-mask-risc/src/lib.rs:147 CONFIRMED
-- fn words_for [pub] — crates/lance-graph-mask-risc/src/lib.rs:174 CONFIRMED
+- fn words_for [pub] — crates/lance-graph-mask-risc/src/lib.rs:187 CONFIRMED
 - enum OutShape [pub(crate)] — crates/lance-graph-mask-risc/src/reference.rs:34 CONFIRMED
 - fn out_shape [pub(crate)] — crates/lance-graph-mask-risc/src/reference.rs:45 CONFIRMED
 - fn validate_sel [pub(crate)] — crates/lance-graph-mask-risc/src/reference.rs:154 CONFIRMED
@@ -200,59 +202,59 @@ flowchart LR
   n17["drisa-register-probe"]
   n23["foundry-parity-lab"]
   n25["grammar-constraints-probe"]
-  n27["hidden-state-twins-probe"]
-  n29["holo-h14d-probe"]
-  n33["jc-batch-probe"]
-  n34["lance-graph"]
-  n38["lance-graph-benches"]
-  n42["lance-graph-codegraph"]
-  n46["lance-graph-cypher-quack"]
-  n47["lance-graph-dir-sim"]
-  n53["lance-graph-intake"]
-  n55["lance-graph-mailbox-lanes"]
-  n56["lance-graph-mask-risc"]
-  n57["lance-graph-metta"]
-  n58["lance-graph-nal"]
-  n64["lance-graph-pg-row"]
-  n67["lance-graph-quack"]
-  n68["lance-graph-r2il"]
-  n70["lance-graph-relalg"]
-  n71["lance-graph-report"]
-  n73["lance-graph-sap"]
-  n79["lance-graph-vrl"]
-  n80["lance-graph-xlog"]
-  n82["mork-pathmap-probe"]
-  n91["quack-boundary-lab"]
-  n106["virtual-address-lab"]
-  n6 --> n56
-  n9 --> n56
-  n10 --> n56
-  n14 --> n56
-  n15 --> n56
-  n17 --> n56
-  n23 --> n56
-  n25 --> n56
-  n27 --> n56
-  n29 --> n56
-  n33 --> n56
-  n34 --> n56
-  n38 --> n56
-  n42 --> n56
-  n46 --> n56
-  n47 --> n56
-  n53 --> n56
-  n55 --> n56
-  n57 --> n56
-  n58 --> n56
-  n64 --> n56
-  n67 --> n56
-  n68 --> n56
-  n70 --> n56
-  n71 --> n56
-  n73 --> n56
-  n79 --> n56
-  n80 --> n56
-  n82 --> n56
-  n91 --> n56
-  n106 --> n56
+  n28["hidden-state-twins-probe"]
+  n30["holo-h14d-probe"]
+  n34["jc-batch-probe"]
+  n35["lance-graph"]
+  n39["lance-graph-benches"]
+  n43["lance-graph-codegraph"]
+  n47["lance-graph-cypher-quack"]
+  n48["lance-graph-dir-sim"]
+  n55["lance-graph-intake"]
+  n57["lance-graph-mask-risc"]
+  n58["lance-graph-metta"]
+  n59["lance-graph-nal"]
+  n65["lance-graph-pg-row"]
+  n68["lance-graph-quack"]
+  n69["lance-graph-r2il"]
+  n71["lance-graph-relalg"]
+  n72["lance-graph-report"]
+  n74["lance-graph-sap"]
+  n81["lance-graph-vrl"]
+  n82["lance-graph-xlog"]
+  n84["mork-pathmap-probe"]
+  n93["quack-boundary-lab"]
+  n94["quack-mult-lab"]
+  n109["virtual-address-lab"]
+  n6 --> n57
+  n9 --> n57
+  n10 --> n57
+  n14 --> n57
+  n15 --> n57
+  n17 --> n57
+  n23 --> n57
+  n25 --> n57
+  n28 --> n57
+  n30 --> n57
+  n34 --> n57
+  n35 --> n57
+  n39 --> n57
+  n43 --> n57
+  n47 --> n57
+  n48 --> n57
+  n55 --> n57
+  n58 --> n57
+  n59 --> n57
+  n65 --> n57
+  n68 --> n57
+  n69 --> n57
+  n71 --> n57
+  n72 --> n57
+  n74 --> n57
+  n81 --> n57
+  n82 --> n57
+  n84 --> n57
+  n93 --> n57
+  n94 --> n57
+  n109 --> n57
 ```

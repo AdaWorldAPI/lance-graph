@@ -16,25 +16,29 @@ Generated; the code is the truth. Same-name symbols stay separate per file.
 - impl ClassView for FixtureView — crates/dt64-admission-probe/src/fixture.rs:201 POSSIBLE
 - impl ClassView for View — crates/foundry-parity-lab/src/bind.rs:94 POSSIBLE
 - impl ClassView for LabView — crates/grammar-constraints-probe/src/when.rs:387 POSSIBLE
-- impl ClassView for LabView — crates/hidden-state-twins-probe/src/lib.rs:256 POSSIBLE
+- impl ClassView for LabView — crates/hidden-state-twins-probe/src/lib.rs:258 POSSIBLE
+- impl ClassView for FixtureView cfg=test — crates/lance-graph-codegraph/src/exo547_native_precursor.rs:352 POSSIBLE
 - impl ClassView for PubView cfg=test — crates/lance-graph-codegraph/src/graph/publication.rs:65 POSSIBLE
 - impl ClassView for FakeClasses cfg=test — crates/lance-graph-contract/src/class_view.rs:1600 POSSIBLE
 - impl ClassView for TestClasses cfg=test — crates/lance-graph-contract/src/selection.rs:539 POSSIBLE
-- impl ClassView for UserBasis cfg=feature="dt64" — crates/lance-graph-dir-sim/src/dt64.rs:358 POSSIBLE
-- impl ClassView for LicenseBasis cfg=feature="dt64" — crates/lance-graph-dir-sim/src/dt64.rs:415 POSSIBLE
-- impl ClassView for IntakeView — crates/lance-graph-intake/src/lib.rs:455 POSSIBLE
+- impl ClassView for UserBasis cfg=feature="dt64" — crates/lance-graph-dir-sim/src/dt64.rs:397 POSSIBLE
+- impl ClassView for LicenseBasis cfg=feature="dt64" — crates/lance-graph-dir-sim/src/dt64.rs:454 POSSIBLE
+- impl ClassView for RubiconView — crates/lance-graph-dt64/src/rubicon.rs:98 POSSIBLE
+- impl ClassView for TfliteF32View — crates/lance-graph-dt64/src/tflite.rs:147 POSSIBLE
+- impl ClassView for IntakeView — crates/lance-graph-intake/src/lib.rs:452 POSSIBLE
 - impl ClassView for RegistryClassView<'_> — crates/lance-graph-ontology/src/class_resolver.rs:104 POSSIBLE
 - impl ClassView for WikidataClassView — crates/lance-graph-ontology/src/wikidata_hhtl.rs:239 POSSIBLE
 - impl ClassView for PolyfillView — crates/lance-graph-r2il/src/polyfill.rs:231 POSSIBLE
 - impl ClassView for WithPolyfill<'_,V> — crates/lance-graph-r2il/src/polyfill.rs:268 POSSIBLE
-- impl ClassView for View cfg=test — crates/lance-graph-report/src/lane_source/tests.rs:81 POSSIBLE
+- impl ClassView for View cfg=test — crates/lance-graph-report/src/lane_source/tests.rs:85 POSSIBLE
 - impl ClassView for CatsSchema — crates/lance-graph-sap/src/schema.rs:301 POSSIBLE
 - impl ClassView for View cfg=test — crates/lance-graph-thought-git/src/spaces.rs:1315 POSSIBLE
-- impl ClassView for View cfg=test — crates/lance-graph-vrl/src/lib.rs:1538 POSSIBLE
+- impl ClassView for View cfg=test — crates/lance-graph-vrl/src/lib.rs:1559 POSSIBLE
 - impl ClassView for View — crates/pm-tile-fold-probe/src/fixture.rs:41 POSSIBLE
-- impl ClassView for View — crates/quack-boundary-lab/src/lib.rs:387 POSSIBLE
+- impl ClassView for View — crates/quack-boundary-lab/src/lib.rs:407 POSSIBLE
+- impl ClassView for RelView — crates/quack-mult-lab/src/lib.rs:420 POSSIBLE
 - impl ClassView for View — crates/soa64-u64-lab/src/socket.rs:53 POSSIBLE
-- impl ClassView for View — crates/virtual-address-lab/src/grid.rs:328 POSSIBLE
+- impl ClassView for View — crates/virtual-address-lab/src/grid.rs:337 POSSIBLE
 
 ## Imports (not resolved to a definition)
 
@@ -48,17 +52,18 @@ Generated; the code is the truth. Same-name symbols stay separate per file.
 - use lance_graph_contract::class_view::ClassView — crates/foundry-parity-lab/src/arm_c.rs:26 POSSIBLE
 - use lance_graph_contract::class_view::ClassView — crates/foundry-parity-lab/src/bind.rs:4 POSSIBLE
 - use lance_graph_contract::class_view::ClassView — crates/grammar-constraints-probe/src/when.rs:37 POSSIBLE
-- use lance_graph_contract::class_view::ClassView — crates/hidden-state-twins-probe/src/lib.rs:33 POSSIBLE
+- use lance_graph_contract::class_view::ClassView — crates/hidden-state-twins-probe/src/lib.rs:35 POSSIBLE
+- use lance_graph_contract::class_view::ClassView cfg=test — crates/lance-graph-codegraph/src/exo547_native_precursor.rs:304 POSSIBLE
 - use lance_graph_contract::class_view::ClassView cfg=test — crates/lance-graph-codegraph/src/graph/publication.rs:13 POSSIBLE
-- pub-use class_view::ClassView — crates/lance-graph-contract/src/lib.rs:254 POSSIBLE
+- pub-use class_view::ClassView — crates/lance-graph-contract/src/lib.rs:259 POSSIBLE
 - use crate::class_view::ClassView — crates/lance-graph-contract/src/selection.rs:67 POSSIBLE
-- use lance_graph_contract::class_view::ClassView cfg=feature="dt64" — crates/lance-graph-dir-sim/src/dt64.rs:53 POSSIBLE
-- use lance_graph_contract::class_view::ClassView — crates/lance-graph-dt64/src/lane.rs:19 POSSIBLE
+- use lance_graph_contract::class_view::ClassView cfg=feature="dt64" — crates/lance-graph-dir-sim/src/dt64.rs:56 POSSIBLE
+- use lance_graph_contract::class_view::ClassView — crates/lance-graph-dt64/src/lane.rs:25 POSSIBLE
 - use lance_graph_contract::class_view::ClassView — crates/lance-graph-dt64/src/lib.rs:92 POSSIBLE
+- use lance_graph_contract::class_view::ClassView — crates/lance-graph-dt64/src/rubicon.rs:29 POSSIBLE
+- use lance_graph_contract::class_view::ClassView — crates/lance-graph-dt64/src/tflite.rs:35 POSSIBLE
 - use lance_graph_contract::ClassView — crates/lance-graph-glove-parity/src/basis.rs:23 POSSIBLE
 - use lance_graph_contract::class_view::ClassView — crates/lance-graph-intake/src/lib.rs:51 POSSIBLE
-- use lance_graph_contract::class_view::ClassView — crates/lance-graph-mailbox-lanes/src/act.rs:90 POSSIBLE
-- use lance_graph_contract::class_view::ClassView — crates/lance-graph-mailbox-lanes/src/when.rs:34 POSSIBLE
 - use lance_graph_contract::class_view::ClassView — crates/lance-graph-ontology/src/class_resolver.rs:32 POSSIBLE
 - use lance_graph_contract::class_view::ClassView — crates/lance-graph-ontology/src/wikidata_hhtl.rs:34 POSSIBLE
 - use lance_graph_contract::class_view::ClassView — crates/lance-graph-r2il/src/binding.rs:77 POSSIBLE
@@ -71,6 +76,7 @@ Generated; the code is the truth. Same-name symbols stay separate per file.
 - use lance_graph_contract::class_view::ClassView — crates/lance-graph-vrl/src/lib.rs:83 POSSIBLE
 - use lance_graph_contract::class_view::ClassView — crates/pm-tile-fold-probe/src/fixture.rs:4 POSSIBLE
 - use lance_graph_contract::class_view::ClassView — crates/quack-boundary-lab/src/lib.rs:32 POSSIBLE
+- use lance_graph_contract::class_view::ClassView — crates/quack-mult-lab/src/lib.rs:369 POSSIBLE
 - use lance_graph_contract::class_view::ClassView — crates/soa64-u64-lab/src/socket.rs:10 POSSIBLE
 - use lance_graph_contract::class_view::ClassView — crates/virtual-address-lab/src/grid.rs:12 POSSIBLE
 
@@ -111,14 +117,16 @@ Generated; the code is the truth. Same-name symbols stay separate per file.
 - crates/foundry-parity-lab/src/bind.rs:94 POSSIBLE
 - crates/grammar-constraints-probe/src/when.rs:37 POSSIBLE
 - crates/grammar-constraints-probe/src/when.rs:387 POSSIBLE
-- crates/hidden-state-twins-probe/src/lib.rs:33 POSSIBLE
-- crates/hidden-state-twins-probe/src/lib.rs:256 POSSIBLE
+- crates/hidden-state-twins-probe/src/lib.rs:35 POSSIBLE
+- crates/hidden-state-twins-probe/src/lib.rs:258 POSSIBLE
+- crates/lance-graph-codegraph/src/exo547_native_precursor.rs:304 POSSIBLE
+- crates/lance-graph-codegraph/src/exo547_native_precursor.rs:352 POSSIBLE
 - crates/lance-graph-codegraph/src/graph/publication.rs:13 POSSIBLE
 - crates/lance-graph-codegraph/src/graph/publication.rs:65 POSSIBLE
 - crates/lance-graph-contract/src/action.rs:12 POSSIBLE
 - crates/lance-graph-contract/src/action.rs:15 POSSIBLE
-- crates/lance-graph-contract/src/action.rs:92 POSSIBLE
-- crates/lance-graph-contract/src/action.rs:130 POSSIBLE
+- crates/lance-graph-contract/src/action.rs:139 POSSIBLE
+- crates/lance-graph-contract/src/action.rs:177 POSSIBLE
 - crates/lance-graph-contract/src/attention_facet.rs:26 POSSIBLE
 - crates/lance-graph-contract/src/attention_facet.rs:32 POSSIBLE
 - crates/lance-graph-contract/src/attention_facet.rs:43 POSSIBLE
@@ -200,14 +208,14 @@ Generated; the code is the truth. Same-name symbols stay separate per file.
 - crates/lance-graph-contract/src/facet.rs:973 POSSIBLE
 - crates/lance-graph-contract/src/lane_codec.rs:50 POSSIBLE
 - crates/lance-graph-contract/src/legacy_outliers.rs:3 POSSIBLE
-- crates/lance-graph-contract/src/lib.rs:182 POSSIBLE
-- crates/lance-graph-contract/src/lib.rs:254 POSSIBLE
+- crates/lance-graph-contract/src/lib.rs:185 POSSIBLE
+- crates/lance-graph-contract/src/lib.rs:259 POSSIBLE
 - crates/lance-graph-contract/src/network.rs:22 POSSIBLE
 - crates/lance-graph-contract/src/network.rs:346 POSSIBLE
-- crates/lance-graph-contract/src/ogar_codebook.rs:282 POSSIBLE
-- crates/lance-graph-contract/src/ogar_codebook.rs:288 POSSIBLE
-- crates/lance-graph-contract/src/ogar_codebook.rs:302 POSSIBLE
-- crates/lance-graph-contract/src/ogar_codebook.rs:675 POSSIBLE
+- crates/lance-graph-contract/src/ogar_codebook.rs:293 POSSIBLE
+- crates/lance-graph-contract/src/ogar_codebook.rs:299 POSSIBLE
+- crates/lance-graph-contract/src/ogar_codebook.rs:313 POSSIBLE
+- crates/lance-graph-contract/src/ogar_codebook.rs:690 POSSIBLE
 - crates/lance-graph-contract/src/rail_geometry.rs:16 POSSIBLE
 - crates/lance-graph-contract/src/rail_geometry.rs:18 POSSIBLE
 - crates/lance-graph-contract/src/rail_geometry.rs:41 POSSIBLE
@@ -264,25 +272,26 @@ Generated; the code is the truth. Same-name symbols stay separate per file.
 - crates/lance-graph-contract/src/witness_fabric.rs:19 POSSIBLE
 - crates/lance-graph-contract/src/witness_fabric.rs:25 POSSIBLE
 - crates/lance-graph-contract/src/witness_fabric.rs:401 POSSIBLE
-- crates/lance-graph-dir-sim/src/dt64.rs:53 POSSIBLE
-- crates/lance-graph-dir-sim/src/dt64.rs:358 POSSIBLE
-- crates/lance-graph-dir-sim/src/dt64.rs:415 POSSIBLE
+- crates/lance-graph-dir-sim/src/dt64.rs:56 POSSIBLE
+- crates/lance-graph-dir-sim/src/dt64.rs:188 POSSIBLE
+- crates/lance-graph-dir-sim/src/dt64.rs:237 POSSIBLE
+- crates/lance-graph-dir-sim/src/dt64.rs:397 POSSIBLE
+- crates/lance-graph-dir-sim/src/dt64.rs:454 POSSIBLE
+- crates/lance-graph-dir-sim/src/dt64.rs:597 POSSIBLE
 - crates/lance-graph-dt64/src/dr.rs:341 POSSIBLE
 - crates/lance-graph-dt64/src/dr.rs:350 POSSIBLE
 - crates/lance-graph-dt64/src/lane.rs:4 POSSIBLE
-- crates/lance-graph-dt64/src/lane.rs:19 POSSIBLE
-- crates/lance-graph-dt64/src/lane.rs:50 POSSIBLE
-- crates/lance-graph-dt64/src/lane.rs:52 POSSIBLE
-- crates/lance-graph-dt64/src/lane.rs:284 POSSIBLE
-- crates/lance-graph-dt64/src/lane.rs:434 POSSIBLE
-- crates/lance-graph-dt64/src/lane.rs:484 POSSIBLE
-- crates/lance-graph-dt64/src/lane.rs:523 POSSIBLE
-- crates/lance-graph-dt64/src/lane.rs:586 POSSIBLE
-- crates/lance-graph-dt64/src/lane.rs:617 POSSIBLE
-- crates/lance-graph-dt64/src/lane.rs:655 POSSIBLE
-- crates/lance-graph-dt64/src/lane.rs:681 POSSIBLE
-- crates/lance-graph-dt64/src/lane.rs:700 POSSIBLE
-- crates/lance-graph-dt64/src/lane.rs:717 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:25 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:294 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:453 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:504 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:543 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:606 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:637 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:675 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:716 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:735 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:751 POSSIBLE
 - crates/lance-graph-dt64/src/lib.rs:21 POSSIBLE
 - crates/lance-graph-dt64/src/lib.rs:29 POSSIBLE
 - crates/lance-graph-dt64/src/lib.rs:52 POSSIBLE
@@ -291,28 +300,35 @@ Generated; the code is the truth. Same-name symbols stay separate per file.
 - crates/lance-graph-dt64/src/lib.rs:73 POSSIBLE
 - crates/lance-graph-dt64/src/lib.rs:78 POSSIBLE
 - crates/lance-graph-dt64/src/lib.rs:92 POSSIBLE
-- crates/lance-graph-dt64/src/lib.rs:137 POSSIBLE
-- crates/lance-graph-dt64/src/lib.rs:269 POSSIBLE
-- crates/lance-graph-dt64/src/lib.rs:278 POSSIBLE
-- crates/lance-graph-dt64/src/lib.rs:349 POSSIBLE
-- crates/lance-graph-dt64/src/lib.rs:352 POSSIBLE
-- crates/lance-graph-dt64/src/lib.rs:355 POSSIBLE
-- crates/lance-graph-dt64/src/lib.rs:550 POSSIBLE
-- crates/lance-graph-dt64/src/lib.rs:674 POSSIBLE
-- crates/lance-graph-dt64/src/lib.rs:692 POSSIBLE
-- crates/lance-graph-dt64/src/lib.rs:841 POSSIBLE
-- crates/lance-graph-dt64/src/lib.rs:849 POSSIBLE
-- crates/lance-graph-dt64/src/lib.rs:861 POSSIBLE
-- crates/lance-graph-dt64/src/lib.rs:878 POSSIBLE
-- crates/lance-graph-dt64/src/lib.rs:986 POSSIBLE
-- crates/lance-graph-dt64/src/lib.rs:989 POSSIBLE
-- crates/lance-graph-dt64/src/lib.rs:1108 POSSIBLE
-- crates/lance-graph-dt64/src/lib.rs:1133 POSSIBLE
-- crates/lance-graph-dt64/src/lib.rs:1159 POSSIBLE
-- crates/lance-graph-dt64/src/lib.rs:1274 POSSIBLE
-- crates/lance-graph-dt64/src/lib.rs:1279 POSSIBLE
-- crates/lance-graph-dt64/src/lib.rs:1307 POSSIBLE
-- crates/lance-graph-dt64/src/lib.rs:1327 POSSIBLE
+- crates/lance-graph-dt64/src/lib.rs:141 POSSIBLE
+- crates/lance-graph-dt64/src/lib.rs:273 POSSIBLE
+- crates/lance-graph-dt64/src/lib.rs:282 POSSIBLE
+- crates/lance-graph-dt64/src/lib.rs:339 POSSIBLE
+- crates/lance-graph-dt64/src/lib.rs:376 POSSIBLE
+- crates/lance-graph-dt64/src/lib.rs:379 POSSIBLE
+- crates/lance-graph-dt64/src/lib.rs:382 POSSIBLE
+- crates/lance-graph-dt64/src/lib.rs:577 POSSIBLE
+- crates/lance-graph-dt64/src/lib.rs:701 POSSIBLE
+- crates/lance-graph-dt64/src/lib.rs:719 POSSIBLE
+- crates/lance-graph-dt64/src/lib.rs:868 POSSIBLE
+- crates/lance-graph-dt64/src/lib.rs:876 POSSIBLE
+- crates/lance-graph-dt64/src/lib.rs:888 POSSIBLE
+- crates/lance-graph-dt64/src/lib.rs:905 POSSIBLE
+- crates/lance-graph-dt64/src/lib.rs:1013 POSSIBLE
+- crates/lance-graph-dt64/src/lib.rs:1016 POSSIBLE
+- crates/lance-graph-dt64/src/lib.rs:1135 POSSIBLE
+- crates/lance-graph-dt64/src/lib.rs:1160 POSSIBLE
+- crates/lance-graph-dt64/src/lib.rs:1186 POSSIBLE
+- crates/lance-graph-dt64/src/lib.rs:1301 POSSIBLE
+- crates/lance-graph-dt64/src/lib.rs:1306 POSSIBLE
+- crates/lance-graph-dt64/src/lib.rs:1334 POSSIBLE
+- crates/lance-graph-dt64/src/lib.rs:1354 POSSIBLE
+- crates/lance-graph-dt64/src/lib.rs:1381 POSSIBLE
+- crates/lance-graph-dt64/src/rubicon.rs:29 POSSIBLE
+- crates/lance-graph-dt64/src/rubicon.rs:98 POSSIBLE
+- crates/lance-graph-dt64/src/rubicon.rs:146 POSSIBLE
+- crates/lance-graph-dt64/src/tflite.rs:35 POSSIBLE
+- crates/lance-graph-dt64/src/tflite.rs:147 POSSIBLE
 - crates/lance-graph-glove-parity/src/basis.rs:6 POSSIBLE
 - crates/lance-graph-glove-parity/src/basis.rs:23 POSSIBLE
 - crates/lance-graph-glove-parity/src/basis.rs:61 POSSIBLE
@@ -320,17 +336,7 @@ Generated; the code is the truth. Same-name symbols stay separate per file.
 - crates/lance-graph-intake/src/lib.rs:11 POSSIBLE
 - crates/lance-graph-intake/src/lib.rs:18 POSSIBLE
 - crates/lance-graph-intake/src/lib.rs:51 POSSIBLE
-- crates/lance-graph-intake/src/lib.rs:455 POSSIBLE
-- crates/lance-graph-mailbox-lanes/src/act.rs:90 POSSIBLE
-- crates/lance-graph-mailbox-lanes/src/act.rs:230 POSSIBLE
-- crates/lance-graph-mailbox-lanes/src/act.rs:266 POSSIBLE
-- crates/lance-graph-mailbox-lanes/src/act.rs:277 POSSIBLE
-- crates/lance-graph-mailbox-lanes/src/act.rs:575 POSSIBLE
-- crates/lance-graph-mailbox-lanes/src/act.rs:696 POSSIBLE
-- crates/lance-graph-mailbox-lanes/src/lib.rs:19 POSSIBLE
-- crates/lance-graph-mailbox-lanes/src/when.rs:34 POSSIBLE
-- crates/lance-graph-mailbox-lanes/src/when.rs:117 POSSIBLE
-- crates/lance-graph-mailbox-lanes/src/when.rs:155 POSSIBLE
+- crates/lance-graph-intake/src/lib.rs:452 POSSIBLE
 - crates/lance-graph-mask-risc/src/ir.rs:23 POSSIBLE
 - crates/lance-graph-ogar/src/actions.rs:9 POSSIBLE
 - crates/lance-graph-ogar/src/lib.rs:8 POSSIBLE
@@ -381,4 +387,4 @@ Generated; the code is the truth. Same-name symbols stay separate per file.
 ## Architecture
 
 - arch ClassView defined-in lance-graph-contract [CONFIRMED] validation=OK — crates/lance-graph-contract/src/class_view.rs:1057 CONFIRMED
-- arch DT64 interprets-via ClassView [CONFIRMED] validation=OK — crates/lance-graph-dt64/src/lib.rs:849 CONFIRMED
+- arch DT64 interprets-via ClassView [CONFIRMED] validation=OK — crates/lance-graph-dt64/src/lib.rs:876 CONFIRMED

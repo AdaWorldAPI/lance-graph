@@ -18,7 +18,7 @@ Generated; the code is the truth. See ../index.md.
 ## Depended on by
 
 - rdep deepnsm normal optional — crates/deepnsm/Cargo.toml:41 CONFIRMED
-- rdep lance-graph normal optional — crates/lance-graph/Cargo.toml:99 CONFIRMED
+- rdep lance-graph normal optional — crates/lance-graph/Cargo.toml:104 CONFIRMED
 
 ## Public items
 
@@ -242,12 +242,12 @@ Generated from Cargo manifests — extracted relationships only.
 ```mermaid
 flowchart LR
   n11["deepnsm"]
-  n31["holograph"]
-  n34["lance-graph"]
-  n43["lance-graph-cognitive"]
-  n45["lance-graph-contract"]
-  n11 --> n43
-  n34 --> n43
-  n43 --> n31
-  n43 --> n45
+  n32["holograph"]
+  n35["lance-graph"]
+  n44["lance-graph-cognitive"]
+  n46["lance-graph-contract"]
+  n11 --> n44
+  n35 --> n44
+  n44 --> n32
+  n44 --> n46
 ```

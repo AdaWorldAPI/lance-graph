@@ -3,7 +3,7 @@
 crate: lance-graph-ogar
 path: crates/lance-graph-ogar
 workspace: excluded
-digest: 57ff33d88fd45955
+digest: 641e8e4702b16c58
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
@@ -26,15 +26,16 @@ Generated; the code is the truth. See ../index.md.
 - rdep dt64-hotplug-probe normal — crates/dt64-hotplug-probe/Cargo.toml:23 CONFIRMED
 - rdep lance-graph-consumer-conformance normal — crates/lance-graph-consumer-conformance/Cargo.toml:20 CONFIRMED
 - rdep lance-graph-glove-parity normal — crates/lance-graph-glove-parity/Cargo.toml:20 CONFIRMED
+- rdep lance-graph-sap dev — crates/lance-graph-sap/Cargo.toml:22 CONFIRMED
 - rdep symbiont normal — crates/symbiont/Cargo.toml:66 CONFIRMED
 
 ## Public items
 
-- struct OgarActionProvider [pub] — crates/lance-graph-ogar/src/actions.rs:143 CONFIRMED
-- fn OgarActionProvider::new [pub] — crates/lance-graph-ogar/src/actions.rs:148 CONFIRMED
-- fn OgarActionProvider::registry [pub] — crates/lance-graph-ogar/src/actions.rs:154 CONFIRMED
-- fn OgarActionProvider::actions_for [pub] — crates/lance-graph-ogar/src/actions.rs:161 CONFIRMED
-- fn OgarActionProvider::effective_actions [pub] — crates/lance-graph-ogar/src/actions.rs:170 CONFIRMED
+- struct OgarActionProvider [pub] — crates/lance-graph-ogar/src/actions.rs:145 CONFIRMED
+- fn OgarActionProvider::new [pub] — crates/lance-graph-ogar/src/actions.rs:150 CONFIRMED
+- fn OgarActionProvider::registry [pub] — crates/lance-graph-ogar/src/actions.rs:156 CONFIRMED
+- fn OgarActionProvider::actions_for [pub] — crates/lance-graph-ogar/src/actions.rs:163 CONFIRMED
+- fn OgarActionProvider::effective_actions [pub] — crates/lance-graph-ogar/src/actions.rs:172 CONFIRMED
 - type MedcareBridge [pub] — crates/lance-graph-ogar/src/bridges/medcare_bridge.rs:45 CONFIRMED
 - mod unified [pub] — crates/lance-graph-ogar/src/bridges/mod.rs:57 CONFIRMED
 - type OdooBridge [pub] — crates/lance-graph-ogar/src/bridges/odoo_bridge.rs:34 CONFIRMED
@@ -76,7 +77,7 @@ Generated; the code is the truth. See ../index.md.
 ## Imports from in-scope crates
 
 ### lance-graph-contract
-- use lance_graph_contract as contract — crates/lance-graph-ogar/src/actions.rs:39 CONFIRMED
+- use lance_graph_contract as contract — crates/lance-graph-ogar/src/actions.rs:41 CONFIRMED
 - pub-use lance_graph_contract as contract — crates/lance-graph-ogar/src/lib.rs:114 CONFIRMED
 - use lance_graph_contract::ogar_codebook as mirror — crates/lance-graph-ogar/src/lib.rs:158 CONFIRMED
 - use lance_graph_contract::canonical_node::EdgeCodecFlavor — crates/lance-graph-ogar/src/lib.rs:417 CONFIRMED
@@ -174,17 +175,17 @@ Generated from Cargo manifests — extracted relationships only.
 flowchart LR
   n8["cognitive-stack"]
   n19["dt64-hotplug-probe"]
-  n44["lance-graph-consumer-conformance"]
-  n45["lance-graph-contract"]
-  n51["lance-graph-glove-parity"]
-  n60["lance-graph-ogar"]
-  n62["lance-graph-ontology"]
-  n101["symbiont"]
-  n8 --> n60
-  n19 --> n60
-  n44 --> n60
-  n51 --> n60
-  n60 --> n45
-  n60 --> n62
-  n101 --> n60
+  n45["lance-graph-consumer-conformance"]
+  n46["lance-graph-contract"]
+  n53["lance-graph-glove-parity"]
+  n61["lance-graph-ogar"]
+  n63["lance-graph-ontology"]
+  n104["symbiont"]
+  n8 --> n61
+  n19 --> n61
+  n45 --> n61
+  n53 --> n61
+  n61 --> n46
+  n61 --> n63
+  n104 --> n61
 ```

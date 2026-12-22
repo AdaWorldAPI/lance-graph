@@ -3,7 +3,7 @@
 crate: lance-graph-hydrate
 path: crates/lance-graph-hydrate
 workspace: member
-digest: 841a96ba77fc0493
+digest: 841468ffc6928e92
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
@@ -86,7 +86,7 @@ Generated from Cargo manifests — extracted relationships only.
 
 ```mermaid
 flowchart LR
-  n34["lance-graph"]
-  n52["lance-graph-hydrate"]
-  n34 --> n52
+  n35["lance-graph"]
+  n54["lance-graph-hydrate"]
+  n35 --> n54
 ```

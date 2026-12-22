@@ -37,9 +37,9 @@ Generated from Cargo manifests — extracted relationships only.
 
 ```mermaid
 flowchart LR
-  n56["lance-graph-mask-risc"]
-  n57["lance-graph-metta"]
-  n67["lance-graph-quack"]
-  n57 --> n56
-  n57 --> n67
+  n57["lance-graph-mask-risc"]
+  n58["lance-graph-metta"]
+  n68["lance-graph-quack"]
+  n58 --> n57
+  n58 --> n68
 ```

@@ -30,16 +30,17 @@ Generated; the code is the truth. Same-name symbols stay separate per file.
 - use lance_graph_contract::class_view::WideFieldMask — crates/foundry-parity-lab/src/bind.rs:4 POSSIBLE
 - use lance_graph_contract::class_view::WideFieldMask — crates/foundry-parity-lab/src/method.rs:22 POSSIBLE
 - use lance_graph_contract::class_view::WideFieldMask — crates/grammar-constraints-probe/src/when.rs:37 POSSIBLE
-- use lance_graph_contract::class_view::WideFieldMask — crates/hidden-state-twins-probe/src/lib.rs:33 POSSIBLE
-- pub-use class_view::WideFieldMask — crates/lance-graph-contract/src/lib.rs:254 POSSIBLE
+- use lance_graph_contract::class_view::WideFieldMask — crates/hidden-state-twins-probe/src/lib.rs:35 POSSIBLE
+- use lance_graph_contract::class_view::WideFieldMask cfg=test — crates/lance-graph-codegraph/src/exo547_native_precursor.rs:304 POSSIBLE
+- pub-use class_view::WideFieldMask — crates/lance-graph-contract/src/lib.rs:259 POSSIBLE
 - use crate::class_view::WideFieldMask — crates/lance-graph-contract/src/rbac.rs:31 POSSIBLE
 - use crate::class_view::WideFieldMask — crates/lance-graph-contract/src/rbac_plug.rs:28 POSSIBLE
 - use crate::class_view::WideFieldMask — crates/lance-graph-contract/src/selection.rs:67 POSSIBLE
 - use crate::class_view::WideFieldMask — crates/lance-graph-contract/src/standing_mask.rs:41 POSSIBLE
-- use lance_graph_contract::class_view::WideFieldMask — crates/lance-graph-dt64/src/lane.rs:19 POSSIBLE
+- use lance_graph_contract::class_view::WideFieldMask — crates/lance-graph-dt64/src/lane.rs:25 POSSIBLE
 - use lance_graph_contract::class_view::WideFieldMask — crates/lance-graph-dt64/src/lib.rs:92 POSSIBLE
+- use lance_graph_contract::class_view::WideFieldMask — crates/lance-graph-dt64/src/rubicon.rs:29 POSSIBLE
 - use lance_graph_contract::class_view::WideFieldMask — crates/lance-graph-intake/src/lib.rs:51 POSSIBLE
-- use lance_graph_contract::class_view::WideFieldMask — crates/lance-graph-mailbox-lanes/src/when.rs:34 POSSIBLE
 - use lance_graph_contract::class_view::WideFieldMask — crates/lance-graph-rbac/src/authorize.rs:46 POSSIBLE
 - use lance_graph_contract::class_view::WideFieldMask cfg=test — crates/lance-graph-report/src/lane_source/tests.rs:10 POSSIBLE
 - use lance_graph_contract::class_view::WideFieldMask — crates/lance-graph-report-ogar/src/lib.rs:43 POSSIBLE
@@ -48,12 +49,13 @@ Generated; the code is the truth. Same-name symbols stay separate per file.
 - use lance_graph_contract::class_view::WideFieldMask — crates/ogar-behavior-probe/src/projection.rs:25 POSSIBLE
 - use lance_graph_contract::class_view::WideFieldMask — crates/pm-tile-fold-probe/src/lib.rs:19 POSSIBLE
 - use lance_graph_contract::class_view::WideFieldMask — crates/quack-boundary-lab/src/lib.rs:32 POSSIBLE
+- use lance_graph_contract::class_view::WideFieldMask — crates/quack-mult-lab/src/lib.rs:369 POSSIBLE
 - use lance_graph_contract::class_view::WideFieldMask — crates/soa64-u64-lab/src/socket.rs:10 POSSIBLE
 - use lance_graph_contract::class_view::WideFieldMask — crates/tract-harvest-probe/src/registry.rs:51 POSSIBLE
 - use lance_graph_contract::class_view::WideFieldMask — crates/virtual-address-lab/src/behaviour.rs:18 POSSIBLE
 - use lance_graph_contract::class_view::WideFieldMask — crates/virtual-address-lab/src/grid.rs:12 POSSIBLE
 
-## Textual occurrences (409 total)
+## Textual occurrences (415 total)
 
 - crates/cg-beh-probe/src/facts.rs:3 POSSIBLE
 - crates/cg-beh-probe/src/facts.rs:142 POSSIBLE
@@ -62,7 +64,7 @@ Generated; the code is the truth. Same-name symbols stay separate per file.
 - crates/cg-beh-probe/src/fixture.rs:136 POSSIBLE
 - crates/cg-beh-probe/src/fixture.rs:267 POSSIBLE
 - crates/dr-isa-stream-lab/src/bind.rs:3 POSSIBLE
-- crates/dr-isa-stream-lab/src/bind.rs:109 POSSIBLE
+- crates/dr-isa-stream-lab/src/bind.rs:128 POSSIBLE
 - crates/dr256-ternlog-lab/src/bound_planes.rs:14 POSSIBLE
 - crates/dr256-ternlog-lab/src/bound_planes.rs:36 POSSIBLE
 - crates/dr256-ternlog-lab/src/bound_planes.rs:47 POSSIBLE
@@ -73,31 +75,34 @@ Generated; the code is the truth. Same-name symbols stay separate per file.
 - crates/dr256-ternlog-lab/src/lib.rs:139 POSSIBLE
 - crates/dr256-ternlog-lab/src/lib.rs:144 POSSIBLE
 - crates/dr256-ternlog-lab/src/lib.rs:157 POSSIBLE
-- crates/dr256-ternlog-lab/src/lib.rs:429 POSSIBLE
-- crates/dr256-ternlog-lab/src/lib.rs:475 POSSIBLE
-- crates/dr256-ternlog-lab/src/lib.rs:605 POSSIBLE
-- crates/dr256-ternlog-lab/src/lib.rs:638 POSSIBLE
-- crates/dr256-ternlog-lab/src/lib.rs:671 POSSIBLE
-- crates/dr256-ternlog-lab/src/lib.rs:713 POSSIBLE
-- crates/dr256-ternlog-lab/src/lib.rs:799 POSSIBLE
-- crates/dr256-ternlog-lab/src/lib.rs:939 POSSIBLE
-- crates/dr256-ternlog-lab/src/lib.rs:1079 POSSIBLE
-- crates/dr256-ternlog-lab/src/lib.rs:1252 POSSIBLE
+- crates/dr256-ternlog-lab/src/lib.rs:434 POSSIBLE
+- crates/dr256-ternlog-lab/src/lib.rs:480 POSSIBLE
+- crates/dr256-ternlog-lab/src/lib.rs:610 POSSIBLE
+- crates/dr256-ternlog-lab/src/lib.rs:643 POSSIBLE
+- crates/dr256-ternlog-lab/src/lib.rs:676 POSSIBLE
+- crates/dr256-ternlog-lab/src/lib.rs:718 POSSIBLE
+- crates/dr256-ternlog-lab/src/lib.rs:804 POSSIBLE
+- crates/dr256-ternlog-lab/src/lib.rs:944 POSSIBLE
+- crates/dr256-ternlog-lab/src/lib.rs:1084 POSSIBLE
+- crates/dr256-ternlog-lab/src/lib.rs:1257 POSSIBLE
 - crates/drisa-register-probe/src/lib.rs:35 POSSIBLE
 - crates/drisa-register-probe/src/lib.rs:441 POSSIBLE
 - crates/dt64-admission-probe/src/fixture.rs:37 POSSIBLE
 - crates/dt64-admission-probe/src/fixture.rs:146 POSSIBLE
 - crates/dt64-admission-probe/src/fixture.rs:148 POSSIBLE
 - crates/foundry-parity-lab/src/bind.rs:4 POSSIBLE
-- crates/foundry-parity-lab/src/bind.rs:169 POSSIBLE
+- crates/foundry-parity-lab/src/bind.rs:180 POSSIBLE
 - crates/foundry-parity-lab/src/method.rs:22 POSSIBLE
 - crates/foundry-parity-lab/src/method.rs:81 POSSIBLE
 - crates/grammar-constraints-probe/src/when.rs:37 POSSIBLE
 - crates/grammar-constraints-probe/src/when.rs:323 POSSIBLE
 - crates/grammar-constraints-probe/src/when.rs:325 POSSIBLE
-- crates/hidden-state-twins-probe/src/lib.rs:33 POSSIBLE
-- crates/hidden-state-twins-probe/src/lib.rs:116 POSSIBLE
+- crates/hidden-state-twins-probe/src/lib.rs:35 POSSIBLE
 - crates/hidden-state-twins-probe/src/lib.rs:118 POSSIBLE
+- crates/hidden-state-twins-probe/src/lib.rs:120 POSSIBLE
+- crates/lance-graph-codegraph/src/exo547_native_precursor.rs:304 POSSIBLE
+- crates/lance-graph-codegraph/src/exo547_native_precursor.rs:378 POSSIBLE
+- crates/lance-graph-codegraph/src/exo547_native_precursor.rs:380 POSSIBLE
 - crates/lance-graph-contract/src/alpha.rs:257 POSSIBLE
 - crates/lance-graph-contract/src/attention_facet.rs:71 POSSIBLE
 - crates/lance-graph-contract/src/attention_facet.rs:162 POSSIBLE
@@ -231,7 +236,7 @@ Generated; the code is the truth. Same-name symbols stay separate per file.
 - crates/lance-graph-contract/src/class_view.rs:3169 POSSIBLE
 - crates/lance-graph-contract/src/class_view.rs:3179 POSSIBLE
 - crates/lance-graph-contract/src/class_view.rs:3190 POSSIBLE
-- crates/lance-graph-contract/src/lib.rs:254 POSSIBLE
+- crates/lance-graph-contract/src/lib.rs:259 POSSIBLE
 - crates/lance-graph-contract/src/rbac.rs:31 POSSIBLE
 - crates/lance-graph-contract/src/rbac.rs:422 POSSIBLE
 - crates/lance-graph-contract/src/rbac.rs:432 POSSIBLE
@@ -350,14 +355,11 @@ Generated; the code is the truth. Same-name symbols stay separate per file.
 - crates/lance-graph-contract/src/standing_mask.rs:323 POSSIBLE
 - crates/lance-graph-contract/src/step_mask.rs:72 POSSIBLE
 - crates/lance-graph-dt64/src/lane.rs:4 POSSIBLE
-- crates/lance-graph-dt64/src/lane.rs:19 POSSIBLE
-- crates/lance-graph-dt64/src/lane.rs:156 POSSIBLE
-- crates/lance-graph-dt64/src/lane.rs:266 POSSIBLE
-- crates/lance-graph-dt64/src/lane.rs:413 POSSIBLE
-- crates/lance-graph-dt64/src/lib.rs:74 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:25 POSSIBLE
+- crates/lance-graph-dt64/src/lane.rs:168 POSSIBLE
 - truncated at 300
 
 ## Architecture
 
-- arch DT64 selects-fields-with WideFieldMask [CONFIRMED] validation=OK — crates/lance-graph-dt64/src/lib.rs:754 CONFIRMED
+- arch DT64 selects-fields-with WideFieldMask [CONFIRMED] validation=OK — crates/lance-graph-dt64/src/lib.rs:781 CONFIRMED
 - arch WideFieldMask defined-in lance-graph-contract [CONFIRMED] validation=OK — crates/lance-graph-contract/src/class_view.rs:243 CONFIRMED

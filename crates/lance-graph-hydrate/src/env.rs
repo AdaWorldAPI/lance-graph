@@ -80,19 +80,21 @@ mod tests {
 
     #[test]
     fn env_strips_wrapping_double_quotes() {
-        // SAFETY: single-threaded test process section (nextest isolates
-        // this test's process), no other test reads this exact key.
+        // SAFETY: only this test uses the key, and std's env functions lock against
+        // each other; no test here calls C-level getenv.
         unsafe { std::env::set_var("LGH_ENV_TEST_QUOTED", "\"abc123\"") };
         assert_eq!(env("LGH_ENV_TEST_QUOTED").as_deref(), Some("abc123"));
+        // SAFETY: same argument as for the `set_var` above.
         unsafe { std::env::remove_var("LGH_ENV_TEST_QUOTED") };
     }
 
     #[test]
     fn env_treats_empty_as_absent() {
-        // SAFETY: single-threaded test process section (nextest isolates
-        // this test's process), no other test reads this exact key.
+        // SAFETY: only this test uses the key, and std's env functions lock against
+        // each other; no test here calls C-level getenv.
         unsafe { std::env::set_var("LGH_ENV_TEST_EMPTY", "") };
         assert_eq!(env("LGH_ENV_TEST_EMPTY"), None);
+        // SAFETY: same argument as for the `set_var` above.
         unsafe { std::env::remove_var("LGH_ENV_TEST_EMPTY") };
     }
 
@@ -121,7 +123,9 @@ mod tests {
         let result = HydrationSource::from_env();
 
         match original {
+            // SAFETY: restores the key under the same nextest process isolation as above.
             Some(v) => unsafe { std::env::set_var(KEY, v) },
+            // SAFETY: same nextest process isolation as above.
             None => unsafe { std::env::remove_var(KEY) },
         }
 

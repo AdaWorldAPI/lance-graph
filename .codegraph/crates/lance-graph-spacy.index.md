@@ -49,5 +49,5 @@ Generated from Cargo manifests — extracted relationships only.
 
 ```mermaid
 flowchart LR
-  n74["lance-graph-spacy"]
+  n75["lance-graph-spacy"]
 ```

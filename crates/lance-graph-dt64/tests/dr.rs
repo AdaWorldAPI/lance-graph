@@ -367,14 +367,17 @@ mod vmap {
     unsafe impl GlobalAlloc for Counting {
         unsafe fn alloc(&self, l: Layout) -> *mut u8 {
             bump();
-            System.alloc(l)
+            // SAFETY: the caller's `alloc` contract is passed to `System` unchanged.
+            unsafe { System.alloc(l) }
         }
         unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
-            System.dealloc(p, l)
+            // SAFETY: `p` was allocated by `System` through this wrapper with `l`.
+            unsafe { System.dealloc(p, l) }
         }
         unsafe fn realloc(&self, p: *mut u8, l: Layout, n: usize) -> *mut u8 {
             bump();
-            System.realloc(p, l, n)
+            // SAFETY: `p` came from `System` with `l`; the caller guarantees `n`.
+            unsafe { System.realloc(p, l, n) }
         }
     }
 

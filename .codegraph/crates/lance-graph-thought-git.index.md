@@ -3,28 +3,31 @@
 crate: lance-graph-thought-git
 path: crates/lance-graph-thought-git
 workspace: member
-digest: 39758be3ccd98b87
+digest: 03ee2420c5b77d99
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep lance-graph dev — crates/lance-graph-thought-git/Cargo.toml:43 CONFIRMED
+- dep causal-edge normal — crates/lance-graph-thought-git/Cargo.toml:14 CONFIRMED
+- dep lance-graph dev — crates/lance-graph-thought-git/Cargo.toml:46 CONFIRMED
 - dep lance-graph-contract normal — crates/lance-graph-thought-git/Cargo.toml:11 CONFIRMED
-- dep lance-graph-planner normal optional — crates/lance-graph-thought-git/Cargo.toml:23 CONFIRMED
-- dep lance-graph-thought-git dev — crates/lance-graph-thought-git/Cargo.toml:36 CONFIRMED
-- dep futures dev — crates/lance-graph-thought-git/Cargo.toml:51 CONFIRMED
-- dep lance dev — crates/lance-graph-thought-git/Cargo.toml:44 CONFIRMED
-- dep lance-index dev — crates/lance-graph-thought-git/Cargo.toml:50 CONFIRMED
-- dep ndarray normal — crates/lance-graph-thought-git/Cargo.toml:19 CONFIRMED
-- dep tokio dev — crates/lance-graph-thought-git/Cargo.toml:37 CONFIRMED
+- dep lance-graph-planner normal optional — crates/lance-graph-thought-git/Cargo.toml:26 CONFIRMED
+- dep lance-graph-thought-git dev — crates/lance-graph-thought-git/Cargo.toml:39 CONFIRMED
+- dep futures dev — crates/lance-graph-thought-git/Cargo.toml:54 CONFIRMED
+- dep lance dev — crates/lance-graph-thought-git/Cargo.toml:47 CONFIRMED
+- dep lance-index dev — crates/lance-graph-thought-git/Cargo.toml:53 CONFIRMED
+- dep ndarray normal — crates/lance-graph-thought-git/Cargo.toml:22 CONFIRMED
+- dep tokio dev — crates/lance-graph-thought-git/Cargo.toml:40 CONFIRMED
 
 ## Depended on by
 
 - rdep cognitive-shader-driver dev — crates/cognitive-shader-driver/Cargo.toml:298 CONFIRMED
-- rdep lance-graph-dir-sim normal optional — crates/lance-graph-dir-sim/Cargo.toml:53 CONFIRMED
-- rdep lance-graph-thought-git dev — crates/lance-graph-thought-git/Cargo.toml:36 CONFIRMED
+- rdep halfka-feature-index normal — crates/halfka-feature-index/Cargo.toml:25 CONFIRMED
+- rdep lance-graph-dir-sim normal optional — crates/lance-graph-dir-sim/Cargo.toml:58 CONFIRMED
+- rdep lance-graph-flow normal — crates/lance-graph-flow/Cargo.toml:20 CONFIRMED
+- rdep lance-graph-thought-git dev — crates/lance-graph-thought-git/Cargo.toml:39 CONFIRMED
 
 ## Public items
 
@@ -49,9 +52,10 @@ Generated; the code is the truth. See ../index.md.
 - fn all_writes [pub] cfg=feature="oracle" — crates/lance-graph-thought-git/src/fixtures.rs:150 CONFIRMED
 - mod fixtures [pub] cfg=feature="oracle" — crates/lance-graph-thought-git/src/lib.rs:51 CONFIRMED
 - mod oracle [pub] cfg=feature="oracle" — crates/lance-graph-thought-git/src/lib.rs:53 CONFIRMED
-- mod slots [pub] — crates/lance-graph-thought-git/src/lib.rs:54 CONFIRMED
-- mod spaces [pub] — crates/lance-graph-thought-git/src/lib.rs:55 CONFIRMED
-- mod squash [pub] cfg=feature="oracle" — crates/lance-graph-thought-git/src/lib.rs:57 CONFIRMED
+- mod resolve [pub] — crates/lance-graph-thought-git/src/lib.rs:55 CONFIRMED
+- mod slots [pub] — crates/lance-graph-thought-git/src/lib.rs:56 CONFIRMED
+- mod spaces [pub] — crates/lance-graph-thought-git/src/lib.rs:57 CONFIRMED
+- mod squash [pub] cfg=feature="oracle" — crates/lance-graph-thought-git/src/lib.rs:59 CONFIRMED
 - struct Givens [pub] cfg=feature="oracle" — crates/lance-graph-thought-git/src/oracle.rs:23 CONFIRMED
 - struct Contradiction [pub] cfg=feature="oracle" — crates/lance-graph-thought-git/src/oracle.rs:27 CONFIRMED
 - struct Divergence [pub] cfg=feature="oracle" — crates/lance-graph-thought-git/src/oracle.rs:37 CONFIRMED
@@ -59,18 +63,30 @@ Generated; the code is the truth. See ../index.md.
 - fn Version::read [pub] cfg=feature="oracle" — crates/lance-graph-thought-git/src/oracle.rs:56 CONFIRMED
 - fn next_version [pub] cfg=feature="oracle" — crates/lance-graph-thought-git/src/oracle.rs:67 CONFIRMED
 - fn squash [pub] cfg=feature="oracle" — crates/lance-graph-thought-git/src/oracle.rs:114 CONFIRMED
-- const LIVE_SLOTS [pub] — crates/lance-graph-thought-git/src/slots.rs:28 CONFIRMED
-- enum Eviction [pub] — crates/lance-graph-thought-git/src/slots.rs:32 CONFIRMED
-- struct Slot [pub] — crates/lance-graph-thought-git/src/slots.rs:41 CONFIRMED
-- enum Pressure [pub] — crates/lance-graph-thought-git/src/slots.rs:49 CONFIRMED
-- struct Stale [pub] — crates/lance-graph-thought-git/src/slots.rs:66 CONFIRMED
-- struct SlotPool [pub] — crates/lance-graph-thought-git/src/slots.rs:80 CONFIRMED
-- fn SlotPool::new [pub] — crates/lance-graph-thought-git/src/slots.rs:89 CONFIRMED
-- fn SlotPool::live [pub] — crates/lance-graph-thought-git/src/slots.rs:100 CONFIRMED
-- fn SlotPool::branch [pub] — crates/lance-graph-thought-git/src/slots.rs:108 CONFIRMED
-- fn SlotPool::touch [pub] — crates/lance-graph-thought-git/src/slots.rs:141 CONFIRMED
-- fn SlotPool::thought [pub] — crates/lance-graph-thought-git/src/slots.rs:153 CONFIRMED
-- fn SlotPool::free [pub] — crates/lance-graph-thought-git/src/slots.rs:163 CONFIRMED
+- enum Decision [pub] — crates/lance-graph-thought-git/src/resolve.rs:51 CONFIRMED
+- fn decide [pub] — crates/lance-graph-thought-git/src/resolve.rs:67 CONFIRMED
+- enum Settled [pub] cfg=feature="oracle" — crates/lance-graph-thought-git/src/resolve.rs:115 CONFIRMED
+- struct Standing [pub] — crates/lance-graph-thought-git/src/resolve.rs:132 CONFIRMED
+- fn certification_rank [pub] — crates/lance-graph-thought-git/src/resolve.rs:146 CONFIRMED
+- fn expectation_key [pub] — crates/lance-graph-thought-git/src/resolve.rs:159 CONFIRMED
+- fn resolve_divergence [pub] cfg=feature="oracle" — crates/lance-graph-thought-git/src/resolve.rs:166 CONFIRMED
+- fn resolve [pub] cfg=feature="oracle" — crates/lance-graph-thought-git/src/resolve.rs:188 CONFIRMED
+- const LIVE_SLOTS [pub] — crates/lance-graph-thought-git/src/slots.rs:39 CONFIRMED
+- enum Eviction [pub] — crates/lance-graph-thought-git/src/slots.rs:43 CONFIRMED
+- struct Slot [pub] — crates/lance-graph-thought-git/src/slots.rs:52 CONFIRMED
+- fn Slot::lane [pub] — crates/lance-graph-thought-git/src/slots.rs:61 CONFIRMED
+- enum Pressure [pub] — crates/lance-graph-thought-git/src/slots.rs:73 CONFIRMED
+- struct Stale [pub] — crates/lance-graph-thought-git/src/slots.rs:90 CONFIRMED
+- struct SlotPool [pub] — crates/lance-graph-thought-git/src/slots.rs:110 CONFIRMED
+- fn SlotPool::new [pub] — crates/lance-graph-thought-git/src/slots.rs:119 CONFIRMED
+- fn SlotPool::live [pub] — crates/lance-graph-thought-git/src/slots.rs:130 CONFIRMED
+- fn SlotPool::branch [pub] — crates/lance-graph-thought-git/src/slots.rs:138 CONFIRMED
+- fn SlotPool::touch [pub] — crates/lance-graph-thought-git/src/slots.rs:174 CONFIRMED
+- fn SlotPool::thought [pub] — crates/lance-graph-thought-git/src/slots.rs:186 CONFIRMED
+- fn SlotPool::edge [pub] — crates/lance-graph-thought-git/src/slots.rs:195 CONFIRMED
+- fn SlotPool::set_edge [pub] — crates/lance-graph-thought-git/src/slots.rs:205 CONFIRMED
+- fn SlotPool::lineage [pub] — crates/lance-graph-thought-git/src/slots.rs:219 CONFIRMED
+- fn SlotPool::free [pub] — crates/lance-graph-thought-git/src/slots.rs:235 CONFIRMED
 - type ThoughtJob [pub] — crates/lance-graph-thought-git/src/spaces.rs:44 CONFIRMED
 - const MAX_TABLES [pub] — crates/lance-graph-thought-git/src/spaces.rs:47 CONFIRMED
 - const LANES [pub] — crates/lance-graph-thought-git/src/spaces.rs:50 CONFIRMED
@@ -164,7 +180,13 @@ Generated; the code is the truth. See ../index.md.
 
 ## Imports from in-scope crates
 
+### causal-edge
+- use causal_edge::CausalEdge64 — crates/lance-graph-thought-git/src/resolve.rs:41 CONFIRMED
+- use causal_edge::CausalEdge64 — crates/lance-graph-thought-git/src/slots.rs:34 CONFIRMED
 ### lance-graph-contract
+- use lance_graph_contract::epistemic_state5::Certification3 — crates/lance-graph-thought-git/src/resolve.rs:42 CONFIRMED
+- use lance_graph_contract::thought_lane — crates/lance-graph-thought-git/src/slots.rs:35 CONFIRMED
+- use lance_graph_contract::thought_lane::ThoughtLane — crates/lance-graph-thought-git/src/slots.rs:35 CONFIRMED
 - use lance_graph_contract::alpha::AlphaAddr — crates/lance-graph-thought-git/src/spaces.rs:33 CONFIRMED
 - use lance_graph_contract::alpha::AlphaAllocation — crates/lance-graph-thought-git/src/spaces.rs:33 CONFIRMED
 - use lance_graph_contract::alpha::AlphaMask — crates/lance-graph-thought-git/src/spaces.rs:33 CONFIRMED
@@ -206,18 +228,24 @@ CALL_GRAPH=ARTIFACT_MISSING
 
 ## Architecture
 
-- arch LaneBinding borrowed-by LaneBinding::borrow_all [CONFIRMED] validation=OK — crates/lance-graph-dt64/src/lane.rs:655 CONFIRMED
-- arch LaneBinding checked-by LaneBinding::check [CONFIRMED] validation=OK — crates/lance-graph-dt64/src/lane.rs:434 CONFIRMED
+- arch LaneBinding borrowed-by LaneBinding::borrow_all [CONFIRMED] validation=OK — crates/lance-graph-dt64/src/lane.rs:675 CONFIRMED
+- arch LaneBinding checked-by LaneBinding::check [CONFIRMED] validation=OK — crates/lance-graph-dt64/src/lane.rs:453 CONFIRMED
 
 Generated from Cargo manifests — extracted relationships only.
 
 ```mermaid
 flowchart LR
-  n45["lance-graph-contract"]
-  n47["lance-graph-dir-sim"]
-  n65["lance-graph-planner"]
-  n76["lance-graph-thought-git"]
-  n47 --> n76
-  n76 --> n45
-  n76 --> n65
+  n3["causal-edge"]
+  n26["halfka-feature-index"]
+  n46["lance-graph-contract"]
+  n48["lance-graph-dir-sim"]
+  n52["lance-graph-flow"]
+  n66["lance-graph-planner"]
+  n78["lance-graph-thought-git"]
+  n26 --> n78
+  n48 --> n78
+  n52 --> n78
+  n78 --> n3
+  n78 --> n46
+  n78 --> n66
 ```

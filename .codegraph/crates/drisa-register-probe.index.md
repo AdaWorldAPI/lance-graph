@@ -110,10 +110,10 @@ Generated from Cargo manifests — extracted relationships only.
 ```mermaid
 flowchart LR
   n17["drisa-register-probe"]
-  n45["lance-graph-contract"]
-  n48["lance-graph-dt64"]
-  n56["lance-graph-mask-risc"]
-  n17 --> n45
-  n17 --> n48
-  n17 --> n56
+  n46["lance-graph-contract"]
+  n49["lance-graph-dt64"]
+  n57["lance-graph-mask-risc"]
+  n17 --> n46
+  n17 --> n49
+  n17 --> n57
 ```

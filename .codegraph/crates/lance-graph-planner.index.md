@@ -3,7 +3,7 @@
 crate: lance-graph-planner
 path: crates/lance-graph-planner
 workspace: member
-digest: 18abe192ca0762df
+digest: 619a50c05323b211
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
@@ -15,6 +15,8 @@ Generated; the code is the truth. See ../index.md.
 - dep cognitive-shader-driver dev — crates/lance-graph-planner/Cargo.toml:79 CONFIRMED
 - dep jc dev — crates/lance-graph-planner/Cargo.toml:97 CONFIRMED
 - dep lance-graph-contract normal — crates/lance-graph-planner/Cargo.toml:41 CONFIRMED
+- dep lance-graph-dt64 dev — crates/lance-graph-planner/Cargo.toml:105 CONFIRMED
+- dep lance-graph-xlog dev — crates/lance-graph-planner/Cargo.toml:104 CONFIRMED
 - dep p64-bridge normal — crates/lance-graph-planner/Cargo.toml:34 CONFIRMED
 - dep axum normal optional — crates/lance-graph-planner/Cargo.toml:44 CONFIRMED
 - dep ndarray normal — crates/lance-graph-planner/Cargo.toml:25 CONFIRMED
@@ -32,14 +34,14 @@ Generated; the code is the truth. See ../index.md.
 - rdep cognitive-shader-driver normal optional — crates/cognitive-shader-driver/Cargo.toml:248 CONFIRMED
 - rdep drf-focus-probe dev — crates/drf-focus-probe/Cargo.toml:27 CONFIRMED
 - rdep drf-focus-probe normal optional — crates/drf-focus-probe/Cargo.toml:20 CONFIRMED
-- rdep lance-graph dev — crates/lance-graph/Cargo.toml:181 CONFIRMED
-- rdep lance-graph normal optional — crates/lance-graph/Cargo.toml:93 CONFIRMED
+- rdep lance-graph dev — crates/lance-graph/Cargo.toml:190 CONFIRMED
+- rdep lance-graph normal optional — crates/lance-graph/Cargo.toml:98 CONFIRMED
 - rdep lance-graph-codegraph dev — crates/lance-graph-codegraph/Cargo.toml:26 CONFIRMED
-- rdep lance-graph-dir-sim normal optional — crates/lance-graph-dir-sim/Cargo.toml:54 CONFIRMED
+- rdep lance-graph-dir-sim normal optional — crates/lance-graph-dir-sim/Cargo.toml:59 CONFIRMED
 - rdep lance-graph-dt64-lance normal — crates/lance-graph-dt64-lance/Cargo.toml:29 CONFIRMED
 - rdep lance-graph-osint normal — crates/lance-graph-osint/Cargo.toml:11 CONFIRMED
 - rdep lance-graph-supervisor normal optional — crates/lance-graph-supervisor/Cargo.toml:18 CONFIRMED
-- rdep lance-graph-thought-git normal optional — crates/lance-graph-thought-git/Cargo.toml:23 CONFIRMED
+- rdep lance-graph-thought-git normal optional — crates/lance-graph-thought-git/Cargo.toml:26 CONFIRMED
 - rdep nnue-dr64-probe normal — crates/nnue-dr64-probe/Cargo.toml:25 CONFIRMED
 
 ## Public items
@@ -244,7 +246,7 @@ Generated; the code is the truth. See ../index.md.
 - type Palette [pub] — crates/lance-graph-planner/src/chain_admission.rs:29 CONFIRMED
 - const PALETTES [pub] — crates/lance-graph-planner/src/chain_admission.rs:36 CONFIRMED
 - const DISMECH_CLASSID [pub] — crates/lance-graph-planner/src/chain_admission.rs:40 CONFIRMED
-- truncated (1037 total), see symbols.tsv
+- truncated (1038 total), see symbols.tsv
 
 ## Imports from in-scope crates
 
@@ -290,10 +292,10 @@ Generated; the code is the truth. See ../index.md.
 - use causal_edge::PlasticityState cfg=test — crates/lance-graph-planner/src/nars/warrant.rs:353 CONFIRMED
 - use causal_edge::CausalEdge64 — crates/lance-graph-planner/src/pearl.rs:47 CONFIRMED
 - use causal_edge::CausalMask — crates/lance-graph-planner/src/pearl.rs:47 CONFIRMED
-- use causal_edge::edge::InferenceType cfg=test — crates/lance-graph-planner/src/pearl.rs:521 CONFIRMED
-- use causal_edge::layout::EPISTEMIC_MASK cfg=test — crates/lance-graph-planner/src/pearl.rs:522 CONFIRMED
-- use causal_edge::tables::NarsTables cfg=test — crates/lance-graph-planner/src/pearl.rs:523 CONFIRMED
-- use causal_edge::PlasticityState cfg=test — crates/lance-graph-planner/src/pearl.rs:524 CONFIRMED
+- use causal_edge::edge::InferenceType cfg=test — crates/lance-graph-planner/src/pearl.rs:538 CONFIRMED
+- use causal_edge::layout::EPISTEMIC_MASK cfg=test — crates/lance-graph-planner/src/pearl.rs:539 CONFIRMED
+- use causal_edge::tables::NarsTables cfg=test — crates/lance-graph-planner/src/pearl.rs:540 CONFIRMED
+- use causal_edge::PlasticityState cfg=test — crates/lance-graph-planner/src/pearl.rs:541 CONFIRMED
 ### jc
 - use jc::stats::binary_association cfg=test — crates/lance-graph-planner/src/cache/stage26_v3_parity.rs:356 CONFIRMED
 - use jc::reliability::spearman cfg=test — crates/lance-graph-planner/src/strategy/stage25_census.rs:364 CONFIRMED
@@ -360,7 +362,7 @@ CALL_GRAPH=ARTIFACT_MISSING
 
 ## Architecture
 
-- arch LaneBinding checked-by LaneBinding::check [CONFIRMED] validation=OK — crates/lance-graph-dt64/src/lane.rs:434 CONFIRMED
+- arch LaneBinding checked-by LaneBinding::check [CONFIRMED] validation=OK — crates/lance-graph-dt64/src/lane.rs:453 CONFIRMED
 
 Generated from Cargo manifests — extracted relationships only.
 
@@ -370,27 +372,27 @@ flowchart LR
   n3["causal-edge"]
   n7["cognitive-shader-driver"]
   n16["drf-focus-probe"]
-  n34["lance-graph"]
-  n45["lance-graph-contract"]
-  n47["lance-graph-dir-sim"]
-  n49["lance-graph-dt64-lance"]
-  n63["lance-graph-osint"]
-  n65["lance-graph-planner"]
-  n75["lance-graph-supervisor"]
-  n76["lance-graph-thought-git"]
-  n84["nnue-dr64-probe"]
-  n87["p64-bridge"]
-  n7 --> n65
-  n16 --> n65
-  n34 --> n65
-  n47 --> n65
-  n49 --> n65
-  n63 --> n65
-  n65 --> n2
-  n65 --> n3
-  n65 --> n45
-  n65 --> n87
-  n75 --> n65
-  n76 --> n65
-  n84 --> n65
+  n35["lance-graph"]
+  n46["lance-graph-contract"]
+  n48["lance-graph-dir-sim"]
+  n50["lance-graph-dt64-lance"]
+  n64["lance-graph-osint"]
+  n66["lance-graph-planner"]
+  n76["lance-graph-supervisor"]
+  n78["lance-graph-thought-git"]
+  n86["nnue-dr64-probe"]
+  n89["p64-bridge"]
+  n7 --> n66
+  n16 --> n66
+  n35 --> n66
+  n48 --> n66
+  n50 --> n66
+  n64 --> n66
+  n66 --> n2
+  n66 --> n3
+  n66 --> n46
+  n66 --> n89
+  n76 --> n66
+  n78 --> n66
+  n86 --> n66
 ```

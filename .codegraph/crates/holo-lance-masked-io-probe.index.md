@@ -40,5 +40,5 @@ Generated from Cargo manifests — extracted relationships only.
 
 ```mermaid
 flowchart LR
-  n30["holo-lance-masked-io-probe"]
+  n31["holo-lance-masked-io-probe"]
 ```

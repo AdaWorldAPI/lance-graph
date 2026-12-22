@@ -333,9 +333,9 @@ Generated from Cargo manifests — extracted relationships only.
 flowchart LR
   n3["causal-edge"]
   n12["deepnsm-v2"]
-  n37["lance-graph-arm-discovery"]
-  n45["lance-graph-contract"]
+  n38["lance-graph-arm-discovery"]
+  n46["lance-graph-contract"]
   n12 --> n3
-  n12 --> n37
-  n12 --> n45
+  n12 --> n38
+  n12 --> n46
 ```

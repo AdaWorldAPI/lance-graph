@@ -98,13 +98,13 @@ Generated from Cargo manifests — extracted relationships only.
 
 ```mermaid
 flowchart LR
-  n34["lance-graph"]
-  n38["lance-graph-benches"]
-  n46["lance-graph-cypher-quack"]
-  n56["lance-graph-mask-risc"]
-  n67["lance-graph-quack"]
-  n38 --> n46
-  n46 --> n34
-  n46 --> n56
-  n46 --> n67
+  n35["lance-graph"]
+  n39["lance-graph-benches"]
+  n47["lance-graph-cypher-quack"]
+  n57["lance-graph-mask-risc"]
+  n68["lance-graph-quack"]
+  n39 --> n47
+  n47 --> n35
+  n47 --> n57
+  n47 --> n68
 ```

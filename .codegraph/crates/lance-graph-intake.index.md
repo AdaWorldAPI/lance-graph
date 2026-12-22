@@ -3,7 +3,7 @@
 crate: lance-graph-intake
 path: crates/lance-graph-intake
 workspace: member
-digest: c75b4d317c9f2750
+digest: 2b76ef91a847fff3
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
@@ -19,7 +19,7 @@ Generated; the code is the truth. See ../index.md.
 
 ## Depended on by
 
-- rdep lance-graph-dt64-lance dev — crates/lance-graph-dt64-lance/Cargo.toml:39 CONFIRMED
+- rdep lance-graph-dt64-lance dev — crates/lance-graph-dt64-lance/Cargo.toml:47 CONFIRMED
 - rdep lance-graph-enrichment normal — crates/lance-graph-enrichment/Cargo.toml:14 CONFIRMED
 - rdep lance-graph-vector normal — crates/lance-graph-vector/Cargo.toml:12 CONFIRMED
 - rdep lance-graph-vrl dev — crates/lance-graph-vrl/Cargo.toml:33 CONFIRMED
@@ -52,49 +52,50 @@ Generated; the code is the truth. See ../index.md.
 - enum IntakeRefusal [pub] — crates/lance-graph-intake/src/lib.rs:80 CONFIRMED
 - enum Datum [pub] — crates/lance-graph-intake/src/lib.rs:181 CONFIRMED
 - struct Owner [pub] — crates/lance-graph-intake/src/lib.rs:295 CONFIRMED
-- struct IntakeView [pub] — crates/lance-graph-intake/src/lib.rs:450 CONFIRMED
-- struct AppendReport [pub] — crates/lance-graph-intake/src/lib.rs:501 CONFIRMED
-- struct SelectionRef [pub] — crates/lance-graph-intake/src/lib.rs:518 CONFIRMED
-- fn SelectionRef::len [pub] — crates/lance-graph-intake/src/lib.rs:526 CONFIRMED
-- fn SelectionRef::is_empty [pub] — crates/lance-graph-intake/src/lib.rs:530 CONFIRMED
-- struct TableWitness [pub] — crates/lance-graph-intake/src/lib.rs:536 CONFIRMED
-- struct Table [pub] — crates/lance-graph-intake/src/lib.rs:546 CONFIRMED
-- struct SourceProfile [pub] — crates/lance-graph-intake/src/lib.rs:575 CONFIRMED
-- fn SourceProfile::new [pub] — crates/lance-graph-intake/src/lib.rs:588 CONFIRMED
-- fn SourceProfile::class [pub] — crates/lance-graph-intake/src/lib.rs:638 CONFIRMED
-- fn SourceProfile::fields [pub] — crates/lance-graph-intake/src/lib.rs:643 CONFIRMED
-- fn SourceProfile::config [pub] — crates/lance-graph-intake/src/lib.rs:651 CONFIRMED
-- fn Table::from_rows [pub] — crates/lance-graph-intake/src/lib.rs:659 CONFIRMED
-- fn Table::from_rows_in [pub] — crates/lance-graph-intake/src/lib.rs:688 CONFIRMED
-- fn Table::shape [pub] — crates/lance-graph-intake/src/lib.rs:790 CONFIRMED
-- fn Table::name [pub] — crates/lance-graph-intake/src/lib.rs:794 CONFIRMED
-- fn Table::len [pub] — crates/lance-graph-intake/src/lib.rs:799 CONFIRMED
-- fn Table::is_empty [pub] — crates/lance-graph-intake/src/lib.rs:807 CONFIRMED
-- fn Table::rows_written [pub] — crates/lance-graph-intake/src/lib.rs:814 CONFIRMED
-- fn Table::predicate_runs [pub] — crates/lance-graph-intake/src/lib.rs:821 CONFIRMED
-- fn Table::validity_folds [pub] — crates/lance-graph-intake/src/lib.rs:829 CONFIRMED
-- fn Table::witness [pub] — crates/lance-graph-intake/src/lib.rs:838 CONFIRMED
-- fn Table::frame [pub] — crates/lance-graph-intake/src/lib.rs:851 CONFIRMED
-- fn Table::code_key_at [pub] — crates/lance-graph-intake/src/lib.rs:858 CONFIRMED
-- fn Table::code_for [pub] — crates/lance-graph-intake/src/lib.rs:874 CONFIRMED
-- fn Table::literal_code [pub(crate)] — crates/lance-graph-intake/src/lib.rs:887 CONFIRMED
-- fn Table::code_key [pub] — crates/lance-graph-intake/src/lib.rs:899 CONFIRMED
-- fn Table::select_all [pub] — crates/lance-graph-intake/src/lib.rs:970 CONFIRMED
-- fn Table::select_where [pub] — crates/lance-graph-intake/src/lib.rs:979 CONFIRMED
-- fn Table::count_where [pub] — crates/lance-graph-intake/src/lib.rs:992 CONFIRMED
-- fn Table::live_positions_for_keys [pub] — crates/lance-graph-intake/src/lib.rs:1092 CONFIRMED
-- fn Table::rows_for_keys [pub] — crates/lance-graph-intake/src/lib.rs:1105 CONFIRMED
-- fn Table::select_ref [pub] — crates/lance-graph-intake/src/lib.rs:1152 CONFIRMED
-- fn Table::select_keys_ref [pub] — crates/lance-graph-intake/src/lib.rs:1169 CONFIRMED
-- fn Table::rows_of [pub] — crates/lance-graph-intake/src/lib.rs:1190 CONFIRMED
-- fn Table::count_of [pub] — crates/lance-graph-intake/src/lib.rs:1198 CONFIRMED
-- fn Table::delete_key [pub] — crates/lance-graph-intake/src/lib.rs:1232 CONFIRMED
-- fn Table::left_join [pub] — crates/lance-graph-intake/src/lib.rs:1244 CONFIRMED
-- fn Table::observe [pub] — crates/lance-graph-intake/src/lib.rs:1322 CONFIRMED
-- fn Table::key_name [pub] — crates/lance-graph-intake/src/lib.rs:1355 CONFIRMED
-- fn Table::append [pub] — crates/lance-graph-intake/src/lib.rs:1368 CONFIRMED
-- fn Table::append_values [pub] — crates/lance-graph-intake/src/lib.rs:1380 CONFIRMED
-- fn Table::check_values [pub] — crates/lance-graph-intake/src/lib.rs:1399 CONFIRMED
+- struct IntakeView [pub] — crates/lance-graph-intake/src/lib.rs:447 CONFIRMED
+- struct AppendReport [pub] — crates/lance-graph-intake/src/lib.rs:498 CONFIRMED
+- struct SelectionRef [pub] — crates/lance-graph-intake/src/lib.rs:515 CONFIRMED
+- fn SelectionRef::len [pub] — crates/lance-graph-intake/src/lib.rs:523 CONFIRMED
+- fn SelectionRef::is_empty [pub] — crates/lance-graph-intake/src/lib.rs:527 CONFIRMED
+- struct TableWitness [pub] — crates/lance-graph-intake/src/lib.rs:533 CONFIRMED
+- struct Table [pub] — crates/lance-graph-intake/src/lib.rs:543 CONFIRMED
+- struct SourceProfile [pub] — crates/lance-graph-intake/src/lib.rs:572 CONFIRMED
+- fn SourceProfile::new [pub] — crates/lance-graph-intake/src/lib.rs:585 CONFIRMED
+- fn SourceProfile::class [pub] — crates/lance-graph-intake/src/lib.rs:635 CONFIRMED
+- fn SourceProfile::fields [pub] — crates/lance-graph-intake/src/lib.rs:640 CONFIRMED
+- fn SourceProfile::config [pub] — crates/lance-graph-intake/src/lib.rs:648 CONFIRMED
+- fn Table::from_rows [pub] — crates/lance-graph-intake/src/lib.rs:656 CONFIRMED
+- fn Table::from_rows_in [pub] — crates/lance-graph-intake/src/lib.rs:685 CONFIRMED
+- fn Table::shape [pub] — crates/lance-graph-intake/src/lib.rs:787 CONFIRMED
+- fn Table::name [pub] — crates/lance-graph-intake/src/lib.rs:791 CONFIRMED
+- fn Table::len [pub] — crates/lance-graph-intake/src/lib.rs:796 CONFIRMED
+- fn Table::is_empty [pub] — crates/lance-graph-intake/src/lib.rs:804 CONFIRMED
+- fn Table::rows_written [pub] — crates/lance-graph-intake/src/lib.rs:811 CONFIRMED
+- fn Table::predicate_runs [pub] — crates/lance-graph-intake/src/lib.rs:818 CONFIRMED
+- fn Table::validity_folds [pub] — crates/lance-graph-intake/src/lib.rs:826 CONFIRMED
+- fn Table::witness [pub] — crates/lance-graph-intake/src/lib.rs:835 CONFIRMED
+- fn Table::frame [pub] — crates/lance-graph-intake/src/lib.rs:848 CONFIRMED
+- fn Table::code_key_at [pub] — crates/lance-graph-intake/src/lib.rs:855 CONFIRMED
+- fn Table::code_for [pub] — crates/lance-graph-intake/src/lib.rs:871 CONFIRMED
+- fn Table::literal_code [pub(crate)] — crates/lance-graph-intake/src/lib.rs:884 CONFIRMED
+- fn Table::code_key [pub] — crates/lance-graph-intake/src/lib.rs:896 CONFIRMED
+- fn Table::select_all [pub] — crates/lance-graph-intake/src/lib.rs:967 CONFIRMED
+- fn Table::select_where [pub] — crates/lance-graph-intake/src/lib.rs:976 CONFIRMED
+- fn Table::count_where [pub] — crates/lance-graph-intake/src/lib.rs:989 CONFIRMED
+- fn Table::live_positions_for_keys [pub] — crates/lance-graph-intake/src/lib.rs:1100 CONFIRMED
+- fn Table::live_positions_or [pub] — crates/lance-graph-intake/src/lib.rs:1114 CONFIRMED
+- fn Table::rows_for_keys [pub] — crates/lance-graph-intake/src/lib.rs:1130 CONFIRMED
+- fn Table::select_ref [pub] — crates/lance-graph-intake/src/lib.rs:1177 CONFIRMED
+- fn Table::select_keys_ref [pub] — crates/lance-graph-intake/src/lib.rs:1194 CONFIRMED
+- fn Table::rows_of [pub] — crates/lance-graph-intake/src/lib.rs:1215 CONFIRMED
+- fn Table::count_of [pub] — crates/lance-graph-intake/src/lib.rs:1223 CONFIRMED
+- fn Table::delete_key [pub] — crates/lance-graph-intake/src/lib.rs:1257 CONFIRMED
+- fn Table::left_join [pub] — crates/lance-graph-intake/src/lib.rs:1269 CONFIRMED
+- fn Table::observe [pub] — crates/lance-graph-intake/src/lib.rs:1347 CONFIRMED
+- fn Table::key_name [pub] — crates/lance-graph-intake/src/lib.rs:1380 CONFIRMED
+- fn Table::append [pub] — crates/lance-graph-intake/src/lib.rs:1393 CONFIRMED
+- fn Table::append_values [pub] — crates/lance-graph-intake/src/lib.rs:1405 CONFIRMED
+- fn Table::check_values [pub] — crates/lance-graph-intake/src/lib.rs:1424 CONFIRMED
 - fn write_selection [pub] — crates/lance-graph-intake/src/pg.rs:25 CONFIRMED
 
 ## Imports from in-scope crates
@@ -138,6 +139,7 @@ Generated; the code is the truth. See ../index.md.
 - use lance_graph_dt64::dr::TileId — crates/lance-graph-intake/src/lib.rs:58 CONFIRMED
 - use lance_graph_dt64::dr::ValueKey — crates/lance-graph-intake/src/lib.rs:58 CONFIRMED
 - use lance_graph_dt64::dr::Width — crates/lance-graph-intake/src/lib.rs:58 CONFIRMED
+- use lance_graph_dt64::BasisDigest — crates/lance-graph-intake/src/lib.rs:61 CONFIRMED
 - use lance_graph_dt64::BindStore — crates/lance-graph-intake/src/lib.rs:61 CONFIRMED
 - use lance_graph_dt64::ClassSchema — crates/lance-graph-intake/src/lib.rs:61 CONFIRMED
 - use lance_graph_dt64::CoordSpace — crates/lance-graph-intake/src/lib.rs:61 CONFIRMED
@@ -145,7 +147,7 @@ Generated; the code is the truth. See ../index.md.
 - use lance_graph_dt64::LaneAddr — crates/lance-graph-intake/src/lib.rs:61 CONFIRMED
 - use lance_graph_dt64::LaneBinding — crates/lance-graph-intake/src/lib.rs:61 CONFIRMED
 - use lance_graph_dt64::LaneRefusal — crates/lance-graph-intake/src/lib.rs:61 CONFIRMED
-- use lance_graph_dt64::LaneRequest — crates/lance-graph-intake/src/lib.rs:61 CONFIRMED
+- use lance_graph_dt64::LaneRequest — crates/lance-graph-intake/src/lib.rs:62 CONFIRMED
 - use lance_graph_dt64::LaneSource — crates/lance-graph-intake/src/lib.rs:62 CONFIRMED
 - use lance_graph_dt64::PresenceSource — crates/lance-graph-intake/src/lib.rs:62 CONFIRMED
 - use lance_graph_dt64::RouteAt — crates/lance-graph-intake/src/lib.rs:62 CONFIRMED
@@ -195,19 +197,19 @@ Generated from Cargo manifests — extracted relationships only.
 
 ```mermaid
 flowchart LR
-  n45["lance-graph-contract"]
-  n48["lance-graph-dt64"]
-  n50["lance-graph-enrichment"]
-  n53["lance-graph-intake"]
-  n56["lance-graph-mask-risc"]
-  n64["lance-graph-pg-row"]
-  n67["lance-graph-quack"]
-  n78["lance-graph-vector"]
-  n50 --> n53
-  n53 --> n45
-  n53 --> n48
-  n53 --> n56
-  n53 --> n64
-  n53 --> n67
-  n78 --> n53
+  n46["lance-graph-contract"]
+  n49["lance-graph-dt64"]
+  n51["lance-graph-enrichment"]
+  n55["lance-graph-intake"]
+  n57["lance-graph-mask-risc"]
+  n65["lance-graph-pg-row"]
+  n68["lance-graph-quack"]
+  n80["lance-graph-vector"]
+  n51 --> n55
+  n55 --> n46
+  n55 --> n49
+  n55 --> n57
+  n55 --> n65
+  n55 --> n68
+  n80 --> n55
 ```

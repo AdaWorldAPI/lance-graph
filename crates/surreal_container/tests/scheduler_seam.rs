@@ -12,7 +12,6 @@
 
 use lance_graph_contract::kanban::{ExecTarget, KanbanColumn, LIBET_COMMIT_WINDOW_US};
 use lance_graph_contract::scheduler::{DatasetVersion, NextPhaseScheduler, VersionScheduler};
-use lance_graph_contract::soa_view::MailboxSoaView;
 use surreal_container::view::SurrealMailboxView;
 
 /// One empty-column view at `phase` (the scheduler reads only `phase()` +

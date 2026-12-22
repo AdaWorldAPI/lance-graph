@@ -18,6 +18,7 @@ struct Counting;
 thread_local! {
     static BYTES: Cell<u64> = const { Cell::new(0) };
 }
+// SAFETY: forwards to `System` unchanged; the counter is a const thread-local that never allocates.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
         BYTES.with(|b| b.set(b.get() + l.size() as u64));

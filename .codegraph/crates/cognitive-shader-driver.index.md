@@ -3,7 +3,7 @@
 crate: cognitive-shader-driver
 path: crates/cognitive-shader-driver
 workspace: member
-digest: bf588eb890240ea3
+digest: 65db12209312463b
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
@@ -34,7 +34,6 @@ Generated; the code is the truth. See ../index.md.
 
 ## Depended on by
 
-- rdep lance-graph-mailbox-lanes normal — crates/lance-graph-mailbox-lanes/Cargo.toml:10 CONFIRMED
 - rdep lance-graph-planner dev — crates/lance-graph-planner/Cargo.toml:79 CONFIRMED
 - rdep lance-graph-supervisor dev — crates/lance-graph-supervisor/Cargo.toml:62 CONFIRMED
 - rdep virtual-address-lab dev — crates/virtual-address-lab/Cargo.toml:22 CONFIRMED
@@ -176,18 +175,18 @@ Generated; the code is the truth. See ../index.md.
 - fn ShaderDriver::ontology [pub] — crates/cognitive-shader-driver/src/driver.rs:213 CONFIRMED
 - fn ShaderDriver::planes [pub] — crates/cognitive-shader-driver/src/driver.rs:224 CONFIRMED
 - fn ShaderDriver::update_planes [pub] — crates/cognitive-shader-driver/src/driver.rs:235 CONFIRMED
-- fn alpha_front_to_back_composite [pub] — crates/cognitive-shader-driver/src/driver.rs:794 CONFIRMED
-- struct CognitiveShaderBuilder [pub] — crates/cognitive-shader-driver/src/driver.rs:885 CONFIRMED
-- fn CognitiveShaderBuilder::new [pub] — crates/cognitive-shader-driver/src/driver.rs:899 CONFIRMED
-- fn CognitiveShaderBuilder::bindspace [pub] — crates/cognitive-shader-driver/src/driver.rs:914 CONFIRMED
-- fn CognitiveShaderBuilder::semiring [pub] — crates/cognitive-shader-driver/src/driver.rs:919 CONFIRMED
-- fn CognitiveShaderBuilder::planes [pub] — crates/cognitive-shader-driver/src/driver.rs:924 CONFIRMED
-- fn CognitiveShaderBuilder::default_style [pub] — crates/cognitive-shader-driver/src/driver.rs:929 CONFIRMED
-- fn CognitiveShaderBuilder::nars_tables [pub] — crates/cognitive-shader-driver/src/driver.rs:935 CONFIRMED
-- fn CognitiveShaderBuilder::ontology [pub] — crates/cognitive-shader-driver/src/driver.rs:943 CONFIRMED
-- fn CognitiveShaderBuilder::with_mailbox [pub] cfg=feature="mailbox-thoughtspace" — crates/cognitive-shader-driver/src/driver.rs:951 CONFIRMED
-- fn CognitiveShaderBuilder::select_mailbox [pub] cfg=feature="mailbox-thoughtspace" — crates/cognitive-shader-driver/src/driver.rs:959 CONFIRMED
-- fn CognitiveShaderBuilder::build [pub] — crates/cognitive-shader-driver/src/driver.rs:971 CONFIRMED
+- fn alpha_front_to_back_composite [pub] — crates/cognitive-shader-driver/src/driver.rs:797 CONFIRMED
+- struct CognitiveShaderBuilder [pub] — crates/cognitive-shader-driver/src/driver.rs:888 CONFIRMED
+- fn CognitiveShaderBuilder::new [pub] — crates/cognitive-shader-driver/src/driver.rs:902 CONFIRMED
+- fn CognitiveShaderBuilder::bindspace [pub] — crates/cognitive-shader-driver/src/driver.rs:917 CONFIRMED
+- fn CognitiveShaderBuilder::semiring [pub] — crates/cognitive-shader-driver/src/driver.rs:922 CONFIRMED
+- fn CognitiveShaderBuilder::planes [pub] — crates/cognitive-shader-driver/src/driver.rs:927 CONFIRMED
+- fn CognitiveShaderBuilder::default_style [pub] — crates/cognitive-shader-driver/src/driver.rs:932 CONFIRMED
+- fn CognitiveShaderBuilder::nars_tables [pub] — crates/cognitive-shader-driver/src/driver.rs:938 CONFIRMED
+- fn CognitiveShaderBuilder::ontology [pub] — crates/cognitive-shader-driver/src/driver.rs:946 CONFIRMED
+- fn CognitiveShaderBuilder::with_mailbox [pub] cfg=feature="mailbox-thoughtspace" — crates/cognitive-shader-driver/src/driver.rs:954 CONFIRMED
+- fn CognitiveShaderBuilder::select_mailbox [pub] cfg=feature="mailbox-thoughtspace" — crates/cognitive-shader-driver/src/driver.rs:962 CONFIRMED
+- fn CognitiveShaderBuilder::build [pub] — crates/cognitive-shader-driver/src/driver.rs:974 CONFIRMED
 - fn lift_emitted [pub] — crates/cognitive-shader-driver/src/edge_v3_compare.rs:53 CONFIRMED
 - fn thinking_preserved [pub] — crates/cognitive-shader-driver/src/edge_v3_compare.rs:64 CONFIRMED
 - fn ingest_codebook_indices [pub] — crates/cognitive-shader-driver/src/engine_bridge.rs:59 CONFIRMED
@@ -253,8 +252,8 @@ Generated; the code is the truth. See ../index.md.
 - use bgz17::palette::Palette — crates/cognitive-shader-driver/src/bin/serve.rs:13 CONFIRMED
 - use bgz17::palette_semiring::PaletteSemiring — crates/cognitive-shader-driver/src/bin/serve.rs:14 CONFIRMED
 - use bgz17::palette_semiring::PaletteSemiring — crates/cognitive-shader-driver/src/driver.rs:30 CONFIRMED
-- use bgz17::base17::Base17 cfg=test — crates/cognitive-shader-driver/src/driver.rs:1201 CONFIRMED
-- use bgz17::palette::Palette cfg=test — crates/cognitive-shader-driver/src/driver.rs:1202 CONFIRMED
+- use bgz17::base17::Base17 cfg=test — crates/cognitive-shader-driver/src/driver.rs:1204 CONFIRMED
+- use bgz17::palette::Palette cfg=test — crates/cognitive-shader-driver/src/driver.rs:1205 CONFIRMED
 ### causal-edge
 - use causal_edge::edge::CausalEdge64 — crates/cognitive-shader-driver/src/backing.rs:43 CONFIRMED
 - use causal_edge::edge::CausalEdge64 — crates/cognitive-shader-driver/src/driver.rs:31 CONFIRMED
@@ -347,7 +346,7 @@ Generated; the code is the truth. See ../index.md.
 - use lance_graph_contract::recipe_kernels::ThoughtCtx — crates/cognitive-shader-driver/src/driver.rs:48 CONFIRMED
 - use lance_graph_contract::thinking::ThinkingStyle — crates/cognitive-shader-driver/src/driver.rs:49 CONFIRMED
 - use lance_graph_contract::collapse_gate::MailboxId cfg=feature="mailbox-thoughtspace" — crates/cognitive-shader-driver/src/driver.rs:58 CONFIRMED
-- use lance_graph_contract::cognitive_shader::MetaWord cfg=test — crates/cognitive-shader-driver/src/driver.rs:1203 CONFIRMED
+- use lance_graph_contract::cognitive_shader::MetaWord cfg=test — crates/cognitive-shader-driver/src/driver.rs:1206 CONFIRMED
 ### lance-graph-ontology
 ### lance-graph-planner
 ### p64-bridge
@@ -371,19 +370,17 @@ flowchart LR
   n3["causal-edge"]
   n7["cognitive-shader-driver"]
   n11["deepnsm"]
-  n45["lance-graph-contract"]
-  n55["lance-graph-mailbox-lanes"]
-  n62["lance-graph-ontology"]
-  n65["lance-graph-planner"]
-  n87["p64-bridge"]
-  n104["thinking-engine"]
+  n46["lance-graph-contract"]
+  n63["lance-graph-ontology"]
+  n66["lance-graph-planner"]
+  n89["p64-bridge"]
+  n107["thinking-engine"]
   n7 --> n2
   n7 --> n3
   n7 --> n11
-  n7 --> n45
-  n7 --> n62
-  n7 --> n65
-  n7 --> n87
-  n7 --> n104
-  n55 --> n7
+  n7 --> n46
+  n7 --> n63
+  n7 --> n66
+  n7 --> n89
+  n7 --> n107
 ```

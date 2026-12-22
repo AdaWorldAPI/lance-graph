@@ -59,11 +59,11 @@ Generated from Cargo manifests — extracted relationships only.
 
 ```mermaid
 flowchart LR
-  n29["holo-h14d-probe"]
-  n56["lance-graph-mask-risc"]
-  n68["lance-graph-r2il"]
-  n70["lance-graph-relalg"]
-  n29 --> n56
-  n29 --> n68
-  n29 --> n70
+  n30["holo-h14d-probe"]
+  n57["lance-graph-mask-risc"]
+  n69["lance-graph-r2il"]
+  n71["lance-graph-relalg"]
+  n30 --> n57
+  n30 --> n69
+  n30 --> n71
 ```

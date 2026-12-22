@@ -3,7 +3,7 @@
 crate: soa64-u64-lab
 path: crates/soa64-u64-lab
 workspace: excluded
-digest: 16ae99e98ac8a815
+digest: 026c4ba4fa05da13
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
@@ -74,11 +74,11 @@ Generated; the code is the truth. See ../index.md.
 - struct World [pub] — crates/soa64-u64-lab/src/socket.rs:71 CONFIRMED
 - fn World::new [pub] — crates/soa64-u64-lab/src/socket.rs:78 CONFIRMED
 - struct U64Source [pub] — crates/soa64-u64-lab/src/socket.rs:113 CONFIRMED
-- fn U64Source<'a>::new [pub] — crates/soa64-u64-lab/src/socket.rs:125 CONFIRMED
-- fn bind_demanded [pub] — crates/soa64-u64-lab/src/socket.rs:176 CONFIRMED
-- fn sum_where_via_socket [pub] — crates/soa64-u64-lab/src/socket.rs:201 CONFIRMED
-- fn fold_via_socket [pub] — crates/soa64-u64-lab/src/socket.rs:219 CONFIRMED
-- fn reordered_b [pub] — crates/soa64-u64-lab/src/socket.rs:239 CONFIRMED
+- fn U64Source<'a>::new [pub] — crates/soa64-u64-lab/src/socket.rs:127 CONFIRMED
+- fn bind_demanded [pub] — crates/soa64-u64-lab/src/socket.rs:177 CONFIRMED
+- fn sum_where_via_socket [pub] — crates/soa64-u64-lab/src/socket.rs:202 CONFIRMED
+- fn fold_via_socket [pub] — crates/soa64-u64-lab/src/socket.rs:220 CONFIRMED
+- fn reordered_b [pub] — crates/soa64-u64-lab/src/socket.rs:240 CONFIRMED
 
 ## Imports from in-scope crates
 
@@ -94,6 +94,7 @@ Generated; the code is the truth. See ../index.md.
 - use lance_graph_dt64::dr::Frame — crates/soa64-u64-lab/src/socket.rs:12 CONFIRMED
 - use lance_graph_dt64::dr::FrameStore — crates/soa64-u64-lab/src/socket.rs:12 CONFIRMED
 - use lance_graph_dt64::dr::Scope — crates/soa64-u64-lab/src/socket.rs:12 CONFIRMED
+- use lance_graph_dt64::BasisDigest — crates/soa64-u64-lab/src/socket.rs:14 CONFIRMED
 - use lance_graph_dt64::BindStore — crates/soa64-u64-lab/src/socket.rs:14 CONFIRMED
 - use lance_graph_dt64::ClassSchema — crates/soa64-u64-lab/src/socket.rs:14 CONFIRMED
 - use lance_graph_dt64::CoordSpace — crates/soa64-u64-lab/src/socket.rs:14 CONFIRMED
@@ -101,7 +102,7 @@ Generated; the code is the truth. See ../index.md.
 - use lance_graph_dt64::LaneAddr — crates/soa64-u64-lab/src/socket.rs:14 CONFIRMED
 - use lance_graph_dt64::LaneBinding — crates/soa64-u64-lab/src/socket.rs:14 CONFIRMED
 - use lance_graph_dt64::LaneRefusal — crates/soa64-u64-lab/src/socket.rs:14 CONFIRMED
-- use lance_graph_dt64::LaneRequest — crates/soa64-u64-lab/src/socket.rs:14 CONFIRMED
+- use lance_graph_dt64::LaneRequest — crates/soa64-u64-lab/src/socket.rs:15 CONFIRMED
 - use lance_graph_dt64::LaneSource — crates/soa64-u64-lab/src/socket.rs:15 CONFIRMED
 - use lance_graph_dt64::RouteAt — crates/soa64-u64-lab/src/socket.rs:15 CONFIRMED
 - use lance_graph_dt64::SchemaRev — crates/soa64-u64-lab/src/socket.rs:15 CONFIRMED
@@ -119,9 +120,9 @@ Generated from Cargo manifests — extracted relationships only.
 
 ```mermaid
 flowchart LR
-  n45["lance-graph-contract"]
-  n48["lance-graph-dt64"]
-  n99["soa64-u64-lab"]
-  n99 --> n45
-  n99 --> n48
+  n46["lance-graph-contract"]
+  n49["lance-graph-dt64"]
+  n102["soa64-u64-lab"]
+  n102 --> n46
+  n102 --> n49
 ```

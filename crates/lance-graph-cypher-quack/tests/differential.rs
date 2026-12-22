@@ -490,3 +490,38 @@ fn distinct_target_needs_the_declared_order() {
     );
     assert!(matches!(r, Err(Refusal::Layout(_))), "{r:?}");
 }
+
+/// Query text is user input: a number outside its range is a typed refusal,
+/// never a panic and never a silently different query.
+#[test]
+fn out_of_range_numbers_are_unparsed_not_a_panic() {
+    let g = dag();
+    for q in [
+        "MATCH (n:Person) WHERE n.age = 99999999999999999999 RETURN count(*)",
+        "MATCH (n:Person) WHERE n.age > -99999999999999999999 RETURN count(*)",
+        "MATCH (n:Person) RETURN count(*) LIMIT 99999999999999999999",
+        "MATCH (n:Person) RETURN count(*) LIMIT -1",
+        "MATCH (n:Person) RETURN count(*) SKIP -1",
+    ] {
+        let r = quack(&g, q);
+        assert!(matches!(r, Err(Refusal::Unparsed(_))), "{q}: {r:?}");
+    }
+    // the i64 limit itself parses; the i32 lane then refuses the value
+    let q = "MATCH (n:Person) WHERE n.age = -9223372036854775808 RETURN count(*)";
+    let r = quack(&g, q);
+    assert!(matches!(r, Err(Refusal::Value(_))), "{q}: {r:?}");
+}
+
+/// A variable whose name starts like `null`, `true` or `false` is a variable.
+#[test]
+fn names_that_start_like_a_literal_are_names() {
+    let g = dag(); // ages 30, 40, 50, 60, 70
+    for var in ["nullable", "trueValue", "falsehood"] {
+        for q in [
+            format!("MATCH ({var}:Person) WHERE {var}.age > 50 RETURN count(*)"),
+            format!("MATCH ({var}:Person) WHERE 50 < {var}.age RETURN count({var})"),
+        ] {
+            assert_eq!(quack(&g, &q).map(|a| a.0), Ok(Answer::Int(2)), "{q}");
+        }
+    }
+}

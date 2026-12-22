@@ -3,7 +3,7 @@
 crate: dr-isa-stream-lab
 path: crates/dr-isa-stream-lab
 workspace: excluded
-digest: c2269859048b4020
+digest: 91472fdbb534da71
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
@@ -27,11 +27,13 @@ Generated; the code is the truth. See ../index.md.
 - const SPACE_OTHER [pub] — crates/dr-isa-stream-lab/src/bind.rs:25 CONFIRMED
 - const FIELDS [pub] — crates/dr-isa-stream-lab/src/bind.rs:30 CONFIRMED
 - struct View [pub] — crates/dr-isa-stream-lab/src/bind.rs:33 CONFIRMED
-- struct World [pub] — crates/dr-isa-stream-lab/src/bind.rs:52 CONFIRMED
-- fn World::new [pub] — crates/dr-isa-stream-lab/src/bind.rs:59 CONFIRMED
-- fn World::with_fields [pub] — crates/dr-isa-stream-lab/src/bind.rs:65 CONFIRMED
-- fn World::with_extent [pub] — crates/dr-isa-stream-lab/src/bind.rs:71 CONFIRMED
-- fn World::bind [pub] — crates/dr-isa-stream-lab/src/bind.rs:103 CONFIRMED
+- fn lab_basis [pub] — crates/dr-isa-stream-lab/src/bind.rs:64 CONFIRMED
+- struct World [pub] — crates/dr-isa-stream-lab/src/bind.rs:69 CONFIRMED
+- fn World::basis [pub] — crates/dr-isa-stream-lab/src/bind.rs:77 CONFIRMED
+- fn World::new [pub] — crates/dr-isa-stream-lab/src/bind.rs:82 CONFIRMED
+- fn World::with_fields [pub] — crates/dr-isa-stream-lab/src/bind.rs:88 CONFIRMED
+- fn World::with_extent [pub] — crates/dr-isa-stream-lab/src/bind.rs:94 CONFIRMED
+- fn World::bind [pub] — crates/dr-isa-stream-lab/src/bind.rs:122 CONFIRMED
 - const TILE [pub] — crates/dr-isa-stream-lab/src/cube.rs:15 CONFIRMED
 - fn tile [pub] — crates/dr-isa-stream-lab/src/cube.rs:18 CONFIRMED
 - fn slot [pub] — crates/dr-isa-stream-lab/src/cube.rs:23 CONFIRMED
@@ -60,20 +62,20 @@ Generated; the code is the truth. See ../index.md.
 - fn OrderedSource::reorder [pub] — crates/dr-isa-stream-lab/src/g2l.rs:97 CONFIRMED
 - fn OrderedSource::reorder_lanes_only [pub] — crates/dr-isa-stream-lab/src/g2l.rs:106 CONFIRMED
 - fn OrderedSource::socket [pub] — crates/dr-isa-stream-lab/src/g2l.rs:142 CONFIRMED
-- fn OrderedSource::lookups [pub] — crates/dr-isa-stream-lab/src/g2l.rs:153 CONFIRMED
-- fn OrderedSource::coordinates [pub] — crates/dr-isa-stream-lab/src/g2l.rs:163 CONFIRMED
-- fn OrderedSource::len [pub] — crates/dr-isa-stream-lab/src/g2l.rs:168 CONFIRMED
-- fn OrderedSource::is_empty [pub] — crates/dr-isa-stream-lab/src/g2l.rs:173 CONFIRMED
-- enum G2lRefusal [pub] — crates/dr-isa-stream-lab/src/g2l.rs:180 CONFIRMED
-- struct Translation [pub] — crates/dr-isa-stream-lab/src/g2l.rs:200 CONFIRMED
-- fn Translation::selection [pub] — crates/dr-isa-stream-lab/src/g2l.rs:212 CONFIRMED
-- fn Translation::lookups [pub] — crates/dr-isa-stream-lab/src/g2l.rs:217 CONFIRMED
-- fn Translation::check [pub] — crates/dr-isa-stream-lab/src/g2l.rs:223 CONFIRMED
-- fn translate [pub] — crates/dr-isa-stream-lab/src/g2l.rs:243 CONFIRMED
-- struct TranslatedB [pub] — crates/dr-isa-stream-lab/src/g2l.rs:280 CONFIRMED
-- fn TranslatedB<'a,T>::new [pub] — crates/dr-isa-stream-lab/src/g2l.rs:294 CONFIRMED
-- fn TranslatedB<'a,T>::reads [pub] — crates/dr-isa-stream-lab/src/g2l.rs:317 CONFIRMED
-- fn TranslatedB<'a,T>::admission_reads [pub] — crates/dr-isa-stream-lab/src/g2l.rs:324 CONFIRMED
+- fn OrderedSource::lookups [pub] — crates/dr-isa-stream-lab/src/g2l.rs:154 CONFIRMED
+- fn OrderedSource::coordinates [pub] — crates/dr-isa-stream-lab/src/g2l.rs:164 CONFIRMED
+- fn OrderedSource::len [pub] — crates/dr-isa-stream-lab/src/g2l.rs:169 CONFIRMED
+- fn OrderedSource::is_empty [pub] — crates/dr-isa-stream-lab/src/g2l.rs:174 CONFIRMED
+- enum G2lRefusal [pub] — crates/dr-isa-stream-lab/src/g2l.rs:181 CONFIRMED
+- struct Translation [pub] — crates/dr-isa-stream-lab/src/g2l.rs:201 CONFIRMED
+- fn Translation::selection [pub] — crates/dr-isa-stream-lab/src/g2l.rs:213 CONFIRMED
+- fn Translation::lookups [pub] — crates/dr-isa-stream-lab/src/g2l.rs:218 CONFIRMED
+- fn Translation::check [pub] — crates/dr-isa-stream-lab/src/g2l.rs:224 CONFIRMED
+- fn translate [pub] — crates/dr-isa-stream-lab/src/g2l.rs:244 CONFIRMED
+- struct TranslatedB [pub] — crates/dr-isa-stream-lab/src/g2l.rs:281 CONFIRMED
+- fn TranslatedB<'a,T>::new [pub] — crates/dr-isa-stream-lab/src/g2l.rs:295 CONFIRMED
+- fn TranslatedB<'a,T>::reads [pub] — crates/dr-isa-stream-lab/src/g2l.rs:318 CONFIRMED
+- fn TranslatedB<'a,T>::admission_reads [pub] — crates/dr-isa-stream-lab/src/g2l.rs:325 CONFIRMED
 - const ONE [pub(crate)] — crates/dr-isa-stream-lab/src/gemm.rs:26 CONFIRMED
 - enum Mode [pub] — crates/dr-isa-stream-lab/src/gemm.rs:30 CONFIRMED
 - enum DirectRefusal [pub] — crates/dr-isa-stream-lab/src/gemm.rs:39 CONFIRMED
@@ -86,37 +88,37 @@ Generated; the code is the truth. See ../index.md.
 - fn SelectionB::stage [pub] — crates/dr-isa-stream-lab/src/gemm.rs:243 CONFIRMED
 - fn SelectionB::bytes [pub] — crates/dr-isa-stream-lab/src/gemm.rs:265 CONFIRMED
 - fn sums_whole [pub] — crates/dr-isa-stream-lab/src/gemm.rs:274 CONFIRMED
-- const K_STEP [pub] — crates/dr-isa-stream-lab/src/int8.rs:39 CONFIRMED
-- fn a_u8 [pub] — crates/dr-isa-stream-lab/src/int8.rs:43 CONFIRMED
-- fn b_i8 [pub] — crates/dr-isa-stream-lab/src/int8.rs:48 CONFIRMED
-- struct U8Lane [pub] — crates/dr-isa-stream-lab/src/int8.rs:54 CONFIRMED
-- fn U8Lane<'a>::values [pub] — crates/dr-isa-stream-lab/src/int8.rs:63 CONFIRMED
-- struct U8Lanes [pub] — crates/dr-isa-stream-lab/src/int8.rs:71 CONFIRMED
-- fn U8Lanes::slab_in_order [pub] — crates/dr-isa-stream-lab/src/int8.rs:80 CONFIRMED
-- fn U8Lanes::from_fn [pub] — crates/dr-isa-stream-lab/src/int8.rs:85 CONFIRMED
-- fn U8Lanes::frames [pub] — crates/dr-isa-stream-lab/src/int8.rs:106 CONFIRMED
-- fn U8Lanes::frames_mut [pub] — crates/dr-isa-stream-lab/src/int8.rs:111 CONFIRMED
-- fn U8Lanes::rewrite [pub] — crates/dr-isa-stream-lab/src/int8.rs:117 CONFIRMED
-- fn U8Lanes::row [pub] — crates/dr-isa-stream-lab/src/int8.rs:127 CONFIRMED
-- struct U8Socket [pub] — crates/dr-isa-stream-lab/src/int8.rs:138 CONFIRMED
-- fn U8Socket<'a>::in_order [pub] — crates/dr-isa-stream-lab/src/int8.rs:148 CONFIRMED
-- struct U8Lanes64 [pub] — crates/dr-isa-stream-lab/src/int8.rs:197 CONFIRMED
-- fn U8Lanes64<'s>::lanes [pub] — crates/dr-isa-stream-lab/src/int8.rs:206 CONFIRMED
-- fn resolve [pub] — crates/dr-isa-stream-lab/src/int8.rs:215 CONFIRMED
-- struct Int8Report [pub] — crates/dr-isa-stream-lab/src/int8.rs:259 CONFIRMED
-- fn stage_a [pub] — crates/dr-isa-stream-lab/src/int8.rs:274 CONFIRMED
-- fn stage_a_per_value [pub] — crates/dr-isa-stream-lab/src/int8.rs:297 CONFIRMED
-- fn b_operand [pub] — crates/dr-isa-stream-lab/src/int8.rs:317 CONFIRMED
-- fn stage_b [pub] — crates/dr-isa-stream-lab/src/int8.rs:335 CONFIRMED
-- fn gemm [pub] — crates/dr-isa-stream-lab/src/int8.rs:349 CONFIRMED
-- fn staged [pub] — crates/dr-isa-stream-lab/src/int8.rs:358 CONFIRMED
-- fn oracle [pub] — crates/dr-isa-stream-lab/src/int8.rs:381 CONFIRMED
-- struct PreparedI8B [pub] — crates/dr-isa-stream-lab/src/int8.rs:398 CONFIRMED
-- fn PreparedI8B::prepare [pub] — crates/dr-isa-stream-lab/src/int8.rs:406 CONFIRMED
-- fn PreparedI8B::bands [pub] — crates/dr-isa-stream-lab/src/int8.rs:427 CONFIRMED
-- fn PreparedI8B::bytes [pub] — crates/dr-isa-stream-lab/src/int8.rs:432 CONFIRMED
-- fn direct [pub] — crates/dr-isa-stream-lab/src/int8.rs:474 CONFIRMED
-- fn staged_prepared [pub] — crates/dr-isa-stream-lab/src/int8.rs:557 CONFIRMED
+- const K_STEP [pub] — crates/dr-isa-stream-lab/src/int8.rs:38 CONFIRMED
+- fn a_u8 [pub] — crates/dr-isa-stream-lab/src/int8.rs:42 CONFIRMED
+- fn b_i8 [pub] — crates/dr-isa-stream-lab/src/int8.rs:47 CONFIRMED
+- struct U8Lane [pub] — crates/dr-isa-stream-lab/src/int8.rs:53 CONFIRMED
+- fn U8Lane<'a>::values [pub] — crates/dr-isa-stream-lab/src/int8.rs:62 CONFIRMED
+- struct U8Lanes [pub] — crates/dr-isa-stream-lab/src/int8.rs:70 CONFIRMED
+- fn U8Lanes::slab_in_order [pub] — crates/dr-isa-stream-lab/src/int8.rs:79 CONFIRMED
+- fn U8Lanes::from_fn [pub] — crates/dr-isa-stream-lab/src/int8.rs:84 CONFIRMED
+- fn U8Lanes::frames [pub] — crates/dr-isa-stream-lab/src/int8.rs:105 CONFIRMED
+- fn U8Lanes::frames_mut [pub] — crates/dr-isa-stream-lab/src/int8.rs:110 CONFIRMED
+- fn U8Lanes::rewrite [pub] — crates/dr-isa-stream-lab/src/int8.rs:116 CONFIRMED
+- fn U8Lanes::row [pub] — crates/dr-isa-stream-lab/src/int8.rs:126 CONFIRMED
+- struct U8Socket [pub] — crates/dr-isa-stream-lab/src/int8.rs:137 CONFIRMED
+- fn U8Socket<'a>::in_order [pub] — crates/dr-isa-stream-lab/src/int8.rs:149 CONFIRMED
+- struct U8Lanes64 [pub] — crates/dr-isa-stream-lab/src/int8.rs:196 CONFIRMED
+- fn U8Lanes64<'s>::lanes [pub] — crates/dr-isa-stream-lab/src/int8.rs:205 CONFIRMED
+- fn resolve [pub] — crates/dr-isa-stream-lab/src/int8.rs:214 CONFIRMED
+- struct Int8Report [pub] — crates/dr-isa-stream-lab/src/int8.rs:258 CONFIRMED
+- fn stage_a [pub] — crates/dr-isa-stream-lab/src/int8.rs:273 CONFIRMED
+- fn stage_a_per_value [pub] — crates/dr-isa-stream-lab/src/int8.rs:296 CONFIRMED
+- fn b_operand [pub] — crates/dr-isa-stream-lab/src/int8.rs:316 CONFIRMED
+- fn stage_b [pub] — crates/dr-isa-stream-lab/src/int8.rs:334 CONFIRMED
+- fn gemm [pub] — crates/dr-isa-stream-lab/src/int8.rs:348 CONFIRMED
+- fn staged [pub] — crates/dr-isa-stream-lab/src/int8.rs:357 CONFIRMED
+- fn oracle [pub] — crates/dr-isa-stream-lab/src/int8.rs:380 CONFIRMED
+- struct PreparedI8B [pub] — crates/dr-isa-stream-lab/src/int8.rs:397 CONFIRMED
+- fn PreparedI8B::prepare [pub] — crates/dr-isa-stream-lab/src/int8.rs:405 CONFIRMED
+- fn PreparedI8B::bands [pub] — crates/dr-isa-stream-lab/src/int8.rs:426 CONFIRMED
+- fn PreparedI8B::bytes [pub] — crates/dr-isa-stream-lab/src/int8.rs:431 CONFIRMED
+- fn direct [pub] — crates/dr-isa-stream-lab/src/int8.rs:473 CONFIRMED
+- fn staged_prepared [pub] — crates/dr-isa-stream-lab/src/int8.rs:556 CONFIRMED
 - mod bind [pub] — crates/dr-isa-stream-lab/src/lib.rs:22 CONFIRMED
 - mod cube [pub] — crates/dr-isa-stream-lab/src/lib.rs:23 CONFIRMED
 - mod fixture [pub] — crates/dr-isa-stream-lab/src/lib.rs:24 CONFIRMED
@@ -178,23 +180,24 @@ Generated; the code is the truth. See ../index.md.
 - fn staged [pub] — crates/dr-isa-stream-lab/src/shape.rs:796 CONFIRMED
 - fn cblas [pub] — crates/dr-isa-stream-lab/src/shape.rs:838 CONFIRMED
 - fn oracle [pub] — crates/dr-isa-stream-lab/src/shape.rs:878 CONFIRMED
-- struct SlabLane [pub] — crates/dr-isa-stream-lab/src/source.rs:19 CONFIRMED
-- fn SlabLane<'a>::values [pub] — crates/dr-isa-stream-lab/src/source.rs:28 CONFIRMED
-- enum IngestRefusal [pub] — crates/dr-isa-stream-lab/src/source.rs:35 CONFIRMED
-- struct Bf16Lanes [pub] — crates/dr-isa-stream-lab/src/source.rs:65 CONFIRMED
-- fn Bf16Lanes::slab [pub] — crates/dr-isa-stream-lab/src/source.rs:73 CONFIRMED
-- fn Bf16Lanes::slab_with_pitch [pub] — crates/dr-isa-stream-lab/src/source.rs:79 CONFIRMED
-- fn Bf16Lanes::slab_encoded [pub] — crates/dr-isa-stream-lab/src/source.rs:100 CONFIRMED
-- fn Bf16Lanes::slab_in_order [pub] — crates/dr-isa-stream-lab/src/source.rs:116 CONFIRMED
-- fn Bf16Lanes::scattered [pub] — crates/dr-isa-stream-lab/src/source.rs:122 CONFIRMED
-- fn Bf16Lanes::frames [pub] — crates/dr-isa-stream-lab/src/source.rs:137 CONFIRMED
-- fn Bf16Lanes::frames_mut [pub] — crates/dr-isa-stream-lab/src/source.rs:142 CONFIRMED
-- fn Bf16Lanes::row_mut [pub] — crates/dr-isa-stream-lab/src/source.rs:147 CONFIRMED
-- fn Bf16Lanes::row [pub] — crates/dr-isa-stream-lab/src/source.rs:156 CONFIRMED
-- fn Bf16Lanes::resident_bytes [pub] — crates/dr-isa-stream-lab/src/source.rs:176 CONFIRMED
-- struct Socket [pub] — crates/dr-isa-stream-lab/src/source.rs:198 CONFIRMED
-- fn Socket<'a>::new [pub] — crates/dr-isa-stream-lab/src/source.rs:208 CONFIRMED
-- fn Socket<'a>::in_order [pub] — crates/dr-isa-stream-lab/src/source.rs:220 CONFIRMED
+- struct SlabLane [pub] — crates/dr-isa-stream-lab/src/source.rs:18 CONFIRMED
+- fn SlabLane<'a>::values [pub] — crates/dr-isa-stream-lab/src/source.rs:27 CONFIRMED
+- enum IngestRefusal [pub] — crates/dr-isa-stream-lab/src/source.rs:34 CONFIRMED
+- struct Bf16Lanes [pub] — crates/dr-isa-stream-lab/src/source.rs:64 CONFIRMED
+- fn Bf16Lanes::slab [pub] — crates/dr-isa-stream-lab/src/source.rs:72 CONFIRMED
+- fn Bf16Lanes::slab_with_pitch [pub] — crates/dr-isa-stream-lab/src/source.rs:78 CONFIRMED
+- fn Bf16Lanes::slab_encoded [pub] — crates/dr-isa-stream-lab/src/source.rs:99 CONFIRMED
+- fn Bf16Lanes::slab_in_order [pub] — crates/dr-isa-stream-lab/src/source.rs:115 CONFIRMED
+- fn Bf16Lanes::scattered [pub] — crates/dr-isa-stream-lab/src/source.rs:121 CONFIRMED
+- fn Bf16Lanes::frames [pub] — crates/dr-isa-stream-lab/src/source.rs:136 CONFIRMED
+- fn Bf16Lanes::frames_mut [pub] — crates/dr-isa-stream-lab/src/source.rs:141 CONFIRMED
+- fn Bf16Lanes::row_mut [pub] — crates/dr-isa-stream-lab/src/source.rs:146 CONFIRMED
+- fn Bf16Lanes::row [pub] — crates/dr-isa-stream-lab/src/source.rs:155 CONFIRMED
+- fn Bf16Lanes::resident_bytes [pub] — crates/dr-isa-stream-lab/src/source.rs:175 CONFIRMED
+- struct Socket [pub] — crates/dr-isa-stream-lab/src/source.rs:197 CONFIRMED
+- fn Socket<'a>::new [pub] — crates/dr-isa-stream-lab/src/source.rs:209 CONFIRMED
+- fn Socket<'a>::over [pub] — crates/dr-isa-stream-lab/src/source.rs:225 CONFIRMED
+- fn Socket<'a>::in_order [pub] — crates/dr-isa-stream-lab/src/source.rs:231 CONFIRMED
 
 ## Imports from in-scope crates
 
@@ -204,8 +207,6 @@ Generated; the code is the truth. See ../index.md.
 - use lance_graph_contract::class_view::WideFieldMask — crates/dr-isa-stream-lab/src/bind.rs:3 CONFIRMED
 - use lance_graph_contract::ontology::DisplayTemplate — crates/dr-isa-stream-lab/src/bind.rs:4 CONFIRMED
 - use lance_graph_contract::ontology::FieldRef — crates/dr-isa-stream-lab/src/bind.rs:4 CONFIRMED
-- use lance_graph_contract::ontology::FieldRef — crates/dr-isa-stream-lab/src/int8.rs:24 CONFIRMED
-- use lance_graph_contract::ontology::FieldRef — crates/dr-isa-stream-lab/src/source.rs:10 CONFIRMED
 ### lance-graph-dt64
 - use lance_graph_dt64::Extent — crates/dr-isa-stream-lab/src/bin/shape.rs:20 CONFIRMED
 - use lance_graph_dt64::dr::Scope — crates/dr-isa-stream-lab/src/bind.rs:5 CONFIRMED
@@ -233,28 +234,30 @@ Generated; the code is the truth. See ../index.md.
 - use lance_graph_dt64::CoordSpace — crates/dr-isa-stream-lab/src/g2l.rs:43 CONFIRMED
 - use lance_graph_dt64::LaneBinding — crates/dr-isa-stream-lab/src/gemm.rs:14 CONFIRMED
 - use lance_graph_dt64::LaneRefusal — crates/dr-isa-stream-lab/src/gemm.rs:14 CONFIRMED
-- use lance_graph_dt64::dr::Frame — crates/dr-isa-stream-lab/src/int8.rs:25 CONFIRMED
-- use lance_graph_dt64::dr::FrameRevisions — crates/dr-isa-stream-lab/src/int8.rs:25 CONFIRMED
-- use lance_graph_dt64::dr::FrameStore — crates/dr-isa-stream-lab/src/int8.rs:25 CONFIRMED
-- use lance_graph_dt64::dr::Scope — crates/dr-isa-stream-lab/src/int8.rs:25 CONFIRMED
-- use lance_graph_dt64::CoordSpace — crates/dr-isa-stream-lab/src/int8.rs:26 CONFIRMED
-- use lance_graph_dt64::LaneAddr — crates/dr-isa-stream-lab/src/int8.rs:26 CONFIRMED
-- use lance_graph_dt64::LaneRefusal — crates/dr-isa-stream-lab/src/int8.rs:26 CONFIRMED
-- use lance_graph_dt64::LaneSource — crates/dr-isa-stream-lab/src/int8.rs:26 CONFIRMED
-- use lance_graph_dt64::SchemaRev — crates/dr-isa-stream-lab/src/int8.rs:26 CONFIRMED
+- use lance_graph_dt64::dr::Frame — crates/dr-isa-stream-lab/src/int8.rs:24 CONFIRMED
+- use lance_graph_dt64::dr::FrameRevisions — crates/dr-isa-stream-lab/src/int8.rs:24 CONFIRMED
+- use lance_graph_dt64::dr::FrameStore — crates/dr-isa-stream-lab/src/int8.rs:24 CONFIRMED
+- use lance_graph_dt64::dr::Scope — crates/dr-isa-stream-lab/src/int8.rs:24 CONFIRMED
+- use lance_graph_dt64::BasisDigest — crates/dr-isa-stream-lab/src/int8.rs:25 CONFIRMED
+- use lance_graph_dt64::CoordSpace — crates/dr-isa-stream-lab/src/int8.rs:25 CONFIRMED
+- use lance_graph_dt64::LaneAddr — crates/dr-isa-stream-lab/src/int8.rs:25 CONFIRMED
+- use lance_graph_dt64::LaneRefusal — crates/dr-isa-stream-lab/src/int8.rs:25 CONFIRMED
+- use lance_graph_dt64::LaneSource — crates/dr-isa-stream-lab/src/int8.rs:25 CONFIRMED
+- use lance_graph_dt64::SchemaRev — crates/dr-isa-stream-lab/src/int8.rs:25 CONFIRMED
 - use lance_graph_dt64::dr::Frame — crates/dr-isa-stream-lab/src/shape.rs:48 CONFIRMED
 - use lance_graph_dt64::CoordSpace — crates/dr-isa-stream-lab/src/shape.rs:49 CONFIRMED
 - use lance_graph_dt64::LaneBinding — crates/dr-isa-stream-lab/src/shape.rs:49 CONFIRMED
 - use lance_graph_dt64::LaneRefusal — crates/dr-isa-stream-lab/src/shape.rs:49 CONFIRMED
 - use lance_graph_dt64::LaneSource — crates/dr-isa-stream-lab/src/shape.rs:49 CONFIRMED
-- use lance_graph_dt64::dr::Frame — crates/dr-isa-stream-lab/src/source.rs:11 CONFIRMED
-- use lance_graph_dt64::dr::FrameRevisions — crates/dr-isa-stream-lab/src/source.rs:11 CONFIRMED
-- use lance_graph_dt64::dr::FrameStore — crates/dr-isa-stream-lab/src/source.rs:11 CONFIRMED
-- use lance_graph_dt64::dr::Scope — crates/dr-isa-stream-lab/src/source.rs:11 CONFIRMED
-- use lance_graph_dt64::CoordSpace — crates/dr-isa-stream-lab/src/source.rs:12 CONFIRMED
-- use lance_graph_dt64::LaneAddr — crates/dr-isa-stream-lab/src/source.rs:12 CONFIRMED
-- use lance_graph_dt64::LaneSource — crates/dr-isa-stream-lab/src/source.rs:12 CONFIRMED
-- use lance_graph_dt64::SchemaRev — crates/dr-isa-stream-lab/src/source.rs:12 CONFIRMED
+- use lance_graph_dt64::dr::Frame — crates/dr-isa-stream-lab/src/source.rs:10 CONFIRMED
+- use lance_graph_dt64::dr::FrameRevisions — crates/dr-isa-stream-lab/src/source.rs:10 CONFIRMED
+- use lance_graph_dt64::dr::FrameStore — crates/dr-isa-stream-lab/src/source.rs:10 CONFIRMED
+- use lance_graph_dt64::dr::Scope — crates/dr-isa-stream-lab/src/source.rs:10 CONFIRMED
+- use lance_graph_dt64::BasisDigest — crates/dr-isa-stream-lab/src/source.rs:11 CONFIRMED
+- use lance_graph_dt64::CoordSpace — crates/dr-isa-stream-lab/src/source.rs:11 CONFIRMED
+- use lance_graph_dt64::LaneAddr — crates/dr-isa-stream-lab/src/source.rs:11 CONFIRMED
+- use lance_graph_dt64::LaneSource — crates/dr-isa-stream-lab/src/source.rs:11 CONFIRMED
+- use lance_graph_dt64::SchemaRev — crates/dr-isa-stream-lab/src/source.rs:11 CONFIRMED
 
 ## Calls
 
@@ -270,8 +273,8 @@ Generated from Cargo manifests — extracted relationships only.
 ```mermaid
 flowchart LR
   n13["dr-isa-stream-lab"]
-  n45["lance-graph-contract"]
-  n48["lance-graph-dt64"]
-  n13 --> n45
-  n13 --> n48
+  n46["lance-graph-contract"]
+  n49["lance-graph-dt64"]
+  n13 --> n46
+  n13 --> n49
 ```

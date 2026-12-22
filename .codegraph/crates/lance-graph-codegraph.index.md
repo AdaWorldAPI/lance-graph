@@ -3,7 +3,7 @@
 crate: lance-graph-codegraph
 path: crates/lance-graph-codegraph
 workspace: excluded
-digest: 33e2ce12d0dd1de2
+digest: 0539656f8a591abf
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
@@ -22,6 +22,7 @@ Generated; the code is the truth. See ../index.md.
 
 ## Depended on by
 
+- rdep lance-graph-flow dev — crates/lance-graph-flow/Cargo.toml:43 CONFIRMED
 
 ## Public items
 
@@ -218,14 +219,14 @@ Generated; the code is the truth. See ../index.md.
 - fn Codegraph::refold [pub] — crates/lance-graph-codegraph/src/graph.rs:1073 CONFIRMED
 - fn Codegraph::pos [pub] — crates/lance-graph-codegraph/src/graph.rs:1085 CONFIRMED
 - fn Codegraph::symbol [pub] — crates/lance-graph-codegraph/src/graph.rs:1090 CONFIRMED
-- fn Codegraph::id_of [pub(crate)] — crates/lance-graph-codegraph/src/graph.rs:1095 CONFIRMED
-- fn Codegraph::pos_of_id [pub(crate)] — crates/lance-graph-codegraph/src/graph.rs:1100 CONFIRMED
-- fn Codegraph::lanes [pub(crate)] — crates/lance-graph-codegraph/src/graph.rs:1105 CONFIRMED
-- fn Codegraph::partial_crates [pub(crate)] — crates/lance-graph-codegraph/src/graph.rs:1110 CONFIRMED
-- fn Codegraph::any_partial [pub(crate)] — crates/lance-graph-codegraph/src/graph.rs:1118 CONFIRMED
-- fn Codegraph::words [pub] — crates/lance-graph-codegraph/src/graph.rs:1123 CONFIRMED
-- fn Codegraph::mask_of [pub] — crates/lance-graph-codegraph/src/graph.rs:1128 CONFIRMED
-- truncated (278 total), see symbols.tsv
+- fn Codegraph::id_of [pub] — crates/lance-graph-codegraph/src/graph.rs:1100 CONFIRMED
+- fn Codegraph::pos_of_id [pub(crate)] — crates/lance-graph-codegraph/src/graph.rs:1105 CONFIRMED
+- fn Codegraph::lanes [pub(crate)] — crates/lance-graph-codegraph/src/graph.rs:1110 CONFIRMED
+- fn Codegraph::partial_crates [pub(crate)] — crates/lance-graph-codegraph/src/graph.rs:1115 CONFIRMED
+- fn Codegraph::any_partial [pub(crate)] — crates/lance-graph-codegraph/src/graph.rs:1123 CONFIRMED
+- fn Codegraph::words [pub] — crates/lance-graph-codegraph/src/graph.rs:1128 CONFIRMED
+- fn Codegraph::mask_of [pub] — crates/lance-graph-codegraph/src/graph.rs:1133 CONFIRMED
+- truncated (279 total), see symbols.tsv
 
 ## Imports from in-scope crates
 
@@ -247,6 +248,17 @@ Generated; the code is the truth. See ../index.md.
 - use lance_graph_contract::epistemic_state5::Epi5ReadError — crates/lance-graph-codegraph/src/certificate_store.rs:22 CONFIRMED
 - use lance_graph_contract::rail_geometry::RailAxis — crates/lance-graph-codegraph/src/certificate_store.rs:23 CONFIRMED
 - use lance_graph_contract::hash::fnv1a — crates/lance-graph-codegraph/src/effects.rs:21 CONFIRMED
+- use lance_graph_contract::epistemic_state5::Certification3 as C cfg=test — crates/lance-graph-codegraph/src/exo547_native_precursor.rs:29 CONFIRMED
+- use lance_graph_contract::epistemic_state5::Epi5Declarations cfg=test — crates/lance-graph-codegraph/src/exo547_native_precursor.rs:29 CONFIRMED
+- use lance_graph_contract::epistemic_state5::Epi5Reading cfg=test — crates/lance-graph-codegraph/src/exo547_native_precursor.rs:29 CONFIRMED
+- use lance_graph_contract::rail_geometry::RailAxis cfg=test — crates/lance-graph-codegraph/src/exo547_native_precursor.rs:30 CONFIRMED
+- use lance_graph_contract::class_view::ClassId cfg=test — crates/lance-graph-codegraph/src/exo547_native_precursor.rs:304 CONFIRMED
+- use lance_graph_contract::class_view::ClassView cfg=test — crates/lance-graph-codegraph/src/exo547_native_precursor.rs:304 CONFIRMED
+- use lance_graph_contract::class_view::WideFieldMask cfg=test — crates/lance-graph-codegraph/src/exo547_native_precursor.rs:304 CONFIRMED
+- use lance_graph_contract::ontology::DisplayTemplate cfg=test — crates/lance-graph-codegraph/src/exo547_native_precursor.rs:305 CONFIRMED
+- use lance_graph_contract::ontology::FieldRef cfg=test — crates/lance-graph-codegraph/src/exo547_native_precursor.rs:305 CONFIRMED
+- use lance_graph_contract::set_rules::Population cfg=test — crates/lance-graph-codegraph/src/exo547_native_precursor.rs:306 CONFIRMED
+- use lance_graph_contract::set_rules::Truth cfg=test — crates/lance-graph-codegraph/src/exo547_native_precursor.rs:306 CONFIRMED
 - use lance_graph_contract::class_view::ClassId cfg=test — crates/lance-graph-codegraph/src/graph/publication.rs:13 CONFIRMED
 - use lance_graph_contract::class_view::ClassView cfg=test — crates/lance-graph-codegraph/src/graph/publication.rs:13 CONFIRMED
 - use lance_graph_contract::ontology::DisplayTemplate cfg=test — crates/lance-graph-codegraph/src/graph/publication.rs:14 CONFIRMED
@@ -255,6 +267,23 @@ Generated; the code is the truth. See ../index.md.
 - use lance_graph_contract::hash::fnv1a — crates/lance-graph-codegraph/src/impact_report.rs:22 CONFIRMED
 - use lance_graph_contract::scheduler::DatasetVersion cfg=test — crates/lance-graph-codegraph/src/lab_wal.rs:11 CONFIRMED
 ### lance-graph-dt64
+- use lance_graph_dt64::dr::MapTable cfg=test — crates/lance-graph-codegraph/src/exo547_native_precursor.rs:31 CONFIRMED
+- use lance_graph_dt64::dr::FrameRevisions cfg=test — crates/lance-graph-codegraph/src/exo547_native_precursor.rs:307 CONFIRMED
+- use lance_graph_dt64::dr::FrameStore cfg=test — crates/lance-graph-codegraph/src/exo547_native_precursor.rs:307 CONFIRMED
+- use lance_graph_dt64::AlgebraRef cfg=test — crates/lance-graph-codegraph/src/exo547_native_precursor.rs:309 CONFIRMED
+- use lance_graph_dt64::Arg cfg=test — crates/lance-graph-codegraph/src/exo547_native_precursor.rs:309 CONFIRMED
+- use lance_graph_dt64::BindStore cfg=test — crates/lance-graph-codegraph/src/exo547_native_precursor.rs:309 CONFIRMED
+- use lance_graph_dt64::ClassSchema cfg=test — crates/lance-graph-codegraph/src/exo547_native_precursor.rs:309 CONFIRMED
+- use lance_graph_dt64::Effect cfg=test — crates/lance-graph-codegraph/src/exo547_native_precursor.rs:309 CONFIRMED
+- use lance_graph_dt64::Extent cfg=test — crates/lance-graph-codegraph/src/exo547_native_precursor.rs:309 CONFIRMED
+- use lance_graph_dt64::LaneRefusal cfg=test — crates/lance-graph-codegraph/src/exo547_native_precursor.rs:309 CONFIRMED
+- use lance_graph_dt64::view_class cfg=test — crates/lance-graph-codegraph/src/exo547_native_precursor.rs:309 CONFIRMED
+- use lance_graph_dt64::MethodBinding cfg=test — crates/lance-graph-codegraph/src/exo547_native_precursor.rs:310 CONFIRMED
+- use lance_graph_dt64::MethodId cfg=test — crates/lance-graph-codegraph/src/exo547_native_precursor.rs:310 CONFIRMED
+- use lance_graph_dt64::Refusal cfg=test — crates/lance-graph-codegraph/src/exo547_native_precursor.rs:310 CONFIRMED
+- use lance_graph_dt64::SchemaRev cfg=test — crates/lance-graph-codegraph/src/exo547_native_precursor.rs:310 CONFIRMED
+- use lance_graph_dt64::SigRev cfg=test — crates/lance-graph-codegraph/src/exo547_native_precursor.rs:310 CONFIRMED
+- use lance_graph_dt64::ValueDemand cfg=test — crates/lance-graph-codegraph/src/exo547_native_precursor.rs:310 CONFIRMED
 - use lance_graph_dt64::dr::Axis — crates/lance-graph-codegraph/src/graph.rs:9 CONFIRMED
 - use lance_graph_dt64::dr::LocalMap — crates/lance-graph-codegraph/src/graph.rs:9 CONFIRMED
 - use lance_graph_dt64::dr::MapRefusal — crates/lance-graph-codegraph/src/graph.rs:9 CONFIRMED
@@ -285,6 +314,11 @@ Generated; the code is the truth. See ../index.md.
 - use lance_graph_planner::persist_sink::WriteFailed cfg=test — crates/lance-graph-codegraph/src/lab_wal.rs:14 CONFIRMED
 - use lance_graph_planner::persist_sink::CycleFrame cfg=test — crates/lance-graph-codegraph/src/lab_wal.rs:171 CONFIRMED
 ### lance-graph-xlog
+- use lance_graph_xlog::cube::Cube cfg=test — crates/lance-graph-codegraph/src/exo547_native_precursor.rs:32 CONFIRMED
+- use lance_graph_xlog::cube::CubeRefusal cfg=test — crates/lance-graph-codegraph/src/exo547_native_precursor.rs:32 CONFIRMED
+- use lance_graph_xlog::cube::CubeStats cfg=test — crates/lance-graph-codegraph/src/exo547_native_precursor.rs:32 CONFIRMED
+- use lance_graph_xlog::cube::ViewFoldRefusal cfg=test — crates/lance-graph-codegraph/src/exo547_native_precursor.rs:312 CONFIRMED
+- use lance_graph_xlog::Word cfg=test — crates/lance-graph-codegraph/src/exo547_native_precursor.rs:313 CONFIRMED
 - use lance_graph_xlog::cube::BaseClosure — crates/lance-graph-codegraph/src/graph.rs:10 CONFIRMED
 - use lance_graph_xlog::cube::Cube — crates/lance-graph-codegraph/src/graph.rs:10 CONFIRMED
 - use lance_graph_xlog::cube::CubeRefusal — crates/lance-graph-codegraph/src/graph.rs:10 CONFIRMED
@@ -311,16 +345,16 @@ Generated from Cargo manifests — extracted relationships only.
 ```mermaid
 flowchart LR
   n3["causal-edge"]
-  n42["lance-graph-codegraph"]
-  n45["lance-graph-contract"]
-  n48["lance-graph-dt64"]
-  n56["lance-graph-mask-risc"]
-  n67["lance-graph-quack"]
-  n80["lance-graph-xlog"]
-  n42 --> n3
-  n42 --> n45
-  n42 --> n48
-  n42 --> n56
-  n42 --> n67
-  n42 --> n80
+  n43["lance-graph-codegraph"]
+  n46["lance-graph-contract"]
+  n49["lance-graph-dt64"]
+  n57["lance-graph-mask-risc"]
+  n68["lance-graph-quack"]
+  n82["lance-graph-xlog"]
+  n43 --> n3
+  n43 --> n46
+  n43 --> n49
+  n43 --> n57
+  n43 --> n68
+  n43 --> n82
 ```

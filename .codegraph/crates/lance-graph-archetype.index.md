@@ -59,7 +59,7 @@ Generated from Cargo manifests — extracted relationships only.
 
 ```mermaid
 flowchart LR
-  n36["lance-graph-archetype"]
-  n45["lance-graph-contract"]
-  n36 --> n45
+  n37["lance-graph-archetype"]
+  n46["lance-graph-contract"]
+  n37 --> n46
 ```

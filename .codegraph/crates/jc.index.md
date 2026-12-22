@@ -154,11 +154,11 @@ Generated from Cargo manifests — extracted relationships only.
 
 ```mermaid
 flowchart LR
-  n32["jc"]
-  n33["jc-batch-probe"]
-  n97["sigker"]
-  n104["thinking-engine"]
-  n32 --> n97
-  n33 --> n32
-  n104 --> n32
+  n33["jc"]
+  n34["jc-batch-probe"]
+  n100["sigker"]
+  n107["thinking-engine"]
+  n33 --> n100
+  n34 --> n33
+  n107 --> n33
 ```

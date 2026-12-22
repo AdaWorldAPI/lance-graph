@@ -62,5 +62,5 @@ Generated from Cargo manifests — extracted relationships only.
 
 ```mermaid
 flowchart LR
-  n95["rp-seal-t0-probe"]
+  n98["rp-seal-t0-probe"]
 ```

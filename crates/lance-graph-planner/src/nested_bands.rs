@@ -598,7 +598,9 @@ mod tests {
         let ch = u16::from_le_bytes([bytes[22], bytes[23]]);
         assert_eq!((bits, ch), (16, 1), "expected 16-bit mono PCM");
         bytes[WAV_HEADER..]
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|c| (i16::from_le_bytes([c[0], c[1]]) as i32).abs())
             .collect()
     }
@@ -975,7 +977,9 @@ mod tests {
         // Cut speech into 1024-sample frames (drop the tail), lag-1 r per
         // frame, through jc::stats::fisher_2z, quantized — the pooled prior.
         let frames: Vec<i32> = speech
-            .chunks_exact(FRAME)
+            .as_chunks::<FRAME>()
+            .0
+            .iter()
             .map(|f| quantize_2z(jc::stats::fisher_2z(lag1_r(f))))
             .collect();
         let frame_count = frames.len();
@@ -1022,7 +1026,9 @@ mod tests {
     /// Signed decode of the same recordings: a REAL column with negative values.
     fn signed_samples(bytes: &[u8]) -> Vec<i32> {
         bytes[WAV_HEADER..]
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|c| i16::from_le_bytes([c[0], c[1]]) as i32)
             .collect()
     }

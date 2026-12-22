@@ -17,7 +17,7 @@ Generated; the code is the truth. See ../index.md.
 ## Depended on by
 
 - rdep cognitive-shader-driver normal optional — crates/cognitive-shader-driver/Cargo.toml:262 CONFIRMED
-- rdep lance-graph dev — crates/lance-graph/Cargo.toml:168 CONFIRMED
+- rdep lance-graph dev — crates/lance-graph/Cargo.toml:177 CONFIRMED
 - rdep lance-graph-osint normal — crates/lance-graph-osint/Cargo.toml:17 CONFIRMED
 
 ## Public items
@@ -279,11 +279,11 @@ Generated from Cargo manifests — extracted relationships only.
 flowchart LR
   n7["cognitive-shader-driver"]
   n11["deepnsm"]
-  n43["lance-graph-cognitive"]
-  n45["lance-graph-contract"]
-  n63["lance-graph-osint"]
+  n44["lance-graph-cognitive"]
+  n46["lance-graph-contract"]
+  n64["lance-graph-osint"]
   n7 --> n11
-  n11 --> n43
-  n11 --> n45
-  n63 --> n11
+  n11 --> n44
+  n11 --> n46
+  n64 --> n11
 ```

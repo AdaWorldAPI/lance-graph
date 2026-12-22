@@ -3,7 +3,7 @@
 crate: pm-tile-fold-probe
 path: crates/pm-tile-fold-probe
 workspace: excluded
-digest: d965d5081d94aedc
+digest: 2aaa199d986f515e
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
@@ -27,11 +27,11 @@ Generated; the code is the truth. See ../index.md.
 - struct View [pub] — crates/pm-tile-fold-probe/src/fixture.rs:21 CONFIRMED
 - fn View::new [pub] — crates/pm-tile-fold-probe/src/fixture.rs:27 CONFIRMED
 - struct Tile [pub] — crates/pm-tile-fold-probe/src/fixture.rs:59 CONFIRMED
-- fn Tile::from_codes [pub] — crates/pm-tile-fold-probe/src/fixture.rs:69 CONFIRMED
-- fn Tile::relay [pub] — crates/pm-tile-fold-probe/src/fixture.rs:91 CONFIRMED
-- fn Tile::blocks [pub] — crates/pm-tile-fold-probe/src/fixture.rs:103 CONFIRMED
-- fn store [pub] — crates/pm-tile-fold-probe/src/fixture.rs:141 CONFIRMED
-- fn value_of [pub] — crates/pm-tile-fold-probe/src/fixture.rs:166 CONFIRMED
+- fn Tile::from_codes [pub] — crates/pm-tile-fold-probe/src/fixture.rs:72 CONFIRMED
+- fn Tile::relay [pub] — crates/pm-tile-fold-probe/src/fixture.rs:95 CONFIRMED
+- fn Tile::blocks [pub] — crates/pm-tile-fold-probe/src/fixture.rs:107 CONFIRMED
+- fn store [pub] — crates/pm-tile-fold-probe/src/fixture.rs:144 CONFIRMED
+- fn value_of [pub] — crates/pm-tile-fold-probe/src/fixture.rs:169 CONFIRMED
 - mod fixture [pub] — crates/pm-tile-fold-probe/src/lib.rs:27 CONFIRMED
 - struct Stats [pub] — crates/pm-tile-fold-probe/src/lib.rs:31 CONFIRMED
 - fn Stats::checked_add [pub] — crates/pm-tile-fold-probe/src/lib.rs:40 CONFIRMED
@@ -58,6 +58,7 @@ Generated; the code is the truth. See ../index.md.
 - use lance_graph_dt64::dr::FrameRevisions — crates/pm-tile-fold-probe/src/fixture.rs:6 CONFIRMED
 - use lance_graph_dt64::dr::FrameStore — crates/pm-tile-fold-probe/src/fixture.rs:6 CONFIRMED
 - use lance_graph_dt64::dr::Scope — crates/pm-tile-fold-probe/src/fixture.rs:6 CONFIRMED
+- use lance_graph_dt64::BasisDigest — crates/pm-tile-fold-probe/src/fixture.rs:8 CONFIRMED
 - use lance_graph_dt64::BindStore — crates/pm-tile-fold-probe/src/fixture.rs:8 CONFIRMED
 - use lance_graph_dt64::ClassSchema — crates/pm-tile-fold-probe/src/fixture.rs:8 CONFIRMED
 - use lance_graph_dt64::CoordSpace — crates/pm-tile-fold-probe/src/fixture.rs:8 CONFIRMED
@@ -65,7 +66,7 @@ Generated; the code is the truth. See ../index.md.
 - use lance_graph_dt64::LaneAddr — crates/pm-tile-fold-probe/src/fixture.rs:8 CONFIRMED
 - use lance_graph_dt64::LaneSource — crates/pm-tile-fold-probe/src/fixture.rs:8 CONFIRMED
 - use lance_graph_dt64::PresenceSource — crates/pm-tile-fold-probe/src/fixture.rs:8 CONFIRMED
-- use lance_graph_dt64::RouteAt — crates/pm-tile-fold-probe/src/fixture.rs:8 CONFIRMED
+- use lance_graph_dt64::RouteAt — crates/pm-tile-fold-probe/src/fixture.rs:9 CONFIRMED
 - use lance_graph_dt64::SchemaRev — crates/pm-tile-fold-probe/src/fixture.rs:9 CONFIRMED
 - use lance_graph_dt64::dr::Frame — crates/pm-tile-fold-probe/src/lib.rs:20 CONFIRMED
 - use lance_graph_dt64::dr::FrameRefusal — crates/pm-tile-fold-probe/src/lib.rs:20 CONFIRMED
@@ -90,9 +91,9 @@ Generated from Cargo manifests — extracted relationships only.
 
 ```mermaid
 flowchart LR
-  n45["lance-graph-contract"]
-  n48["lance-graph-dt64"]
-  n90["pm-tile-fold-probe"]
-  n90 --> n45
-  n90 --> n48
+  n46["lance-graph-contract"]
+  n49["lance-graph-dt64"]
+  n92["pm-tile-fold-probe"]
+  n92 --> n46
+  n92 --> n49
 ```

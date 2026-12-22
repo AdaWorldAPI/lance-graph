@@ -61,24 +61,34 @@ mod tests {
 
     #[test]
     fn env_strips_wrapping_double_quotes() {
-        // SAFETY: single-threaded test process section, no other test reads
-        // this exact key.
+        // SAFETY: only this test uses the key, and std's env functions lock against
+        // each other. The remaining risk is a concurrent C-level getenv, which these
+        // tests do not call.
         unsafe { std::env::set_var("DEV_S3_ENV_TEST_QUOTED", "\"abc123\"") };
         assert_eq!(env("DEV_S3_ENV_TEST_QUOTED").as_deref(), Some("abc123"));
+        // SAFETY: same argument as for the `set_var` above.
         unsafe { std::env::remove_var("DEV_S3_ENV_TEST_QUOTED") };
     }
 
     #[test]
     fn env_strips_wrapping_single_quotes() {
+        // SAFETY: only this test uses the key, and std's env functions lock against
+        // each other. The remaining risk is a concurrent C-level getenv, which these
+        // tests do not call.
         unsafe { std::env::set_var("DEV_S3_ENV_TEST_SINGLE", "'xyz'") };
         assert_eq!(env("DEV_S3_ENV_TEST_SINGLE").as_deref(), Some("xyz"));
+        // SAFETY: same argument as for the `set_var` above.
         unsafe { std::env::remove_var("DEV_S3_ENV_TEST_SINGLE") };
     }
 
     #[test]
     fn env_treats_empty_as_absent() {
+        // SAFETY: only this test uses the key, and std's env functions lock against
+        // each other. The remaining risk is a concurrent C-level getenv, which these
+        // tests do not call.
         unsafe { std::env::set_var("DEV_S3_ENV_TEST_EMPTY", "") };
         assert_eq!(env("DEV_S3_ENV_TEST_EMPTY"), None);
+        // SAFETY: same argument as for the `set_var` above.
         unsafe { std::env::remove_var("DEV_S3_ENV_TEST_EMPTY") };
     }
 

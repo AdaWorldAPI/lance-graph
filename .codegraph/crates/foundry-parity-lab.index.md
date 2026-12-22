@@ -3,7 +3,7 @@
 crate: foundry-parity-lab
 path: crates/foundry-parity-lab
 workspace: excluded
-digest: 2e3e9a0c3f7b0228
+digest: 7fcfdaa3b4a521d1
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
@@ -19,6 +19,7 @@ Generated; the code is the truth. See ../index.md.
 ## Depended on by
 
 - rdep cg-beh-probe normal — crates/cg-beh-probe/Cargo.toml:30 CONFIRMED
+- rdep lance-graph-flow dev — crates/lance-graph-flow/Cargo.toml:38 CONFIRMED
 
 ## Public items
 
@@ -77,10 +78,12 @@ Generated; the code is the truth. See ../index.md.
 - enum Kind [pub] — crates/foundry-parity-lab/src/bind.rs:49 CONFIRMED
 - fn field [pub] — crates/foundry-parity-lab/src/bind.rs:62 CONFIRMED
 - struct View [pub] — crates/foundry-parity-lab/src/bind.rs:92 CONFIRMED
-- struct World [pub] — crates/foundry-parity-lab/src/bind.rs:111 CONFIRMED
-- fn World::new [pub] — crates/foundry-parity-lab/src/bind.rs:125 CONFIRMED
-- fn World::with_methods [pub] — crates/foundry-parity-lab/src/bind.rs:130 CONFIRMED
-- fn World::bind [pub] — crates/foundry-parity-lab/src/bind.rs:162 CONFIRMED
+- fn class_view [pub(crate)] — crates/foundry-parity-lab/src/bind.rs:111 CONFIRMED
+- fn class_basis [pub(crate)] — crates/foundry-parity-lab/src/bind.rs:120 CONFIRMED
+- struct World [pub] — crates/foundry-parity-lab/src/bind.rs:126 CONFIRMED
+- fn World::new [pub] — crates/foundry-parity-lab/src/bind.rs:140 CONFIRMED
+- fn World::with_methods [pub] — crates/foundry-parity-lab/src/bind.rs:145 CONFIRMED
+- fn World::bind [pub] — crates/foundry-parity-lab/src/bind.rs:173 CONFIRMED
 - const STORES [pub] — crates/foundry-parity-lab/src/fixture.rs:10 CONFIRMED
 - const CATEGORIES [pub] — crates/foundry-parity-lab/src/fixture.rs:14 CONFIRMED
 - const EQUIPMENT [pub] — crates/foundry-parity-lab/src/fixture.rs:16 CONFIRMED
@@ -143,15 +146,15 @@ Generated; the code is the truth. See ../index.md.
 - fn Oracle::network_capacity [pub] — crates/foundry-parity-lab/src/oracle.rs:93 CONFIRMED
 - fn Oracle::store_cost [pub] — crates/foundry-parity-lab/src/oracle.rs:104 CONFIRMED
 - fn Oracle::network_cost [pub] — crates/foundry-parity-lab/src/oracle.rs:118 CONFIRMED
-- enum Plane [pub] — crates/foundry-parity-lab/src/source.rs:16 CONFIRMED
-- enum Order [pub] — crates/foundry-parity-lab/src/source.rs:41 CONFIRMED
-- fn Order::space [pub] — crates/foundry-parity-lab/src/source.rs:57 CONFIRMED
-- struct Network [pub] — crates/foundry-parity-lab/src/source.rs:67 CONFIRMED
-- fn Network::ingest [pub] — crates/foundry-parity-lab/src/source.rs:96 CONFIRMED
-- fn Network::restock [pub] — crates/foundry-parity-lab/src/source.rs:134 CONFIRMED
-- fn Network::set_unit_cost [pub] — crates/foundry-parity-lab/src/source.rs:153 CONFIRMED
-- fn Network::order [pub] — crates/foundry-parity-lab/src/source.rs:168 CONFIRMED
-- fn Network::resident_bytes [pub] — crates/foundry-parity-lab/src/source.rs:173 CONFIRMED
+- enum Plane [pub] — crates/foundry-parity-lab/src/source.rs:15 CONFIRMED
+- enum Order [pub] — crates/foundry-parity-lab/src/source.rs:40 CONFIRMED
+- fn Order::space [pub] — crates/foundry-parity-lab/src/source.rs:56 CONFIRMED
+- struct Network [pub] — crates/foundry-parity-lab/src/source.rs:66 CONFIRMED
+- fn Network::ingest [pub] — crates/foundry-parity-lab/src/source.rs:97 CONFIRMED
+- fn Network::restock [pub] — crates/foundry-parity-lab/src/source.rs:136 CONFIRMED
+- fn Network::set_unit_cost [pub] — crates/foundry-parity-lab/src/source.rs:155 CONFIRMED
+- fn Network::order [pub] — crates/foundry-parity-lab/src/source.rs:170 CONFIRMED
+- fn Network::resident_bytes [pub] — crates/foundry-parity-lab/src/source.rs:175 CONFIRMED
 
 ## Imports from in-scope crates
 
@@ -170,7 +173,6 @@ Generated; the code is the truth. See ../index.md.
 - use lance_graph_contract::set_algebra::SetExpr — crates/foundry-parity-lab/src/method.rs:23 CONFIRMED
 - use lance_graph_contract::set_rules::Population — crates/foundry-parity-lab/src/method.rs:24 CONFIRMED
 - use lance_graph_contract::set_rules::Truth — crates/foundry-parity-lab/src/method.rs:24 CONFIRMED
-- use lance_graph_contract::ontology::FieldRef — crates/foundry-parity-lab/src/source.rs:7 CONFIRMED
 ### lance-graph-dt64
 - use lance_graph_dt64::dr::FrameStore — crates/foundry-parity-lab/src/arm_b.rs:20 CONFIRMED
 - use lance_graph_dt64::BindStore — crates/foundry-parity-lab/src/arm_b.rs:21 CONFIRMED
@@ -201,14 +203,15 @@ Generated; the code is the truth. See ../index.md.
 - use lance_graph_dt64::SigRev — crates/foundry-parity-lab/src/method.rs:26 CONFIRMED
 - use lance_graph_dt64::ValueDemand — crates/foundry-parity-lab/src/method.rs:26 CONFIRMED
 - use lance_graph_dt64::LaneSource — crates/foundry-parity-lab/src/method.rs:36 CONFIRMED
-- use lance_graph_dt64::dr::Frame — crates/foundry-parity-lab/src/source.rs:8 CONFIRMED
-- use lance_graph_dt64::dr::FrameRevisions — crates/foundry-parity-lab/src/source.rs:8 CONFIRMED
-- use lance_graph_dt64::dr::FrameStore — crates/foundry-parity-lab/src/source.rs:8 CONFIRMED
-- use lance_graph_dt64::dr::Scope — crates/foundry-parity-lab/src/source.rs:8 CONFIRMED
-- use lance_graph_dt64::CoordSpace — crates/foundry-parity-lab/src/source.rs:9 CONFIRMED
-- use lance_graph_dt64::LaneAddr — crates/foundry-parity-lab/src/source.rs:9 CONFIRMED
-- use lance_graph_dt64::LaneSource — crates/foundry-parity-lab/src/source.rs:9 CONFIRMED
-- use lance_graph_dt64::SchemaRev — crates/foundry-parity-lab/src/source.rs:9 CONFIRMED
+- use lance_graph_dt64::dr::Frame — crates/foundry-parity-lab/src/source.rs:7 CONFIRMED
+- use lance_graph_dt64::dr::FrameRevisions — crates/foundry-parity-lab/src/source.rs:7 CONFIRMED
+- use lance_graph_dt64::dr::FrameStore — crates/foundry-parity-lab/src/source.rs:7 CONFIRMED
+- use lance_graph_dt64::dr::Scope — crates/foundry-parity-lab/src/source.rs:7 CONFIRMED
+- use lance_graph_dt64::BasisDigest — crates/foundry-parity-lab/src/source.rs:8 CONFIRMED
+- use lance_graph_dt64::CoordSpace — crates/foundry-parity-lab/src/source.rs:8 CONFIRMED
+- use lance_graph_dt64::LaneAddr — crates/foundry-parity-lab/src/source.rs:8 CONFIRMED
+- use lance_graph_dt64::LaneSource — crates/foundry-parity-lab/src/source.rs:8 CONFIRMED
+- use lance_graph_dt64::SchemaRev — crates/foundry-parity-lab/src/source.rs:8 CONFIRMED
 ### lance-graph-mask-risc
 - use lance_graph_mask_risc::ExecError — crates/foundry-parity-lab/src/arm_b.rs:23 CONFIRMED
 - use lance_graph_mask_risc::LaneRef — crates/foundry-parity-lab/src/arm_b.rs:23 CONFIRMED
@@ -265,13 +268,13 @@ Generated from Cargo manifests — extracted relationships only.
 flowchart LR
   n4["cg-beh-probe"]
   n23["foundry-parity-lab"]
-  n45["lance-graph-contract"]
-  n48["lance-graph-dt64"]
-  n56["lance-graph-mask-risc"]
-  n70["lance-graph-relalg"]
+  n46["lance-graph-contract"]
+  n49["lance-graph-dt64"]
+  n57["lance-graph-mask-risc"]
+  n71["lance-graph-relalg"]
   n4 --> n23
-  n23 --> n45
-  n23 --> n48
-  n23 --> n56
-  n23 --> n70
+  n23 --> n46
+  n23 --> n49
+  n23 --> n57
+  n23 --> n71
 ```

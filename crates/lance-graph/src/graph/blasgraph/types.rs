@@ -456,6 +456,7 @@ fn hamming_distance_dispatch(a: &[u64; VECTOR_WORDS], b: &[u64; VECTOR_WORDS]) -
         // `&[u8]` view of the same `BYTE_LEN` bytes is always valid (u8 has
         // alignment 1). Same layout on both operands → bit count is exact.
         let a_bytes = unsafe { std::slice::from_raw_parts(a.as_ptr() as *const u8, BYTE_LEN) };
+        // SAFETY: as for `a_bytes`.
         let b_bytes = unsafe { std::slice::from_raw_parts(b.as_ptr() as *const u8, BYTE_LEN) };
         // Max distance is VECTOR_BITS (16384), well within u32.
         ndarray::hpc::bitwise::hamming_distance_raw(a_bytes, b_bytes) as u32
