@@ -2,13 +2,20 @@
 
 ## Supported Versions
 
-Security fixes are made on the `main` branch.
+Use this section to tell people about which versions of your project are
+currently being supported with security updates.
+
+| Version | Supported          |
+| ------- | ------------------ |
+| 5.1.x   | :white_check_mark: |
+| 5.0.x   | :x:                |
+| 4.0.x   | :white_check_mark: |
+| < 4.0   | :x:                |
 
 ## Reporting a Vulnerability
 
-Please do not open a public issue. Report privately through GitHub:
-<https://github.com/AdaWorldAPI/lance-graph/security/advisories/new>
+Use this section to tell people how to report a vulnerability.
 
-Include the affected path, the steps to reproduce and the impact. We aim to
-acknowledge a report within 7 days, and we coordinate disclosure with the
-reporter once a fix is available.
+Tell them where to go, how often they can expect to get an update on a
+reported vulnerability, what to expect if the vulnerability is accepted or
+declined, etc.

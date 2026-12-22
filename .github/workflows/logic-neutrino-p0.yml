@@ -17,18 +17,18 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Checkout lance-graph
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@v4
         with:
           path: lance-graph
 
       - name: Checkout AdaWorldAPI ndarray fork as sibling
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@v4
         with:
           repository: AdaWorldAPI/ndarray
           path: ndarray
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.100.1
 

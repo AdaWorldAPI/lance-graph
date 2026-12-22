@@ -37,11 +37,11 @@ jobs:
       run:
         working-directory: lance-graph
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@v4
         with:
           path: lance-graph
       - name: Checkout AdaWorldAPI/ndarray (sibling dependency)
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@v4
         with:
           repository: AdaWorldAPI/ndarray
           # ndarray master now exports wht_f32, kmeans, squared_l2,
@@ -49,7 +49,7 @@ jobs:
           # publicly (ndarray PR #115, merged 2026-04-30). Pin retired.
           path: ndarray
       - name: Checkout AdaWorldAPI/OGAR (sibling dependency, NO-PIN path deps)
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@v4
         with:
           repository: AdaWorldAPI/OGAR
           path: OGAR
@@ -80,7 +80,7 @@ jobs:
           hash=$(printf %s "$flags" | sha256sum | cut -c1-16)
           echo "flags=$hash" >> "$GITHUB_OUTPUT"
           echo "native is \`$(.github/scripts/resolve-native-rustflags.sh --cpu)\`, features $hash, job \`$GITHUB_JOB\`" >> "$GITHUB_STEP_SUMMARY"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: Swatinem/rust-cache@v2
         with:
           key: cpu-${{ steps.cpu.outputs.flags }}
           shared-key: "lance-graph-deps"
@@ -159,11 +159,11 @@ jobs:
       run:
         working-directory: lance-graph
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@v4
         with:
           path: lance-graph
       - name: Checkout AdaWorldAPI/ndarray (sibling dependency for cargo metadata)
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@v4
         with:
           repository: AdaWorldAPI/ndarray
           # ndarray master now exports wht_f32, kmeans, squared_l2,
@@ -171,11 +171,11 @@ jobs:
           # publicly (ndarray PR #115, merged 2026-04-30). Pin retired.
           path: ndarray
       - name: Checkout AdaWorldAPI/OGAR (sibling dependency, NO-PIN path deps)
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@v4
         with:
           repository: AdaWorldAPI/OGAR
           path: OGAR
-      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1.17.0
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
           components: rustfmt
       - name: Check formatting (lance-graph)

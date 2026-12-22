@@ -31,7 +31,7 @@ jobs:
       run:
         working-directory: lance-graph
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@v4
         with:
           path: lance-graph
           persist-credentials: false
@@ -43,7 +43,7 @@ jobs:
       # comment. Same layout as rust-test.yml: repo in `lance-graph/`, sibling
       # in `ndarray/`, so the relative path resolves.
       - name: Checkout AdaWorldAPI/ndarray (sibling dependency of jc)
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@v4
         with:
           repository: AdaWorldAPI/ndarray
           path: ndarray

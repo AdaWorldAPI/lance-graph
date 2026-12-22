@@ -52,12 +52,12 @@ jobs:
       run:
         working-directory: lance-graph
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@v4
         with:
           path: lance-graph
           persist-credentials: false
       - name: Checkout AdaWorldAPI/ndarray (sibling dependency)
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@v4
         with:
           repository: AdaWorldAPI/ndarray
           path: ndarray
@@ -74,7 +74,7 @@ jobs:
           echo "RUSTFLAGS=$flags" >> "$GITHUB_ENV"
           hash=$(printf %s "$flags" | sha256sum | cut -c1-16)
           echo "flags=$hash" >> "$GITHUB_OUTPUT"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: Swatinem/rust-cache@v2
         with:
           key: cpu-${{ steps.cpu.outputs.flags }}
           workspaces: lance-graph/crates/dir-rmap-probe

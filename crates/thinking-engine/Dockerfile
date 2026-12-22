@@ -1,4 +1,4 @@
-FROM rust:1.99.0-bookworm@sha256:114c7a4425406451c2866b6aafe69fe29b1b298832db1277d411ac73c82d04d6 AS builder
+FROM rust:1.99.0-bookworm AS builder
 # Production target (x86-64-v4) for x86_64 only: this image does not copy
 # .cargo, so the per-target variable is the only flag source, and it does not
 # apply when building for another architecture.
@@ -47,7 +47,7 @@ RUN T="$(rustc -vV | sed -n 's/^host: //p')" \
        crates/thinking-engine/target/release/examples/
 
 # Runtime image
-FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
+FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y ca-certificates && rm -rf /var/lib/apt/lists/*
 COPY --from=builder /app/crates/thinking-engine/target/release/examples/playground /usr/local/bin/thinking-engine
 COPY --from=builder /app/crates/thinking-engine/data/*-7lane /app/data/

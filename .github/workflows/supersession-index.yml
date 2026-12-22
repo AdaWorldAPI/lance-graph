@@ -61,7 +61,7 @@ jobs:
       # fails CLOSED on an unreachable baseline -- correctly -- so with the
       # default depth it would go red on every PR after the baseline landed,
       # for want of history rather than for want of provenance.
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - name: Regenerate and compare
