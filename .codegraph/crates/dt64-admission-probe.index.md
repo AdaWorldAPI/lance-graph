@@ -112,8 +112,8 @@ Generated from Cargo manifests — extracted relationships only.
 ```mermaid
 flowchart LR
   n18["dt64-admission-probe"]
-  n45["lance-graph-contract"]
-  n48["lance-graph-dt64"]
-  n18 --> n45
-  n18 --> n48
+  n46["lance-graph-contract"]
+  n49["lance-graph-dt64"]
+  n18 --> n46
+  n18 --> n49
 ```

@@ -106,7 +106,7 @@ Generated from Cargo manifests — extracted relationships only.
 
 ```mermaid
 flowchart LR
-  n45["lance-graph-contract"]
-  n107["weather-poc"]
-  n107 --> n45
+  n46["lance-graph-contract"]
+  n110["weather-poc"]
+  n110 --> n46
 ```

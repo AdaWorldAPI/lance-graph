@@ -3,7 +3,7 @@
 crate: virtual-address-lab
 path: crates/virtual-address-lab
 workspace: member
-digest: fe4053abf758f272
+digest: 60ea7e59b43a5a08
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
@@ -15,10 +15,8 @@ Generated; the code is the truth. See ../index.md.
 - dep dr256-ternlog-lab normal — crates/virtual-address-lab/Cargo.toml:18 CONFIRMED
 - dep lance-graph-contract normal — crates/virtual-address-lab/Cargo.toml:10 CONFIRMED
 - dep lance-graph-dt64 normal — crates/virtual-address-lab/Cargo.toml:11 CONFIRMED
-- dep lance-graph-mailbox-lanes dev — crates/virtual-address-lab/Cargo.toml:25 CONFIRMED
 - dep lance-graph-mask-risc normal — crates/virtual-address-lab/Cargo.toml:12 CONFIRMED
 - dep lance-graph-quack normal — crates/virtual-address-lab/Cargo.toml:13 CONFIRMED
-- dep lance-graph-r2il dev — crates/virtual-address-lab/Cargo.toml:26 CONFIRMED
 - dep lance-graph-report normal — crates/virtual-address-lab/Cargo.toml:15 CONFIRMED
 
 ## Depended on by
@@ -54,38 +52,39 @@ Generated; the code is the truth. See ../index.md.
 - const POSITION [pub] — crates/virtual-address-lab/src/grid.rs:31 CONFIRMED
 - const READER [pub] — crates/virtual-address-lab/src/grid.rs:33 CONFIRMED
 - struct Grid [pub] — crates/virtual-address-lab/src/grid.rs:57 CONFIRMED
-- fn Grid::new [pub] — crates/virtual-address-lab/src/grid.rs:76 CONFIRMED
-- fn Grid::three [pub] — crates/virtual-address-lab/src/grid.rs:102 CONFIRMED
-- fn Grid::lanes [pub] — crates/virtual-address-lab/src/grid.rs:106 CONFIRMED
-- fn Grid::len [pub] — crates/virtual-address-lab/src/grid.rs:110 CONFIRMED
-- fn Grid::is_empty [pub] — crates/virtual-address-lab/src/grid.rs:114 CONFIRMED
-- fn Grid::source_bytes [pub] — crates/virtual-address-lab/src/grid.rs:118 CONFIRMED
-- fn Grid::space [pub] — crates/virtual-address-lab/src/grid.rs:122 CONFIRMED
-- fn Grid::frame_store [pub] — crates/virtual-address-lab/src/grid.rs:126 CONFIRMED
-- fn Grid::cell [pub] — crates/virtual-address-lab/src/grid.rs:131 CONFIRMED
-- fn Grid::raw_lane [pub] — crates/virtual-address-lab/src/grid.rs:136 CONFIRMED
-- fn Grid::matrix [pub] — crates/virtual-address-lab/src/grid.rs:141 CONFIRMED
-- fn Grid::issue_order [pub] — crates/virtual-address-lab/src/grid.rs:163 CONFIRMED
-- fn Grid::issue_filter [pub] — crates/virtual-address-lab/src/grid.rs:182 CONFIRMED
-- fn Grid::issue_list [pub] — crates/virtual-address-lab/src/grid.rs:190 CONFIRMED
-- fn Grid::issue_list_in [pub] — crates/virtual-address-lab/src/grid.rs:195 CONFIRMED
-- fn Grid::raw_positions [pub] — crates/virtual-address-lab/src/grid.rs:201 CONFIRMED
-- fn Grid::for_class [pub] — crates/virtual-address-lab/src/grid.rs:210 CONFIRMED
-- fn Grid::with_lane_ids [pub] — crates/virtual-address-lab/src/grid.rs:216 CONFIRMED
-- fn Grid::advance_source [pub] — crates/virtual-address-lab/src/grid.rs:223 CONFIRMED
-- fn Grid::rewrite_lane [pub] — crates/virtual-address-lab/src/grid.rs:231 CONFIRMED
-- struct View [pub] — crates/virtual-address-lab/src/grid.rs:306 CONFIRMED
-- fn View::new [pub] — crates/virtual-address-lab/src/grid.rs:309 CONFIRMED
-- fn View::named [pub] — crates/virtual-address-lab/src/grid.rs:318 CONFIRMED
-- struct World [pub] — crates/virtual-address-lab/src/grid.rs:348 CONFIRMED
-- fn World::new [pub] — crates/virtual-address-lab/src/grid.rs:356 CONFIRMED
-- fn World::with [pub] — crates/virtual-address-lab/src/grid.rs:361 CONFIRMED
-- fn World::named [pub] — crates/virtual-address-lab/src/grid.rs:366 CONFIRMED
-- fn World::routed_to_behaviour [pub] — crates/virtual-address-lab/src/grid.rs:374 CONFIRMED
-- fn World::bind_as [pub] — crates/virtual-address-lab/src/grid.rs:442 CONFIRMED
-- fn World::bind_fields [pub] — crates/virtual-address-lab/src/grid.rs:447 CONFIRMED
-- fn World::bind [pub] — crates/virtual-address-lab/src/grid.rs:469 CONFIRMED
-- fn World::bind_source [pub] — crates/virtual-address-lab/src/grid.rs:474 CONFIRMED
+- fn Grid::new [pub] — crates/virtual-address-lab/src/grid.rs:78 CONFIRMED
+- fn Grid::three [pub] — crates/virtual-address-lab/src/grid.rs:104 CONFIRMED
+- fn Grid::lanes [pub] — crates/virtual-address-lab/src/grid.rs:108 CONFIRMED
+- fn Grid::len [pub] — crates/virtual-address-lab/src/grid.rs:112 CONFIRMED
+- fn Grid::is_empty [pub] — crates/virtual-address-lab/src/grid.rs:116 CONFIRMED
+- fn Grid::source_bytes [pub] — crates/virtual-address-lab/src/grid.rs:120 CONFIRMED
+- fn Grid::space [pub] — crates/virtual-address-lab/src/grid.rs:124 CONFIRMED
+- fn Grid::frame_store [pub] — crates/virtual-address-lab/src/grid.rs:128 CONFIRMED
+- fn Grid::cell [pub] — crates/virtual-address-lab/src/grid.rs:133 CONFIRMED
+- fn Grid::raw_lane [pub] — crates/virtual-address-lab/src/grid.rs:138 CONFIRMED
+- fn Grid::matrix [pub] — crates/virtual-address-lab/src/grid.rs:143 CONFIRMED
+- fn Grid::issue_order [pub] — crates/virtual-address-lab/src/grid.rs:165 CONFIRMED
+- fn Grid::issue_filter [pub] — crates/virtual-address-lab/src/grid.rs:184 CONFIRMED
+- fn Grid::issue_list [pub] — crates/virtual-address-lab/src/grid.rs:192 CONFIRMED
+- fn Grid::issue_list_in [pub] — crates/virtual-address-lab/src/grid.rs:197 CONFIRMED
+- fn Grid::raw_positions [pub] — crates/virtual-address-lab/src/grid.rs:203 CONFIRMED
+- fn Grid::for_class [pub] — crates/virtual-address-lab/src/grid.rs:212 CONFIRMED
+- fn Grid::with_view [pub] — crates/virtual-address-lab/src/grid.rs:221 CONFIRMED
+- fn Grid::with_lane_ids [pub] — crates/virtual-address-lab/src/grid.rs:227 CONFIRMED
+- fn Grid::advance_source [pub] — crates/virtual-address-lab/src/grid.rs:234 CONFIRMED
+- fn Grid::rewrite_lane [pub] — crates/virtual-address-lab/src/grid.rs:242 CONFIRMED
+- struct View [pub] — crates/virtual-address-lab/src/grid.rs:315 CONFIRMED
+- fn View::new [pub] — crates/virtual-address-lab/src/grid.rs:318 CONFIRMED
+- fn View::named [pub] — crates/virtual-address-lab/src/grid.rs:327 CONFIRMED
+- struct World [pub] — crates/virtual-address-lab/src/grid.rs:357 CONFIRMED
+- fn World::new [pub] — crates/virtual-address-lab/src/grid.rs:365 CONFIRMED
+- fn World::with [pub] — crates/virtual-address-lab/src/grid.rs:370 CONFIRMED
+- fn World::named [pub] — crates/virtual-address-lab/src/grid.rs:375 CONFIRMED
+- fn World::routed_to_behaviour [pub] — crates/virtual-address-lab/src/grid.rs:383 CONFIRMED
+- fn World::bind_as [pub] — crates/virtual-address-lab/src/grid.rs:451 CONFIRMED
+- fn World::bind_fields [pub] — crates/virtual-address-lab/src/grid.rs:456 CONFIRMED
+- fn World::bind [pub] — crates/virtual-address-lab/src/grid.rs:478 CONFIRMED
+- fn World::bind_source [pub] — crates/virtual-address-lab/src/grid.rs:483 CONFIRMED
 - mod behaviour [pub] — crates/virtual-address-lab/src/lib.rs:23 CONFIRMED
 - mod cube [pub] — crates/virtual-address-lab/src/lib.rs:24 CONFIRMED
 - mod grid [pub] — crates/virtual-address-lab/src/lib.rs:25 CONFIRMED
@@ -187,6 +186,7 @@ Generated; the code is the truth. See ../index.md.
 - use lance_graph_dt64::dr::FrameRevisions — crates/virtual-address-lab/src/grid.rs:14 CONFIRMED
 - use lance_graph_dt64::dr::FrameStore — crates/virtual-address-lab/src/grid.rs:14 CONFIRMED
 - use lance_graph_dt64::dr::Scope — crates/virtual-address-lab/src/grid.rs:14 CONFIRMED
+- use lance_graph_dt64::BasisDigest — crates/virtual-address-lab/src/grid.rs:16 CONFIRMED
 - use lance_graph_dt64::BindStore — crates/virtual-address-lab/src/grid.rs:16 CONFIRMED
 - use lance_graph_dt64::ClassSchema — crates/virtual-address-lab/src/grid.rs:16 CONFIRMED
 - use lance_graph_dt64::CoordSpace — crates/virtual-address-lab/src/grid.rs:16 CONFIRMED
@@ -194,7 +194,7 @@ Generated; the code is the truth. See ../index.md.
 - use lance_graph_dt64::LaneAddr — crates/virtual-address-lab/src/grid.rs:16 CONFIRMED
 - use lance_graph_dt64::LaneBinding — crates/virtual-address-lab/src/grid.rs:16 CONFIRMED
 - use lance_graph_dt64::LaneRefusal — crates/virtual-address-lab/src/grid.rs:16 CONFIRMED
-- use lance_graph_dt64::LaneRequest — crates/virtual-address-lab/src/grid.rs:16 CONFIRMED
+- use lance_graph_dt64::LaneRequest — crates/virtual-address-lab/src/grid.rs:17 CONFIRMED
 - use lance_graph_dt64::LaneSource — crates/virtual-address-lab/src/grid.rs:17 CONFIRMED
 - use lance_graph_dt64::MethodBinding — crates/virtual-address-lab/src/grid.rs:17 CONFIRMED
 - use lance_graph_dt64::RouteAt — crates/virtual-address-lab/src/grid.rs:17 CONFIRMED
@@ -242,16 +242,16 @@ Generated from Cargo manifests — extracted relationships only.
 ```mermaid
 flowchart LR
   n15["dr256-ternlog-lab"]
-  n45["lance-graph-contract"]
-  n48["lance-graph-dt64"]
-  n56["lance-graph-mask-risc"]
-  n67["lance-graph-quack"]
-  n71["lance-graph-report"]
-  n106["virtual-address-lab"]
-  n106 --> n15
-  n106 --> n45
-  n106 --> n48
-  n106 --> n56
-  n106 --> n67
-  n106 --> n71
+  n46["lance-graph-contract"]
+  n49["lance-graph-dt64"]
+  n57["lance-graph-mask-risc"]
+  n68["lance-graph-quack"]
+  n72["lance-graph-report"]
+  n109["virtual-address-lab"]
+  n109 --> n15
+  n109 --> n46
+  n109 --> n49
+  n109 --> n57
+  n109 --> n68
+  n109 --> n72
 ```

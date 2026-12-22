@@ -119,10 +119,10 @@ Generated from Cargo manifests — extracted relationships only.
 ```mermaid
 flowchart LR
   n12["deepnsm-v2"]
-  n37["lance-graph-arm-discovery"]
-  n45["lance-graph-contract"]
-  n84["nnue-dr64-probe"]
-  n12 --> n37
-  n37 --> n45
-  n84 --> n37
+  n38["lance-graph-arm-discovery"]
+  n46["lance-graph-contract"]
+  n86["nnue-dr64-probe"]
+  n12 --> n38
+  n38 --> n46
+  n86 --> n38
 ```

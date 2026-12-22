@@ -22,15 +22,14 @@ Generated; the code is the truth. See ../index.md.
 
 - rdep cg-beh-probe normal — crates/cg-beh-probe/Cargo.toml:25 CONFIRMED
 - rdep holo-h14d-probe normal — crates/holo-h14d-probe/Cargo.toml:19 CONFIRMED
-- rdep lance-graph normal — crates/lance-graph/Cargo.toml:59 CONFIRMED
-- rdep lance-graph-mailbox-lanes normal — crates/lance-graph-mailbox-lanes/Cargo.toml:17 CONFIRMED
+- rdep lance-graph normal optional — crates/lance-graph/Cargo.toml:64 CONFIRMED
 - rdep lance-graph-nal normal — crates/lance-graph-nal/Cargo.toml:20 CONFIRMED
 - rdep lance-graph-onnx dev — crates/lance-graph-onnx/Cargo.toml:19 CONFIRMED
 - rdep lance-graph-relalg normal — crates/lance-graph-relalg/Cargo.toml:18 CONFIRMED
+- rdep lance-graph-supervisor dev — crates/lance-graph-supervisor/Cargo.toml:73 CONFIRMED
 - rdep lance-graph-vrl dev — crates/lance-graph-vrl/Cargo.toml:40 CONFIRMED
-- rdep lance-graph-xlog dev — crates/lance-graph-xlog/Cargo.toml:25 CONFIRMED
+- rdep lance-graph-xlog normal — crates/lance-graph-xlog/Cargo.toml:20 CONFIRMED
 - rdep r2il-mask-abi-probe dev — crates/r2il-mask-abi-probe/Cargo.toml:25 CONFIRMED
-- rdep virtual-address-lab dev — crates/virtual-address-lab/Cargo.toml:26 CONFIRMED
 
 ## Public items
 
@@ -259,22 +258,22 @@ Generated from Cargo manifests — extracted relationships only.
 ```mermaid
 flowchart LR
   n4["cg-beh-probe"]
-  n29["holo-h14d-probe"]
-  n34["lance-graph"]
-  n45["lance-graph-contract"]
-  n48["lance-graph-dt64"]
-  n55["lance-graph-mailbox-lanes"]
-  n56["lance-graph-mask-risc"]
-  n58["lance-graph-nal"]
-  n68["lance-graph-r2il"]
-  n70["lance-graph-relalg"]
-  n4 --> n68
-  n29 --> n68
-  n34 --> n68
-  n55 --> n68
-  n58 --> n68
-  n68 --> n45
-  n68 --> n48
-  n68 --> n56
-  n70 --> n68
+  n30["holo-h14d-probe"]
+  n35["lance-graph"]
+  n46["lance-graph-contract"]
+  n49["lance-graph-dt64"]
+  n57["lance-graph-mask-risc"]
+  n59["lance-graph-nal"]
+  n69["lance-graph-r2il"]
+  n71["lance-graph-relalg"]
+  n82["lance-graph-xlog"]
+  n4 --> n69
+  n30 --> n69
+  n35 --> n69
+  n59 --> n69
+  n69 --> n46
+  n69 --> n49
+  n69 --> n57
+  n71 --> n69
+  n82 --> n69
 ```

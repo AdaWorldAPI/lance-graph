@@ -52,10 +52,10 @@ Generated from Cargo manifests — extracted relationships only.
 ```mermaid
 flowchart LR
   n19["dt64-hotplug-probe"]
-  n45["lance-graph-contract"]
-  n48["lance-graph-dt64"]
-  n60["lance-graph-ogar"]
-  n19 --> n45
-  n19 --> n48
-  n19 --> n60
+  n46["lance-graph-contract"]
+  n49["lance-graph-dt64"]
+  n61["lance-graph-ogar"]
+  n19 --> n46
+  n19 --> n49
+  n19 --> n61
 ```

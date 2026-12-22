@@ -101,6 +101,6 @@ Generated from Cargo manifests — extracted relationships only.
 ```mermaid
 flowchart LR
   n16["drf-focus-probe"]
-  n65["lance-graph-planner"]
-  n16 --> n65
+  n66["lance-graph-planner"]
+  n16 --> n66
 ```

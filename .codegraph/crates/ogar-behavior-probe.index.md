@@ -3,7 +3,7 @@
 crate: ogar-behavior-probe
 path: crates/ogar-behavior-probe
 workspace: excluded
-digest: 9c3d3532f8c16e86
+digest: 153834e9d2795b8a
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
@@ -69,9 +69,9 @@ Generated from Cargo manifests — extracted relationships only.
 
 ```mermaid
 flowchart LR
-  n45["lance-graph-contract"]
-  n48["lance-graph-dt64"]
-  n85["ogar-behavior-probe"]
-  n85 --> n45
-  n85 --> n48
+  n46["lance-graph-contract"]
+  n49["lance-graph-dt64"]
+  n87["ogar-behavior-probe"]
+  n87 --> n46
+  n87 --> n49
 ```

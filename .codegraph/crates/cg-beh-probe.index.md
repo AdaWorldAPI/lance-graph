@@ -186,11 +186,11 @@ Generated from Cargo manifests — extracted relationships only.
 flowchart LR
   n4["cg-beh-probe"]
   n23["foundry-parity-lab"]
-  n45["lance-graph-contract"]
-  n48["lance-graph-dt64"]
-  n68["lance-graph-r2il"]
+  n46["lance-graph-contract"]
+  n49["lance-graph-dt64"]
+  n69["lance-graph-r2il"]
   n4 --> n23
-  n4 --> n45
-  n4 --> n48
-  n4 --> n68
+  n4 --> n46
+  n4 --> n49
+  n4 --> n69
 ```

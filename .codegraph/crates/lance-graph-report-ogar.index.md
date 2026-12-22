@@ -3,19 +3,19 @@
 crate: lance-graph-report-ogar
 path: crates/lance-graph-report-ogar
 workspace: excluded
-digest: ddf0a6f58227508b
+digest: ae9da8a0fbd97135
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep lance-graph-contract normal — crates/lance-graph-report-ogar/Cargo.toml:32 CONFIRMED
-- dep lance-graph-report normal — crates/lance-graph-report-ogar/Cargo.toml:31 CONFIRMED
-- dep ogar-doc-ir normal — crates/lance-graph-report-ogar/Cargo.toml:33 CONFIRMED
-- dep ogar-render-askama normal — crates/lance-graph-report-ogar/Cargo.toml:37 CONFIRMED
-- dep ogar-render-typst normal — crates/lance-graph-report-ogar/Cargo.toml:34 CONFIRMED
-- dep serde_json dev — crates/lance-graph-report-ogar/Cargo.toml:40 CONFIRMED
+- dep lance-graph-contract normal — crates/lance-graph-report-ogar/Cargo.toml:34 CONFIRMED
+- dep lance-graph-report normal — crates/lance-graph-report-ogar/Cargo.toml:33 CONFIRMED
+- dep ogar-doc-ir normal — crates/lance-graph-report-ogar/Cargo.toml:35 CONFIRMED
+- dep ogar-render-askama normal — crates/lance-graph-report-ogar/Cargo.toml:39 CONFIRMED
+- dep ogar-render-typst normal — crates/lance-graph-report-ogar/Cargo.toml:36 CONFIRMED
+- dep serde_json dev — crates/lance-graph-report-ogar/Cargo.toml:42 CONFIRMED
 
 ## Depended on by
 
@@ -64,9 +64,9 @@ Generated from Cargo manifests — extracted relationships only.
 
 ```mermaid
 flowchart LR
-  n45["lance-graph-contract"]
-  n71["lance-graph-report"]
-  n72["lance-graph-report-ogar"]
-  n72 --> n45
-  n72 --> n71
+  n46["lance-graph-contract"]
+  n72["lance-graph-report"]
+  n73["lance-graph-report-ogar"]
+  n73 --> n46
+  n73 --> n72
 ```

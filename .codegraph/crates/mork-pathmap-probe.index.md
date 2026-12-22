@@ -267,8 +267,8 @@ Generated from Cargo manifests — extracted relationships only.
 ```mermaid
 flowchart LR
   n9["crepe-plan-probe"]
-  n56["lance-graph-mask-risc"]
-  n82["mork-pathmap-probe"]
-  n9 --> n82
-  n82 --> n56
+  n57["lance-graph-mask-risc"]
+  n84["mork-pathmap-probe"]
+  n9 --> n84
+  n84 --> n57
 ```

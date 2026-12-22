@@ -104,17 +104,17 @@ Generated from Cargo manifests — extracted relationships only.
 flowchart LR
   n9["crepe-plan-probe"]
   n23["foundry-parity-lab"]
-  n29["holo-h14d-probe"]
-  n33["jc-batch-probe"]
-  n45["lance-graph-contract"]
-  n56["lance-graph-mask-risc"]
-  n68["lance-graph-r2il"]
-  n70["lance-graph-relalg"]
-  n9 --> n70
-  n23 --> n70
-  n29 --> n70
-  n33 --> n70
-  n70 --> n45
-  n70 --> n56
-  n70 --> n68
+  n30["holo-h14d-probe"]
+  n34["jc-batch-probe"]
+  n46["lance-graph-contract"]
+  n57["lance-graph-mask-risc"]
+  n69["lance-graph-r2il"]
+  n71["lance-graph-relalg"]
+  n9 --> n71
+  n23 --> n71
+  n30 --> n71
+  n34 --> n71
+  n71 --> n46
+  n71 --> n57
+  n71 --> n69
 ```

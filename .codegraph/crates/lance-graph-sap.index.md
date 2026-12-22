@@ -3,7 +3,7 @@
 crate: lance-graph-sap
 path: crates/lance-graph-sap
 workspace: excluded
-digest: ad67c12f3eece523
+digest: 7605ce2a13b681a3
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
@@ -12,6 +12,7 @@ Generated; the code is the truth. See ../index.md.
 
 - dep lance-graph-contract normal — crates/lance-graph-sap/Cargo.toml:12 CONFIRMED
 - dep lance-graph-mask-risc normal — crates/lance-graph-sap/Cargo.toml:13 CONFIRMED
+- dep lance-graph-ogar dev — crates/lance-graph-sap/Cargo.toml:22 CONFIRMED
 - dep lance-graph-quack normal — crates/lance-graph-sap/Cargo.toml:14 CONFIRMED
 - dep hmac normal — crates/lance-graph-sap/Cargo.toml:15 CONFIRMED
 - dep sha2 normal — crates/lance-graph-sap/Cargo.toml:16 CONFIRMED
@@ -69,11 +70,14 @@ Generated; the code is the truth. See ../index.md.
 - struct BapiCatsInsert [pub] — crates/lance-graph-sap/src/edge.rs:157 CONFIRMED
 - const BAPI_FUNCTION [pub] — crates/lance-graph-sap/src/edge.rs:167 CONFIRMED
 - fn bapi_sink [pub] — crates/lance-graph-sap/src/edge.rs:171 CONFIRMED
+- const CONSUMER [pub] — crates/lance-graph-sap/src/hotplug.rs:21 CONFIRMED
+- const READING_PLUG [pub] — crates/lance-graph-sap/src/hotplug.rs:25 CONFIRMED
 - mod bind [pub] — crates/lance-graph-sap/src/lib.rs:3 CONFIRMED
 - mod binder [pub] — crates/lance-graph-sap/src/lib.rs:4 CONFIRMED
 - mod edge [pub] — crates/lance-graph-sap/src/lib.rs:5 CONFIRMED
-- mod query [pub] — crates/lance-graph-sap/src/lib.rs:6 CONFIRMED
-- mod schema [pub] — crates/lance-graph-sap/src/lib.rs:7 CONFIRMED
+- mod hotplug [pub] — crates/lance-graph-sap/src/lib.rs:6 CONFIRMED
+- mod query [pub] — crates/lance-graph-sap/src/lib.rs:7 CONFIRMED
+- mod schema [pub] — crates/lance-graph-sap/src/lib.rs:8 CONFIRMED
 - struct CatsQuery [pub] — crates/lance-graph-sap/src/query.rs:10 CONFIRMED
 - fn CatsQuery<'a>::prepare [pub] — crates/lance-graph-sap/src/query.rs:21 CONFIRMED
 - fn CatsQuery<'a>::groups [pub] — crates/lance-graph-sap/src/query.rs:63 CONFIRMED
@@ -92,6 +96,7 @@ Generated; the code is the truth. See ../index.md.
 ## Imports from in-scope crates
 
 ### lance-graph-contract
+- use lance_graph_contract::hotplug::HotPlug — crates/lance-graph-sap/src/hotplug.rs:18 CONFIRMED
 - use lance_graph_contract::class_view::ClassId — crates/lance-graph-sap/src/schema.rs:4 CONFIRMED
 - use lance_graph_contract::class_view::ClassView — crates/lance-graph-sap/src/schema.rs:4 CONFIRMED
 - use lance_graph_contract::class_view::WideFieldMask — crates/lance-graph-sap/src/schema.rs:4 CONFIRMED
@@ -137,11 +142,11 @@ Generated from Cargo manifests — extracted relationships only.
 
 ```mermaid
 flowchart LR
-  n45["lance-graph-contract"]
-  n56["lance-graph-mask-risc"]
-  n67["lance-graph-quack"]
-  n73["lance-graph-sap"]
-  n73 --> n45
-  n73 --> n56
-  n73 --> n67
+  n46["lance-graph-contract"]
+  n57["lance-graph-mask-risc"]
+  n68["lance-graph-quack"]
+  n74["lance-graph-sap"]
+  n74 --> n46
+  n74 --> n57
+  n74 --> n68
 ```

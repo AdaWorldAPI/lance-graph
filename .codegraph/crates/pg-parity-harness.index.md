@@ -16,7 +16,7 @@ Generated; the code is the truth. See ../index.md.
 - rdep lance-graph-intake dev — crates/lance-graph-intake/Cargo.toml:17 CONFIRMED
 - rdep lance-graph-pg-row dev — crates/lance-graph-pg-row/Cargo.toml:16 CONFIRMED
 - rdep lance-graph-r2il dev — crates/lance-graph-r2il/Cargo.toml:40 CONFIRMED
-- rdep lance-graph-xlog dev — crates/lance-graph-xlog/Cargo.toml:28 CONFIRMED
+- rdep lance-graph-xlog dev — crates/lance-graph-xlog/Cargo.toml:30 CONFIRMED
 
 ## Public items
 
@@ -68,11 +68,11 @@ CALL_GRAPH=ARTIFACT_MISSING
 
 ## Architecture
 
-- arch LaneBinding checked-by LaneBinding::check [CONFIRMED] validation=OK — crates/lance-graph-dt64/src/lane.rs:434 CONFIRMED
+- arch LaneBinding checked-by LaneBinding::check [CONFIRMED] validation=OK — crates/lance-graph-dt64/src/lane.rs:453 CONFIRMED
 
 Generated from Cargo manifests — extracted relationships only.
 
 ```mermaid
 flowchart LR
-  n89["pg-parity-harness"]
+  n91["pg-parity-harness"]
 ```

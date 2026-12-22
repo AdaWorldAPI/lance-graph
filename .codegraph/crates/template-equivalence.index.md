@@ -43,6 +43,6 @@ Generated from Cargo manifests — extracted relationships only.
 ```mermaid
 flowchart LR
   n8["cognitive-stack"]
-  n102["template-equivalence"]
-  n8 --> n102
+  n105["template-equivalence"]
+  n8 --> n105
 ```

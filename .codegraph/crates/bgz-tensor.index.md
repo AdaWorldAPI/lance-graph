@@ -22,7 +22,7 @@ Generated; the code is the truth. See ../index.md.
 - rdep bge-m3 normal — crates/bge-m3/Cargo.toml:11 CONFIRMED
 - rdep cognitive-shader-driver dev — crates/cognitive-shader-driver/Cargo.toml:301 CONFIRMED
 - rdep highheelbgz normal optional — crates/highheelbgz/Cargo.toml:19 CONFIRMED
-- rdep lance-graph normal optional — crates/lance-graph/Cargo.toml:105 CONFIRMED
+- rdep lance-graph normal optional — crates/lance-graph/Cargo.toml:110 CONFIRMED
 - rdep reader-lm normal — crates/reader-lm/Cargo.toml:11 CONFIRMED
 - rdep thinking-engine normal — crates/thinking-engine/Cargo.toml:19 CONFIRMED
 
@@ -251,17 +251,17 @@ Generated from Cargo manifests — extracted relationships only.
 flowchart LR
   n0["bge-m3"]
   n1["bgz-tensor"]
-  n28["highheelbgz"]
-  n31["holograph"]
-  n34["lance-graph"]
-  n45["lance-graph-contract"]
-  n94["reader-lm"]
-  n104["thinking-engine"]
+  n29["highheelbgz"]
+  n32["holograph"]
+  n35["lance-graph"]
+  n46["lance-graph-contract"]
+  n97["reader-lm"]
+  n107["thinking-engine"]
   n0 --> n1
-  n1 --> n31
-  n1 --> n45
-  n28 --> n1
-  n34 --> n1
-  n94 --> n1
-  n104 --> n1
+  n1 --> n32
+  n1 --> n46
+  n29 --> n1
+  n35 --> n1
+  n97 --> n1
+  n107 --> n1
 ```

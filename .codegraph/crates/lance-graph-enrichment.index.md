@@ -57,15 +57,15 @@ Generated from Cargo manifests — extracted relationships only.
 
 ```mermaid
 flowchart LR
-  n45["lance-graph-contract"]
-  n48["lance-graph-dt64"]
-  n50["lance-graph-enrichment"]
-  n53["lance-graph-intake"]
-  n67["lance-graph-quack"]
-  n79["lance-graph-vrl"]
-  n50 --> n45
-  n50 --> n48
-  n50 --> n53
-  n50 --> n67
-  n50 --> n79
+  n46["lance-graph-contract"]
+  n49["lance-graph-dt64"]
+  n51["lance-graph-enrichment"]
+  n55["lance-graph-intake"]
+  n68["lance-graph-quack"]
+  n81["lance-graph-vrl"]
+  n51 --> n46
+  n51 --> n49
+  n51 --> n55
+  n51 --> n68
+  n51 --> n81
 ```

@@ -87,7 +87,7 @@ Generated from Cargo manifests — extracted relationships only.
 
 ```mermaid
 flowchart LR
-  n32["jc"]
-  n97["sigker"]
-  n32 --> n97
+  n33["jc"]
+  n100["sigker"]
+  n33 --> n100
 ```

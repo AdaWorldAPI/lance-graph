@@ -80,8 +80,8 @@ Generated from Cargo manifests — extracted relationships only.
 ```mermaid
 flowchart LR
   n6["cognitive-polyfill-probe"]
-  n48["lance-graph-dt64"]
-  n56["lance-graph-mask-risc"]
-  n6 --> n48
-  n6 --> n56
+  n49["lance-graph-dt64"]
+  n57["lance-graph-mask-risc"]
+  n6 --> n49
+  n6 --> n57
 ```

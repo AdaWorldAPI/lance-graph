@@ -179,12 +179,12 @@ Generated from Cargo manifests — extracted relationships only.
 ```mermaid
 flowchart LR
   n25["grammar-constraints-probe"]
-  n45["lance-graph-contract"]
-  n48["lance-graph-dt64"]
-  n56["lance-graph-mask-risc"]
-  n67["lance-graph-quack"]
-  n25 --> n45
-  n25 --> n48
-  n25 --> n56
-  n25 --> n67
+  n46["lance-graph-contract"]
+  n49["lance-graph-dt64"]
+  n57["lance-graph-mask-risc"]
+  n68["lance-graph-quack"]
+  n25 --> n46
+  n25 --> n49
+  n25 --> n57
+  n25 --> n68
 ```

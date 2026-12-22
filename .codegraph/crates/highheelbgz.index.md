@@ -138,8 +138,8 @@ Generated from Cargo manifests — extracted relationships only.
 ```mermaid
 flowchart LR
   n1["bgz-tensor"]
-  n28["highheelbgz"]
-  n104["thinking-engine"]
-  n28 --> n1
-  n104 --> n28
+  n29["highheelbgz"]
+  n107["thinking-engine"]
+  n29 --> n1
+  n107 --> n29
 ```

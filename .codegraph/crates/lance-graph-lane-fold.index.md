@@ -3,7 +3,7 @@
 crate: lance-graph-lane-fold
 path: crates/lance-graph-lane-fold
 workspace: member
-digest: 521097b51e16fa1d
+digest: 65bccc03557f793a
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
@@ -18,19 +18,19 @@ Generated; the code is the truth. See ../index.md.
 
 ## Public items
 
-- struct Tableau [pub] — crates/lance-graph-lane-fold/src/clifford_fold.rs:59 CONFIRMED
-- fn Tableau::zero [pub] — crates/lance-graph-lane-fold/src/clifford_fold.rs:64 CONFIRMED
-- fn Tableau::h [pub] — crates/lance-graph-lane-fold/src/clifford_fold.rs:81 CONFIRMED
-- fn Tableau::s [pub] — crates/lance-graph-lane-fold/src/clifford_fold.rs:86 CONFIRMED
-- fn Tableau::cnot [pub] — crates/lance-graph-lane-fold/src/clifford_fold.rs:91 CONFIRMED
-- fn Tableau::t [pub] — crates/lance-graph-lane-fold/src/clifford_fold.rs:97 CONFIRMED
-- fn Tableau::parity [pub] — crates/lance-graph-lane-fold/src/clifford_fold.rs:103 CONFIRMED
-- struct CheckedOrdinal [pub] — crates/lance-graph-lane-fold/src/optics.rs:10 CONFIRMED
-- struct AnalogEnergy [pub] — crates/lance-graph-lane-fold/src/optics.rs:17 CONFIRMED
-- fn exact_popcount [pub] — crates/lance-graph-lane-fold/src/optics.rs:22 CONFIRMED
-- fn analog_inner [pub] — crates/lance-graph-lane-fold/src/optics.rs:28 CONFIRMED
-- fn AnalogEnergy::as_popcount [pub] — crates/lance-graph-lane-fold/src/optics.rs:37 CONFIRMED
-- fn AnalogEnergy::as_ordinal [pub] — crates/lance-graph-lane-fold/src/optics.rs:45 CONFIRMED
+- struct Tableau [pub] cfg=test — crates/lance-graph-lane-fold/src/clifford_fold.rs:59 CONFIRMED
+- fn Tableau::zero [pub] cfg=test — crates/lance-graph-lane-fold/src/clifford_fold.rs:64 CONFIRMED
+- fn Tableau::h [pub] cfg=test — crates/lance-graph-lane-fold/src/clifford_fold.rs:81 CONFIRMED
+- fn Tableau::s [pub] cfg=test — crates/lance-graph-lane-fold/src/clifford_fold.rs:86 CONFIRMED
+- fn Tableau::cnot [pub] cfg=test — crates/lance-graph-lane-fold/src/clifford_fold.rs:91 CONFIRMED
+- fn Tableau::t [pub] cfg=test — crates/lance-graph-lane-fold/src/clifford_fold.rs:97 CONFIRMED
+- fn Tableau::parity [pub] cfg=test — crates/lance-graph-lane-fold/src/clifford_fold.rs:103 CONFIRMED
+- struct CheckedOrdinal [pub] cfg=test — crates/lance-graph-lane-fold/src/optics.rs:10 CONFIRMED
+- struct AnalogEnergy [pub] cfg=test — crates/lance-graph-lane-fold/src/optics.rs:17 CONFIRMED
+- fn exact_popcount [pub] cfg=test — crates/lance-graph-lane-fold/src/optics.rs:22 CONFIRMED
+- fn analog_inner [pub] cfg=test — crates/lance-graph-lane-fold/src/optics.rs:28 CONFIRMED
+- fn AnalogEnergy::as_popcount [pub] cfg=test — crates/lance-graph-lane-fold/src/optics.rs:37 CONFIRMED
+- fn AnalogEnergy::as_ordinal [pub] cfg=test — crates/lance-graph-lane-fold/src/optics.rs:45 CONFIRMED
 - const N [pub] — crates/lance-graph-lane-fold/src/query.rs:4 CONFIRMED
 - const MASK_WORDS [pub] — crates/lance-graph-lane-fold/src/query.rs:5 CONFIRMED
 - const APERTURE_CAP [pub] — crates/lance-graph-lane-fold/src/query.rs:6 CONFIRMED
@@ -76,7 +76,7 @@ Generated from Cargo manifests — extracted relationships only.
 
 ```mermaid
 flowchart LR
-  n45["lance-graph-contract"]
-  n54["lance-graph-lane-fold"]
-  n54 --> n45
+  n46["lance-graph-contract"]
+  n56["lance-graph-lane-fold"]
+  n56 --> n46
 ```

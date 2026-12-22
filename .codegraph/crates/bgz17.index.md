@@ -14,7 +14,7 @@ Generated; the code is the truth. See ../index.md.
 ## Depended on by
 
 - rdep cognitive-shader-driver normal — crates/cognitive-shader-driver/Cargo.toml:236 CONFIRMED
-- rdep lance-graph normal optional — crates/lance-graph/Cargo.toml:102 CONFIRMED
+- rdep lance-graph normal optional — crates/lance-graph/Cargo.toml:107 CONFIRMED
 - rdep lance-graph-osint normal — crates/lance-graph-osint/Cargo.toml:15 CONFIRMED
 - rdep lance-graph-planner normal — crates/lance-graph-planner/Cargo.toml:37 CONFIRMED
 - rdep p64-bridge normal — crates/p64-bridge/Cargo.toml:11 CONFIRMED
@@ -243,13 +243,13 @@ Generated from Cargo manifests — extracted relationships only.
 flowchart LR
   n2["bgz17"]
   n7["cognitive-shader-driver"]
-  n34["lance-graph"]
-  n63["lance-graph-osint"]
-  n65["lance-graph-planner"]
-  n87["p64-bridge"]
+  n35["lance-graph"]
+  n64["lance-graph-osint"]
+  n66["lance-graph-planner"]
+  n89["p64-bridge"]
   n7 --> n2
-  n34 --> n2
-  n63 --> n2
-  n65 --> n2
-  n87 --> n2
+  n35 --> n2
+  n64 --> n2
+  n66 --> n2
+  n89 --> n2
 ```

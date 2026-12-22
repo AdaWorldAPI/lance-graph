@@ -87,6 +87,6 @@ Generated from Cargo manifests — extracted relationships only.
 ```mermaid
 flowchart LR
   n1["bgz-tensor"]
-  n94["reader-lm"]
-  n94 --> n1
+  n97["reader-lm"]
+  n97 --> n1
 ```

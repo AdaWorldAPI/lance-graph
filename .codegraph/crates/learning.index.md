@@ -237,7 +237,7 @@ Generated from Cargo manifests — extracted relationships only.
 
 ```mermaid
 flowchart LR
-  n45["lance-graph-contract"]
-  n81["learning"]
-  n81 --> n45
+  n46["lance-graph-contract"]
+  n83["learning"]
+  n83 --> n46
 ```

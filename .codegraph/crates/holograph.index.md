@@ -255,8 +255,8 @@ Generated from Cargo manifests — extracted relationships only.
 ```mermaid
 flowchart LR
   n1["bgz-tensor"]
-  n31["holograph"]
-  n43["lance-graph-cognitive"]
-  n1 --> n31
-  n43 --> n31
+  n32["holograph"]
+  n44["lance-graph-cognitive"]
+  n1 --> n32
+  n44 --> n32
 ```

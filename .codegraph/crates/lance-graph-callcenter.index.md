@@ -3,7 +3,7 @@
 crate: lance-graph-callcenter
 path: crates/lance-graph-callcenter
 workspace: member
-digest: 7e92b917735526ed
+digest: c909411e4c1b180e
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
@@ -357,21 +357,21 @@ CALL_GRAPH=ARTIFACT_MISSING
 
 ## Architecture
 
-- arch Quack filter-needs-admission Filter::Semijoin [CONFIRMED] validation=OK — crates/lance-graph-quack/src/lib.rs:388 CONFIRMED
+- arch Quack filter-needs-admission Filter::Semijoin [CONFIRMED] validation=OK — crates/lance-graph-quack/src/lib.rs:389 CONFIRMED
 
 Generated from Cargo manifests — extracted relationships only.
 
 ```mermaid
 flowchart LR
-  n39["lance-graph-callcenter"]
-  n44["lance-graph-consumer-conformance"]
-  n45["lance-graph-contract"]
-  n62["lance-graph-ontology"]
-  n69["lance-graph-rbac"]
-  n75["lance-graph-supervisor"]
-  n39 --> n45
-  n39 --> n62
-  n39 --> n69
-  n44 --> n39
-  n75 --> n39
+  n40["lance-graph-callcenter"]
+  n45["lance-graph-consumer-conformance"]
+  n46["lance-graph-contract"]
+  n63["lance-graph-ontology"]
+  n70["lance-graph-rbac"]
+  n76["lance-graph-supervisor"]
+  n40 --> n46
+  n40 --> n63
+  n40 --> n70
+  n45 --> n40
+  n76 --> n40
 ```

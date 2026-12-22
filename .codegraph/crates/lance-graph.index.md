@@ -3,67 +3,67 @@
 crate: lance-graph
 path: crates/lance-graph
 workspace: member
-digest: 6ae51927a4ba0c73
+digest: 0c884db2ee8d2508
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep bgz-tensor normal optional — crates/lance-graph/Cargo.toml:105 CONFIRMED
-- dep bgz17 normal optional — crates/lance-graph/Cargo.toml:102 CONFIRMED
-- dep causal-edge dev — crates/lance-graph/Cargo.toml:180 CONFIRMED
-- dep deepnsm dev — crates/lance-graph/Cargo.toml:168 CONFIRMED
+- dep bgz-tensor normal optional — crates/lance-graph/Cargo.toml:110 CONFIRMED
+- dep bgz17 normal optional — crates/lance-graph/Cargo.toml:107 CONFIRMED
+- dep causal-edge dev — crates/lance-graph/Cargo.toml:189 CONFIRMED
+- dep deepnsm dev — crates/lance-graph/Cargo.toml:177 CONFIRMED
 - dep lance-graph-catalog normal — crates/lance-graph/Cargo.toml:50 CONFIRMED
-- dep lance-graph-cognitive normal optional — crates/lance-graph/Cargo.toml:99 CONFIRMED
-- dep lance-graph-contract dev — crates/lance-graph/Cargo.toml:169 CONFIRMED
+- dep lance-graph-cognitive normal optional — crates/lance-graph/Cargo.toml:104 CONFIRMED
+- dep lance-graph-contract dev — crates/lance-graph/Cargo.toml:178 CONFIRMED
 - dep lance-graph-contract normal — crates/lance-graph/Cargo.toml:51 CONFIRMED
 - dep lance-graph-hydrate normal — crates/lance-graph/Cargo.toml:26 CONFIRMED
-- dep lance-graph-mask-risc normal — crates/lance-graph/Cargo.toml:57 CONFIRMED
-- dep lance-graph-planner dev — crates/lance-graph/Cargo.toml:181 CONFIRMED
-- dep lance-graph-planner normal optional — crates/lance-graph/Cargo.toml:93 CONFIRMED
-- dep lance-graph-quack normal — crates/lance-graph/Cargo.toml:58 CONFIRMED
-- dep lance-graph-r2il normal — crates/lance-graph/Cargo.toml:59 CONFIRMED
+- dep lance-graph-mask-risc normal optional — crates/lance-graph/Cargo.toml:62 CONFIRMED
+- dep lance-graph-planner dev — crates/lance-graph/Cargo.toml:190 CONFIRMED
+- dep lance-graph-planner normal optional — crates/lance-graph/Cargo.toml:98 CONFIRMED
+- dep lance-graph-quack normal optional — crates/lance-graph/Cargo.toml:63 CONFIRMED
+- dep lance-graph-r2il normal optional — crates/lance-graph/Cargo.toml:64 CONFIRMED
 - dep arrow normal — crates/lance-graph/Cargo.toml:30 CONFIRMED
 - dep arrow-array normal — crates/lance-graph/Cargo.toml:31 CONFIRMED
 - dep arrow-schema normal — crates/lance-graph/Cargo.toml:32 CONFIRMED
 - dep async-trait normal — crates/lance-graph/Cargo.toml:34 CONFIRMED
-- dep bytes normal — crates/lance-graph/Cargo.toml:85 CONFIRMED
+- dep bytes normal — crates/lance-graph/Cargo.toml:90 CONFIRMED
 - dep chrono normal — crates/lance-graph/Cargo.toml:33 CONFIRMED
 - dep datafusion normal — crates/lance-graph/Cargo.toml:35 CONFIRMED
 - dep datafusion-common normal — crates/lance-graph/Cargo.toml:45 CONFIRMED
 - dep datafusion-expr normal — crates/lance-graph/Cargo.toml:46 CONFIRMED
 - dep datafusion-functions-aggregate normal — crates/lance-graph/Cargo.toml:48 CONFIRMED
 - dep datafusion-sql normal — crates/lance-graph/Cargo.toml:47 CONFIRMED
-- dep futures dev — crates/lance-graph/Cargo.toml:170 CONFIRMED
+- dep futures dev — crates/lance-graph/Cargo.toml:179 CONFIRMED
 - dep futures normal — crates/lance-graph/Cargo.toml:49 CONFIRMED
-- dep lance normal — crates/lance-graph/Cargo.toml:60 CONFIRMED
-- dep lance-arrow dev — crates/lance-graph/Cargo.toml:171 CONFIRMED
-- dep lance-index dev — crates/lance-graph/Cargo.toml:172 CONFIRMED
-- dep lance-linalg normal — crates/lance-graph/Cargo.toml:61 CONFIRMED
-- dep lance-namespace normal — crates/lance-graph/Cargo.toml:62 CONFIRMED
-- dep lancedb normal optional — crates/lance-graph/Cargo.toml:75 CONFIRMED
-- dep ndarray normal optional — crates/lance-graph/Cargo.toml:90 CONFIRMED
-- dep nom normal — crates/lance-graph/Cargo.toml:76 CONFIRMED
-- dep object_store dev — crates/lance-graph/Cargo.toml:202 CONFIRMED
+- dep lance normal — crates/lance-graph/Cargo.toml:65 CONFIRMED
+- dep lance-arrow dev — crates/lance-graph/Cargo.toml:180 CONFIRMED
+- dep lance-index dev — crates/lance-graph/Cargo.toml:181 CONFIRMED
+- dep lance-linalg normal — crates/lance-graph/Cargo.toml:66 CONFIRMED
+- dep lance-namespace normal — crates/lance-graph/Cargo.toml:67 CONFIRMED
+- dep lancedb normal optional — crates/lance-graph/Cargo.toml:80 CONFIRMED
+- dep ndarray normal optional — crates/lance-graph/Cargo.toml:95 CONFIRMED
+- dep nom normal — crates/lance-graph/Cargo.toml:81 CONFIRMED
+- dep object_store dev — crates/lance-graph/Cargo.toml:211 CONFIRMED
 - dep object_store normal — crates/lance-graph/Cargo.toml:27 CONFIRMED
-- dep serde normal — crates/lance-graph/Cargo.toml:77 CONFIRMED
-- dep serde_json normal — crates/lance-graph/Cargo.toml:78 CONFIRMED
-- dep serde_yaml normal — crates/lance-graph/Cargo.toml:84 CONFIRMED
-- dep snafu normal — crates/lance-graph/Cargo.toml:86 CONFIRMED
-- dep tempfile dev — crates/lance-graph/Cargo.toml:173 CONFIRMED
-- dep tokio dev — crates/lance-graph/Cargo.toml:179 CONFIRMED
-- dep uuid dev — crates/lance-graph/Cargo.toml:178 CONFIRMED
+- dep serde normal — crates/lance-graph/Cargo.toml:82 CONFIRMED
+- dep serde_json normal — crates/lance-graph/Cargo.toml:83 CONFIRMED
+- dep serde_yaml normal — crates/lance-graph/Cargo.toml:89 CONFIRMED
+- dep snafu normal — crates/lance-graph/Cargo.toml:91 CONFIRMED
+- dep tempfile dev — crates/lance-graph/Cargo.toml:182 CONFIRMED
+- dep tokio dev — crates/lance-graph/Cargo.toml:188 CONFIRMED
+- dep uuid dev — crates/lance-graph/Cargo.toml:187 CONFIRMED
 
 ## Depended on by
 
 - rdep cognitive-stack normal — crates/cognitive-stack/Cargo.toml:48 CONFIRMED
 - rdep lance-graph-benches normal — crates/lance-graph-benches/Cargo.toml:10 CONFIRMED
 - rdep lance-graph-cypher-quack normal — crates/lance-graph-cypher-quack/Cargo.toml:16 CONFIRMED
-- rdep lance-graph-dir-sim dev — crates/lance-graph-dir-sim/Cargo.toml:64 CONFIRMED
+- rdep lance-graph-dir-sim dev — crates/lance-graph-dir-sim/Cargo.toml:71 CONFIRMED
 - rdep lance-graph-dt64-lance normal — crates/lance-graph-dt64-lance/Cargo.toml:33 CONFIRMED
 - rdep lance-graph-python normal — crates/lance-graph-python/Cargo.toml:21 CONFIRMED
-- rdep lance-graph-thought-git dev — crates/lance-graph-thought-git/Cargo.toml:43 CONFIRMED
+- rdep lance-graph-thought-git dev — crates/lance-graph-thought-git/Cargo.toml:46 CONFIRMED
 - rdep symbiont normal — crates/symbiont/Cargo.toml:38 CONFIRMED
 
 ## Public items
@@ -268,7 +268,7 @@ Generated; the code is the truth. See ../index.md.
 - fn cosine_similarity [pub] — crates/lance-graph/src/datafusion_planner/vector_ops.rs:149 CONFIRMED
 - fn dot_product_distance [pub] — crates/lance-graph/src/datafusion_planner/vector_ops.rs:158 CONFIRMED
 - fn dot_product_similarity [pub] — crates/lance-graph/src/datafusion_planner/vector_ops.rs:168 CONFIRMED
-- truncated (1359 total), see symbols.tsv
+- truncated (1383 total), see symbols.tsv
 
 ## Imports from in-scope crates
 
@@ -279,23 +279,23 @@ Generated; the code is the truth. See ../index.md.
 - use lance_graph_catalog::GraphSourceCatalog — crates/lance-graph/src/datafusion_planner/scan_ops.rs:13 CONFIRMED
 - use lance_graph_catalog::InMemoryCatalog cfg=test — crates/lance-graph/src/datafusion_planner/test_fixtures.rs:9 CONFIRMED
 - use lance_graph_catalog::SimpleTableSource cfg=test — crates/lance-graph/src/datafusion_planner/test_fixtures.rs:9 CONFIRMED
-- pub-use lance_graph_catalog::DirNamespace — crates/lance-graph/src/lib.rs:74 CONFIRMED
-- pub-use lance_graph_catalog::GraphSourceCatalog — crates/lance-graph/src/lib.rs:74 CONFIRMED
-- pub-use lance_graph_catalog::InMemoryCatalog — crates/lance-graph/src/lib.rs:74 CONFIRMED
-- pub-use lance_graph_catalog::SimpleTableSource — crates/lance-graph/src/lib.rs:74 CONFIRMED
-- pub-use lance_graph_catalog::CatalogError — crates/lance-graph/src/lib.rs:78 CONFIRMED
-- pub-use lance_graph_catalog::CatalogInfo — crates/lance-graph/src/lib.rs:78 CONFIRMED
-- pub-use lance_graph_catalog::CatalogProvider — crates/lance-graph/src/lib.rs:78 CONFIRMED
-- pub-use lance_graph_catalog::CatalogResult — crates/lance-graph/src/lib.rs:78 CONFIRMED
-- pub-use lance_graph_catalog::ColumnInfo — crates/lance-graph/src/lib.rs:78 CONFIRMED
-- pub-use lance_graph_catalog::Connector — crates/lance-graph/src/lib.rs:78 CONFIRMED
-- pub-use lance_graph_catalog::DataSourceFormat — crates/lance-graph/src/lib.rs:79 CONFIRMED
-- pub-use lance_graph_catalog::SchemaInfo — crates/lance-graph/src/lib.rs:79 CONFIRMED
-- pub-use lance_graph_catalog::TableInfo — crates/lance-graph/src/lib.rs:79 CONFIRMED
-- pub-use lance_graph_catalog::TableReader — crates/lance-graph/src/lib.rs:79 CONFIRMED
-- pub-use lance_graph_catalog::TableType — crates/lance-graph/src/lib.rs:79 CONFIRMED
-- pub-use lance_graph_catalog::UnityCatalogConfig cfg=feature="unity-catalog" — crates/lance-graph/src/lib.rs:82 CONFIRMED
-- pub-use lance_graph_catalog::UnityCatalogProvider cfg=feature="unity-catalog" — crates/lance-graph/src/lib.rs:82 CONFIRMED
+- pub-use lance_graph_catalog::DirNamespace — crates/lance-graph/src/lib.rs:77 CONFIRMED
+- pub-use lance_graph_catalog::GraphSourceCatalog — crates/lance-graph/src/lib.rs:77 CONFIRMED
+- pub-use lance_graph_catalog::InMemoryCatalog — crates/lance-graph/src/lib.rs:77 CONFIRMED
+- pub-use lance_graph_catalog::SimpleTableSource — crates/lance-graph/src/lib.rs:77 CONFIRMED
+- pub-use lance_graph_catalog::CatalogError — crates/lance-graph/src/lib.rs:81 CONFIRMED
+- pub-use lance_graph_catalog::CatalogInfo — crates/lance-graph/src/lib.rs:81 CONFIRMED
+- pub-use lance_graph_catalog::CatalogProvider — crates/lance-graph/src/lib.rs:81 CONFIRMED
+- pub-use lance_graph_catalog::CatalogResult — crates/lance-graph/src/lib.rs:81 CONFIRMED
+- pub-use lance_graph_catalog::ColumnInfo — crates/lance-graph/src/lib.rs:81 CONFIRMED
+- pub-use lance_graph_catalog::Connector — crates/lance-graph/src/lib.rs:81 CONFIRMED
+- pub-use lance_graph_catalog::DataSourceFormat — crates/lance-graph/src/lib.rs:82 CONFIRMED
+- pub-use lance_graph_catalog::SchemaInfo — crates/lance-graph/src/lib.rs:82 CONFIRMED
+- pub-use lance_graph_catalog::TableInfo — crates/lance-graph/src/lib.rs:82 CONFIRMED
+- pub-use lance_graph_catalog::TableReader — crates/lance-graph/src/lib.rs:82 CONFIRMED
+- pub-use lance_graph_catalog::TableType — crates/lance-graph/src/lib.rs:82 CONFIRMED
+- pub-use lance_graph_catalog::UnityCatalogConfig cfg=feature="unity-catalog" — crates/lance-graph/src/lib.rs:85 CONFIRMED
+- pub-use lance_graph_catalog::UnityCatalogProvider cfg=feature="unity-catalog" — crates/lance-graph/src/lib.rs:85 CONFIRMED
 - use lance_graph_catalog::DirNamespace — crates/lance-graph/src/query.rs:19 CONFIRMED
 - use lance_graph_catalog::connector::Connector — crates/lance-graph/src/sql_catalog.rs:12 CONFIRMED
 - use lance_graph_catalog::catalog_provider::CatalogError — crates/lance-graph/src/table_readers.rs:18 CONFIRMED
@@ -311,11 +311,11 @@ Generated; the code is the truth. See ../index.md.
 - pub-use lance_graph_cognitive::world::counterfactual::Counterfactual cfg=feature="planner" — crates/lance-graph/src/reasoning.rs:46 CONFIRMED
 - pub-use lance_graph_cognitive::world::counterfactual::SubstitutedWorld cfg=feature="planner" — crates/lance-graph/src/reasoning.rs:46 CONFIRMED
 ### lance-graph-contract
-- use lance_graph_contract::set_algebra::Cmp — crates/lance-graph/src/fold/set_lower.rs:37 CONFIRMED
-- use lance_graph_contract::set_algebra::Res — crates/lance-graph/src/fold/set_lower.rs:37 CONFIRMED
-- use lance_graph_contract::set_algebra::Runs — crates/lance-graph/src/fold/set_lower.rs:37 CONFIRMED
-- use lance_graph_contract::set_algebra::SetExpr — crates/lance-graph/src/fold/set_lower.rs:37 CONFIRMED
-- use lance_graph_contract::set_algebra::normalize — crates/lance-graph/src/fold/set_lower.rs:37 CONFIRMED
+- use lance_graph_contract::set_algebra::Cmp cfg=feature="fold" — crates/lance-graph/src/fold/set_lower.rs:37 CONFIRMED
+- use lance_graph_contract::set_algebra::Res cfg=feature="fold" — crates/lance-graph/src/fold/set_lower.rs:37 CONFIRMED
+- use lance_graph_contract::set_algebra::Runs cfg=feature="fold" — crates/lance-graph/src/fold/set_lower.rs:37 CONFIRMED
+- use lance_graph_contract::set_algebra::SetExpr cfg=feature="fold" — crates/lance-graph/src/fold/set_lower.rs:37 CONFIRMED
+- use lance_graph_contract::set_algebra::normalize cfg=feature="fold" — crates/lance-graph/src/fold/set_lower.rs:37 CONFIRMED
 - use lance_graph_contract::episodic_basin::BasinRow — crates/lance-graph/src/graph/arigraph/episodic.rs:9 CONFIRMED
 - use lance_graph_contract::soa_view::MailboxSoaView — crates/lance-graph/src/graph/arigraph/markov_soa.rs:59 CONFIRMED
 - use lance_graph_contract::collapse_gate::MailboxId cfg=test — crates/lance-graph/src/graph/arigraph/markov_soa.rs:209 CONFIRMED
@@ -362,20 +362,20 @@ Generated; the code is the truth. See ../index.md.
 - use lance_graph_contract::property::LinkSpec cfg=test — crates/lance-graph/src/graph/spo/ontology_bridge.rs:23 CONFIRMED
 - use lance_graph_contract::property::Schema cfg=test — crates/lance-graph/src/graph/spo/ontology_bridge.rs:23 CONFIRMED
 ### lance-graph-mask-risc
-- pub-use lance_graph_mask_risc as mask_risc — crates/lance-graph/src/fold.rs:13 CONFIRMED
-- use lance_graph_mask_risc::ExecError — crates/lance-graph/src/fold/set_lower.rs:39 CONFIRMED
-- use lance_graph_mask_risc::Foreign — crates/lance-graph/src/fold/set_lower.rs:39 CONFIRMED
-- use lance_graph_mask_risc::MaskOp — crates/lance-graph/src/fold/set_lower.rs:39 CONFIRMED
-- use lance_graph_mask_risc::Operand — crates/lance-graph/src/fold/set_lower.rs:39 CONFIRMED
-- use lance_graph_mask_risc::Out — crates/lance-graph/src/fold/set_lower.rs:39 CONFIRMED
-- use lance_graph_mask_risc::Planes — crates/lance-graph/src/fold/set_lower.rs:39 CONFIRMED
-- use lance_graph_mask_risc::Pred — crates/lance-graph/src/fold/set_lower.rs:39 CONFIRMED
-- use lance_graph_mask_risc::Program — crates/lance-graph/src/fold/set_lower.rs:39 CONFIRMED
-- use lance_graph_mask_risc::execute_extent — crates/lance-graph/src/fold/set_lower.rs:39 CONFIRMED
-- use lance_graph_mask_risc::words_for — crates/lance-graph/src/fold/set_lower.rs:39 CONFIRMED
-- use lance_graph_mask_risc::Scratch — crates/lance-graph/src/fold/set_lower.rs:40 CONFIRMED
-- use lance_graph_mask_risc::Terminal — crates/lance-graph/src/fold/set_lower.rs:40 CONFIRMED
-- use lance_graph_mask_risc::Value — crates/lance-graph/src/fold/set_lower.rs:40 CONFIRMED
+- pub-use lance_graph_mask_risc as mask_risc cfg=feature="fold" — crates/lance-graph/src/fold.rs:13 CONFIRMED
+- use lance_graph_mask_risc::ExecError cfg=feature="fold" — crates/lance-graph/src/fold/set_lower.rs:39 CONFIRMED
+- use lance_graph_mask_risc::Foreign cfg=feature="fold" — crates/lance-graph/src/fold/set_lower.rs:39 CONFIRMED
+- use lance_graph_mask_risc::MaskOp cfg=feature="fold" — crates/lance-graph/src/fold/set_lower.rs:39 CONFIRMED
+- use lance_graph_mask_risc::Operand cfg=feature="fold" — crates/lance-graph/src/fold/set_lower.rs:39 CONFIRMED
+- use lance_graph_mask_risc::Out cfg=feature="fold" — crates/lance-graph/src/fold/set_lower.rs:39 CONFIRMED
+- use lance_graph_mask_risc::Planes cfg=feature="fold" — crates/lance-graph/src/fold/set_lower.rs:39 CONFIRMED
+- use lance_graph_mask_risc::Pred cfg=feature="fold" — crates/lance-graph/src/fold/set_lower.rs:39 CONFIRMED
+- use lance_graph_mask_risc::Program cfg=feature="fold" — crates/lance-graph/src/fold/set_lower.rs:39 CONFIRMED
+- use lance_graph_mask_risc::execute_extent cfg=feature="fold" — crates/lance-graph/src/fold/set_lower.rs:39 CONFIRMED
+- use lance_graph_mask_risc::words_for cfg=feature="fold" — crates/lance-graph/src/fold/set_lower.rs:39 CONFIRMED
+- use lance_graph_mask_risc::Scratch cfg=feature="fold" — crates/lance-graph/src/fold/set_lower.rs:40 CONFIRMED
+- use lance_graph_mask_risc::Terminal cfg=feature="fold" — crates/lance-graph/src/fold/set_lower.rs:40 CONFIRMED
+- use lance_graph_mask_risc::Value cfg=feature="fold" — crates/lance-graph/src/fold/set_lower.rs:40 CONFIRMED
 ### lance-graph-planner
 ### lance-graph-quack
 ### lance-graph-r2il
@@ -397,34 +397,34 @@ flowchart LR
   n1["bgz-tensor"]
   n2["bgz17"]
   n8["cognitive-stack"]
-  n34["lance-graph"]
-  n38["lance-graph-benches"]
-  n40["lance-graph-catalog"]
-  n43["lance-graph-cognitive"]
-  n45["lance-graph-contract"]
-  n46["lance-graph-cypher-quack"]
-  n49["lance-graph-dt64-lance"]
-  n52["lance-graph-hydrate"]
-  n56["lance-graph-mask-risc"]
-  n65["lance-graph-planner"]
-  n66["lance-graph-python"]
-  n67["lance-graph-quack"]
-  n68["lance-graph-r2il"]
-  n101["symbiont"]
-  n8 --> n34
-  n34 --> n1
-  n34 --> n2
-  n34 --> n40
-  n34 --> n43
-  n34 --> n45
-  n34 --> n52
-  n34 --> n56
-  n34 --> n65
-  n34 --> n67
-  n34 --> n68
-  n38 --> n34
-  n46 --> n34
-  n49 --> n34
-  n66 --> n34
-  n101 --> n34
+  n35["lance-graph"]
+  n39["lance-graph-benches"]
+  n41["lance-graph-catalog"]
+  n44["lance-graph-cognitive"]
+  n46["lance-graph-contract"]
+  n47["lance-graph-cypher-quack"]
+  n50["lance-graph-dt64-lance"]
+  n54["lance-graph-hydrate"]
+  n57["lance-graph-mask-risc"]
+  n66["lance-graph-planner"]
+  n67["lance-graph-python"]
+  n68["lance-graph-quack"]
+  n69["lance-graph-r2il"]
+  n104["symbiont"]
+  n8 --> n35
+  n35 --> n1
+  n35 --> n2
+  n35 --> n41
+  n35 --> n44
+  n35 --> n46
+  n35 --> n54
+  n35 --> n57
+  n35 --> n66
+  n35 --> n68
+  n35 --> n69
+  n39 --> n35
+  n47 --> n35
+  n50 --> n35
+  n67 --> n35
+  n104 --> n35
 ```

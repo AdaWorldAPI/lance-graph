@@ -75,15 +75,15 @@ Generated from Cargo manifests — extracted relationships only.
 
 ```mermaid
 flowchart LR
-  n39["lance-graph-callcenter"]
-  n44["lance-graph-consumer-conformance"]
-  n45["lance-graph-contract"]
-  n60["lance-graph-ogar"]
-  n62["lance-graph-ontology"]
-  n69["lance-graph-rbac"]
-  n44 --> n39
-  n44 --> n45
-  n44 --> n60
-  n44 --> n62
-  n44 --> n69
+  n40["lance-graph-callcenter"]
+  n45["lance-graph-consumer-conformance"]
+  n46["lance-graph-contract"]
+  n61["lance-graph-ogar"]
+  n63["lance-graph-ontology"]
+  n70["lance-graph-rbac"]
+  n45 --> n40
+  n45 --> n46
+  n45 --> n61
+  n45 --> n63
+  n45 --> n70
 ```

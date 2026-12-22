@@ -57,8 +57,8 @@ Generated from Cargo manifests — extracted relationships only.
 ```mermaid
 flowchart LR
   n3["causal-edge"]
-  n45["lance-graph-contract"]
-  n98["sigma-tier-router"]
-  n98 --> n3
-  n98 --> n45
+  n46["lance-graph-contract"]
+  n101["sigma-tier-router"]
+  n101 --> n3
+  n101 --> n46
 ```

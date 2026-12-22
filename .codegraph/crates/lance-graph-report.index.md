@@ -3,7 +3,7 @@
 crate: lance-graph-report
 path: crates/lance-graph-report
 workspace: member
-digest: 3f183f03b1e5137f
+digest: 7e70b3d08ea83223
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
@@ -18,8 +18,7 @@ Generated; the code is the truth. See ../index.md.
 ## Depended on by
 
 - rdep lance-graph-lane-fold dev — crates/lance-graph-lane-fold/Cargo.toml:12 CONFIRMED
-- rdep lance-graph-mailbox-lanes dev — crates/lance-graph-mailbox-lanes/Cargo.toml:22 CONFIRMED
-- rdep lance-graph-report-ogar normal — crates/lance-graph-report-ogar/Cargo.toml:31 CONFIRMED
+- rdep lance-graph-report-ogar normal — crates/lance-graph-report-ogar/Cargo.toml:33 CONFIRMED
 - rdep virtual-address-lab normal — crates/virtual-address-lab/Cargo.toml:15 CONFIRMED
 
 ## Public items
@@ -82,15 +81,15 @@ Generated; the code is the truth. See ../index.md.
 - struct MaskId [pub] — crates/lance-graph-report/src/ids.rs:15 CONFIRMED
 - const MaskId::ALPHA [pub] — crates/lance-graph-report/src/ids.rs:19 CONFIRMED
 - struct SourceId [pub] — crates/lance-graph-report/src/ids.rs:24 CONFIRMED
-- const RELATION_MAP [pub] — crates/lance-graph-report/src/lane_source.rs:49 CONFIRMED
-- enum PublishRefusal [pub] — crates/lance-graph-report/src/lane_source.rs:53 CONFIRMED
-- struct AbiLanes [pub] — crates/lance-graph-report/src/lane_source.rs:62 CONFIRMED
-- fn AbiLanes<'c>::unwitnessed [pub(crate)] cfg=test — crates/lance-graph-report/src/lane_source.rs:74 CONFIRMED
-- fn AbiLanes<'c>::frames [pub] — crates/lance-graph-report/src/lane_source.rs:88 CONFIRMED
-- fn AbiLanes<'c>::seal [pub] — crates/lance-graph-report/src/lane_source.rs:93 CONFIRMED
-- fn AbiLanes<'c>::space [pub] — crates/lance-graph-report/src/lane_source.rs:98 CONFIRMED
-- fn AbiLanes<'c>::batch [pub] — crates/lance-graph-report/src/lane_source.rs:103 CONFIRMED
-- fn AbiLanes<'c>::publish [pub] — crates/lance-graph-report/src/lane_source.rs:109 CONFIRMED
+- const RELATION_MAP [pub] — crates/lance-graph-report/src/lane_source.rs:50 CONFIRMED
+- enum PublishRefusal [pub] — crates/lance-graph-report/src/lane_source.rs:54 CONFIRMED
+- struct AbiLanes [pub] — crates/lance-graph-report/src/lane_source.rs:63 CONFIRMED
+- fn AbiLanes::unwitnessed [pub(crate)] cfg=test — crates/lance-graph-report/src/lane_source.rs:84 CONFIRMED
+- fn AbiLanes::frames [pub] — crates/lance-graph-report/src/lane_source.rs:108 CONFIRMED
+- fn AbiLanes::seal [pub] — crates/lance-graph-report/src/lane_source.rs:113 CONFIRMED
+- fn AbiLanes::space [pub] — crates/lance-graph-report/src/lane_source.rs:118 CONFIRMED
+- fn AbiLanes::batch [pub] — crates/lance-graph-report/src/lane_source.rs:123 CONFIRMED
+- fn AbiLanes::publish [pub] — crates/lance-graph-report/src/lane_source.rs:129 CONFIRMED
 - mod batch [pub] — crates/lance-graph-report/src/lib.rs:53 CONFIRMED
 - mod bound_sel [pub] — crates/lance-graph-report/src/lib.rs:54 CONFIRMED
 - mod boundary [pub] — crates/lance-graph-report/src/lib.rs:55 CONFIRMED
@@ -196,7 +195,6 @@ Generated; the code is the truth. See ../index.md.
 - use lance_graph_contract::content_store::ContentId — crates/lance-graph-report/src/boundary.rs:35 CONFIRMED
 - use lance_graph_contract::content_store::ContentSink — crates/lance-graph-report/src/boundary.rs:35 CONFIRMED
 - use lance_graph_contract::content_store::ContentStore — crates/lance-graph-report/src/boundary.rs:35 CONFIRMED
-- use lance_graph_contract::ontology::FieldRef — crates/lance-graph-report/src/lane_source.rs:37 CONFIRMED
 - use lance_graph_contract::class_view::ClassId cfg=test — crates/lance-graph-report/src/lane_source/tests.rs:10 CONFIRMED
 - use lance_graph_contract::class_view::ClassView cfg=test — crates/lance-graph-report/src/lane_source/tests.rs:10 CONFIRMED
 - use lance_graph_contract::class_view::WideFieldMask cfg=test — crates/lance-graph-report/src/lane_source/tests.rs:10 CONFIRMED
@@ -215,16 +213,18 @@ Generated; the code is the truth. See ../index.md.
 - use lance_graph_dt64::LaneBinding — crates/lance-graph-report/src/bound_sel.rs:29 CONFIRMED
 - use lance_graph_dt64::LaneRefusal — crates/lance-graph-report/src/bound_sel.rs:29 CONFIRMED
 - use lance_graph_dt64::SelectionSource — crates/lance-graph-report/src/bound_sel.rs:29 CONFIRMED
-- use lance_graph_dt64::dr::Frame — crates/lance-graph-report/src/lane_source.rs:38 CONFIRMED
-- use lance_graph_dt64::dr::FrameRevisions — crates/lance-graph-report/src/lane_source.rs:38 CONFIRMED
-- use lance_graph_dt64::dr::FrameStore — crates/lance-graph-report/src/lane_source.rs:38 CONFIRMED
-- use lance_graph_dt64::dr::Scope — crates/lance-graph-report/src/lane_source.rs:38 CONFIRMED
-- use lance_graph_dt64::CoordSpace — crates/lance-graph-report/src/lane_source.rs:39 CONFIRMED
-- use lance_graph_dt64::LaneAddr — crates/lance-graph-report/src/lane_source.rs:39 CONFIRMED
-- use lance_graph_dt64::LaneSource — crates/lance-graph-report/src/lane_source.rs:39 CONFIRMED
-- use lance_graph_dt64::SchemaRev — crates/lance-graph-report/src/lane_source.rs:39 CONFIRMED
+- use lance_graph_dt64::dr::Frame — crates/lance-graph-report/src/lane_source.rs:40 CONFIRMED
+- use lance_graph_dt64::dr::FrameRevisions — crates/lance-graph-report/src/lane_source.rs:40 CONFIRMED
+- use lance_graph_dt64::dr::FrameStore — crates/lance-graph-report/src/lane_source.rs:40 CONFIRMED
+- use lance_graph_dt64::dr::Scope — crates/lance-graph-report/src/lane_source.rs:40 CONFIRMED
+- use lance_graph_dt64::BasisDigest — crates/lance-graph-report/src/lane_source.rs:41 CONFIRMED
+- use lance_graph_dt64::CoordSpace — crates/lance-graph-report/src/lane_source.rs:41 CONFIRMED
+- use lance_graph_dt64::LaneAddr — crates/lance-graph-report/src/lane_source.rs:41 CONFIRMED
+- use lance_graph_dt64::LaneSource — crates/lance-graph-report/src/lane_source.rs:41 CONFIRMED
+- use lance_graph_dt64::SchemaRev — crates/lance-graph-report/src/lane_source.rs:41 CONFIRMED
 - use lance_graph_dt64::dr::FrameRefusal cfg=test — crates/lance-graph-report/src/lane_source/tests.rs:14 CONFIRMED
 - use lance_graph_dt64::dr::Scope cfg=test — crates/lance-graph-report/src/lane_source/tests.rs:14 CONFIRMED
+- use lance_graph_dt64::BasisDigest cfg=test — crates/lance-graph-report/src/lane_source/tests.rs:16 CONFIRMED
 - use lance_graph_dt64::BindStore cfg=test — crates/lance-graph-report/src/lane_source/tests.rs:16 CONFIRMED
 - use lance_graph_dt64::ClassSchema cfg=test — crates/lance-graph-report/src/lane_source/tests.rs:16 CONFIRMED
 - use lance_graph_dt64::CoordSpace cfg=test — crates/lance-graph-report/src/lane_source/tests.rs:16 CONFIRMED
@@ -257,7 +257,7 @@ Generated; the code is the truth. See ../index.md.
 - use lance_graph_mask_risc::words_for — crates/lance-graph-report/src/exec.rs:75 CONFIRMED
 - use lance_graph_mask_risc::Scratch — crates/lance-graph-report/src/exec.rs:76 CONFIRMED
 - use lance_graph_mask_risc::Value — crates/lance-graph-report/src/exec.rs:76 CONFIRMED
-- use lance_graph_mask_risc::LaneRef — crates/lance-graph-report/src/lane_source.rs:40 CONFIRMED
+- use lance_graph_mask_risc::LaneRef — crates/lance-graph-report/src/lane_source.rs:42 CONFIRMED
 - use lance_graph_mask_risc::Foreign cfg=test — crates/lance-graph-report/src/lane_source/tests.rs:19 CONFIRMED
 - use lance_graph_mask_risc::LaneRef cfg=test — crates/lance-graph-report/src/lane_source/tests.rs:19 CONFIRMED
 - use lance_graph_mask_risc::Out cfg=test — crates/lance-graph-report/src/lane_source/tests.rs:19 CONFIRMED
@@ -294,7 +294,6 @@ Generated; the code is the truth. See ../index.md.
 - use lance_graph_quack::Query — crates/lance-graph-report/src/render.rs:28 CONFIRMED
 - use lance_graph_quack::lower — crates/lance-graph-report/src/render.rs:28 CONFIRMED
 - use lance_graph_quack::Cmp — crates/lance-graph-report/src/selection.rs:14 CONFIRMED
-- use lance_graph_quack::Col — crates/lance-graph-report/src/selection.rs:14 CONFIRMED
 - truncated at 100, see imports.tsv
 
 ## Calls
@@ -304,23 +303,23 @@ CALL_GRAPH=ARTIFACT_MISSING
 
 ## Architecture
 
-- arch LaneSource implemented-by lance-graph-report::AbiLanes [CONFIRMED] validation=OK — crates/lance-graph-report/src/lane_source.rs:143 CONFIRMED
+- arch LaneSource implemented-by lance-graph-report::AbiLanes [CONFIRMED] validation=OK — crates/lance-graph-report/src/lane_source.rs:163 CONFIRMED
 
 Generated from Cargo manifests — extracted relationships only.
 
 ```mermaid
 flowchart LR
-  n45["lance-graph-contract"]
-  n48["lance-graph-dt64"]
-  n56["lance-graph-mask-risc"]
-  n67["lance-graph-quack"]
-  n71["lance-graph-report"]
-  n72["lance-graph-report-ogar"]
-  n106["virtual-address-lab"]
-  n71 --> n45
-  n71 --> n48
-  n71 --> n56
-  n71 --> n67
-  n72 --> n71
-  n106 --> n71
+  n46["lance-graph-contract"]
+  n49["lance-graph-dt64"]
+  n57["lance-graph-mask-risc"]
+  n68["lance-graph-quack"]
+  n72["lance-graph-report"]
+  n73["lance-graph-report-ogar"]
+  n109["virtual-address-lab"]
+  n72 --> n46
+  n72 --> n49
+  n72 --> n57
+  n72 --> n68
+  n73 --> n72
+  n109 --> n72
 ```

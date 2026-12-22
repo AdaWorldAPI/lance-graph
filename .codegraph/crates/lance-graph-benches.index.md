@@ -54,18 +54,18 @@ Generated from Cargo manifests — extracted relationships only.
 ```mermaid
 flowchart LR
   n15["dr256-ternlog-lab"]
-  n34["lance-graph"]
-  n38["lance-graph-benches"]
-  n45["lance-graph-contract"]
-  n46["lance-graph-cypher-quack"]
-  n48["lance-graph-dt64"]
-  n56["lance-graph-mask-risc"]
-  n67["lance-graph-quack"]
-  n38 --> n15
-  n38 --> n34
-  n38 --> n45
-  n38 --> n46
-  n38 --> n48
-  n38 --> n56
-  n38 --> n67
+  n35["lance-graph"]
+  n39["lance-graph-benches"]
+  n46["lance-graph-contract"]
+  n47["lance-graph-cypher-quack"]
+  n49["lance-graph-dt64"]
+  n57["lance-graph-mask-risc"]
+  n68["lance-graph-quack"]
+  n39 --> n15
+  n39 --> n35
+  n39 --> n46
+  n39 --> n47
+  n39 --> n49
+  n39 --> n57
+  n39 --> n68
 ```

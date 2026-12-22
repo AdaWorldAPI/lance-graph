@@ -3,7 +3,7 @@
 crate: lance-graph-ontology
 path: crates/lance-graph-ontology
 workspace: member
-digest: f4c41806118ab558
+digest: 8045e5cc4fb35d63
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
@@ -11,6 +11,9 @@ Generated; the code is the truth. See ../index.md.
 ## Depends on
 
 - dep lance-graph-contract normal — crates/lance-graph-ontology/Cargo.toml:13 CONFIRMED
+- dep lance-graph-dt64 dev — crates/lance-graph-ontology/Cargo.toml:68 CONFIRMED
+- dep lance-graph-mask-risc dev — crates/lance-graph-ontology/Cargo.toml:70 CONFIRMED
+- dep lance-graph-vrl dev — crates/lance-graph-ontology/Cargo.toml:69 CONFIRMED
 - dep arrow normal optional — crates/lance-graph-ontology/Cargo.toml:50 CONFIRMED
 - dep arrow-array normal optional — crates/lance-graph-ontology/Cargo.toml:51 CONFIRMED
 - dep arrow-schema normal optional — crates/lance-graph-ontology/Cargo.toml:52 CONFIRMED
@@ -314,16 +317,16 @@ Generated from Cargo manifests — extracted relationships only.
 ```mermaid
 flowchart LR
   n7["cognitive-shader-driver"]
-  n39["lance-graph-callcenter"]
-  n44["lance-graph-consumer-conformance"]
-  n45["lance-graph-contract"]
-  n51["lance-graph-glove-parity"]
-  n60["lance-graph-ogar"]
-  n62["lance-graph-ontology"]
-  n7 --> n62
-  n39 --> n62
-  n44 --> n62
-  n51 --> n62
-  n60 --> n62
-  n62 --> n45
+  n40["lance-graph-callcenter"]
+  n45["lance-graph-consumer-conformance"]
+  n46["lance-graph-contract"]
+  n53["lance-graph-glove-parity"]
+  n61["lance-graph-ogar"]
+  n63["lance-graph-ontology"]
+  n7 --> n63
+  n40 --> n63
+  n45 --> n63
+  n53 --> n63
+  n61 --> n63
+  n63 --> n46
 ```

@@ -87,12 +87,12 @@ flowchart LR
   n2["bgz17"]
   n3["causal-edge"]
   n11["deepnsm"]
-  n63["lance-graph-osint"]
-  n65["lance-graph-planner"]
-  n87["p64-bridge"]
-  n63 --> n2
-  n63 --> n3
-  n63 --> n11
-  n63 --> n65
-  n63 --> n87
+  n64["lance-graph-osint"]
+  n66["lance-graph-planner"]
+  n89["p64-bridge"]
+  n64 --> n2
+  n64 --> n3
+  n64 --> n11
+  n64 --> n66
+  n64 --> n89
 ```

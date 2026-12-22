@@ -3,7 +3,7 @@
 crate: quack-boundary-lab
 path: crates/quack-boundary-lab
 workspace: member
-digest: 2b5142969a4ed7bd
+digest: 975cceb3b48328c1
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
@@ -59,38 +59,39 @@ Generated; the code is the truth. See ../index.md.
 - fn stale_discount [pub] — crates/quack-boundary-lab/src/lib.rs:116 CONFIRMED
 - enum RowOrder [pub] — crates/quack-boundary-lab/src/lib.rs:126 CONFIRMED
 - struct Source [pub] — crates/quack-boundary-lab/src/lib.rs:134 CONFIRMED
-- fn Source::new [pub] — crates/quack-boundary-lab/src/lib.rs:155 CONFIRMED
-- fn Source::with_lane_ids [pub] — crates/quack-boundary-lab/src/lib.rs:192 CONFIRMED
-- fn Source::renumber [pub] — crates/quack-boundary-lab/src/lib.rs:198 CONFIRMED
-- fn Source::space [pub] — crates/quack-boundary-lab/src/lib.rs:203 CONFIRMED
-- fn Source::frame_store [pub] — crates/quack-boundary-lab/src/lib.rs:208 CONFIRMED
-- fn Source::serve [pub] — crates/quack-boundary-lab/src/lib.rs:213 CONFIRMED
-- fn Source::reorder [pub] — crates/quack-boundary-lab/src/lib.rs:219 CONFIRMED
-- fn Source::rederive_validity [pub] — crates/quack-boundary-lab/src/lib.rs:236 CONFIRMED
-- fn Source::rewrite_amount [pub] — crates/quack-boundary-lab/src/lib.rs:245 CONFIRMED
-- fn Source::advance_source [pub] — crates/quack-boundary-lab/src/lib.rs:253 CONFIRMED
-- fn Source::row [pub] — crates/quack-boundary-lab/src/lib.rs:260 CONFIRMED
-- fn Source::raw_lanes [pub] — crates/quack-boundary-lab/src/lib.rs:273 CONFIRMED
-- fn Source::validity_plane [pub] — crates/quack-boundary-lab/src/lib.rs:287 CONFIRMED
-- fn Source::lane_addresses [pub] — crates/quack-boundary-lab/src/lib.rs:298 CONFIRMED
-- fn Source::checksum [pub] — crates/quack-boundary-lab/src/lib.rs:311 CONFIRMED
-- struct View [pub] — crates/quack-boundary-lab/src/lib.rs:371 CONFIRMED
-- fn View::standard [pub] — crates/quack-boundary-lab/src/lib.rs:375 CONFIRMED
-- fn View::swapped [pub] — crates/quack-boundary-lab/src/lib.rs:380 CONFIRMED
-- struct World [pub] — crates/quack-boundary-lab/src/lib.rs:405 CONFIRMED
-- fn World::new [pub] — crates/quack-boundary-lab/src/lib.rs:412 CONFIRMED
-- fn World::with [pub] — crates/quack-boundary-lab/src/lib.rs:417 CONFIRMED
-- fn World::bind_as [pub] — crates/quack-boundary-lab/src/lib.rs:444 CONFIRMED
-- fn World::bind_fields [pub] — crates/quack-boundary-lab/src/lib.rs:455 CONFIRMED
-- fn World::bind [pub] — crates/quack-boundary-lab/src/lib.rs:480 CONFIRMED
-- struct Prepared [pub] — crates/quack-boundary-lab/src/lib.rs:496 CONFIRMED
-- fn Prepared::under [pub] — crates/quack-boundary-lab/src/lib.rs:506 CONFIRMED
-- fn Prepared::over [pub] — crates/quack-boundary-lab/src/lib.rs:516 CONFIRMED
-- enum Refused [pub] — crates/quack-boundary-lab/src/lib.rs:527 CONFIRMED
-- fn admitted [pub] — crates/quack-boundary-lab/src/lib.rs:550 CONFIRMED
-- fn bound_positions [pub] — crates/quack-boundary-lab/src/lib.rs:602 CONFIRMED
-- fn operand [pub] — crates/quack-boundary-lab/src/lib.rs:609 CONFIRMED
-- fn unbound [pub] — crates/quack-boundary-lab/src/lib.rs:619 CONFIRMED
+- fn Source::new [pub] — crates/quack-boundary-lab/src/lib.rs:160 CONFIRMED
+- fn Source::with_lane_ids [pub] — crates/quack-boundary-lab/src/lib.rs:200 CONFIRMED
+- fn Source::registered [pub] — crates/quack-boundary-lab/src/lib.rs:209 CONFIRMED
+- fn Source::renumber [pub] — crates/quack-boundary-lab/src/lib.rs:222 CONFIRMED
+- fn Source::space [pub] — crates/quack-boundary-lab/src/lib.rs:227 CONFIRMED
+- fn Source::frame_store [pub] — crates/quack-boundary-lab/src/lib.rs:232 CONFIRMED
+- fn Source::serve [pub] — crates/quack-boundary-lab/src/lib.rs:237 CONFIRMED
+- fn Source::reorder [pub] — crates/quack-boundary-lab/src/lib.rs:243 CONFIRMED
+- fn Source::rederive_validity [pub] — crates/quack-boundary-lab/src/lib.rs:260 CONFIRMED
+- fn Source::rewrite_amount [pub] — crates/quack-boundary-lab/src/lib.rs:269 CONFIRMED
+- fn Source::advance_source [pub] — crates/quack-boundary-lab/src/lib.rs:277 CONFIRMED
+- fn Source::row [pub] — crates/quack-boundary-lab/src/lib.rs:284 CONFIRMED
+- fn Source::raw_lanes [pub] — crates/quack-boundary-lab/src/lib.rs:297 CONFIRMED
+- fn Source::validity_plane [pub] — crates/quack-boundary-lab/src/lib.rs:311 CONFIRMED
+- fn Source::lane_addresses [pub] — crates/quack-boundary-lab/src/lib.rs:322 CONFIRMED
+- fn Source::checksum [pub] — crates/quack-boundary-lab/src/lib.rs:335 CONFIRMED
+- struct View [pub] — crates/quack-boundary-lab/src/lib.rs:391 CONFIRMED
+- fn View::standard [pub] — crates/quack-boundary-lab/src/lib.rs:395 CONFIRMED
+- fn View::swapped [pub] — crates/quack-boundary-lab/src/lib.rs:400 CONFIRMED
+- struct World [pub] — crates/quack-boundary-lab/src/lib.rs:425 CONFIRMED
+- fn World::new [pub] — crates/quack-boundary-lab/src/lib.rs:432 CONFIRMED
+- fn World::with [pub] — crates/quack-boundary-lab/src/lib.rs:437 CONFIRMED
+- fn World::bind_as [pub] — crates/quack-boundary-lab/src/lib.rs:464 CONFIRMED
+- fn World::bind_fields [pub] — crates/quack-boundary-lab/src/lib.rs:475 CONFIRMED
+- fn World::bind [pub] — crates/quack-boundary-lab/src/lib.rs:500 CONFIRMED
+- struct Prepared [pub] — crates/quack-boundary-lab/src/lib.rs:516 CONFIRMED
+- fn Prepared::under [pub] — crates/quack-boundary-lab/src/lib.rs:526 CONFIRMED
+- fn Prepared::over [pub] — crates/quack-boundary-lab/src/lib.rs:536 CONFIRMED
+- enum Refused [pub] — crates/quack-boundary-lab/src/lib.rs:547 CONFIRMED
+- fn admitted [pub] — crates/quack-boundary-lab/src/lib.rs:570 CONFIRMED
+- fn bound_positions [pub] — crates/quack-boundary-lab/src/lib.rs:622 CONFIRMED
+- fn operand [pub] — crates/quack-boundary-lab/src/lib.rs:629 CONFIRMED
+- fn unbound [pub] — crates/quack-boundary-lab/src/lib.rs:639 CONFIRMED
 - fn sum_qty_id_in_amount_gt [pub] — crates/quack-boundary-lab/src/oracle.rs:8 CONFIRMED
 - fn count_amount_gt [pub] — crates/quack-boundary-lab/src/oracle.rs:20 CONFIRMED
 - fn sum_qty_amount_gt [pub] — crates/quack-boundary-lab/src/oracle.rs:25 CONFIRMED
@@ -122,6 +123,7 @@ Generated; the code is the truth. See ../index.md.
 - use lance_graph_dt64::dr::FrameRevisions — crates/quack-boundary-lab/src/lib.rs:34 CONFIRMED
 - use lance_graph_dt64::dr::FrameStore — crates/quack-boundary-lab/src/lib.rs:34 CONFIRMED
 - use lance_graph_dt64::dr::Scope — crates/quack-boundary-lab/src/lib.rs:34 CONFIRMED
+- use lance_graph_dt64::BasisDigest — crates/quack-boundary-lab/src/lib.rs:36 CONFIRMED
 - use lance_graph_dt64::BindStore — crates/quack-boundary-lab/src/lib.rs:36 CONFIRMED
 - use lance_graph_dt64::ClassSchema — crates/quack-boundary-lab/src/lib.rs:36 CONFIRMED
 - use lance_graph_dt64::CoordSpace — crates/quack-boundary-lab/src/lib.rs:36 CONFIRMED
@@ -129,7 +131,7 @@ Generated; the code is the truth. See ../index.md.
 - use lance_graph_dt64::LaneAddr — crates/quack-boundary-lab/src/lib.rs:36 CONFIRMED
 - use lance_graph_dt64::LaneBinding — crates/quack-boundary-lab/src/lib.rs:36 CONFIRMED
 - use lance_graph_dt64::LaneRefusal — crates/quack-boundary-lab/src/lib.rs:36 CONFIRMED
-- use lance_graph_dt64::LaneRequest — crates/quack-boundary-lab/src/lib.rs:36 CONFIRMED
+- use lance_graph_dt64::LaneRequest — crates/quack-boundary-lab/src/lib.rs:37 CONFIRMED
 - use lance_graph_dt64::LaneSource — crates/quack-boundary-lab/src/lib.rs:37 CONFIRMED
 - use lance_graph_dt64::MethodBinding — crates/quack-boundary-lab/src/lib.rs:37 CONFIRMED
 - use lance_graph_dt64::RouteAt — crates/quack-boundary-lab/src/lib.rs:37 CONFIRMED
@@ -173,13 +175,13 @@ Generated from Cargo manifests — extracted relationships only.
 
 ```mermaid
 flowchart LR
-  n45["lance-graph-contract"]
-  n48["lance-graph-dt64"]
-  n56["lance-graph-mask-risc"]
-  n67["lance-graph-quack"]
-  n91["quack-boundary-lab"]
-  n91 --> n45
-  n91 --> n48
-  n91 --> n56
-  n91 --> n67
+  n46["lance-graph-contract"]
+  n49["lance-graph-dt64"]
+  n57["lance-graph-mask-risc"]
+  n68["lance-graph-quack"]
+  n93["quack-boundary-lab"]
+  n93 --> n46
+  n93 --> n49
+  n93 --> n57
+  n93 --> n68
 ```

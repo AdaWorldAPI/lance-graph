@@ -185,7 +185,7 @@ Generated from Cargo manifests — extracted relationships only.
 
 ```mermaid
 flowchart LR
-  n45["lance-graph-contract"]
-  n86["onebrc-probe"]
-  n86 --> n45
+  n46["lance-graph-contract"]
+  n88["onebrc-probe"]
+  n88 --> n46
 ```

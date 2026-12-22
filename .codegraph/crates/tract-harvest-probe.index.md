@@ -3,7 +3,7 @@
 crate: tract-harvest-probe
 path: crates/tract-harvest-probe
 workspace: excluded
-digest: 2d38917f929498fd
+digest: f13330bf3e97c1b9
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
@@ -113,20 +113,20 @@ Generated; the code is the truth. See ../index.md.
 - fn Registry::get [pub] — crates/tract-harvest-probe/src/registry.rs:345 CONFIRMED
 - fn Registry::lookup [pub] — crates/tract-harvest-probe/src/registry.rs:353 CONFIRMED
 - fn attrs_match [pub(crate)] — crates/tract-harvest-probe/src/registry.rs:370 CONFIRMED
-- fn guard_true [pub(crate)] — crates/tract-harvest-probe/src/registry.rs:427 CONFIRMED
-- fn guard_gather [pub(crate)] — crates/tract-harvest-probe/src/registry.rs:600 CONFIRMED
-- fn guard_reshape [pub(crate)] — crates/tract-harvest-probe/src/registry.rs:733 CONFIRMED
-- fn guard_expand [pub(crate)] — crates/tract-harvest-probe/src/registry.rs:992 CONFIRMED
-- fn f32_arg [pub(crate)] — crates/tract-harvest-probe/src/registry.rs:1017 CONFIRMED
-- fn shape_slice [pub] — crates/tract-harvest-probe/src/registry.rs:1224 CONFIRMED
-- fn do_gather_i64 [pub(crate)] — crates/tract-harvest-probe/src/registry.rs:1278 CONFIRMED
-- fn do_reshape [pub(crate)] — crates/tract-harvest-probe/src/registry.rs:1329 CONFIRMED
-- const RANGE_CAPACITY [pub] — crates/tract-harvest-probe/src/registry.rs:1444 CONFIRMED
-- fn do_expand [pub(crate)] — crates/tract-harvest-probe/src/registry.rs:1690 CONFIRMED
-- const OPSETS [pub(crate)] — crates/tract-harvest-probe/src/registry.rs:2152 CONFIRMED
-- const NO_ATTRS [pub(crate)] — crates/tract-harvest-probe/src/registry.rs:2153 CONFIRMED
-- fn registry [pub] — crates/tract-harvest-probe/src/registry.rs:2240 CONFIRMED
-- fn hand_written [pub] — crates/tract-harvest-probe/src/registry.rs:2745 CONFIRMED
+- fn guard_true [pub(crate)] — crates/tract-harvest-probe/src/registry.rs:428 CONFIRMED
+- fn guard_gather [pub(crate)] — crates/tract-harvest-probe/src/registry.rs:601 CONFIRMED
+- fn guard_reshape [pub(crate)] — crates/tract-harvest-probe/src/registry.rs:734 CONFIRMED
+- fn guard_expand [pub(crate)] — crates/tract-harvest-probe/src/registry.rs:993 CONFIRMED
+- fn f32_arg [pub(crate)] — crates/tract-harvest-probe/src/registry.rs:1018 CONFIRMED
+- fn shape_slice [pub] — crates/tract-harvest-probe/src/registry.rs:1235 CONFIRMED
+- fn do_gather_i64 [pub(crate)] — crates/tract-harvest-probe/src/registry.rs:1289 CONFIRMED
+- fn do_reshape [pub(crate)] — crates/tract-harvest-probe/src/registry.rs:1340 CONFIRMED
+- const RANGE_CAPACITY [pub] — crates/tract-harvest-probe/src/registry.rs:1455 CONFIRMED
+- fn do_expand [pub(crate)] — crates/tract-harvest-probe/src/registry.rs:1701 CONFIRMED
+- const OPSETS [pub(crate)] — crates/tract-harvest-probe/src/registry.rs:2711 CONFIRMED
+- const NO_ATTRS [pub(crate)] — crates/tract-harvest-probe/src/registry.rs:2712 CONFIRMED
+- fn registry [pub] — crates/tract-harvest-probe/src/registry.rs:2799 CONFIRMED
+- fn hand_written [pub] — crates/tract-harvest-probe/src/registry.rs:3324 CONFIRMED
 - fn sha256_hex [pub] — crates/tract-harvest-probe/src/source.rs:15 CONFIRMED
 - enum Attr [pub] — crates/tract-harvest-probe/src/source.rs:23 CONFIRMED
 - struct SourceNode [pub] — crates/tract-harvest-probe/src/source.rs:52 CONFIRMED
@@ -187,9 +187,9 @@ Generated from Cargo manifests — extracted relationships only.
 
 ```mermaid
 flowchart LR
-  n45["lance-graph-contract"]
-  n61["lance-graph-onnx"]
-  n105["tract-harvest-probe"]
-  n105 --> n45
-  n105 --> n61
+  n46["lance-graph-contract"]
+  n62["lance-graph-onnx"]
+  n108["tract-harvest-probe"]
+  n108 --> n46
+  n108 --> n62
 ```
