@@ -214,20 +214,14 @@ impl PcsPoint {
 
     /// How good or bad the state is, `-1..=1`: the mean over the
     /// [`EVALUATIVE_AXES`] of the deviation from neutral, each scaled to its
-    /// range. [`Self::reversed`] flips the sign.
+    /// range. [`Self::reversed`] flips the sign. It is a reading of the state,
+    /// never a field of a `CausalEdge64`.
     pub fn evaluation(&self) -> f32 {
         let sum: f32 = EVALUATIVE_AXES
             .iter()
             .map(|&(axis, neutral)| (self.0[axis] - neutral) / (1.0 - neutral))
             .sum();
         (sum / EVALUATIVE_AXES.len() as f32).clamp(-1.0, 1.0)
-    }
-
-    /// [`Self::evaluation`] as a signed 4-bit level, `-7..=7`, for the
-    /// activation field of a `CausalEdge64`. `-8` is never produced, so the
-    /// levels are symmetric and reversing a state negates its level.
-    pub fn evaluation_i4(&self) -> i8 {
-        (self.evaluation() * 7.0).round() as i8
     }
 
     /// How playful the state is: arousal less tension and grief. Negative is
@@ -838,7 +832,6 @@ mod tests {
             let r = p.reversed();
             assert!((r.evaluation() + p.evaluation()).abs() < 1e-5, "{}", row.id);
             assert_eq!(r.reversed().to_pcs(), row.pcs, "{}", row.id);
-            assert_eq!(r.evaluation_i4(), -p.evaluation_i4(), "{}", row.id);
             assert!(p.unevaluated().evaluation().abs() < 1e-6);
             for axis in 0..PCS_DIMS {
                 if !EVALUATIVE_AXES.iter().any(|&(a, _)| a == axis) {
@@ -946,7 +939,6 @@ mod tests {
                 assert!(p.axes()[axis] >= 2.0 * neutral - 1.0);
                 assert!((r.reversed().axes()[axis] - p.axes()[axis]).abs() < 1e-6);
                 assert!((r.evaluation() + p.evaluation()).abs() < 1e-6, "{axis} {v}");
-                assert_eq!(r.evaluation_i4(), -p.evaluation_i4(), "{axis} {v}");
             }
         }
     }
