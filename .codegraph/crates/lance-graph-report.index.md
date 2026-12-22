@@ -315,11 +315,11 @@ flowchart LR
   n68["lance-graph-quack"]
   n72["lance-graph-report"]
   n73["lance-graph-report-ogar"]
-  n109["virtual-address-lab"]
+  n107["virtual-address-lab"]
   n72 --> n46
   n72 --> n49
   n72 --> n57
   n72 --> n68
   n73 --> n72
-  n109 --> n72
+  n107 --> n72
 ```

@@ -9,7 +9,7 @@
 //! thinking-engine / planner. Their roles (agent orchestration, workflow DAG /
 //! JIT styles) fold in-tree. Consequence: the contract is free to evolve without
 //! a crewai/n8n multi-repo bump; only IN-TREE consumers (planner, callcenter,
-//! smb-bridge, symbiont) gate API changes. Scattered `// replaces crewai-rust's
+//! smb-bridge) gate API changes. Scattered `// replaces crewai-rust's
 //! X` / `// n8n-rs calls Y` doc-comments below are retained as historical
 //! PROVENANCE (not live consumer claims); `StepDomain::{Crew, N8n}` stay as
 //! reserved-dormant routing tags (reserve-don't-reclaim). See EPIPHANIES
@@ -23,7 +23,7 @@
 //! ```text
 //! ladybug-rs ───┐
 //!               ├── depend on ──► lance-graph-contract (traits only)
-//! in-tree ──────┘   (planner / callcenter / smb-bridge / symbiont)
+//! in-tree ──────┘   (planner / callcenter / smb-bridge)
 //!
 //! lance-graph-planner ──► implements lance-graph-contract traits
 //! (crewai-rust / n8n-rs: EVICTED 2026-06-21 — no longer consumers)

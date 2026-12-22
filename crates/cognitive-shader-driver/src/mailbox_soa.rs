@@ -892,9 +892,8 @@ impl<const N: usize> MailboxSoA<N> {
 // in-RAM owner the contract names (`soa_view.rs` doc: "implements
 // MailboxSoaOwner"). With these, a real `MailboxSoA` is BOTH the `view` a
 // `VersionScheduler::on_version` reads AND the `owner` whose `try_advance_phase`
-// applies the proposed `KanbanMove` — the in-process driving loop, no surreal /
-// ractor message bus needed. The surreal-side external trigger (`surreal_container`
-// view + `Notification → on_version`) is the fork-blocked follow-on (OQ-11.6).
+// applies the proposed `KanbanMove` — the in-process driving loop, no
+// ractor message bus needed.
 
 impl<const N: usize> MailboxSoaView for MailboxSoA<N> {
     #[inline]

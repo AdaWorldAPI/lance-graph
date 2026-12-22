@@ -12,7 +12,6 @@
 #   ogar-class-view::OgarClassView  impl lance_graph_contract::ClassView
 #                                     (32 promoted concepts → ObjectView/render_rows)
 #   ogar-ontology                   = prefix conventions + NiblePath identity routing
-#   ogar-adapter-surrealql          = DEPRECATED, feature `surrealql-parser` only
 #
 # Auto-activation = Cargo presence: a build graph that pulls THIS crate gets the
 # real OGAR Class/ClassView/codebook + the parity-guard (lib.rs):
@@ -27,7 +26,7 @@
 #
 # ── ONE contract source (codex P2, PR #564) ──
 # The canonical `lance-graph-contract` in-repo is the PATH copy (`crates/
-# lance-graph-contract`) — what `lance-graph` and `symbiont` already path-dep.
+# lance-graph-contract`) — what `lance-graph` already path-deps.
 # `ogar-class-view` (in the OGAR repo) hard-codes a `git` dep on
 # `AdaWorldAPI/lance-graph#main` for ITS standalone build; Cargo treats path and
 # git as DISTINCT crates even at the same version, so `OgarClassView` would impl a
@@ -36,7 +35,7 @@
 # build has exactly one contract source = the path copy.
 #
 # CONSUMER REQUIREMENT (cargo limitation): `[patch]` only applies in the WORKSPACE
-# ROOT. When an in-repo workspace root (e.g. `crates/symbiont`) adds
+# ROOT. When an in-repo workspace root (e.g. `crates/cognitive-stack`) adds
 # `lance-graph-ogar`, THIS crate's `[patch]` is ignored — that root MUST repeat:
 #   [patch."https://github.com/AdaWorldAPI/lance-graph"]
 #   lance-graph-contract = { path = "../lance-graph-contract" }
@@ -44,8 +43,6 @@
 # it the OgarClassView `impl ClassView` won't typecheck against the engine's.
 #
 # Build/verify:  cargo test --manifest-path crates/lance-graph-ogar/Cargo.toml
-# ⊘ SurrealQL:  cargo test --manifest-path crates/lance-graph-ogar/Cargo.toml \
-#                  --features surrealql-parser  (deprecated IR arm, no consumer)
 
 [package]
 name = "lance-graph-ogar"
@@ -61,26 +58,13 @@ license = "Apache-2.0"
 
 [features]
 default = []
-# DEPRECATED IR arm. The SurrealQL branch is NOT in use: measured zero
-# consumers of the re-export in lance-graph, MedCare-rs and OGAR (2026-08-22).
-# It stays reachable so the work does not vanish — but nothing pulls it unless
-# a consumer names this feature.
-#
-# The feature NAME and MEANING are unchanged. What changed is that the adapter
-# crate below is now `optional`, so this feature also has to pull it in
-# (`dep:`) rather than only switching on its parser subfeature.
-# `crates/symbiont` and `crates/cognitive-stack` request this feature by name;
-# Cargo rejects a dependency spec naming a feature that does not exist, before
-# compiling anything, so renaming it would have broken both golden-image roots.
-surrealql-parser = ["dep:ogar-adapter-surrealql", "ogar-adapter-surrealql/surrealdb-parser"]
-# serde passthrough for the OGAR IR types. Der SurrealQL-Anteil hängt am
-# Feature, nicht am Default — `?/` aktiviert nur, wenn die Crate ohnehin da ist.
-serde = ["ogar-vocab/serde", "ogar-adapter-surrealql?/serde"]
+# serde passthrough for the OGAR IR types.
+serde = ["ogar-vocab/serde"]
 
 [dependencies]
 # Contract surface (zero-dep): ClassView / ObjectView / ClassId / NodeGuid + the
 # ogar_codebook wire-compat mirror the parity-guard checks. PATH copy = the
-# canonical in-repo source (same as lance-graph / symbiont); the [patch] below
+# canonical in-repo source (same as lance-graph); the [patch] below
 # folds ogar-class-view's transitive git contract onto it = ONE source.
 # THIS crate is the armed tier (workspace-EXCLUDED, so its ogar-vocab path
 # dep cannot break workspace load in CI): it owns the per-entry mirror parity
@@ -147,11 +131,6 @@ ogar-loco = { git = "https://github.com/AdaWorldAPI/OGAR", branch = "main" }
 # domain; the drift fuse lives in this armed tier, where the real palette is
 # reachable. D-DCR-1 (W1) membrane half.
 ogar-dismech = { git = "https://github.com/AdaWorldAPI/OGAR", branch = "main" }
-# ⊘ DEPRECATED IR-Arm (Operator, 2026-08-22): "SurrealQL wird gar nicht
-# verwendet, auch nicht ogar-*surreal*". OPTIONAL und aus dem unbedingten
-# Dependency-Satz heraus — ein Build, der das Feature nicht nennt, zieht die
-# Crate nicht mehr, und der Re-Export existiert dann nicht.
-ogar-adapter-surrealql = { git = "https://github.com/AdaWorldAPI/OGAR", branch = "main", optional = true }
 
 # Fold ogar-class-view's transitive `lance-graph-contract` (git
 # AdaWorldAPI/lance-graph#main) onto the SAME path copy this crate uses, so there

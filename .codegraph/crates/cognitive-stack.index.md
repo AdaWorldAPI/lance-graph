@@ -3,26 +3,24 @@
 crate: cognitive-stack
 path: crates/cognitive-stack
 workspace: excluded
-digest: 59111c0a9203af3d
+digest: 4746797f36777069
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep cognitive-compiler normal — crates/cognitive-stack/Cargo.toml:42 CONFIRMED
-- dep elixir-template normal — crates/cognitive-stack/Cargo.toml:39 CONFIRMED
-- dep lance-graph normal — crates/cognitive-stack/Cargo.toml:48 CONFIRMED
-- dep lance-graph-contract normal — crates/cognitive-stack/Cargo.toml:49 CONFIRMED
-- dep lance-graph-ogar normal — crates/cognitive-stack/Cargo.toml:99 CONFIRMED
-- dep template-equivalence normal — crates/cognitive-stack/Cargo.toml:41 CONFIRMED
-- dep template-runtime normal — crates/cognitive-stack/Cargo.toml:40 CONFIRMED
-- dep ndarray normal — crates/cognitive-stack/Cargo.toml:54 CONFIRMED
-- dep ogar-adapter-surrealql normal optional — crates/cognitive-stack/Cargo.toml:84 CONFIRMED
-- dep ogar-ontology normal — crates/cognitive-stack/Cargo.toml:82 CONFIRMED
-- dep ogar-vocab normal — crates/cognitive-stack/Cargo.toml:81 CONFIRMED
-- dep ractor normal — crates/cognitive-stack/Cargo.toml:92 CONFIRMED
-- dep surrealdb-core normal optional — crates/cognitive-stack/Cargo.toml:95 CONFIRMED
+- dep cognitive-compiler normal — crates/cognitive-stack/Cargo.toml:41 CONFIRMED
+- dep elixir-template normal — crates/cognitive-stack/Cargo.toml:38 CONFIRMED
+- dep lance-graph normal — crates/cognitive-stack/Cargo.toml:47 CONFIRMED
+- dep lance-graph-contract normal — crates/cognitive-stack/Cargo.toml:48 CONFIRMED
+- dep lance-graph-ogar normal — crates/cognitive-stack/Cargo.toml:89 CONFIRMED
+- dep template-equivalence normal — crates/cognitive-stack/Cargo.toml:40 CONFIRMED
+- dep template-runtime normal — crates/cognitive-stack/Cargo.toml:39 CONFIRMED
+- dep ndarray normal — crates/cognitive-stack/Cargo.toml:53 CONFIRMED
+- dep ogar-ontology normal — crates/cognitive-stack/Cargo.toml:81 CONFIRMED
+- dep ogar-vocab normal — crates/cognitive-stack/Cargo.toml:80 CONFIRMED
+- dep ractor normal — crates/cognitive-stack/Cargo.toml:85 CONFIRMED
 
 ## Depended on by
 
@@ -33,17 +31,17 @@ Generated; the code is the truth. See ../index.md.
 ## Imports from in-scope crates
 
 ### cognitive-compiler
-- use cognitive_compiler as _ — crates/cognitive-stack/src/main.rs:22 CONFIRMED
+- use cognitive_compiler as _ — crates/cognitive-stack/src/main.rs:20 CONFIRMED
 ### elixir-template
-- use elixir_template::source_ranking_v1 — crates/cognitive-stack/src/main.rs:23 CONFIRMED
+- use elixir_template::source_ranking_v1 — crates/cognitive-stack/src/main.rs:21 CONFIRMED
 ### lance-graph
 - use lance_graph as _ — crates/cognitive-stack/src/main.rs:13 CONFIRMED
 ### lance-graph-ogar
 - use lance_graph_ogar as _ — crates/cognitive-stack/src/main.rs:14 CONFIRMED
 ### template-equivalence
-- use template_equivalence::EquivalenceConfig — crates/cognitive-stack/src/main.rs:24 CONFIRMED
+- use template_equivalence::EquivalenceConfig — crates/cognitive-stack/src/main.rs:22 CONFIRMED
 ### template-runtime
-- use template_runtime::ActionRegistry — crates/cognitive-stack/src/main.rs:25 CONFIRMED
+- use template_runtime::ActionRegistry — crates/cognitive-stack/src/main.rs:23 CONFIRMED
 
 ## Calls
 
@@ -64,13 +62,13 @@ flowchart LR
   n35["lance-graph"]
   n46["lance-graph-contract"]
   n61["lance-graph-ogar"]
-  n105["template-equivalence"]
-  n106["template-runtime"]
+  n103["template-equivalence"]
+  n104["template-runtime"]
   n8 --> n5
   n8 --> n22
   n8 --> n35
   n8 --> n46
   n8 --> n61
-  n8 --> n105
-  n8 --> n106
+  n8 --> n103
+  n8 --> n104
 ```

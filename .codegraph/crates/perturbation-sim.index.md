@@ -15,7 +15,6 @@ Generated; the code is the truth. See ../index.md.
 
 ## Depended on by
 
-- rdep symbiont normal — crates/symbiont/Cargo.toml:39 CONFIRMED
 
 ## Public items
 
@@ -240,7 +239,5 @@ Generated from Cargo manifests — extracted relationships only.
 flowchart LR
   n46["lance-graph-contract"]
   n90["perturbation-sim"]
-  n104["symbiont"]
   n90 --> n46
-  n104 --> n90
 ```

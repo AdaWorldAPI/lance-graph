@@ -3,7 +3,7 @@
 crate: lance-graph-contract
 path: crates/lance-graph-contract
 workspace: member
-digest: 793b01f6ae98e970
+digest: 07b9eb734fa91b2f
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
@@ -22,7 +22,7 @@ Generated; the code is the truth. See ../index.md.
 - rdep bgz-tensor normal optional — crates/bgz-tensor/Cargo.toml:28 CONFIRMED
 - rdep cg-beh-probe normal — crates/cg-beh-probe/Cargo.toml:23 CONFIRMED
 - rdep cognitive-shader-driver normal — crates/cognitive-shader-driver/Cargo.toml:230 CONFIRMED
-- rdep cognitive-stack normal — crates/cognitive-stack/Cargo.toml:49 CONFIRMED
+- rdep cognitive-stack normal — crates/cognitive-stack/Cargo.toml:48 CONFIRMED
 - rdep crepe-plan-probe normal — crates/crepe-plan-probe/Cargo.toml:28 CONFIRMED
 - rdep d-diamond-1-probe normal — crates/d-diamond-1-probe/Cargo.toml:17 CONFIRMED
 - rdep deepnsm normal — crates/deepnsm/Cargo.toml:40 CONFIRMED
@@ -38,7 +38,7 @@ Generated; the code is the truth. See ../index.md.
 - rdep halfka-feature-index normal — crates/halfka-feature-index/Cargo.toml:30 CONFIRMED
 - rdep hidden-state-twins-probe normal — crates/hidden-state-twins-probe/Cargo.toml:19 CONFIRMED
 - rdep jc dev — crates/jc/Cargo.toml:35 CONFIRMED
-- rdep lance-graph dev — crates/lance-graph/Cargo.toml:178 CONFIRMED
+- rdep lance-graph dev — crates/lance-graph/Cargo.toml:171 CONFIRMED
 - rdep lance-graph normal — crates/lance-graph/Cargo.toml:51 CONFIRMED
 - rdep lance-graph-archetype normal — crates/lance-graph-archetype/Cargo.toml:11 CONFIRMED
 - rdep lance-graph-arm-discovery normal optional — crates/lance-graph-arm-discovery/Cargo.toml:53 CONFIRMED
@@ -58,7 +58,7 @@ Generated; the code is the truth. See ../index.md.
 - rdep lance-graph-lane-fold normal — crates/lance-graph-lane-fold/Cargo.toml:16 CONFIRMED
 - rdep lance-graph-mask-risc dev — crates/lance-graph-mask-risc/Cargo.toml:38 CONFIRMED
 - rdep lance-graph-nal normal — crates/lance-graph-nal/Cargo.toml:16 CONFIRMED
-- rdep lance-graph-ogar normal — crates/lance-graph-ogar/Cargo.toml:90 CONFIRMED
+- rdep lance-graph-ogar normal — crates/lance-graph-ogar/Cargo.toml:74 CONFIRMED
 - rdep lance-graph-ontology normal — crates/lance-graph-ontology/Cargo.toml:13 CONFIRMED
 - rdep lance-graph-pg-row normal — crates/lance-graph-pg-row/Cargo.toml:10 CONFIRMED
 - rdep lance-graph-planner normal — crates/lance-graph-planner/Cargo.toml:41 CONFIRMED
@@ -86,8 +86,6 @@ Generated; the code is the truth. See ../index.md.
 - rdep r2il-mask-abi-probe dev — crates/r2il-mask-abi-probe/Cargo.toml:34 CONFIRMED
 - rdep sigma-tier-router normal — crates/sigma-tier-router/Cargo.toml:10 CONFIRMED
 - rdep soa64-u64-lab normal — crates/soa64-u64-lab/Cargo.toml:18 CONFIRMED
-- rdep surreal_container normal — crates/surreal_container/Cargo.toml:51 CONFIRMED
-- rdep symbiont normal — crates/symbiont/Cargo.toml:42 CONFIRMED
 - rdep thinking-engine normal — crates/thinking-engine/Cargo.toml:17 CONFIRMED
 - rdep tract-harvest-probe normal — crates/tract-harvest-probe/Cargo.toml:26 CONFIRMED
 - rdep virtual-address-lab normal — crates/virtual-address-lab/Cargo.toml:10 CONFIRMED
@@ -379,12 +377,10 @@ flowchart LR
   n94["quack-mult-lab"]
   n101["sigma-tier-router"]
   n102["soa64-u64-lab"]
-  n103["surreal_container"]
-  n104["symbiont"]
-  n107["thinking-engine"]
-  n108["tract-harvest-probe"]
-  n109["virtual-address-lab"]
-  n110["weather-poc"]
+  n105["thinking-engine"]
+  n106["tract-harvest-probe"]
+  n107["virtual-address-lab"]
+  n108["weather-poc"]
   n1 --> n46
   n4 --> n46
   n7 --> n46
@@ -446,10 +442,8 @@ flowchart LR
   n94 --> n46
   n101 --> n46
   n102 --> n46
-  n103 --> n46
-  n104 --> n46
+  n105 --> n46
+  n106 --> n46
   n107 --> n46
   n108 --> n46
-  n109 --> n46
-  n110 --> n46
 ```

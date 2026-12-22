@@ -3,7 +3,7 @@
 crate: cognitive-shader-driver
 path: crates/cognitive-shader-driver
 workspace: member
-digest: 65db12209312463b
+digest: d61d1fac565699f3
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
@@ -270,7 +270,7 @@ Generated; the code is the truth. See ../index.md.
 - use causal_edge::pearl::CausalMask cfg=test — crates/cognitive-shader-driver/src/edge_v3_compare.rs:78 CONFIRMED
 - use causal_edge::plasticity::PlasticityState cfg=test — crates/cognitive-shader-driver/src/edge_v3_compare.rs:79 CONFIRMED
 - use causal_edge::CausalEdge64 — crates/cognitive-shader-driver/src/mailbox_soa.rs:29 CONFIRMED
-- use causal_edge::CausalEdge64 cfg=test — crates/cognitive-shader-driver/src/mailbox_soa.rs:1026 CONFIRMED
+- use causal_edge::CausalEdge64 cfg=test — crates/cognitive-shader-driver/src/mailbox_soa.rs:1025 CONFIRMED
 ### lance-graph-contract
 - pub-use lance_graph_contract::collapse_gate::MailboxId — crates/cognitive-shader-driver/src/attention_mask.rs:16 CONFIRMED
 - use lance_graph_contract::collapse_gate::MailboxId — crates/cognitive-shader-driver/src/attention_mask_actor.rs:4 CONFIRMED
@@ -374,7 +374,7 @@ flowchart LR
   n63["lance-graph-ontology"]
   n66["lance-graph-planner"]
   n89["p64-bridge"]
-  n107["thinking-engine"]
+  n105["thinking-engine"]
   n7 --> n2
   n7 --> n3
   n7 --> n11
@@ -382,5 +382,5 @@ flowchart LR
   n7 --> n63
   n7 --> n66
   n7 --> n89
-  n7 --> n107
+  n7 --> n105
 ```

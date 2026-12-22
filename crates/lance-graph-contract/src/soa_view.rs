@@ -3,13 +3,11 @@
 //! **R1 "one SoA never transformed":** the per-mailbox SoA is never serialized or
 //! copied; it lives from mailbox spawn to tombstone and is mutated only by
 //! cognitive operations. This module is the **zero-dep borrow vocabulary** that
-//! lets three holders read the SAME bytes:
+//! lets two holders read the SAME bytes:
 //!
 //! - `cognitive-shader-driver`'s `MailboxSoA<N>` — the in-RAM hot owner
 //!   (implements [`MailboxSoaOwner`]; its transitions are applied by the #879
 //!   sealed-cycle driver),
-//! - `surreal_container` — the transparent kv-lance-backed VIEW (implements the
-//!   read-only [`MailboxSoaView`] over the same Lance columns; no Arrow re-encode),
 //! - `lance-graph-planner` — a CONSUMER (plans over the columns directly).
 //!
 //! The contract owns **no** SoA storage — only this lens. It cannot name
@@ -61,7 +59,7 @@ pub enum StyleLane {
 /// A transparent, read-only view over one mailbox's SoA columns.
 ///
 /// Implementors return **borrows** (`&[T]`) or `Copy` scalars — never clones of the
-/// backing store. A `surreal_container` view and the in-RAM `MailboxSoA` are both
+/// backing store. A storage-backed view and the in-RAM `MailboxSoA` are both
 /// valid implementors over the *same* bytes; that two-implementor symmetry is what
 /// "transparent view" means here (R1).
 pub trait MailboxSoaView {
@@ -289,7 +287,7 @@ pub trait MailboxSoaView {
 /// The mutation airgap for the SoA **owner** only (the hot path; transitions
 /// are applied by the #879 sealed-cycle driver).
 ///
-/// A read-only view (e.g. `surreal_container`) deliberately does **not** implement
+/// A read-only view deliberately does **not** implement
 /// this — that is what makes "the view is read-only" a structural guarantee rather
 /// than a convention. Only the in-RAM `MailboxSoA` owner advances phases.
 pub trait MailboxSoaOwner: MailboxSoaView {

@@ -160,8 +160,6 @@ rg -n 'ARTIFACT_MISSING' .codegraph/gaps.tsv                                # cr
 | [sigker](crates/sigker.index.md) | excluded | crates/sigker |
 | [sigma-tier-router](crates/sigma-tier-router.index.md) | member | crates/sigma-tier-router |
 | [soa64-u64-lab](crates/soa64-u64-lab.index.md) | excluded | crates/soa64-u64-lab |
-| [surreal_container](crates/surreal_container.index.md) | member | crates/surreal_container |
-| [symbiont](crates/symbiont.index.md) | excluded | crates/symbiont |
 | [template-equivalence](crates/template-equivalence.index.md) | excluded | crates/template-equivalence |
 | [template-runtime](crates/template-runtime.index.md) | excluded | crates/template-runtime |
 | [thinking-engine](crates/thinking-engine.index.md) | excluded | crates/thinking-engine |
@@ -171,7 +169,7 @@ rg -n 'ARTIFACT_MISSING' .codegraph/gaps.tsv                                # cr
 
 ## Crate dependency diagram
 
-Generated from Cargo manifests — extracted relationships only. Internal `normal` dependencies; only crates with at least one internal edge are drawn (95 of 111).
+Generated from Cargo manifests — extracted relationships only. Internal `normal` dependencies; only crates with at least one internal edge are drawn (93 of 109).
 
 ```mermaid
 flowchart LR
@@ -262,14 +260,12 @@ flowchart LR
   n100["sigker"]
   n101["sigma-tier-router"]
   n102["soa64-u64-lab"]
-  n103["surreal_container"]
-  n104["symbiont"]
-  n105["template-equivalence"]
-  n106["template-runtime"]
-  n107["thinking-engine"]
-  n108["tract-harvest-probe"]
-  n109["virtual-address-lab"]
-  n110["weather-poc"]
+  n103["template-equivalence"]
+  n104["template-runtime"]
+  n105["thinking-engine"]
+  n106["tract-harvest-probe"]
+  n107["virtual-address-lab"]
+  n108["weather-poc"]
   n0 --> n1
   n1 --> n32
   n1 --> n46
@@ -286,14 +282,14 @@ flowchart LR
   n7 --> n63
   n7 --> n66
   n7 --> n89
-  n7 --> n107
+  n7 --> n105
   n8 --> n5
   n8 --> n22
   n8 --> n35
   n8 --> n46
   n8 --> n61
-  n8 --> n105
-  n8 --> n106
+  n8 --> n103
+  n8 --> n104
   n9 --> n46
   n9 --> n57
   n9 --> n71
@@ -501,29 +497,24 @@ flowchart LR
   n101 --> n46
   n102 --> n46
   n102 --> n49
-  n103 --> n46
-  n104 --> n35
-  n104 --> n46
-  n104 --> n61
-  n104 --> n90
-  n107 --> n1
-  n107 --> n3
-  n107 --> n29
-  n107 --> n33
+  n105 --> n1
+  n105 --> n3
+  n105 --> n29
+  n105 --> n33
+  n105 --> n46
+  n106 --> n46
+  n106 --> n62
+  n107 --> n15
   n107 --> n46
+  n107 --> n49
+  n107 --> n57
+  n107 --> n68
+  n107 --> n72
   n108 --> n46
-  n108 --> n62
-  n109 --> n15
-  n109 --> n46
-  n109 --> n49
-  n109 --> n57
-  n109 --> n68
-  n109 --> n72
-  n110 --> n46
   classDef shipped fill:#d8f0d8,stroke:#2e7d32,color:#111
   classDef lab fill:#fff3cd,stroke:#a67c00,color:#111
   classDef open fill:#d6e6fa,stroke:#1565c0,color:#111
   classDef gap fill:#fadadd,stroke:#c62828,stroke-dasharray:5 3,color:#111
-  class n1,n7,n15,n35,n37,n39,n40,n41,n45,n46,n47,n49,n51,n54,n55,n56,n57,n62,n63,n65,n66,n68,n69,n70,n72,n76,n78,n80,n81,n82,n93,n94,n101,n103,n109 shipped
-  class n0,n2,n3,n4,n5,n6,n8,n9,n10,n11,n12,n13,n14,n16,n17,n18,n19,n22,n23,n25,n26,n28,n29,n30,n32,n33,n34,n38,n43,n44,n48,n50,n52,n53,n58,n59,n61,n64,n67,n71,n73,n74,n77,n83,n84,n86,n87,n88,n89,n90,n92,n97,n100,n102,n104,n105,n106,n107,n108,n110 lab
+  class n1,n7,n15,n35,n37,n39,n40,n41,n45,n46,n47,n49,n51,n54,n55,n56,n57,n62,n63,n65,n66,n68,n69,n70,n72,n76,n78,n80,n81,n82,n93,n94,n101,n107 shipped
+  class n0,n2,n3,n4,n5,n6,n8,n9,n10,n11,n12,n13,n14,n16,n17,n18,n19,n22,n23,n25,n26,n28,n29,n30,n32,n33,n34,n38,n43,n44,n48,n50,n52,n53,n58,n59,n61,n64,n67,n71,n73,n74,n77,n83,n84,n86,n87,n88,n89,n90,n92,n97,n100,n102,n103,n104,n105,n106,n108 lab
 ```

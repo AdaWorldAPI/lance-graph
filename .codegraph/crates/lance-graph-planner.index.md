@@ -34,7 +34,7 @@ Generated; the code is the truth. See ../index.md.
 - rdep cognitive-shader-driver normal optional — crates/cognitive-shader-driver/Cargo.toml:248 CONFIRMED
 - rdep drf-focus-probe dev — crates/drf-focus-probe/Cargo.toml:27 CONFIRMED
 - rdep drf-focus-probe normal optional — crates/drf-focus-probe/Cargo.toml:20 CONFIRMED
-- rdep lance-graph dev — crates/lance-graph/Cargo.toml:190 CONFIRMED
+- rdep lance-graph dev — crates/lance-graph/Cargo.toml:183 CONFIRMED
 - rdep lance-graph normal optional — crates/lance-graph/Cargo.toml:98 CONFIRMED
 - rdep lance-graph-codegraph dev — crates/lance-graph-codegraph/Cargo.toml:26 CONFIRMED
 - rdep lance-graph-dir-sim normal optional — crates/lance-graph-dir-sim/Cargo.toml:59 CONFIRMED

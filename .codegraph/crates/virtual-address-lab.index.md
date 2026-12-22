@@ -247,11 +247,11 @@ flowchart LR
   n57["lance-graph-mask-risc"]
   n68["lance-graph-quack"]
   n72["lance-graph-report"]
-  n109["virtual-address-lab"]
-  n109 --> n15
-  n109 --> n46
-  n109 --> n49
-  n109 --> n57
-  n109 --> n68
-  n109 --> n72
+  n107["virtual-address-lab"]
+  n107 --> n15
+  n107 --> n46
+  n107 --> n49
+  n107 --> n57
+  n107 --> n68
+  n107 --> n72
 ```

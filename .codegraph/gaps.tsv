@@ -107,8 +107,6 @@ calls-missing	sag-ra-probe	calls	-	UNKNOWN	ARTIFACT_MISSING
 calls-missing	sigker	calls	-	UNKNOWN	ARTIFACT_MISSING
 calls-missing	sigma-tier-router	calls	-	UNKNOWN	ARTIFACT_MISSING
 calls-missing	soa64-u64-lab	calls	-	UNKNOWN	ARTIFACT_MISSING
-calls-missing	surreal_container	calls	-	UNKNOWN	ARTIFACT_MISSING
-calls-missing	symbiont	calls	-	UNKNOWN	ARTIFACT_MISSING
 calls-missing	template-equivalence	calls	-	UNKNOWN	ARTIFACT_MISSING
 calls-missing	template-runtime	calls	-	UNKNOWN	ARTIFACT_MISSING
 calls-missing	thinking-engine	calls	-	UNKNOWN	ARTIFACT_MISSING

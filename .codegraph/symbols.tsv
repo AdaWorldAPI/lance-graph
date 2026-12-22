@@ -1725,8 +1725,8 @@ cognitive-shader-driver	crates/cognitive-shader-driver/src/mailbox_soa.rs	829	im
 cognitive-shader-driver	crates/cognitive-shader-driver/src/mailbox_soa.rs	833	fn	MailboxSoA<N>::set_style_lane	pub	-	CONFIRMED
 cognitive-shader-driver	crates/cognitive-shader-driver/src/mailbox_soa.rs	847	fn	MailboxSoA<N>::set_style_atom	pub	-	CONFIRMED
 cognitive-shader-driver	crates/cognitive-shader-driver/src/mailbox_soa.rs	875	fn	MailboxSoA<N>::promote_family	pub	-	CONFIRMED
-cognitive-shader-driver	crates/cognitive-shader-driver/src/mailbox_soa.rs	899	impl	MailboxSoaView for MailboxSoA<N>	-	-	CONFIRMED
-cognitive-shader-driver	crates/cognitive-shader-driver/src/mailbox_soa.rs	996	impl	MailboxSoaOwner for MailboxSoA<N>	-	-	CONFIRMED
+cognitive-shader-driver	crates/cognitive-shader-driver/src/mailbox_soa.rs	898	impl	MailboxSoaView for MailboxSoA<N>	-	-	CONFIRMED
+cognitive-shader-driver	crates/cognitive-shader-driver/src/mailbox_soa.rs	995	impl	MailboxSoaOwner for MailboxSoA<N>	-	-	CONFIRMED
 cognitive-shader-driver	crates/cognitive-shader-driver/src/ownership_laws.rs	32	struct	OneMutableBorrower	pub	doctest	CONFIRMED
 cognitive-shader-driver	crates/cognitive-shader-driver/src/ownership_laws.rs	53	struct	AViewIsNotAnOwner	pub	doctest	CONFIRMED
 cognitive-shader-driver	crates/cognitive-shader-driver/src/ownership_laws.rs	81	struct	NoSecondPopulation	pub	doctest	CONFIRMED
@@ -12435,29 +12435,29 @@ lance-graph-contract	crates/lance-graph-contract/src/jit.rs	49	trait	JitCompiler
 lance-graph-contract	crates/lance-graph-contract/src/jit.rs	64	trait	StyleRegistry	pub	-	CONFIRMED
 lance-graph-contract	crates/lance-graph-contract/src/jit.rs	77	enum	JitError	pub	-	CONFIRMED
 lance-graph-contract	crates/lance-graph-contract/src/jit.rs	86	impl	core::fmt::Display for JitError	-	-	CONFIRMED
-lance-graph-contract	crates/lance-graph-contract/src/kanban.rs	102	fn	KanbanColumn::next_phases	pub	-	CONFIRMED
-lance-graph-contract	crates/lance-graph-contract/src/kanban.rs	114	fn	KanbanColumn::can_transition_to	pub	-	CONFIRMED
-lance-graph-contract	crates/lance-graph-contract/src/kanban.rs	123	fn	KanbanColumn::from_u8	pub	-	CONFIRMED
-lance-graph-contract	crates/lance-graph-contract/src/kanban.rs	144	fn	KanbanColumn::advance	pub	-	CONFIRMED
-lance-graph-contract	crates/lance-graph-contract/src/kanban.rs	183	fn	KanbanColumn::veto	pub	-	CONFIRMED
-lance-graph-contract	crates/lance-graph-contract/src/kanban.rs	206	fn	KanbanColumn::advance_on_gate	pub	-	CONFIRMED
-lance-graph-contract	crates/lance-graph-contract/src/kanban.rs	231	fn	KanbanColumn::revise	pub	-	CONFIRMED
-lance-graph-contract	crates/lance-graph-contract/src/kanban.rs	262	fn	KanbanColumn::advance_on_revision	pub	-	CONFIRMED
-lance-graph-contract	crates/lance-graph-contract/src/kanban.rs	284	const	LIBET_COMMIT_WINDOW_US	pub	-	CONFIRMED
-lance-graph-contract	crates/lance-graph-contract/src/kanban.rs	292	struct	KanbanMove	pub	-	CONFIRMED
-lance-graph-contract	crates/lance-graph-contract/src/kanban.rs	308	impl	KanbanMove	-	-	CONFIRMED
-lance-graph-contract	crates/lance-graph-contract/src/kanban.rs	326	fn	KanbanMove::libet_window_us	pub	-	CONFIRMED
-lance-graph-contract	crates/lance-graph-contract/src/kanban.rs	348	fn	KanbanMove::cycle	pub	-	CONFIRMED
-lance-graph-contract	crates/lance-graph-contract/src/kanban.rs	358	enum	ExecTarget	pub	-	CONFIRMED
-lance-graph-contract	crates/lance-graph-contract/src/kanban.rs	36	enum	KanbanColumn	pub	-	CONFIRMED
-lance-graph-contract	crates/lance-graph-contract/src/kanban.rs	370	impl	ExecTarget	-	-	CONFIRMED
-lance-graph-contract	crates/lance-graph-contract/src/kanban.rs	375	fn	ExecTarget::from_u8	pub	-	CONFIRMED
-lance-graph-contract	crates/lance-graph-contract/src/kanban.rs	388	struct	RubiconTransitionError	pub	-	CONFIRMED
-lance-graph-contract	crates/lance-graph-contract/src/kanban.rs	395	impl	core::fmt::Display for RubiconTransitionError	-	-	CONFIRMED
-lance-graph-contract	crates/lance-graph-contract/src/kanban.rs	410	impl	core::error::Error for RubiconTransitionError	-	-	CONFIRMED
-lance-graph-contract	crates/lance-graph-contract/src/kanban.rs	63	impl	KanbanColumn	-	-	CONFIRMED
-lance-graph-contract	crates/lance-graph-contract/src/kanban.rs	72	fn	KanbanColumn::is_terminal	pub	-	CONFIRMED
-lance-graph-contract	crates/lance-graph-contract/src/kanban.rs	83	fn	KanbanColumn::is_absorbing	pub	-	CONFIRMED
+lance-graph-contract	crates/lance-graph-contract/src/kanban.rs	100	fn	KanbanColumn::next_phases	pub	-	CONFIRMED
+lance-graph-contract	crates/lance-graph-contract/src/kanban.rs	112	fn	KanbanColumn::can_transition_to	pub	-	CONFIRMED
+lance-graph-contract	crates/lance-graph-contract/src/kanban.rs	121	fn	KanbanColumn::from_u8	pub	-	CONFIRMED
+lance-graph-contract	crates/lance-graph-contract/src/kanban.rs	142	fn	KanbanColumn::advance	pub	-	CONFIRMED
+lance-graph-contract	crates/lance-graph-contract/src/kanban.rs	181	fn	KanbanColumn::veto	pub	-	CONFIRMED
+lance-graph-contract	crates/lance-graph-contract/src/kanban.rs	204	fn	KanbanColumn::advance_on_gate	pub	-	CONFIRMED
+lance-graph-contract	crates/lance-graph-contract/src/kanban.rs	229	fn	KanbanColumn::revise	pub	-	CONFIRMED
+lance-graph-contract	crates/lance-graph-contract/src/kanban.rs	260	fn	KanbanColumn::advance_on_revision	pub	-	CONFIRMED
+lance-graph-contract	crates/lance-graph-contract/src/kanban.rs	282	const	LIBET_COMMIT_WINDOW_US	pub	-	CONFIRMED
+lance-graph-contract	crates/lance-graph-contract/src/kanban.rs	290	struct	KanbanMove	pub	-	CONFIRMED
+lance-graph-contract	crates/lance-graph-contract/src/kanban.rs	306	impl	KanbanMove	-	-	CONFIRMED
+lance-graph-contract	crates/lance-graph-contract/src/kanban.rs	324	fn	KanbanMove::libet_window_us	pub	-	CONFIRMED
+lance-graph-contract	crates/lance-graph-contract/src/kanban.rs	34	enum	KanbanColumn	pub	-	CONFIRMED
+lance-graph-contract	crates/lance-graph-contract/src/kanban.rs	346	fn	KanbanMove::cycle	pub	-	CONFIRMED
+lance-graph-contract	crates/lance-graph-contract/src/kanban.rs	356	enum	ExecTarget	pub	-	CONFIRMED
+lance-graph-contract	crates/lance-graph-contract/src/kanban.rs	368	impl	ExecTarget	-	-	CONFIRMED
+lance-graph-contract	crates/lance-graph-contract/src/kanban.rs	373	fn	ExecTarget::from_u8	pub	-	CONFIRMED
+lance-graph-contract	crates/lance-graph-contract/src/kanban.rs	386	struct	RubiconTransitionError	pub	-	CONFIRMED
+lance-graph-contract	crates/lance-graph-contract/src/kanban.rs	393	impl	core::fmt::Display for RubiconTransitionError	-	-	CONFIRMED
+lance-graph-contract	crates/lance-graph-contract/src/kanban.rs	408	impl	core::error::Error for RubiconTransitionError	-	-	CONFIRMED
+lance-graph-contract	crates/lance-graph-contract/src/kanban.rs	61	impl	KanbanColumn	-	-	CONFIRMED
+lance-graph-contract	crates/lance-graph-contract/src/kanban.rs	70	fn	KanbanColumn::is_terminal	pub	-	CONFIRMED
+lance-graph-contract	crates/lance-graph-contract/src/kanban.rs	81	fn	KanbanColumn::is_absorbing	pub	-	CONFIRMED
 lance-graph-contract	crates/lance-graph-contract/src/lane_codec.rs	105	struct	EpiLaneSpec	pub	-	CONFIRMED
 lance-graph-contract	crates/lance-graph-contract/src/lane_codec.rs	117	const	ROW_BYTES	pub	-	CONFIRMED
 lance-graph-contract	crates/lance-graph-contract/src/lane_codec.rs	119	const	VALUE_SLAB_START	pub	-	CONFIRMED
@@ -13834,23 +13834,23 @@ lance-graph-contract	crates/lance-graph-contract/src/soa_envelope.rs	63	enum	Col
 lance-graph-contract	crates/lance-graph-contract/src/soa_envelope.rs	74	impl	ColumnKind	-	-	CONFIRMED
 lance-graph-contract	crates/lance-graph-contract/src/soa_envelope.rs	76	fn	ColumnKind::elem_bytes	pub	-	CONFIRMED
 lance-graph-contract	crates/lance-graph-contract/src/soa_envelope.rs	94	struct	ColumnDescriptor	pub	-	CONFIRMED
-lance-graph-contract	crates/lance-graph-contract/src/soa_graph.rs	113	const	FMA_ANATOMY	pub	-	CONFIRMED
-lance-graph-contract	crates/lance-graph-contract/src/soa_graph.rs	130	const	PROJECT	pub	-	CONFIRMED
-lance-graph-contract	crates/lance-graph-contract/src/soa_graph.rs	146	const	ERP	pub	-	CONFIRMED
-lance-graph-contract	crates/lance-graph-contract/src/soa_graph.rs	218	fn	project_snapshot	pub	-	CONFIRMED
-lance-graph-contract	crates/lance-graph-contract/src/soa_graph.rs	226	fn	project_snapshot_with	pub	-	CONFIRMED
-lance-graph-contract	crates/lance-graph-contract/src/soa_graph.rs	353	struct	AnchorHop	pub	-	CONFIRMED
-lance-graph-contract	crates/lance-graph-contract/src/soa_graph.rs	376	fn	nearest_anchor	pub	-	CONFIRMED
-lance-graph-contract	crates/lance-graph-contract/src/soa_graph.rs	382	fn	nearest_anchor_with	pub	-	CONFIRMED
-lance-graph-contract	crates/lance-graph-contract/src/soa_graph.rs	69	struct	DomainSpec	pub	-	CONFIRMED
-lance-graph-contract	crates/lance-graph-contract/src/soa_graph.rs	94	const	OSINT_GOTHAM	pub	-	CONFIRMED
-lance-graph-contract	crates/lance-graph-contract/src/soa_view.rs	28	enum	IdentityPlane	pub	-	CONFIRMED
-lance-graph-contract	crates/lance-graph-contract/src/soa_view.rs	295	trait	MailboxSoaOwner	pub	-	CONFIRMED
-lance-graph-contract	crates/lance-graph-contract/src/soa_view.rs	340	impl	MailboxSoaView for FakeSoa	-	test	CONFIRMED
-lance-graph-contract	crates/lance-graph-contract/src/soa_view.rs	370	impl	MailboxSoaOwner for FakeSoa	-	test	CONFIRMED
-lance-graph-contract	crates/lance-graph-contract/src/soa_view.rs	478	impl	MailboxSoaView for StyledSoa	-	test	CONFIRMED
-lance-graph-contract	crates/lance-graph-contract/src/soa_view.rs	52	enum	StyleLane	pub	-	CONFIRMED
-lance-graph-contract	crates/lance-graph-contract/src/soa_view.rs	67	trait	MailboxSoaView	pub	-	CONFIRMED
+lance-graph-contract	crates/lance-graph-contract/src/soa_graph.rs	112	const	FMA_ANATOMY	pub	-	CONFIRMED
+lance-graph-contract	crates/lance-graph-contract/src/soa_graph.rs	129	const	PROJECT	pub	-	CONFIRMED
+lance-graph-contract	crates/lance-graph-contract/src/soa_graph.rs	145	const	ERP	pub	-	CONFIRMED
+lance-graph-contract	crates/lance-graph-contract/src/soa_graph.rs	217	fn	project_snapshot	pub	-	CONFIRMED
+lance-graph-contract	crates/lance-graph-contract/src/soa_graph.rs	225	fn	project_snapshot_with	pub	-	CONFIRMED
+lance-graph-contract	crates/lance-graph-contract/src/soa_graph.rs	352	struct	AnchorHop	pub	-	CONFIRMED
+lance-graph-contract	crates/lance-graph-contract/src/soa_graph.rs	375	fn	nearest_anchor	pub	-	CONFIRMED
+lance-graph-contract	crates/lance-graph-contract/src/soa_graph.rs	381	fn	nearest_anchor_with	pub	-	CONFIRMED
+lance-graph-contract	crates/lance-graph-contract/src/soa_graph.rs	68	struct	DomainSpec	pub	-	CONFIRMED
+lance-graph-contract	crates/lance-graph-contract/src/soa_graph.rs	93	const	OSINT_GOTHAM	pub	-	CONFIRMED
+lance-graph-contract	crates/lance-graph-contract/src/soa_view.rs	26	enum	IdentityPlane	pub	-	CONFIRMED
+lance-graph-contract	crates/lance-graph-contract/src/soa_view.rs	293	trait	MailboxSoaOwner	pub	-	CONFIRMED
+lance-graph-contract	crates/lance-graph-contract/src/soa_view.rs	338	impl	MailboxSoaView for FakeSoa	-	test	CONFIRMED
+lance-graph-contract	crates/lance-graph-contract/src/soa_view.rs	368	impl	MailboxSoaOwner for FakeSoa	-	test	CONFIRMED
+lance-graph-contract	crates/lance-graph-contract/src/soa_view.rs	476	impl	MailboxSoaView for StyledSoa	-	test	CONFIRMED
+lance-graph-contract	crates/lance-graph-contract/src/soa_view.rs	50	enum	StyleLane	pub	-	CONFIRMED
+lance-graph-contract	crates/lance-graph-contract/src/soa_view.rs	65	trait	MailboxSoaView	pub	-	CONFIRMED
 lance-graph-contract	crates/lance-graph-contract/src/splat.rs	100	impl	Default for AwarenessPlane16K	-	-	CONFIRMED
 lance-graph-contract	crates/lance-graph-contract/src/splat.rs	106	impl	AwarenessPlane16K	-	-	CONFIRMED
 lance-graph-contract	crates/lance-graph-contract/src/splat.rs	107	fn	AwarenessPlane16K::zero	pub	-	CONFIRMED
@@ -15681,16 +15681,16 @@ lance-graph-ogar	crates/lance-graph-ogar/src/bridges/unified.rs	65	impl	UnifiedB
 lance-graph-ogar	crates/lance-graph-ogar/src/bridges/unified.rs	75	fn	UnifiedBridge<P>::new	pub	-	CONFIRMED
 lance-graph-ogar	crates/lance-graph-ogar/src/bridges/unified.rs	98	impl	NamespaceBridge for UnifiedBridge<P>	-	-	CONFIRMED
 lance-graph-ogar	crates/lance-graph-ogar/src/bridges/woa_bridge.rs	40	type	WoaBridge	pub	-	CONFIRMED
-lance-graph-ogar	crates/lance-graph-ogar/src/lib.rs	122	mod	bridges	pub	-	CONFIRMED
-lance-graph-ogar	crates/lance-graph-ogar/src/lib.rs	123	mod	recipe_vocab	pub	-	CONFIRMED
-lance-graph-ogar	crates/lance-graph-ogar/src/lib.rs	125	mod	actions	pub	-	CONFIRMED
-lance-graph-ogar	crates/lance-graph-ogar/src/lib.rs	127	mod	rbac_impl	pub	-	CONFIRMED
-lance-graph-ogar	crates/lance-graph-ogar/src/lib.rs	157	mod	parity	pub	-	CONFIRMED
-lance-graph-ogar	crates/lance-graph-ogar/src/lib.rs	164	fn	domains_agree	pub	-	CONFIRMED
-lance-graph-ogar	crates/lance-graph-ogar/src/lib.rs	188	fn	assert_codebook_parity	pub	-	CONFIRMED
-lance-graph-ogar	crates/lance-graph-ogar/src/lib.rs	228	fn	assert_dismech_palette_parity	pub	-	CONFIRMED
-lance-graph-ogar	crates/lance-graph-ogar/src/lib.rs	565	struct	OgarAuthority	pub	-	CONFIRMED
-lance-graph-ogar	crates/lance-graph-ogar/src/lib.rs	567	impl	lance_graph_contract::hotplug::CapabilityAuthority for OgarAuthority	-	-	CONFIRMED
+lance-graph-ogar	crates/lance-graph-ogar/src/lib.rs	112	mod	bridges	pub	-	CONFIRMED
+lance-graph-ogar	crates/lance-graph-ogar/src/lib.rs	113	mod	recipe_vocab	pub	-	CONFIRMED
+lance-graph-ogar	crates/lance-graph-ogar/src/lib.rs	115	mod	actions	pub	-	CONFIRMED
+lance-graph-ogar	crates/lance-graph-ogar/src/lib.rs	117	mod	rbac_impl	pub	-	CONFIRMED
+lance-graph-ogar	crates/lance-graph-ogar/src/lib.rs	147	mod	parity	pub	-	CONFIRMED
+lance-graph-ogar	crates/lance-graph-ogar/src/lib.rs	154	fn	domains_agree	pub	-	CONFIRMED
+lance-graph-ogar	crates/lance-graph-ogar/src/lib.rs	178	fn	assert_codebook_parity	pub	-	CONFIRMED
+lance-graph-ogar	crates/lance-graph-ogar/src/lib.rs	218	fn	assert_dismech_palette_parity	pub	-	CONFIRMED
+lance-graph-ogar	crates/lance-graph-ogar/src/lib.rs	555	struct	OgarAuthority	pub	-	CONFIRMED
+lance-graph-ogar	crates/lance-graph-ogar/src/lib.rs	557	impl	lance_graph_contract::hotplug::CapabilityAuthority for OgarAuthority	-	-	CONFIRMED
 lance-graph-ogar	crates/lance-graph-ogar/src/rbac_impl.rs	44	trait	GrantSource	pub	-	CONFIRMED
 lance-graph-ogar	crates/lance-graph-ogar/src/rbac_impl.rs	53	struct	OgarRbac	pub	-	CONFIRMED
 lance-graph-ogar	crates/lance-graph-ogar/src/rbac_impl.rs	58	impl	OgarRbac<S>	-	-	CONFIRMED
@@ -24032,53 +24032,6 @@ soa64-u64-lab	crates/soa64-u64-lab/src/socket.rs	53	impl	ClassView for View	-	-	
 soa64-u64-lab	crates/soa64-u64-lab/src/socket.rs	71	struct	World	pub	-	CONFIRMED
 soa64-u64-lab	crates/soa64-u64-lab/src/socket.rs	77	impl	World	-	-	CONFIRMED
 soa64-u64-lab	crates/soa64-u64-lab/src/socket.rs	78	fn	World::new	pub	-	CONFIRMED
-surreal_container	crates/surreal_container/src/lib.rs	101	fn	SurrealStore::test_placeholder	pub(crate)	test	CONFIRMED
-surreal_container	crates/surreal_container/src/lib.rs	108	impl	SurrealStore	-	-	CONFIRMED
-surreal_container	crates/surreal_container/src/lib.rs	124	fn	SurrealStore::open	pub	-	CONFIRMED
-surreal_container	crates/surreal_container/src/lib.rs	156	fn	SurrealStore::ds	pub	-	CONFIRMED
-surreal_container	crates/surreal_container/src/lib.rs	166	enum	SurrealContainerError	pub	-	CONFIRMED
-surreal_container	crates/surreal_container/src/lib.rs	191	impl	std::fmt::Display for SurrealContainerError	-	-	CONFIRMED
-surreal_container	crates/surreal_container/src/lib.rs	202	impl	std::error::Error for SurrealContainerError	-	-	CONFIRMED
-surreal_container	crates/surreal_container/src/lib.rs	210	mod	write	pub	-	CONFIRMED
-surreal_container	crates/surreal_container/src/lib.rs	214	mod	read	pub	-	CONFIRMED
-surreal_container	crates/surreal_container/src/lib.rs	218	mod	fold	pub	-	CONFIRMED
-surreal_container	crates/surreal_container/src/lib.rs	224	mod	catalog	pub	-	CONFIRMED
-surreal_container	crates/surreal_container/src/lib.rs	228	mod	cache	pub	-	CONFIRMED
-surreal_container	crates/surreal_container/src/lib.rs	232	mod	epoch	pub	-	CONFIRMED
-surreal_container	crates/surreal_container/src/lib.rs	236	mod	ring	pub	-	CONFIRMED
-surreal_container	crates/surreal_container/src/lib.rs	240	mod	compaction	pub	-	CONFIRMED
-surreal_container	crates/surreal_container/src/lib.rs	244	mod	writer_invariants	pub	-	CONFIRMED
-surreal_container	crates/surreal_container/src/lib.rs	253	mod	view	pub	-	CONFIRMED
-surreal_container	crates/surreal_container/src/lib.rs	85	struct	SurrealStore	pub	-	CONFIRMED
-surreal_container	crates/surreal_container/src/lib.rs	94	impl	SurrealStore	-	-	CONFIRMED
-surreal_container	crates/surreal_container/src/view.rs	121	fn	SurrealMailboxView<'a>::from_columns	pub	-	CONFIRMED
-surreal_container	crates/surreal_container/src/view.rs	159	impl	MailboxSoaView for SurrealMailboxView<'a>	-	-	CONFIRMED
-surreal_container	crates/surreal_container/src/view.rs	218	fn	read_via_kv_lance	pub	-	CONFIRMED
-surreal_container	crates/surreal_container/src/view.rs	83	struct	SurrealMailboxView	pub	-	CONFIRMED
-surreal_container	crates/surreal_container/src/view.rs	94	impl	SurrealMailboxView<'a>	-	-	CONFIRMED
-symbiont	crates/symbiont/src/bridge.rs	100	fn	run_demo	pub	-	CONFIRMED
-symbiont	crates/symbiont/src/bridge.rs	120	fn	run_scale_demo	pub	-	CONFIRMED
-symbiont	crates/symbiont/src/bridge.rs	32	const	MAX_BOARDS	pub	-	CONFIRMED
-symbiont	crates/symbiont/src/bridge.rs	45	fn	energy	pub	-	CONFIRMED
-symbiont	crates/symbiont/src/bridge.rs	64	fn	build_demo_grid	pub	-	CONFIRMED
-symbiont	crates/symbiont/src/bridge.rs	88	fn	grid_to_noderows	pub	-	CONFIRMED
-symbiont	crates/symbiont/src/domino.rs	157	fn	run_poc	pub	-	CONFIRMED
-symbiont	crates/symbiont/src/domino.rs	203	fn	seed_boards	pub	-	CONFIRMED
-symbiont	crates/symbiont/src/domino.rs	210	fn	domino_sweep	pub	-	CONFIRMED
-symbiont	crates/symbiont/src/domino.rs	81	fn	energy_of	pub	-	CONFIRMED
-symbiont	crates/symbiont/src/kanban_loop.rs	114	fn	SymbiontBoard::step	pub	-	CONFIRMED
-symbiont	crates/symbiont/src/kanban_loop.rs	124	fn	SymbiontBoard::run_to_absorbing	pub	-	CONFIRMED
-symbiont	crates/symbiont/src/kanban_loop.rs	137	impl	MailboxSoaView for SymbiontBoard	-	-	CONFIRMED
-symbiont	crates/symbiont/src/kanban_loop.rs	179	impl	MailboxSoaOwner for SymbiontBoard	-	-	CONFIRMED
-symbiont	crates/symbiont/src/kanban_loop.rs	196	fn	run_demo	pub	-	CONFIRMED
-symbiont	crates/symbiont/src/kanban_loop.rs	61	struct	SymbiontBoard	pub	-	CONFIRMED
-symbiont	crates/symbiont/src/kanban_loop.rs	72	impl	SymbiontBoard	-	-	CONFIRMED
-symbiont	crates/symbiont/src/kanban_loop.rs	75	fn	SymbiontBoard::spawn	pub	-	CONFIRMED
-symbiont	crates/symbiont/src/key_render.rs	33	fn	hhtl_path_of	pub	-	CONFIRMED
-symbiont	crates/symbiont/src/key_render.rs	39	struct	RenderedNode	pub	-	CONFIRMED
-symbiont	crates/symbiont/src/key_render.rs	55	struct	KeyGraph	pub	-	CONFIRMED
-symbiont	crates/symbiont/src/key_render.rs	64	fn	render_key_only	pub	-	CONFIRMED
-symbiont	crates/symbiont/src/key_render.rs	97	fn	run_demo	pub	-	CONFIRMED
 template-equivalence	crates/template-equivalence/src/lib.rs	18	enum	EquivalenceClass	pub	-	CONFIRMED
 template-equivalence	crates/template-equivalence/src/lib.rs	28	struct	ReplayObservation	pub	-	CONFIRMED
 template-equivalence	crates/template-equivalence/src/lib.rs	40	struct	EquivalenceConfig	pub	-	CONFIRMED

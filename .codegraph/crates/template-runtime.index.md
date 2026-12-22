@@ -13,7 +13,7 @@ Generated; the code is the truth. See ../index.md.
 
 ## Depended on by
 
-- rdep cognitive-stack normal — crates/cognitive-stack/Cargo.toml:40 CONFIRMED
+- rdep cognitive-stack normal — crates/cognitive-stack/Cargo.toml:39 CONFIRMED
 
 ## Public items
 
@@ -52,6 +52,6 @@ Generated from Cargo manifests — extracted relationships only.
 ```mermaid
 flowchart LR
   n8["cognitive-stack"]
-  n106["template-runtime"]
-  n8 --> n106
+  n104["template-runtime"]
+  n8 --> n104
 ```

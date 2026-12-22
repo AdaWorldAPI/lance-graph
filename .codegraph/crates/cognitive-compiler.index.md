@@ -13,7 +13,7 @@ Generated; the code is the truth. See ../index.md.
 
 ## Depended on by
 
-- rdep cognitive-stack normal — crates/cognitive-stack/Cargo.toml:42 CONFIRMED
+- rdep cognitive-stack normal — crates/cognitive-stack/Cargo.toml:41 CONFIRMED
 
 ## Public items
 

@@ -341,7 +341,7 @@ flowchart LR
   n93["quack-boundary-lab"]
   n94["quack-mult-lab"]
   n102["soa64-u64-lab"]
-  n109["virtual-address-lab"]
+  n107["virtual-address-lab"]
   n4 --> n49
   n6 --> n49
   n13 --> n49
@@ -371,5 +371,5 @@ flowchart LR
   n93 --> n49
   n94 --> n49
   n102 --> n49
-  n109 --> n49
+  n107 --> n49
 ```

@@ -257,10 +257,10 @@ flowchart LR
   n46["lance-graph-contract"]
   n49["lance-graph-dt64"]
   n57["lance-graph-mask-risc"]
-  n109["virtual-address-lab"]
+  n107["virtual-address-lab"]
   n15 --> n46
   n15 --> n49
   n15 --> n57
   n39 --> n15
-  n109 --> n15
+  n107 --> n15
 ```

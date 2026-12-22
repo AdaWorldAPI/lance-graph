@@ -225,7 +225,7 @@ flowchart LR
   n84["mork-pathmap-probe"]
   n93["quack-boundary-lab"]
   n94["quack-mult-lab"]
-  n109["virtual-address-lab"]
+  n107["virtual-address-lab"]
   n6 --> n57
   n9 --> n57
   n10 --> n57
@@ -256,5 +256,5 @@ flowchart LR
   n84 --> n57
   n93 --> n57
   n94 --> n57
-  n109 --> n57
+  n107 --> n57
 ```

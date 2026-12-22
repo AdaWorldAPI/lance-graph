@@ -3,7 +3,7 @@
 crate: lance-graph
 path: crates/lance-graph
 workspace: member
-digest: 0c884db2ee8d2508
+digest: af69179b6e90645e
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
@@ -12,15 +12,15 @@ Generated; the code is the truth. See ../index.md.
 
 - dep bgz-tensor normal optional — crates/lance-graph/Cargo.toml:110 CONFIRMED
 - dep bgz17 normal optional — crates/lance-graph/Cargo.toml:107 CONFIRMED
-- dep causal-edge dev — crates/lance-graph/Cargo.toml:189 CONFIRMED
-- dep deepnsm dev — crates/lance-graph/Cargo.toml:177 CONFIRMED
+- dep causal-edge dev — crates/lance-graph/Cargo.toml:182 CONFIRMED
+- dep deepnsm dev — crates/lance-graph/Cargo.toml:170 CONFIRMED
 - dep lance-graph-catalog normal — crates/lance-graph/Cargo.toml:50 CONFIRMED
 - dep lance-graph-cognitive normal optional — crates/lance-graph/Cargo.toml:104 CONFIRMED
-- dep lance-graph-contract dev — crates/lance-graph/Cargo.toml:178 CONFIRMED
+- dep lance-graph-contract dev — crates/lance-graph/Cargo.toml:171 CONFIRMED
 - dep lance-graph-contract normal — crates/lance-graph/Cargo.toml:51 CONFIRMED
 - dep lance-graph-hydrate normal — crates/lance-graph/Cargo.toml:26 CONFIRMED
 - dep lance-graph-mask-risc normal optional — crates/lance-graph/Cargo.toml:62 CONFIRMED
-- dep lance-graph-planner dev — crates/lance-graph/Cargo.toml:190 CONFIRMED
+- dep lance-graph-planner dev — crates/lance-graph/Cargo.toml:183 CONFIRMED
 - dep lance-graph-planner normal optional — crates/lance-graph/Cargo.toml:98 CONFIRMED
 - dep lance-graph-quack normal optional — crates/lance-graph/Cargo.toml:63 CONFIRMED
 - dep lance-graph-r2il normal optional — crates/lance-graph/Cargo.toml:64 CONFIRMED
@@ -35,36 +35,35 @@ Generated; the code is the truth. See ../index.md.
 - dep datafusion-expr normal — crates/lance-graph/Cargo.toml:46 CONFIRMED
 - dep datafusion-functions-aggregate normal — crates/lance-graph/Cargo.toml:48 CONFIRMED
 - dep datafusion-sql normal — crates/lance-graph/Cargo.toml:47 CONFIRMED
-- dep futures dev — crates/lance-graph/Cargo.toml:179 CONFIRMED
+- dep futures dev — crates/lance-graph/Cargo.toml:172 CONFIRMED
 - dep futures normal — crates/lance-graph/Cargo.toml:49 CONFIRMED
 - dep lance normal — crates/lance-graph/Cargo.toml:65 CONFIRMED
-- dep lance-arrow dev — crates/lance-graph/Cargo.toml:180 CONFIRMED
-- dep lance-index dev — crates/lance-graph/Cargo.toml:181 CONFIRMED
+- dep lance-arrow dev — crates/lance-graph/Cargo.toml:173 CONFIRMED
+- dep lance-index dev — crates/lance-graph/Cargo.toml:174 CONFIRMED
 - dep lance-linalg normal — crates/lance-graph/Cargo.toml:66 CONFIRMED
 - dep lance-namespace normal — crates/lance-graph/Cargo.toml:67 CONFIRMED
 - dep lancedb normal optional — crates/lance-graph/Cargo.toml:80 CONFIRMED
 - dep ndarray normal optional — crates/lance-graph/Cargo.toml:95 CONFIRMED
 - dep nom normal — crates/lance-graph/Cargo.toml:81 CONFIRMED
-- dep object_store dev — crates/lance-graph/Cargo.toml:211 CONFIRMED
+- dep object_store dev — crates/lance-graph/Cargo.toml:204 CONFIRMED
 - dep object_store normal — crates/lance-graph/Cargo.toml:27 CONFIRMED
 - dep serde normal — crates/lance-graph/Cargo.toml:82 CONFIRMED
 - dep serde_json normal — crates/lance-graph/Cargo.toml:83 CONFIRMED
 - dep serde_yaml normal — crates/lance-graph/Cargo.toml:89 CONFIRMED
 - dep snafu normal — crates/lance-graph/Cargo.toml:91 CONFIRMED
-- dep tempfile dev — crates/lance-graph/Cargo.toml:182 CONFIRMED
-- dep tokio dev — crates/lance-graph/Cargo.toml:188 CONFIRMED
-- dep uuid dev — crates/lance-graph/Cargo.toml:187 CONFIRMED
+- dep tempfile dev — crates/lance-graph/Cargo.toml:175 CONFIRMED
+- dep tokio dev — crates/lance-graph/Cargo.toml:181 CONFIRMED
+- dep uuid dev — crates/lance-graph/Cargo.toml:180 CONFIRMED
 
 ## Depended on by
 
-- rdep cognitive-stack normal — crates/cognitive-stack/Cargo.toml:48 CONFIRMED
+- rdep cognitive-stack normal — crates/cognitive-stack/Cargo.toml:47 CONFIRMED
 - rdep lance-graph-benches normal — crates/lance-graph-benches/Cargo.toml:10 CONFIRMED
 - rdep lance-graph-cypher-quack normal — crates/lance-graph-cypher-quack/Cargo.toml:16 CONFIRMED
 - rdep lance-graph-dir-sim dev — crates/lance-graph-dir-sim/Cargo.toml:71 CONFIRMED
 - rdep lance-graph-dt64-lance normal — crates/lance-graph-dt64-lance/Cargo.toml:33 CONFIRMED
 - rdep lance-graph-python normal — crates/lance-graph-python/Cargo.toml:21 CONFIRMED
 - rdep lance-graph-thought-git dev — crates/lance-graph-thought-git/Cargo.toml:46 CONFIRMED
-- rdep symbiont normal — crates/symbiont/Cargo.toml:38 CONFIRMED
 
 ## Public items
 
@@ -410,7 +409,6 @@ flowchart LR
   n67["lance-graph-python"]
   n68["lance-graph-quack"]
   n69["lance-graph-r2il"]
-  n104["symbiont"]
   n8 --> n35
   n35 --> n1
   n35 --> n2
@@ -426,5 +424,4 @@ flowchart LR
   n47 --> n35
   n50 --> n35
   n67 --> n35
-  n104 --> n35
 ```

@@ -103,8 +103,6 @@ sag-ra-probe	1	0	0	macro-generated items invisible;fn-local use not scanned
 sigker	8	7	0	macro-generated items invisible;fn-local use not scanned
 sigma-tier-router	1	1	0	macro-generated items invisible;fn-local use not scanned
 soa64-u64-lab	6	4	2	macro-generated items invisible;fn-local use not scanned
-surreal_container	11	1	0	macro-generated items invisible;fn-local use not scanned
-symbiont	5	0	0	macro-generated items invisible;fn-local use not scanned
 template-equivalence	1	0	0	macro-generated items invisible;fn-local use not scanned
 template-runtime	1	0	0	macro-generated items invisible;fn-local use not scanned
 thinking-engine	51	77	4	macro-generated items invisible;fn-local use not scanned
