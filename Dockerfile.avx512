@@ -17,19 +17,15 @@
 # Build: docker build -f Dockerfile.avx512 -t lance-graph-avx512 .
 # Run:   docker run --rm lance-graph-avx512
 
-FROM debian:bookworm-slim AS builder
+FROM rust:1.99.0-bookworm@sha256:114c7a4425406451c2866b6aafe69fe29b1b298832db1277d411ac73c82d04d6 AS builder
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl ca-certificates gcc libc6-dev pkg-config libssl-dev git \
     protobuf-compiler cmake \
     && rm -rf /var/lib/apt/lists/*
 
-ENV RUSTUP_HOME=/usr/local/rustup \
-    CARGO_HOME=/usr/local/cargo \
-    PATH=/usr/local/cargo/bin:$PATH
-RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
-    sh -s -- -y --default-toolchain 1.99.0 --profile minimal \
-    && rustc --version | grep -q "1.99.0"
+# Rust 1.99.0 comes from the digest-pinned base image.
+RUN rustc --version | grep -q "1.99.0"
 
 # lance-graph path-deps two sibling repos: ndarray (`../ndarray` from the
 # workspace root, `../../../ndarray` from a crate) and OGAR. With the
@@ -67,6 +63,6 @@ RUN cargo test --release \
     --exclude lance-graph-python \
     2>&1 && echo "=== WORKSPACE AVX-512 TESTS OK ==="
 
-FROM debian:bookworm-slim
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
 CMD ["echo", "lance-graph build verified — Rust 1.99.0, target-cpu=sapphirerapids"]

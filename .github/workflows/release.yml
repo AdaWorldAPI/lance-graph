@@ -27,6 +27,9 @@ on:
         default: true
         type: boolean
 
+permissions:
+  contents: read
+
 jobs:
   create-release:
     runs-on: ubuntu-latest
@@ -35,7 +38,7 @@ jobs:
       run: echo "${{ toJSON(github.event.inputs) }}"
 
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       with:
         ref: main
         token: ${{ secrets.LANCE_RELEASE_TOKEN }}
@@ -50,16 +53,16 @@ jobs:
       run: git clone --depth 1 https://github.com/AdaWorldAPI/OGAR ../OGAR
 
     - name: Set up Python
-      uses: actions/setup-python@v5
+      uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
       with:
         python-version: '3.11'
 
     - name: Install uv
-      uses: astral-sh/setup-uv@v4
+      uses: astral-sh/setup-uv@38f3f104447c67c051c4a08e39b64a148898af3a # v4.2.0
 
     - name: Install python dependencies
       run: |
-        pip install packaging bump-my-version toml
+        pip install --require-hashes -r ci/requirements-release.txt
 
     - name: Install dependencies
       # No apt on hosted runners (see install-protoc.sh). libssl-dev is part of
@@ -68,7 +71,7 @@ jobs:
         .github/scripts/install-protoc.sh
         pkg-config --exists openssl || { echo "openssl headers missing from the runner image" >&2; exit 1; }
 
-    - uses: actions-rust-lang/setup-rust-toolchain@v1
+    - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1.17.0
       with:
         # No `toolchain:` input — the action reads `rust-toolchain.toml`, so the
         # SHIPPED artifact is built with the pinned channel rather than whatever
@@ -76,7 +79,7 @@ jobs:
         components: rustfmt, clippy
         cache: false
 
-    - uses: rui314/setup-mold@v1
+    - uses: rui314/setup-mold@339e96b4ff1f3bd865856ba4cbbe8818a7acb038 # v1
 
     - name: Get current version
       id: current_version
@@ -162,7 +165,7 @@ jobs:
 
     - name: Create GitHub Release Draft (if not dry run)
       if: ${{ !inputs.dry_run }}
-      uses: softprops/action-gh-release@v2
+      uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
       with:
         tag_name: ${{ steps.versions.outputs.tag }}
         name: ${{ steps.versions.outputs.tag }}

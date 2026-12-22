@@ -22,7 +22,7 @@
 ARG ADA_BRANCH=master
 
 # ── builder ──────────────────────────────────────────────────────────────────
-FROM rust:1.99.0-bookworm AS builder
+FROM rust:1.99.0-bookworm@sha256:114c7a4425406451c2866b6aafe69fe29b1b298832db1277d411ac73c82d04d6 AS builder
 ARG ADA_BRANCH
 # Make cargo fetch git deps via the system `git` CLI so it uses Railway's
 # ambient credentials for the private AdaWorldAPI forks.
@@ -61,7 +61,7 @@ RUN T="$(rustc -vV | sed -n 's/^host: //p')" \
     && cp "target/$T/release/symbiont" target/release/
 
 # ── runtime ──────────────────────────────────────────────────────────────────
-FROM debian:bookworm-slim
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=builder /build/lance-graph/crates/symbiont/target/release/symbiont /usr/local/bin/symbiont

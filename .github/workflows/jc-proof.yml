@@ -19,13 +19,16 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
 
+permissions:
+  contents: read
+
 jobs:
   prove:
     name: Five-Pillar Substrate Proof
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Clone AdaWorldAPI/OGAR as parent-level sibling (NO-PIN path deps)
         run: git clone --depth 1 https://github.com/AdaWorldAPI/OGAR ../OGAR
       - name: Clone AdaWorldAPI/ndarray as parent-level sibling (NO-PIN path deps)
