@@ -15132,34 +15132,36 @@ lance-graph-enrichment	crates/lance-graph-enrichment/src/lib.rs	265	impl	enrichm
 lance-graph-enrichment	crates/lance-graph-enrichment/src/lib.rs	48	struct	QuackTable	pub	-	CONFIRMED
 lance-graph-enrichment	crates/lance-graph-enrichment/src/lib.rs	66	impl	QuackTable	-	-	CONFIRMED
 lance-graph-enrichment	crates/lance-graph-enrichment/src/lib.rs	70	fn	QuackTable::new	pub	-	CONFIRMED
-lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	103	impl	From<Stale>for CycleRefusal	-	feature="cycle"	CONFIRMED
-lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	110	struct	ThoughtCycle	pub	feature="cycle"	CONFIRMED
-lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	124	impl	ThoughtCycle<'a>	-	feature="cycle"	CONFIRMED
-lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	132	fn	ThoughtCycle<'a>::new	pub	feature="cycle"	CONFIRMED
-lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	168	fn	ThoughtCycle<'a>::thoughts	pub	feature="cycle"	CONFIRMED
-lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	174	fn	ThoughtCycle<'a>::tables	pub	feature="cycle"	CONFIRMED
-lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	180	fn	ThoughtCycle<'a>::mailbox	pub	feature="cycle"	CONFIRMED
-lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	186	fn	ThoughtCycle<'a>::at	pub	feature="cycle"	CONFIRMED
-lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	197	fn	ThoughtCycle<'a>::stage	pub	feature="cycle"	CONFIRMED
-lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	213	fn	ThoughtCycle<'a>::next_row	pub	feature="cycle"	CONFIRMED
-lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	224	fn	ThoughtCycle<'a>::on_applied	pub	feature="cycle"	CONFIRMED
-lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	317	fn	ThoughtCycle<'a>::onto	pub	feature="cycle"	CONFIRMED
-lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	415	enum	StepError	pub	feature="cycle"	CONFIRMED
-lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	427	struct	Board	pub	feature="cycle"	CONFIRMED
-lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	438	impl	Board<'a,S,F,T>	-	feature="cycle"	CONFIRMED
-lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	442	fn	Board<'a,S,F,T>::new	pub	feature="cycle"	CONFIRMED
-lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	463	fn	Board<'a,S,F,T>::with	pub	feature="cycle"	CONFIRMED
-lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	470	fn	Board<'a,S,F,T>::mind	pub	feature="cycle"	CONFIRMED
-lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	475	fn	Board<'a,S,F,T>::thinking_mut	pub	feature="cycle"	CONFIRMED
-lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	480	fn	Board<'a,S,F,T>::fleet	pub	feature="cycle"	CONFIRMED
-lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	486	fn	Board<'a,S,F,T>::head	pub	feature="cycle"	CONFIRMED
-lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	497	fn	Board<'a,S,F,T>::step	pub	feature="cycle"	CONFIRMED
-lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	553	fn	Board<'a,S,F,T>::onto	pub	feature="cycle"	CONFIRMED
-lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	57	type	Rows	pub	feature="cycle"	CONFIRMED
-lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	61	trait	Thinking	pub	feature="cycle"	CONFIRMED
-lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	82	enum	CycleRefusal	pub	feature="cycle"	CONFIRMED
-lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	93	impl	From<FlowRefusal>for CycleRefusal	-	feature="cycle"	CONFIRMED
-lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	98	impl	From<Refusal>for CycleRefusal	-	feature="cycle"	CONFIRMED
+lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	101	impl	From<Refusal>for CycleRefusal	-	feature="cycle"	CONFIRMED
+lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	106	impl	From<Stale>for CycleRefusal	-	feature="cycle"	CONFIRMED
+lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	113	struct	ThoughtCycle	pub	feature="cycle"	CONFIRMED
+lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	127	impl	ThoughtCycle<'a>	-	feature="cycle"	CONFIRMED
+lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	135	fn	ThoughtCycle<'a>::new	pub	feature="cycle"	CONFIRMED
+lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	171	fn	ThoughtCycle<'a>::thoughts	pub	feature="cycle"	CONFIRMED
+lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	177	fn	ThoughtCycle<'a>::tables	pub	feature="cycle"	CONFIRMED
+lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	183	fn	ThoughtCycle<'a>::mailbox	pub	feature="cycle"	CONFIRMED
+lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	189	fn	ThoughtCycle<'a>::at	pub	feature="cycle"	CONFIRMED
+lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	200	fn	ThoughtCycle<'a>::stage	pub	feature="cycle"	CONFIRMED
+lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	216	fn	ThoughtCycle<'a>::next_row	pub	feature="cycle"	CONFIRMED
+lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	227	fn	ThoughtCycle<'a>::on_applied	pub	feature="cycle"	CONFIRMED
+lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	320	fn	ThoughtCycle<'a>::onto	pub	feature="cycle"	CONFIRMED
+lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	418	enum	StepError	pub	feature="cycle"	CONFIRMED
+lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	433	struct	Board	pub	feature="cycle"	CONFIRMED
+lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	452	impl	Board<'a,S,F,T>	-	feature="cycle"	CONFIRMED
+lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	457	fn	Board<'a,S,F,T>::new	pub	feature="cycle"	CONFIRMED
+lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	480	fn	Board<'a,S,F,T>::with	pub	feature="cycle"	CONFIRMED
+lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	488	fn	Board<'a,S,F,T>::mind	pub	feature="cycle"	CONFIRMED
+lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	493	fn	Board<'a,S,F,T>::thinking_mut	pub	feature="cycle"	CONFIRMED
+lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	498	fn	Board<'a,S,F,T>::fleet	pub	feature="cycle"	CONFIRMED
+lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	504	fn	Board<'a,S,F,T>::head	pub	feature="cycle"	CONFIRMED
+lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	510	fn	Board<'a,S,F,T>::staged	pub	feature="cycle"	CONFIRMED
+lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	517	fn	Board<'a,S,F,T>::next_position	pub	feature="cycle"	CONFIRMED
+lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	534	fn	Board<'a,S,F,T>::step	pub	feature="cycle"	CONFIRMED
+lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	60	type	Rows	pub	feature="cycle"	CONFIRMED
+lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	629	fn	Board<'a,S,F,T>::onto	pub	feature="cycle"	CONFIRMED
+lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	64	trait	Thinking	pub	feature="cycle"	CONFIRMED
+lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	85	enum	CycleRefusal	pub	feature="cycle"	CONFIRMED
+lance-graph-flow	crates/lance-graph-flow/src/cycle.rs	96	impl	From<FlowRefusal>for CycleRefusal	-	feature="cycle"	CONFIRMED
 lance-graph-flow	crates/lance-graph-flow/src/lib.rs	152	fn	parse_candidate	pub	-	CONFIRMED
 lance-graph-flow	crates/lance-graph-flow/src/lib.rs	195	struct	MethodCandidate	pub	-	CONFIRMED
 lance-graph-flow	crates/lance-graph-flow/src/lib.rs	203	fn	method_question	pub	-	CONFIRMED

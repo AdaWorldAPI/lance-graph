@@ -3,7 +3,7 @@
 crate: lance-graph-flow
 path: crates/lance-graph-flow
 workspace: excluded
-digest: 6f40f79ea9d28847
+digest: b4c7de7f3d7ae8b7
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
@@ -31,29 +31,31 @@ Generated; the code is the truth. See ../index.md.
 
 ## Public items
 
-- type Rows [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:57 CONFIRMED
-- trait Thinking [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:61 CONFIRMED
-- enum CycleRefusal [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:82 CONFIRMED
-- struct ThoughtCycle [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:110 CONFIRMED
-- fn ThoughtCycle<'a>::new [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:132 CONFIRMED
-- fn ThoughtCycle<'a>::thoughts [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:168 CONFIRMED
-- fn ThoughtCycle<'a>::tables [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:174 CONFIRMED
-- fn ThoughtCycle<'a>::mailbox [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:180 CONFIRMED
-- fn ThoughtCycle<'a>::at [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:186 CONFIRMED
-- fn ThoughtCycle<'a>::stage [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:197 CONFIRMED
-- fn ThoughtCycle<'a>::next_row [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:213 CONFIRMED
-- fn ThoughtCycle<'a>::on_applied [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:224 CONFIRMED
-- fn ThoughtCycle<'a>::onto [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:317 CONFIRMED
-- enum StepError [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:415 CONFIRMED
-- struct Board [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:427 CONFIRMED
-- fn Board<'a,S,F,T>::new [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:442 CONFIRMED
-- fn Board<'a,S,F,T>::with [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:463 CONFIRMED
-- fn Board<'a,S,F,T>::mind [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:470 CONFIRMED
-- fn Board<'a,S,F,T>::thinking_mut [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:475 CONFIRMED
-- fn Board<'a,S,F,T>::fleet [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:480 CONFIRMED
-- fn Board<'a,S,F,T>::head [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:486 CONFIRMED
-- fn Board<'a,S,F,T>::step [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:497 CONFIRMED
-- fn Board<'a,S,F,T>::onto [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:553 CONFIRMED
+- type Rows [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:60 CONFIRMED
+- trait Thinking [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:64 CONFIRMED
+- enum CycleRefusal [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:85 CONFIRMED
+- struct ThoughtCycle [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:113 CONFIRMED
+- fn ThoughtCycle<'a>::new [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:135 CONFIRMED
+- fn ThoughtCycle<'a>::thoughts [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:171 CONFIRMED
+- fn ThoughtCycle<'a>::tables [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:177 CONFIRMED
+- fn ThoughtCycle<'a>::mailbox [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:183 CONFIRMED
+- fn ThoughtCycle<'a>::at [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:189 CONFIRMED
+- fn ThoughtCycle<'a>::stage [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:200 CONFIRMED
+- fn ThoughtCycle<'a>::next_row [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:216 CONFIRMED
+- fn ThoughtCycle<'a>::on_applied [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:227 CONFIRMED
+- fn ThoughtCycle<'a>::onto [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:320 CONFIRMED
+- enum StepError [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:418 CONFIRMED
+- struct Board [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:433 CONFIRMED
+- fn Board<'a,S,F,T>::new [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:457 CONFIRMED
+- fn Board<'a,S,F,T>::with [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:480 CONFIRMED
+- fn Board<'a,S,F,T>::mind [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:488 CONFIRMED
+- fn Board<'a,S,F,T>::thinking_mut [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:493 CONFIRMED
+- fn Board<'a,S,F,T>::fleet [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:498 CONFIRMED
+- fn Board<'a,S,F,T>::head [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:504 CONFIRMED
+- fn Board<'a,S,F,T>::staged [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:510 CONFIRMED
+- fn Board<'a,S,F,T>::next_position [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:517 CONFIRMED
+- fn Board<'a,S,F,T>::step [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:534 CONFIRMED
+- fn Board<'a,S,F,T>::onto [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:629 CONFIRMED
 - mod teacher [pub] cfg=feature="rig" — crates/lance-graph-flow/src/lib.rs:34 CONFIRMED
 - mod overlay [pub] — crates/lance-graph-flow/src/lib.rs:36 CONFIRMED
 - mod cycle [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/lib.rs:39 CONFIRMED
@@ -96,29 +98,29 @@ Generated; the code is the truth. See ../index.md.
 ## Imports from in-scope crates
 
 ### causal-edge
-- use causal_edge::CausalEdge64 cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:36 CONFIRMED
+- use causal_edge::CausalEdge64 cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:37 CONFIRMED
 ### lance-graph-contract
-- use lance_graph_contract::alpha::AlphaAddr cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:37 CONFIRMED
-- use lance_graph_contract::alpha::AlphaAllocation cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:37 CONFIRMED
-- use lance_graph_contract::canonical_node::NodeRow cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:38 CONFIRMED
-- use lance_graph_contract::collapse_gate::MailboxId cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:39 CONFIRMED
-- use lance_graph_contract::kanban::ExecTarget cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:40 CONFIRMED
-- use lance_graph_contract::kanban::KanbanColumn cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:40 CONFIRMED
-- use lance_graph_contract::kanban::KanbanMove cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:40 CONFIRMED
-- use lance_graph_contract::revision::CounterfactualVerdict cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:41 CONFIRMED
-- use lance_graph_contract::revision::EvidentialEffect cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:41 CONFIRMED
-- use lance_graph_contract::revision::RevisionVerdict cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:41 CONFIRMED
-- use lance_graph_contract::scheduler::DatasetVersion cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:42 CONFIRMED
+- use lance_graph_contract::alpha::AlphaAddr cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:38 CONFIRMED
+- use lance_graph_contract::alpha::AlphaAllocation cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:38 CONFIRMED
+- use lance_graph_contract::canonical_node::NodeRow cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:39 CONFIRMED
+- use lance_graph_contract::collapse_gate::MailboxId cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:40 CONFIRMED
+- use lance_graph_contract::kanban::ExecTarget cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:41 CONFIRMED
+- use lance_graph_contract::kanban::KanbanColumn cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:41 CONFIRMED
+- use lance_graph_contract::kanban::KanbanMove cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:41 CONFIRMED
+- use lance_graph_contract::revision::CounterfactualVerdict cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:42 CONFIRMED
+- use lance_graph_contract::revision::EvidentialEffect cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:42 CONFIRMED
+- use lance_graph_contract::revision::RevisionVerdict cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:42 CONFIRMED
+- use lance_graph_contract::scheduler::DatasetVersion cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:43 CONFIRMED
 - use lance_graph_contract::kanban::KanbanColumn — crates/lance-graph-flow/src/lib.rs:25 CONFIRMED
 - use lance_graph_contract::revision::CounterfactualVerdict — crates/lance-graph-flow/src/lib.rs:26 CONFIRMED
 - use lance_graph_contract::revision::EvidentialEffect — crates/lance-graph-flow/src/lib.rs:26 CONFIRMED
 - use lance_graph_contract::revision::RevisionVerdict — crates/lance-graph-flow/src/lib.rs:26 CONFIRMED
 - use lance_graph_contract::thought_lane::ThoughtLane — crates/lance-graph-flow/src/overlay.rs:25 CONFIRMED
 ### lance-graph-dt64
-- use lance_graph_dt64::rubicon::ROUTE_ON_REVISION cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:43 CONFIRMED
-- use lance_graph_dt64::rubicon::RUBICON_CLASS cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:43 CONFIRMED
-- use lance_graph_dt64::BindStore cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:44 CONFIRMED
-- use lance_graph_dt64::MethodRef cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:44 CONFIRMED
+- use lance_graph_dt64::rubicon::ROUTE_ON_REVISION cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:44 CONFIRMED
+- use lance_graph_dt64::rubicon::RUBICON_CLASS cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:44 CONFIRMED
+- use lance_graph_dt64::BindStore cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:45 CONFIRMED
+- use lance_graph_dt64::MethodRef cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:45 CONFIRMED
 - use lance_graph_dt64::rubicon::ADVANCE_ON_REVISION — crates/lance-graph-flow/src/lib.rs:28 CONFIRMED
 - use lance_graph_dt64::rubicon::COUNTERFACTUAL — crates/lance-graph-flow/src/lib.rs:28 CONFIRMED
 - use lance_graph_dt64::rubicon::EFFECT — crates/lance-graph-flow/src/lib.rs:28 CONFIRMED
@@ -135,28 +137,32 @@ Generated; the code is the truth. See ../index.md.
 - use lance_graph_dt64::Refusal — crates/lance-graph-flow/src/lib.rs:31 CONFIRMED
 - use lance_graph_dt64::MethodRef — crates/lance-graph-flow/src/overlay.rs:26 CONFIRMED
 ### lance-graph-planner
-- use lance_graph_planner::batch_writer::BatchWriter cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:45 CONFIRMED
-- use lance_graph_planner::persist_sink::CommitOutcome cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:46 CONFIRMED
-- use lance_graph_planner::persist_sink::CycleFrame cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:46 CONFIRMED
-- use lance_graph_planner::persist_sink::CycleId cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:46 CONFIRMED
-- use lance_graph_planner::persist_sink::WalSink cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:46 CONFIRMED
+- use lance_graph_planner::batch_writer::BatchWriter cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:46 CONFIRMED
+- use lance_graph_planner::persist_sink::CommitOutcome cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:47 CONFIRMED
+- use lance_graph_planner::persist_sink::CycleFrame cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:47 CONFIRMED
+- use lance_graph_planner::persist_sink::CycleId cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:47 CONFIRMED
+- use lance_graph_planner::persist_sink::SweepSlot cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:47 CONFIRMED
+- use lance_graph_planner::persist_sink::WalSink cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:47 CONFIRMED
 ### lance-graph-supervisor
-- use lance_graph_supervisor::cycle_driver::CycleError cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:47 CONFIRMED
-- use lance_graph_supervisor::cycle_driver::MailboxFleet cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:47 CONFIRMED
-- use lance_graph_supervisor::cycle_driver::run_cycle cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:47 CONFIRMED
+- use lance_graph_supervisor::cycle_driver::CycleError cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:49 CONFIRMED
+- use lance_graph_supervisor::cycle_driver::MailboxFleet cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:49 CONFIRMED
+- use lance_graph_supervisor::cycle_driver::SealRecovery cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:49 CONFIRMED
+- use lance_graph_supervisor::cycle_driver::apply_sealed_transitions cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:49 CONFIRMED
+- use lance_graph_supervisor::cycle_driver::collect_casts cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:49 CONFIRMED
+- use lance_graph_supervisor::cycle_driver::seal_cycle cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:49 CONFIRMED
 ### lance-graph-thought-git
-- use lance_graph_thought_git::resolve::Decision cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:48 CONFIRMED
-- use lance_graph_thought_git::resolve::decide cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:48 CONFIRMED
-- use lance_graph_thought_git::slots::Eviction cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:49 CONFIRMED
-- use lance_graph_thought_git::slots::LIVE_SLOTS cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:49 CONFIRMED
-- use lance_graph_thought_git::slots::Slot cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:49 CONFIRMED
-- use lance_graph_thought_git::slots::Stale cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:49 CONFIRMED
-- use lance_graph_thought_git::spaces::reads::Checkout cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:50 CONFIRMED
-- use lance_graph_thought_git::spaces::reads::Head cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:50 CONFIRMED
-- use lance_graph_thought_git::spaces::Placement cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:51 CONFIRMED
-- use lance_graph_thought_git::spaces::Refusal cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:51 CONFIRMED
-- use lance_graph_thought_git::spaces::TableId cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:51 CONFIRMED
-- use lance_graph_thought_git::spaces::ThoughtTables cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:51 CONFIRMED
+- use lance_graph_thought_git::resolve::Decision cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:51 CONFIRMED
+- use lance_graph_thought_git::resolve::decide cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:51 CONFIRMED
+- use lance_graph_thought_git::slots::Eviction cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:52 CONFIRMED
+- use lance_graph_thought_git::slots::LIVE_SLOTS cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:52 CONFIRMED
+- use lance_graph_thought_git::slots::Slot cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:52 CONFIRMED
+- use lance_graph_thought_git::slots::Stale cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:52 CONFIRMED
+- use lance_graph_thought_git::spaces::reads::Checkout cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:53 CONFIRMED
+- use lance_graph_thought_git::spaces::reads::Head cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:53 CONFIRMED
+- use lance_graph_thought_git::spaces::Placement cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:54 CONFIRMED
+- use lance_graph_thought_git::spaces::Refusal cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:54 CONFIRMED
+- use lance_graph_thought_git::spaces::TableId cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:54 CONFIRMED
+- use lance_graph_thought_git::spaces::ThoughtTables cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:54 CONFIRMED
 - use lance_graph_thought_git::slots::Eviction — crates/lance-graph-flow/src/overlay.rs:27 CONFIRMED
 - use lance_graph_thought_git::slots::Pressure — crates/lance-graph-flow/src/overlay.rs:27 CONFIRMED
 - use lance_graph_thought_git::slots::Slot — crates/lance-graph-flow/src/overlay.rs:27 CONFIRMED

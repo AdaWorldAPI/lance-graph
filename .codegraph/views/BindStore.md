@@ -32,7 +32,7 @@ Generated; the code is the truth. Same-name symbols stay separate per file.
 - use crate::BindStore — crates/lance-graph-dt64/src/lane.rs:31 POSSIBLE
 - use crate::BindStore — crates/lance-graph-dt64/src/rubicon.rs:35 POSSIBLE
 - use crate::BindStore — crates/lance-graph-dt64/src/tflite.rs:39 POSSIBLE
-- use lance_graph_dt64::BindStore cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:44 POSSIBLE
+- use lance_graph_dt64::BindStore cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:45 POSSIBLE
 - use lance_graph_dt64::BindStore — crates/lance-graph-flow/src/lib.rs:31 POSSIBLE
 - use lance_graph_dt64::BindStore — crates/lance-graph-intake/src/lib.rs:61 POSSIBLE
 - use lance_graph_dt64::BindStore — crates/lance-graph-pg-row/src/lib.rs:68 POSSIBLE
@@ -160,9 +160,9 @@ Generated; the code is the truth. Same-name symbols stay separate per file.
 - crates/lance-graph-dt64/src/rubicon.rs:147 POSSIBLE
 - crates/lance-graph-dt64/src/tflite.rs:39 POSSIBLE
 - crates/lance-graph-dt64/src/tflite.rs:165 POSSIBLE
-- crates/lance-graph-flow/src/cycle.rs:44 POSSIBLE
-- crates/lance-graph-flow/src/cycle.rs:111 POSSIBLE
-- crates/lance-graph-flow/src/cycle.rs:133 POSSIBLE
+- crates/lance-graph-flow/src/cycle.rs:45 POSSIBLE
+- crates/lance-graph-flow/src/cycle.rs:114 POSSIBLE
+- crates/lance-graph-flow/src/cycle.rs:136 POSSIBLE
 - crates/lance-graph-flow/src/lib.rs:8 POSSIBLE
 - crates/lance-graph-flow/src/lib.rs:9 POSSIBLE
 - crates/lance-graph-flow/src/lib.rs:31 POSSIBLE

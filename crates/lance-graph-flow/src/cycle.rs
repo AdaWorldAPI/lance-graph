@@ -3,9 +3,9 @@
 //! The loop itself exists: casts go through `BatchWriter`, the supervisor's
 //! `cycle_driver` seals them, and `try_advance_phase` applies the sealed move.
 //! What was missing is the step from an applied move to thinking, and a caller
-//! that goes round. [`ThoughtCycle`] is the step, [`Board`] goes round. Neither owns a phase, a transition rule or
-//! an executor; the applied [`KanbanMove`] is the only trigger, and
-//! each phase calls what is already there:
+//! that goes round. [`ThoughtCycle`] is the step, [`Board`] goes round. Neither
+//! owns a phase, a transition rule or an executor; the applied [`KanbanMove`]
+//! is the only trigger, and each phase calls what is already there:
 //!
 //! | the mailbox entered | what runs |
 //! |---|---|
@@ -23,7 +23,8 @@
 //!
 //! **Landing.** The winner's rows and its `Evaluation -> Commit` move are cast
 //! together, the move on the first row, so one seal carries both. The thoughts
-//! are discarded only when that move comes back applied.
+//! are discarded only when that move comes back applied. A landing is sealed
+//! against the W0 its thought read, so it never overwrites a newer one.
 //!
 //! The alternatives answer one question, so their beliefs are comparable as
 //! wholes. Two thoughts that read the same are one offer, not two votes.
@@ -31,7 +32,7 @@
 //! Everything here runs inside lance-graph. An outer orchestrator may call
 //! [`Board::step`]; nothing here calls or needs one.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 use causal_edge::CausalEdge64;
 use lance_graph_contract::alpha::{AlphaAddr, AlphaAllocation};
@@ -43,8 +44,10 @@ use lance_graph_contract::scheduler::DatasetVersion;
 use lance_graph_dt64::rubicon::{ROUTE_ON_REVISION, RUBICON_CLASS};
 use lance_graph_dt64::{BindStore, MethodRef};
 use lance_graph_planner::batch_writer::BatchWriter;
-use lance_graph_planner::persist_sink::{CommitOutcome, CycleFrame, CycleId, WalSink};
-use lance_graph_supervisor::cycle_driver::{run_cycle, CycleError, MailboxFleet};
+use lance_graph_planner::persist_sink::{CommitOutcome, CycleFrame, CycleId, SweepSlot, WalSink};
+use lance_graph_supervisor::cycle_driver::{
+    apply_sealed_transitions, collect_casts, seal_cycle, CycleError, MailboxFleet, SealRecovery,
+};
 use lance_graph_thought_git::resolve::{decide, Decision};
 use lance_graph_thought_git::slots::{Eviction, Slot, Stale, LIVE_SLOTS};
 use lance_graph_thought_git::spaces::reads::{Checkout, Head};
@@ -413,8 +416,10 @@ const OPEN: RevisionVerdict = RevisionVerdict {
 /// Why a step of the board stopped.
 #[derive(Debug)]
 pub enum StepError {
-    /// The seal or the applying failed. After `Fenced`, W0 moved: take the
-    /// board [`onto`](Board::onto) the new one and step again.
+    /// The seal or the applying failed. After `Fenced`, W0 moved, also when
+    /// this board's own last landing moved it: take the board
+    /// [`onto`](Board::onto) the new one and step again. After `Ambiguous`,
+    /// step again; the board kept the attempt and submits the same one.
     Cycle(CycleError),
     /// A triggered thought step was refused.
     Thought(MailboxId, CycleRefusal),
@@ -422,21 +427,31 @@ pub enum StepError {
 
 /// The loop: one board of mailboxes over one W0 and one writer.
 ///
-/// [`step`](Self::step) is `run_cycle` (collect, seal once, apply through
-/// `try_advance_phase`) followed by the trigger for every move it applied.
+/// [`step`](Self::step) is the cycle driver's `collect_casts`, `seal_cycle`
+/// and `apply_sealed_transitions` (through `try_advance_phase`), followed by
+/// the trigger for every move that was applied.
 pub struct Board<'a, S, F, T> {
     sink: S,
     fleet: F,
     writer: BatchWriter<Vec<u8>>,
-    minds: HashMap<MailboxId, (ThoughtCycle<'a>, T)>,
+    /// Ordered, so that which of two landings yields does not vary. Boxed,
+    /// because a map node holds several entries inline and `T` may be large.
+    minds: BTreeMap<MailboxId, Box<(ThoughtCycle<'a>, T)>>,
+    /// The version of the W0 the minds read: the base of every seal.
+    over: DatasetVersion,
     head: DatasetVersion,
     cycle: CycleId,
+    /// Above every stream position used; the writer's cast ids count from it.
     position_base: u64,
+    /// A seal whose outcome is unknown or contradicted, byte for byte.
+    /// Nothing else is staged until it is settled.
+    unsettled: Option<(CycleFrame, Vec<SweepSlot>)>,
     watermarks: HashMap<MailboxId, Option<u64>>,
 }
 
 impl<'a, S: WalSink, F: MailboxFleet, T: Thinking> Board<'a, S, F, T> {
-    /// A board that seals into `sink`, whose head is `head`. `after` is the
+    /// A board that seals into `sink`, whose head `head` is the version of the
+    /// W0 the minds are over. `after` is the
     /// last cycle already sealed there; `position_base` is above every stream
     /// position already used there.
     pub fn new(
@@ -450,10 +465,12 @@ impl<'a, S: WalSink, F: MailboxFleet, T: Thinking> Board<'a, S, F, T> {
             sink,
             fleet,
             writer: BatchWriter::new(),
-            minds: HashMap::new(),
+            minds: BTreeMap::new(),
+            over: head,
             head,
             cycle: after,
             position_base,
+            unsettled: None,
             watermarks: HashMap::new(),
         }
     }
@@ -461,19 +478,20 @@ impl<'a, S: WalSink, F: MailboxFleet, T: Thinking> Board<'a, S, F, T> {
     /// Think for a mailbox of the fleet that is in `Planning`.
     #[must_use]
     pub fn with(mut self, cycle: ThoughtCycle<'a>, thinking: T) -> Self {
-        self.minds.insert(cycle.mailbox(), (cycle, thinking));
+        self.minds
+            .insert(cycle.mailbox(), Box::new((cycle, thinking)));
         self
     }
 
     /// The thoughts of `mailbox`, and its last applied move.
     #[must_use]
     pub fn mind(&self, mailbox: MailboxId) -> Option<&ThoughtCycle<'a>> {
-        self.minds.get(&mailbox).map(|(c, _)| c)
+        self.minds.get(&mailbox).map(|m| &m.0)
     }
 
     /// The caller's thinking for `mailbox`, to hand it new evidence.
     pub fn thinking_mut(&mut self, mailbox: MailboxId) -> Option<&mut T> {
-        self.minds.get_mut(&mailbox).map(|(_, t)| t)
+        self.minds.get_mut(&mailbox).map(|m| &mut m.1)
     }
 
     /// The fleet, for reading.
@@ -487,56 +505,71 @@ impl<'a, S: WalSink, F: MailboxFleet, T: Thinking> Board<'a, S, F, T> {
         self.head
     }
 
+    /// Cast records the writer holds.
+    #[must_use]
+    pub fn staged(&self) -> usize {
+        self.writer.casts().len()
+    }
+
+    /// The first stream position not used yet: the `position_base` of a board
+    /// that continues this one.
+    #[must_use]
+    pub fn next_position(&self) -> u64 {
+        self.position_base + self.writer.casts().last().map_or(0, |c| c.0 + 1)
+    }
+
     /// Move every mailbox that can move by one phase, sealed as one cycle, and
     /// run what the new phases trigger. Returns the applied moves; empty means
     /// that every mailbox rests or is done, and nothing was sealed.
+    ///
+    /// Two mailboxes that land the same row do not share a seal: the first one
+    /// cast lands, and the other replays over it (see [`StepError::Cycle`]).
+    ///
+    /// Drive the future to its end. Dropped during the seal, it leaves the
+    /// outcome unknown and the attempt is gone.
     ///
     /// # Errors
     /// See [`StepError`]. A mailbox whose move was not applied keeps its phase
     /// and its thoughts, and the next step stages the move again.
     pub async fn step(&mut self) -> Result<Vec<KanbanMove>, StepError> {
-        let mut staged = false;
-        for (id, (cycle, thinking)) in &mut self.minds {
-            cycle
-                .stage(thinking, &mut self.writer)
-                .map_err(|e| StepError::Thought(*id, e))?;
-            staged |= !cycle.rows.is_empty();
-        }
-        if !staged {
-            return Ok(Vec::new());
-        }
-        self.cycle = CycleId(self.cycle.0 + 1);
-        let minds = &mut self.minds;
-        let done = run_cycle(
-            &mut self.sink,
-            &mut self.fleet,
-            &mut self.writer,
-            CycleFrame::new(self.cycle, self.head),
-            self.position_base,
-            &mut self.watermarks,
-            |id| minds.get_mut(&id).map_or(0, |(c, _)| c.next_row()),
-        )
-        .await;
-        let (applied, failed) = match done {
-            Ok(done) => {
-                match done.sealed.outcome {
-                    CommitOutcome::NoChange { .. } => {}
-                    CommitOutcome::Committed { version, .. } => self.head = version,
-                    CommitOutcome::Reconciled { current_head, .. } => self.head = current_head,
+        let (frame, casts) = match self.unsettled.take() {
+            Some(attempt) => attempt,
+            None => match self.collect()? {
+                Some(fresh) => fresh,
+                None => return Ok(Vec::new()),
+            },
+        };
+        let sealed = match seal_cycle(&mut self.sink, frame, casts).await {
+            Ok(sealed) => sealed,
+            Err(f) => {
+                if matches!(
+                    f.recovery(),
+                    SealRecovery::ResubmitFrozen | SealRecovery::Escalate
+                ) {
+                    self.unsettled = Some((f.frame, f.casts.clone()));
                 }
-                (done.applied.applied, None)
+                return Err(StepError::Cycle(CycleError::Seal(f)));
             }
+        };
+        match sealed.outcome {
+            CommitOutcome::NoChange { .. } => {}
+            CommitOutcome::Committed { version, .. } => self.head = version,
+            CommitOutcome::Reconciled { current_head, .. } => self.head = current_head,
+        }
+        let done = apply_sealed_transitions(&mut self.fleet, &sealed, &mut self.watermarks);
+        let (applied, failed) = match done {
+            Ok(done) => (done.applied, None),
             // What was applied before the failure still triggers.
-            Err(CycleError::Apply { partial, cause }) => (
+            Err((partial, cause)) => (
                 partial.applied.clone(),
                 Some(CycleError::Apply { partial, cause }),
             ),
-            Err(e) => (Vec::new(), Some(e)),
         };
         let mut failed = failed.map(StepError::Cycle);
         // Every applied move triggers, also after one of them was refused.
         for mv in &applied {
-            if let Some((cycle, thinking)) = self.minds.get_mut(&mv.mailbox) {
+            if let Some(mind) = self.minds.get_mut(&mv.mailbox) {
+                let (cycle, thinking) = &mut **mind;
                 if let Err(e) = cycle.on_applied(mv, thinking, &mut self.writer) {
                     failed.get_or_insert(StepError::Thought(mv.mailbox, e));
                 }
@@ -545,8 +578,51 @@ impl<'a, S: WalSink, F: MailboxFleet, T: Thinking> Board<'a, S, F, T> {
         failed.map_or(Ok(applied), Err)
     }
 
+    /// Stage every mailbox and collect the casts of one cycle. `None`: there
+    /// are none.
+    fn collect(&mut self) -> Result<Option<(CycleFrame, Vec<SweepSlot>)>, StepError> {
+        let mut staged = false;
+        for (id, mind) in &mut self.minds {
+            let (cycle, thinking) = &mut **mind;
+            cycle
+                .stage(thinking, &mut self.writer)
+                .map_err(|e| StepError::Thought(*id, e))?;
+            staged |= !cycle.rows.is_empty();
+        }
+        if !staged {
+            return Ok(None);
+        }
+        self.cycle = CycleId(self.cycle.0 + 1);
+        let minds = &mut self.minds;
+        // A mailbox casts one move per cycle, so none is held.
+        let mut casts = collect_casts(&mut self.writer, self.cycle, self.position_base, |id| {
+            minds.get_mut(&id).map_or(0, |m| m.0.next_row())
+        })
+        .slots;
+        self.renew_writer();
+        // One seal keeps one image per row. The mailbox that lost its casts
+        // here stages them again in the next step.
+        let mut lands: HashMap<u64, MailboxId> = HashMap::new();
+        let mut yields: HashSet<MailboxId> = HashSet::new();
+        for s in casts.iter().filter(|s| !s.payload.is_empty()) {
+            if *lands.entry(s.row).or_insert(s.owner) != s.owner {
+                yields.insert(s.owner);
+            }
+        }
+        casts.retain(|s| !yields.contains(&s.owner));
+        Ok(Some((CycleFrame::new(self.cycle, self.over), casts)))
+    }
+
+    /// Release the writer's cast records. A new writer counts from zero again,
+    /// so the base moves above every position it used.
+    fn renew_writer(&mut self) {
+        self.position_base = self.next_position();
+        self.writer = BatchWriter::new();
+    }
+
     /// W0 moved to `head`: every mailbox's thoughts replay over it, and what
     /// was staged from the old W0 is dropped and staged again by the next step.
+    /// An attempt with an unknown outcome is kept and settled first.
     ///
     /// # Errors
     /// See [`StepError::Thought`].
@@ -558,22 +634,25 @@ impl<'a, S: WalSink, F: MailboxFleet, T: Thinking> Board<'a, S, F, T> {
     where
         'a: 'b,
     {
-        self.writer.drain_pending_payloads().for_each(drop);
-        let mut minds = HashMap::with_capacity(self.minds.len());
-        for (id, (cycle, mut thinking)) in self.minds {
+        self.renew_writer();
+        let mut minds = BTreeMap::new();
+        for (id, mind) in self.minds {
+            let (cycle, mut thinking) = *mind;
             let cycle = cycle
                 .onto(w0, &mut thinking)
                 .map_err(|e| StepError::Thought(id, e))?;
-            minds.insert(id, (cycle, thinking));
+            minds.insert(id, Box::new((cycle, thinking)));
         }
         Ok(Board {
             sink: self.sink,
             fleet: self.fleet,
             writer: self.writer,
             minds,
+            over: head,
             head,
             cycle: self.cycle,
             position_base: self.position_base,
+            unsettled: self.unsettled,
             watermarks: self.watermarks,
         })
     }

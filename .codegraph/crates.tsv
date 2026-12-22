@@ -46,13 +46,13 @@ lance-graph-codec-research	crates/lance-graph-codec-research	excluded	f12a4327db
 lance-graph-codegraph	crates/lance-graph-codegraph	excluded	0539656f8a591abf
 lance-graph-cognitive	crates/lance-graph-cognitive	excluded	12a79fb0e572340b
 lance-graph-consumer-conformance	crates/lance-graph-consumer-conformance	member	388bd6520cec18c9
-lance-graph-contract	crates/lance-graph-contract	member	07b9eb734fa91b2f
+lance-graph-contract	crates/lance-graph-contract	member	95dc27ea8f3fbcfd
 lance-graph-cypher-quack	crates/lance-graph-cypher-quack	member	88909532522e8fb4
 lance-graph-dir-sim	crates/lance-graph-dir-sim	excluded	47526450b4977663
 lance-graph-dt64	crates/lance-graph-dt64	member	25e85e3a4096e90e
 lance-graph-dt64-lance	crates/lance-graph-dt64-lance	excluded	a60f60f5ce64c1cd
 lance-graph-enrichment	crates/lance-graph-enrichment	member	baab498e61120b91
-lance-graph-flow	crates/lance-graph-flow	excluded	6f40f79ea9d28847
+lance-graph-flow	crates/lance-graph-flow	excluded	b4c7de7f3d7ae8b7
 lance-graph-glove-parity	crates/lance-graph-glove-parity	excluded	e08ec6f1a6cc2fdd
 lance-graph-hydrate	crates/lance-graph-hydrate	member	841468ffc6928e92
 lance-graph-intake	crates/lance-graph-intake	member	2b76ef91a847fff3

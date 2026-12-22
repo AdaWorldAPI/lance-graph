@@ -79,11 +79,23 @@ impl MailboxSoaOwner for Owner {
     }
 }
 
-/// Fences on the base and keeps every committed image.
+/// What the next commit answers instead of its outcome.
+#[derive(Clone, Copy, PartialEq)]
+enum Lost {
+    /// Published, but the acknowledgement is lost.
+    Reply,
+    /// Never published, and the lookup failed too.
+    Write,
+}
+
+/// Looks the batch up first, then fences on the base, like the contract asks.
+/// Keeps every committed image.
 #[derive(Default)]
 struct Wal {
     head: u64,
     images: Vec<BTreeMap<u64, Vec<u8>>>,
+    sealed: Vec<(CycleId, u64)>,
+    lost: Option<Lost>,
 }
 
 impl WalSink for &mut Wal {
@@ -91,6 +103,23 @@ impl WalSink for &mut Wal {
         &mut self,
         batch: DetachedCycleBatch,
     ) -> Result<CommitOutcome, CommitError> {
+        let id = (batch.frame.cycle, batch.batch_hash);
+        if self.sealed.contains(&id) {
+            return Ok(CommitOutcome::Reconciled {
+                current_head: DatasetVersion(self.head),
+                cycle: id.0,
+                batch_hash: id.1,
+            });
+        }
+        let lost = self.lost.take();
+        let ambiguous = CommitError::Ambiguous {
+            cycle: id.0,
+            batch_hash: id.1,
+            cause: "no answer".into(),
+        };
+        if lost == Some(Lost::Write) {
+            return Err(ambiguous);
+        }
         if batch.frame.base_version != DatasetVersion(self.head) {
             return Err(CommitError::Fenced {
                 current_head: DatasetVersion(self.head),
@@ -98,6 +127,10 @@ impl WalSink for &mut Wal {
         }
         self.head += 1;
         self.images.push(batch.image);
+        self.sealed.push(id);
+        if lost == Some(Lost::Reply) {
+            return Err(ambiguous);
+        }
         Ok(CommitOutcome::Committed {
             version: DatasetVersion(self.head),
             cycle: batch.frame.cycle,
@@ -114,6 +147,8 @@ impl WalSink for &mut Wal {
 
 /// Each method predicts one byte of one row; `seen` is what then happened.
 struct Mind {
+    /// The row and the byte it thinks about.
+    at: (usize, usize),
     guess: Vec<(MethodRef, u8)>,
     seen: Option<u8>,
     effect: EvidentialEffect,
@@ -124,9 +159,10 @@ impl Thinking for Mind {
     fn think(&mut self, m: &MethodRef, w0: &[NodeRow]) -> Option<Rows> {
         self.runs += 1;
         let (_, byte) = self.guess.iter().find(|(g, _)| g == m)?;
-        let mut row = row_bytes(&w0[ROW]);
-        row[BYTE] = *byte;
-        Some(vec![(w0[ROW].key, row)])
+        let (at, b) = self.at;
+        let mut row = row_bytes(&w0[at]);
+        row[b] = *byte;
+        Some(vec![(w0[at].key, row)])
     }
 
     fn observe(
@@ -134,8 +170,8 @@ impl Thinking for Mind {
         m: &MethodRef,
         predicted: &Checkout<'_, '_>,
     ) -> Option<(CausalEdge64, RevisionVerdict)> {
-        let key = rows()[ROW].key;
-        let said = predicted.read(key).ok()?[BYTE];
+        let key = rows()[self.at.0].key;
+        let said = predicted.read(key).ok()?[self.at.1];
         assert!(
             self.guess.contains(&(m.clone(), said)),
             "its own prediction"
@@ -181,6 +217,7 @@ fn world() -> World {
 
 fn mind(w: &World, guesses: &[u8], seen: Option<u8>) -> Mind {
     Mind {
+        at: (ROW, BYTE),
         guess: guesses
             .iter()
             .enumerate()
@@ -401,6 +438,175 @@ fn mailboxes_share_the_seal_and_keep_their_own_thoughts() {
     );
     drop(b);
     assert_eq!(wal.images.len(), 1);
+}
+
+fn at(m: Mind, row: usize, byte: usize) -> Mind {
+    Mind {
+        at: (row, byte),
+        ..m
+    }
+}
+
+/// The board must stop at a fence, not land.
+fn fenced(b: &mut Loop<'_, '_>) {
+    match step(b) {
+        Err(StepError::Cycle(CycleError::Seal(f))) => {
+            assert_eq!(f.recovery(), SealRecovery::Regenerate);
+        }
+        other => panic!("expected a fence, got {other:?}"),
+    }
+}
+
+/// FAILS IF: a thought worked out over the old W0 lands over a newer one and
+/// restores the byte another mailbox landed in between, or a move that writes
+/// nothing is held up by that landing.
+#[test]
+fn a_later_landing_replays_over_the_earlier_one() {
+    let (w, base, mut wal) = (world(), rows(), Wal::default());
+    let w0 = AlphaAllocation::over(&base);
+    let minds = vec![
+        (7, mind(&w, &[50, 60], Some(60))),
+        (8, at(mind(&w, &[70, 80], None), ROW, BYTE + 1)),
+        (9, mind(&w, &[50, 60], None)),
+    ];
+    let mut b = board(&w, &w0, &mut wal, minds);
+    for n in [3, 3, 1] {
+        assert_eq!(step(&mut b).unwrap().len(), n);
+    }
+    assert_eq!(b.head(), DatasetVersion(1), "7 landed");
+    b.thinking_mut(9).unwrap().seen = Some(99);
+    assert_eq!(step(&mut b).unwrap()[0].to, K::Prune, "writes nothing");
+    b.thinking_mut(8).unwrap().seen = Some(80);
+    fenced(&mut b);
+    let mut newer = rows();
+    newer[ROW].value[BYTE - 32] = 60;
+    let w1 = AlphaAllocation::over(&newer);
+    let head = b.head();
+    let mut b = b.onto(&w1, head).unwrap();
+    assert_eq!(walk(&mut b, 9), [K::Commit]);
+    assert_eq!(b.head(), DatasetVersion(2));
+    drop(b);
+    let row = &wal.images[1][&(ROW as u64)];
+    assert_eq!((row[BYTE], row[BYTE + 1]), (60, 80));
+}
+
+/// FAILS IF: two mailboxes land the same row in one seal, so that one of them
+/// is in `Commit` without its bytes; or landings of different rows do not
+/// share a seal.
+#[test]
+fn two_landings_on_one_row_do_not_share_a_seal() {
+    let (w, base, mut wal) = (world(), rows(), Wal::default());
+    let w0 = AlphaAllocation::over(&base);
+    let minds = vec![
+        (7, mind(&w, &[50, 60], Some(60))),
+        (8, at(mind(&w, &[70, 80], Some(80)), ROW, BYTE + 1)),
+        (9, at(mind(&w, &[50, 60], Some(50)), ROW + 1, BYTE)),
+    ];
+    let mut b = board(&w, &w0, &mut wal, minds);
+    for n in [3, 3, 2] {
+        assert_eq!(step(&mut b).unwrap().len(), n);
+    }
+    let phase = |b: &Loop<'_, '_>, id| b.fleet()[&id].phase();
+    assert_eq!(
+        [7, 8, 9].map(|id| phase(&b, id)),
+        [K::Commit, K::Evaluation, K::Commit]
+    );
+    fenced(&mut b);
+    let mut newer = rows();
+    newer[ROW].value[BYTE - 32] = 60;
+    newer[ROW + 1].value[BYTE - 32] = 50;
+    let w1 = AlphaAllocation::over(&newer);
+    let mut b = b.onto(&w1, DatasetVersion(1)).unwrap();
+    assert_eq!(walk(&mut b, 9), [K::Commit]);
+    drop(b);
+    assert_eq!(wal.images[0].len(), 2);
+    let row = &wal.images[1][&(ROW as u64)];
+    assert_eq!((row[BYTE], row[BYTE + 1]), (60, 80));
+}
+
+fn unknown(b: &mut Loop<'_, '_>) {
+    match step(b) {
+        Err(StepError::Cycle(CycleError::Seal(f))) => {
+            assert_eq!(f.recovery(), SealRecovery::ResubmitFrozen);
+        }
+        other => panic!("expected an unknown outcome, got {other:?}"),
+    }
+}
+
+/// FAILS IF: a landing whose acknowledgement was lost is sealed a second time
+/// under a new cycle, or its mailbox never learns that it landed. The board
+/// that moved to the new W0 in between keeps the attempt too.
+#[test]
+fn a_lost_acknowledgement_is_reconciled_not_repeated() {
+    for moved in [false, true] {
+        let (w, base) = (world(), rows());
+        let mut wal = Wal {
+            lost: Some(Lost::Reply),
+            ..Wal::default()
+        };
+        let w0 = AlphaAllocation::over(&base);
+        let mut b = board(
+            &w,
+            &w0,
+            &mut wal,
+            vec![(BOX, mind(&w, &[50, 60], Some(60)))],
+        );
+        assert_eq!(walk(&mut b, 2), [K::CognitiveWork, K::Evaluation]);
+        unknown(&mut b);
+        assert_eq!(b.fleet()[&BOX].phase(), K::Evaluation);
+        let mut newer = rows();
+        newer[ROW].value[BYTE - 32] = 60;
+        let w1 = AlphaAllocation::over(&newer);
+        if moved {
+            b = b.onto(&w1, DatasetVersion(1)).unwrap();
+        }
+        assert_eq!(walk(&mut b, 9), [K::Commit]);
+        assert_eq!(b.head(), DatasetVersion(1));
+        assert_eq!(b.mind(BOX).unwrap().thoughts().len(), 0);
+        drop(b);
+        assert_eq!(wal.images.len(), 1);
+    }
+}
+
+/// FAILS IF: an attempt that was never published is dropped instead of sealed.
+#[test]
+fn a_lost_write_is_sealed_by_the_next_step() {
+    let (w, base) = (world(), rows());
+    let mut wal = Wal {
+        lost: Some(Lost::Write),
+        ..Wal::default()
+    };
+    let w0 = AlphaAllocation::over(&base);
+    let mut b = board(
+        &w,
+        &w0,
+        &mut wal,
+        vec![(BOX, mind(&w, &[50, 60], Some(60)))],
+    );
+    assert_eq!(walk(&mut b, 2), [K::CognitiveWork, K::Evaluation]);
+    unknown(&mut b);
+    assert_eq!(walk(&mut b, 9), [K::Commit]);
+    drop(b);
+    assert_eq!(wal.images.len(), 1);
+    assert_eq!(wal.sealed[0].0, CycleId(3), "the same attempt");
+}
+
+/// FAILS IF: the records of sealed casts pile up in the writer, or a stream
+/// position repeats once they are gone.
+#[test]
+fn sealed_casts_are_released_and_positions_keep_rising() {
+    let (w, base, mut wal) = (world(), rows(), Wal::default());
+    let w0 = AlphaAllocation::over(&base);
+    let mut m = mind(&w, &[50, 60], Some(60));
+    m.effect = EvidentialEffect::NoIncrease;
+    let mut b = board(&w, &w0, &mut wal, vec![(BOX, m)]);
+    let mut last = b.next_position();
+    for _ in 0..12 {
+        assert_eq!(step(&mut b).unwrap().len(), 1);
+        assert!(b.staged() <= 1, "{} records", b.staged());
+        assert!(b.next_position() > last);
+        last = b.next_position();
+    }
 }
 
 /// The evaluation is `lance_graph_planner::pearl`, not a stub: `PO` earns the

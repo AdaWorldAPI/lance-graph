@@ -26,6 +26,13 @@
 | `Evaluation` | refuted thoughts freed, `decide` ranks the rest, DT64 routes; the winner's rows are cast with the `Commit` move |
 | `Commit`, `Prune` | the remaining thoughts are freed |
 
+## Rules of the seal
+
+- **The base is the version of W0 the thoughts read**, not the newest head. A thought worked out before another landing is fenced and replays, so it never restores old bytes.
+- **One row, one landing per seal.** The sink keeps one image per row; the second mailbox yields and replays.
+- **An unknown outcome is settled first.** The frozen attempt is submitted again before anything else is staged.
+- **Cast records are released every cycle**, and stream positions keep rising.
+
 ## Adjacent, checked
 
 - **`planner::pearl`:** `revise` writes the certification that `decide` ranks by; `revision_verdict` is the landing verdict. `hydrate` moves topology only, which `decide` does not read, so it breaks no tie. Three tests run the production functions.

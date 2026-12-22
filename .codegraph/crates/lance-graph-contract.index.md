@@ -3,7 +3,7 @@
 crate: lance-graph-contract
 path: crates/lance-graph-contract
 workspace: member
-digest: 07b9eb734fa91b2f
+digest: 95dc27ea8f3fbcfd
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
