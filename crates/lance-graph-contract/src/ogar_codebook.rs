@@ -106,8 +106,10 @@ pub enum ConceptDomain {
     /// Studio's calibration world, operator ruling 2026-12-05). Mirrors
     /// `ogar_vocab::ConceptDomain::Chess`.
     Chess,
-    /// `0x19XX` — Proprioception (an agent's sense of its own state; one
-    /// container kind). Mirrors `ogar_vocab::ConceptDomain::Proprioception`.
+    /// `0x19XX` — Proprioception (an agent's sense of its own state, on the
+    /// axes of [`crate::proprioception`]; the consumer that plugs in owns
+    /// every name for a state). Mirrors
+    /// `ogar_vocab::ConceptDomain::Proprioception`.
     Proprioception,
     /// `0xC0XX` — Java runtime (**Panama FFM alone** — downcalls, segments,
     /// lanes, arenas, masks; the managed-runtime membrane over the SoA
@@ -835,7 +837,8 @@ pub const CODEBOOK: &[(&str, u16)] = &[
     ("chess_position", 0x1802),
     ("chess_move", 0x1803),
     ("chess_piece", 0x1804),
-    // ── 0x19XX — Proprioception domain; mirrors ogar-vocab's 0x19 block.
+    // ── 0x19XX — Proprioception domain. One container kind; states and
+    // expressions are consumer content. Mirrors ogar-vocab's 0x19 block.
     ("proprioception", 0x1901),
     // ── 0xC6XX — MMIO hardware-platform domain (C64 = founding tenant;
     // OGAR PR #284). Container KINDS only, per the 0x08XX OCR precedent:
@@ -1010,7 +1013,10 @@ mod tests {
         assert_eq!(canonical_concept_domain(0x1701), ConceptDomain::Blocks);
         assert_eq!(canonical_concept_domain(0x17FF), ConceptDomain::Blocks);
         assert_eq!(canonical_concept_domain(0x1800), ConceptDomain::Chess);
-        assert_eq!(canonical_concept_domain(0x1900), ConceptDomain::Proprioception);
+        assert_eq!(
+            canonical_concept_domain(0x1900),
+            ConceptDomain::Proprioception
+        );
         assert_eq!(canonical_concept_domain(0x1A00), ConceptDomain::Unassigned);
         // The C-band (OGAR PR #276): strata above the Rust substrate.
         assert_eq!(canonical_concept_domain(0xC000), ConceptDomain::JavaRuntime);
@@ -1096,6 +1102,7 @@ mod tests {
         assert_eq!(canonical_concept_id("chess_game"), Some(0x1801));
         assert_eq!(canonical_concept_id("chess_piece"), Some(0x1804));
         assert_eq!(canonical_concept_domain(0x1803), ConceptDomain::Chess);
+        assert_eq!(canonical_concept_id("proprioception"), Some(0x1901));
         assert_eq!(canonical_concept_id("weather_cell"), Some(0x0401));
         assert_eq!(canonical_concept_id("weather_static_cell"), Some(0x0402));
         assert_eq!(canonical_concept_id("crm_contact"), Some(0x0501));
