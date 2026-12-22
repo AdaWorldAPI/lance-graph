@@ -1,0 +1,25 @@
+# Local hooks only: they use the tools already on your machine.
+repos:
+  - repo: local
+    hooks:
+      - id: cargo-fmt
+        name: cargo fmt (changed crates)
+        language: system
+        types: [rust]
+        entry: >-
+          bash -c 'for f in "$@"; do d=$(dirname "$f");
+          while [ "$d" != . ] && [ ! -f "$d/Cargo.toml" ]; do d=$(dirname "$d"); done;
+          echo "$d/Cargo.toml"; done | sort -u |
+          { rc=0; while read -r m; do cargo fmt --manifest-path "$m" -- --check || rc=1; done; exit $rc; }' --
+      - id: ruff
+        name: ruff check
+        language: system
+        types: [python]
+        files: ^python/
+        entry: ruff check
+      - id: ruff-format
+        name: ruff format
+        language: system
+        types: [python]
+        files: ^python/
+        entry: ruff format --check
