@@ -32,7 +32,8 @@ Generated; the code is the truth. Same-name symbols stay separate per file.
 - use crate::BindStore — crates/lance-graph-dt64/src/lane.rs:31 POSSIBLE
 - use crate::BindStore — crates/lance-graph-dt64/src/rubicon.rs:35 POSSIBLE
 - use crate::BindStore — crates/lance-graph-dt64/src/tflite.rs:39 POSSIBLE
-- use lance_graph_dt64::BindStore — crates/lance-graph-flow/src/lib.rs:30 POSSIBLE
+- use lance_graph_dt64::BindStore cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:44 POSSIBLE
+- use lance_graph_dt64::BindStore — crates/lance-graph-flow/src/lib.rs:31 POSSIBLE
 - use lance_graph_dt64::BindStore — crates/lance-graph-intake/src/lib.rs:61 POSSIBLE
 - use lance_graph_dt64::BindStore — crates/lance-graph-pg-row/src/lib.rs:68 POSSIBLE
 - use lance_graph_dt64::BindStore — crates/lance-graph-r2il/src/binding.rs:83 POSSIBLE
@@ -51,7 +52,7 @@ Generated; the code is the truth. Same-name symbols stay separate per file.
 - use lance_graph_dt64::BindStore — crates/soa64-u64-lab/src/socket.rs:14 POSSIBLE
 - use lance_graph_dt64::BindStore — crates/virtual-address-lab/src/grid.rs:16 POSSIBLE
 
-## Textual occurrences (188 total)
+## Textual occurrences (191 total)
 
 - crates/cg-beh-probe/src/facts.rs:6 POSSIBLE
 - crates/cg-beh-probe/src/facts.rs:136 POSSIBLE
@@ -159,12 +160,15 @@ Generated; the code is the truth. Same-name symbols stay separate per file.
 - crates/lance-graph-dt64/src/rubicon.rs:147 POSSIBLE
 - crates/lance-graph-dt64/src/tflite.rs:39 POSSIBLE
 - crates/lance-graph-dt64/src/tflite.rs:165 POSSIBLE
+- crates/lance-graph-flow/src/cycle.rs:44 POSSIBLE
+- crates/lance-graph-flow/src/cycle.rs:111 POSSIBLE
+- crates/lance-graph-flow/src/cycle.rs:133 POSSIBLE
 - crates/lance-graph-flow/src/lib.rs:8 POSSIBLE
 - crates/lance-graph-flow/src/lib.rs:9 POSSIBLE
-- crates/lance-graph-flow/src/lib.rs:30 POSSIBLE
-- crates/lance-graph-flow/src/lib.rs:324 POSSIBLE
-- crates/lance-graph-flow/src/lib.rs:331 POSSIBLE
-- crates/lance-graph-flow/src/lib.rs:369 POSSIBLE
+- crates/lance-graph-flow/src/lib.rs:31 POSSIBLE
+- crates/lance-graph-flow/src/lib.rs:328 POSSIBLE
+- crates/lance-graph-flow/src/lib.rs:335 POSSIBLE
+- crates/lance-graph-flow/src/lib.rs:373 POSSIBLE
 - crates/lance-graph-intake/src/lib.rs:12 POSSIBLE
 - crates/lance-graph-intake/src/lib.rs:61 POSSIBLE
 - crates/lance-graph-intake/src/lib.rs:535 POSSIBLE

@@ -17,8 +17,9 @@
 //! adds no executor: [`run`] admits the reference, checks that the admitted
 //! effect is the one word it knows, and calls the contract's function.
 //!
-//! What it does not do: write anything, move a mailbox, land a version, or
-//! let the teacher's claim choose the outcome. A teacher that claims `Commit`
+//! What the teacher path does not do: write anything, move a mailbox, land a
+//! version, or let the teacher's claim choose the outcome. The kanban loop
+//! that does move mailboxes and land is `cycle`, behind the `cycle` feature. A teacher that claims `Commit`
 //! where the contract says `Plan` is recorded as wrong; the outcome is `Plan`.
 
 use lance_graph_contract::kanban::KanbanColumn;
@@ -33,6 +34,9 @@ use lance_graph_dt64::{AlgebraRef, Arg, BindStore, MethodId, MethodRef, Refusal}
 pub mod teacher;
 
 pub mod overlay;
+
+#[cfg(feature = "cycle")]
+pub mod cycle;
 
 /// The demonstrator question (P2's "smallest first executable probe"). It
 /// names the registered method's address, which a capability search would

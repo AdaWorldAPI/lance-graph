@@ -52,7 +52,7 @@ lance-graph-dir-sim	crates/lance-graph-dir-sim	excluded	47526450b4977663
 lance-graph-dt64	crates/lance-graph-dt64	member	25e85e3a4096e90e
 lance-graph-dt64-lance	crates/lance-graph-dt64-lance	excluded	a60f60f5ce64c1cd
 lance-graph-enrichment	crates/lance-graph-enrichment	member	baab498e61120b91
-lance-graph-flow	crates/lance-graph-flow	excluded	64c6040319c4996e
+lance-graph-flow	crates/lance-graph-flow	excluded	6f40f79ea9d28847
 lance-graph-glove-parity	crates/lance-graph-glove-parity	excluded	e08ec6f1a6cc2fdd
 lance-graph-hydrate	crates/lance-graph-hydrate	member	841468ffc6928e92
 lance-graph-intake	crates/lance-graph-intake	member	2b76ef91a847fff3

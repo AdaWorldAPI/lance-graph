@@ -39,6 +39,7 @@ Generated; the code is the truth. See ../index.md.
 - rdep lance-graph-codegraph dev — crates/lance-graph-codegraph/Cargo.toml:26 CONFIRMED
 - rdep lance-graph-dir-sim normal optional — crates/lance-graph-dir-sim/Cargo.toml:59 CONFIRMED
 - rdep lance-graph-dt64-lance normal — crates/lance-graph-dt64-lance/Cargo.toml:29 CONFIRMED
+- rdep lance-graph-flow normal optional — crates/lance-graph-flow/Cargo.toml:23 CONFIRMED
 - rdep lance-graph-osint normal — crates/lance-graph-osint/Cargo.toml:11 CONFIRMED
 - rdep lance-graph-supervisor normal optional — crates/lance-graph-supervisor/Cargo.toml:18 CONFIRMED
 - rdep lance-graph-thought-git normal optional — crates/lance-graph-thought-git/Cargo.toml:26 CONFIRMED
@@ -376,6 +377,7 @@ flowchart LR
   n46["lance-graph-contract"]
   n48["lance-graph-dir-sim"]
   n50["lance-graph-dt64-lance"]
+  n52["lance-graph-flow"]
   n64["lance-graph-osint"]
   n66["lance-graph-planner"]
   n76["lance-graph-supervisor"]
@@ -387,6 +389,7 @@ flowchart LR
   n35 --> n66
   n48 --> n66
   n50 --> n66
+  n52 --> n66
   n64 --> n66
   n66 --> n2
   n66 --> n3

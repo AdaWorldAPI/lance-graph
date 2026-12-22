@@ -32,6 +32,7 @@ Generated; the code is the truth. See ../index.md.
 
 - rdep drf-focus-probe dev — crates/drf-focus-probe/Cargo.toml:26 CONFIRMED
 - rdep lance-graph-dt64-lance normal — crates/lance-graph-dt64-lance/Cargo.toml:30 CONFIRMED
+- rdep lance-graph-flow normal optional — crates/lance-graph-flow/Cargo.toml:24 CONFIRMED
 
 ## Public items
 
@@ -207,9 +208,11 @@ flowchart LR
   n40["lance-graph-callcenter"]
   n46["lance-graph-contract"]
   n50["lance-graph-dt64-lance"]
+  n52["lance-graph-flow"]
   n66["lance-graph-planner"]
   n76["lance-graph-supervisor"]
   n50 --> n76
+  n52 --> n76
   n76 --> n40
   n76 --> n46
   n76 --> n66

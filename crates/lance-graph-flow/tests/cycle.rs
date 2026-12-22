@@ -1,0 +1,605 @@
+//! The kanban loop end to end: `BatchWriter` → `run_cycle` →
+//! `try_advance_phase` → the phase triggers the thoughts → the winner lands.
+//! The alternatives are methods the lab's store issued; what each one predicts
+//! and what then happens is this file's. In [`pearl_decides`] the evaluation is
+//! the production one: `pearl::{reason, revise, hydrate}`.
+
+use std::collections::{BTreeMap, HashMap};
+
+use causal_edge::edge::{CausalEdge64, InferenceType};
+use causal_edge::pearl::CausalMask;
+use causal_edge::plasticity::PlasticityState;
+use foundry_parity_lab::bind::{World, CLASS};
+use foundry_parity_lab::method::{method_id, QS};
+use lance_graph_contract::alpha::AlphaAllocation;
+use lance_graph_contract::canonical_node::{EdgeBlock, NodeGuid, NodeRow, TailVariant};
+use lance_graph_contract::collapse_gate::MailboxId;
+use lance_graph_contract::kanban::{ExecTarget, KanbanColumn as K, KanbanMove};
+use lance_graph_contract::revision::{CounterfactualVerdict, EvidentialEffect, RevisionVerdict};
+use lance_graph_contract::scheduler::DatasetVersion;
+use lance_graph_contract::soa_view::{MailboxSoaOwner, MailboxSoaView};
+use lance_graph_dt64::rubicon::{register_rubicon, RubiconView};
+use lance_graph_dt64::MethodRef;
+use lance_graph_flow::cycle::{Board, Rows, StepError, Thinking, ThoughtCycle};
+use lance_graph_planner::persist_sink::{
+    CommitError, CommitOutcome, CycleId, DetachedCycleBatch, FrameMeta, LandedSlot, WalSink,
+    WriteFailed,
+};
+use lance_graph_supervisor::cycle_driver::{CycleError, SealRecovery};
+use lance_graph_thought_git::spaces::reads::Checkout;
+use lance_graph_thought_git::spaces::row_bytes;
+
+const BOX: MailboxId = 7;
+/// The row and the byte the alternatives disagree about.
+const ROW: usize = 2;
+const BYTE: usize = 200;
+
+struct Owner(MailboxId, K);
+
+impl MailboxSoaView for Owner {
+    fn mailbox_id(&self) -> MailboxId {
+        self.0
+    }
+    fn n_rows(&self) -> usize {
+        0
+    }
+    fn w_slot(&self) -> u8 {
+        0
+    }
+    fn current_cycle(&self) -> u32 {
+        0
+    }
+    fn phase(&self) -> K {
+        self.1
+    }
+    fn energy(&self) -> &[f32] {
+        &[]
+    }
+    fn edges_raw(&self) -> &[u64] {
+        &[]
+    }
+    fn meta_raw(&self) -> &[u32] {
+        &[]
+    }
+    fn entity_type(&self) -> &[u16] {
+        &[]
+    }
+}
+
+impl MailboxSoaOwner for Owner {
+    fn advance_phase(&mut self, to: K) -> KanbanMove {
+        let from = std::mem::replace(&mut self.1, to);
+        KanbanMove {
+            mailbox: self.0,
+            from,
+            to,
+            witness_chain_position: 0,
+            exec: ExecTarget::Native,
+        }
+    }
+}
+
+/// Fences on the base and keeps every committed image.
+#[derive(Default)]
+struct Wal {
+    head: u64,
+    images: Vec<BTreeMap<u64, Vec<u8>>>,
+}
+
+impl WalSink for &mut Wal {
+    async fn commit_cycle(
+        &mut self,
+        batch: DetachedCycleBatch,
+    ) -> Result<CommitOutcome, CommitError> {
+        if batch.frame.base_version != DatasetVersion(self.head) {
+            return Err(CommitError::Fenced {
+                current_head: DatasetVersion(self.head),
+            });
+        }
+        self.head += 1;
+        self.images.push(batch.image);
+        Ok(CommitOutcome::Committed {
+            version: DatasetVersion(self.head),
+            cycle: batch.frame.cycle,
+            batch_hash: batch.batch_hash,
+        })
+    }
+    async fn scan_sealed(&self, _: Option<CycleId>) -> Result<Vec<LandedSlot>, WriteFailed> {
+        Ok(Vec::new())
+    }
+    async fn timeline(&self) -> Result<Vec<FrameMeta>, WriteFailed> {
+        Ok(Vec::new())
+    }
+}
+
+/// Each method predicts one byte of one row; `seen` is what then happened.
+struct Mind {
+    guess: Vec<(MethodRef, u8)>,
+    seen: Option<u8>,
+    effect: EvidentialEffect,
+    runs: usize,
+}
+
+impl Thinking for Mind {
+    fn think(&mut self, m: &MethodRef, w0: &[NodeRow]) -> Option<Rows> {
+        self.runs += 1;
+        let (_, byte) = self.guess.iter().find(|(g, _)| g == m)?;
+        let mut row = row_bytes(&w0[ROW]);
+        row[BYTE] = *byte;
+        Some(vec![(w0[ROW].key, row)])
+    }
+
+    fn observe(
+        &mut self,
+        m: &MethodRef,
+        predicted: &Checkout<'_, '_>,
+    ) -> Option<(CausalEdge64, RevisionVerdict)> {
+        let key = rows()[ROW].key;
+        let said = predicted.read(key).ok()?[BYTE];
+        assert!(
+            self.guess.contains(&(m.clone(), said)),
+            "its own prediction"
+        );
+        if self.seen.is_some_and(|s| s != said) {
+            return None;
+        }
+        let belief = CausalEdge64::pack(
+            0,
+            0,
+            0,
+            200,
+            200,
+            CausalMask::None,
+            Default::default(),
+            InferenceType::Deduction,
+            PlasticityState::ALL_FROZEN,
+            0,
+        );
+        let verdict = RevisionVerdict {
+            effect: self.effect,
+            counterfactual: CounterfactualVerdict::Necessary,
+        };
+        Some((belief, verdict))
+    }
+}
+
+fn rows() -> Vec<NodeRow> {
+    (0..8u32)
+        .map(|i| NodeRow {
+            key: NodeGuid::mint_for(TailVariant::V3, 0x0C0C_0000, 1, 2, 3, 4, 0x22, i + 1),
+            edges: EdgeBlock::default(),
+            value: [i as u8; 480],
+        })
+        .collect()
+}
+
+fn world() -> World {
+    let mut w = World::new();
+    register_rubicon(&mut w.store, &RubiconView::new()).unwrap();
+    w
+}
+
+fn mind(w: &World, guesses: &[u8], seen: Option<u8>) -> Mind {
+    Mind {
+        guess: guesses
+            .iter()
+            .enumerate()
+            .map(|(item, &g)| {
+                (
+                    w.store.method_ref(CLASS, method_id(item, QS[0])).unwrap(),
+                    g,
+                )
+            })
+            .collect(),
+        seen,
+        effect: EvidentialEffect::IncreaseEligible,
+        runs: 0,
+    }
+}
+
+type Loop<'a, 's, T = Mind> = Board<'a, &'s mut Wal, HashMap<MailboxId, Owner>, T>;
+
+fn board<'a, 's>(
+    w: &'a World,
+    w0: &'a AlphaAllocation<'a>,
+    wal: &'s mut Wal,
+    minds: Vec<(MailboxId, Mind)>,
+) -> Loop<'a, 's> {
+    let fleet = minds
+        .iter()
+        .map(|&(id, _)| (id, Owner(id, K::Planning)))
+        .collect();
+    let mut b = Board::new(wal, fleet, DatasetVersion(0), CycleId(0), 0);
+    for (id, m) in minds {
+        let alternatives = m.guess.iter().map(|(r, _)| r.clone()).collect();
+        b = b.with(
+            ThoughtCycle::new(&w.store, w0, id, alternatives).unwrap(),
+            m,
+        );
+    }
+    b
+}
+
+fn step<T: Thinking>(b: &mut Loop<'_, '_, T>) -> Result<Vec<KanbanMove>, StepError> {
+    tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap()
+        .block_on(b.step())
+}
+
+/// The phases the one mailbox enters until it rests or is done.
+fn walk<T: Thinking>(b: &mut Loop<'_, '_, T>, most: usize) -> Vec<K> {
+    let mut out = Vec::new();
+    while out.len() < most {
+        match step(b).unwrap().as_slice() {
+            [] => break,
+            [mv] => out.push(mv.to),
+            more => panic!("one mailbox, {} moves", more.len()),
+        }
+    }
+    out
+}
+
+/// FAILS IF: entering `CognitiveWork` does not start every alternative, a
+/// refuted one lands, more than the winner's row is written, the landing is
+/// not one version, W0 changes before it, or a thought outlives the commit.
+#[test]
+fn the_phases_think_and_only_the_confirmed_prediction_lands() {
+    let (w, base, mut wal) = (world(), rows(), Wal::default());
+    let w0 = AlphaAllocation::over(&base);
+    let mut b = board(
+        &w,
+        &w0,
+        &mut wal,
+        vec![(BOX, mind(&w, &[50, 60, 70], Some(60)))],
+    );
+    assert_eq!(b.mind(BOX).unwrap().thoughts().len(), 0, "nothing yet");
+    assert_eq!(walk(&mut b, 1), [K::CognitiveWork]);
+    assert_eq!(b.mind(BOX).unwrap().thoughts().len(), 3);
+    assert_eq!(b.head(), DatasetVersion(0), "thinking writes nothing");
+    assert_eq!(walk(&mut b, 9), [K::Evaluation, K::Commit]);
+    assert_eq!(b.mind(BOX).unwrap().thoughts().len(), 0);
+    assert_eq!(b.fleet()[&BOX].phase(), K::Commit);
+    assert_eq!(b.head(), DatasetVersion(1));
+    drop(b);
+    let mut want = row_bytes(&base[ROW]);
+    want[BYTE] = 60;
+    assert_eq!(wal.images, [BTreeMap::from([(ROW as u64, want.to_vec())])]);
+}
+
+/// FAILS IF: a prediction nobody confirmed lands anyway.
+#[test]
+fn all_refuted_is_pruned_and_writes_nothing() {
+    let (w, base, mut wal) = (world(), rows(), Wal::default());
+    let w0 = AlphaAllocation::over(&base);
+    let mut b = board(
+        &w,
+        &w0,
+        &mut wal,
+        vec![(BOX, mind(&w, &[50, 60], Some(99)))],
+    );
+    assert_eq!(walk(&mut b, 9), [K::CognitiveWork, K::Evaluation, K::Prune]);
+    assert_eq!(b.mind(BOX).unwrap().thoughts().len(), 0);
+    drop(b);
+    assert!(wal.images.is_empty());
+}
+
+/// FAILS IF: a tie is broken by lane order, or the thoughts are lost or
+/// thought again while the mailbox waits.
+#[test]
+fn a_tie_rests_until_something_is_seen() {
+    let (w, base, mut wal) = (world(), rows(), Wal::default());
+    let w0 = AlphaAllocation::over(&base);
+    let mut b = board(&w, &w0, &mut wal, vec![(BOX, mind(&w, &[50, 60], None))]);
+    assert_eq!(walk(&mut b, 9), [K::CognitiveWork, K::Evaluation]);
+    assert!(step(&mut b).unwrap().is_empty(), "still resting");
+    assert_eq!(b.mind(BOX).unwrap().thoughts().len(), 2);
+    b.thinking_mut(BOX).unwrap().seen = Some(50);
+    assert_eq!(walk(&mut b, 9), [K::Commit]);
+    assert_eq!(b.thinking_mut(BOX).unwrap().runs, 2, "thought once each");
+    drop(b);
+    assert_eq!(wal.images[0][&(ROW as u64)][BYTE], 50);
+}
+
+/// FAILS IF: two thoughts that say the same outvote a third.
+#[test]
+fn an_echo_is_not_a_second_vote() {
+    let (w, base, mut wal) = (world(), rows(), Wal::default());
+    let w0 = AlphaAllocation::over(&base);
+    let mut b = board(
+        &w,
+        &w0,
+        &mut wal,
+        vec![(BOX, mind(&w, &[50, 50, 60], None))],
+    );
+    assert_eq!(walk(&mut b, 9), [K::CognitiveWork, K::Evaluation]);
+    drop(b);
+    let mut b = board(&w, &w0, &mut wal, vec![(BOX, mind(&w, &[50, 50], None))]);
+    assert_eq!(
+        walk(&mut b, 9),
+        [K::CognitiveWork, K::Evaluation, K::Commit],
+        "agreeing thoughts alone are not a tie"
+    );
+}
+
+/// FAILS IF: a verdict without new evidence commits, or the second
+/// deliberation does not think again.
+#[test]
+fn no_increase_plans_again_and_thinks_again() {
+    let (w, base, mut wal) = (world(), rows(), Wal::default());
+    let w0 = AlphaAllocation::over(&base);
+    let mut m = mind(&w, &[50, 60], Some(60));
+    m.effect = EvidentialEffect::NoIncrease;
+    let mut b = board(&w, &w0, &mut wal, vec![(BOX, m)]);
+    assert_eq!(walk(&mut b, 2), [K::CognitiveWork, K::Evaluation]);
+    assert_eq!(
+        b.mind(BOX).unwrap().thoughts().len(),
+        1,
+        "refuted one freed"
+    );
+    assert_eq!(walk(&mut b, 3), [K::Plan, K::Planning, K::CognitiveWork]);
+    assert_eq!(b.thinking_mut(BOX).unwrap().runs, 4);
+    b.thinking_mut(BOX).unwrap().effect = EvidentialEffect::IncreaseEligible;
+    assert_eq!(walk(&mut b, 9), [K::Evaluation, K::Commit]);
+}
+
+/// FAILS IF: a landing over a W0 that moved is written, the mailbox advances
+/// without it, or the replay lands bytes of the old W0.
+#[test]
+fn a_fenced_landing_replays_over_the_new_w0() {
+    let (w, base) = (world(), rows());
+    let mut wal = Wal {
+        head: 1,
+        ..Wal::default()
+    };
+    let w0 = AlphaAllocation::over(&base);
+    let mut b = board(
+        &w,
+        &w0,
+        &mut wal,
+        vec![(BOX, mind(&w, &[50, 60], Some(60)))],
+    );
+    assert_eq!(walk(&mut b, 2), [K::CognitiveWork, K::Evaluation]);
+    match step(&mut b) {
+        Err(StepError::Cycle(CycleError::Seal(f))) => {
+            assert_eq!(f.recovery(), SealRecovery::Regenerate);
+        }
+        other => panic!("expected a fence, got {other:?}"),
+    }
+    assert_eq!(b.fleet()[&BOX].phase(), K::Evaluation);
+    // Someone else's landing changed another byte of the same row.
+    let mut newer = rows();
+    newer[ROW].value[0] = 0xEE;
+    let w0b = AlphaAllocation::over(&newer);
+    let mut b = b.onto(&w0b, DatasetVersion(1)).unwrap();
+    assert_eq!(walk(&mut b, 9), [K::Commit]);
+    drop(b);
+    let mut want = row_bytes(&newer[ROW]);
+    want[BYTE] = 60;
+    assert_eq!(wal.images, [BTreeMap::from([(ROW as u64, want.to_vec())])]);
+}
+
+/// FAILS IF: mailboxes do not share a seal, or one's outcome moves another.
+#[test]
+fn mailboxes_share_the_seal_and_keep_their_own_thoughts() {
+    let (w, base, mut wal) = (world(), rows(), Wal::default());
+    let w0 = AlphaAllocation::over(&base);
+    let minds = vec![
+        (7, mind(&w, &[50, 60], Some(60))),
+        (8, mind(&w, &[50, 60], Some(99))),
+        (9, mind(&w, &[50, 60], None)),
+    ];
+    let mut b = board(&w, &w0, &mut wal, minds);
+    assert_eq!(step(&mut b).unwrap().len(), 3);
+    assert_eq!(step(&mut b).unwrap().len(), 3);
+    assert_eq!(step(&mut b).unwrap().len(), 2, "mailbox 9 rests");
+    assert!(step(&mut b).unwrap().is_empty());
+    let phase = |id| b.fleet()[&id].phase();
+    assert_eq!(
+        [phase(7), phase(8), phase(9)],
+        [K::Commit, K::Prune, K::Evaluation]
+    );
+    drop(b);
+    assert_eq!(wal.images.len(), 1);
+}
+
+/// The evaluation is `lance_graph_planner::pearl`, not a stub: `PO` earns the
+/// certification that ranks the thoughts, `hydrate` moves the topology, and a
+/// counterfactual cut supplies the verdict that may land one.
+mod pearl_decides {
+    use super::*;
+    use causal_edge::tables::NarsTables;
+    use lance_graph_contract::band_reading::EdgeProvenance;
+    use lance_graph_contract::causal_audit::SupportBasis;
+    use lance_graph_contract::certification::{CertificationModel, ModelBuilder};
+    use lance_graph_contract::class_view::ClassId;
+    use lance_graph_contract::epistemic_state5::{
+        Certification3, Epi5Declarations, Epi5Gen, Epi5Reading, EpistemicState5, Topology2,
+    };
+    use lance_graph_contract::rail_geometry::RailAxis;
+    use lance_graph_planner::chain_counterfactual::{CutContext, DEFAULT_FREQUENCY_BAR};
+    use lance_graph_planner::chain_replay::{ChainStep, ComposeTables};
+    use lance_graph_planner::pearl::{
+        hydrate, reason, revise, Chain, Edit, Evidence, Hydration, Reading,
+    };
+
+    const LENS: ClassId = 0x0902;
+    const RAIL: RailAxis = RailAxis::Taxonomy;
+    const PREDICATE: u8 = 0x91;
+    const A: u8 = 10;
+    const B: u8 = 20;
+    const Y: u8 = 30;
+
+    fn edge(s: u8, o: u8, freq: u8, conf: u8) -> CausalEdge64 {
+        CausalEdge64::pack(
+            s,
+            PREDICATE,
+            o,
+            freq,
+            conf,
+            CausalMask::SPO,
+            Default::default(),
+            InferenceType::Deduction,
+            PlasticityState::ALL_FROZEN,
+            0,
+        )
+    }
+
+    struct Ladder {
+        guess: Vec<(MethodRef, u8)>,
+        /// The prediction whose cause was tried in randomized arms.
+        tried: Option<u8>,
+        /// The prediction whose path A -> B -> Y is in the sealed chain.
+        chained: Option<u8>,
+        /// The step the counterfactual removes.
+        cut: usize,
+        model: CertificationModel,
+        declarations: Epi5Declarations,
+        steps: Vec<ChainStep>,
+        tables: NarsTables,
+        compose: Box<[u8; 256 * 256]>,
+        beliefs: HashMap<u8, EpistemicState5>,
+    }
+
+    impl Ladder {
+        fn new(w: &World, tried: Option<u8>, chained: Option<u8>, cut: usize) -> Self {
+            let mut m = ModelBuilder::new();
+            m.arm(true, 6, 5);
+            m.arm(false, 6, 1);
+            m.sources(SupportBasis::InterventionBacked, &[10, 11]);
+            let mut declarations = Epi5Declarations::new();
+            let generation = Epi5Gen::V1;
+            declarations.declare(LENS, RAIL, Epi5Reading { generation });
+            Ladder {
+                guess: mind(w, &[50, 60], None).guess,
+                tried,
+                chained,
+                cut,
+                model: m.build(),
+                declarations,
+                // Weak first step, strong second: only the second carries Y.
+                steps: vec![
+                    (PREDICATE, edge(A, B, 40, 220)),
+                    (PREDICATE, edge(B, Y, 250, 220)),
+                ],
+                tables: NarsTables::build(1),
+                compose: Box::new([0; 256 * 256]),
+                beliefs: HashMap::new(),
+            }
+        }
+    }
+
+    impl Thinking for Ladder {
+        fn think(&mut self, m: &MethodRef, w0: &[NodeRow]) -> Option<Rows> {
+            let (_, byte) = self.guess.iter().find(|(g, _)| g == m)?;
+            let mut row = row_bytes(&w0[ROW]);
+            row[BYTE] = *byte;
+            Some(vec![(w0[ROW].key, row)])
+        }
+
+        fn observe(
+            &mut self,
+            _: &MethodRef,
+            predicted: &Checkout<'_, '_>,
+        ) -> Option<(CausalEdge64, RevisionVerdict)> {
+            let said = predicted.read(rows()[ROW].key).ok()?[BYTE];
+            let reading = Reading {
+                declarations: &self.declarations,
+                class: LENS,
+                rail: RAIL,
+                provenance: EdgeProvenance::V2Stamped,
+            };
+            let evidence = Evidence {
+                model: &self.model,
+                chain: Some(Chain {
+                    steps: &self.steps,
+                    seed: edge(A, Y, 200, 200),
+                    cx: CutContext {
+                        tables: &self.tables,
+                        compose: ComposeTables {
+                            s: &self.compose,
+                            p: &self.compose,
+                            o: &self.compose,
+                        },
+                        owner: BOX,
+                        base_seq: 100,
+                        bar: DEFAULT_FREQUENCY_BAR,
+                    },
+                }),
+            };
+            let mut belief = edge(A, Y, 200, 200).with_epistemic_raw5(
+                EpistemicState5::new(
+                    Epi5Gen::V1,
+                    Topology2::IndirectUnknown,
+                    Certification3::Open,
+                )
+                .raw(),
+            );
+            if self.tried == Some(said) {
+                belief.set_causal_mask(CausalMask::PO);
+                belief = revise(&reason(belief, &evidence, Edit::None), reading).ok()?;
+                belief.set_causal_mask(CausalMask::SPO);
+            }
+            if self.chained == Some(said) {
+                let (next, found) = hydrate(belief, (A, B, Y), &self.steps, reading).ok()?;
+                assert_eq!(found, Hydration::Hydrated);
+                belief = next;
+            }
+            let state = EpistemicState5::decode(Epi5Gen::V1, belief.epistemic_raw5()).ok()?;
+            self.beliefs.insert(said, state);
+            let cut = reason(belief, &evidence, Edit::CutStep(self.cut));
+            Some((
+                belief,
+                cut.revision_verdict(EvidentialEffect::IncreaseEligible),
+            ))
+        }
+    }
+
+    fn run(tried: Option<u8>, chained: Option<u8>, cut: usize) -> (Vec<K>, Wal, Ladder) {
+        let (w, base, mut wal) = (world(), rows(), Wal::default());
+        let w0 = AlphaAllocation::over(&base);
+        let ladder = Ladder::new(&w, tried, chained, cut);
+        let methods = ladder.guess.iter().map(|(r, _)| r.clone()).collect();
+        let fleet = HashMap::from([(BOX, Owner(BOX, K::Planning))]);
+        let mut b = Board::new(&mut wal, fleet, DatasetVersion(0), CycleId(0), 0).with(
+            ThoughtCycle::new(&w.store, &w0, BOX, methods).unwrap(),
+            ladder,
+        );
+        let phases = walk(&mut b, 3);
+        let empty = Ladder::new(&w, None, None, 0);
+        let ladder = std::mem::replace(b.thinking_mut(BOX).unwrap(), empty);
+        drop(b);
+        (phases, wal, ladder)
+    }
+
+    /// FAILS IF: the earned certification does not break the tie, or a
+    /// load-bearing cut does not reach `Commit`.
+    #[test]
+    fn an_earned_cause_with_a_load_bearing_step_lands() {
+        let (phases, wal, l) = run(Some(60), Some(60), 1);
+        assert_eq!(l.beliefs[&60].certification(), Certification3::Causes);
+        assert_eq!(l.beliefs[&60].topology(), Topology2::IndirectKnown);
+        assert_eq!(l.beliefs[&50].certification(), Certification3::Open);
+        assert_eq!(phases, [K::CognitiveWork, K::Evaluation, K::Commit]);
+        assert_eq!(wal.images[0][&(ROW as u64)][BYTE], 60);
+    }
+
+    /// FAILS IF: being ahead is enough to land without a completed docket.
+    #[test]
+    fn a_cut_that_bears_no_load_plans_again() {
+        let (phases, wal, l) = run(Some(60), Some(60), 0);
+        assert_eq!(l.beliefs[&60].certification(), Certification3::Causes);
+        assert_eq!(phases, [K::CognitiveWork, K::Evaluation, K::Plan]);
+        assert!(wal.images.is_empty());
+    }
+
+    /// FAILS IF: hydration alone counts as evidence.
+    #[test]
+    fn hydration_alone_breaks_no_tie() {
+        let (phases, wal, l) = run(None, Some(60), 1);
+        assert_eq!(l.beliefs[&60].topology(), Topology2::IndirectKnown);
+        assert_eq!(l.beliefs[&50].topology(), Topology2::IndirectUnknown);
+        assert_eq!(phases, [K::CognitiveWork, K::Evaluation]);
+        assert!(wal.images.is_empty());
+    }
+}
