@@ -56,28 +56,48 @@ Same clips, people and encoding. No face model runs between I-frames.
 
 In frames 15 to 29 after the I-frame the mouth is still at 0.818 (unmoved 0.481) and the eyes at 0.721 (0.290).
 
-**Named parts.** Ten parts assigned in the I-frame, vertical motion since then, head motion removed. Correlation with the reference; no criterion was fixed for this one.
+## C. Global against local motion
 
-| | correlation |
-|---|---|
-| vectors at the part itself | **0.66** [0.61, 0.71] |
-| vectors at the other parts | −0.02 |
-| vectors from another moment | −0.03 |
-| optical flow on the pixels | 0.72 |
+**Method.** The I-frame supplies a 3D mesh. In each later frame the carried 2D points are fitted with a head pose (rotation, scale, 2D shift). What the pose does not explain is local motion. The pose reference is MediaPipe's own per-frame head matrix. No criterion was fixed for this part.
 
-- Range over the parts: 0.56 (right upper eyelid, mouth corners) to 0.83 (nose tip). The own part beats the others for all ten parts in 7/7 people.
-- The motion matches its own part best in 69 % of cases (chance 10 %).
-- Mouth opening (lower minus upper lip): 0.81 [0.68, 0.89].
-- Amplitude is too small: about 0.3 of the true motion for the eyelids, 0.4 to 0.7 for most parts, 0.98 for the chin.
+**Global: head rotation from the vectors alone.**
+
+| | correlation | mean error | true motion, rms |
+|---|---|---|---|
+| nod (pitch) | 0.76 | 1.0° | 2.2° |
+| turn (yaw) | 0.87 | 0.8° | 3.2° |
+| tilt (roll) | 0.93 | 0.5° | 1.9° |
+
+Vectors from another moment give 0.01 to 0.06.
+
+**Local: ten named parts, vertical motion.** The pose is fitted either on the whole mesh or on 20 points close to bone (nasal bridge, eye corners, temples, cheekbones).
+
+| part | pose from bone points | pose from the whole mesh |
+|---|---|---|
+| lower lip | 0.83 | 0.80 |
+| chin | 0.79 | 0.71 |
+| mouth corners | 0.68 | 0.49 |
+| eyebrows | 0.44 | 0.52 |
+| upper eyelids | 0.45 | 0.52 |
+| upper lip | 0.40 | 0.54 |
+| nose tip | **0.08** | 0.43 |
+| mean of the ten | 0.52 [0.47, 0.58] | 0.55 [0.48, 0.63] |
+
+- **Bone is the right anchor.** The nose tip has almost no motion of its own, and only the bone-anchored pose shows that. The whole-mesh fit also takes jaw motion for head motion: the chin's true local motion is 5.5 % of the face radius from bone, 2.9 % from the whole mesh.
+- **Controls** with the bone anchor: vectors at other parts 0.08, from another moment 0.01. The own part is best in 7/7 people. Optical flow on the pixels gives 0.59.
+- **Mouth opening** (lower minus upper lip): 0.82 [0.74, 0.89].
+- **An earlier version of this entry was too high.** It removed only shift, size and tilt and reported 0.66, with 0.83 for the nose tip. That was mostly nodding.
+- Amplitude was too small in that earlier fit (about 0.3 for the eyelids); it was not re-measured here.
 
 ## What follows
 
-- The I-frame supplies identity (which cell is the lower lip); the vectors supply that part's motion. Attached to an anatomy such as FMA, a vector becomes a statement about a named structure.
-- `modules/fma/manifest.yaml` is an empty placeholder today (`entity_types: {}`), so the parts here are MediaPipe landmark groups with plain names, not FMA identifiers.
+- The I-frame supplies identity (which cell is the lower lip); the vectors supply that part's motion. Bound to FMA classes, a vector becomes a statement about a named structure.
+- Three levels of motion follow the bones: the skull (head pose), the mandible (one joint), and soft tissue. The binding of the ten parts to FMA classes, bones and muscles is a separate PR (`fma_face`).
 
 ## OPEN
 
-- Mapping the parts to FMA classes, and from visible motion to the muscle that causes it. The second step is an inference, not a reading.
+- From visible motion to the muscle that causes it: an inference, not a reading.
+- The skull against the spine: the shoulders were not tracked, so head motion is relative to the camera.
 - What the vectors cannot carry: newly revealed content (an opening mouth, an opening eye). Residuals and intra blocks were not used.
 - Correcting the amplitude, B-frames, several reference frames, ordinary camera streams, H.265, fast head turns and cuts.
 - The cost of the table update is not measured.
