@@ -678,6 +678,7 @@ impl EpisodicMemory {
                 };
                 db.extend_from_slice(bytes);
             }
+            // SAFETY: same layout argument as the per-episode view above.
             let q = unsafe { core::slice::from_raw_parts(fp.as_ptr() as *const u8, FP_BYTES) };
             let dists = ndarray::hpc::bitwise::hamming_batch_raw(q, &db, n, FP_BYTES);
             let mut best: Option<(usize, u64)> = None;

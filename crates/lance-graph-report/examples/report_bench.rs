@@ -20,6 +20,7 @@ use lance_graph_report::*;
 
 struct Counting;
 static BYTES: AtomicU64 = AtomicU64::new(0);
+// SAFETY: forwards to `System` unchanged; it only adds an atomic byte counter.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
         BYTES.fetch_add(l.size() as u64, Ordering::Relaxed);

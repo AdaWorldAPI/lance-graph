@@ -6,7 +6,10 @@
 
 #![forbid(unsafe_code)]
 
+// Test-only: a proof of concept and a falsifier, with no caller in the crate.
+#[cfg(test)]
 mod clifford_fold;
+#[cfg(test)]
 mod optics;
 mod query;
 mod stars;

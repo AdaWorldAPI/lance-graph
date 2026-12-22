@@ -779,8 +779,7 @@ mod tests {
             let truth = candidates[rng.below(candidates.len())];
             let mut ledger = DerivationLedger::new();
             let mut sealed = Vec::new();
-            let mut src = 1;
-            for &c in &candidates {
+            for (src, &c) in (1..).zip(candidates.iter()) {
                 let conf = if c == truth || !shape.informative {
                     rng.unit(0.15, 0.95)
                 } else {
@@ -794,7 +793,6 @@ mod tests {
                 let freq = rng.unit(0.6, 0.95);
                 let (s, p) = if shape.first_known { (A, c) } else { (c, Y) };
                 ledger.observe(imp(s, p), TruthValue::new(freq, conf), src);
-                src += 1;
                 sealed.push(step(s, p));
             }
             World {

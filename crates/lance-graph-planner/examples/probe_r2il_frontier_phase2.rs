@@ -270,7 +270,7 @@ fn main() {
     // ---- R1 — the vocabulary IS richer, as numbers ----
     let phase1_atoms = 4usize; // PushBoundAt / PushRungBand / PushGapSubject / Pop
     let op_kinds = 4usize; // Copy / IntAdd / IntMult / IntLeft (minimal subset)
-    let operand_space = 2usize * 4 * 1; // spaces × reg offsets × size (probe subset)
+    let operand_space = 2usize * 4; // spaces × reg offsets × size (probe subset)
     let fact_kinds_named = 8usize; // the full ruff_r2il FactKind table, named not built
     gate(
         "R1 the R2IL-shaped vocabulary is measurably richer than Phase 1's atoms",

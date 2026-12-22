@@ -358,6 +358,7 @@ mod tests {
         |_| {},
     );
     fn block_on<F: Future>(fut: F) -> F::Output {
+        // SAFETY: every `NOOP_VTABLE` function ignores its data pointer.
         let waker = unsafe { Waker::from_raw(RawWaker::new(core::ptr::null(), &NOOP_VTABLE)) };
         let mut cx = Context::from_waker(&waker);
         let mut fut = pin!(fut);

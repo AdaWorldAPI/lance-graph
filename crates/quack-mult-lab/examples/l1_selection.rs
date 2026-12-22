@@ -31,6 +31,7 @@ const ROUNDS: usize = 401;
 #[cfg(target_arch = "x86_64")]
 #[inline]
 fn tsc_start() -> u64 {
+    // SAFETY: `lfence` (SSE2) and `rdtsc` are available on x86_64 and touch no memory.
     unsafe {
         core::arch::x86_64::_mm_lfence();
         core::arch::x86_64::_rdtsc()
@@ -42,6 +43,8 @@ fn tsc_start() -> u64 {
 #[cfg(target_arch = "x86_64")]
 #[inline]
 fn tsc_end() -> u64 {
+    // SAFETY: `rdtscp` writes only the local `aux`; this lab assumes a CPU that has
+    // `rdtscp` (without it the instruction faults). `lfence` is baseline SSE2.
     unsafe {
         let mut aux = 0u32;
         let t = core::arch::x86_64::__rdtscp(&mut aux as *mut u32);

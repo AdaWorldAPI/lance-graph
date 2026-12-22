@@ -33,6 +33,7 @@ use lance_graph_mask_risc::{
 
 struct Counting;
 static ALLOCS: AtomicUsize = AtomicUsize::new(0);
+// SAFETY: forwards to `System` unchanged; it only adds an atomic counter.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
         ALLOCS.fetch_add(1, Ordering::Relaxed);
