@@ -48,7 +48,7 @@ use lance_graph_planner::persist_sink::{CommitOutcome, CycleFrame, CycleId, Swee
 use lance_graph_supervisor::cycle_driver::{
     apply_sealed_transitions, collect_casts, seal_cycle, CycleError, MailboxFleet, SealRecovery,
 };
-use lance_graph_thought_git::resolve::{decide, Decision};
+use lance_graph_thought_git::resolve::{certification_rank, decide, expectation_key, Decision};
 use lance_graph_thought_git::slots::{Eviction, Slot, Stale, LIVE_SLOTS};
 use lance_graph_thought_git::spaces::reads::{Checkout, Head};
 use lance_graph_thought_git::spaces::{Placement, Refusal, TableId, ThoughtTables};
@@ -288,14 +288,25 @@ impl<'a> ThoughtCycle<'a> {
             }
             offers.push((value, value, Some(belief)));
         }
-        let winner = match decide(offers) {
+        let winner = match decide(offers.iter().copied()) {
             Decision::Lands { value, .. } => Some(value),
             Decision::Open => None,
         };
-        let verdict = standing
-            .iter()
-            .find(|s| Some(s.0) == winner)
-            .map_or(OPEN, |s| s.2);
+        // The verdict belongs to the belief that won, not to the first thought
+        // that reads the same. Equal beliefs that judge differently stay open.
+        let mut best: Option<((u8, i64), RevisionVerdict)> = None;
+        for (offer, &(_, belief, verdict)) in offers.iter().zip(&standing) {
+            if Some(offer.0) != winner {
+                continue;
+            }
+            let rank = (certification_rank(belief), expectation_key(belief));
+            best = match best {
+                Some((top, _)) if rank < top => best,
+                Some((top, held)) if rank == top && held != verdict => Some((top, OPEN)),
+                _ => Some((rank, verdict)),
+            };
+        }
+        let verdict = best.map_or(OPEN, |b| b.1);
         let to = run(self.store, &self.route, phase, verdict)?;
         let landing = match winner {
             Some(slot) if to == Some(KanbanColumn::Commit) => self

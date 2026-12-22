@@ -3,7 +3,7 @@
 crate: lance-graph-flow
 path: crates/lance-graph-flow
 workspace: excluded
-digest: b4c7de7f3d7ae8b7
+digest: 77e5eff8fdacb92e
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
@@ -43,19 +43,19 @@ Generated; the code is the truth. See ../index.md.
 - fn ThoughtCycle<'a>::stage [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:200 CONFIRMED
 - fn ThoughtCycle<'a>::next_row [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:216 CONFIRMED
 - fn ThoughtCycle<'a>::on_applied [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:227 CONFIRMED
-- fn ThoughtCycle<'a>::onto [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:320 CONFIRMED
-- enum StepError [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:418 CONFIRMED
-- struct Board [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:433 CONFIRMED
-- fn Board<'a,S,F,T>::new [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:457 CONFIRMED
-- fn Board<'a,S,F,T>::with [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:480 CONFIRMED
-- fn Board<'a,S,F,T>::mind [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:488 CONFIRMED
-- fn Board<'a,S,F,T>::thinking_mut [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:493 CONFIRMED
-- fn Board<'a,S,F,T>::fleet [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:498 CONFIRMED
-- fn Board<'a,S,F,T>::head [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:504 CONFIRMED
-- fn Board<'a,S,F,T>::staged [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:510 CONFIRMED
-- fn Board<'a,S,F,T>::next_position [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:517 CONFIRMED
-- fn Board<'a,S,F,T>::step [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:534 CONFIRMED
-- fn Board<'a,S,F,T>::onto [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:629 CONFIRMED
+- fn ThoughtCycle<'a>::onto [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:331 CONFIRMED
+- enum StepError [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:429 CONFIRMED
+- struct Board [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:444 CONFIRMED
+- fn Board<'a,S,F,T>::new [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:468 CONFIRMED
+- fn Board<'a,S,F,T>::with [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:491 CONFIRMED
+- fn Board<'a,S,F,T>::mind [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:499 CONFIRMED
+- fn Board<'a,S,F,T>::thinking_mut [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:504 CONFIRMED
+- fn Board<'a,S,F,T>::fleet [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:509 CONFIRMED
+- fn Board<'a,S,F,T>::head [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:515 CONFIRMED
+- fn Board<'a,S,F,T>::staged [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:521 CONFIRMED
+- fn Board<'a,S,F,T>::next_position [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:528 CONFIRMED
+- fn Board<'a,S,F,T>::step [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:545 CONFIRMED
+- fn Board<'a,S,F,T>::onto [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:640 CONFIRMED
 - mod teacher [pub] cfg=feature="rig" — crates/lance-graph-flow/src/lib.rs:34 CONFIRMED
 - mod overlay [pub] — crates/lance-graph-flow/src/lib.rs:36 CONFIRMED
 - mod cycle [pub] cfg=feature="cycle" — crates/lance-graph-flow/src/lib.rs:39 CONFIRMED
@@ -152,7 +152,9 @@ Generated; the code is the truth. See ../index.md.
 - use lance_graph_supervisor::cycle_driver::seal_cycle cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:49 CONFIRMED
 ### lance-graph-thought-git
 - use lance_graph_thought_git::resolve::Decision cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:51 CONFIRMED
+- use lance_graph_thought_git::resolve::certification_rank cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:51 CONFIRMED
 - use lance_graph_thought_git::resolve::decide cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:51 CONFIRMED
+- use lance_graph_thought_git::resolve::expectation_key cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:51 CONFIRMED
 - use lance_graph_thought_git::slots::Eviction cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:52 CONFIRMED
 - use lance_graph_thought_git::slots::LIVE_SLOTS cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:52 CONFIRMED
 - use lance_graph_thought_git::slots::Slot cfg=feature="cycle" — crates/lance-graph-flow/src/cycle.rs:52 CONFIRMED

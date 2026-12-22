@@ -95,6 +95,8 @@ struct Wal {
     head: u64,
     images: Vec<BTreeMap<u64, Vec<u8>>>,
     sealed: Vec<(CycleId, u64)>,
+    /// The stream position of every landing, in the order they were sealed.
+    positions: Vec<u64>,
     lost: Option<Lost>,
 }
 
@@ -127,6 +129,8 @@ impl WalSink for &mut Wal {
         }
         self.head += 1;
         self.images.push(batch.image);
+        let landed = batch.landings.iter().map(|s| s.stream_position);
+        self.positions.extend(landed);
         self.sealed.push(id);
         if lost == Some(Lost::Reply) {
             return Err(ambiguous);
@@ -152,6 +156,8 @@ struct Mind {
     guess: Vec<(MethodRef, u8)>,
     seen: Option<u8>,
     effect: EvidentialEffect,
+    /// Per method, its own confidence and effect instead of the common ones.
+    judges: Vec<(u8, EvidentialEffect)>,
     runs: usize,
 }
 
@@ -179,12 +185,14 @@ impl Thinking for Mind {
         if self.seen.is_some_and(|s| s != said) {
             return None;
         }
+        let method = self.guess.iter().position(|(g, _)| g == m).unwrap();
+        let &(confidence, effect) = self.judges.get(method).unwrap_or(&(200, self.effect));
         let belief = CausalEdge64::pack(
             0,
             0,
             0,
             200,
-            200,
+            confidence,
             CausalMask::None,
             Default::default(),
             InferenceType::Deduction,
@@ -192,7 +200,7 @@ impl Thinking for Mind {
             0,
         );
         let verdict = RevisionVerdict {
-            effect: self.effect,
+            effect,
             counterfactual: CounterfactualVerdict::Necessary,
         };
         Some((belief, verdict))
@@ -230,6 +238,7 @@ fn mind(w: &World, guesses: &[u8], seen: Option<u8>) -> Mind {
             .collect(),
         seen,
         effect: EvidentialEffect::IncreaseEligible,
+        judges: Vec::new(),
         runs: 0,
     }
 }
@@ -357,6 +366,34 @@ fn an_echo_is_not_a_second_vote() {
         [K::CognitiveWork, K::Evaluation, K::Commit],
         "agreeing thoughts alone are not a tie"
     );
+}
+
+/// FAILS IF: of two thoughts that say the same, the weaker one's verdict
+/// routes the phase, or lane order decides between equal beliefs that judge
+/// differently.
+#[test]
+fn the_verdict_is_the_one_of_the_belief_that_won() {
+    use EvidentialEffect::{IncreaseEligible as Yes, Suspend};
+    let (w, base) = (world(), rows());
+    let w0 = AlphaAllocation::over(&base);
+    for (judges, lands) in [
+        ([(100, Yes), (200, Suspend)], false),
+        ([(200, Suspend), (100, Yes)], false),
+        ([(100, Suspend), (200, Yes)], true),
+        ([(200, Yes), (100, Suspend)], true),
+        ([(200, Yes), (200, Suspend)], false),
+        ([(200, Suspend), (200, Yes)], false),
+        ([(200, Yes), (200, Yes)], true),
+    ] {
+        let mut wal = Wal::default();
+        let mut m = mind(&w, &[50, 50], None);
+        m.judges = judges.to_vec();
+        let mut b = board(&w, &w0, &mut wal, vec![(BOX, m)]);
+        let phases = walk(&mut b, 9);
+        assert_eq!(phases.contains(&K::Commit), lands, "{judges:?}");
+        drop(b);
+        assert_eq!(wal.images.len(), usize::from(lands), "{judges:?}");
+    }
 }
 
 /// FAILS IF: a verdict without new evidence commits, or the second
@@ -488,6 +525,15 @@ fn a_later_landing_replays_over_the_earlier_one() {
     drop(b);
     let row = &wal.images[1][&(ROW as u64)];
     assert_eq!((row[BYTE], row[BYTE + 1]), (60, 80));
+    // Six casts came before the first landing, a prune and a fenced landing
+    // before the second. Recovery skips a position that repeats.
+    assert_eq!(wal.positions.len(), 2);
+    assert!(wal.positions[0] >= 6, "{:?}", wal.positions);
+    assert!(
+        wal.positions[1] >= wal.positions[0] + 3,
+        "{:?}",
+        wal.positions
+    );
 }
 
 /// FAILS IF: two mailboxes land the same row in one seal, so that one of them
