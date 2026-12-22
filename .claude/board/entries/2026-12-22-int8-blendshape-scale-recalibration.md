@@ -1,4 +1,4 @@
-# Finding: recalibrating the closed int8 Blendshape across face scale fixes large faces, costs 0.024 Pearson at the SDXL scale
+# Finding: quantizing landmarks at a fixed face radius makes the closed int8 Blendshape scale-independent; recalibrating across scale only trades small faces for large ones
 
 **Date:** 2026-12-22 · **Status:** MEASURED (aggregates only; the exports, faces and probes stay in the session scratchpad) · **Coordination:** EXO-631, myth NSA-01 · **Follows:** `2026-12-18-int8-blendshape-accuracy-loss-sites.md` (its second OPEN item).
 
@@ -25,8 +25,28 @@
 4. **Translating into the frame matters at small scale.** Without it, rescaled faces leave the image. The input range becomes −70..568 px with a 2.50 px step, which costs a further 0.017 (native) and 0.045 (r30).
 5. **The default calibration does not take global min/max.** `Quantizer.calibrate` builds its `Calibrator` without a `qsv_update_func`. Each op therefore uses its registered update, a moving average (0.95) of per-sample ranges, and on this mixed set that shrank the input range to 0..287 px: 3,437 of 44,384 native input values saturated and Pearson fell to 0.50. Patching `qsv_utils.moving_average_update` has no effect. The scale-calibrated exports above construct `calibrator.Calibrator(…, qsv_update_func=qsv_utils.min_max_update)` directly and pass its QSVs to `quantize`.
 
+## Recovering the small faces
+
+**Cause.** With global min/max, only 6 of 134 tensor ranges differ by more than 1 % between native and scale-augmented calibration: the graph input, SUB, MUL (squares), SUM, SQRT and the mean radius. All six come before the radius DIV (op 6); the squares and their sum widen 3.4×. The DIV output and everything after it are the same, so a range override at the DIV cannot recover anything.
+
+**Fix.** Fold the centroid `c` and mean radius `r` over the landmark lane, then write each landmark once, directly as its int8 code: `round((v − c)·100 / (r·s_in)) + zp`. The FP32 graph ignores scale and position (4.5e-6 maximum difference from the f64 oracle on these inputs), so this loses nothing. The "fixed radius" export is calibrated on the same 481 faces at radius 100, centroid 0, global min/max.
+
+| arm (mean Pearson) | native (r≈36) | r30 | r75 | r100 | r120 | fixture rows 33..66 (r 74–192) |
+|---|---|---|---|---|---|---|
+| old export, as is | 0.924 | 0.895 | 0.975 | 0.662 | 0.412 | 0.956 |
+| narrower augmentation, 25–80 px | 0.930 | 0.908 | 0.968 | 0.905 | 0.660 | not run |
+| old export, input at fixed radius 74.5 | 0.977 | same input | same input | same input | same input | 0.996 |
+| **fixed-radius export, streamed input** | **0.988** | **0.988** | **0.988** | not run | **0.988** | **0.997** |
+| ceiling: exact normalised coordinates substituted at the DIV output (same export) | 0.987 | – | – | – | – | 0.997 |
+
+- The fixture rows are scored against the FP32 graph, the SDXL rows against the f64 oracle. No input value saturates in the fixed-radius arms.
+- "Same input": normalisation maps every scale to the same landmarks, so one run covers them.
+- Streamed input and a pre-rescaled copy give the same score at native scale (40.76 % equal codes, 0.9877). The rescaled copy is not needed.
+- The fixed-radius export is at the ceiling, so the rest of the loss is after the DIV.
+- Global min/max is needed here too: with the default moving average the fixed-radius export scores 0.956 on SDXL and 0.940 on the fixtures.
+
 ## OPEN
 
-- **Which export to adopt.** None is better at every scale. The scale-calibrated export wins at r ≥ 100 and loses about 0.015–0.024 at r ≤ 36. The choice depends on the deployment's face-size distribution, which is not measured here.
-- **Recovering the small-face cost.** Untested options: narrowing the augmentation range to the deployment's face sizes, or per-tensor range overrides at the radius DIV only.
-- **The remaining gap to the output-grid floor (≈39 % equal codes against 71 %)** is unchanged by recalibration.
+- **Adoption.** The normalisation is measured in a probe only; no crate or consumer does it yet. The old export also gains without recalibration (0.924 → 0.977), if its input is normalised.
+- **The remaining gap to the output-grid floor** (41 % equal codes against 71 %) sits after the DIV: in the mixer blocks and the output.
+- **Cutting ops 0–6 from the graph.** With normalised input they are redundant; the ceiling arm says this would not improve accuracy.
