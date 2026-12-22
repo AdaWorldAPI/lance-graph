@@ -25,10 +25,11 @@ index row, (3) no duplicate entry id. Checks 1 and 2 are deliberately
 opposite directions; the stranding this convention prevents shows up in
 exactly one of them, never both.
 
-801 entries, 2026-08-06 .. 2026-12-18.
+802 entries, 2026-08-06 .. 2026-12-22.
 
 | date | entry id | finding | file |
 |---|---|---|---|
+| 2026-12-22 | `kanban-loop-triggers-thought-git` |  | [2026-12-22-kanban-loop-triggers-thought-git.md](2026-12-22-kanban-loop-triggers-thought-git.md) |
 | 2026-12-18 | `tflite-int8-sum-signed` |  | [2026-12-18-tflite-int8-sum-signed.md](2026-12-18-tflite-int8-sum-signed.md) |
 | 2026-12-18 | `tflite-int8-kernels-blendshape` |  | [2026-12-18-tflite-int8-kernels-blendshape.md](2026-12-18-tflite-int8-kernels-blendshape.md) |
 | 2026-12-18 | `multiplicity-without-materialization-review` |  | [2026-12-18-multiplicity-without-materialization-review.md](2026-12-18-multiplicity-without-materialization-review.md) |

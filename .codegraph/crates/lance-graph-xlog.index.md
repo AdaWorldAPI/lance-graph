@@ -22,7 +22,7 @@ Generated; the code is the truth. See ../index.md.
 ## Depended on by
 
 - rdep lance-graph-codegraph normal — crates/lance-graph-codegraph/Cargo.toml:13 CONFIRMED
-- rdep lance-graph-flow dev — crates/lance-graph-flow/Cargo.toml:44 CONFIRMED
+- rdep lance-graph-flow dev — crates/lance-graph-flow/Cargo.toml:50 CONFIRMED
 - rdep lance-graph-planner dev — crates/lance-graph-planner/Cargo.toml:104 CONFIRMED
 - rdep quack-mult-lab normal — crates/quack-mult-lab/Cargo.toml:17 CONFIRMED
 

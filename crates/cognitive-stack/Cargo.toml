@@ -2,10 +2,9 @@
 #
 # ONE binary that links the NEW stack (the Elixir-shaped template crates) on top
 # of the OLD stack (every AdaWorldAPI fork): lance-graph + lance =7.0.0 +
-# lancedb =0.30.0 + ndarray + ractor + surrealdb (kv-lance only) + OGAR.
+# lancedb =0.30.0 + ndarray + ractor + OGAR.
 #
-# This is the cognitive-compilation sibling of `crates/symbiont`: same proven
-# fork wiring for the old stack, plus path-deps to the four new template crates.
+# Fork wiring for the old stack, plus path-deps to the four new template crates.
 # rig (the LLM teacher/critic) is intentionally NOT linked here — per the design,
 # the LLM is teacher-only and never in the reflex hot path, so the runtime stack
 # binary contains no LLM.
@@ -24,7 +23,7 @@ version = "0.0.0"
 edition = "2021"
 rust-version = "1.99.0"
 publish = false
-description = "Cognitive Compilation golden image: the Elixir-template stack (elixir-template + template-runtime + template-equivalence + cognitive-compiler) linked on top of the full Ada old-stack forks (lance-graph + lance7/lancedb0.30 + ndarray + ractor + surrealdb kv-lance + OGAR) in ONE binary."
+description = "Cognitive Compilation golden image: the Elixir-template stack (elixir-template + template-runtime + template-equivalence + cognitive-compiler) linked on top of the full Ada old-stack forks (lance-graph + lance7/lancedb0.30 + ndarray + ractor + OGAR) in ONE binary."
 
 # Own workspace root — keeps this crate out of the parent lance-graph workspace
 # AND makes the [patch] below take effect.
@@ -55,7 +54,7 @@ ndarray = { path = "../../../ndarray" }
 
 # ⊘ CORRECTED (2026-08-24, `E-GIT-SOURCED-CRATE-CANNOT-PATH-DEP-OUTSIDE-ITS-REPO-1`
 # follow-up — same escaping-path shape as `lance-graph-ogar` before its fix,
-# PR #1019). ogar-vocab/ogar-ontology/ogar-adapter-surrealql below used to be
+# PR #1019). ogar-vocab/ogar-ontology below used to be
 # `path = "../../../OGAR/crates/..."` — a relative path escaping THIS repo,
 # which cannot resolve for any external `git` consumer of `cognitive-stack`
 # (Cargo clones a git-sourced crate into its own opaque checkout cache; a
@@ -80,35 +79,14 @@ ndarray = { path = "../../../ndarray" }
 # of scope here; flagged, not silently worked around.
 ogar-vocab = { git = "https://github.com/AdaWorldAPI/OGAR", branch = "main" }
 ogar-ontology = { git = "https://github.com/AdaWorldAPI/OGAR", branch = "main" }
-# Optional: only with the `surrealdb` feature (see [features]).
-ogar-adapter-surrealql = { git = "https://github.com/AdaWorldAPI/OGAR", branch = "main", features = ["surrealdb-parser"], optional = true }
 
-# ── OLD stack, external AdaWorldAPI forks: git deps (mirrors crates/symbiont;
-# pre-existing, unchanged by this fix) ──
+# ── OLD stack, external AdaWorldAPI forks: git deps (pre-existing, unchanged by this fix) ──
 # ractor: `main` (the jirak branch's MessagingErr::Saturated fix is an ancestor of main).
-# surrealdb: `main` — each fork's jirak HEAD is an ANCESTOR of its main
-# (main is the canonical superset), and kv-lance lives on surrealdb main; pinning
-# surrealdb to main matches OGAR's own surrealdb pin so they resolve to ONE source.
 ractor = { git = "https://github.com/AdaWorldAPI/ractor", branch = "main" }
-# Optional: only with the `surrealdb` feature. Nothing in the binary calls it; the
-# feature exists to prove the kv-lance fork still links with the rest of the stack.
-surrealdb-core = { git = "https://github.com/AdaWorldAPI/surrealdb", branch = "main", default-features = false, features = ["kv-lance"], optional = true }
 
 # The OGAR activation crate (in-repo, path) — links the full Active-Record surface
 # (ogar-class-view's `impl lance_graph_contract::ClassView` + codebook parity-guard).
 lance-graph-ogar = { path = "../lance-graph-ogar" }
-
-[features]
-default = []
-# Links the SurrealDB kv-lance fork and the (deprecated) SurrealQL parser arm into
-# the golden image. Off by default: the cold SurrealDB build is several hundred
-# crates and no code path here calls it. No CI job enables it.
-#   cargo build --manifest-path crates/cognitive-stack/Cargo.toml --features surrealdb
-surrealdb = [
-    "dep:surrealdb-core",
-    "dep:ogar-adapter-surrealql",
-    "lance-graph-ogar/surrealql-parser",
-]
 
 # ── [patch] — unify lance-graph-contract to the ONE in-repo path copy ──
 # ogar-class-view (via lance-graph-ogar) git-deps lance-graph-contract @

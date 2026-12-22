@@ -256,12 +256,12 @@ flowchart LR
   n35["lance-graph"]
   n46["lance-graph-contract"]
   n97["reader-lm"]
-  n107["thinking-engine"]
+  n105["thinking-engine"]
   n0 --> n1
   n1 --> n32
   n1 --> n46
   n29 --> n1
   n35 --> n1
   n97 --> n1
-  n107 --> n1
+  n105 --> n1
 ```

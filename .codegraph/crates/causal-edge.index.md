@@ -17,8 +17,9 @@ Generated; the code is the truth. See ../index.md.
 - rdep deepnsm-v2 normal — crates/deepnsm-v2/Cargo.toml:33 CONFIRMED
 - rdep grammar-constraints-probe dev — crates/grammar-constraints-probe/Cargo.toml:25 CONFIRMED
 - rdep halfka-feature-index normal — crates/halfka-feature-index/Cargo.toml:28 CONFIRMED
-- rdep lance-graph dev — crates/lance-graph/Cargo.toml:189 CONFIRMED
+- rdep lance-graph dev — crates/lance-graph/Cargo.toml:182 CONFIRMED
 - rdep lance-graph-codegraph normal — crates/lance-graph-codegraph/Cargo.toml:19 CONFIRMED
+- rdep lance-graph-flow normal optional — crates/lance-graph-flow/Cargo.toml:25 CONFIRMED
 - rdep lance-graph-mask-risc dev — crates/lance-graph-mask-risc/Cargo.toml:37 CONFIRMED
 - rdep lance-graph-osint normal — crates/lance-graph-osint/Cargo.toml:14 CONFIRMED
 - rdep lance-graph-planner normal — crates/lance-graph-planner/Cargo.toml:28 CONFIRMED
@@ -257,6 +258,7 @@ flowchart LR
   n12["deepnsm-v2"]
   n26["halfka-feature-index"]
   n43["lance-graph-codegraph"]
+  n52["lance-graph-flow"]
   n64["lance-graph-osint"]
   n66["lance-graph-planner"]
   n77["lance-graph-tflite"]
@@ -264,11 +266,12 @@ flowchart LR
   n86["nnue-dr64-probe"]
   n89["p64-bridge"]
   n101["sigma-tier-router"]
-  n107["thinking-engine"]
+  n105["thinking-engine"]
   n7 --> n3
   n12 --> n3
   n26 --> n3
   n43 --> n3
+  n52 --> n3
   n64 --> n3
   n66 --> n3
   n77 --> n3
@@ -276,5 +279,5 @@ flowchart LR
   n86 --> n3
   n89 --> n3
   n101 --> n3
-  n107 --> n3
+  n105 --> n3
 ```

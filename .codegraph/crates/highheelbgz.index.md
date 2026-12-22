@@ -139,7 +139,7 @@ Generated from Cargo manifests — extracted relationships only.
 flowchart LR
   n1["bgz-tensor"]
   n29["highheelbgz"]
-  n107["thinking-engine"]
+  n105["thinking-engine"]
   n29 --> n1
-  n107 --> n29
+  n105 --> n29
 ```

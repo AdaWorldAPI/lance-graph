@@ -3,31 +3,29 @@
 crate: lance-graph-ogar
 path: crates/lance-graph-ogar
 workspace: excluded
-digest: 641e8e4702b16c58
+digest: c20744b120a5cdfc
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.
 
 ## Depends on
 
-- dep lance-graph-contract normal — crates/lance-graph-ogar/Cargo.toml:90 CONFIRMED
-- dep lance-graph-ontology normal — crates/lance-graph-ogar/Cargo.toml:96 CONFIRMED
-- dep ogar-adapter-surrealql normal optional — crates/lance-graph-ogar/Cargo.toml:154 CONFIRMED
-- dep ogar-class-view normal — crates/lance-graph-ogar/Cargo.toml:136 CONFIRMED
-- dep ogar-dismech normal — crates/lance-graph-ogar/Cargo.toml:149 CONFIRMED
-- dep ogar-loco normal — crates/lance-graph-ogar/Cargo.toml:141 CONFIRMED
-- dep ogar-ontology normal — crates/lance-graph-ogar/Cargo.toml:137 CONFIRMED
-- dep ogar-vocab normal — crates/lance-graph-ogar/Cargo.toml:135 CONFIRMED
-- dep tempfile dev — crates/lance-graph-ogar/Cargo.toml:168 CONFIRMED
+- dep lance-graph-contract normal — crates/lance-graph-ogar/Cargo.toml:74 CONFIRMED
+- dep lance-graph-ontology normal — crates/lance-graph-ogar/Cargo.toml:80 CONFIRMED
+- dep ogar-class-view normal — crates/lance-graph-ogar/Cargo.toml:120 CONFIRMED
+- dep ogar-dismech normal — crates/lance-graph-ogar/Cargo.toml:133 CONFIRMED
+- dep ogar-loco normal — crates/lance-graph-ogar/Cargo.toml:125 CONFIRMED
+- dep ogar-ontology normal — crates/lance-graph-ogar/Cargo.toml:121 CONFIRMED
+- dep ogar-vocab normal — crates/lance-graph-ogar/Cargo.toml:119 CONFIRMED
+- dep tempfile dev — crates/lance-graph-ogar/Cargo.toml:147 CONFIRMED
 
 ## Depended on by
 
-- rdep cognitive-stack normal — crates/cognitive-stack/Cargo.toml:99 CONFIRMED
+- rdep cognitive-stack normal — crates/cognitive-stack/Cargo.toml:89 CONFIRMED
 - rdep dt64-hotplug-probe normal — crates/dt64-hotplug-probe/Cargo.toml:23 CONFIRMED
 - rdep lance-graph-consumer-conformance normal — crates/lance-graph-consumer-conformance/Cargo.toml:20 CONFIRMED
 - rdep lance-graph-glove-parity normal — crates/lance-graph-glove-parity/Cargo.toml:20 CONFIRMED
 - rdep lance-graph-sap dev — crates/lance-graph-sap/Cargo.toml:22 CONFIRMED
-- rdep symbiont normal — crates/symbiont/Cargo.toml:66 CONFIRMED
 
 ## Public items
 
@@ -47,15 +45,15 @@ Generated; the code is the truth. See ../index.md.
 - struct UnifiedBridge [pub] — crates/lance-graph-ogar/src/bridges/unified.rs:59 CONFIRMED
 - fn UnifiedBridge<P>::new [pub] — crates/lance-graph-ogar/src/bridges/unified.rs:75 CONFIRMED
 - type WoaBridge [pub] — crates/lance-graph-ogar/src/bridges/woa_bridge.rs:40 CONFIRMED
-- mod bridges [pub] — crates/lance-graph-ogar/src/lib.rs:122 CONFIRMED
-- mod recipe_vocab [pub] — crates/lance-graph-ogar/src/lib.rs:123 CONFIRMED
-- mod actions [pub] — crates/lance-graph-ogar/src/lib.rs:125 CONFIRMED
-- mod rbac_impl [pub] — crates/lance-graph-ogar/src/lib.rs:127 CONFIRMED
-- mod parity [pub] — crates/lance-graph-ogar/src/lib.rs:157 CONFIRMED
-- fn domains_agree [pub] — crates/lance-graph-ogar/src/lib.rs:164 CONFIRMED
-- fn assert_codebook_parity [pub] — crates/lance-graph-ogar/src/lib.rs:188 CONFIRMED
-- fn assert_dismech_palette_parity [pub] — crates/lance-graph-ogar/src/lib.rs:228 CONFIRMED
-- struct OgarAuthority [pub] — crates/lance-graph-ogar/src/lib.rs:565 CONFIRMED
+- mod bridges [pub] — crates/lance-graph-ogar/src/lib.rs:112 CONFIRMED
+- mod recipe_vocab [pub] — crates/lance-graph-ogar/src/lib.rs:113 CONFIRMED
+- mod actions [pub] — crates/lance-graph-ogar/src/lib.rs:115 CONFIRMED
+- mod rbac_impl [pub] — crates/lance-graph-ogar/src/lib.rs:117 CONFIRMED
+- mod parity [pub] — crates/lance-graph-ogar/src/lib.rs:147 CONFIRMED
+- fn domains_agree [pub] — crates/lance-graph-ogar/src/lib.rs:154 CONFIRMED
+- fn assert_codebook_parity [pub] — crates/lance-graph-ogar/src/lib.rs:178 CONFIRMED
+- fn assert_dismech_palette_parity [pub] — crates/lance-graph-ogar/src/lib.rs:218 CONFIRMED
+- struct OgarAuthority [pub] — crates/lance-graph-ogar/src/lib.rs:555 CONFIRMED
 - trait GrantSource [pub] — crates/lance-graph-ogar/src/rbac_impl.rs:44 CONFIRMED
 - struct OgarRbac [pub] — crates/lance-graph-ogar/src/rbac_impl.rs:53 CONFIRMED
 - fn OgarRbac<S>::new [pub] — crates/lance-graph-ogar/src/rbac_impl.rs:60 CONFIRMED
@@ -78,22 +76,22 @@ Generated; the code is the truth. See ../index.md.
 
 ### lance-graph-contract
 - use lance_graph_contract as contract — crates/lance-graph-ogar/src/actions.rs:41 CONFIRMED
-- pub-use lance_graph_contract as contract — crates/lance-graph-ogar/src/lib.rs:114 CONFIRMED
-- use lance_graph_contract::ogar_codebook as mirror — crates/lance-graph-ogar/src/lib.rs:158 CONFIRMED
-- use lance_graph_contract::canonical_node::EdgeCodecFlavor — crates/lance-graph-ogar/src/lib.rs:417 CONFIRMED
-- use lance_graph_contract::canonical_node::ReadMode — crates/lance-graph-ogar/src/lib.rs:417 CONFIRMED
-- use lance_graph_contract::canonical_node::TailVariant — crates/lance-graph-ogar/src/lib.rs:417 CONFIRMED
-- use lance_graph_contract::canonical_node::ValueSchema — crates/lance-graph-ogar/src/lib.rs:417 CONFIRMED
-- use lance_graph_contract::hotplug::HotPlug — crates/lance-graph-ogar/src/lib.rs:418 CONFIRMED
-- use lance_graph_contract::hotplug::CapabilityAuthority cfg=test — crates/lance-graph-ogar/src/lib.rs:687 CONFIRMED
-- use lance_graph_contract::hotplug::HotPlug cfg=test — crates/lance-graph-ogar/src/lib.rs:687 CONFIRMED
-- use lance_graph_contract::canonical_node::ReadMode cfg=test — crates/lance-graph-ogar/src/lib.rs:757 CONFIRMED
-- use lance_graph_contract::canonical_node::TailVariant cfg=test — crates/lance-graph-ogar/src/lib.rs:757 CONFIRMED
-- use lance_graph_contract::canonical_node::ValueSchema cfg=test — crates/lance-graph-ogar/src/lib.rs:757 CONFIRMED
-- use lance_graph_contract::canonical_node::classid_read_mode cfg=test — crates/lance-graph-ogar/src/lib.rs:757 CONFIRMED
-- use lance_graph_contract::hotplug::ActivationDrift cfg=test — crates/lance-graph-ogar/src/lib.rs:759 CONFIRMED
-- use lance_graph_contract::hotplug::CapabilityAuthority cfg=test — crates/lance-graph-ogar/src/lib.rs:759 CONFIRMED
-- use lance_graph_contract::hotplug::HotPlug cfg=test — crates/lance-graph-ogar/src/lib.rs:759 CONFIRMED
+- pub-use lance_graph_contract as contract — crates/lance-graph-ogar/src/lib.rs:104 CONFIRMED
+- use lance_graph_contract::ogar_codebook as mirror — crates/lance-graph-ogar/src/lib.rs:148 CONFIRMED
+- use lance_graph_contract::canonical_node::EdgeCodecFlavor — crates/lance-graph-ogar/src/lib.rs:407 CONFIRMED
+- use lance_graph_contract::canonical_node::ReadMode — crates/lance-graph-ogar/src/lib.rs:407 CONFIRMED
+- use lance_graph_contract::canonical_node::TailVariant — crates/lance-graph-ogar/src/lib.rs:407 CONFIRMED
+- use lance_graph_contract::canonical_node::ValueSchema — crates/lance-graph-ogar/src/lib.rs:407 CONFIRMED
+- use lance_graph_contract::hotplug::HotPlug — crates/lance-graph-ogar/src/lib.rs:408 CONFIRMED
+- use lance_graph_contract::hotplug::CapabilityAuthority cfg=test — crates/lance-graph-ogar/src/lib.rs:677 CONFIRMED
+- use lance_graph_contract::hotplug::HotPlug cfg=test — crates/lance-graph-ogar/src/lib.rs:677 CONFIRMED
+- use lance_graph_contract::canonical_node::ReadMode cfg=test — crates/lance-graph-ogar/src/lib.rs:747 CONFIRMED
+- use lance_graph_contract::canonical_node::TailVariant cfg=test — crates/lance-graph-ogar/src/lib.rs:747 CONFIRMED
+- use lance_graph_contract::canonical_node::ValueSchema cfg=test — crates/lance-graph-ogar/src/lib.rs:747 CONFIRMED
+- use lance_graph_contract::canonical_node::classid_read_mode cfg=test — crates/lance-graph-ogar/src/lib.rs:747 CONFIRMED
+- use lance_graph_contract::hotplug::ActivationDrift cfg=test — crates/lance-graph-ogar/src/lib.rs:749 CONFIRMED
+- use lance_graph_contract::hotplug::CapabilityAuthority cfg=test — crates/lance-graph-ogar/src/lib.rs:749 CONFIRMED
+- use lance_graph_contract::hotplug::HotPlug cfg=test — crates/lance-graph-ogar/src/lib.rs:749 CONFIRMED
 - use lance_graph_contract::rbac::ActorId — crates/lance-graph-ogar/src/rbac_impl.rs:38 CONFIRMED
 - use lance_graph_contract::rbac::ClassGrant — crates/lance-graph-ogar/src/rbac_impl.rs:38 CONFIRMED
 - use lance_graph_contract::rbac::ClassId — crates/lance-graph-ogar/src/rbac_impl.rs:38 CONFIRMED
@@ -180,12 +178,10 @@ flowchart LR
   n53["lance-graph-glove-parity"]
   n61["lance-graph-ogar"]
   n63["lance-graph-ontology"]
-  n104["symbiont"]
   n8 --> n61
   n19 --> n61
   n45 --> n61
   n53 --> n61
   n61 --> n46
   n61 --> n63
-  n104 --> n61
 ```

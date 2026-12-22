@@ -22,8 +22,6 @@
 //!   whole 32-concept AR set through the contract's runtime projection trait
 //!   (`render_rows(id, mask)`).
 //! - [`ogar_ontology`] — prefix conventions + NiblePath identity routing.
-//! - [`ogar_adapter_surrealql`] — `emit(Class) -> SurrealQL DDL` (the DO arm);
-//!   the `unmap(SurrealQL) -> Class` parser half is behind `surrealql-parser`.
 //!
 //! OGAR depending on `lance-graph-contract` (the **zero-dep** trait crate) is
 //! *not* "needing lance-graph" — contract is the compile-time handshake (the
@@ -34,7 +32,7 @@
 //!
 //! # Auto-activation = Cargo presence (no runtime detection)
 //!
-//! A build graph that pulls THIS crate (the golden image via `symbiont`, or any
+//! A build graph that pulls THIS crate (the golden image `cognitive-stack`, or any
 //! AR-aware consumer — q2, medcare, …) gets the **real** OGAR `Class`/`ClassView`/
 //! codebook (including [`ogar_vocab`]'s full curator-alias normalizer, so OGAR is
 //! never dumbed down) **plus** the [`parity`] check.
@@ -99,14 +97,6 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
-/// DEPRECATED IR arm — only under the existing `surrealql-parser` feature.
-///
-/// The SurrealQL branch is not in use (operator, 2026-08-22; measured zero
-/// consumers in lance-graph, MedCare-rs and OGAR). The re-export is not
-/// deleted, so the work stays reachable — it is simply no longer
-/// unconditional, so no default build pulls the crate.
-#[cfg(feature = "surrealql-parser")]
-pub use ogar_adapter_surrealql;
 pub use ogar_class_view;
 pub use ogar_ontology;
 pub use ogar_vocab;

@@ -3,7 +3,7 @@
 crate: r2il-mask-abi-probe
 path: crates/r2il-mask-abi-probe
 workspace: excluded
-digest: 2b8f0278386f7605
+digest: a740415ec0cb1b34
 evidence legend: ../index.md#evidence-legend
 
 Generated; the code is the truth. See ../index.md.

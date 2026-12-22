@@ -40,7 +40,7 @@ pub struct DatasetVersion(pub u64);
 /// column, or the scheduler's policy filters this tick out).
 ///
 /// The dual of [`crate::soa_view::MailboxSoaOwner`]: a `VersionScheduler` is what a
-/// `surreal_container` `LIVE` query (or the callcenter `LanceVersionWatcher`) calls
+/// version watcher (`lance_graph::graph::scheduler::LanceVersionScheduler`) calls
 /// per `versions()` tick to decide whether — and how — the ractor owner should
 /// advance the mailbox lifecycle.
 pub trait VersionScheduler {

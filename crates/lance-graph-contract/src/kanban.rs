@@ -1,13 +1,11 @@
 //! # `kanban` — the 4-phase Rubicon kanban contract (zero-dep).
 //!
-//! The seam where three subsystems meet over the ONE per-mailbox SoA:
+//! The seam where two subsystems meet over the ONE per-mailbox SoA:
 //! - **lance-graph-planner** emits a [`KanbanMove`] (the plan's output unit),
 //! - **lance-graph-supervisor**'s sealed-cycle driver applies the transition
 //!   (the #879 path: plan evaluation → `KanbanMove` intent → `BatchWriter` →
 //!   sparse seal → one WAL/version → inline apply) — advancing a
-//!   [`KanbanColumn`] *is* the mailbox lifecycle step,
-//! - **surrealdb** (`surreal_container`) projects the columns as the kanban view
-//!   over SoA-shaped Lance rows.
+//!   [`KanbanColumn`] *is* the mailbox lifecycle step.
 //!
 //! Carried across the canonical [`crate::orchestration::OrchestrationBridge`] as a
 //! `UnifiedStep { step_type: "kanban.*" }` ([`crate::orchestration::StepDomain::Kanban`]).

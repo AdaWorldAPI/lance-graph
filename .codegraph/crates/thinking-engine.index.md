@@ -296,11 +296,11 @@ flowchart LR
   n29["highheelbgz"]
   n33["jc"]
   n46["lance-graph-contract"]
-  n107["thinking-engine"]
-  n7 --> n107
-  n107 --> n1
-  n107 --> n3
-  n107 --> n29
-  n107 --> n33
-  n107 --> n46
+  n105["thinking-engine"]
+  n7 --> n105
+  n105 --> n1
+  n105 --> n3
+  n105 --> n29
+  n105 --> n33
+  n105 --> n46
 ```

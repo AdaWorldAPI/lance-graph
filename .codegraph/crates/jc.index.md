@@ -157,8 +157,8 @@ flowchart LR
   n33["jc"]
   n34["jc-batch-probe"]
   n100["sigker"]
-  n107["thinking-engine"]
+  n105["thinking-engine"]
   n33 --> n100
   n34 --> n33
-  n107 --> n33
+  n105 --> n33
 ```

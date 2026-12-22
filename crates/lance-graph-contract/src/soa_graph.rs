@@ -5,8 +5,7 @@
 //! existing [`graph_render`](crate::graph_render) Neo4j/Palantir-Gotham surface
 //! ([`GraphSnapshot`] / [`RenderNode`] / [`RenderEdge`]). **Zero value decode:**
 //! every node, edge, family, and anchor here is read from the 32-byte head —
-//! the 480-byte value slab is never touched (`E-GUID-IS-THE-GRAPH`; the same
-//! falsifiable invariant `symbiont::key_render` proves by 0xFF-poisoning).
+//! the 480-byte value slab is never touched (`E-GUID-IS-THE-GRAPH`).
 //!
 //! **Rendering lives in q2.** This module produces the *structural* snapshot;
 //! the q2 `cockpit-server` cockpit (vis-network / Neo4j-Browser-style UI) lays

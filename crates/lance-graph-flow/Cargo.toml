@@ -18,6 +18,11 @@ lance-graph-dt64 = { path = "../lance-graph-dt64" }
 # over W0, generation-checked handles, lineage, FIFO / least-used
 # pressure); no thought table, no `land`, no oracle feature.
 lance-graph-thought-git = { path = "../lance-graph-thought-git", default-features = false }
+# `cycle` only: the write path the kanban loop already has (BatchWriter, the
+# sealed cycle, `try_advance_phase`) and the edge a thought's belief is.
+lance-graph-planner = { path = "../lance-graph-planner", optional = true }
+lance-graph-supervisor = { path = "../lance-graph-supervisor", optional = true, features = ["cycle-driver"] }
+causal-edge = { path = "../causal-edge", optional = true }
 # The AdaWorldAPI fork, as rs-graph-llm uses it (package `rig-core`, lib
 # `rig_core`, imported as `rig`). Cold transport only: nothing it returns
 # crosses the boundary except the text `parse_candidate` reads.
@@ -31,6 +36,7 @@ serde_json = { version = "1", optional = true }
 schemars = { version = "1", optional = true }
 
 [dev-dependencies]
+tokio = { version = "1", features = ["rt"] }
 # P3 only: a real bag. The lab's 64-store network owns its lanes and lends
 # them positionally through DT64's borrow_all (the #2160 read); its CanCook
 # methods are registered DT64 methods whose WHEN guard relalg lowers once into
@@ -44,7 +50,18 @@ lance-graph-codegraph = { path = "../lance-graph-codegraph" }
 lance-graph-xlog = { path = "../lance-graph-xlog" }
 
 [features]
+# The kanban loop: Rubicon phases trigger the resident thoughts, the winner lands.
+cycle = [
+    "dep:lance-graph-planner",
+    "dep:lance-graph-supervisor",
+    "dep:causal-edge",
+    "lance-graph-thought-git/land",
+]
 rig = ["dep:rig", "dep:tokio", "dep:serde", "dep:serde_json", "dep:schemars"]
+
+[[test]]
+name = "cycle"
+required-features = ["cycle"]
 
 [[example]]
 name = "teacher_p2"
@@ -61,3 +78,8 @@ required-features = ["rig"]
 [[example]]
 name = "teacher_p4"
 required-features = ["rig"]
+
+# The root manifest's patch does not reach this standalone crate. Without it,
+# thought-git's git coordinate resolves a second ndarray beside the path one.
+[patch."https://github.com/AdaWorldAPI/ndarray"]
+ndarray = { path = "../../../ndarray" }

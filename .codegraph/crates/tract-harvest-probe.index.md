@@ -189,7 +189,7 @@ Generated from Cargo manifests — extracted relationships only.
 flowchart LR
   n46["lance-graph-contract"]
   n62["lance-graph-onnx"]
-  n108["tract-harvest-probe"]
-  n108 --> n46
-  n108 --> n62
+  n106["tract-harvest-probe"]
+  n106 --> n46
+  n106 --> n62
 ```

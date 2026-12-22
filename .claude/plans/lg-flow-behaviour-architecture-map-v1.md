@@ -99,7 +99,7 @@ are graded separately below.
 
 - VERIFIED-IN-CODE. `HotPlug { consumer, classids: &[u16], covered: &[&str] }`
   (`crates/lance-graph-contract/src/hotplug.rs:54` `pub struct HotPlug`); `CapabilityAuthority` (`:722`); OGAR's
-  `impl CapabilityAuthority for OgarAuthority` (`crates/lance-graph-ogar/src/lib.rs:567` `for OgarAuthority`).
+  `impl CapabilityAuthority for OgarAuthority` (`crates/lance-graph-ogar/src/lib.rs`).
 - VERIFIED-IN-CODE. The erp precedent: test `the_erp_plug_reads_the_storage_class_and_resolves_the_seat`
   (`lance-graph-ogar/src/lib.rs:938`) — `commercial_document` `0x0202` plus the `erp_polyfill` seat
   `0x020C`; its doc says both must read "before the consumer may register its behaviour lens

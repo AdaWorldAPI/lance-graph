@@ -3,8 +3,8 @@ name: lance-graph-flow
 # borrowed bag, microcode via tool use, P4 ThoughtGit overlay).
 # lance-graph-flow is workspace-excluded (own [workspace] root, so the optional
 # Rig git dependency stays out of the main resolution), so no other job builds
-# it. Every dependency is a path crate in this checkout or a git source; no
-# sibling checkout is needed. The `rig` feature is checked and its unit tests
+# it. The planner (feature `cycle`, the kanban loop) needs the ndarray fork
+# beside this checkout. The `rig` feature is checked and its unit tests
 # run; nothing here calls a model, so no API key is needed.
 on:
   push:
@@ -19,6 +19,8 @@ on:
       - crates/foundry-parity-lab/**
       - crates/lance-graph-mask-risc/**
       - crates/lance-graph-relalg/**
+      - crates/lance-graph-planner/**
+      - crates/lance-graph-supervisor/**
       - crates/lance-graph-flow/**
       - .github/workflows/lance-graph-flow.yml
   workflow_dispatch:
@@ -46,6 +48,15 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+      - name: Checkout AdaWorldAPI/ndarray (sibling dependency)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: AdaWorldAPI/ndarray
+          path: ndarray
+          persist-credentials: false
+      # checkout cannot write outside the workspace.
+      - name: Move the sibling beside this repository
+        run: mv ndarray ..
       - name: Setup rust toolchain (pinned by rust-toolchain.toml)
         run: rustup show
       # .cargo/config.toml builds with target-cpu=native and cargo fingerprints
@@ -72,3 +83,7 @@ jobs:
         run: cargo test --manifest-path crates/lance-graph-flow/Cargo.toml
       - name: test (rig)
         run: cargo test --manifest-path crates/lance-graph-flow/Cargo.toml --features rig
+      - name: clippy (cycle)
+        run: cargo clippy --manifest-path crates/lance-graph-flow/Cargo.toml --all-targets --features cycle -- -D warnings
+      - name: test (cycle)
+        run: cargo test --manifest-path crates/lance-graph-flow/Cargo.toml --features cycle

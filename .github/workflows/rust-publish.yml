@@ -90,6 +90,6 @@ jobs:
           # to `crates/lance-graph/Cargo.toml` later is NOT covered here, where
           # `--all-features` would have picked it up for free. Add it in the same PR.
           # See ISS-PUBLISH-FEATURE-LIST-CAN-DRIFT.
-          args: "--features unity-catalog,ndarray-hpc,with-cam-pq,planner,bgz17-codec,tensor-codec,lite-unified"
+          args: "--features unity-catalog,ndarray-hpc,with-cam-pq,planner,bgz17-codec,tensor-codec"
           path: crates/lance-graph
           dry-run: ${{ github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'dry_run') }}

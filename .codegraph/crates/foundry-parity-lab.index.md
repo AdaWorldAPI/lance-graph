@@ -19,7 +19,7 @@ Generated; the code is the truth. See ../index.md.
 ## Depended on by
 
 - rdep cg-beh-probe normal — crates/cg-beh-probe/Cargo.toml:30 CONFIRMED
-- rdep lance-graph-flow dev — crates/lance-graph-flow/Cargo.toml:38 CONFIRMED
+- rdep lance-graph-flow dev — crates/lance-graph-flow/Cargo.toml:44 CONFIRMED
 
 ## Public items
 

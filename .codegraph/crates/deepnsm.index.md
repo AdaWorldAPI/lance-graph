@@ -17,7 +17,7 @@ Generated; the code is the truth. See ../index.md.
 ## Depended on by
 
 - rdep cognitive-shader-driver normal optional — crates/cognitive-shader-driver/Cargo.toml:262 CONFIRMED
-- rdep lance-graph dev — crates/lance-graph/Cargo.toml:177 CONFIRMED
+- rdep lance-graph dev — crates/lance-graph/Cargo.toml:170 CONFIRMED
 - rdep lance-graph-osint normal — crates/lance-graph-osint/Cargo.toml:17 CONFIRMED
 
 ## Public items

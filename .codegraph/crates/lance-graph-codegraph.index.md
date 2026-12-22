@@ -22,7 +22,7 @@ Generated; the code is the truth. See ../index.md.
 
 ## Depended on by
 
-- rdep lance-graph-flow dev — crates/lance-graph-flow/Cargo.toml:43 CONFIRMED
+- rdep lance-graph-flow dev — crates/lance-graph-flow/Cargo.toml:49 CONFIRMED
 
 ## Public items
 

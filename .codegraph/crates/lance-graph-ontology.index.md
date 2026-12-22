@@ -36,7 +36,7 @@ Generated; the code is the truth. See ../index.md.
 - rdep lance-graph-callcenter normal — crates/lance-graph-callcenter/Cargo.toml:19 CONFIRMED
 - rdep lance-graph-consumer-conformance normal — crates/lance-graph-consumer-conformance/Cargo.toml:17 CONFIRMED
 - rdep lance-graph-glove-parity normal — crates/lance-graph-glove-parity/Cargo.toml:16 CONFIRMED
-- rdep lance-graph-ogar normal — crates/lance-graph-ogar/Cargo.toml:96 CONFIRMED
+- rdep lance-graph-ogar normal — crates/lance-graph-ogar/Cargo.toml:80 CONFIRMED
 
 ## Public items
 

@@ -282,7 +282,7 @@ flowchart LR
   n82["lance-graph-xlog"]
   n93["quack-boundary-lab"]
   n94["quack-mult-lab"]
-  n109["virtual-address-lab"]
+  n107["virtual-address-lab"]
   n10 --> n68
   n25 --> n68
   n28 --> n68
@@ -303,5 +303,5 @@ flowchart LR
   n82 --> n68
   n93 --> n68
   n94 --> n68
-  n109 --> n68
+  n107 --> n68
 ```
