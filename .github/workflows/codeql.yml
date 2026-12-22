@@ -48,7 +48,6 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          path: lance-graph
           persist-credentials: false
       - name: Checkout AdaWorldAPI/ndarray (sibling dependency)
         if: matrix.language == 'rust'
@@ -64,26 +63,26 @@ jobs:
           repository: AdaWorldAPI/OGAR
           path: OGAR
           persist-credentials: false
+      # checkout cannot write outside the workspace, and CodeQL builds from the
+      # workspace root, so this repository stays there and the forks move out.
+      - name: Move the siblings beside this repository
+        if: matrix.language == 'rust'
+        run: mv ndarray OGAR ..
       - name: Setup rust toolchain (pinned by rust-toolchain.toml)
         if: matrix.language == 'rust'
-        working-directory: lance-graph
         run: rustup show
       - name: Install protoc (build scripts)
         if: matrix.language == 'rust'
-        working-directory: lance-graph
         run: .github/scripts/install-protoc.sh
       # Fails here, by name, if a sibling is missing again.
       - name: Check that the workspace loads
         if: matrix.language == 'rust'
-        working-directory: lance-graph
         run: cargo metadata --format-version 1 > /dev/null
       - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: ${{ matrix.language }}
           build-mode: none
           queries: security-extended
-          source-root: lance-graph
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: /language:${{ matrix.language }}
-          checkout_path: ${{ github.workspace }}/lance-graph
