@@ -12,6 +12,7 @@
 //! - [`hydrate_provo`] — L2 universal provenance ontology (PROV-O).
 //! - [`hydrate_qudt`] — L2 quantities/units/dimensions (QUDT 2.1).
 //! - [`hydrate_schemaorg`] — L3 commercial-web (schema.org).
+//! - [`hydrate_fma_from`] — anatomy (FMA), from a caller-supplied local file.
 //!
 //! Hydrators that follow this scaffold (remaining bO-* series): SKOS,
 //! FIBO-FND, FIBO-BE, AEC3PO, XBRL GL, IFRS, UBL, ISO 20022, SKR03/SKR04,
@@ -21,6 +22,7 @@
 pub mod dolce;
 pub mod dolce_odoo;
 pub mod fibo;
+pub mod fma;
 pub mod odoo;
 pub mod owl;
 pub mod owltime;
@@ -37,6 +39,7 @@ pub mod zugferd;
 pub use dolce::{hydrate_dolce, hydrate_dolce_from, hydrate_dolce_from_many};
 pub use dolce_odoo::{classify_odoo, DolceCategory};
 pub use fibo::{hydrate_fibo_be, hydrate_fibo_be_from, hydrate_fibo_fnd, hydrate_fibo_fnd_from};
+pub use fma::{fma_iri, hydrate_fma_from};
 pub use odoo::{hydrate_odoo, hydrate_odoo_from};
 pub use owl::{
     ContextBundle, EntityId, HydrateErr, MetaStructureHydrator, OntologySlot, OwlHydrator,
