@@ -30,6 +30,14 @@ fn create_like_expr(expression: &ValueExpression, pattern: &str, case_insensitiv
     })
 }
 
+/// Escape LIKE wildcards so `text` matches literally. `\` is the default escape
+/// of the LIKE kernel.
+fn escape_like(text: &str) -> String {
+    text.replace('\\', r"\\")
+        .replace('%', r"\%")
+        .replace('_', r"\_")
+}
+
 /// Convert BooleanExpression to DataFusion Expr
 pub(crate) fn to_df_boolean_expr(expr: &BooleanExpression) -> Expr {
     use crate::ast::{BooleanExpression as BE, ComparisonOperator as CO};
@@ -90,17 +98,17 @@ pub(crate) fn to_df_boolean_expr(expr: &BooleanExpression) -> Expr {
             substring,
         } => {
             // CONTAINS is equivalent to LIKE '%substring%'
-            let pattern = format!("%{}%", substring);
+            let pattern = format!("%{}%", escape_like(substring));
             create_like_expr(expression, &pattern, false)
         }
         BE::StartsWith { expression, prefix } => {
             // STARTS WITH is equivalent to LIKE 'prefix%'
-            let pattern = format!("{}%", prefix);
+            let pattern = format!("{}%", escape_like(prefix));
             create_like_expr(expression, &pattern, false)
         }
         BE::EndsWith { expression, suffix } => {
             // ENDS WITH is equivalent to LIKE '%suffix'
-            let pattern = format!("%{}", suffix);
+            let pattern = format!("%{}", escape_like(suffix));
             create_like_expr(expression, &pattern, false)
         }
     }
