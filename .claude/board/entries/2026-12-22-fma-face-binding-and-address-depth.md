@@ -5,7 +5,7 @@
 ## What exists
 
 - **`FACE_PARTS`:** ten visible parts, each with its FMAID, its MediaPipe landmarks and the bones it rides on (skull, mandible or both).
-- **`MUSCLES`:** nine muscles with bony origin and insertion as FMAIDs.
+- **`MUSCLES`:** nine muscles, each right and left (18 entries), with bony origin and insertion as FMAIDs of the same side, and the bound part whose points show the muscle.
 - **`SKULL_LANDMARKS`:** 20 points close to bone. Head pose is fitted on these only.
 - **`hydrate_fma_from(path)`:** hydrates a local copy of the official file into the existing FMA slot. The ignored test checks every bound id and label against that file.
 
@@ -56,15 +56,16 @@ Measured over all 104,721 FMA classes. Levels count the root.
 - **Nothing is lost or invented:** on every axis, homes plus nodes equal the stated relations. Three statements are skipped (target is the class itself or not a declared class).
 - **Each axis fits HHTL16:** two bytes name the top, then one child index per level.
 - **Home rule:** the most specific stated target, then the lowest class position. The rule only decides what is the address; the other target stays as a node.
-- **Groups close the gap in the face.** Left mentalis states no home, but is in four groups, and "Musculature of face" has a home: the face. FMA states these groups on the left and right muscle, not on the unsided class that `MUSCLES` binds.
-- **No inheritance from `is_a`.** None of the nine bound parts and muscles without a home has an `is_a` ancestor that states one. An empty home stays empty.
+- **Groups close the gap in the face.** Left mentalis states no home, but is in four groups, and "Musculature of face" has a home: the face. FMA states most of these groups on the left and right muscle, so `MUSCLES` binds those: all 18 are in at least two groups. On the unsided classes, four of the nine muscles had none.
+- **No inheritance from `is_a`.** Before the muscles were bound per side, nine bound parts and muscles had no home; none of them has an `is_a` ancestor that states one. An empty home stays empty.
 
 ## OPEN
 
 - **No address is stored or minted.** Child order here is IRI order in release 5.1.0, so a new release moves bytes. A mint needs a frozen order. The 16-level rail is an opt-in format, not ABI.
 - **FMA's licence is not settled:** the file states none, OBO Foundry says CUSTOM, Bioregistry says CC-BY-4.0, and `.claude/specs/pr-d-1-fma-owl-hydrator.md` says Apache-2.0 without a source that confirms it. No extract is committed.
 - 56,170 classes state no home and no group. The corners of the mouth are among them.
-- `MUSCLES` binds unsided classes; the groups are on the sided ones. Binding left and right separately would connect them.
+- **Lips and chin are still one part each** in `FACE_PARTS`, so a one-sided lip muscle moves the whole part. Matching motion per side needs their landmarks split; not measured.
+- Which part shows a muscle (`Muscle::moves`) is a reading, not a source. FMA places the modiolus in the cheek; the table uses the corner of the mouth beside it.
 - Supply, attachment and joint relations (`nerve_supply_of`, `attaches_to`, `articulates_with`) are many-to-many too and are not read yet.
 - `modules/fma/manifest.yaml` still has no entity types.
 - From visible motion to the muscle that causes it is an inference the table does not make.

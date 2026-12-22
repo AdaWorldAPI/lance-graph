@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use lance_graph_contract::manifest::OGIT;
 use lance_graph_contract::rail_geometry::RAIL_PAIR_LEVELS;
 use lance_graph_ontology::fma_face::{
-    CERVICAL_SPINE, FACE_PARTS, HEAD_JOINT, JAW_JOINT, MANDIBLE, MUSCLES, SKULL,
+    Side, CERVICAL_SPINE, FACE_PARTS, HEAD_JOINT, JAW_JOINT, MANDIBLE, MUSCLES, SKULL,
 };
 use lance_graph_ontology::fma_relations::{FmaRelations, HomeAxis, Via};
 use lance_graph_ontology::{fma_iri, hydrate_fma_from, OntologyRegistry};
@@ -65,8 +65,31 @@ fn every_bound_class_is_the_fma_class_it_names() {
     named(CERVICAL_SPINE, "Cervical vertebral column");
     for m in &MUSCLES {
         named(m.fmaid, m.label);
+        assert_eq!(
+            parent.get(&fma_iri(m.fmaid)),
+            Some(&fma_iri(m.unsided)),
+            "{}",
+            m.label
+        );
+        let (same, other) = match m.side {
+            Side::Right => ("right", "left"),
+            Side::Left => ("left", "right"),
+        };
+        assert!(m.label.to_lowercase().starts_with(same), "{}", m.label);
         for id in m.origins.iter().chain(m.insertions) {
-            assert!(label.contains_key(&fma_iri(*id)), "{}: {id}", m.label);
+            let name = label.get(&fma_iri(*id)).expect("declared").to_lowercase();
+            let says = |side| name.split(' ').any(|w| w == side);
+            assert!(!says(other), "{} -> {name}", m.label);
+            // Where FMA has the class of the muscle's side, it is the one bound.
+            assert!(
+                says(same)
+                    || !parent.iter().any(|(c, up)| *up == fma_iri(*id)
+                        && label
+                            .get(c)
+                            .is_some_and(|l| l.to_lowercase().starts_with(same))),
+                "{} -> {name} has a {same} class",
+                m.label
+            );
         }
     }
     for p in &FACE_PARTS {
@@ -272,6 +295,7 @@ fn belonging_is_one_home_per_axis_and_groups_are_membership_nodes() {
     assert_eq!(stated, [27_669, 21_518, 7_037, 1_138]);
     assert_eq!(r.skipped, 3);
 
+    let mut ungrouped = 0;
     let class = |fmaid: u32| r.position(&fma_iri(fmaid)).expect("declared");
     let groups_of = |c: u32| -> BTreeSet<u32> {
         (0..r.nodes.len())
@@ -279,6 +303,13 @@ fn belonging_is_one_home_per_axis_and_groups_are_membership_nodes() {
             .map(|i| r.nodes.group[i])
             .collect()
     };
+    for m in &MUSCLES {
+        let (sided, both) = (groups_of(class(m.fmaid)), groups_of(class(m.unsided)));
+        assert!(sided.len() >= 2, "{}: {} groups", m.label, sided.len());
+        ungrouped += usize::from(both.is_empty());
+    }
+    // Unsided, eight of these 18 bindings had no group.
+    assert_eq!(ungrouped, 8);
     // Body part: posterior part of leg (the calf) > leg > free lower limb.
     assert_eq!(r.home(HomeAxis::Region, class(24984)), Some(class(24979)));
     assert_eq!(r.home(HomeAxis::Region, class(24979)), Some(class(24879)));

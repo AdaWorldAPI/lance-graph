@@ -20,8 +20,14 @@
 //! Uberon (release 2026-11-05, CC BY 3.0) through its FMA cross-references.
 //! The eyebrow muscles (frontalis, corrugator supercilii, procerus) are missing
 //! because neither source gives them a bony origin.
-//! Which bone a part rides on ([`FacePart::rides`]) is this module's own
-//! reading of those edges.
+//! Uberon has one class for both sides; the sided bones and insertions are the
+//! FMA classes of the muscle's own side. The frontal bone, the sphenoid, the
+//! mandible and the skin of the upper lip have no sided class of that kind.
+//!
+//! Two fields are this module's own reading, not a statement of either source:
+//! which bone a part rides on ([`FacePart::rides`]), and which bound part shows
+//! a muscle ([`Muscle::moves`]). For the muscles that end in the modiolus that
+//! is the corner of the mouth beside it; FMA puts the modiolus in the cheek.
 //!
 //! Landmark indices are MediaPipe Face Landmarker's 478-point mesh. Left and
 //! right are the subject's, in both sources.
@@ -65,26 +71,57 @@ pub struct FacePart {
     pub rides: &'static [u32],
 }
 
-/// One muscle: the bones it starts at and the FMA classes it pulls.
+/// The subject's side.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Muscle {
-    pub label: &'static str,
-    pub fmaid: u32,
-    pub origins: &'static [u32],
-    pub insertions: &'static [u32],
+pub enum Side {
+    Right,
+    Left,
 }
 
-const MAXILLA: u32 = 9711;
-const ZYGOMATIC: u32 = 52747;
+/// One muscle of one side: the bones it starts at and the FMA classes it ends
+/// in. Paired bones and insertions are the ones of the same side.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Muscle {
+    pub side: Side,
+    pub label: &'static str,
+    pub fmaid: u32,
+    /// The class of both sides, which this one is a subclass of.
+    pub unsided: u32,
+    pub origins: &'static [u32],
+    pub insertions: &'static [u32],
+    /// The [`FACE_PARTS`] entry whose points show this muscle (its FMAID).
+    /// For a lip or the chin that is the whole part, not its side.
+    pub moves: u32,
+}
+
 const FRONTAL: u32 = 52734;
-const LACRIMAL: u32 = 52741;
 const SPHENOID: u32 = 52736;
-const MODIOLUS: u32 = 46837;
-const TARSAL_PLATE: u32 = 59086;
 const SKIN_OF_UPPER_LIP: u32 = 24765;
 const UPPER_LIP: u32 = 59817;
 const LOWER_LIP: u32 = 59818;
 const CHIN: u32 = 46495;
+const RIGHT_UPPER_EYELID: u32 = 54440;
+const LEFT_UPPER_EYELID: u32 = 54441;
+const RIGHT_ANGLE_OF_MOUTH: u32 = 319_532;
+const LEFT_ANGLE_OF_MOUTH: u32 = 319_534;
+
+const RIGHT_MAXILLA: u32 = 53649;
+const LEFT_MAXILLA: u32 = 53650;
+const RIGHT_ZYGOMATIC: u32 = 52892;
+const LEFT_ZYGOMATIC: u32 = 52893;
+const RIGHT_LACRIMAL: u32 = 53645;
+const LEFT_LACRIMAL: u32 = 53646;
+const RIGHT_MODIOLUS: u32 = 55602;
+const LEFT_MODIOLUS: u32 = 55603;
+/// Tarsal plates of the upper and the lower eyelid.
+const RIGHT_TARSAL_PLATES: [u32; 2] = [59091, 59089];
+const LEFT_TARSAL_PLATES: [u32; 2] = [59092, 59090];
+const RIGHT_OF_UPPER_LIP: u32 = 224_400;
+const LEFT_OF_UPPER_LIP: u32 = 224_402;
+const RIGHT_OF_LOWER_LIP: u32 = 236_978;
+const LEFT_OF_LOWER_LIP: u32 = 236_980;
+const RIGHT_OF_CHIN: u32 = 225_806;
+const LEFT_OF_CHIN: u32 = 225_808;
 
 /// The ten parts measured against the vectors.
 pub const FACE_PARTS: [FacePart; 10] = [
@@ -102,13 +139,13 @@ pub const FACE_PARTS: [FacePart; 10] = [
     },
     FacePart {
         label: "Right upper eyelid",
-        fmaid: 54440,
+        fmaid: RIGHT_UPPER_EYELID,
         landmarks: &[159, 158, 160, 157, 161],
         rides: &[SKULL],
     },
     FacePart {
         label: "Left upper eyelid",
-        fmaid: 54441,
+        fmaid: LEFT_UPPER_EYELID,
         landmarks: &[386, 385, 387, 384, 388],
         rides: &[SKULL],
     },
@@ -126,13 +163,13 @@ pub const FACE_PARTS: [FacePart; 10] = [
     },
     FacePart {
         label: "Right angle of mouth",
-        fmaid: 319_532,
+        fmaid: RIGHT_ANGLE_OF_MOUTH,
         landmarks: &[61, 76, 62, 78, 146, 185],
         rides: &[SKULL, MANDIBLE],
     },
     FacePart {
         label: "Left angle of mouth",
-        fmaid: 319_534,
+        fmaid: LEFT_ANGLE_OF_MOUTH,
         landmarks: &[291, 306, 292, 308, 375, 409],
         rides: &[SKULL, MANDIBLE],
     },
@@ -150,62 +187,170 @@ pub const FACE_PARTS: [FacePart; 10] = [
     },
 ];
 
-/// Muscles that start on bone and pull a bound part or the tissue next to it.
-/// A selection, not every facial muscle.
-pub const MUSCLES: [Muscle; 9] = [
+/// Nine muscles that start on bone and pull a bound part or the tissue next to
+/// it, each on the right and on the left. A selection, not every facial muscle.
+pub const MUSCLES: [Muscle; 18] = [
     Muscle {
-        label: "Orbicularis oculi",
-        fmaid: 46779,
-        origins: &[FRONTAL, LACRIMAL],
-        insertions: &[TARSAL_PLATE],
+        side: Side::Right,
+        label: "Right orbicularis oculi",
+        fmaid: 46792,
+        unsided: 46779,
+        origins: &[FRONTAL, RIGHT_LACRIMAL],
+        insertions: &RIGHT_TARSAL_PLATES,
+        moves: RIGHT_UPPER_EYELID,
     },
     Muscle {
-        label: "Levator palpebrae superioris",
-        fmaid: 49041,
+        side: Side::Left,
+        label: "Left orbicularis oculi",
+        fmaid: 46793,
+        unsided: 46779,
+        origins: &[FRONTAL, LEFT_LACRIMAL],
+        insertions: &LEFT_TARSAL_PLATES,
+        moves: LEFT_UPPER_EYELID,
+    },
+    Muscle {
+        side: Side::Right,
+        label: "Right levator palpebrae superioris",
+        fmaid: 49048,
+        unsided: 49041,
         origins: &[SPHENOID],
-        insertions: &[TARSAL_PLATE],
+        insertions: &[RIGHT_TARSAL_PLATES[0]],
+        moves: RIGHT_UPPER_EYELID,
     },
     Muscle {
-        label: "Levator labii superioris alaeque nasi",
-        fmaid: 46802,
-        origins: &[MAXILLA],
-        insertions: &[UPPER_LIP],
+        side: Side::Left,
+        label: "Left levator palpebrae superioris",
+        fmaid: 49049,
+        unsided: 49041,
+        origins: &[SPHENOID],
+        insertions: &[LEFT_TARSAL_PLATES[0]],
+        moves: LEFT_UPPER_EYELID,
     },
     Muscle {
-        label: "Zygomaticus minor",
-        fmaid: 46811,
-        origins: &[ZYGOMATIC],
+        side: Side::Right,
+        label: "Right levator labii superioris alaeque nasi",
+        fmaid: 46803,
+        unsided: 46802,
+        origins: &[RIGHT_MAXILLA],
+        insertions: &[RIGHT_OF_UPPER_LIP],
+        moves: UPPER_LIP,
+    },
+    Muscle {
+        side: Side::Left,
+        label: "Left levator labii superioris alaeque nasi",
+        fmaid: 46804,
+        unsided: 46802,
+        origins: &[LEFT_MAXILLA],
+        insertions: &[LEFT_OF_UPPER_LIP],
+        moves: UPPER_LIP,
+    },
+    Muscle {
+        side: Side::Right,
+        label: "Right zygomaticus minor",
+        fmaid: 46814,
+        unsided: 46811,
+        origins: &[RIGHT_ZYGOMATIC],
         insertions: &[SKIN_OF_UPPER_LIP],
+        moves: UPPER_LIP,
     },
     Muscle {
-        label: "Zygomaticus major",
-        fmaid: 46810,
-        origins: &[ZYGOMATIC],
-        insertions: &[MODIOLUS],
+        side: Side::Left,
+        label: "Left zygomaticus minor",
+        fmaid: 46815,
+        unsided: 46811,
+        origins: &[LEFT_ZYGOMATIC],
+        insertions: &[SKIN_OF_UPPER_LIP],
+        moves: UPPER_LIP,
     },
     Muscle {
-        label: "Levator anguli oris",
-        fmaid: 46822,
-        origins: &[MAXILLA],
-        insertions: &[MODIOLUS],
+        side: Side::Right,
+        label: "Right zygomaticus major",
+        fmaid: 46812,
+        unsided: 46810,
+        origins: &[RIGHT_ZYGOMATIC],
+        insertions: &[RIGHT_MODIOLUS],
+        moves: RIGHT_ANGLE_OF_MOUTH,
     },
     Muscle {
-        label: "Depressor anguli oris",
-        fmaid: 46828,
+        side: Side::Left,
+        label: "Left zygomaticus major",
+        fmaid: 46813,
+        unsided: 46810,
+        origins: &[LEFT_ZYGOMATIC],
+        insertions: &[LEFT_MODIOLUS],
+        moves: LEFT_ANGLE_OF_MOUTH,
+    },
+    Muscle {
+        side: Side::Right,
+        label: "Right levator anguli oris",
+        fmaid: 46823,
+        unsided: 46822,
+        origins: &[RIGHT_MAXILLA],
+        insertions: &[RIGHT_MODIOLUS],
+        moves: RIGHT_ANGLE_OF_MOUTH,
+    },
+    Muscle {
+        side: Side::Left,
+        label: "Left levator anguli oris",
+        fmaid: 46824,
+        unsided: 46822,
+        origins: &[LEFT_MAXILLA],
+        insertions: &[LEFT_MODIOLUS],
+        moves: LEFT_ANGLE_OF_MOUTH,
+    },
+    Muscle {
+        side: Side::Right,
+        label: "Right depressor anguli oris",
+        fmaid: 46829,
+        unsided: 46828,
         origins: &[MANDIBLE],
-        insertions: &[MODIOLUS],
+        insertions: &[RIGHT_MODIOLUS],
+        moves: RIGHT_ANGLE_OF_MOUTH,
     },
     Muscle {
-        label: "Depressor labii inferioris",
-        fmaid: 46816,
+        side: Side::Left,
+        label: "Left depressor anguli oris",
+        fmaid: 46830,
+        unsided: 46828,
         origins: &[MANDIBLE],
-        insertions: &[LOWER_LIP],
+        insertions: &[LEFT_MODIOLUS],
+        moves: LEFT_ANGLE_OF_MOUTH,
     },
     Muscle {
-        label: "Mentalis",
-        fmaid: 46825,
+        side: Side::Right,
+        label: "Right depressor labii inferioris",
+        fmaid: 46817,
+        unsided: 46816,
         origins: &[MANDIBLE],
-        insertions: &[CHIN],
+        insertions: &[RIGHT_OF_LOWER_LIP],
+        moves: LOWER_LIP,
+    },
+    Muscle {
+        side: Side::Left,
+        label: "Left depressor labii inferioris",
+        fmaid: 46818,
+        unsided: 46816,
+        origins: &[MANDIBLE],
+        insertions: &[LEFT_OF_LOWER_LIP],
+        moves: LOWER_LIP,
+    },
+    Muscle {
+        side: Side::Right,
+        label: "Right mentalis",
+        fmaid: 46826,
+        unsided: 46825,
+        origins: &[MANDIBLE],
+        insertions: &[RIGHT_OF_CHIN],
+        moves: CHIN,
+    },
+    Muscle {
+        side: Side::Left,
+        label: "Left mentalis",
+        fmaid: 46827,
+        unsided: 46825,
+        origins: &[MANDIBLE],
+        insertions: &[LEFT_OF_CHIN],
+        moves: CHIN,
     },
 ];
 
@@ -248,16 +393,37 @@ mod tests {
     }
 
     #[test]
-    fn jaw_muscles_pull_only_parts_that_ride_on_the_jaw() {
+    fn jaw_muscles_move_only_parts_that_ride_on_the_jaw() {
         for m in &MUSCLES {
-            for part in FACE_PARTS
+            let part = FACE_PARTS
                 .iter()
-                .filter(|p| m.insertions.contains(&p.fmaid))
-            {
-                let bone = if m.on_jaw() { MANDIBLE } else { SKULL };
-                assert!(part.rides.contains(&bone), "{} -> {}", m.label, part.label);
-            }
+                .find(|p| p.fmaid == m.moves)
+                .expect("a bound part");
+            let bone = if m.on_jaw() { MANDIBLE } else { SKULL };
+            assert!(part.rides.contains(&bone), "{} -> {}", m.label, part.label);
         }
-        assert_eq!(MUSCLES.iter().filter(|m| m.on_jaw()).count(), 3);
+        assert_eq!(MUSCLES.iter().filter(|m| m.on_jaw()).count(), 6);
+    }
+
+    #[test]
+    fn every_muscle_is_bound_once_per_side_and_never_moves_the_other_side() {
+        let ids: BTreeSet<u32> = MUSCLES.iter().map(|m| m.fmaid).collect();
+        assert_eq!(ids.len(), MUSCLES.len());
+        for m in &MUSCLES {
+            let twin = MUSCLES
+                .iter()
+                .filter(|t| t.unsided == m.unsided && t.side != m.side)
+                .count();
+            assert_eq!(twin, 1, "{}", m.label);
+            let part = FACE_PARTS
+                .iter()
+                .find(|p| p.fmaid == m.moves)
+                .expect("bound");
+            let other = match m.side {
+                Side::Right => "Left",
+                Side::Left => "Right",
+            };
+            assert!(!part.label.starts_with(other), "{}", m.label);
+        }
     }
 }
