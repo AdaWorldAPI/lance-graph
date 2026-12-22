@@ -1,6 +1,6 @@
 # lance-graph — Railway compile-test image (target-cpu=native, the build host)
 # Verifies the workspace builds cleanly (core + bgz17 + planner + contract)
-# Requires Rust 1.99.0 (LazyLock, modern std APIs)
+# Requires Rust 1.100.1 (LazyLock, modern std APIs)
 #
 # CPU detection & SIMD dispatch documentation: see Dockerfile.md
 # Dockerfile.avx512 is the canonical deploy file (sapphirerapids). This image
@@ -11,7 +11,7 @@
 # Build: docker build -t lance-graph-test .
 # Run:   docker run --rm lance-graph-test
 
-FROM debian:bookworm-slim AS builder
+FROM rust:1.100.1-bookworm@sha256:ee8a3230f0354f37138a93947f3e75893448215e160623e125340aa2da114b1d AS builder
 
 # System deps for arrow/lance/protobuf
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -19,13 +19,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     protobuf-compiler cmake \
     && rm -rf /var/lib/apt/lists/*
 
-# Install Rust 1.99.0 via rustup
-ENV RUSTUP_HOME=/usr/local/rustup \
-    CARGO_HOME=/usr/local/cargo \
-    PATH=/usr/local/cargo/bin:$PATH
-RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
-    sh -s -- -y --default-toolchain 1.99.0 --profile minimal \
-    && rustc --version | grep -q "1.99.0"
+# Rust 1.100.1 comes from the digest-pinned base image.
+RUN rustc --version | grep -q "1.100.1"
 
 # lance-graph path-deps two sibling repos: ndarray (`../ndarray` from the
 # workspace root, `../../../ndarray` from a crate) and OGAR. With the
@@ -79,6 +74,6 @@ RUN cargo test --release \
     2>&1 && echo "=== WORKSPACE TESTS OK ==="
 
 # Minimal runtime image
-FROM debian:bookworm-slim
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
-CMD ["echo", "lance-graph build verified — Rust 1.99.0"]
+CMD ["echo", "lance-graph build verified — Rust 1.100.1"]

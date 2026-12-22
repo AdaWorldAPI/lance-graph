@@ -83,9 +83,7 @@ fn load_abs_samples(path: &str) -> Vec<i32> {
     let ch = u16::from_le_bytes([bytes[22], bytes[23]]);
     assert_eq!((bits, ch), (16, 1), "{path}: expected 16-bit mono PCM");
     bytes[WAV_HEADER..]
-        .as_chunks::<2>()
-        .0
-        .iter()
+        .chunks_exact(2)
         .map(|c| (i16::from_le_bytes([c[0], c[1]]) as i32).abs())
         .collect()
 }

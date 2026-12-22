@@ -52,7 +52,7 @@ jobs:
       # On `pull_request` this is the PR's merge commit (the PR head merged
       # into its base), never plain `main`. Depth 2 so the merge commit's
       # first parent, the base, is available to diff against.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
           path: lance-graph
@@ -74,21 +74,21 @@ jobs:
           fi
       - name: Checkout AdaWorldAPI/lance-graph-java (default branch head)
         if: steps.changes.outputs.relevant == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
           repository: AdaWorldAPI/lance-graph-java
           path: lance-graph-java
       - name: Checkout AdaWorldAPI/ndarray (default branch head)
         if: steps.changes.outputs.relevant == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
           repository: AdaWorldAPI/ndarray
           path: ndarray
       - name: Checkout AdaWorldAPI/OGAR (default branch head)
         if: steps.changes.outputs.relevant == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
           repository: AdaWorldAPI/OGAR
@@ -100,7 +100,7 @@ jobs:
       # discard one set elsewhere. `-D warnings` is kept because that is what
       # turns lance-graph-java's own CI red.
       - if: steps.changes.outputs.relevant == 'true'
-        uses: actions-rust-lang/setup-rust-toolchain@v1
+        uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1.17.0
         with:
           rust-src-dir: lance-graph-java/native/lgj-abi
           rustflags: -D warnings -Ctarget-cpu=x86-64-v3

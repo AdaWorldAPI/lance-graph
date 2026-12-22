@@ -331,7 +331,7 @@ fn main() {
     let mut lane_acc = 0u64;
     for s in 0..SUB {
         let col = &soa[s * N_DB..(s + 1) * N_DB];
-        for chunk in col.as_chunks::<64>().0 {
+        for chunk in col.chunks_exact(64) {
             lane_acc += u64::from(U8x64::from_slice(chunk).reduce_sum());
         }
     }

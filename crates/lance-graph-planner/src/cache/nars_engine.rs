@@ -1410,7 +1410,7 @@ mod tests {
         );
         // Two independent witnesses both saying 200 revise to ~200, never 156.
         assert!(
-            (199..=201).contains(&f_rev),
+            f_rev >= 199 && f_rev <= 201,
             "agreeing witnesses must preserve frequency, got {f_rev}"
         );
     }

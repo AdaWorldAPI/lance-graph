@@ -159,21 +159,17 @@ fn filters(seed: u64, count: usize) -> Vec<MetaFilter> {
     let mut r = Rng(seed);
     (0..count)
         .map(|_| MetaFilter {
-            thinking_mask: if r.next().is_multiple_of(3) {
-                0
-            } else {
-                r.next()
-            },
+            thinking_mask: if r.next() % 3 == 0 { 0 } else { r.next() },
             // Full `u8` domain: the field is 4 bits, so bounds >= 16 must
             // reject every row (Codex review, PR #1405).
-            awareness_min: if r.next().is_multiple_of(4) {
+            awareness_min: if r.next() % 4 == 0 {
                 r.next() as u8
             } else {
                 (r.next() % 16) as u8
             },
             nars_f_min: (r.next() % 256) as u8,
             nars_c_min: (r.next() % 256) as u8,
-            free_e_max: if r.next().is_multiple_of(4) {
+            free_e_max: if r.next() % 4 == 0 {
                 r.next() as u8
             } else {
                 (r.next() % 64) as u8

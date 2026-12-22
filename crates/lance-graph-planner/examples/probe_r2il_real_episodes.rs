@@ -45,7 +45,7 @@
 //!   ("real top-1 occurrence count > shuffled") was REFUTED on the real data (380 vs
 //!   387) — top-1 count is maximized by the monotone (copy,copy,copy) runs the shuffle
 //!   CREATES. The gate now asserts the measured structure: real streams collapse into
-//!   \>2x fewer distinct trigram types than shuffle, with higher top-10 occupancy, and
+//!   >2x fewer distinct trigram types than shuffle, with higher top-10 occupancy, and
 //!   the shuffle's top type is pinned to the predicted monotone-run artifact. The
 //!   refutation is recorded in place, not adjusted away.
 //! - **E4 FRONTIER ON REAL EPISODES** — the shipped loop (`TruthValue::revise` +
@@ -126,11 +126,9 @@ struct Episode {
     ins: BTreeMap<String, Vec<u64>>,
 }
 
-type OpOrder = BTreeMap<(String, String), Vec<(u64, String, String)>>;
-
 fn episodes(rows: &[Row]) -> BTreeMap<(String, String), Episode> {
     let mut map: BTreeMap<(String, String), Episode> = BTreeMap::new();
-    let mut op_order: OpOrder = BTreeMap::new();
+    let mut op_order: BTreeMap<(String, String), Vec<(u64, String, String)>> = BTreeMap::new();
     for r in rows {
         let key = (r.binary.clone(), r.function.clone());
         let ep = map.entry(key.clone()).or_insert_with(|| Episode {
