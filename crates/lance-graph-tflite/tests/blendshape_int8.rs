@@ -18,10 +18,12 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use lance_graph_onnx::compare::{compare9, identity_table};
 use lance_graph_tflite::certify::{certify_sites, plan};
 use lance_graph_tflite::exec::{Prepared, Reference};
 use lance_graph_tflite::fixtures::{load_stratum, strata_dirs};
-use lance_graph_tflite::kernels::{Config, Rounding};
+use lance_graph_tflite::kernels::{q1, Config, Rounding};
+use lance_graph_tflite::landmarks::{FixedRadius, Landmarks};
 use lance_graph_tflite::lanes::{Lane, LaneHook};
 use lance_graph_tflite::model::{decode, Builtin};
 use lance_graph_tflite::value::{Data, Value};
@@ -223,4 +225,90 @@ fn the_67_input_corpus_resident_lane_equals_the_reference_lane() {
     );
     assert_eq!(same_lanes, 67 * 52);
     assert!(equal_ref < 67 * 52);
+}
+
+fn f32s(p: &Path) -> Vec<f32> {
+    std::fs::read(p)
+        .expect("corpus file")
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|c| f32::from_le_bytes(*c))
+        .collect()
+}
+
+/// Face size against accuracy, on the corpus's 34 rows outside the export's
+/// calibration set (0..33). The oracle is LiteRT's float output, which ignores
+/// face size. Streamed at the calibration radius the scores hold at every size;
+/// quantized as they are, large faces collapse, so the size loss is real here.
+#[test]
+#[ignore = "needs fixtures/blendshape_int8 and fixtures/blendshape_v2"]
+fn streamed_landmarks_hold_their_accuracy_at_every_face_size() {
+    // The export was calibrated at radius 73.97..75.07 px on a 0..502 px input.
+    const AT: FixedRadius = FixedRadius {
+        radius: 74.5,
+        centroid: [250.0; 2],
+    };
+    let bytes = std::fs::read(root().join("model.tflite")).expect("model");
+    let model = decode(&bytes).expect("decode");
+    let p = Prepared::new(&model, CFG).expect("prepare");
+    let g = &model.subgraphs[0];
+    let qin = q1(&g.tensors[g.inputs[0] as usize]).expect("input grid");
+    let qout = q1(&g.tensors[g.outputs[0] as usize]).expect("output grid");
+    let v2 = root().with_file_name("blendshape_v2");
+    let x = f32s(&v2.join("inputs_67x146x2.f32"));
+    let want = f32s(&v2.join("litert_67x52.f32"));
+    let table = identity_table();
+    let score = |v: Value, i: usize| {
+        let outs = p.infer(vec![v], &mut Reference).expect("run");
+        let y: Vec<f64> = outs[0]
+            .i8()
+            .expect("i8")
+            .iter()
+            .map(|&c| f64::from(qout.0) * f64::from(i32::from(c) - qout.1))
+            .collect();
+        let w: Vec<f64> = want[i * 52..(i + 1) * 52]
+            .iter()
+            .map(|&s| s.into())
+            .collect();
+        compare9(&y, &w, &table).pearson
+    };
+    let mut direct_at = Vec::new();
+    for radius in [30.0, 75.0, 120.0] {
+        let (mut streamed, mut direct) = (0.0, 0.0);
+        for i in 33..67 {
+            // The test makes the differently sized face; the API never copies one.
+            let row = &x[i * 292..(i + 1) * 292];
+            let f = Landmarks::packed(row).expect("row").frame().expect("face");
+            let sized: Vec<f32> = row
+                .iter()
+                .enumerate()
+                .map(|(k, &v)| {
+                    ((f64::from(v) - f.centroid[k & 1]) * radius / f.radius + 250.0) as f32
+                })
+                .collect();
+            let (v, placed) = p
+                .landmark_input(Landmarks::packed(&sized).expect("row"), AT)
+                .expect("input");
+            assert_eq!(placed.saturated, 0);
+            assert!((placed.frame.radius - radius).abs() < 1e-3);
+            streamed += score(v, i) / 34.0;
+            let codes = sized
+                .iter()
+                .map(|&v| ((v / qin.0).round() + qin.1 as f32).clamp(-128.0, 127.0) as i8)
+                .collect();
+            let v = Value {
+                shape: vec![1, 146, 2],
+                data: Data::I8(codes),
+            };
+            direct += score(v, i) / 34.0;
+        }
+        println!("radius {radius:>5}: mean Pearson streamed {streamed:.4}, as is {direct:.4}");
+        assert!(streamed > 0.99, "radius {radius}: {streamed}");
+        direct_at.push(direct);
+    }
+    assert!(
+        direct_at[2] < 0.9,
+        "unnormalised large faces: {direct_at:?}"
+    );
 }
