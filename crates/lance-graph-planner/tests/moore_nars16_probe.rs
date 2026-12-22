@@ -598,7 +598,7 @@ fn the_equivalence_is_observational_not_bitwise() {
 // ─── E: Direction, three ways ───────────────────────────────────────────
 
 /// 1. Slot geometry: the eight lanes denote eight distinct neighbours, and
-/// reading a lane through a rotated slot table changes its direction.
+///    reading a lane through a rotated slot table changes its direction.
 #[test]
 fn slot_rotation_changes_the_geometric_direction() {
     let lane = MooreNars16::new(0, 0, 0, false, 0);
@@ -614,7 +614,7 @@ fn slot_rotation_changes_the_geometric_direction() {
 }
 
 /// 2. Polarity flips the directed relation (from/to swap) without changing
-/// the slot, and without changing plasticity semantics.
+///    the slot, and without changing plasticity semantics.
 #[test]
 fn polarity_reverses_the_relation_and_leaves_plasticity_alone() {
     let t = compose_tables();

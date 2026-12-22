@@ -1234,7 +1234,6 @@ mod tests {
         let mut planes = [[0u64; 64]; 8];
         // Indexes TWO plane rows (0 and 2) at position i plus i+1 arithmetic;
         // an iterator over one row cannot express that.
-        #[expect(clippy::needless_range_loop)]
         for i in 0..4 {
             if i + 1 < 4 {
                 planes[0][i] |= 1u64 << (i + 1);
