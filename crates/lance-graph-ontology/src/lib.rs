@@ -41,6 +41,7 @@ pub mod bridges;
 pub mod class_resolver;
 pub mod error;
 pub mod fma_face;
+pub mod fma_relations;
 pub mod foundry_map;
 pub mod hydrators;
 pub mod namespace;

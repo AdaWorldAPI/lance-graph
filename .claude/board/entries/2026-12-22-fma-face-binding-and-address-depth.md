@@ -1,6 +1,6 @@
 # Built: facial parts bound to FMA classes; the whole of FMA fits a 16-byte `is_a` rail once five levels are folded
 
-**Date:** 2026-12-22 · **Status:** TEST-PINNED (`crates/lance-graph-ontology/src/fma_face.rs`, `src/hydrators/fma.rs`, `tests/fma_face_binding.rs`); depth MEASURED on `fma.owl` 5.1.0 · **Coordination:** EXO-631 · **Used by:** the motion-vector probe in PR #2457.
+**Date:** 2026-12-22 · **Status:** TEST-PINNED (`crates/lance-graph-ontology/src/fma_face.rs`, `src/fma_relations.rs`, `src/hydrators/fma.rs`, `tests/fma_face_binding.rs`); depth MEASURED on `fma.owl` 5.1.0 · **Coordination:** EXO-631 · **Used by:** the motion-vector probe in PR #2457.
 
 ## What exists
 
@@ -23,7 +23,7 @@ Measured over all 104,721 FMA classes. Levels count the root.
 | slab with continuation | 24 | 100 % (deepest: 24) | 100 % |
 
 - One byte per level is enough: the largest fan-out is 226 for `is_a` and 100 for `part_of`; a slot byte holds 255.
-- `is_a` is a tree (one parent per class). `part_of` is not: 7,044 of 40,283 classes have more than one parent, so a rail needs a rule for the primary one.
+- `is_a` is a tree (one parent per class). `part_of` is not: 7,044 of 40,283 classes have more than one parent, counting regional and constitutional together (split below).
 - The bound parts sit at 10 to 12 `is_a` levels: too deep for six, fine for sixteen.
 - The image side fits the same address: a 1280×720 frame is 160×90 cells of 8 px, inside one 256×256 `Morton8x8` tile. A 3840×2160 frame needs 16 px cells.
 
@@ -39,16 +39,32 @@ Measured over all 104,721 FMA classes. Levels count the root.
 - The ten face parts shrink from 10–12 levels to 6–8 bytes. Upper and lower lip differ in the last byte only.
 - Cost: across a fold, ancestry is no longer a byte prefix. It needs the byte-0 table (235 entries), also between the deep subtree and its parents.
 
-**`part_of` rail: the depth fits, the data has gaps.** Measured in a scratch script, not pinned.
+**`part_of` rail: superseded by the split below.** An earlier version of this entry measured one mixed rail (regional and constitutional together), counted 7,044 classes with several parents, and suggested filling gaps from an `is_a` ancestor. About half of them (at least 3,430) have one parent per relation and only looked double because two kinds of belonging shared one axis. And the gaps in the face have no ancestor to fill them from.
 
-- 12 levels at most, fan-out up to 99 below the top.
-- FMA has 3,473 wholes with no further whole above them, too many for one byte. The first level needs two bytes, which still fits (13 of 16).
-- Only 38.5 % of the classes state their own `part_of`. Another 19.9 % could take it from an `is_a` ancestor; 41.6 % have none. The corners of the mouth and most facial muscles are in the last two groups.
-- 7,044 classes have several parents. The script took the shortest way to a whole, then regional before constitutional, then the lowest FMAID. That rule is a placeholder.
+## Belonging: one home per axis, groups as many-to-many nodes
+
+`src/fma_relations.rs`, pinned on the full file by `belonging_is_one_home_per_axis_and_groups_are_membership_nodes`. Same rule as `probe_multi_group_membership`: an object has one home, membership is a relation of its own, a group is an object.
+
+| axis | FMA relation | classes with a home | further targets, kept as nodes | tops | longest rail |
+|---|---|---|---|---|---|
+| Region (body part) | `regional_part_of` | 24,852 | 2,817 | 3,598 | 12 bytes |
+| Constitution (tissue in its whole) | `constitutional_part_of` | 19,455 | 2,063 | 4,414 | 11 |
+| Branch (artery, nerve) | `branch_of` | 6,689 | 348 | 413 | 11 |
+| Tributary (vein into vein) | `tributary_of` | 1,064 | 74 | 42 | 11 |
+
+- **Groups:** 4,542 `member_of` nodes for 3,290 members in 912 groups; 891 members are in more than one group. With the further targets that is 9,844 nodes, held as three lanes (member, group, via).
+- **Nothing is lost or invented:** on every axis, homes plus nodes equal the stated relations. Three statements are skipped (target is the class itself or not a declared class).
+- **Each axis fits HHTL16:** two bytes name the top, then one child index per level.
+- **Home rule:** the most specific stated target, then the lowest class position. The rule only decides what is the address; the other target stays as a node.
+- **Groups close the gap in the face.** Left mentalis states no home, but is in four groups, and "Musculature of face" has a home: the face. FMA states these groups on the left and right muscle, not on the unsided class that `MUSCLES` binds.
+- **No inheritance from `is_a`.** None of the nine bound parts and muscles without a home has an `is_a` ancestor that states one. An empty home stays empty.
 
 ## OPEN
 
-- **No address is stored or minted.** Child order here is IRI order in release 5.1.0, so a new release moves bytes. A mint needs a frozen order, and the `part_of` rule needs a decision. The 16-level rail is an opt-in format, not ABI.
+- **No address is stored or minted.** Child order here is IRI order in release 5.1.0, so a new release moves bytes. A mint needs a frozen order. The 16-level rail is an opt-in format, not ABI.
 - **FMA's licence is not settled:** the file states none, OBO Foundry says CUSTOM, Bioregistry says CC-BY-4.0, and `.claude/specs/pr-d-1-fma-owl-hydrator.md` says Apache-2.0 without a source that confirms it. No extract is committed.
+- 56,170 classes state no home and no group. The corners of the mouth are among them.
+- `MUSCLES` binds unsided classes; the groups are on the sided ones. Binding left and right separately would connect them.
+- Supply, attachment and joint relations (`nerve_supply_of`, `attaches_to`, `articulates_with`) are many-to-many too and are not read yet.
 - `modules/fma/manifest.yaml` still has no entity types.
 - From visible motion to the muscle that causes it is an inference the table does not make.

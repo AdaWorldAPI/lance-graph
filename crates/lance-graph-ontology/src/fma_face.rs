@@ -32,6 +32,7 @@
 //! ([`RAIL_PAIR_LEVELS`]) cannot hold them; a 16-level rail can. No address is
 //! minted here; `tests/fma_face_binding.rs` shows that all of FMA fits a
 //! 16-byte `is_a` rail once its first five levels are folded into one byte.
+//! What the parts and muscles belong to is [`crate::fma_relations`].
 //!
 //! [`RAIL_PAIR_LEVELS`]: lance_graph_contract::rail_geometry::RAIL_PAIR_LEVELS
 

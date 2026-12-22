@@ -17,6 +17,7 @@ use lance_graph_contract::rail_geometry::RAIL_PAIR_LEVELS;
 use lance_graph_ontology::fma_face::{
     CERVICAL_SPINE, FACE_PARTS, HEAD_JOINT, JAW_JOINT, MANDIBLE, MUSCLES, SKULL,
 };
+use lance_graph_ontology::fma_relations::{FmaRelations, HomeAxis, Via};
 use lance_graph_ontology::{fma_iri, hydrate_fma_from, OntologyRegistry};
 
 /// Levels of a 16-level rail (one byte per level in a 16-byte register).
@@ -195,4 +196,105 @@ fn the_whole_is_a_tree_fits_sixteen_bytes_once_five_levels_are_folded() {
     // Without folding 12 % of the classes do not fit.
     assert_eq!(unfolded_fits * 1000 / classes.len(), 881);
     println!("{} classes, {} byte-0 values", rails.len(), shallow);
+}
+
+/// Homes and membership nodes of the whole ontology.
+///
+/// - Together they are exactly the stated relations.
+/// - Each home tree fits a 16-byte rail: two bytes name the whole at the top,
+///   the rest is one child index per level.
+#[test]
+#[ignore = "needs FMA_OWL (fma.owl 5.1.0)"]
+fn belonging_is_one_home_per_axis_and_groups_are_membership_nodes() {
+    let path = std::path::PathBuf::from(std::env::var_os("FMA_OWL").expect("FMA_OWL"));
+    let r = FmaRelations::read(&path).expect("FMA reads");
+    assert_eq!(r.classes.len(), 104_721);
+
+    let nodes = |via: Via| r.nodes.via.iter().filter(|v| **v == via).count();
+    assert_eq!(nodes(Via::MemberOf), 4_542);
+    let mut shape = Vec::new();
+    for axis in HomeAxis::ALL {
+        let homes = r.homes(axis);
+        let housed = homes.iter().flatten().count();
+
+        // Children of each class, then of the top (classes without a home that
+        // someone lives in).
+        let mut children: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+        for (c, h) in homes.iter().enumerate() {
+            if let Some(h) = h {
+                children.entry(*h).or_default().push(c as u32);
+            }
+        }
+        let tops: Vec<u32> = children
+            .keys()
+            .copied()
+            .filter(|c| r.home(axis, *c).is_none())
+            .collect();
+        let slot: HashMap<u32, u8> = children
+            .values()
+            .flat_map(|v| v.iter().enumerate())
+            .map(|(i, c)| (*c, u8::try_from(i + 1).expect("one byte per level")))
+            .collect();
+        let mut rails: BTreeSet<[u8; HHTL16_LEVELS]> = BTreeSet::new();
+        let mut deepest = 0;
+        for c in (0..r.classes.len() as u32).filter(|c| r.home(axis, *c).is_some()) {
+            let (mut at, mut path) = (c, Vec::new());
+            while let Some(up) = r.home(axis, at) {
+                path.push(slot[&at]);
+                at = up;
+                assert!(path.len() < HHTL16_LEVELS, "{axis:?}: cycle or too deep");
+            }
+            path.reverse();
+            let top = tops.binary_search(&at).expect("a top") + 1;
+            let mut rail = [0u8; HHTL16_LEVELS];
+            rail[0] = u8::try_from(top / 256).expect("two bytes name the top");
+            rail[1] = (top % 256) as u8;
+            deepest = deepest.max(2 + path.len());
+            rail[2..2 + path.len()].copy_from_slice(&path);
+            assert!(rails.insert(rail), "two classes share a rail");
+        }
+        assert_eq!(rails.len(), housed);
+        shape.push((housed, nodes(Via::Also(axis)), tops.len(), deepest));
+    }
+    // (classes with a home, further targets kept as nodes, tops, longest rail)
+    assert_eq!(
+        shape,
+        [
+            (24_852, 2_817, 3_598, 12),
+            (19_455, 2_063, 4_414, 11),
+            (6_689, 348, 413, 11),
+            (1_064, 74, 42, 11),
+        ]
+    );
+    // Homes plus further targets are the stated relations on every axis,
+    // counted by a separate reader (Python, ElementTree).
+    let stated: Vec<usize> = shape.iter().map(|s| s.0 + s.1).collect();
+    assert_eq!(stated, [27_669, 21_518, 7_037, 1_138]);
+    assert_eq!(r.skipped, 3);
+
+    let class = |fmaid: u32| r.position(&fma_iri(fmaid)).expect("declared");
+    let groups_of = |c: u32| -> BTreeSet<u32> {
+        (0..r.nodes.len())
+            .filter(|i| r.nodes.member[*i] == c && r.nodes.via[*i] == Via::MemberOf)
+            .map(|i| r.nodes.group[i])
+            .collect()
+    };
+    // Body part: posterior part of leg (the calf) > leg > free lower limb.
+    assert_eq!(r.home(HomeAxis::Region, class(24984)), Some(class(24979)));
+    assert_eq!(r.home(HomeAxis::Region, class(24979)), Some(class(24879)));
+    // Vessels: arch of aorta in aorta; great saphenous vein feeds the femoral.
+    assert_eq!(r.home(HomeAxis::Region, class(3768)), Some(class(3734)));
+    assert_eq!(
+        r.home(HomeAxis::Tributary, class(21376)),
+        Some(class(21185))
+    );
+    // Left mentalis states no home. Its four groups place it, because the group
+    // "Musculature of face" has one: the face.
+    let mentalis = class(46827);
+    assert!(HomeAxis::ALL.iter().all(|a| r.home(*a, mentalis).is_none()));
+    let groups = groups_of(mentalis);
+    let (face_muscles, face) = (class(71288), class(24728));
+    assert_eq!(groups.len(), 4);
+    assert!(groups.contains(&face_muscles));
+    assert_eq!(r.home(HomeAxis::Constitution, face_muscles), Some(face));
 }
