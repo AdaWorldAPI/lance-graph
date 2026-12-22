@@ -29,7 +29,9 @@ jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    # Rust alone needs over an hour: about 50 minutes to load and extract the
+    # crates (112 manifests), then the queries.
+    timeout-minutes: 120
     permissions:
       contents: read
       security-events: write
