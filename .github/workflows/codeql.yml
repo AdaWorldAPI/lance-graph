@@ -1,0 +1,89 @@
+name: CodeQL
+
+# Replaces GitHub's default CodeQL setup, which checks out only this repository.
+# Cargo.toml needs the AdaWorldAPI forks beside it (`../ndarray`, `../OGAR`);
+# without them the Rust extractor cannot load the workspace and skips macros and
+# types in more than half of the files.
+#
+# Default setup must be switched off in the repository settings: GitHub rejects
+# uploads from this workflow while it is on.
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  schedule:
+    - cron: "23 3 * * 1"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        # The languages default setup scanned.
+        language:
+          - actions
+          - c-cpp
+          - csharp
+          - java-kotlin
+          - javascript-typescript
+          - python
+          - rust
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          path: lance-graph
+          persist-credentials: false
+      - name: Checkout AdaWorldAPI/ndarray (sibling dependency)
+        if: matrix.language == 'rust'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: AdaWorldAPI/ndarray
+          path: ndarray
+          persist-credentials: false
+      - name: Checkout AdaWorldAPI/OGAR (sibling dependency)
+        if: matrix.language == 'rust'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: AdaWorldAPI/OGAR
+          path: OGAR
+          persist-credentials: false
+      - name: Setup rust toolchain (pinned by rust-toolchain.toml)
+        if: matrix.language == 'rust'
+        working-directory: lance-graph
+        run: rustup show
+      - name: Install protoc (build scripts)
+        if: matrix.language == 'rust'
+        working-directory: lance-graph
+        run: .github/scripts/install-protoc.sh
+      # Fails here, by name, if a sibling is missing again.
+      - name: Check that the workspace loads
+        if: matrix.language == 'rust'
+        working-directory: lance-graph
+        run: cargo metadata --format-version 1 > /dev/null
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          queries: security-extended
+          source-root: lance-graph
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /language:${{ matrix.language }}
+          checkout_path: ${{ github.workspace }}/lance-graph
