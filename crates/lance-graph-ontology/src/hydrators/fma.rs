@@ -24,7 +24,10 @@ const FMA_EDGE_WHITELIST: &[&str] = &[
     "http://purl.org/sig/ont/fma/nerve_supply",
 ];
 
-/// The class IRI of an FMAID, as FMA 5.1.0 spells it.
+/// The class IRI of an FMAID without leading zeros.
+///
+/// Some FMA 5.1.0 IRIs do carry them (`fma0323677`); those cannot be built from
+/// a number.
 #[must_use]
 pub fn fma_iri(fmaid: u32) -> String {
     format!("http://purl.org/sig/ont/fma/fma{fmaid}")
@@ -48,4 +51,43 @@ pub fn hydrate_fma_from(owl_path: &Path, registry: &OntologyRegistry) -> Result<
         .register_edge_types(g, FMA_EDGE_WHITELIST)
         .map_err(|reason| HydrateErr::Registry { g, reason })?;
     Ok(g)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const OWL: &str = r#"<?xml version="1.0"?>
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+         xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+         xmlns:owl="http://www.w3.org/2002/07/owl#">
+  <owl:Class rdf:about="http://purl.org/sig/ont/fma/fma52748">
+    <rdfs:label>Mandible</rdfs:label>
+  </owl:Class>
+</rdf:RDF>"#;
+
+    #[test]
+    fn a_local_file_registers_the_fma_slot_with_its_parent_and_edges() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("fma.owl");
+        std::fs::write(&path, OWL).unwrap();
+        let registry = OntologyRegistry::new_in_memory();
+        let g = hydrate_fma_from(&path, &registry).expect("hydrates");
+        assert_eq!(g, OGIT::FMA_V1.0);
+        let bundle = registry.bundle_for(g).expect("registered");
+        assert_eq!(bundle.version, OGIT::FMA_V1.1);
+        assert_eq!(bundle.inherits_from, Some(OGIT::DOLCE_V1.0));
+        assert_eq!(bundle.edge_types, FMA_EDGE_WHITELIST);
+        assert!(bundle.resolve_iri(&fma_iri(52748)).is_some());
+        assert!(bundle.resolve_iri(&fma_iri(1)).is_none());
+    }
+
+    #[test]
+    fn a_missing_file_is_an_io_error_and_registers_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let registry = OntologyRegistry::new_in_memory();
+        let err = hydrate_fma_from(&dir.path().join("none.owl"), &registry);
+        assert!(matches!(err, Err(HydrateErr::Io { .. })));
+        assert!(registry.bundle_for(OGIT::FMA_V1.0).is_none());
+    }
 }
