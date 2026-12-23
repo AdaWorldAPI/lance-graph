@@ -29,6 +29,10 @@
 //! a muscle ([`Muscle::moves`]). For the muscles that end in the modiolus that
 //! is the corner of the mouth beside it; FMA puts the modiolus in the cheek.
 //!
+//! The side of a lip or the chin a muscle pulls is where its motion would
+//! show, not proof that it shows: measured on interview footage, motion vectors
+//! carry one-sided motion there only weakly.
+//!
 //! Landmark indices are MediaPipe Face Landmarker's 478-point mesh. Left and
 //! right are the subject's, in both sources.
 //!
@@ -69,6 +73,9 @@ pub struct FacePart {
     /// The bones it moves with before any muscle acts: [`SKULL`],
     /// [`MANDIBLE`], or both.
     pub rides: &'static [u32],
+    /// For one side of a lip or the chin, the whole part (its FMAID). The whole
+    /// part's own entry holds only the points on the midline.
+    pub side_of: Option<u32>,
 }
 
 /// The subject's side.
@@ -90,7 +97,6 @@ pub struct Muscle {
     pub origins: &'static [u32],
     pub insertions: &'static [u32],
     /// The [`FACE_PARTS`] entry whose points show this muscle (its FMAID).
-    /// For a lip or the chin that is the whole part, not its side.
     pub moves: u32,
 }
 
@@ -123,67 +129,120 @@ const LEFT_OF_LOWER_LIP: u32 = 236_980;
 const RIGHT_OF_CHIN: u32 = 225_806;
 const LEFT_OF_CHIN: u32 = 225_808;
 
-/// The ten parts measured against the vectors.
-pub const FACE_PARTS: [FacePart; 10] = [
+/// The bound parts. Both lips and the chin have three entries: right side, left
+/// side, and the points on the midline.
+pub const FACE_PARTS: [FacePart; 16] = [
     FacePart {
         label: "Right eyebrow",
         fmaid: 54238,
         landmarks: &[46, 52, 53, 55, 63, 65, 66, 70, 105, 107],
         rides: &[SKULL],
+        side_of: None,
     },
     FacePart {
         label: "Left eyebrow",
         fmaid: 54239,
         landmarks: &[276, 282, 283, 285, 293, 295, 296, 300, 334, 336],
         rides: &[SKULL],
+        side_of: None,
     },
     FacePart {
         label: "Right upper eyelid",
         fmaid: RIGHT_UPPER_EYELID,
         landmarks: &[159, 158, 160, 157, 161],
         rides: &[SKULL],
+        side_of: None,
     },
     FacePart {
         label: "Left upper eyelid",
         fmaid: LEFT_UPPER_EYELID,
         landmarks: &[386, 385, 387, 384, 388],
         rides: &[SKULL],
+        side_of: None,
     },
     FacePart {
         label: "Upper lip",
         fmaid: UPPER_LIP,
-        landmarks: &[0, 11, 12, 13, 37, 267, 82, 312],
+        landmarks: &[0, 11, 12, 13],
         rides: &[SKULL],
+        side_of: None,
     },
     FacePart {
         label: "Lower lip",
         fmaid: LOWER_LIP,
-        landmarks: &[14, 15, 16, 17, 87, 317, 84, 314],
+        landmarks: &[14, 15, 16, 17],
         rides: &[MANDIBLE],
+        side_of: None,
     },
     FacePart {
         label: "Right angle of mouth",
         fmaid: RIGHT_ANGLE_OF_MOUTH,
         landmarks: &[61, 76, 62, 78, 146, 185],
         rides: &[SKULL, MANDIBLE],
+        side_of: None,
     },
     FacePart {
         label: "Left angle of mouth",
         fmaid: LEFT_ANGLE_OF_MOUTH,
         landmarks: &[291, 306, 292, 308, 375, 409],
         rides: &[SKULL, MANDIBLE],
+        side_of: None,
     },
     FacePart {
         label: "Chin",
         fmaid: CHIN,
-        landmarks: &[152, 148, 377, 175, 199, 171, 396],
+        landmarks: &[152, 175, 199],
         rides: &[MANDIBLE],
+        side_of: None,
     },
     FacePart {
         label: "Tip of nose",
         fmaid: 59518,
         landmarks: &[1, 4, 5, 44, 274],
         rides: &[SKULL],
+        side_of: None,
+    },
+    FacePart {
+        label: "Right side of upper lip",
+        fmaid: RIGHT_OF_UPPER_LIP,
+        landmarks: &[37, 39, 40, 72, 73, 74, 38, 41, 42, 82, 81, 80],
+        rides: &[SKULL],
+        side_of: Some(UPPER_LIP),
+    },
+    FacePart {
+        label: "Left side of upper lip",
+        fmaid: LEFT_OF_UPPER_LIP,
+        landmarks: &[267, 269, 270, 302, 303, 304, 268, 271, 272, 312, 311, 310],
+        rides: &[SKULL],
+        side_of: Some(UPPER_LIP),
+    },
+    FacePart {
+        label: "Right side of lower lip",
+        fmaid: RIGHT_OF_LOWER_LIP,
+        landmarks: &[84, 181, 91, 85, 180, 90, 86, 179, 89, 87, 178, 88],
+        rides: &[MANDIBLE],
+        side_of: Some(LOWER_LIP),
+    },
+    FacePart {
+        label: "Left side of lower lip",
+        fmaid: LEFT_OF_LOWER_LIP,
+        landmarks: &[314, 405, 321, 315, 404, 320, 316, 403, 319, 317, 402, 318],
+        rides: &[MANDIBLE],
+        side_of: Some(LOWER_LIP),
+    },
+    FacePart {
+        label: "Right side of chin",
+        fmaid: RIGHT_OF_CHIN,
+        landmarks: &[148, 176, 171, 140, 32, 208],
+        rides: &[MANDIBLE],
+        side_of: Some(CHIN),
+    },
+    FacePart {
+        label: "Left side of chin",
+        fmaid: LEFT_OF_CHIN,
+        landmarks: &[377, 400, 396, 369, 262, 428],
+        rides: &[MANDIBLE],
+        side_of: Some(CHIN),
     },
 ];
 
@@ -233,7 +292,7 @@ pub const MUSCLES: [Muscle; 18] = [
         unsided: 46802,
         origins: &[RIGHT_MAXILLA],
         insertions: &[RIGHT_OF_UPPER_LIP],
-        moves: UPPER_LIP,
+        moves: RIGHT_OF_UPPER_LIP,
     },
     Muscle {
         side: Side::Left,
@@ -242,7 +301,7 @@ pub const MUSCLES: [Muscle; 18] = [
         unsided: 46802,
         origins: &[LEFT_MAXILLA],
         insertions: &[LEFT_OF_UPPER_LIP],
-        moves: UPPER_LIP,
+        moves: LEFT_OF_UPPER_LIP,
     },
     Muscle {
         side: Side::Right,
@@ -251,7 +310,7 @@ pub const MUSCLES: [Muscle; 18] = [
         unsided: 46811,
         origins: &[RIGHT_ZYGOMATIC],
         insertions: &[SKIN_OF_UPPER_LIP],
-        moves: UPPER_LIP,
+        moves: RIGHT_OF_UPPER_LIP,
     },
     Muscle {
         side: Side::Left,
@@ -260,7 +319,7 @@ pub const MUSCLES: [Muscle; 18] = [
         unsided: 46811,
         origins: &[LEFT_ZYGOMATIC],
         insertions: &[SKIN_OF_UPPER_LIP],
-        moves: UPPER_LIP,
+        moves: LEFT_OF_UPPER_LIP,
     },
     Muscle {
         side: Side::Right,
@@ -323,7 +382,7 @@ pub const MUSCLES: [Muscle; 18] = [
         unsided: 46816,
         origins: &[MANDIBLE],
         insertions: &[RIGHT_OF_LOWER_LIP],
-        moves: LOWER_LIP,
+        moves: RIGHT_OF_LOWER_LIP,
     },
     Muscle {
         side: Side::Left,
@@ -332,7 +391,7 @@ pub const MUSCLES: [Muscle; 18] = [
         unsided: 46816,
         origins: &[MANDIBLE],
         insertions: &[LEFT_OF_LOWER_LIP],
-        moves: LOWER_LIP,
+        moves: LEFT_OF_LOWER_LIP,
     },
     Muscle {
         side: Side::Right,
@@ -341,7 +400,7 @@ pub const MUSCLES: [Muscle; 18] = [
         unsided: 46825,
         origins: &[MANDIBLE],
         insertions: &[RIGHT_OF_CHIN],
-        moves: CHIN,
+        moves: RIGHT_OF_CHIN,
     },
     Muscle {
         side: Side::Left,
@@ -350,7 +409,7 @@ pub const MUSCLES: [Muscle; 18] = [
         unsided: 46825,
         origins: &[MANDIBLE],
         insertions: &[LEFT_OF_CHIN],
-        moves: CHIN,
+        moves: LEFT_OF_CHIN,
     },
 ];
 
@@ -406,7 +465,7 @@ mod tests {
     }
 
     #[test]
-    fn every_muscle_is_bound_once_per_side_and_never_moves_the_other_side() {
+    fn every_muscle_is_bound_once_per_side_and_moves_a_part_of_its_own_side() {
         let ids: BTreeSet<u32> = MUSCLES.iter().map(|m| m.fmaid).collect();
         assert_eq!(ids.len(), MUSCLES.len());
         for m in &MUSCLES {
@@ -419,11 +478,29 @@ mod tests {
                 .iter()
                 .find(|p| p.fmaid == m.moves)
                 .expect("bound");
-            let other = match m.side {
-                Side::Right => "Left",
-                Side::Left => "Right",
+            let own = match m.side {
+                Side::Right => "Right",
+                Side::Left => "Left",
             };
-            assert!(!part.label.starts_with(other), "{}", m.label);
+            assert!(part.label.starts_with(own), "{}", m.label);
         }
+    }
+
+    #[test]
+    fn a_side_rides_with_its_whole_and_mirrors_the_other_side() {
+        let mut sides = 0;
+        for p in &FACE_PARTS {
+            let Some(whole) = p.side_of else { continue };
+            sides += 1;
+            let w = FACE_PARTS.iter().find(|w| w.fmaid == whole).expect("bound");
+            assert_eq!((w.side_of, w.rides), (None, p.rides), "{}", p.label);
+            let twins: Vec<_> = FACE_PARTS
+                .iter()
+                .filter(|t| t.side_of == p.side_of && t.fmaid != p.fmaid)
+                .collect();
+            assert_eq!(twins.len(), 1, "{}", p.label);
+            assert_eq!(twins[0].landmarks.len(), p.landmarks.len());
+        }
+        assert_eq!(sides, 6);
     }
 }

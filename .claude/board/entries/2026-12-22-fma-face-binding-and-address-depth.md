@@ -4,7 +4,7 @@
 
 ## What exists
 
-- **`FACE_PARTS`:** ten visible parts, each with its FMAID, its MediaPipe landmarks and the bones it rides on (skull, mandible or both).
+- **`FACE_PARTS`:** 16 entries for ten visible parts (both lips and the chin have a right side, a left side and the midline), each with its FMAID, its MediaPipe landmarks and the bones it rides on (skull, mandible or both).
 - **`MUSCLES`:** nine muscles, each right and left (18 entries), with bony origin and insertion as FMAIDs of the same side, and the bound part whose points show the muscle.
 - **`SKULL_LANDMARKS`:** 20 points close to bone. Head pose is fitted on these only.
 - **`hydrate_fma_from(path)`:** hydrates a local copy of the official file into the existing FMA slot. The ignored test checks every bound id and label against that file.
@@ -36,7 +36,7 @@ Measured over all 104,721 FMA classes. Levels count the root.
 - Folding alone fits 99.2 % of the classes at level 5 and below. The rest is one subtree, "Segment of hollow tree organ" (vessel segments); its root gets a byte-0 entry of its own.
 - The 675 classes above level 5 share one reserved byte-0 value and keep their plain path.
 - Result: 104,721 classes, 104,721 different 16-byte rails, 235 of 255 byte-0 values used.
-- The ten face parts shrink from 10–12 levels to 6–8 bytes. Upper and lower lip differ in the last byte only.
+- The face parts, sides included, shrink from 10–12 levels to 6–8 bytes. Upper and lower lip differ in the last byte only.
 - Cost: across a fold, ancestry is no longer a byte prefix. It needs the byte-0 table (235 entries), also between the deep subtree and its parents.
 
 **`part_of` rail: superseded by the split below.** An earlier version of this entry measured one mixed rail (regional and constitutional together), counted 7,044 classes with several parents, and suggested filling gaps from an `is_a` ancestor. About half of them (at least 3,430) have one parent per relation and only looked double because two kinds of belonging shared one axis. And the gaps in the face have no ancestor to fill them from.
@@ -64,7 +64,7 @@ Measured over all 104,721 FMA classes. Levels count the root.
 - **No address is stored or minted.** Child order here is IRI order in release 5.1.0, so a new release moves bytes. A mint needs a frozen order. The 16-level rail is an opt-in format, not ABI.
 - **FMA's licence is not settled:** the file states none, OBO Foundry says CUSTOM, Bioregistry says CC-BY-4.0, and `.claude/specs/pr-d-1-fma-owl-hydrator.md` says Apache-2.0 without a source that confirms it. No extract is committed.
 - 56,170 classes state no home and no group. The corners of the mouth are among them.
-- **Lips and chin are still one part each** in `FACE_PARTS`, so a one-sided lip muscle moves the whole part. Matching motion per side needs their landmarks split; not measured.
+- **A side is an address, not yet a measurement.** The vectors show one-sided lip motion only weakly and one-sided chin motion hardly at all (PR #2457, part D). `side_of` for the lower lip is this table's own link: FMA states no home for its two sides.
 - Which part shows a muscle (`Muscle::moves`) is a reading, not a source. FMA places the modiolus in the cheek; the table uses the corner of the mouth beside it.
 - Supply, attachment and joint relations (`nerve_supply_of`, `attaches_to`, `articulates_with`) are many-to-many too and are not read yet.
 - `modules/fma/manifest.yaml` still has no entity types.
