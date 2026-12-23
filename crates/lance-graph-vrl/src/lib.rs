@@ -84,8 +84,8 @@ use lance_graph_contract::class_view::{ClassId, ClassView, WideFieldMask};
 use lance_graph_dt64::dr::{Frame, FrameStore};
 use lance_graph_dt64::{BindStore, LaneBinding, LaneRefusal, PresenceSource};
 use lance_graph_mask_risc::{
-    execute_into, words_for, ExecError, Foreign, LaneRef, MaskOp, Operand, Out, Planes, Pred,
-    Program, Scratch, Terminal, Value,
+    execute_into, words_for, ExecError, Foreign, GroupKey, LaneRef, MaskOp, Operand, Out, Planes,
+    Pred, Program, Scratch, Terminal, Value,
 };
 
 /// Why a program or a terminal is refused.
@@ -977,6 +977,70 @@ impl Recipe {
             },
             Some(field),
         )
+    }
+
+    /// Prepare the grouped cross moments of two outputs over the kept rows:
+    /// `n, Σx, Σy, Σx², Σy², Σxy` per value of the output `by`, in one fold
+    /// (mask-risc `GroupCrossPowerSumsI32`, into [`Out::CrossPowerSums`]; the
+    /// buffer's length is the group universe). Covariance, correlation and
+    /// least squares are the caller's projections of those sums.
+    ///
+    /// Pairwise complete: a row where `x`, `y` or `by` is absent is left out.
+    /// An absent value is stored as 0 (EXO-294), which adds nothing to a sum
+    /// but would add a point at zero, and a row to `n`, here. As everywhere,
+    /// presence 0 with a nonzero value is a value; for `by`, code 0 is
+    /// absence.
+    ///
+    /// `x` and `y` must be `i32` lanes and `by` a `u32` lane (a text column's
+    /// codes); mask-risc refuses any other kind.
+    pub fn prepare_moments(
+        &self,
+        n_rows: usize,
+        by: &str,
+        x: &str,
+        y: &str,
+    ) -> Result<Prepared, Refusal> {
+        let lane = |name: &str| {
+            let field = self
+                .output_field(name)
+                .ok_or_else(|| Refusal::UnknownPath(format!(".{name}")))?;
+            Ok::<_, Refusal>((field, self.lane(field)?))
+        };
+        let ((_, by), (_, x), (y_field, y)) = (lane(by)?, lane(x)?, lane(y)?);
+        let mut p = self.prepare(
+            n_rows,
+            Terminal::GroupCrossPowerSumsI32 {
+                mask: Operand::Scratch(KEPT),
+                key: GroupKey::Lane(by),
+                x,
+                y,
+            },
+            Some(y_field),
+        )?;
+        for (lane, zero) in [
+            (by, Pred::EqU32 { lane: by, v: 0 }),
+            (x, Pred::EqI32 { lane: x, v: 0 }),
+            (y, Pred::EqI32 { lane: y, v: 0 }),
+        ] {
+            p.program.ops.extend([
+                MaskOp::Pred {
+                    pred: zero,
+                    under: None,
+                    dst: ABSENT,
+                },
+                MaskOp::AndNot {
+                    a: Operand::Scratch(ABSENT),
+                    b: Operand::Plane(lane),
+                    dst: ABSENT,
+                },
+                MaskOp::AndNot {
+                    a: Operand::Scratch(KEPT),
+                    b: Operand::Scratch(ABSENT),
+                    dst: KEPT,
+                },
+            ]);
+        }
+        Ok(p)
     }
 
     /// Prepare the count of UNKNOWN rows: rows no term drops but some term

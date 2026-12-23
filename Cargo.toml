@@ -270,6 +270,11 @@ exclude = [
     # read-only. Own workspace root. Verify via
     # `cargo test --release --manifest-path crates/foundry-parity-lab/Cargo.toml`.
     "crates/foundry-parity-lab",
+    # Lab: cross-moment statistics through a VRL recipe on public grid and
+    # weather data. Nothing depends on it; its `upstream` feature pulls Vector's
+    # VRL. Verified via
+    # `cargo test --release --manifest-path crates/residual-load-lab/Cargo.toml`.
+    "crates/residual-load-lab",
     # D-CG-BEH-2 LAB (EXO-155): ON x WHEN x DO facts of registered DT64 methods
     # and a change query over them. Read-only; registers nothing in a production
     # store. Own workspace root. Verify via
