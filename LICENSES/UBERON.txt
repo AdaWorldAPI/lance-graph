@@ -1,0 +1,25 @@
+Uberon (multi-species anatomy ontology)
+=======================================
+
+Source
+------
+http://purl.obolibrary.org/obo/uberon.obo (release 2026-11-05)
+https://obophenotype.github.io/uberon/
+
+License
+-------
+Creative Commons Attribution 3.0 (CC BY 3.0)
+http://creativecommons.org/licenses/by/3.0/
+
+Usage in this repository
+------------------------
+The muscle origins and insertions in
+crates/lance-graph-ontology/src/fma_face.rs (has_muscle_origin,
+has_muscle_insertion), mapped to FMAIDs through Uberon's cross-references. Only
+edges with an FMA cross-reference are used. The ontology file is not
+distributed here.
+
+Citation
+--------
+Mungall, C.J., Torniai, C., Gkoutos, G.V., Lewis, S.E., Haendel, M.A. (2012).
+"Uberon, an integrative multi-species anatomy ontology." Genome Biology 13:R5.
