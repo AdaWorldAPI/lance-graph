@@ -715,7 +715,7 @@ impl Terminal {
 /// to `i64::MIN`, a real value that would read back as `NULL`. Below that
 /// row count every real sum lies strictly above `i64::MIN`, leaving the
 /// symmetric range `±(2^63 − 1)` — closed under negation.
-pub const GROUP_SUM_SYM_MAX_ROWS: usize = (1 << 32) - 1;
+pub const GROUP_SUM_SYM_MAX_ROWS: usize = u32::MAX as usize;
 
 /// The widest plane [`Terminal::MaskedSumI32`] is defined on: `2^32` rows.
 /// The binding side is the NEGATIVE one: `2^32 · i32::MIN = −2^63 = i64::MIN`
@@ -723,7 +723,13 @@ pub const GROUP_SUM_SYM_MAX_ROWS: usize = (1 << 32) - 1;
 /// rows of slack (`2^32 + 2` copies of `i32::MAX` still fit), so `2^32` is the
 /// tight bound, not a round-number convenience. The IR states the bound; the
 /// executor enforces it (`n_rows` is a plain `usize` on [`Planes`]).
-pub const MASKED_SUM_I32_MAX_ROWS: usize = 1 << 32;
+///
+/// On a 32-bit target (wasm32) every representable row count is within the
+/// bound, so it saturates to `usize::MAX` there.
+pub const MASKED_SUM_I32_MAX_ROWS: usize = match 1usize.checked_shl(32) {
+    Some(rows) => rows,
+    None => usize::MAX,
+};
 
 /// A straight-line program: ops in order, then one terminal.
 #[derive(Debug, Clone, PartialEq, Eq)]

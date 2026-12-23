@@ -1,0 +1,4 @@
+/target
+/Cargo.lock
+# Fetched data, never committed: `run` writes daily.bin.
+/data

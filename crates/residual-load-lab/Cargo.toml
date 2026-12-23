@@ -1,0 +1,66 @@
+# LAB: one question answered end to end on mask-RISC
+# programs: how much more electricity does Germany need per degree of cold, and
+# do wind and solar cover it? Semantic lookup, one-hop traversal, daily
+# resampling, calendar-adjusted regression and the neighbour overlap are all
+# `Program`s over borrowed lanes. NOT a workspace member; nothing depends on it.
+#   cargo test --release --manifest-path crates/residual-load-lab/Cargo.toml
+#   cargo run  --release --manifest-path crates/residual-load-lab/Cargo.toml \
+#     --features ingest --bin run -- <grid-dir> <ghcn-dir> <out-dir>
+#   cargo run  --release --manifest-path crates/residual-load-lab/Cargo.toml \
+#     --features upstream --bin mapping -- <out-dir>/daily.bin <buses.csv> <lines.csv>
+# `python3 crates/residual-load-lab/fetch.py <dir>` fetches all inputs.
+[package]
+name = "residual-load-lab"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.99.0"
+publish = false
+license = "Apache-2.0"
+description = "Lab: question-to-insight over grid and weather data with every step lowered to Quack / mask-RISC: name-bound lookup, one-hop traversal, GROUP BY resampling, fixed-effects OLS from grouped cross moments, and mask-intersection overlap."
+
+[workspace]
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+lance-graph-quack = { path = "../lance-graph-quack" }
+lance-graph-mask-risc = { path = "../lance-graph-mask-risc" }
+serde_json = { version = "1", optional = true }
+lance-graph-contract = { path = "../lance-graph-contract", optional = true }
+lance-graph-dt64 = { path = "../lance-graph-dt64", optional = true }
+lance-graph-intake = { path = "../lance-graph-intake", optional = true }
+lance-graph-vrl = { path = "../lance-graph-vrl", optional = true }
+lance-graph-vector = { path = "../lance-graph-vector", optional = true }
+perturbation-sim = { path = "../perturbation-sim", optional = true }
+# Vector's own VRL at the revision `lance-graph-vrl` pins, for the differential.
+vrl = { git = "https://github.com/AdaWorldAPI/vrl.git", rev = "7738f74e039df4d92ee5370d1f0d7d522f73e97a", default-features = false, features = ["compiler", "stdlib-base"], optional = true }
+
+[features]
+default = []
+# Source parsing (Energy-Charts JSON, GHCN-Daily CSV). Off by default so the
+# library and the wasm build carry no serde.
+ingest = ["dep:serde_json"]
+
+# The mapping test: the same statistics through a VRL recipe, and on into the
+# grid model.
+mapping = ["dep:lance-graph-contract", "dep:lance-graph-dt64", "dep:lance-graph-intake", "dep:lance-graph-vrl", "dep:perturbation-sim"]
+upstream = ["mapping", "dep:vrl", "dep:lance-graph-vector"]
+
+[[bin]]
+name = "mapping"
+required-features = ["mapping"]
+
+[[bin]]
+name = "run"
+required-features = ["ingest"]
+
+[patch."https://github.com/AdaWorldAPI/lance-graph"]
+lance-graph-contract = { path = "../lance-graph-contract" }
+
+[patch."https://github.com/AdaWorldAPI/ndarray"]
+ndarray = { path = "../../../ndarray" }
+
+[profile.release]
+debug = false
+opt-level = 3
