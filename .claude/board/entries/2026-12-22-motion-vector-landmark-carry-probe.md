@@ -1,6 +1,6 @@
 # Finding: a selection made once in the I-frame rides along the motion vectors, and the vectors read as motion of named facial parts
 
-**Date:** 2026-12-22 · **Status:** MEASURED; first question (re-deriving 52 scores) FAILED, second (carrying a selection) PASSED; one-sided motion weak in interviews (part D), clear when it is large (part E) (aggregates only; footage, landmarks and probe stay in the session scratchpad) · **Coordination:** EXO-631
+**Date:** 2026-12-22 · **Status:** MEASURED; first question (re-deriving 52 scores) FAILED, second (carrying a selection) PASSED; one-sided motion weak in interviews (part D), clear when it is large (part E); a threshold on the measured size FAILED (part F) (aggregates only; footage, landmarks and probe stay in the session scratchpad) · **Coordination:** EXO-631
 
 ## The two questions
 
@@ -142,6 +142,25 @@ Eight supplied 10 s clips, encoded like the interviews, each also shrunk to abou
 4. **A denser pose fit helps a little.** Robust fitting on about 80 points of the forehead, nose, temples and cheekbones instead of 20 lowers the tilt error of the moving clips from 0.79° to 0.56° (0.94° to 0.78° at interview size). The mouth corners go from 0.66 to 0.70 and 0.53 to 0.62, better in 13 of 14 runs. The interviews do not change (0.30). The point set was not tuned.
 5. **Eyelids stay hard.** In the smirk clip both winks are seen in groups of 30 frames (0.97 and 0.98 within the group), but the closing eye is mostly read too small, and carried over the whole clip from one I-frame the signal is lost (0.03). A lid that covers the eye is new content, not moved content.
 6. **MediaPipe's pose is fooled by a smirk.** Its landmarks give up to 3.5° of apparent tilt in the smirk clip, the vectors 0.4° and optical flow 0.5°. So removing pose by regression, as in part D, can also remove a real smirk: there it lowers 0.99 to 0.33.
+
+## F. A threshold on the measured size does not work
+
+**Question.** Part E sorts by the true size, which is unknown in use. Can a one-sided movement be reported only when its *measured* size is large enough? Rule fixed before the run: the smallest measured size at which the side is right in at least 90 % of frames, chosen without the person or clip it is tested on.
+
+**Result: no such threshold exists** up to 8 % of the face radius, in any of the 14 held-out runs, with the 20-point or the dense pose. Side named correctly, lips and mouth corners, dense pose:
+
+| measured size at least | interviews | share of values kept | moving clips, full size | share kept |
+|---|---|---|---|---|
+| no threshold | 61 % | 100 % | 68 % | 100 % |
+| 1 % | 64 % | 52 % | 79 % | 45 % |
+| 2 % | 67 % | 28 % | 85 % | 25 % |
+| 3 % | 66 % | 15 % | 85 % | 14 % |
+| 5 % | 63 % | 5 % | 86 % | 5 % |
+
+- **Why:** in the interviews the error of the measured difference (2.3 % of the radius, rms) is larger than the true difference (1.7 %). A large reading is then often a large error: where the vectors read 3 % or more, the median true difference is 1.6 %. In the moving clips the error is 1.7 % against 2.2 %.
+- **People differ:** at 3 % the rate runs from 46 % to 89 % over the seven interviewees.
+- **Other conditions, tried after seeing this:** few frames since the I-frame, a mouth that has hardly opened, little head tilt, or both lips and the mouth corners agreeing. None reaches 90 % in the interviews with a useful share of frames; the best is 77 % for the first five frames, at 0.5 % of the values.
+- **Consequence:** nothing was added to `fma_face`. The vectors alone should not name the side of an expression. The side has to come from the I-frame or a model run.
 
 ## What follows
 
