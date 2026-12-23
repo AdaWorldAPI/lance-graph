@@ -95,7 +95,7 @@ Vectors from another moment give 0.01 to 0.06.
 
 **Up and down**
 
-| pair | whole part | one-sided, vectors | vectors from another moment | optical flow | MediaPipe against itself (ceiling) | side named right in the strongest tenth |
+| pair | whole part | one-sided, vectors | vectors from another moment | optical flow | MediaPipe against itself (ceiling) | stronger side named correctly, strongest tenth |
 |---|---|---|---|---|---|---|
 | upper lip | 0.42 | 0.36 [0.23, 0.49] | −0.04 | 0.34 | 0.85 | 77 % [67, 86] |
 | lower lip | 0.77 | 0.33 [0.21, 0.44] | 0.01 | 0.44 | 0.85 | 74 % [65, 82] |
