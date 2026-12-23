@@ -1,6 +1,6 @@
 # Finding: a selection made once in the I-frame rides along the motion vectors, and the vectors read as motion of named facial parts
 
-**Date:** 2026-12-22 · **Status:** MEASURED; first question (re-deriving 52 scores) FAILED, second (carrying a selection) PASSED; one-sided motion weak in interviews (part D), clear when it is strong and the head is still (part E) (aggregates only; footage, landmarks and probe stay in the session scratchpad) · **Coordination:** EXO-631
+**Date:** 2026-12-22 · **Status:** MEASURED; first question (re-deriving 52 scores) FAILED, second (carrying a selection) PASSED; one-sided motion weak in interviews (part D), clear when it is large (part E) (aggregates only; footage, landmarks and probe stay in the session scratchpad) · **Coordination:** EXO-631
 
 ## The two questions
 
@@ -115,22 +115,33 @@ Vectors from another moment give 0.01 to 0.06.
 
 ## E. Strong one-sided expressions
 
-Two supplied 10 s clips, 1280×704, encoded like the interviews, each also shrunk to interview face size. Clip 1 (generated): still head, a smirk on each side, a wink of each eye. Clip 2: natural expressions with the head turning (4.2° rms). Two clips show what is possible, not how often. Values are correlations with MediaPipe for right minus left, up and down; pose is not removed.
+Eight supplied 10 s clips, encoded like the interviews, each also shrunk to about interview face size. One generated clip has a still head, a smirk on each side and a wink of each eye. Seven have natural expressions with the head turning and tilting. Values are correlations with MediaPipe for right minus left, up and down, averaged over clips or people; pose is not removed.
 
-| | clip 1, radius 256 px | clip 1, radius 55 px | clip 2, radius 176 px | clip 2, radius 50 px |
-|---|---|---|---|---|
-| upper lip | 0.99 | 0.99 | 0.50 | −0.07 |
-| lower lip | 0.99 | 0.99 | 0.70 | −0.20 |
-| mouth corners | 0.99 | 0.99 | 0.69 | 0.16 |
-| same, vectors from another moment | 0.08 to 0.10 | 0.08 to 0.09 | 0.33 to 0.50 | 0.43 to 0.54 |
-| one-sided motion, mouth corners (rms, % of radius) | 6.9 | 7.0 | 2.5 | 2.8 |
+| | interviews | seven moving clips, full size | same, interview size | smirk clip, full size | same, interview size |
+|---|---|---|---|---|---|
+| upper lip | 0.30 | 0.53 | 0.40 | 0.99 | 0.99 |
+| lower lip | 0.31 | 0.50 | 0.30 | 0.99 | 0.99 |
+| mouth corners | 0.30 | 0.66 | 0.53 | 0.99 | 0.99 |
+| chin | −0.12 | 0.11 | −0.11 | 0.97 | 0.95 |
+| mouth corners, vectors from another moment | −0.03 | 0.19 | 0.18 | 0.10 | 0.08 |
+| one-sided motion, mouth corners (rms, % of radius) | 2.1 | 2.8 | 2.7 | 6.9 | 7.0 |
 
-1. **A clear smirk is read almost perfectly,** sideways too (0.97 to 0.98 for lips and mouth corners), and the correct side in every one of the strongest frames. Mouth corner at the first smirk: true +15.4 and −2.4 % of the radius, vectors +17.7 and −1.5.
-2. **Face size is not the limit.** Shrinking clip 1 to interview size changes nothing for lips and mouth corners.
-3. **In clip 2 it is not usable:** the control is as high as the signal, or higher.
-4. **Likely cause: head tilt.** The two mouth corners are about one face radius apart, so 1° of error in the head tilt looks like a 1.7 % one-sided motion. The tilt from the vectors is wrong by 0.5° in the interviews and by 0.6° and 1.5° in clip 2. Ordinary one-sided motion is 1 to 3 %. Not tested by correcting the tilt.
-5. **Eyelids stay hard.** Both winks are seen in groups of 30 frames (0.97 and 0.98 within the group), but the closing eye is mostly read too small, and carried over the whole clip from one I-frame the signal is lost (0.03). A lid that covers the eye is new content, not moved content.
-6. **MediaPipe's pose is fooled too.** Its landmarks give up to 3.5° of apparent tilt in clip 1, the vectors 0.4° and optical flow 0.5°. So removing pose by regression, as in part D, can also remove a real smirk: on clip 1 it lowers 0.99 to 0.33.
+**How often the stronger side is named correctly, by the true size of the difference** (lips and mouth corners; 50 % is guessing):
+
+| difference, % of face radius | interviews | moving clips, full size | moving clips, interview size |
+|---|---|---|---|
+| 0.5 to 1 | 58 % | 67 % | 54 % |
+| 1 to 2 | 65 % | 70 % | 67 % |
+| 2 to 3 | 68 % | 83 % | 79 % |
+| 3 to 5 | 75 % | 89 % | 89 % |
+| 5 to 10 | 88 % | 97 % | 93 % |
+
+1. **The size of the movement decides.** A clear smirk (15 to 20 % of the radius) is read almost perfectly, sideways too. Above about 3 % the side is right in 75 to 89 % of frames, above 5 % in 88 to 97 %. Most one-sided motion in the interviews is below 3 %. The controls stay near 50 % in the interviews; in the clips they reach up to 81 % in the largest bin, because a 10 s clip has only a few such moments.
+2. **Face size matters little for large movements** and somewhat for small ones.
+3. **Head tilt is a part of the error, not the main one.** Giving the vectors MediaPipe's own tilt raises the mouth corners from 0.30 to 0.40 in the interviews, 0.66 to 0.73 and 0.53 to 0.65 in the moving clips. The control does not rise with it. An earlier version of this entry named tilt as the likely cause and called a moving head unusable, from one clip; both were too strong.
+4. **A denser pose fit helps a little.** Robust fitting on about 80 points of the forehead, nose, temples and cheekbones instead of 20 lowers the tilt error of the moving clips from 0.79° to 0.56° (0.94° to 0.78° at interview size). The mouth corners go from 0.66 to 0.70 and 0.53 to 0.62, better in 13 of 14 runs. The interviews do not change (0.30). The point set was not tuned.
+5. **Eyelids stay hard.** In the smirk clip both winks are seen in groups of 30 frames (0.97 and 0.98 within the group), but the closing eye is mostly read too small, and carried over the whole clip from one I-frame the signal is lost (0.03). A lid that covers the eye is new content, not moved content.
+6. **MediaPipe's pose is fooled by a smirk.** Its landmarks give up to 3.5° of apparent tilt in the smirk clip, the vectors 0.4° and optical flow 0.5°. So removing pose by regression, as in part D, can also remove a real smirk: there it lowers 0.99 to 0.33.
 
 ## What follows
 
@@ -139,7 +150,7 @@ Two supplied 10 s clips, 1280×704, encoded like the interviews, each also shrun
 
 ## OPEN
 
-- A steadier head tilt, for example from background or hairline cells, and whether that recovers small one-sided motion (part E, point 4).
+- What limits one-sided motion below about 3 % of the face radius, beyond head tilt. Optical flow does no better in part D, so the vectors alone are not the cause.
 - From visible motion to the muscle that causes it: an inference, not a reading.
 - The skull against the spine: the shoulders were not tracked, so head motion is relative to the camera.
 - What the vectors cannot carry: newly revealed content (an opening mouth, an opening eye). Residuals and intra blocks were not used.
