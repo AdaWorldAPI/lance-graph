@@ -83,7 +83,7 @@ Vectors from another moment give 0.01 to 0.06.
 | nose tip | **0.08** | 0.43 |
 | mean of the ten, paired rows counted twice | 0.52 [0.47, 0.58] | 0.55 [0.48, 0.63] |
 
-- **Bone is the right anchor.** The nose tip has almost no motion of its own, and only the bone-anchored pose shows that. The whole-mesh fit also takes jaw motion for head motion: the chin's true local motion is 5.5 % of the face radius from bone, 2.9 % from the whole mesh.
+- **Bone is the better anchor.** The whole-mesh fit takes jaw motion for head motion: the chin's true local motion is 5.5 % of the face radius from bone, 2.9 % from the whole mesh. For the nose tip the bone-anchored vectors do not follow the reference (0.08). That alone does not show that it hardly moves: its amplitude was not reported.
 - **Controls** with the bone anchor: vectors at other parts 0.08, from another moment 0.01. The own part is best in 7/7 people. Optical flow on the pixels gives 0.59.
 - **Mouth opening** (lower minus upper lip): 0.82 [0.74, 0.89].
 - **An earlier version of this entry was too high.** It removed only shift, size and tilt and reported 0.66, with 0.83 for the nose tip. That was mostly nodding.
@@ -160,7 +160,7 @@ Eight supplied 10 s clips, encoded like the interviews, each also shrunk to abou
 - **Why:** in the interviews the error of the measured difference (2.3 % of the radius, rms) is larger than the true difference (1.7 %). A large reading is then often a large error: where the vectors read 3 % or more, the median true difference is 1.6 %. In the moving clips the error is 1.7 % against 2.2 %.
 - **People differ:** at 3 % the rate runs from 46 % to 89 % over the seven interviewees.
 - **Other conditions, tried after seeing this:** few frames since the I-frame, a mouth that has hardly opened, little head tilt, or both lips and the mouth corners agreeing. None reaches 90 % in the interviews with a useful share of frames; the best is 77 % for the first five frames, at 0.5 % of the values.
-- **Consequence:** nothing was added to `fma_face`. The vectors alone should not name the side of an expression. The side has to come from the I-frame or a model run.
+- **Consequence:** nothing was added to `fma_face`. The vectors alone should not name the side of an expression. The side has to come from a model run on a frame that shows the expression. An I-frame gives only the side visible in that I-frame; an expression that starts later needs a new model run.
 
 ## What follows
 
