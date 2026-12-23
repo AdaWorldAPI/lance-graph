@@ -19,6 +19,13 @@ QUARTERS = [("01-01", "03-31"), ("04-01", "06-30"), ("07-01", "09-30"), ("10-01"
 NEIGHBOURS = ["pl", "nl", "cz", "fr", "at", "ch", "be", "dk", "se", "no"]
 
 
+def publish(path, body):
+    """Write beside `path`, then rename: an interrupted write is never cached."""
+    part = path.with_name(path.name + ".part")
+    part.write_bytes(body)
+    part.replace(path)
+
+
 def fetch_json(url, path):
     """Fetch one JSON document, retrying: the API answers 503 under load."""
     for attempt in range(8):
@@ -27,7 +34,7 @@ def fetch_json(url, path):
         try:
             body = urllib.request.urlopen(url, timeout=90).read()
             json.loads(body)
-            path.write_bytes(body)
+            publish(path, body)
         except (OSError, ValueError) as error:
             print(path.name, error, flush=True)
             time.sleep(4 + 4 * attempt)
@@ -53,10 +60,10 @@ def main(root):
             with urllib.request.urlopen(f"{NOAA}{year}.csv.gz", timeout=300) as raw:
                 with gzip.open(raw, "rt") as rows:
                     kept = [r for r in rows if r.startswith("GM") and r.split(",")[2] in ("TMAX", "TMIN")]
-            out.write_text("".join(kept))
+            publish(out, "".join(kept).encode())
     for name in ("buses.csv", "lines.csv"):
         if not (grid / name).exists():
-            urllib.request.urlretrieve(GRID + name, grid / name)
+            publish(grid / name, urllib.request.urlopen(GRID + name, timeout=300).read())
 
 
 if __name__ == "__main__":

@@ -113,14 +113,16 @@ fn main() -> R<()> {
         }
     }
 
-    // Fixed panel: stations reporting both extremes on at least 99 % of days.
-    let mut n_obs = vec![0u32; ids.len()];
-    station
-        .iter()
-        .zip(&good)
-        .filter(|(_, &ok)| ok)
-        .for_each(|(&s, _)| n_obs[s as usize] += 1);
-    let panel = |s: u32| n_obs[s as usize] as usize * 100 >= 2 * DAYS * 99;
+    // Fixed panel: stations with BOTH extremes on at least 99 % of days.
+    let mut seen = vec![[false; 2]; ids.len() * DAYS];
+    for (i, &s) in station.iter().enumerate().filter(|&(i, _)| good[i]) {
+        seen[s as usize * DAYS + wx.day[i] as usize][wx.series[i] as usize] = true;
+    }
+    let paired: Vec<usize> = seen
+        .chunks(DAYS)
+        .map(|days| days.iter().filter(|d| d[0] && d[1]).count())
+        .collect();
+    let panel = |s: u32| paired[s as usize] * 100 >= DAYS * 99;
     let mut keep = vec![0u64; station.len().div_ceil(64)];
     for (i, (&s, &ok)) in station.iter().zip(&good).enumerate() {
         keep[i / 64] |= u64::from(ok && panel(s)) << (i % 64);
@@ -141,16 +143,24 @@ fn main() -> R<()> {
             let load = pick(z, "Load");
             // Every zone reports onshore wind throughout. Offshore and solar are
             // listed only from the quarter the source starts reporting them
-            // (Norway, Sweden), so a missing day there is a zero, not a NULL.
+            // (Norway, Sweden): zero before the first reported day, and a gap
+            // after it leaves the day unknown.
             let onshore = pick(z, "Wind onshore");
             let rest = [pick(z, "Wind offshore"), pick(z, "Solar")];
+            let first = rest.map(|s| {
+                s.and_then(|s| (0..DAYS).find(|&d| means[s + d].is_some()))
+                    .unwrap_or(DAYS)
+            });
             let mw = |x: f64| (x / 10.0).round() as i32;
             [
                 (0..DAYS).map(|d| means[load? + d].map(mw)).collect(),
                 (0..DAYS)
                     .map(|d| {
-                        let more = rest.iter().flatten().filter_map(|s| means[s + d]);
-                        means[onshore? + d].map(|on| mw(on + more.sum::<f64>()))
+                        let more = rest.iter().zip(&first).try_fold(0.0, |sum, (s, &first)| {
+                            let Some(s) = s else { return Some(sum) };
+                            means[s + d].or((d < first).then_some(0.0)).map(|v| sum + v)
+                        });
+                        Some(mw(means[onshore? + d]? + more?))
                     })
                     .collect(),
             ]
@@ -190,9 +200,9 @@ fn main() -> R<()> {
             let (y, m, dd) = ymd(d);
             json!([
                 format!("{y}-{m:02}-{dd:02}"),
-                daily.temp()[d],
-                daily.lane(0, Measure::Load)[d],
-                daily.lane(0, Measure::Renewable)[d]
+                temp[d],
+                zones[0][0][d],
+                zones[0][1][d]
             ])
         })
         .collect();

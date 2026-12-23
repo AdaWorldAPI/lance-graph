@@ -460,11 +460,18 @@ fn main() -> R<()> {
         .map(|x| (x != i32::MIN).then_some(x))
         .collect();
     let lane = |i: usize| v[i * DAYS..(i + 1) * DAYS].to_vec();
-    let raw = Raw {
+    let mut raw = Raw {
         temp: lane(0),
         load: lane(1),
         ren: lane(2),
     };
+    // Complete cases only: the load and the renewables fold must see the same
+    // days, or their difference is not the residual's slope (M2, M4).
+    for d in 0..DAYS {
+        if raw.temp[d].is_none() || raw.load[d].is_none() || raw.ren[d].is_none() {
+            (raw.temp[d], raw.load[d], raw.ren[d]) = (None, None, None);
+        }
+    }
     let mut failed = 0;
     let mut check = |id: &str, ok: bool, note: String| {
         println!("{} {id:3} {note}", if ok { "PASS" } else { "FAIL" });

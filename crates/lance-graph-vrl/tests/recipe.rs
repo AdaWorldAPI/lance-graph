@@ -484,8 +484,14 @@ fn grouped_moments_match_a_scalar_fold_and_skip_absent_values() {
     const GROUPS: usize = 5;
     let mut src = Source::random(1000, 41);
     src.code = (0..1000u32).map(|i| i % GROUPS as u32).collect();
-    src.set_absent(3, (0..1000).step_by(7));
+    src.set_absent(3, (0..1000).step_by(2));
     src.set_absent(2, (0..1000).step_by(11));
+    // An absent group is code 0 with presence 0; a present code 0 is group 0.
+    let groups = src.presence[4].as_mut().expect("the code lane has a plane");
+    for i in (0..1000).step_by(3) {
+        src.code[i] = 0;
+        groups[i / 64] &= !(1u64 << (i % 64));
+    }
     let world = bind(&src, &all_fields());
     let w = witness(&world, &src);
     let r = Recipe::compile(
@@ -505,7 +511,8 @@ fn grouped_moments_match_a_scalar_fold_and_skip_absent_values() {
     )
     .unwrap();
     let mut want = [CrossPowerSums::default(); GROUPS];
-    for i in (0..1000).filter(|i| i % 7 != 0 && i % 11 != 0 && src.lanes[1][*i] != 2) {
+    for i in (0..1000).filter(|i| i % 2 != 0 && i % 11 != 0 && i % 3 != 0 && src.lanes[1][*i] != 2)
+    {
         let (x, y) = (i64::from(src.lanes[2][i]), i64::from(src.lanes[3][i]));
         let m = &mut want[src.code[i] as usize];
         m.n += 1;
@@ -517,6 +524,8 @@ fn grouped_moments_match_a_scalar_fold_and_skip_absent_values() {
     }
     assert_eq!(got, want);
     assert!(got.iter().all(|m| m.n > 0));
+    let kept: u64 = got.iter().map(|m| m.n).sum();
+    assert!(kept * 3 < 1000, "the exclusions must bite, kept {kept}");
     assert_eq!(
         r.prepare_moments(1000, "g", "x", "nope").err(),
         Some(Refusal::UnknownPath(".nope".into()))

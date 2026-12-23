@@ -294,7 +294,7 @@ impl Daily {
 
     /// The largest `t` with at least `k` kept days at `residual >= t`.
     fn kth_largest(&self, base: &Filter, col: Col, k: usize) -> Res<i32> {
-        let (mut lo, mut hi) = (-(1i64 << 24), 1i64 << 24);
+        let (mut lo, mut hi) = (i64::from(i32::MIN), i64::from(i32::MAX) + 1);
         while hi - lo > 1 {
             let mid = (lo + hi) / 2;
             let f = Filter::and([base.clone(), Filter::cmp(col, Cmp::GeI32(mid as i32))]);
@@ -325,5 +325,29 @@ impl Daily {
         let top = Filter::and([base, Filter::cmp(a, Cmp::GeI32(ta))]);
         let shared = Filter::and([top.clone(), Filter::cmp(b, Cmp::GeI32(tb))]);
         Ok((self.count(shared)?, self.count(top)?))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The rank search covers the whole lane range, not a plausible MW range.
+    #[test]
+    fn overlap_ranks_residuals_far_outside_the_megawatt_range() {
+        let at = |v: i32| (0..DAYS).map(|d| (d < 4).then_some(v - d as i32)).collect();
+        let zone: [Vec<Option<i32>>; 2] = [
+            at(-20_000_000),
+            at(0)
+                .into_iter()
+                .map(|v: Option<i32>| v.map(|_| 0))
+                .collect(),
+        ];
+        let daily = Daily::new(&vec![Some(0); DAYS], &[zone.clone(), zone]);
+        let days = Days {
+            months: vec![1],
+            years: vec![2024],
+        };
+        assert_eq!(daily.overlap(&days, 0, 1, 1), Ok((1, 1)));
     }
 }
