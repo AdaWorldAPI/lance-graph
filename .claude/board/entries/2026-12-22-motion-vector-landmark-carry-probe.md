@@ -76,12 +76,12 @@ Vectors from another moment give 0.01 to 0.06.
 |---|---|---|
 | lower lip | 0.83 | 0.80 |
 | chin | 0.79 | 0.71 |
-| mouth corners | 0.68 | 0.49 |
-| eyebrows | 0.44 | 0.52 |
-| upper eyelids | 0.45 | 0.52 |
+| mouth corners (mean of right and left) | 0.68 | 0.49 |
+| eyebrows (mean of right and left) | 0.44 | 0.52 |
+| upper eyelids (mean of right and left) | 0.45 | 0.52 |
 | upper lip | 0.40 | 0.54 |
 | nose tip | **0.08** | 0.43 |
-| mean of the ten | 0.52 [0.47, 0.58] | 0.55 [0.48, 0.63] |
+| mean of the ten, paired rows counted twice | 0.52 [0.47, 0.58] | 0.55 [0.48, 0.63] |
 
 - **Bone is the right anchor.** The nose tip has almost no motion of its own, and only the bone-anchored pose shows that. The whole-mesh fit also takes jaw motion for head motion: the chin's true local motion is 5.5 % of the face radius from bone, 2.9 % from the whole mesh.
 - **Controls** with the bone anchor: vectors at other parts 0.08, from another moment 0.01. The own part is best in 7/7 people. Optical flow on the pixels gives 0.59.
