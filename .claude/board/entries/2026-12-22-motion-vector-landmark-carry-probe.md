@@ -1,6 +1,6 @@
 # Finding: a selection made once in the I-frame rides along the motion vectors, and the vectors read as motion of named facial parts
 
-**Date:** 2026-12-22 · **Status:** MEASURED; first question (re-deriving 52 scores) FAILED, second (carrying a selection) PASSED (aggregates only; footage, landmarks and probe stay in the session scratchpad) · **Coordination:** EXO-631
+**Date:** 2026-12-22 · **Status:** MEASURED; first question (re-deriving 52 scores) FAILED, second (carrying a selection) PASSED; one-sided motion weak (part D) (aggregates only; footage, landmarks and probe stay in the session scratchpad) · **Coordination:** EXO-631
 
 ## The two questions
 
@@ -88,6 +88,30 @@ Vectors from another moment give 0.01 to 0.06.
 - **Mouth opening** (lower minus upper lip): 0.82 [0.74, 0.89].
 - **An earlier version of this entry was too high.** It removed only shift, size and tilt and reported 0.66, with 0.83 for the nose tip. That was mostly nodding.
 - Amplitude was too small in that earlier fit (about 0.3 for the eyelids); it was not re-measured here.
+
+## D. One side against the other
+
+**Question.** Do the vectors show that one side of a lip, the chin or a mouth corner moves more than the other? Same clips, people and bone-anchored pose; no criterion was fixed. The signal is right minus left local motion since the I-frame. What head pose explains linearly is removed, for the vectors with the pose from the vectors only. Six to twelve mirrored landmarks per side, midline points left out.
+
+**Up and down**
+
+| pair | whole part | one-sided, vectors | vectors from another moment | optical flow | MediaPipe against itself (ceiling) | side named right in the strongest tenth |
+|---|---|---|---|---|---|---|
+| upper lip | 0.42 | 0.36 [0.23, 0.49] | −0.04 | 0.34 | 0.85 | 77 % [67, 86] |
+| lower lip | 0.77 | 0.33 [0.21, 0.44] | 0.01 | 0.44 | 0.85 | 74 % [65, 82] |
+| chin | 0.76 | 0.15 [0.08, 0.22] | 0.04 | 0.21 | 0.81 | 64 % [56, 71] |
+| mouth corners | 0.72 | 0.35 [0.23, 0.46] | −0.07 | 0.41 | 0.84 | 77 % [69, 83] |
+| upper eyelids | 0.58 | 0.12 [0.05, 0.18] | 0.01 | 0.18 | 0.80 | 64 % [59, 69] |
+| eyebrows | 0.44 | 0.20 [0.07, 0.33] | 0.03 | 0.15 | 0.73 | 62 % [49, 74] |
+
+**Sideways:** none. Against the midline of the same part, one side pulling further than the other gives −0.03 to 0.14, every interval spanning 0. The whole mouth shifting sideways shows weakly (0.27 to 0.33).
+
+1. **Real but weak.** One-sided up/down motion of the lips and mouth corners is above the control. It is not enough to name a muscle: the side is wrong about one time in four even when the difference is large, where guessing is wrong one time in two.
+2. **The chin is mostly head pose.** Pose explains 75 % of its apparent asymmetry; without removing it the vectors read −0.13.
+3. **The difference is tiny.** It is 1.2 % of the face radius for lips and chin, about 0.7 px at the mean radius of 55 px. MediaPipe still agrees with itself, so the reference is not the limit.
+4. **Neither the codec nor face size explains it.** Optical flow on the pixels is similar, and clips with larger faces are not better (rank correlation −0.28 to 0.13 over 20 clips).
+
+**Limit:** interviews contain little deliberate one-sided expression (a smirk, a wink). This says nothing about footage that does.
 
 ## What follows
 
