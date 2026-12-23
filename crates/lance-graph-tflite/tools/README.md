@@ -52,6 +52,13 @@ optimized kernels without delegates. The SUM is certified against `opt/`,
 because the reference SUM reads int8 data as `uint8_t`.
 Then run `cargo test --release --test blendshape_int8 -- --ignored`.
 
+The export fits one face size only. Feed it with `Prepared::landmark_input`
+(`src/landmarks.rs`), which places each face at the radius the export was
+calibrated at: `FixedRadius { radius: 74.5, centroid: [250.0; 2] }` for the
+pinned export. The model file does not record that placement. The test
+`streamed_landmarks_hold_their_accuracy_at_every_face_size` also needs
+`fixtures/blendshape_v2`.
+
 ## Three-lane comparison (Tesseract LSTM, PaddleOCR ONNX, EasyOCR TFLite)
 
 Ground truth: tesseract-rs `corpus/pages/page_01..10` (70 text lines; cut
