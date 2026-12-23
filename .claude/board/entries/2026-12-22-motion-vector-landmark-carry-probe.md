@@ -1,6 +1,6 @@
 # Finding: a selection made once in the I-frame rides along the motion vectors, and the vectors read as motion of named facial parts
 
-**Date:** 2026-12-22 · **Status:** MEASURED; first question (re-deriving 52 scores) FAILED, second (carrying a selection) PASSED; one-sided motion weak (part D) (aggregates only; footage, landmarks and probe stay in the session scratchpad) · **Coordination:** EXO-631
+**Date:** 2026-12-22 · **Status:** MEASURED; first question (re-deriving 52 scores) FAILED, second (carrying a selection) PASSED; one-sided motion weak in interviews (part D), clear when it is strong and the head is still (part E) (aggregates only; footage, landmarks and probe stay in the session scratchpad) · **Coordination:** EXO-631
 
 ## The two questions
 
@@ -111,7 +111,26 @@ Vectors from another moment give 0.01 to 0.06.
 3. **The difference is tiny.** It is 1.2 % of the face radius for lips and chin, about 0.7 px at the mean radius of 55 px. MediaPipe still agrees with itself, so the reference is not the limit.
 4. **Neither the codec nor face size explains it.** Optical flow on the pixels is similar, and clips with larger faces are not better (rank correlation −0.28 to 0.13 over 20 clips).
 
-**Limit:** interviews contain little deliberate one-sided expression (a smirk, a wink). This says nothing about footage that does.
+**Limit:** interviews contain little deliberate one-sided expression (a smirk, a wink). Part E looks at footage that does.
+
+## E. Strong one-sided expressions
+
+Two supplied 10 s clips, 1280×704, encoded like the interviews, each also shrunk to interview face size. Clip 1 (generated): still head, a smirk on each side, a wink of each eye. Clip 2: natural expressions with the head turning (4.2° rms). Two clips show what is possible, not how often. Values are correlations with MediaPipe for right minus left, up and down; pose is not removed.
+
+| | clip 1, radius 256 px | clip 1, radius 55 px | clip 2, radius 176 px | clip 2, radius 50 px |
+|---|---|---|---|---|
+| upper lip | 0.99 | 0.99 | 0.50 | −0.07 |
+| lower lip | 0.99 | 0.99 | 0.70 | −0.20 |
+| mouth corners | 0.99 | 0.99 | 0.69 | 0.16 |
+| same, vectors from another moment | 0.08 to 0.10 | 0.08 to 0.09 | 0.33 to 0.50 | 0.43 to 0.54 |
+| one-sided motion, mouth corners (rms, % of radius) | 6.9 | 7.0 | 2.5 | 2.8 |
+
+1. **A clear smirk is read almost perfectly,** sideways too (0.97 to 0.98 for lips and mouth corners), and the correct side in every one of the strongest frames. Mouth corner at the first smirk: true +15.4 and −2.4 % of the radius, vectors +17.7 and −1.5.
+2. **Face size is not the limit.** Shrinking clip 1 to interview size changes nothing for lips and mouth corners.
+3. **In clip 2 it is not usable:** the control is as high as the signal, or higher.
+4. **Likely cause: head tilt.** The two mouth corners are about one face radius apart, so 1° of error in the head tilt looks like a 1.7 % one-sided motion. The tilt from the vectors is wrong by 0.5° in the interviews and by 0.6° and 1.5° in clip 2. Ordinary one-sided motion is 1 to 3 %. Not tested by correcting the tilt.
+5. **Eyelids stay hard.** Both winks are seen in groups of 30 frames (0.97 and 0.98 within the group), but the closing eye is mostly read too small, and carried over the whole clip from one I-frame the signal is lost (0.03). A lid that covers the eye is new content, not moved content.
+6. **MediaPipe's pose is fooled too.** Its landmarks give up to 3.5° of apparent tilt in clip 1, the vectors 0.4° and optical flow 0.5°. So removing pose by regression, as in part D, can also remove a real smirk: on clip 1 it lowers 0.99 to 0.33.
 
 ## What follows
 
@@ -120,6 +139,7 @@ Vectors from another moment give 0.01 to 0.06.
 
 ## OPEN
 
+- A steadier head tilt, for example from background or hairline cells, and whether that recovers small one-sided motion (part E, point 4).
 - From visible motion to the muscle that causes it: an inference, not a reading.
 - The skull against the spine: the shoulders were not tracked, so head motion is relative to the camera.
 - What the vectors cannot carry: newly revealed content (an opening mouth, an opening eye). Residuals and intra blocks were not used.
