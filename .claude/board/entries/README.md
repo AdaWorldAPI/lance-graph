@@ -29,6 +29,7 @@ exactly one of them, never both.
 
 | date | entry id | finding | file |
 |---|---|---|---|
+| 2026-12-22 | `tflite-streamed-fixed-radius-input` |  | [2026-12-22-tflite-streamed-fixed-radius-input.md](2026-12-22-tflite-streamed-fixed-radius-input.md) |
 | 2026-12-22 | `kanban-loop-triggers-thought-git` |  | [2026-12-22-kanban-loop-triggers-thought-git.md](2026-12-22-kanban-loop-triggers-thought-git.md) |
 | 2026-12-22 | `int8-blendshape-scale-recalibration` |  | [2026-12-22-int8-blendshape-scale-recalibration.md](2026-12-22-int8-blendshape-scale-recalibration.md) |
 | 2026-12-18 | `tflite-int8-sum-signed` |  | [2026-12-18-tflite-int8-sum-signed.md](2026-12-18-tflite-int8-sum-signed.md) |
