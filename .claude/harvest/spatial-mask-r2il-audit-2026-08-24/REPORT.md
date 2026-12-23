@@ -1,7 +1,7 @@
 # The spatial-mask / R2IL hypothesis vs. `lance-graph` — full audit report
 
-**Date:** 2026-08-24. **Method:** eleven Sonnet Explore agents (raw JSONL transcripts in
-`raw-transcripts/`, ~2.9 MB) plus direct source reads by the orchestrating session, run
+**Date:** 2026-08-24. **Method:** eleven Sonnet Explore agents (raw logs, ~2.9 MB,
+not kept in the tree) plus direct source reads by the orchestrating session, run
 against the working trees of `lance-graph`, `ndarray`, `OGAR`, `ruff`, and `MedCare-rs`
 (read-only; MedCare-rs is private and touched only for cross-repo triangulation already
 recorded in its own `CLAUDE.md`). Every claim below is graded **ESTABLISHED** (real, cited
@@ -18,7 +18,7 @@ becoming the same semantics."* Not "everything is a bitmask" — specifically: *
 that enters the hot substrate must be reducible to stable-universe + plane + address
 projection + mask operation."*
 
-**Reading this document.** §1 is the raw-transcript index. §2 is the ten-challenge scorecard
+**Reading this document.** §1 is the index of agent runs. §2 is the ten-challenge scorecard
 (the original ask). §3 is the running-total ESTABLISHED / PLAUSIBLE / FALSE ledger, fully
 merged across every audit wave, superseding earlier partial versions given mid-session. §4
 is the six-way "rung" collision catalogue, a cross-cutting finding this hypothesis walked
@@ -28,7 +28,7 @@ trust this codebase's *other* unverified claims. §6 answers the seven deliverab
 
 ---
 
-## §1 — Raw transcript index (`raw-transcripts/`)
+## §1 — Agent runs
 
 | File | Agent scope | Result |
 |---|---|---|
