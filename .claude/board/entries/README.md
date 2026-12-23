@@ -33,6 +33,7 @@ exactly one of them, never both.
 | 2026-12-22 | `motion-vector-landmark-carry-probe` |  | [2026-12-22-motion-vector-landmark-carry-probe.md](2026-12-22-motion-vector-landmark-carry-probe.md) |
 | 2026-12-22 | `kanban-loop-triggers-thought-git` |  | [2026-12-22-kanban-loop-triggers-thought-git.md](2026-12-22-kanban-loop-triggers-thought-git.md) |
 | 2026-12-22 | `int8-blendshape-scale-recalibration` |  | [2026-12-22-int8-blendshape-scale-recalibration.md](2026-12-22-int8-blendshape-scale-recalibration.md) |
+| 2026-12-22 | `fma-face-binding-and-address-depth` |  | [2026-12-22-fma-face-binding-and-address-depth.md](2026-12-22-fma-face-binding-and-address-depth.md) |
 | 2026-12-18 | `tflite-int8-sum-signed` |  | [2026-12-18-tflite-int8-sum-signed.md](2026-12-18-tflite-int8-sum-signed.md) |
 | 2026-12-18 | `tflite-int8-kernels-blendshape` |  | [2026-12-18-tflite-int8-kernels-blendshape.md](2026-12-18-tflite-int8-kernels-blendshape.md) |
 | 2026-12-18 | `multiplicity-without-materialization-review` |  | [2026-12-18-multiplicity-without-materialization-review.md](2026-12-18-multiplicity-without-materialization-review.md) |

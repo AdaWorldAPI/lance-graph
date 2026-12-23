@@ -1,0 +1,29 @@
+FMA (Foundational Model of Anatomy)
+===================================
+
+Source
+------
+http://purl.org/sig/ont/fma.owl (version 5.1.0)
+Structural Informatics Group, University of Washington
+http://si.washington.edu/projects/fma
+
+License
+-------
+NOT SETTLED. Read on 2026-12-22:
+- the OWL file itself carries no license statement;
+- the OBO Foundry record says "CUSTOM";
+- Bioregistry says CC-BY-4.0;
+- the project's own license page was not reachable.
+
+Usage in this repository
+------------------------
+The FMA file is NOT distributed here. Only class identifiers (FMAIDs) and the
+labels of the classes bound in
+crates/lance-graph-ontology/src/fma_face.rs are used. Settle the license before
+committing any extract of the ontology.
+
+Citation
+--------
+Rosse, C., Mejino, J.L.V. (2003). "A reference ontology for biomedical
+informatics: the Foundational Model of Anatomy." Journal of Biomedical
+Informatics 36(6), 478-500.
