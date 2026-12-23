@@ -22,7 +22,8 @@
 
 use ndarray::simd::{quantize_multiplier, rounding_divide_by_pot_i32, srdhm_i32};
 
-use crate::kernels::{act_range, axis, binary_indices, q1, quantize_small, Operand, Rounding};
+use crate::direct::zip_map;
+use crate::kernels::{act_range, axis, q1, quantize_small, Operand, Rounding};
 use crate::model::{Act, Builtin, Tensor};
 use crate::value::{err, Data, KResult, Value};
 
@@ -249,18 +250,13 @@ pub fn squared_difference_i8(
     let (m1, sh1) = quantize_small(f64::from(s1) / twice_max)?;
     let (m2, sh2) = quantize_small(f64::from(s2) / twice_max)?;
     let (mo, sho) = quantize_small(twice_max * twice_max / f64::from(16384.0 * so))?;
-    let (shape, ia, ib) = binary_indices(a.value, b.value)?;
     let (va, vb) = (a.value.i8()?, b.value.i8()?);
-    let data = ia
-        .iter()
-        .zip(&ib)
-        .map(|(&i, &j)| {
-            let x1 = r.mbqm_small((i32::from(va[i]) - z1) * (1 << 7), m1, sh1);
-            let x2 = r.mbqm_small((i32::from(vb[j]) - z2) * (1 << 7), m2, sh2);
-            let d = x1 - x2;
-            (r.mbqm_small(d * d, mo, sho) + zo).clamp(-128, 127) as i8
-        })
-        .collect();
+    let (shape, data) = zip_map((va, &a.value.shape), (vb, &b.value.shape), |x, y| {
+        let x1 = r.mbqm_small((i32::from(x) - z1) * (1 << 7), m1, sh1);
+        let x2 = r.mbqm_small((i32::from(y) - z2) * (1 << 7), m2, sh2);
+        let d = x1 - x2;
+        (r.mbqm_small(d * d, mo, sho) + zo).clamp(-128, 127) as i8
+    })?;
     Ok(Value {
         shape,
         data: Data::I8(data),
@@ -276,12 +272,10 @@ pub fn div_i8(a: &Operand, b: &Operand, out: &Tensor, act: Act, r: Rounding) -> 
     // `input1 scale / (input2 scale * output scale)` in float, then widened.
     let (mo, sho) = quantize_multiplier(f64::from(s1 / (s2 * so)));
     let (lo, hi) = act_range(act, out, -128, 127)?;
-    let (shape, ia, ib) = binary_indices(a.value, b.value)?;
     let (va, vb) = (a.value.i8()?, b.value.i8()?);
-    let mut data = Vec::with_capacity(ia.len());
-    for (&i, &j) in ia.iter().zip(&ib) {
-        let mut v1 = i32::from(va[i]) - z1;
-        let mut v2 = i32::from(vb[j]) - z2;
+    let (shape, data) = zip_map((va, &a.value.shape), (vb, &b.value.shape), |x, y| {
+        let mut v1 = i32::from(x) - z1;
+        let mut v2 = i32::from(y) - z2;
         if v2 == 0 {
             return err("DIV by a zero-valued int8 divisor");
         }
@@ -298,11 +292,11 @@ pub fn div_i8(a: &Operand, b: &Operand, out: &Tensor, act: Act, r: Rounding) -> 
                 "DIV total shift {total_shift} outside -31..=0 (RoundingDivideByPOT's domain)"
             ));
         }
-        data.push((zo + r.mbqm_small(unscaled, mo, total_shift)).clamp(lo, hi) as i8);
-    }
+        Ok((zo + r.mbqm_small(unscaled, mo, total_shift)).clamp(lo, hi) as i8)
+    })?;
     Ok(Value {
         shape,
-        data: Data::I8(data),
+        data: Data::I8(data.into_iter().collect::<KResult<_>>()?),
     })
 }
 

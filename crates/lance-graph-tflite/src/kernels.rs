@@ -4,7 +4,8 @@
 //! `rounding_divide_by_pot_i32`, `multiply_by_quantized_multiplier_i32`,
 //! `quantize_multiplier`), the gemmlowp/TFLM double-rounding port. Float
 //! kernels keep the reference accumulation order (sequential sums, no FMA),
-//! so they can be compared bit for bit. Every operand shape or parameter
+//! so they can be compared bit for bit; elementwise and convolution kernels
+//! read their operands in place through [`crate::direct`]. Every operand shape or parameter
 //! outside what a kernel implements is a [`KernelError`]. The int8 MEAN, SUM,
 //! SQUARED_DIFFERENCE, DIV, SQRT, RSQRT and LOGISTIC are in
 //! [`crate::kernels_i8`].
@@ -14,8 +15,9 @@ use ndarray::simd::{
     quantize_multiplier, rounding_divide_by_pot_i32, srdhm_i32,
 };
 
+use crate::direct::{self, zip_map, Axis};
 use crate::model::{Act, Builtin, Op, Options, Padding, Tensor};
-use crate::value::{err, Data, KResult, KernelError, Value};
+use crate::value::{err, Data, F32Src, KResult, KernelError, Value};
 
 /// How `MultiplyByQuantizedMultiplier` rounds: TFLM's default double
 /// rounding, or the `TFLITE_SINGLE_ROUNDING` build. Both are ndarray kernels.
@@ -166,44 +168,6 @@ pub(crate) fn broadcast(a: &[usize], b: &[usize]) -> Option<Vec<usize>> {
     Some(out)
 }
 
-/// For every output position, the flat index into an operand of `shape`.
-fn broadcast_index(out: &[usize], shape: &[usize]) -> Vec<usize> {
-    let n = out.len();
-    let ostr = Value::strides(out);
-    let sstr = Value::strides(shape);
-    let total: usize = out.iter().product();
-    (0..total)
-        .map(|flat| {
-            let mut idx = 0;
-            for d in 0..n {
-                let coord = flat / ostr[d] % out[d];
-                if d + shape.len() >= n {
-                    let sd = d + shape.len() - n;
-                    if shape[sd] != 1 {
-                        idx += coord * sstr[sd];
-                    }
-                }
-            }
-            idx
-        })
-        .collect()
-}
-
-pub(crate) fn binary_indices(
-    a: &Value,
-    b: &Value,
-) -> KResult<(Vec<usize>, Vec<usize>, Vec<usize>)> {
-    let out = broadcast(&a.shape, &b.shape).ok_or_else(|| {
-        KernelError(format!(
-            "shapes {:?} and {:?} do not broadcast",
-            a.shape, b.shape
-        ))
-    })?;
-    let ia = broadcast_index(&out, &a.shape);
-    let ib = broadcast_index(&out, &b.shape);
-    Ok((out, ia, ib))
-}
-
 /// Normalize a possibly negative axis.
 pub(crate) fn axis(a: i32, rank: usize) -> KResult<usize> {
     let r = rank as i32;
@@ -333,19 +297,13 @@ pub fn add_sub_i8(
     }
     let (mo, sho) = quantize_small(twice_max / f64::from((1 << left_shift) as f32 * so))?;
     let (lo, hi) = act_range(act, out, -128, 127)?;
-    let (shape, ia, ib) = binary_indices(a.value, b.value)?;
-    let va = a.value.i8()?;
-    let vb = b.value.i8()?;
-    let data = ia
-        .iter()
-        .zip(&ib)
-        .map(|(&i, &j)| {
-            let x1 = (i32::from(va[i]) - z1) * (1 << left_shift);
-            let x2 = (i32::from(vb[j]) - z2) * (1 << left_shift);
-            let raw = r.mbqm_small(x1, m1, sh1) + r.mbqm_small(x2, m2, sh2);
-            (r.mbqm_small(raw, mo, sho) + zo).clamp(lo, hi) as i8
-        })
-        .collect();
+    let (va, vb) = (a.value.i8()?, b.value.i8()?);
+    let (shape, data) = zip_map((va, &a.value.shape), (vb, &b.value.shape), |x, y| {
+        let x1 = (i32::from(x) - z1) * (1 << left_shift);
+        let x2 = (i32::from(y) - z2) * (1 << left_shift);
+        let raw = r.mbqm_small(x1, m1, sh1) + r.mbqm_small(x2, m2, sh2);
+        (r.mbqm_small(raw, mo, sho) + zo).clamp(lo, hi) as i8
+    })?;
     Ok(Value {
         shape,
         data: Data::I8(data),
@@ -359,17 +317,11 @@ pub fn mul_i8(a: &Operand, b: &Operand, out: &Tensor, act: Act, r: Rounding) -> 
     let (so, zo) = q1(out)?;
     let (m, s) = quantize_multiplier(f64::from(s1 * s2 / so));
     let (lo, hi) = act_range(act, out, -128, 127)?;
-    let (shape, ia, ib) = binary_indices(a.value, b.value)?;
-    let va = a.value.i8()?;
-    let vb = b.value.i8()?;
-    let data = ia
-        .iter()
-        .zip(&ib)
-        .map(|(&i, &j)| {
-            let p = (i32::from(va[i]) - z1) * (i32::from(vb[j]) - z2);
-            (zo + r.mbqm(p, m, s)).clamp(lo, hi) as i8
-        })
-        .collect();
+    let (va, vb) = (a.value.i8()?, b.value.i8()?);
+    let (shape, data) = zip_map((va, &a.value.shape), (vb, &b.value.shape), |x, y| {
+        let p = (i32::from(x) - z1) * (i32::from(y) - z2);
+        (zo + r.mbqm(p, m, s)).clamp(lo, hi) as i8
+    })?;
     Ok(Value {
         shape,
         data: Data::I8(data),
@@ -667,39 +619,63 @@ pub fn fc_f32(x: &Operand, f: &Operand, bias: Option<&Operand>, opt: &Options) -
 /// element; the result is f32, whose range exceeds binary16's, which is the
 /// only reason a widening happens here.
 pub fn arith(a: &Value, b: &Value, act: Act, op: Builtin) -> KResult<Value> {
-    let (shape, ia, ib) = binary_indices(a, b)?;
-    let data = match (a.float_src().ok().zip(b.float_src().ok()), &a.data, &b.data) {
-        (Some((va, vb)), _, _) => Data::F32(
-            ia.iter()
-                .zip(&ib)
-                .map(|(&i, &j)| {
-                    let v = match op {
-                        Builtin::Add => va.get(i) + vb.get(j),
-                        Builtin::Sub => va.get(i) - vb.get(j),
-                        _ => va.get(i) * vb.get(j),
-                    };
-                    clamp_f32(act, v)
-                })
-                .collect(),
-        ),
-        (None, Data::I32(va), Data::I32(vb)) => {
+    // One loop per operator and element type; the operator is not a per-element
+    // question.
+    fn float<A: Real, B: Real>(
+        a: (&[A], &[usize]),
+        b: (&[B], &[usize]),
+        act: Act,
+        op: Builtin,
+    ) -> KResult<(Vec<usize>, Vec<f32>)> {
+        match op {
+            Builtin::Add => zip_map(a, b, |x, y| clamp_f32(act, x.real() + y.real())),
+            Builtin::Sub => zip_map(a, b, |x, y| clamp_f32(act, x.real() - y.real())),
+            _ => zip_map(a, b, |x, y| clamp_f32(act, x.real() * y.real())),
+        }
+    }
+    let (sa, sb) = (&a.shape[..], &b.shape[..]);
+    let (shape, data) = match (&a.data, &b.data) {
+        (Data::F32(va), Data::F32(vb)) => float((va, sa), (vb, sb), act, op)?,
+        (Data::F32(va), Data::F16(vb)) => float((va, sa), (vb, sb), act, op)?,
+        (Data::F16(va), Data::F32(vb)) => float((va, sa), (vb, sb), act, op)?,
+        (Data::F16(va), Data::F16(vb)) => float((va, sa), (vb, sb), act, op)?,
+        (Data::I32(va), Data::I32(vb)) => {
             if act != Act::None {
                 return err("activation on i32 arithmetic");
             }
-            Data::I32(
-                ia.iter()
-                    .zip(&ib)
-                    .map(|(&i, &j)| match op {
-                        Builtin::Add => va[i].wrapping_add(vb[j]),
-                        Builtin::Sub => va[i].wrapping_sub(vb[j]),
-                        _ => va[i].wrapping_mul(vb[j]),
-                    })
-                    .collect(),
-            )
+            let (shape, data) = zip_map((va, sa), (vb, sb), |x, y| match op {
+                Builtin::Add => x.wrapping_add(y),
+                Builtin::Sub => x.wrapping_sub(y),
+                _ => x.wrapping_mul(y),
+            })?;
+            return Ok(Value {
+                shape,
+                data: Data::I32(data),
+            });
         }
         _ => return err(format!("{op:?} on {:?} and {:?}", a.dtype(), b.dtype())),
     };
-    Ok(Value { shape, data })
+    Ok(Value {
+        shape,
+        data: Data::F32(data),
+    })
+}
+
+/// A stored float element as f32: itself, or binary16 bits widened exactly.
+trait Real: Copy {
+    fn real(self) -> f32;
+}
+
+impl Real for f32 {
+    fn real(self) -> f32 {
+        self
+    }
+}
+
+impl Real for u16 {
+    fn real(self) -> f32 {
+        ndarray::hpc::quantized::F16(self).to_f32()
+    }
 }
 
 /// A row-major f32 value as an `ndarray` dynamic view.
@@ -728,7 +704,12 @@ fn from_array(a: ndarray::ArrayD<f32>) -> Value {
 /// `d = a - b; d * d`. Both IEEE-exact per element, so the binding is exact.
 pub fn arith_f32_ext(a: &Value, b: &Value, act: Act, op: Builtin) -> KResult<Value> {
     // The shared broadcast check (refuses instead of panicking).
-    let (shape, _, _) = binary_indices(a, b)?;
+    let shape = broadcast(&a.shape, &b.shape).ok_or_else(|| {
+        KernelError(format!(
+            "shapes {:?} and {:?} do not broadcast",
+            a.shape, b.shape
+        ))
+    })?;
     let (va, vb) = (view(a)?, view(b)?);
     let mut out = match op {
         Builtin::Div => &va / &vb,
@@ -855,47 +836,17 @@ pub fn conv2d_f32(
     if fci != ci {
         return err("conv: filter input channels differ (groups are not implemented)");
     }
-    let (oh, ph) = pad_dim(*padding, h, fh, stride.0 as usize)?;
-    let (ow, pw) = pad_dim(*padding, w, fw, stride.1 as usize)?;
+    let ya = Axis::new(*padding, h, fh, stride.0 as usize)?;
+    let xa = Axis::new(*padding, w, fw, stride.1 as usize)?;
     let xi = x.value.f32()?;
     let fv = f.value.f32()?;
     let bv = bias.map(|b| b.value.f32()).transpose()?;
     if bv.is_some_and(|b| b.len() != co) {
         return err("conv bias length");
     }
-    let mut o = vec![0f32; n * oh * ow * co];
-    for b in 0..n {
-        for oy in 0..oh {
-            for ox in 0..ow {
-                let y0 = (oy * stride.0 as usize) as isize - ph as isize;
-                let x0 = (ox * stride.1 as usize) as isize - pw as isize;
-                for c in 0..co {
-                    let mut total = 0f32;
-                    for ky in 0..fh {
-                        let iy = y0 + ky as isize;
-                        if iy < 0 || iy >= h as isize {
-                            continue;
-                        }
-                        for kx in 0..fw {
-                            let ix = x0 + kx as isize;
-                            if ix < 0 || ix >= w as isize {
-                                continue;
-                            }
-                            let ib = ((b * h + iy as usize) * w + ix as usize) * ci;
-                            let fb = ((c * fh + ky) * fw + kx) * ci;
-                            for k in 0..ci {
-                                total += xi[ib + k] * fv[fb + k];
-                            }
-                        }
-                    }
-                    let bias = bv.map_or(0.0, |bv| bv[c]);
-                    o[((b * oh + oy) * ow + ox) * co + c] = clamp_f32(*act, total + bias);
-                }
-            }
-        }
-    }
+    let o = direct::conv(xi, [n, ci], fv, bv, co, [ya, xa], |v| clamp_f32(*act, v));
     Ok(Value {
-        shape: vec![n, oh, ow, co],
+        shape: vec![n, ya.out, xa.out, co],
         data: Data::F32(o),
     })
 }
@@ -926,44 +877,17 @@ pub fn depthwise_f32(
     if one != 1 || fc != c {
         return err("depthwise: filter must be [1, fh, fw, C] (depth multiplier 1)");
     }
-    let (oh, ph) = pad_dim(*padding, h, fh, stride.0 as usize)?;
-    let (ow, pw) = pad_dim(*padding, w, fw, stride.1 as usize)?;
+    let ya = Axis::new(*padding, h, fh, stride.0 as usize)?;
+    let xa = Axis::new(*padding, w, fw, stride.1 as usize)?;
     let xi = x.value.f32()?;
     let fv = f.value.f32()?;
     let bv = bias.map(|b| b.value.f32()).transpose()?;
     if bv.is_some_and(|b| b.len() != c) {
         return err("depthwise bias length");
     }
-    let mut o = vec![0f32; n * oh * ow * c];
-    for b in 0..n {
-        for oy in 0..oh {
-            for ox in 0..ow {
-                let y0 = (oy * stride.0 as usize) as isize - ph as isize;
-                let x0 = (ox * stride.1 as usize) as isize - pw as isize;
-                for ch in 0..c {
-                    let mut total = 0f32;
-                    for ky in 0..fh {
-                        let iy = y0 + ky as isize;
-                        if iy < 0 || iy >= h as isize {
-                            continue;
-                        }
-                        for kx in 0..fw {
-                            let ix = x0 + kx as isize;
-                            if ix < 0 || ix >= w as isize {
-                                continue;
-                            }
-                            total += xi[((b * h + iy as usize) * w + ix as usize) * c + ch]
-                                * fv[(ky * fw + kx) * c + ch];
-                        }
-                    }
-                    let bias = bv.map_or(0.0, |bv| bv[ch]);
-                    o[((b * oh + oy) * ow + ox) * c + ch] = clamp_f32(*act, total + bias);
-                }
-            }
-        }
-    }
+    let o = direct::depthwise(xi, [n, c], fv, bv, [ya, xa], |v| clamp_f32(*act, v));
     Ok(Value {
-        shape: vec![n, oh, ow, c],
+        shape: vec![n, ya.out, xa.out, c],
         data: Data::F32(o),
     })
 }
@@ -984,25 +908,31 @@ pub fn relu(x: &Value) -> KResult<Value> {
 /// `NaN * alpha` (NaN). `alpha` broadcasts onto `x` and may be binary16
 /// (widened exactly at use; the product is an f32 rounding, as in LiteRT).
 pub fn prelu(x: &Value, alpha: &Value) -> KResult<Value> {
-    let out = broadcast(&x.shape, &alpha.shape)
-        .filter(|o| *o == x.shape)
-        .ok_or_else(|| {
-            KernelError(format!(
-                "PRELU alpha {:?} does not broadcast onto input {:?}",
-                alpha.shape, x.shape
-            ))
-        })?;
-    let ia = broadcast_index(&out, &alpha.shape);
-    let xv = x.f32()?;
-    let av = alpha.float_src()?;
+    if broadcast(&x.shape, &alpha.shape).as_ref() != Some(&x.shape) {
+        return err(format!(
+            "PRELU alpha {:?} does not broadcast onto input {:?}",
+            alpha.shape, x.shape
+        ));
+    }
+    fn run<A: Real>(x: (&[f32], &[usize]), alpha: (&[A], &[usize])) -> KResult<Vec<f32>> {
+        zip_map(x, alpha, |v, a| {
+            let negative = v * a.real();
+            if v >= 0.0 {
+                v
+            } else {
+                negative
+            }
+        })
+        .map(|(_, data)| data)
+    }
+    let xv = (x.f32()?, &x.shape[..]);
+    let data = match alpha.float_src()? {
+        F32Src::F32(a) => run(xv, (a, &alpha.shape))?,
+        F32Src::F16(a) => run(xv, (a, &alpha.shape))?,
+    };
     Ok(Value {
         shape: x.shape.clone(),
-        data: Data::F32(
-            xv.iter()
-                .zip(&ia)
-                .map(|(&v, &i)| if v >= 0.0 { v } else { v * av.get(i) })
-                .collect(),
-        ),
+        data: Data::F32(data),
     })
 }
 
@@ -1018,24 +948,14 @@ pub fn pad(x: &Value, paddings: &Value) -> KResult<Value> {
     if p.iter().any(|&v| v < 0) {
         return err("PAD with a negative padding");
     }
-    let before: Vec<usize> = (0..rank).map(|d| p[2 * d] as usize).collect();
-    let shape: Vec<usize> = (0..rank)
-        .map(|d| x.shape[d] + before[d] + p[2 * d + 1] as usize)
+    let pads: Vec<[usize; 2]> = (0..rank)
+        .map(|d| [p[2 * d] as usize, p[2 * d + 1] as usize])
         .collect();
-    let xv = x.f32()?;
-    let ostr = Value::strides(&shape);
-    let istr = Value::strides(&x.shape);
-    let mut o = vec![0f32; shape.iter().product()];
-    for (flat, &val) in xv.iter().enumerate() {
-        let mut at = 0;
-        for d in 0..rank {
-            at += (flat / istr[d] % x.shape[d] + before[d]) * ostr[d];
-        }
-        o[at] = val;
-    }
+    let y = lance_graph_onnx::nn::pad(x.f32()?, &x.shape, &pads, 0.0)
+        .map_err(|r| KernelError(format!("{r:?}")))?;
     Ok(Value {
-        shape,
-        data: Data::F32(o),
+        shape: y.shape,
+        data: Data::F32(y.data),
     })
 }
 
@@ -1129,14 +1049,10 @@ pub fn tanh(x: &Value) -> KResult<Value> {
 
 /// LESS → bool.
 pub fn less(a: &Value, b: &Value) -> KResult<Value> {
-    let (shape, ia, ib) = binary_indices(a, b)?;
-    let data = match (&a.data, &b.data) {
-        (Data::I32(va), Data::I32(vb)) => {
-            ia.iter().zip(&ib).map(|(&i, &j)| va[i] < vb[j]).collect()
-        }
-        (Data::F32(va), Data::F32(vb)) => {
-            ia.iter().zip(&ib).map(|(&i, &j)| va[i] < vb[j]).collect()
-        }
+    let (sa, sb) = (&a.shape[..], &b.shape[..]);
+    let (shape, data) = match (&a.data, &b.data) {
+        (Data::I32(va), Data::I32(vb)) => zip_map((va, sa), (vb, sb), |x, y| x < y)?,
+        (Data::F32(va), Data::F32(vb)) => zip_map((va, sa), (vb, sb), |x, y| x < y)?,
         _ => return err("LESS operand types"),
     };
     Ok(Value {
