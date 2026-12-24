@@ -65,7 +65,8 @@ fn kind_of(lane: &LaneRef<'_>) -> LaneKind {
 
 /// The lane a predicate reads, and the width that lane must have — `None`
 /// for a predicate that reads no lane at all ([`Pred::Range`] is on the row
-/// index).
+/// index). A predicate over two lanes names its first here and its second in
+/// [`second_lane`].
 ///
 /// One place where `Pred`'s variants map to lane widths, so the executor and
 /// the oracle cannot disagree about which column a predicate touches. Adding a
@@ -79,6 +80,9 @@ fn pred_lane_and_kind(pred: Pred) -> Option<(u16, LaneKind)> {
         | Pred::LeI32 { lane, .. }
         | Pred::EqI32 { lane, .. }
         | Pred::NeI32 { lane, .. } => (lane, LaneKind::I32),
+        Pred::GtI32Lanes { a, .. } | Pred::GeI32Lanes { a, .. } | Pred::EqI32Lanes { a, .. } => {
+            (a, LaneKind::I32)
+        }
         Pred::EqU32 { lane, .. } | Pred::NeU32 { lane, .. } | Pred::MatchU32 { lane, .. } => {
             (lane, LaneKind::U32)
         }
@@ -93,6 +97,16 @@ fn pred_lane_and_kind(pred: Pred) -> Option<(u16, LaneKind)> {
         | Pred::MatchFacet16Strided { lane, .. } => (lane, LaneKind::Strided),
         Pred::Range { .. } => return None,
     })
+}
+
+/// The second lane of a predicate that compares two lanes of this table.
+fn second_lane(pred: Pred) -> Option<u16> {
+    match pred {
+        Pred::GtI32Lanes { b, .. } | Pred::GeI32Lanes { b, .. } | Pred::EqI32Lanes { b, .. } => {
+            Some(b)
+        }
+        _ => None,
+    }
 }
 
 /// One operand's index, against the two address spaces it could name.
@@ -494,6 +508,9 @@ pub(crate) fn validate(
                 }
                 if let Some((lane, kind)) = pred_lane_and_kind(pred) {
                     check_lane(planes, lane, kind)?;
+                }
+                if let Some(b) = second_lane(pred) {
+                    check_lane(planes, b, LaneKind::I32)?;
                 }
                 if let Pred::EqU32Via { key, .. } = pred {
                     check_foreign_lane(foreign, key, LaneKind::U32)?;
@@ -924,6 +941,9 @@ fn eval_pred(planes: &Planes<'_>, foreign: &Foreign<'_>, pred: Pred, row: usize)
         Pred::LeI32 { lane, t } => i32_at(planes, lane, row) <= t,
         Pred::EqI32 { lane, v } => i32_at(planes, lane, row) == v,
         Pred::NeI32 { lane, v } => i32_at(planes, lane, row) != v,
+        Pred::GtI32Lanes { a, b } => i32_at(planes, a, row) > i32_at(planes, b, row),
+        Pred::GeI32Lanes { a, b } => i32_at(planes, a, row) >= i32_at(planes, b, row),
+        Pred::EqI32Lanes { a, b } => i32_at(planes, a, row) == i32_at(planes, b, row),
         Pred::EqU32 { lane, v } => u32_at(lane) == v,
         Pred::NeU32 { lane, v } => u32_at(lane) != v,
         Pred::EqU8 { lane, v } => u8_at(lane) == v,

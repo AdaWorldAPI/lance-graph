@@ -142,6 +142,40 @@ fn a_thousand_executes_allocate_nothing() {
     assert!(fired >= probe.len());
 }
 
+/// FAILS IF: a gated comparison of two lanes allocates.
+#[test]
+fn comparing_two_lanes_allocates_nothing() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let n = 65_536;
+    let mut seed = 11u64;
+    let mut lane = || -> Vec<i32> { (0..n).map(|_| (lcg(&mut seed) % 9) as i32).collect() };
+    let (a, b) = (lane(), lane());
+    let gate = vec![0x7777_7777_7777_7777u64; n / 64];
+    let (masks, lanes) = ([&gate[..]], [LaneRef::I32(&a), LaneRef::I32(&b)]);
+    let planes = Planes {
+        n_rows: n,
+        masks: &masks,
+        lanes: &lanes,
+    };
+    let p = Program::new(
+        vec![MaskOp::Pred {
+            pred: Pred::GtI32Lanes { a: 0, b: 1 },
+            under: Some(plane(0)),
+            dst: 0,
+        }],
+        Terminal::Count { mask: slot(0) },
+    );
+    let mut scratch = Scratch::for_program(&p, n).expect("addressable");
+    let want = (0..n).filter(|i| i % 4 != 3 && a[*i] > b[*i]).count();
+    let bytes = measure(|| {
+        for _ in 0..100 {
+            let got = execute(&p, &planes, &mut scratch, None);
+            assert_eq!(got, Ok(Value::Count(want)));
+        }
+    });
+    assert_eq!(bytes, 0);
+}
+
 /// FAILS IF: an allocation on another thread is counted against the
 /// measuring thread's window — the libtest-noise this filter exists to
 /// exclude. The foreign allocation runs strictly inside the window (two
