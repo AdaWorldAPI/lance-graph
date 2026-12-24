@@ -1,0 +1,41 @@
+# LAB: 64 years of ERA5 as gold. A VRL recipe over typed silver lanes folds into
+# six mergeable sums per grid cell, hour of day and month; no gold row is ever
+# stored. NOT a workspace member; nothing depends on it.
+#   cargo test --release --manifest-path crates/weather-gold-lab/Cargo.toml
+#   cargo test --release --manifest-path crates/weather-gold-lab/Cargo.toml --features upstream
+#   python3 crates/weather-gold-lab/fetch.py <dir>
+#   cargo run  --release --manifest-path crates/weather-gold-lab/Cargo.toml -- <dir> <dir>/gold.bin
+#   python3 crates/weather-gold-lab/verify.py <dir>
+[package]
+name = "weather-gold-lab"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.99.0"
+publish = false
+license = "Apache-2.0"
+description = "Lab: ERA5 bronze to typed silver lanes to gold as a VRL recipe of mergeable cross moments."
+
+[workspace]
+
+[dependencies]
+lance-graph-contract = { path = "../lance-graph-contract" }
+lance-graph-dt64 = { path = "../lance-graph-dt64" }
+lance-graph-intake = { path = "../lance-graph-intake" }
+lance-graph-mask-risc = { path = "../lance-graph-mask-risc" }
+lance-graph-vrl = { path = "../lance-graph-vrl" }
+# Vector's own VRL at the revision `lance-graph-vrl` pins, for the differential.
+vrl = { git = "https://github.com/AdaWorldAPI/vrl.git", rev = "7738f74e039df4d92ee5370d1f0d7d522f73e97a", default-features = false, features = ["compiler", "stdlib-base"], optional = true }
+
+[features]
+default = []
+upstream = ["dep:vrl"]
+
+[patch."https://github.com/AdaWorldAPI/lance-graph"]
+lance-graph-contract = { path = "../lance-graph-contract" }
+
+[patch."https://github.com/AdaWorldAPI/ndarray"]
+ndarray = { path = "../../../ndarray" }
+
+[profile.release]
+debug = false
+opt-level = 3

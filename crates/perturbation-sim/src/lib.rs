@@ -99,7 +99,7 @@ pub use flow::{dc_flows, lodf};
 pub use graph::{Edge, Grid};
 pub use hhtl::{basin_lambda2, hhtl_keys, HhtlKey};
 pub use inertia_data::{inertia_for_buses, parse_bus_inertia, proxy_inertia, InertiaProvenance};
-pub use ingest::{estimate_snom_mva, from_pypsa_csv, PypsaImport};
+pub use ingest::{estimate_snom_mva, from_pypsa_csv, PypsaImport, V_REF_KV};
 pub use model::{
     apply_aging, assess_capability, edge_age_factors, scale_susceptance, with_uniform_derate,
     AgeModel, Capability, DataLevel,
