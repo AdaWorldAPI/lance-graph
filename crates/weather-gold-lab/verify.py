@@ -35,7 +35,8 @@ def main(d):
     # Wind per degree within cell, hour and month over Germany, winters by their January.
     ax = np.load(f"{d}/axes.npz")
     lon, lat = np.meshgrid(ax["lon"], ax["lat"], indexing="ij")
-    de = ((lon >= 6) & (lon <= 15) & (lat >= 48) & (lat <= 54)).ravel()
+    # Bounds between grid rows: the archive stores 48 as 47.99999999999999 and 54 as 54.00000000000001.
+    de = ((lon > 5) & (lon < 16) & (lat > 47) & (lat < 55)).ravel()
     mm = np.arange(len(gold))
     year, cal = 1959 + mm // 12, mm % 12
     slopes = []
