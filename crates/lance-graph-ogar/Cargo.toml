@@ -15,12 +15,12 @@
 #
 # Auto-activation = Cargo presence: a build graph that pulls THIS crate gets the
 # real OGAR Class/ClassView/codebook + the parity-guard (lib.rs):
-# `parity::assert_codebook_parity()`, the full id/domain bijection between the
-# mirror and `ogar_vocab::class_ids::ALL` (call it at consumer startup; also
-# asserted by this crate's tests = the CI gate). The compile-time length fuse
+# `parity::assert_codebook_parity()`, id and domain agreement of every row the
+# mirror carries with `ogar_vocab` (call it at consumer startup; also asserted
+# by this crate's tests = the CI gate). A class without a row is plugged. The compile-time length fuse
 # (`COUNT_FUSE`) this comment used to describe was removed 2026-08-14: it fired
 # in every CONSUMER's build for concepts the consumer did not use (lib.rs,
-# `parity` module docs); the bijection test checks strictly more. A build
+# `parity` module docs). A build
 # WITHOUT this crate uses the contract's zero-dep mirror + the bare ClassView
 # trait. OGAR never depends on the lance-graph ENGINE — only the zero-dep contract.
 #

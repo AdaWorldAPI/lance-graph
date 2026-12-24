@@ -381,9 +381,9 @@ jobs:
         run: cargo test --manifest-path crates/weather-poc/Cargo.toml --features canonical-row
       # lance-graph-ogar is the workspace-EXCLUDED armed tier: it owns the
       # mirror<->live-vocab codebook-parity check (`assert_codebook_parity`:
-      # forward, reverse, and domain agreement — the compile-time COUNT_FUSE
-      # was RETIRED 2026-08-14 in favor of this runtime bijection + per-plug
-      # hotplug activation, see lance-graph-ogar's crate docs) against the
+      # every row the mirror carries agrees by id and domain; a class without
+      # a row is plugged, never copied — the compile-time COUNT_FUSE was
+      # RETIRED 2026-08-14, see lance-graph-ogar's crate docs) against the
       # OGAR sibling checked out above. Without this step that check only
       # ever ran on a developer machine — a same-sized codebook remap would
       # ship green (codex/coderabbit finding on PR #658), and a stale mirror
