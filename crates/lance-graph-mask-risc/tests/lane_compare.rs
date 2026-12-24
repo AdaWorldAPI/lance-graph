@@ -102,6 +102,40 @@ fn every_relation_matches_the_values() {
     }
 }
 
+/// FAILS IF: the documented recipe for `a != b` under a gate returns a row the
+/// gate excludes, or plain `Not` stops doing so (then the warning is stale).
+#[test]
+fn not_equal_under_a_gate_needs_and_not() {
+    let n = 1000;
+    let (a, b, gate) = lanes(n);
+    let (masks, lanes) = ([&gate[..]], [LaneRef::I32(&a), LaneRef::I32(&b)]);
+    let planes = Planes {
+        n_rows: n,
+        masks: &masks,
+        lanes: &lanes,
+    };
+    let run = |op| {
+        let mut p = keep(Pred::EqI32Lanes { a: 0, b: 1 }, Some(P0));
+        p.ops.push(op);
+        let mut scratch = Scratch::for_program(&p, n).expect("scratch");
+        let mut got = vec![0u64; words_for(n)];
+        let out = Out::Mask(&mut got);
+        execute_into(&p, &planes, &Foreign::NONE, &mut scratch, out).expect("run");
+        got
+    };
+    let mut want = vec![0u64; words_for(n)];
+    for i in 0..n {
+        want[i / 64] |= u64::from(gate[i / 64] >> (i % 64) & 1 == 1 && a[i] != b[i]) << (i % 64);
+    }
+    let and_not = MaskOp::AndNot {
+        a: P0,
+        b: S0,
+        dst: 0,
+    };
+    assert_eq!(run(and_not), want);
+    assert_ne!(run(MaskOp::Not { a: S0, dst: 0 }), want);
+}
+
 /// FAILS IF: a changed row costs more than its own range to bring a derived
 /// plane up to date, or the updated plane differs from a full evaluation.
 #[test]

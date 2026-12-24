@@ -147,11 +147,11 @@ pub enum Pred {
     ///
     /// The other relations need no variant of their own: `a < b` is
     /// `GtI32Lanes { a: b, b: a }`, `a <= b` is [`Pred::GeI32Lanes`] swapped,
-    /// and `a != b` is [`Pred::EqI32Lanes`] followed by [`MaskOp::Not`] or
-    /// [`MaskOp::AndNot`]. The IR knows no NULL: a row whose value is absent
-    /// in either lane must be excluded by the gate, so pass both presence
-    /// planes ANDed as `under`.
-    ///
+    /// and `a != b` is `AndNot { a: gate, b: equal }` over [`Pred::EqI32Lanes`]
+    /// ([`MaskOp::Not`] only without a gate: it would set the excluded rows).
+    /// The IR knows no NULL: exclude a row whose value is absent in either
+    /// lane by passing both presence planes ANDed as `under`. The compare
+    /// itself visits every row; the gate is one more `and`.
     /// Without this, a rule such as `temp < target` needs one equality and one
     /// compare per distinct value of the second lane.
     GtI32Lanes { a: u16, b: u16 },
@@ -240,6 +240,7 @@ pub enum MaskOp {
     /// executor is free to skip coarser chunks; the result is identical by
     /// construction, since a skipped chunk is an all-zero gate). Compare cost
     /// follows the gate's live words; the per-word gate test is still ∝ rows/64.
+    /// Exception: [`Pred::GtI32Lanes`] and its siblings compare every row.
     ///
     /// On a V3 table the coarser chunk has a natural size: a 256-row block —
     /// four words, one 256-bit vector, the 2-nibble prefix cell of the OGAR

@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-24 · **Status:** TEST-PINNED (`crates/lance-graph-mask-risc/tests/lane_compare.rs`, `tests/no_alloc.rs`)
 
-`Pred::GtI32Lanes`, `GeI32Lanes` and `EqI32Lanes` compare two `i32` lanes. `<` and `<=` are the same with the lanes swapped; `!=` is `Not` or `AndNot`. They lower to `*_i32_pair_to_mask`, which `ndarray::simd` already exported. A gate costs one more `and`, and the histogram counts it.
+`Pred::GtI32Lanes`, `GeI32Lanes` and `EqI32Lanes` compare two `i32` lanes. `<` and `<=` are the same with the lanes swapped; `!=` is `AndNot { a: gate, b: equal }`; plain `Not` is right only without a gate, because it would set the excluded rows. They lower to `*_i32_pair_to_mask`, which `ndarray::simd` already exported. The compare visits every row whatever the gate; the gate costs one more `and`, and the histogram counts it.
 
 Until now a rule such as `temp < target` needed one equality and one compare per distinct value of `target`.
 
