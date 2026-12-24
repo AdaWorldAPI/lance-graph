@@ -275,6 +275,10 @@ exclude = [
     # VRL. Verified via
     # `cargo test --release --manifest-path crates/residual-load-lab/Cargo.toml`.
     "crates/residual-load-lab",
+    # Lab: 64 years of ERA5 folded through a VRL recipe into mergeable sums.
+    # Nothing depends on it; `upstream` pulls Vector's VRL. Verified via
+    # `cargo test --release --manifest-path crates/weather-gold-lab/Cargo.toml`.
+    "crates/weather-gold-lab",
     # D-CG-BEH-2 LAB (EXO-155): ON x WHEN x DO facts of registered DT64 methods
     # and a change query over them. Read-only; registers nothing in a production
     # store. Own workspace root. Verify via

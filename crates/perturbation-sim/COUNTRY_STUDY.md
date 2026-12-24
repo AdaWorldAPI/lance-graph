@@ -70,7 +70,8 @@ Politik sind deklarierte Prioren.
 
 Every quantity derives from the **susceptance-weighted graph Laplacian**
 `L = B · diag(b) · Bᵀ`, where `B` is the bus–line incidence matrix and
-`bₑ = 1/xₑ` the line susceptance. `L` is symmetric positive-semidefinite with
+`bₑ = 1/xₑ` the line susceptance. (Since 2026-12-24 the importer uses
+`(V/400 kV)²/xₑ`; the figures in this study predate that.) `L` is symmetric positive-semidefinite with
 ascending eigenpairs `(λ_k, v_k)`, `λ₁ = 0`.
 
 ### 1.2 Axis 1 — Topology (MEASURED [G])

@@ -25,10 +25,11 @@ index row, (3) no duplicate entry id. Checks 1 and 2 are deliberately
 opposite directions; the stranding this convention prevents shows up in
 exactly one of them, never both.
 
-810 entries, 2026-08-06 .. 2026-12-24.
+811 entries, 2026-08-06 .. 2026-12-24.
 
 | date | entry id | finding | file |
 |---|---|---|---|
+| 2026-12-24 | `weather-gold-and-voltage-term` |  | [2026-12-24-weather-gold-and-voltage-term.md](2026-12-24-weather-gold-and-voltage-term.md) |
 | 2026-12-24 | `dir-sim-lab-rbac` |  | [2026-12-24-dir-sim-lab-rbac.md](2026-12-24-dir-sim-lab-rbac.md) |
 | 2026-12-23 | `vrl-recipe-cross-moments` |  | [2026-12-23-vrl-recipe-cross-moments.md](2026-12-23-vrl-recipe-cross-moments.md) |
 | 2026-12-23 | `tflite-direct-addressing` |  | [2026-12-23-tflite-direct-addressing.md](2026-12-23-tflite-direct-addressing.md) |

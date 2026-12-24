@@ -111,6 +111,10 @@ pub enum ConceptDomain {
     /// every name for a state). Mirrors
     /// `ogar_vocab::ConceptDomain::Proprioception`.
     Proprioception,
+    /// `0x1AXX` — Myth (classes of the myth engine; `0x1A01` is its face, the
+    /// left side of `myth/face :: 0xF###`). What a muscle is stays in
+    /// [`Anatomy`](Self::Anatomy). Mirrors `ogar_vocab::ConceptDomain::Myth`.
+    Myth,
     /// `0xC0XX` — Java runtime (**Panama FFM alone** — downcalls, segments,
     /// lanes, arenas, masks; the managed-runtime membrane over the SoA
     /// substrate, the FLOOR of the C-band). Valhalla deliberately has no
@@ -214,6 +218,7 @@ pub fn canonical_concept_domain(id: u16) -> ConceptDomain {
         0x17 => ConceptDomain::Blocks,
         0x18 => ConceptDomain::Chess,
         0x19 => ConceptDomain::Proprioception,
+        0x1A => ConceptDomain::Myth,
         0xC0 => ConceptDomain::JavaRuntime,
         0xC1 => ConceptDomain::Analytics,
         0xC4 => ConceptDomain::BinaryLifting,
@@ -840,6 +845,10 @@ pub const CODEBOOK: &[(&str, u16)] = &[
     // ── 0x19XX — Proprioception domain. One container kind; states and
     // expressions are consumer content. Mirrors ogar-vocab's 0x19 block.
     ("proprioception", 0x1901),
+    // ── 0x1AXX — Myth domain (OGAR PR #448). One row is one side of a face;
+    // its behaviour is registered by the consumer, never minted. Mirrors
+    // ogar-vocab's 0x1A block.
+    ("myth_face", 0x1A01),
     // ── 0xC6XX — MMIO hardware-platform domain (C64 = founding tenant;
     // OGAR PR #284). Container KINDS only, per the 0x08XX OCR precedent:
     // concrete VIC-II/SID/CIA registers and 6502 mnemonics are CONTENT
@@ -1017,7 +1026,8 @@ mod tests {
             canonical_concept_domain(0x1900),
             ConceptDomain::Proprioception
         );
-        assert_eq!(canonical_concept_domain(0x1A00), ConceptDomain::Unassigned);
+        assert_eq!(canonical_concept_domain(0x1A00), ConceptDomain::Myth);
+        assert_eq!(canonical_concept_domain(0x1B00), ConceptDomain::Unassigned);
         // The C-band (OGAR PR #276): strata above the Rust substrate.
         assert_eq!(canonical_concept_domain(0xC000), ConceptDomain::JavaRuntime);
         assert_eq!(canonical_concept_domain(0xC0FF), ConceptDomain::JavaRuntime);
@@ -1103,6 +1113,7 @@ mod tests {
         assert_eq!(canonical_concept_id("chess_piece"), Some(0x1804));
         assert_eq!(canonical_concept_domain(0x1803), ConceptDomain::Chess);
         assert_eq!(canonical_concept_id("proprioception"), Some(0x1901));
+        assert_eq!(canonical_concept_id("myth_face"), Some(0x1A01));
         assert_eq!(canonical_concept_id("weather_cell"), Some(0x0401));
         assert_eq!(canonical_concept_id("weather_static_cell"), Some(0x0402));
         assert_eq!(canonical_concept_id("crm_contact"), Some(0x0501));

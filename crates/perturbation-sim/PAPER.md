@@ -101,7 +101,8 @@ Top-Kandidaten neu berechnet. Die Kaskade berechnet die DC-Flüsse im
 
 **EN.** Topology from the PyPSA-Eur/OSM prebuilt network (Zenodo 13358976, ODbL;
 published as a release asset, never committed). The base CSV carries only
-voltage/length/circuits, so reactance (`bₑ = 1/x`, `x ≈ 0.33 Ω/km·length`) and
+voltage/length/circuits, so reactance (`bₑ = 1/x`, `x ≈ 0.33 Ω/km·length`; since
+2026-12-24 the importer uses `(V/400 kV)²/x`, and the figures here predate that) and
 limits are **estimated** and disclosed via `n_estimated_*`. Ground truth for
 validation: the ENTSO-E expert-panel final report (electrical mechanism) and the
 Eurosurveillance excess-mortality study (human footprint, 147 deaths). Missing
@@ -111,7 +112,8 @@ rural areas are older).
 
 **DE.** Topologie aus dem PyPSA-Eur/OSM-Netz (Zenodo 13358976, ODbL;
 veröffentlicht als Release-Asset, nie eingecheckt). Die Basis-CSV enthält nur
-Spannung/Länge/Stromkreise, daher sind Reaktanz (`bₑ = 1/x`, `x ≈ 0,33 Ω/km·Länge`)
+Spannung/Länge/Stromkreise, daher sind Reaktanz (`bₑ = 1/x`, `x ≈ 0,33 Ω/km·Länge`;
+seit 24.12.2026 rechnet der Import mit `(V/400 kV)²/x`, die Zahlen hier sind älter)
 und Grenzen **geschätzt** und über `n_estimated_*` offengelegt. Grundwahrheit zur
 Validierung: der ENTSO-E-Expertengremium-Abschlussbericht (elektrischer
 Mechanismus) und die Eurosurveillance-Übersterblichkeits-Studie (menschlicher
