@@ -30,7 +30,7 @@ exactly one of them, never both.
 | date | entry id | finding | file |
 |---|---|---|---|
 | 2026-12-24 | `weather-gold-and-voltage-term` |  | [2026-12-24-weather-gold-and-voltage-term.md](2026-12-24-weather-gold-and-voltage-term.md) |
-| 2026-12-24 | `D-TFLP` |  | [2026-12-24-tflite-planned-memory.md](2026-12-24-tflite-planned-memory.md) |
+| 2026-12-24 | `D-TFLP-MEM-1` |  | [2026-12-24-tflite-planned-memory.md](2026-12-24-tflite-planned-memory.md) |
 | 2026-12-24 | `face-in-anatomy-mirror-is-not-a-lockstep` |  | [2026-12-24-face-in-anatomy-mirror-is-not-a-lockstep.md](2026-12-24-face-in-anatomy-mirror-is-not-a-lockstep.md) |
 | 2026-12-24 | `dir-sim-lab-rbac` |  | [2026-12-24-dir-sim-lab-rbac.md](2026-12-24-dir-sim-lab-rbac.md) |
 | 2026-12-23 | `vrl-recipe-cross-moments` |  | [2026-12-23-vrl-recipe-cross-moments.md](2026-12-23-vrl-recipe-cross-moments.md) |

@@ -1,4 +1,4 @@
-# D-TFLP: inference in planned, reused memory
+# D-TFLP-MEM-1: inference in planned, reused memory
 
 **Status:** MEASURED (EXO-631). Crate `lance-graph-tflite`, modules `plan`,
 `program`. Models: MediaPipe face detector, face landmarks, blendshapes

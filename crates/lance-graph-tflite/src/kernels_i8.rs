@@ -177,6 +177,9 @@ impl ReduceI8 {
         let (so, zo) = q1(out)?;
         let (reduce, shape) = Reduce::new(xs, axes, keep_dims)?;
         let count = reduce.count;
+        if count == 0 {
+            return err("reduction over an empty axis");
+        }
         let finish = if op == Builtin::Sum {
             let scale = si / so;
             Finish::Sum {

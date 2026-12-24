@@ -1030,9 +1030,6 @@ impl Reduce {
             .filter(|(_, &r)| r)
             .map(|(&d, _)| d)
             .product();
-        if count == 0 {
-            return err("reduction over an empty axis");
-        }
         let (_, walk) = Walk::new(xs, &full)?;
         let shape = if keep_dims {
             full
@@ -1861,6 +1858,17 @@ mod float_graph_tests {
             (m.shape.clone(), m.f32().unwrap().to_vec()),
             (vec![1, 2, 1], vec![2.0, 5.0])
         );
+        // Nothing to add is 0; the mean of nothing is 0/0.
+        let none = f(&[2, 0], &[]);
+        for (op, want) in [(Builtin::Sum, 0f32), (Builtin::Mean, f32::NAN)] {
+            let e = reduce_f32(&none, &i(&[1]), false, op).unwrap();
+            assert_eq!(e.shape, [2]);
+            assert!(e
+                .f32()
+                .unwrap()
+                .iter()
+                .all(|v| v.is_nan() == want.is_nan() && (v.is_nan() || *v == want)));
+        }
         let s = reduce_f32(&x, &i(&[1]), false, Builtin::Sum).unwrap();
         assert_eq!(
             (s.shape.clone(), s.f32().unwrap().to_vec()),
