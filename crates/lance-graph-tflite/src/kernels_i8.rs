@@ -22,8 +22,8 @@
 
 use ndarray::simd::{quantize_multiplier, rounding_divide_by_pot_i32, srdhm_i32};
 
-use crate::direct::zip_map;
-use crate::kernels::{act_range, axis, q1, quantize_small, Operand, Rounding};
+use crate::direct::{zip_map, Walk};
+use crate::kernels::{act_range, q1, quantize_small, Operand, Reduce, Rounding};
 use crate::model::{Act, Builtin, Tensor};
 use crate::value::{err, Data, KResult, Value};
 
@@ -128,53 +128,6 @@ fn inv_sqrt_multiplier(input: i32) -> (i32, i32) {
 
 // ── kernels ─────────────────────────────────────────────────────────────────
 
-/// Integer reduction slots: for every input element, its output slot; plus
-/// the output shape and the element count per slot.
-fn reduce_slots(
-    shape: &[usize],
-    axes: &Value,
-    keep_dims: bool,
-) -> KResult<(Vec<usize>, Vec<usize>, usize)> {
-    let rank = shape.len();
-    let mut reduced = vec![false; rank];
-    for &a in axes.i32()? {
-        reduced[axis(a, rank)?] = true;
-    }
-    let out_full: Vec<usize> = shape
-        .iter()
-        .zip(&reduced)
-        .map(|(&d, &r)| if r { 1 } else { d })
-        .collect();
-    let ostr = Value::strides(&out_full);
-    let istr = Value::strides(shape);
-    let total: usize = shape.iter().product();
-    let slots = (0..total)
-        .map(|flat| {
-            (0..rank)
-                .filter(|&d| !reduced[d])
-                .map(|d| (flat / istr[d]) % shape[d] * ostr[d])
-                .sum()
-        })
-        .collect();
-    let count = shape
-        .iter()
-        .zip(&reduced)
-        .filter(|(_, &r)| r)
-        .map(|(&d, _)| d)
-        .product();
-    let out = if keep_dims {
-        out_full
-    } else {
-        shape
-            .iter()
-            .zip(&reduced)
-            .filter(|(_, &r)| !r)
-            .map(|(&d, _)| d)
-            .collect()
-    };
-    Ok((slots, out, count))
-}
-
 /// MEAN / SUM on int8; the int8 codes are summed signed in both.
 ///
 /// MEAN is `reference_ops::QuantizedMeanOrSum`: the multiplier is
@@ -188,6 +141,88 @@ fn reduce_slots(
 /// the kernel the int8 data as `uint8_t`, so every negative code counts as
 /// 128..=255. That is a defect of the `BUILTIN_REF` resolver alone, and it is
 /// not reproduced here.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct ReduceI8 {
+    reduce: Reduce,
+    finish: Finish,
+    zo: i32,
+}
+
+/// How a slot's sum of codes becomes the output code.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Finish {
+    Mean {
+        m: i32,
+        s: i32,
+        zi: i32,
+        r: Rounding,
+    },
+    Sum {
+        scale: f32,
+        bias: f32,
+    },
+}
+
+impl ReduceI8 {
+    /// The kernel and its output shape.
+    pub fn new(
+        (xs, x): (&[usize], &Tensor),
+        axes: &[i32],
+        keep_dims: bool,
+        out: &Tensor,
+        op: Builtin,
+        r: Rounding,
+    ) -> KResult<(Self, Vec<usize>)> {
+        let (si, zi) = q1(x)?;
+        let (so, zo) = q1(out)?;
+        let (reduce, shape) = Reduce::new(xs, axes, keep_dims)?;
+        let count = reduce.count;
+        if count == 0 {
+            return err("reduction over an empty axis");
+        }
+        let finish = if op == Builtin::Sum {
+            let scale = si / so;
+            Finish::Sum {
+                scale,
+                bias: (-zi) as f32 * scale * count as f32,
+            }
+        } else {
+            let (m, s) = quantize_multiplier(f64::from(si) / f64::from(so));
+            let shift = (63 - (count as u64).leading_zeros() as i32)
+                .min(32)
+                .min(31 + s);
+            Finish::Mean {
+                m: ((i64::from(m) << shift) / count as i64) as i32,
+                s: s - shift,
+                zi,
+                r,
+            }
+        };
+        Ok((Self { reduce, finish, zo }, shape))
+    }
+
+    /// Slots of the output, which is also how many sums `run` needs.
+    pub fn slots(&self) -> usize {
+        self.reduce.walk.len[1]
+    }
+
+    pub fn run(&self, x: &[i8], sum: &mut [i32], o: &mut [i8]) {
+        sum.fill(0);
+        self.reduce.walk.fold(x, sum, |s, q| *s += i32::from(q));
+        for (o, &t) in o.iter_mut().zip(&*sum) {
+            let q = match self.finish {
+                Finish::Sum { scale, bias } => (t as f32 * scale + bias).round() as i32,
+                Finish::Mean { m, s, zi, r } => {
+                    let n = self.reduce.count as i64;
+                    r.mbqm((i64::from(t) - i64::from(zi) * n) as i32, m, s)
+                }
+            };
+            *o = (q + self.zo).clamp(-128, 127) as i8;
+        }
+    }
+}
+
+/// MEAN / SUM on int8 ([`ReduceI8`]).
 pub fn reduce_i8(
     x: &Operand,
     axes: &Value,
@@ -196,66 +231,67 @@ pub fn reduce_i8(
     op: Builtin,
     r: Rounding,
 ) -> KResult<Value> {
-    let (si, zi) = q1(x.tensor)?;
-    let (so, zo) = q1(out)?;
-    let (slots, shape, count) = reduce_slots(&x.value.shape, axes, keep_dims)?;
-    let v = x.value.i8()?;
-    let n_out: usize = shape.iter().product::<usize>().max(1);
-    let mut sum = vec![0i32; n_out];
-    for (&q, &slot) in v.iter().zip(&slots) {
-        sum[slot] += i32::from(q);
-    }
-    if count == 0 {
-        return err("reduction over an empty axis");
-    }
-    let data = if op == Builtin::Sum {
-        let scale = si / so;
-        let bias = (-zi) as f32 * scale * count as f32;
-        sum.iter()
-            .map(|&t| (((t as f32 * scale + bias).round() as i32) + zo).clamp(-128, 127) as i8)
-            .collect()
-    } else {
-        let (m, s) = quantize_multiplier(f64::from(si) / f64::from(so));
-        let n = count as i64;
-        let shift = (63 - (count as u64).leading_zeros() as i32)
-            .min(32)
-            .min(31 + s);
-        let (m, s) = (((i64::from(m) << shift) / n) as i32, s - shift);
-        sum.iter()
-            .map(|&t| {
-                let shifted = (i64::from(t) - i64::from(zi) * n) as i32;
-                (r.mbqm(shifted, m, s) + zo).clamp(-128, 127) as i8
-            })
-            .collect()
-    };
+    let xs = &x.value.shape[..];
+    let (k, shape) = ReduceI8::new((xs, x.tensor), axes.i32()?, keep_dims, out, op, r)?;
+    let (mut sum, mut o) = (vec![0i32; k.slots()], vec![0i8; k.slots()]);
+    let xv = x.value.i8()?;
+    k.reduce.walk.fits(xv.len(), o.len())?;
+    k.run(xv, &mut sum, &mut o);
     Ok(Value {
         shape,
-        data: Data::I8(data),
+        data: Data::I8(o),
     })
 }
 
 /// SQUARED_DIFFERENCE on int8: both inputs scaled by `s_k / (2·max s)` after
 /// `<< 7`, the difference squared, then `(2·max s)² / (2^14 · s_out)`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct SquaredDifferenceI8 {
+    a: (i32, i32, i32),
+    b: (i32, i32, i32),
+    out: (i32, i32, i32),
+    r: Rounding,
+}
+
+impl SquaredDifferenceI8 {
+    pub fn new(a: &Tensor, b: &Tensor, out: &Tensor, r: Rounding) -> KResult<Self> {
+        let (s1, z1) = q1(a)?;
+        let (s2, z2) = q1(b)?;
+        let (so, zo) = q1(out)?;
+        // `2 * std::max(float, float)` is a float, then widened.
+        let twice_max = f64::from(2.0 * s1.max(s2));
+        let (m1, sh1) = quantize_small(f64::from(s1) / twice_max)?;
+        let (m2, sh2) = quantize_small(f64::from(s2) / twice_max)?;
+        let (mo, sho) = quantize_small(twice_max * twice_max / f64::from(16384.0 * so))?;
+        Ok(Self {
+            a: (m1, sh1, z1),
+            b: (m2, sh2, z2),
+            out: (mo, sho, zo),
+            r,
+        })
+    }
+
+    pub fn apply(&self, x: i8, y: i8) -> i8 {
+        let r = self.r;
+        let ((m1, sh1, z1), (m2, sh2, z2), (mo, sho, zo)) = (self.a, self.b, self.out);
+        let x1 = r.mbqm_small((i32::from(x) - z1) * (1 << 7), m1, sh1);
+        let x2 = r.mbqm_small((i32::from(y) - z2) * (1 << 7), m2, sh2);
+        let d = x1 - x2;
+        (r.mbqm_small(d * d, mo, sho) + zo).clamp(-128, 127) as i8
+    }
+}
+
+/// SQUARED_DIFFERENCE on int8 ([`SquaredDifferenceI8`]).
 pub fn squared_difference_i8(
     a: &Operand,
     b: &Operand,
     out: &Tensor,
     r: Rounding,
 ) -> KResult<Value> {
-    let (s1, z1) = q1(a.tensor)?;
-    let (s2, z2) = q1(b.tensor)?;
-    let (so, zo) = q1(out)?;
-    // `2 * std::max(float, float)` is a float, then widened.
-    let twice_max = f64::from(2.0 * s1.max(s2));
-    let (m1, sh1) = quantize_small(f64::from(s1) / twice_max)?;
-    let (m2, sh2) = quantize_small(f64::from(s2) / twice_max)?;
-    let (mo, sho) = quantize_small(twice_max * twice_max / f64::from(16384.0 * so))?;
+    let k = SquaredDifferenceI8::new(a.tensor, b.tensor, out, r)?;
     let (va, vb) = (a.value.i8()?, b.value.i8()?);
     let (shape, data) = zip_map((va, &a.value.shape), (vb, &b.value.shape), |x, y| {
-        let x1 = r.mbqm_small((i32::from(x) - z1) * (1 << 7), m1, sh1);
-        let x2 = r.mbqm_small((i32::from(y) - z2) * (1 << 7), m2, sh2);
-        let d = x1 - x2;
-        (r.mbqm_small(d * d, mo, sho) + zo).clamp(-128, 127) as i8
+        k.apply(x, y)
     })?;
     Ok(Value {
         shape,
@@ -265,17 +301,32 @@ pub fn squared_difference_i8(
 
 /// DIV on int8 (`DivElementwise`): the divisor's reciprocal by Newton-Raphson,
 /// the dividend normalized by its headroom, then `s1 / (s2 · s_out)`.
-pub fn div_i8(a: &Operand, b: &Operand, out: &Tensor, act: Act, r: Rounding) -> KResult<Value> {
-    let (s1, z1) = q1(a.tensor)?;
-    let (s2, z2) = q1(b.tensor)?;
-    let (so, zo) = q1(out)?;
-    // `input1 scale / (input2 scale * output scale)` in float, then widened.
-    let (mo, sho) = quantize_multiplier(f64::from(s1 / (s2 * so)));
-    let (lo, hi) = act_range(act, out, -128, 127)?;
-    let (va, vb) = (a.value.i8()?, b.value.i8()?);
-    let (shape, data) = zip_map((va, &a.value.shape), (vb, &b.value.shape), |x, y| {
-        let mut v1 = i32::from(x) - z1;
-        let mut v2 = i32::from(y) - z2;
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct DivI8 {
+    z: (i32, i32, i32),
+    m: (i32, i32),
+    range: (i32, i32),
+    r: Rounding,
+}
+
+impl DivI8 {
+    pub fn new(a: &Tensor, b: &Tensor, out: &Tensor, act: Act, r: Rounding) -> KResult<Self> {
+        let (s1, z1) = q1(a)?;
+        let (s2, z2) = q1(b)?;
+        let (so, zo) = q1(out)?;
+        Ok(Self {
+            z: (z1, z2, zo),
+            // `input1 scale / (input2 scale * output scale)` in float, then widened.
+            m: quantize_multiplier(f64::from(s1 / (s2 * so))),
+            range: act_range(act, out, -128, 127)?,
+            r,
+        })
+    }
+
+    fn apply(&self, x: i8, y: i8) -> KResult<i8> {
+        let (r, (mo, sho), (lo, hi)) = (self.r, self.m, self.range);
+        let mut v1 = i32::from(x) - self.z.0;
+        let mut v2 = i32::from(y) - self.z.1;
         if v2 == 0 {
             return err("DIV by a zero-valued int8 divisor");
         }
@@ -292,11 +343,36 @@ pub fn div_i8(a: &Operand, b: &Operand, out: &Tensor, act: Act, r: Rounding) -> 
                 "DIV total shift {total_shift} outside -31..=0 (RoundingDivideByPOT's domain)"
             ));
         }
-        Ok((zo + r.mbqm_small(unscaled, mo, total_shift)).clamp(lo, hi) as i8)
-    })?;
+        Ok((self.z.2 + r.mbqm_small(unscaled, mo, total_shift)).clamp(lo, hi) as i8)
+    }
+
+    /// Every element, or the first refusal.
+    pub fn run(&self, walk: &Walk, a: &[i8], b: &[i8], o: &mut [i8]) -> KResult<()> {
+        let mut refused = Ok(());
+        walk.zip(a, b, o, |x, y| match self.apply(x, y) {
+            Ok(q) => q,
+            Err(e) => {
+                if refused.is_ok() {
+                    refused = Err(e);
+                }
+                0
+            }
+        });
+        refused
+    }
+}
+
+/// DIV on int8 ([`DivI8`]).
+pub fn div_i8(a: &Operand, b: &Operand, out: &Tensor, act: Act, r: Rounding) -> KResult<Value> {
+    let k = DivI8::new(a.tensor, b.tensor, out, act, r)?;
+    let (shape, walk) = Walk::new(&a.value.shape, &b.value.shape)?;
+    let (va, vb) = (a.value.i8()?, b.value.i8()?);
+    walk.fits(va.len(), vb.len())?;
+    let mut o = vec![0i8; walk.len[2]];
+    k.run(&walk, va, vb, &mut o)?;
     Ok(Value {
         shape,
-        data: Data::I8(data.into_iter().collect::<KResult<_>>()?),
+        data: Data::I8(o),
     })
 }
 

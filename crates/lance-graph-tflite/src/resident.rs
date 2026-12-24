@@ -24,7 +24,9 @@ use ndarray::hpc::codec8::TiesEven;
 use ndarray::hpc::codec9::{Codec9Runtime, EpiLane9};
 use ndarray::simd::{I32x16, I8x64, U8x64};
 
-use crate::kernels::{act_range, bias_i32, fc_shape, pad_dim, per_channel, q1, Operand, Rounding};
+pub use crate::kernels::average_code;
+use crate::kernels::{act_range, affine_code, bias_i32, q1};
+use crate::kernels::{ConvI8, FcI8, Operand, Pool, Rounding};
 use crate::model::{DType, Options, Tensor};
 use crate::value::{err, Data, KResult, KernelError, Value};
 
@@ -44,33 +46,39 @@ fn lane_of(v: i32) -> EpiLane9 {
     EpiLane9::from_codeword(code).expect("a value in -255..=255 is a codeword")
 }
 
-impl Resident9 {
-    /// `n` never-touched lanes, to be written with [`Self::set`].
-    #[must_use]
-    pub fn untouched(n: usize, zp: i32) -> Self {
-        Self {
-            mag: vec![0; n],
-            pos: vec![0; n.div_ceil(64)],
-            zp,
-        }
-    }
+/// Codec9 lanes read in place: one magnitude byte per lane, one
+/// presence/polarity bit per lane, and the zero point they are relative to.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Lanes<'a> {
+    mag: &'a [u8],
+    pos: &'a [u64],
+    pub zp: i32,
+}
 
-    /// Encode int8 codes: lane `i` is `q[i] − zp` (a representation transition).
-    #[must_use]
-    pub fn from_codes(q: &[i8], zp: i32) -> Self {
-        let mut r = Self::untouched(q.len(), zp);
-        for (i, &c) in q.iter().enumerate() {
-            r.set(i, i32::from(c) - zp);
-        }
-        r
-    }
+/// Codec9 lanes written in place, into storage the caller owns.
+///
+/// Every lane is unwritten until [`Self::set`]: what the storage held before
+/// is another tensor's, and says nothing about this one.
+#[derive(Debug)]
+pub struct LanesMut<'a> {
+    mag: &'a mut [u8],
+    pos: &'a mut [u64],
+    pub zp: i32,
+}
 
-    /// The int8 codes `v + zp` (a representation transition).
+impl<'a> LanesMut<'a> {
+    /// Lanes over `mag` and its presence plane. The bits of the plane past the
+    /// last lane are cleared; they belong to no lane.
+    ///
+    /// # Panics
+    /// If `pos` is not one bit per lane in whole words.
     #[must_use]
-    pub fn to_codes(&self) -> Vec<i8> {
-        (0..self.len())
-            .map(|i| (self.value(i).expect("a computed lane is touched") + self.zp) as i8)
-            .collect()
+    pub fn new(mag: &'a mut [u8], pos: &'a mut [u64], zp: i32) -> Self {
+        assert_eq!(pos.len(), mag.len().div_ceil(64), "presence plane length");
+        if let (tail @ 1.., Some(last)) = (mag.len() % 64, pos.last_mut()) {
+            *last &= (1 << tail) - 1;
+        }
+        Self { mag, pos, zp }
     }
 
     #[must_use]
@@ -83,27 +91,63 @@ impl Resident9 {
         self.mag.is_empty()
     }
 
-    /// Bytes held: magnitudes plus the presence plane.
-    #[must_use]
-    pub fn bytes(&self) -> usize {
-        self.mag.len() + 8 * self.pos.len()
-    }
-
-    /// The magnitude lane and presence plane, read in place.
-    #[must_use]
-    pub fn planes(&self) -> (&[u8], &[u64]) {
-        (&self.mag, &self.pos)
-    }
-
     /// Write lane `i` as the touched value `v`.
     pub fn set(&mut self, i: usize, v: i32) {
         let lane = lane_of(v);
         self.mag[i] = lane.magnitude();
+        self.polarity(i, lane.presence());
+    }
+
+    /// Copy lane `from` of `x` into lane `i`.
+    pub fn copy(&mut self, i: usize, x: &Lanes, from: usize) {
+        self.mag[i] = x.mag[from];
+        self.polarity(i, x.pos[from / 64] >> (from % 64) & 1 == 1);
+    }
+
+    fn polarity(&mut self, i: usize, set: bool) {
         let bit = 1u64 << (i % 64);
-        if lane.presence() {
+        if set {
             self.pos[i / 64] |= bit;
         } else {
             self.pos[i / 64] &= !bit;
+        }
+    }
+
+    /// Encode int8 codes: lane `i` is `q[i] − zp` (a representation transition).
+    pub fn encode(&mut self, q: &[i8]) {
+        assert_eq!(q.len(), self.len(), "one code per lane");
+        for (i, &c) in q.iter().enumerate() {
+            self.set(i, i32::from(c) - self.zp);
+        }
+    }
+}
+
+impl<'a> Lanes<'a> {
+    /// Lanes over `mag` and its presence plane.
+    ///
+    /// # Panics
+    /// If `pos` is not one bit per lane in whole words.
+    #[must_use]
+    pub fn new(mag: &'a [u8], pos: &'a [u64], zp: i32) -> Self {
+        assert_eq!(pos.len(), mag.len().div_ceil(64), "presence plane length");
+        Self { mag, pos, zp }
+    }
+
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.mag.len()
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.mag.is_empty()
+    }
+
+    /// The int8 codes `v + zp` (a representation transition).
+    pub fn decode(&self, out: &mut [i8]) {
+        assert_eq!(out.len(), self.len(), "one code per lane");
+        for (i, o) in out.iter_mut().enumerate() {
+            *o = (self.value(i).expect("a computed lane is touched") + self.zp) as i8;
         }
     }
 
@@ -175,16 +219,104 @@ impl Resident9 {
         }
         pos.reduce_sum().wrapping_sub(neg.reduce_sum())
     }
+}
+
+impl Resident9 {
+    /// `n` never-touched lanes, to be written with [`Self::set`].
+    #[must_use]
+    pub fn untouched(n: usize, zp: i32) -> Self {
+        Self {
+            mag: vec![0; n],
+            pos: vec![0; n.div_ceil(64)],
+            zp,
+        }
+    }
+
+    /// The lanes, read in place.
+    #[must_use]
+    pub fn lanes(&self) -> Lanes<'_> {
+        Lanes::new(&self.mag, &self.pos, self.zp)
+    }
+
+    /// The lanes, written in place.
+    pub fn lanes_mut(&mut self) -> LanesMut<'_> {
+        LanesMut::new(&mut self.mag, &mut self.pos, self.zp)
+    }
+
+    /// Encode int8 codes: lane `i` is `q[i] − zp` (a representation transition).
+    #[must_use]
+    pub fn from_codes(q: &[i8], zp: i32) -> Self {
+        let mut r = Self::untouched(q.len(), zp);
+        r.lanes_mut().encode(q);
+        r
+    }
+
+    /// The int8 codes `v + zp` (a representation transition).
+    #[must_use]
+    pub fn to_codes(&self) -> Vec<i8> {
+        let mut q = vec![0; self.len()];
+        self.lanes().decode(&mut q);
+        q
+    }
+
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.mag.len()
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.mag.is_empty()
+    }
+
+    /// Bytes held: magnitudes plus the presence plane.
+    #[must_use]
+    pub fn bytes(&self) -> usize {
+        self.mag.len() + 8 * self.pos.len()
+    }
+
+    /// The magnitude lane and presence plane, read in place.
+    #[must_use]
+    pub fn planes(&self) -> (&[u8], &[u64]) {
+        (&self.mag, &self.pos)
+    }
+
+    /// Write lane `i` as the touched value `v`.
+    pub fn set(&mut self, i: usize, v: i32) {
+        self.lanes_mut().set(i, v);
+    }
+
+    /// Lane `i` as its canonical codeword.
+    #[must_use]
+    pub fn lane(&self, i: usize) -> EpiLane9 {
+        self.lanes().lane(i)
+    }
+
+    /// Lane `i`'s value, `None` only for a never-touched lane.
+    #[must_use]
+    pub fn value(&self, i: usize) -> Option<i32> {
+        self.lanes().value(i)
+    }
+
+    /// Lanes `at..at + n` (`n <= 64`) as one [`Pm`]; see [`Lanes::pm`].
+    #[must_use]
+    pub fn pm(&self, at: usize, n: usize) -> Pm {
+        self.lanes().pm(at, n)
+    }
+
+    /// `Σ v[at + i] · w[i]`; see [`Lanes::dot`].
+    #[must_use]
+    pub fn dot(&self, at: usize, w: &[i8]) -> i32 {
+        self.lanes().dot(at, w)
+    }
 
     /// Lanes gathered by index (data movement: TRANSPOSE and friends).
     #[must_use]
     pub fn take(&self, idx: &[usize]) -> Self {
         let mut r = Self::untouched(idx.len(), self.zp);
-        for (o, &i) in idx.iter().enumerate() {
-            r.mag[o] = self.mag[i];
-            if self.pos[i / 64] >> (i % 64) & 1 == 1 {
-                r.pos[o / 64] |= 1 << (o % 64);
-            }
+        let mut o = r.lanes_mut();
+        for (i, &from) in idx.iter().enumerate() {
+            o.copy(i, &self.lanes(), from);
         }
         r
     }
@@ -232,11 +364,34 @@ fn resident(shape: Vec<usize>, r: Resident9) -> Value {
     }
 }
 
-/// CONV_2D int8 per-channel, input and output resident. Same contract as
-/// `kernels::conv2d_i8`: out-of-image taps are skipped; the accumulator is
-/// requantized by `MultiplyByQuantizedMultiplier`, offset by the output zero
-/// point and clamped to the activation range in code space, then written as
-/// the lane `q − zp_out`.
+/// CONV_2D int8 per-channel on lanes. Same contract as [`ConvI8::run`]:
+/// out-of-image taps are skipped; the accumulator is requantized by
+/// `MultiplyByQuantizedMultiplier`, offset by the output zero point and clamped
+/// to the activation range in code space, then written as the lane `q − zp_out`.
+pub(crate) fn conv_lanes(k: &ConvI8, x: Lanes, fv: &[i8], bias: Option<&[i32]>, o: &mut LanesMut) {
+    let (oh, ow, co, ci) = (k.y.out, k.x.out, k.co, k.ci);
+    let (h, w, fh, fw) = (k.y.input, k.x.input, k.y.filter, k.x.filter);
+    for b in 0..k.n {
+        for oy in 0..oh {
+            let (iy, ky0, ky1) = k.y.window(oy);
+            for ox in 0..ow {
+                let (ix, kx0, kx1) = k.x.window(ox);
+                for c in 0..co {
+                    let mut acc = 0i32;
+                    for ky in ky0..ky1 {
+                        let ib = ((b * h + iy + ky - ky0) * w + ix) * ci;
+                        let fb = ((c * fh + ky) * fw + kx0) * ci;
+                        acc += x.dot(ib, &fv[fb..fb + (kx1 - kx0) * ci]);
+                    }
+                    acc += bias.map_or(0, |b| b[c]);
+                    o.set(((b * oh + oy) * ow + ox) * co + c, k.code(acc, c) - k.zo);
+                }
+            }
+        }
+    }
+}
+
+/// CONV_2D int8 per-channel, input and output resident ([`conv_lanes`]).
 pub fn conv2d(
     x: &Operand,
     f: &Operand,
@@ -246,63 +401,27 @@ pub fn conv2d(
     r: Rounding,
     t: &mut Transitions,
 ) -> KResult<Value> {
-    let Options::Conv2d {
-        padding,
-        stride,
-        act,
-    } = opt
-    else {
-        return err("conv options");
-    };
-    let [n, h, w, ci] = x.value.shape[..] else {
-        return err("conv input rank");
-    };
-    let [co, fh, fw, fci] = f.value.shape[..] else {
-        return err("conv filter rank");
-    };
-    if fci != ci {
-        return err("conv: filter input channels differ (groups are not implemented)");
-    }
-    let (oh, ph) = pad_dim(*padding, h, fh, stride.0 as usize)?;
-    let (ow, pw) = pad_dim(*padding, w, fw, stride.1 as usize)?;
-    let (_, zo) = q1(out)?;
-    let mults = per_channel(x.tensor, f.tensor, out, co)?;
-    let bias = bias_i32(bias, co)?;
-    let (lo, hi) = act_range(*act, out, -128, 127)?;
+    let (xs, fs) = (&x.value.shape[..], &f.value.shape[..]);
+    let k = ConvI8::new((xs, x.tensor), (fs, f.tensor), out, opt, r)?;
+    let bias = bias_i32(bias, k.co)?;
     let xc = lanes(x, t)?;
-    let fv = f.value.i8()?;
-    let mut o = Resident9::untouched(n * oh * ow * co, zo);
-    for b in 0..n {
-        for oy in 0..oh {
-            for ox in 0..ow {
-                let y0 = (oy * stride.0 as usize) as isize - ph as isize;
-                let x0 = (ox * stride.1 as usize) as isize - pw as isize;
-                let kx0 = (-x0).clamp(0, fw as isize) as usize;
-                let kx1 = (w as isize - x0).clamp(0, fw as isize) as usize;
-                for c in 0..co {
-                    let mut acc = 0i32;
-                    for ky in 0..fh {
-                        let iy = y0 + ky as isize;
-                        if iy < 0 || iy >= h as isize || kx0 >= kx1 {
-                            continue;
-                        }
-                        let ix = (x0 + kx0 as isize) as usize;
-                        let ib = ((b * h + iy as usize) * w + ix) * ci;
-                        let fb = ((c * fh + ky) * fw + kx0) * ci;
-                        acc += xc.dot(ib, &fv[fb..fb + (kx1 - kx0) * ci]);
-                    }
-                    acc += bias[c];
-                    let (m, s) = mults[c];
-                    let q = (r.mbqm(acc, m, s) + zo).clamp(lo, hi);
-                    o.set(((b * oh + oy) * ow + ox) * co + c, q - zo);
-                }
-            }
-        }
-    }
-    Ok(resident(vec![n, oh, ow, co], o))
+    let shape = k.shape().to_vec();
+    let mut o = Resident9::untouched(shape.iter().product(), k.zo);
+    conv_lanes(&k, xc.lanes(), f.value.i8()?, bias, &mut o.lanes_mut());
+    Ok(resident(shape, o))
 }
 
-/// FULLY_CONNECTED int8 per-channel, input and output resident.
+/// FULLY_CONNECTED int8 per-channel on lanes; the contract of [`FcI8::run`].
+pub(crate) fn fc_lanes(k: &FcI8, x: Lanes, fv: &[i8], bias: Option<&[i32]>, o: &mut LanesMut) {
+    for b in 0..k.batches {
+        for u in 0..k.units {
+            let acc = x.dot(b * k.k, &fv[u * k.k..(u + 1) * k.k]) + bias.map_or(0, |b| b[u]);
+            o.set(b * k.units + u, k.code(acc, u) - k.zo);
+        }
+    }
+}
+
+/// FULLY_CONNECTED int8 per-channel, input and output resident ([`fc_lanes`]).
 pub fn fully_connected(
     x: &Operand,
     f: &Operand,
@@ -312,49 +431,60 @@ pub fn fully_connected(
     r: Rounding,
     t: &mut Transitions,
 ) -> KResult<Value> {
-    let Options::FullyConnected { act, keep_num_dims } = opt else {
-        return err("fc options");
-    };
-    let [units, k] = f.value.shape[..] else {
-        return err("fc weights rank");
-    };
-    let (batches, shape) = fc_shape(x.value, k, units, *keep_num_dims)?;
-    let (_, zo) = q1(out)?;
-    let mults = per_channel(x.tensor, f.tensor, out, units)?;
-    let bias = bias_i32(bias, units)?;
-    let (lo, hi) = act_range(*act, out, -128, 127)?;
+    let (xs, fs) = (&x.value.shape[..], &f.value.shape[..]);
+    let (k, shape) = FcI8::new((xs, x.tensor), (fs, f.tensor), out, opt, r)?;
+    let bias = bias_i32(bias, k.units)?;
     let xc = lanes(x, t)?;
-    let fv = f.value.i8()?;
-    let mut o = Resident9::untouched(batches * units, zo);
-    for b in 0..batches {
-        for u in 0..units {
-            let acc = xc.dot(b * k, &fv[u * k..(u + 1) * k]) + bias[u];
-            let (m, s) = mults[u];
-            let q = (r.mbqm(acc, m, s) + zo).clamp(lo, hi);
-            o.set(b * units + u, q - zo);
-        }
-    }
+    let mut o = Resident9::untouched(k.batches * k.units, k.zo);
+    fc_lanes(&k, xc.lanes(), f.value.i8()?, bias, &mut o.lanes_mut());
     Ok(resident(shape, o))
 }
 
-/// Integer average in code space, rounding half away from zero
-/// (`reference_integer_ops::AveragePool`).
-#[must_use]
-pub fn average_code(sum: i32, count: i32) -> i32 {
-    if sum > 0 {
-        (sum + count / 2) / count
-    } else {
-        (sum - count / 2) / count
-    }
-}
-
-/// MAX_POOL_2D / AVERAGE_POOL_2D, input and output resident.
+/// MAX_POOL_2D / AVERAGE_POOL_2D on lanes; `range` is the activation range in
+/// code space.
 ///
 /// Max folds [`max_pm`] over the window's taps, 64 channels at a time; a tap
 /// outside the image is a never-touched lane, which `max_pm` ignores, while a
 /// touched `+0` competes as a value. Average sums the lanes exactly, moves the
 /// sum back to code space (`Σv + count·zp`) and rounds there, as the reference
 /// does; rounding the centred sum instead differs whenever `zp ≠ 0`.
+pub(crate) fn pool_lanes(k: &Pool, (lo, hi): (i32, i32), x: Lanes, o: &mut LanesMut) {
+    let (c, w, zi, zo) = (k.c, k.x.input, x.zp, o.zp);
+    k.windows(|pixel, first, rows, cols| {
+        let count = (rows * cols) as i32;
+        for ch in (0..c).step_by(64) {
+            let n = (c - ch).min(64);
+            let mut best = Pm::untouched();
+            let mut sums = [0i32; 64];
+            for ky in 0..rows {
+                for kx in 0..cols {
+                    let at = (first + ky * w + kx) * c + ch;
+                    if k.max {
+                        best = max_pm(best, x.pm(at, n));
+                    } else {
+                        for (k, s) in sums[..n].iter_mut().enumerate() {
+                            *s += x.value(at + k).expect("touched");
+                        }
+                    }
+                }
+            }
+            let mags = best.mag.to_array();
+            for i in 0..n {
+                let q = if k.max {
+                    let p = best.pos >> i & 1 == 1;
+                    let m = i32::from(mags[i]);
+                    debug_assert!(p || m != 0, "a window with a tap yields a value");
+                    (if p { m } else { -m }) + zi
+                } else {
+                    average_code(sums[i] + count * zi, count)
+                };
+                o.set(pixel * c + ch + i, q.clamp(lo, hi) - zo);
+            }
+        }
+    });
+}
+
+/// MAX_POOL_2D / AVERAGE_POOL_2D, input and output resident ([`pool_lanes`]).
 pub fn pool(
     x: &Operand,
     out: &Tensor,
@@ -362,75 +492,13 @@ pub fn pool(
     max: bool,
     t: &mut Transitions,
 ) -> KResult<Value> {
-    let Options::Pool2d {
-        padding,
-        stride,
-        filter,
-        act,
-    } = opt
-    else {
-        return err("pool options");
-    };
-    let [n, h, w, c] = x.value.shape[..] else {
-        return err("pool input rank");
-    };
-    let (fh, fw) = (filter.0 as usize, filter.1 as usize);
-    let (oh, ph) = pad_dim(*padding, h, fh, stride.0 as usize)?;
-    let (ow, pw) = pad_dim(*padding, w, fw, stride.1 as usize)?;
-    let (lo, hi) = act_range(*act, out, -128, 127)?;
-    let (_, zo) = q1(out)?;
+    let k = Pool::new(&x.value.shape, opt, max)?;
+    let range = act_range(k.act, out, -128, 127)?;
     let xc = lanes(x, t)?;
-    let zi = xc.zp;
-    let mut o = Resident9::untouched(n * oh * ow * c, zo);
-    let mut sums = vec![0i32; 64];
-    for b in 0..n {
-        for oy in 0..oh {
-            for ox in 0..ow {
-                let y0 = (oy * stride.0 as usize) as isize - ph as isize;
-                let x0 = (ox * stride.1 as usize) as isize - pw as isize;
-                let base = ((b * oh + oy) * ow + ox) * c;
-                for ch in (0..c).step_by(64) {
-                    let lanes_n = (c - ch).min(64);
-                    let mut best = Pm::untouched();
-                    sums[..lanes_n].fill(0);
-                    let mut count = 0i32;
-                    for ky in 0..fh {
-                        for kx in 0..fw {
-                            let (iy, ix) = (y0 + ky as isize, x0 + kx as isize);
-                            if iy < 0 || ix < 0 || iy >= h as isize || ix >= w as isize {
-                                continue; // never touched: contributes nothing
-                            }
-                            let at = ((b * h + iy as usize) * w + ix as usize) * c + ch;
-                            count += 1;
-                            if max {
-                                best = max_pm(best, xc.pm(at, lanes_n));
-                            } else {
-                                for (k, s) in sums[..lanes_n].iter_mut().enumerate() {
-                                    *s += xc.value(at + k).expect("touched");
-                                }
-                            }
-                        }
-                    }
-                    if count == 0 {
-                        return err("pool window covers no input");
-                    }
-                    let mags = best.mag.to_array();
-                    for k in 0..lanes_n {
-                        let q = if max {
-                            let p = best.pos >> k & 1 == 1;
-                            let m = i32::from(mags[k]);
-                            debug_assert!(p || m != 0, "a window with a tap yields a value");
-                            (if p { m } else { -m }) + zi
-                        } else {
-                            average_code(sums[k] + count * zi, count)
-                        };
-                        o.set(base + ch + k, q.clamp(lo, hi) - zo);
-                    }
-                }
-            }
-        }
-    }
-    Ok(resident(vec![n, oh, ow, c], o))
+    let shape = k.shape().to_vec();
+    let mut o = Resident9::untouched(shape.iter().product(), q1(out)?.1);
+    pool_lanes(&k, range, xc.lanes(), &mut o.lanes_mut());
+    Ok(resident(shape, o))
 }
 
 /// QUANTIZE into or out of resident lanes.
@@ -451,8 +519,7 @@ pub fn quantize(x: &Operand, out: &Tensor, r: Rounding) -> KResult<Value> {
         (Data::F32(v), DType::I8) => {
             let mut o = Resident9::untouched(v.len(), ozp);
             for (i, &f) in v.iter().enumerate() {
-                let q = ((f64::from(f) / f64::from(os)).round() as i32 + ozp).clamp(lo, hi);
-                o.set(i, q - ozp);
+                o.set(i, affine_code(f, os, ozp, (lo, hi)) - ozp);
             }
             Ok(resident(shape, o))
         }
@@ -528,6 +595,19 @@ mod tests {
             assert_eq!(r.to_codes(), q, "zp {zp}");
         }
         assert_eq!(plus_zero, 256, "one +0 per zero point");
+    }
+
+    /// Lanes written over another tensor's: every lane is the new one, and no
+    /// bit of the old presence plane is left, the unused ones included.
+    #[test]
+    fn lanes_written_over_old_storage_keep_nothing_of_it() {
+        let q: Vec<i8> = (0..70).map(|v| (v * 3 - 100) as i8).collect();
+        let want = Resident9::from_codes(&q, -7);
+        for old in [0u8, 0xFF] {
+            let (mut mag, mut pos) = ([old; 70], [u64::from_ne_bytes([old; 8]); 2]);
+            LanesMut::new(&mut mag, &mut pos, -7).encode(&q);
+            assert_eq!((&mag[..], &pos[..]), want.planes());
+        }
     }
 
     #[test]
