@@ -25,7 +25,7 @@ index row, (3) no duplicate entry id. Checks 1 and 2 are deliberately
 opposite directions; the stranding this convention prevents shows up in
 exactly one of them, never both.
 
-813 entries, 2026-08-06 .. 2026-12-24.
+814 entries, 2026-08-06 .. 2026-12-24.
 
 | date | entry id | finding | file |
 |---|---|---|---|
@@ -33,6 +33,7 @@ exactly one of them, never both.
 | 2026-12-24 | `D-TFLP-MEM-1` |  | [2026-12-24-tflite-planned-memory.md](2026-12-24-tflite-planned-memory.md) |
 | 2026-12-24 | `face-in-anatomy-mirror-is-not-a-lockstep` |  | [2026-12-24-face-in-anatomy-mirror-is-not-a-lockstep.md](2026-12-24-face-in-anatomy-mirror-is-not-a-lockstep.md) |
 | 2026-12-24 | `dir-sim-lab-rbac` |  | [2026-12-24-dir-sim-lab-rbac.md](2026-12-24-dir-sim-lab-rbac.md) |
+| 2026-12-24 | `D-CURIOSITY-REOPENS-1` |  | [2026-12-24-curiosity-reopens.md](2026-12-24-curiosity-reopens.md) |
 | 2026-12-23 | `vrl-recipe-cross-moments` |  | [2026-12-23-vrl-recipe-cross-moments.md](2026-12-23-vrl-recipe-cross-moments.md) |
 | 2026-12-23 | `tflite-direct-addressing` |  | [2026-12-23-tflite-direct-addressing.md](2026-12-23-tflite-direct-addressing.md) |
 | 2026-12-23 | `codec9-register-scale-palette` |  | [2026-12-23-codec9-register-scale-palette.md](2026-12-23-codec9-register-scale-palette.md) |

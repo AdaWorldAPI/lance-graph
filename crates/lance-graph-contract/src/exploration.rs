@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! Seed graph (aiwar: 221 nodes, 326 edges)
-//!   → Pick frontier edge (lowest confidence, highest curiosity)
+//!   → Pick frontier edge (highest curiosity: undecided, few queries)
 //!   → Pearl 2³ decompose: SEE/DO/IMAGINE queries
 //!   → reader-lm: fetch + clean HTML → markdown
 //!   → DeepNSM/extractor: extract new triplets
@@ -148,11 +148,27 @@ pub struct FrontierEdge {
 }
 
 impl FrontierEdge {
-    /// Curiosity score: prefer low-confidence, un-queried edges.
+    /// Curiosity score: prefer undecided, un-queried edges.
+    ///
+    /// Evidence that agrees lowers it; evidence that contradicts the belief
+    /// raises it again, so a harvested edge can be reopened. It is a pure
+    /// function of `truth` and `query_count`: a retracted observation leaves no
+    /// trace in it, and reading it authorizes no revision. `query_count` still
+    /// divides, which is what quiets an edge whose evidence is only noise.
     pub fn curiosity(&self) -> f32 {
         let novelty = 1.0 / (self.query_count as f32 + 1.0);
-        let uncertainty = 1.0 - self.truth.confidence;
-        novelty * uncertainty
+        novelty * self.uncertainty()
+    }
+
+    /// How undecided the belief is: `1 − c·|2f − 1|`, which is
+    /// `1 − 2·|expectation − 0.5|`.
+    ///
+    /// Not `1 − c`: NAL confidence is the AMOUNT of evidence, so a
+    /// contradiction raises it. The disagreement is only in the frequency,
+    /// which moves towards 0.5. For unanimous evidence (`f` = 0 or 1) the two
+    /// are equal.
+    fn uncertainty(&self) -> f32 {
+        1.0 - self.truth.confidence * (2.0 * self.truth.frequency - 1.0).abs()
     }
 
     /// MUL-weighted curiosity — the exploration-gateway ranking key
@@ -183,7 +199,7 @@ impl FrontierEdge {
         signals: &GraphSignals,
     ) -> TextureGestalt {
         let novelty = 1.0 / (self.query_count as f32 + 1.0);
-        let uncertainty = 1.0 - self.truth.confidence;
+        let uncertainty = self.uncertainty();
         // Staunen = graph-wide surprise (entropy + contradiction). NOTE: this is
         // NOT the qualia `wonder = √(coherence·expansion)` (coherent-novelty) —
         // Staunen is surprise-wonder, carried by arousal/entropy/tension below.
@@ -1011,7 +1027,7 @@ mod tests {
     /// carried by `arousal`/`entropy`/`tension`, which is what this asserts.)
     #[test]
     fn g_cm_5_texture_fidelity() {
-        let e = edge(0.2, 0); // uncertainty 0.8, novelty 1.0
+        let e = edge(0.2, 0); // uncertainty 0.84, novelty 1.0
         let quiet = e.curiosity_gestalt(&neutral(), &GraphSignals::default());
         let loud = e.curiosity_gestalt(
             &neutral(),
@@ -1101,5 +1117,206 @@ mod tests {
             (steered.source, steered.target, steered.query_count),
             "neutral MUL must not change the pick"
         );
+    }
+
+    // ── a contradiction reopens a harvested edge (HELIX-LEARN-CC-010/011) ──
+
+    /// Agreeing and contradicting evidence, one observation each.
+    fn support() -> NarsTruth {
+        NarsTruth::new(0.9, 0.6)
+    }
+    fn denial() -> NarsTruth {
+        NarsTruth::new(0.1, 0.6)
+    }
+
+    /// A seed edge asked `n` times, supported each time.
+    fn harvested(name: &str, n: u32) -> FrontierEdge {
+        let mut e = edge(0.5, 0);
+        e.source = name.into();
+        for _ in 0..n {
+            e.truth = e.truth.revision(&support());
+            e.query_count += 1;
+        }
+        e
+    }
+
+    /// An explorer whose frontier is `n` equally harvested edges `e0..`.
+    fn harvested_frontier(n: usize) -> MassExplorer {
+        let mut ex = MassExplorer::from_graph(LiteralGraph::new(), 100_000);
+        ex.frontier = (0..n).map(|i| harvested(&format!("e{i}"), 10)).collect();
+        ex
+    }
+
+    /// Evidence about `about`, found while asking about `asked`.
+    fn found(ex: &mut MassExplorer, asked: &str, about: &str, t: NarsTruth) {
+        let mut q = edge(0.5, 0);
+        q.source = asked.into();
+        let row = (about.to_string(), "b".to_string(), "rel".to_string(), t);
+        let (confirmed, denied) = if t.frequency > 0.5 {
+            (vec![row], vec![])
+        } else {
+            (vec![], vec![row])
+        };
+        ex.process_results(
+            &q,
+            ExplorationResult {
+                new_edges: vec![],
+                confirmed,
+                denied,
+            },
+        );
+    }
+
+    fn score(ex: &MassExplorer, name: &str) -> f32 {
+        let e = ex.frontier.iter().find(|e| e.source == name);
+        e.expect("in the frontier").curiosity()
+    }
+
+    #[test]
+    fn repeated_support_never_raises_curiosity() {
+        let mut e = edge(0.5, 0);
+        for _ in 0..50 {
+            let before = e.curiosity();
+            e.truth = e.truth.revision(&support());
+            assert!(e.curiosity() <= before, "{} > {before}", e.curiosity());
+            e.query_count += 1;
+        }
+        assert!(e.curiosity() < 0.01, "harvested: {}", e.curiosity());
+    }
+
+    /// The failure this fixes: a denial RAISES confidence, so scoring
+    /// `1 − confidence` made a contradicted edge even quieter.
+    #[test]
+    fn one_contradiction_reopens_a_harvested_edge_ahead_of_its_peers() {
+        let mut ex = harvested_frontier(5);
+        let quiet = score(&ex, "e3");
+        let conf = harvested("e3", 10).truth.confidence;
+        // Found while asking about something else: e3's query count is unmoved.
+        found(&mut ex, "elsewhere", "e3", denial());
+        let e3 = ex.frontier.iter().find(|e| e.source == "e3").unwrap();
+        assert!(e3.truth.confidence >= conf, "a denial is evidence too");
+        assert!(score(&ex, "e3") > quiet);
+        assert_eq!(ex.next_frontier_edge().unwrap().source, "e3");
+        // The MUL-steered pick shares the same base.
+        let steered = ex.next_frontier_edge_mul(&neutral(), &GraphSignals::default());
+        assert_eq!(steered.unwrap().source, "e3");
+    }
+
+    #[test]
+    fn a_contradiction_leaves_every_other_edge_untouched() {
+        let mut ex = harvested_frontier(5);
+        for (i, e) in ex.frontier.iter_mut().enumerate() {
+            e.query_count += i as u32; // distinct scores, so the order is visible
+        }
+        let others =
+            |ex: &MassExplorer| ["e0", "e1", "e2", "e4"].map(|n| (n, score(ex, n).to_bits()));
+        let (before, e3) = (others(&ex), score(&ex, "e3"));
+        found(&mut ex, "elsewhere", "e3", denial());
+        assert_eq!(others(&ex), before);
+        assert_ne!(score(&ex, "e3"), e3, "the contradiction did land");
+    }
+
+    /// `NarsTruth` carries no source identity, so a copy counts as evidence
+    /// here (the planner's `BeliefArena` refuses it by `Stamp`). Even then the
+    /// score is bounded and comes down again: it cannot inflate for good.
+    #[test]
+    fn a_repeated_contradiction_cannot_keep_curiosity_up() {
+        let mut e = harvested("e", 10);
+        let (quiet, cap) = (e.curiosity(), 1.0 / 11.0);
+        let mut peak = 0f32;
+        for _ in 0..1_000 {
+            e.truth = e.truth.revision(&denial());
+            assert!(e.curiosity() <= cap);
+            peak = peak.max(e.curiosity());
+        }
+        assert!(peak > 3.0 * quiet, "it did reopen: {peak} vs {quiet}");
+        assert!(e.truth.frequency < 0.11, "settled the other way");
+        assert!(e.curiosity() <= quiet, "{} > {quiet}", e.curiosity());
+    }
+
+    #[test]
+    fn a_resolved_contradiction_is_quiet_again() {
+        let mut e = harvested("e", 10);
+        for _ in 0..10 {
+            e.truth = e.truth.revision(&denial());
+        }
+        let mut last = e.curiosity();
+        for _ in 0..200 {
+            e.truth = e.truth.revision(&support());
+            assert!(e.curiosity() <= last);
+            last = e.curiosity();
+        }
+        assert!(last < 1.2 * harvested("e", 10).curiosity(), "{last}");
+    }
+
+    /// Curiosity keeps no memory of its own: withdrawing an observation, i.e.
+    /// revising from the evidence that is left, gives the score back bit for
+    /// bit, and the same evidence replayed gives the same bits.
+    #[test]
+    fn retraction_and_replay_are_exact() {
+        let from = |evidence: &[NarsTruth]| {
+            let mut e = edge(0.5, 10);
+            for t in evidence {
+                e.truth = e.truth.revision(t);
+            }
+            e.curiosity()
+        };
+        let supported = [support(); 6];
+        let mut contradicted = supported.to_vec();
+        contradicted.push(denial());
+        let open = from(&contradicted);
+        assert!(open > from(&supported));
+        assert_eq!(open.to_bits(), from(&contradicted).to_bits(), "replay");
+        contradicted.pop();
+        assert_eq!(from(&contradicted).to_bits(), from(&supported).to_bits());
+        assert!(
+            from(&supported[..1]) > from(&supported),
+            "support withdrawn"
+        );
+    }
+
+    /// Noise stays undecided for ever, so it must be the questions that quiet
+    /// it; and scatter around a settled belief must not look like a
+    /// contradiction.
+    #[test]
+    fn noise_does_not_hold_attention() {
+        let mut coin = edge(0.5, 0);
+        coin.truth = NarsTruth::prior();
+        for i in 0..200u32 {
+            let t = if i % 2 == 0 { support() } else { denial() };
+            coin.truth = coin.truth.revision(&t);
+            coin.query_count += 1;
+        }
+        assert!((coin.truth.frequency - 0.5).abs() < 0.05, "still a coin");
+        assert!(coin.curiosity() < harvested("e", 10).curiosity());
+
+        let mut e = harvested("e", 10);
+        let quiet = e.curiosity();
+        for i in 0..40u32 {
+            let f = [0.86, 0.94, 0.88, 0.92][i as usize % 4];
+            e.truth = e.truth.revision(&NarsTruth::new(f, 0.6));
+        }
+        assert!(e.curiosity() <= quiet, "{} > {quiet}", e.curiosity());
+    }
+
+    #[test]
+    fn curiosity_is_finite_in_unit_range_and_unchanged_for_unanimous_evidence() {
+        for f in [0.0, f32::MIN_POSITIVE, 0.25, 0.5, 0.75, 1.0] {
+            for c in [0.0, 1e-7, 0.5, 0.99, 1.0] {
+                for q in [0, 1, 10, u32::MAX] {
+                    let mut e = edge(0.5, q);
+                    e.truth = NarsTruth {
+                        frequency: f,
+                        confidence: c,
+                    };
+                    let got = e.curiosity();
+                    assert!((0.0..=1.0).contains(&got), "f={f} c={c} q={q}: {got}");
+                    if f == 0.0 || f == 1.0 {
+                        let old = 1.0 / (q as f32 + 1.0) * (1.0 - c);
+                        assert_eq!(got.to_bits(), old.to_bits(), "f={f} c={c} q={q}");
+                    }
+                }
+            }
+        }
     }
 }
