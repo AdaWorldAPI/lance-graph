@@ -76,9 +76,14 @@ every capability whose subject is one of those ids.
 | `Uncovered(cap)` | authority declares it, your executor has no arm |
 | `Undeclared(cap)` | your executor claims it, authority doesn't declare it |
 
-Plus, CI-side (lance-graph `rust-test.yml`): COUNT_FUSE + per-entry
-mirror parity + the roundtrip green light run against the real OGAR
-sibling on every push.
+Plus, CI-side (lance-graph `rust-test.yml`): every row the zero-dep mirror
+carries must agree with OGAR, and the roundtrip green light runs against the
+real OGAR on every push.
+
+**Never copy a new class into the mirror (2026-12-24).** Minting it in OGAR is
+the whole change; a consumer plugs it. A class without a mirror row activates;
+only a wrong row is `MirrorDrift`. An app-owned class is plugged by its app and
+never gets a domain; a global one is minted in the domain it belongs to.
 
 ## What NOT to do (each burned once, 2026-07-07)
 

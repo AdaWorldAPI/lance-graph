@@ -68,10 +68,10 @@
 //!
 //! What still catches genuine drift, in the right place and at the right blast
 //! radius:
-//! - [`parity::assert_codebook_parity`] — the **runtime full bijection** (forward,
-//!   reverse, and domain agreement). It strictly CONTAINS the length check the
-//!   fuse performed, so nothing is lost by deleting the fuse; it is asserted by
-//!   this crate's tests and callable at consumer startup.
+//! - [`parity::assert_codebook_parity`] — every row the mirror carries agrees
+//!   with OGAR in id and domain. It does not ask for a row per OGAR class: that
+//!   was the same hand-maintained lockstep as the fuse, one step later, and it
+//!   turned lance-graph red whenever OGAR minted something.
 //! - **Hot-plug activation** — per-consumer, per-classid, at the moment of use.
 //!
 //! Prefer resolving through the authority ([`OgarAuthority`]) over reading the
@@ -132,9 +132,8 @@ pub use bridges::{
 /// plug-and-play activation — see this crate's module docs for the incident and
 /// the reasoning. Two facts made the deletion safe rather than a loosening:
 ///
-/// 1. [`assert_codebook_parity`] already checks the FULL bijection (forward,
-///    reverse, domain agreement), which strictly contains the length equality the
-///    fuse asserted. The fuse detected a subset of what the test detects.
+/// 1. [`assert_codebook_parity`] checks every row the mirror carries, by id and
+///    domain. The fuse compared two lengths and could not see a wrong row.
 /// 2. The fuse's one unique property — firing during `cargo build` — is precisely
 ///    what made it harmful: this crate is workspace-excluded, so the fuse did not
 ///    gate the PRODUCER's CI, only every CONSUMER's build. It converted a
@@ -172,9 +171,12 @@ pub mod parity {
             == format!("{:?}", mirror::canonical_concept_domain(id))
     }
 
-    /// Assert the mirror is a faithful, complete copy of OGAR's codebook —
-    /// forward (mirror ⊆ OGAR), reverse (OGAR ⊆ mirror), and domain agreement.
-    /// Returns the number of concepts checked. Panics on any divergence.
+    /// Assert every row of the mirror agrees with OGAR's codebook, by id and by
+    /// domain (mirror ⊆ OGAR). Returns the number of rows checked. Panics on any
+    /// divergence.
+    ///
+    /// An OGAR class without a row here is not a divergence: it is plugged
+    /// through [`super::OgarAuthority`], never copied.
     pub fn assert_codebook_parity() -> usize {
         for &(concept, id) in mirror::CODEBOOK {
             assert_eq!(
@@ -187,14 +189,7 @@ pub mod parity {
                 "domain disagreement for {concept} ({id:#06x})"
             );
         }
-        for &(concept, id) in ogar_vocab::class_ids::ALL {
-            assert_eq!(
-                mirror::canonical_concept_id(concept),
-                Some(id),
-                "OGAR has {concept}={id:#06x} but contract mirror is missing/wrong",
-            );
-        }
-        ogar_vocab::class_ids::ALL.len()
+        mirror::CODEBOOK.len()
     }
 
     /// Assert the contract's zero-dep predicate-palette mirror
@@ -262,9 +257,9 @@ pub mod parity {
         use super::*;
 
         #[test]
-        fn mirror_is_a_faithful_copy_of_ogar_codebook() {
+        fn every_mirror_row_agrees_with_ogar() {
             let n = assert_codebook_parity();
-            assert!(n >= 32, "expected ≥32 promoted concepts, got {n}");
+            assert!(n >= 32, "expected ≥32 mirrored rows, got {n}");
         }
 
         #[test]
@@ -1193,6 +1188,28 @@ mod plug_and_play_reading {
             assert_eq!(act.concepts, vec![(name.to_string(), id)]);
             assert!(act.capabilities.is_empty());
         }
+    }
+
+    /// A class OGAR minted and nobody copied is plugged and read. `face`
+    /// (`0x0A05`) has no row in the contract's mirror, on purpose; without this
+    /// test the lockstep could come back unnoticed.
+    #[test]
+    fn a_class_that_was_never_copied_into_the_mirror_is_plugged() {
+        use lance_graph_contract::ogar_codebook::canonical_concept_id;
+        let act = super::OgarAuthority
+            .activate(&HotPlug {
+                consumer: "some-reader",
+                classids: &[0x0A05],
+                covered: &[],
+            })
+            .expect("minting a class in OGAR is enough to plug it");
+        assert_eq!(act.concepts, vec![("face".to_string(), 0x0A05)]);
+        assert_eq!(act.read_mode_for(0x0A05), Ok(ReadMode::PLUG_AND_PLAY_V3));
+        assert_eq!(
+            canonical_concept_id("face"),
+            None,
+            "the fixture is not copied"
+        );
     }
 
     /// D-HPR-8 CAN STAY SILENT: the moment a plug names a capability it goes

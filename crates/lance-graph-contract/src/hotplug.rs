@@ -598,7 +598,11 @@ pub enum ActivationDrift {
         expected: u8,
     },
     /// The authority resolved a concept that this crate's zero-dep wire
-    /// mirror ([`crate::ogar_codebook`]) does not carry at the same id.
+    /// mirror ([`crate::ogar_codebook`]) carries at ANOTHER id.
+    ///
+    /// A concept the mirror does not carry is not drift: minting a class is
+    /// one change in OGAR, and requiring a copied row before it can be plugged
+    /// is the central lockstep this module replaces.
     ///
     /// This is the drift the retired compile-time `COUNT_FUSE` existed to
     /// catch — now reported **per plug**, for the ids a consumer actually
@@ -611,14 +615,16 @@ pub enum ActivationDrift {
         concept: String,
         /// The id the authority is authoritative for.
         authority_id: u16,
-        /// What the mirror said — `None` when the concept is missing entirely.
+        /// What the mirror said. [`mirror_disagreement`] always fills it.
         mirror_id: Option<u16>,
     },
 }
 
 /// Cross-check an authority's resolved concepts against this crate's zero-dep
-/// wire mirror, so a stale mirror is caught at the plug rather than silently
+/// wire mirror, so a WRONG row is caught at the plug rather than silently
 /// mis-resolving in a consumer that reads the mirror instead of the authority.
+/// A concept without a row passes: such a consumer gets `None` for it, which
+/// is a refusal and never another class.
 ///
 /// Split from the mirror lookup so the checker itself is testable against a
 /// deliberately-wrong table — with the real mirror there is (by construction)
@@ -633,11 +639,11 @@ where
     F: Fn(&str) -> Option<u16>,
 {
     concepts.iter().find_map(|(concept, authority_id)| {
-        let mirror_id = mirror_lookup(concept);
-        (mirror_id != Some(*authority_id)).then(|| ActivationDrift::MirrorDrift {
+        let mirror_id = mirror_lookup(concept)?;
+        (mirror_id != *authority_id).then(|| ActivationDrift::MirrorDrift {
             concept: concept.clone(),
             authority_id: *authority_id,
-            mirror_id,
+            mirror_id: Some(mirror_id),
         })
     })
 }
@@ -1286,29 +1292,19 @@ mod tests {
         }
     }
 
-    /// The drift class the retired `COUNT_FUSE` guarded: a concept the
-    /// AUTHORITY knows that the MIRROR does not carry at the same id.
-    ///
-    /// Codex caught that hot-plug alone could not see this — `activate`
-    /// consults only OGAR, so a stale mirror activated green while
-    /// mirror-reading consumers resolved `None`. The checker closes that,
-    /// and it is tested against a deliberately-wrong table because the real
-    /// mirror is (by construction) never wrong — a test using it could only
-    /// assert the happy path and would pass with the checker deleted.
+    /// A wrong row is drift; an absent row is not. Tested against a
+    /// deliberately-wrong table because the real mirror is never wrong, so a
+    /// test using it would pass with the checker deleted.
     #[test]
-    fn a_concept_missing_from_the_mirror_is_named_drift_not_silence() {
+    fn a_wrong_mirror_row_is_named_drift_and_an_absent_one_is_not() {
         let resolved = vec![("textline".to_string(), 0x0805u16)];
 
-        // Missing entirely — the add-a-concept-without-mirroring-it case,
-        // i.e. exactly what happened to osm_street_node on 2026-08-14.
-        assert_eq!(
-            mirror_disagreement(&resolved, |_| None),
-            Some(ActivationDrift::MirrorDrift {
-                concept: "textline".to_string(),
-                authority_id: 0x0805,
-                mirror_id: None,
-            })
-        );
+        // Minted in OGAR and copied nowhere: it can be plugged.
+        assert_eq!(mirror_disagreement(&resolved, |_| None), None);
+
+        // ...and does not hide a wrong row behind it.
+        let two = [("new".to_string(), 0x0A7F), resolved[0].clone()];
+        assert!(mirror_disagreement(&two, |c| (c != "new").then_some(0x0806)).is_some());
 
         // Present at the WRONG id — the case a length-equality fuse could
         // never have caught at all, since the counts still match.
