@@ -5,7 +5,7 @@
 ## What exists
 
 - **`crates/weather-gold-lab`** (excluded, nothing depends on it): ERA5 at 1.5°, 6-hourly, 1959-01 to 2023-01-10, over Europe. Bronze is the public archive, silver is one table of typed lanes per month, and gold is the recipe's six mergeable sums per cell, hour and month. No gold row is stored.
-- **`from_pypsa_csv`** sets `b = (V / 400 kV)² / x` for reactances in Ω. It used `1/x` at every voltage, which gave a 220 kV line 3.3 times its share beside a 400 kV line of equal length. A per-unit `x_pu` and a file without voltages keep `1/x`.
+- **`from_pypsa_csv`** sets `b = (V / 400 kV)² / x` for reactances in Ω. It used `1/x` at every voltage, which gave a 220 kV line 3.3 times its share beside a 400 kV line of equal length. The voltage is the line's, else an end bus's, else 220 kV. A per-unit `x_pu` and files with no voltage column keep `1/x`.
 
 ## Results
 

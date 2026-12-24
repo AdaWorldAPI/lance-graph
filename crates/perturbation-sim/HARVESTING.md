@@ -90,7 +90,7 @@ new source, rename its columns to any alias — or add one to `ingest.rs`:
 | line ends | `bus0`/`bus_0`/`from`, `bus1`/`bus_1`/`to` | endpoints (must match a bus id) |
 | reactance | `x`, `reactance` (Ω), `x_pu` | `b = (V/400)²/x` for Ω, `1/x` for per-unit; absent → estimated |
 | thermal limit | `s_nom`, `s_nom_mva`, `rating`, `thermal_limit` | line `limit`; absent → estimated |
-| voltage | `v_nom`, `voltage`, `vn` | kV; for the voltage term in `b` and the limit estimate; absent → no voltage term |
+| voltage | `v_nom`, `voltage`, `vn` | kV, on lines or buses; for the voltage term in `b` and the limit estimate. A line without one takes its bus's, else 220. No voltage column at all → no voltage term |
 | length | `length`, `length_km` | for reactance estimate |
 | circuits | `circuits`, `num_parallel` | parallel circuits |
 
