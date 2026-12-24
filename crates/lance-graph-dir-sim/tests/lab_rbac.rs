@@ -170,48 +170,113 @@ fn roles(lab: &Lab, view: &View<'_>, who: &Guid128) -> BTreeSet<RoleId> {
     a.roles().iter().copied().collect()
 }
 
-// Each department's people reach exactly their department's resource roles,
-// through Global role group → Domain Local group; leads write where members
-// read. Teams and lists grant nothing.
+/// The LAB's departments: display name, OU name (lower case) and group slug.
+const DEPARTMENTS: [(&str, &str, &str); 7] = [
+    ("Empire", "empire", "Empire"),
+    ("Jedi Order", "jedi order", "JediOrder"),
+    ("Outer Rim", "outer rim", "OuterRim"),
+    ("Rebel Alliance", "rebel alliance", "RebelAlliance"),
+    ("Republic", "republic", "Republic"),
+    ("Resistance", "resistance", "Resistance"),
+    ("Separatists", "separatists", "Separatists"),
+];
+
+/// The resource roles a department's member (and lead) should hold, written
+/// out from the LAB's resource table (powershell-rs `RESOURCES`), not read
+/// from the directory: `(resource, department, member role, lead role)`.
+const ACCESS: &[(&str, &str, &str, &str)] = &[
+    ("holocron_archive", "Jedi Order", "reader", "writer"),
+    ("holocron_archive", "Republic", "reader", "reader"),
+    ("fleet_ops", "Empire", "reader", "writer"),
+    ("fleet_ops", "Rebel Alliance", "reader", "writer"),
+    ("fleet_ops", "Resistance", "reader", "writer"),
+    ("senate_records", "Republic", "reader", "writer"),
+    ("senate_records", "Separatists", "reader", "reader"),
+    ("droid_foundry", "Separatists", "reader", "writer"),
+    ("droid_foundry", "Outer Rim", "reader", "reader"),
+];
+
+/// Every role the policy grants, so a computed name maps back to its
+/// `&'static str`.
+const ROLES: &[RoleId] = &[
+    "holocron_archive_reader",
+    "holocron_archive_writer",
+    "fleet_ops_reader",
+    "fleet_ops_writer",
+    "senate_records_reader",
+    "senate_records_writer",
+    "droid_foundry_reader",
+    "droid_foundry_writer",
+    "comms_relay_reader",
+    "comms_relay_writer",
+    "t0_admin",
+    "t1_admin",
+    "t2_helpdesk",
+];
+
+fn role(name: &str) -> RoleId {
+    ROLES
+        .iter()
+        .copied()
+        .find(|r| *r == name)
+        .unwrap_or_else(|| panic!("unknown role {name}"))
+}
+
+/// What a member (or lead) of `dept` should hold: its resources' roles, and
+/// the relay every department reads.
+fn expected(dept: &str, lead: bool) -> BTreeSet<RoleId> {
+    let mut want = BTreeSet::from([role("comms_relay_reader")]);
+    for (res, d, member, lead_role) in ACCESS {
+        if *d == dept {
+            want.insert(role(&format!("{res}_{member}")));
+            if lead {
+                want.insert(role(&format!("{res}_{lead_role}")));
+            }
+        }
+    }
+    want
+}
+
+// Every department's people hold exactly their department's resource roles,
+// through Global role group → Domain Local group; leads add the lead role's
+// access. Teams and lists grant nothing.
 #[test]
 fn people_hold_their_departments_resource_roles() {
     let lab = lab();
     let mut st = VersionStore::new();
     let v = st.observe("ad", 0, lab.obs.clone()).unwrap();
     let view = st.view(v).unwrap();
-    let leads: BTreeSet<Guid128> = view
-        .members_transitive(&lab.g("GG_Role_JediOrder_Lead"))
-        .into_iter()
-        .collect();
-    let jedi = lab.under("ou=jedi order,ou=people");
-    assert!(!jedi.is_empty());
-    for who in &jedi {
-        let held = roles(&lab, &view, who);
-        let mut want = BTreeSet::from(["holocron_archive_reader", "comms_relay_reader"]);
-        if leads.contains(who) {
-            want.insert("holocron_archive_writer");
+    let mut checked = 0;
+    for (dept, ou, slug) in DEPARTMENTS {
+        let leads: BTreeSet<Guid128> = view
+            .members_transitive(&lab.g(&format!("GG_Role_{slug}_Lead")))
+            .into_iter()
+            .collect();
+        let people = lab.under(&format!("ou={ou},ou=people"));
+        assert!(!people.is_empty(), "{dept}");
+        for who in &people {
+            assert_eq!(
+                roles(&lab, &view, who),
+                expected(dept, leads.contains(who)),
+                "{dept}"
+            );
+            checked += 1;
         }
-        assert_eq!(held, want);
     }
-    for who in lab.under("ou=empire,ou=people") {
-        let held = roles(&lab, &view, &who);
-        assert!(held.contains("fleet_ops_reader") && held.contains("comms_relay_reader"));
-        assert!(!held
-            .iter()
-            .any(|r| r.starts_with("holocron") || r.starts_with('t')));
-    }
+    assert!(checked > 150, "{checked}");
 }
 
 // Each tier's admin accounts hold exactly that tier's admin role; no person
-// holds any admin role; leavers hold nothing; a service account holds only
-// its service group's resource role.
+// in any department holds an admin role; leavers hold nothing; a service
+// account holds exactly the writer role of the resource its own `GG_Svc_*`
+// group is nested into.
 #[test]
 fn admin_service_and_leaver_roles_stay_apart() {
     let lab = lab();
     let mut st = VersionStore::new();
     let v = st.observe("ad", 0, lab.obs.clone()).unwrap();
     let view = st.view(v).unwrap();
-    for (ou, role) in [
+    for (ou, admin_role) in [
         ("ou=accounts,ou=tier 0,ou=admin", "t0_admin"),
         ("ou=accounts,ou=tier 1,ou=admin", "t1_admin"),
         ("ou=accounts,ou=tier 2,ou=admin", "t2_helpdesk"),
@@ -219,13 +284,17 @@ fn admin_service_and_leaver_roles_stay_apart() {
         let accounts = lab.under(ou);
         assert!(!accounts.is_empty(), "{ou}");
         for who in accounts {
-            assert_eq!(roles(&lab, &view, &who), BTreeSet::from([role]), "{ou}");
+            assert_eq!(
+                roles(&lab, &view, &who),
+                BTreeSet::from([admin_role]),
+                "{ou}"
+            );
         }
     }
     let admin = |r: &&str| r.starts_with("t0") || r.starts_with("t1") || r.starts_with("t2");
-    for dept in ["empire", "jedi order", "republic", "rebel alliance"] {
-        for who in lab.under(&format!("ou={dept},ou=people")) {
-            assert!(!roles(&lab, &view, &who).iter().any(admin));
+    for (_, ou, _) in DEPARTMENTS {
+        for who in lab.under(&format!("ou={ou},ou=people")) {
+            assert!(!roles(&lab, &view, &who).iter().any(admin), "{ou}");
         }
     }
     let leavers = lab.under("ou=leavers,ou=people");
@@ -233,12 +302,35 @@ fn admin_service_and_leaver_roles_stay_apart() {
     for who in leavers {
         assert!(roles(&lab, &view, &who).is_empty());
     }
+    let name_of: BTreeMap<Guid128, &str> = lab
+        .by_cn
+        .iter()
+        .map(|(cn, (g, _))| (*g, cn.as_str()))
+        .collect();
     let svc = lab.under("ou=service accounts");
     assert!(!svc.is_empty());
     for who in svc {
-        let held = roles(&lab, &view, &who);
-        assert_eq!(held.len(), 1, "one service group, one resource");
-        assert!(held.iter().all(|r| r.ends_with("_writer")));
+        let groups: Vec<&str> = lab
+            .obs
+            .members
+            .iter()
+            .filter(|(m, _)| *m == who)
+            .map(|(_, g)| name_of[g])
+            .collect();
+        let [group] = groups.as_slice() else {
+            panic!("a service account holds one group: {groups:?}");
+        };
+        let resource = ["Droid-Foundry", "Comms-Relay", "Fleet-Ops"]
+            .into_iter()
+            .find(|r| *group == format!("GG_Svc_{}", r.replace('-', "")))
+            .unwrap_or_else(|| panic!("{group} is not a service group"));
+        // Spelled from the resource's name, not read back from the policy
+        // table under test.
+        let want = role(&format!(
+            "{}_writer",
+            resource.to_lowercase().replace('-', "_")
+        ));
+        assert_eq!(roles(&lab, &view, &who), BTreeSet::from([want]), "{group}");
     }
 }
 
@@ -304,15 +396,31 @@ fn a_mover_loses_and_gains_exactly_the_departments_roles() {
     let s = st.simulate(v, &Propose(changes), &[]).unwrap();
     let (before, after) = (st.view(v).unwrap(), st.view(s).unwrap());
     let (grants, b) = (lab.grants(), binding());
-    let impact = |role| RoleImpact::between(&before, &after, &who, role, &grants, &b);
-    assert!(impact("fleet_ops_reader").is_lost());
-    assert!(impact("senate_records_reader").is_gained());
-    let kept = impact("comms_relay_reader");
-    assert!(
-        kept.before.is_held() && kept.after.is_held(),
-        "every department reads the relay"
-    );
-    assert!(!impact("t0_admin").is_gained());
+    // The whole role set on each side, exactly: an Empire member before, a
+    // Republic member after.
+    let had = expected("Empire", false);
+    let has = expected("Republic", false);
+    assert_eq!(roles(&lab, &before, &who), had);
+    assert_eq!(roles(&lab, &after, &who), has);
+    // RoleImpact agrees on every role the policy grants: lost exactly where
+    // the Empire had it and the Republic does not, gained the other way,
+    // held where both have it, and no other role moves.
+    for &r in ROLES {
+        let impact = RoleImpact::between(&before, &after, &who, r, &grants, &b);
+        assert_eq!(
+            impact.is_lost(),
+            had.contains(r) && !has.contains(r),
+            "{r} lost"
+        );
+        assert_eq!(
+            impact.is_gained(),
+            !had.contains(r) && has.contains(r),
+            "{r} gained"
+        );
+        assert_eq!(impact.before.is_held(), had.contains(r), "{r} before");
+        assert_eq!(impact.after.is_held(), has.contains(r), "{r} after");
+    }
+    assert!(had.contains("fleet_ops_reader") && has.contains("holocron_archive_reader"));
     // The witness of a gained role names the DL and the SID chain through the
     // new Global group.
     let RoleEvidence::Held { grant, path } =
