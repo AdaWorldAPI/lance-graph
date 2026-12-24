@@ -1,0 +1,4 @@
+/target
+/Cargo.lock
+# Fetched data and gold output, never committed.
+/data

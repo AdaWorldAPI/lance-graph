@@ -9,9 +9,13 @@
 //! sources that follow the PyPSA column convention), and DC-model parameter
 //! derivation:
 //!
-//! - **susceptance** `b = 1/x` where `x` is the line reactance column; if that
-//!   column is absent, estimated from `length` and `circuits` at
-//!   [`X_PER_KM`] Ω/km (the PyPSA-Eur standard-line-type approach).
+//! - **susceptance** `b = (V / V_REF_KV)² / x` where `x` is the line reactance
+//!   in Ω; if that column is absent, `x` is estimated from `length` and
+//!   `circuits` at [`X_PER_KM`] Ω/km (the PyPSA-Eur standard-line-type
+//!   approach). A line carries `P = V²/x · Δθ`, so at equal Ω a 220 kV line
+//!   takes 0.30 of the power of a 400 kV one. Two cases keep `b = 1/x`: a
+//!   per-unit column (`x_pu`), which already holds the voltage, and a file
+//!   without a voltage value.
 //! - **limit** = the `s_nom` thermal-rating column; if absent, estimated by
 //!   voltage class via [`estimate_snom_mva`].
 //!
@@ -28,6 +32,11 @@ use std::collections::HashMap;
 
 /// Typical overhead-line series reactance, Ω per km (PyPSA-Eur default regime).
 pub const X_PER_KM: f64 = 0.33;
+
+/// Voltage (kV) at which `b = 1/x`. Any one value gives the same flows, since
+/// scaling every susceptance alike is free in a DC model; 400 kV leaves the
+/// European main level unchanged.
+pub const V_REF_KV: f64 = 400.0;
 
 /// Result of importing a PyPSA-style network.
 #[derive(Debug, Clone)]
@@ -194,7 +203,8 @@ pub fn from_pypsa_csv(
     let (lh, lrows) = parse_table(lines_csv).ok_or("lines.csv: empty/unparseable")?;
     let l_b0 = col(&lh, &["bus0", "bus_0", "from"]).ok_or("lines.csv: no bus0 column")?;
     let l_b1 = col(&lh, &["bus1", "bus_1", "to"]).ok_or("lines.csv: no bus1 column")?;
-    let l_x = col(&lh, &["x", "reactance", "x_pu"]);
+    let l_x_ohm = col(&lh, &["x", "reactance"]);
+    let l_x = l_x_ohm.or_else(|| col(&lh, &["x_pu"]));
     let l_snom = col(&lh, &["s_nom", "s_nom_mva", "rating", "thermal_limit"]);
     let l_vnom = col(&lh, &["v_nom", "voltage", "vn"]);
     let l_len = col(&lh, &["length", "length_km"]);
@@ -220,21 +230,24 @@ pub fn from_pypsa_csv(
             .and_then(|c| field(row, c).parse::<f64>().ok())
             .unwrap_or(1.0)
             .max(1.0);
-        let v_nom = l_vnom
+        let v_known = l_vnom
             .and_then(|c| field(row, c).parse::<f64>().ok())
-            .unwrap_or(220.0);
+            .filter(|&v| v > 0.0);
+        let v_nom = v_known.unwrap_or(220.0);
+        let v_sq = v_known.map_or(1.0, |v| (v / V_REF_KV).powi(2));
         let length = l_len.and_then(|c| field(row, c).parse::<f64>().ok());
 
-        // susceptance b = 1/x
+        // susceptance b = (V / V_REF_KV)² / x; a per-unit x has V² in it
         let x_val = l_x
             .and_then(|c| field(row, c).parse::<f64>().ok())
             .filter(|&x| x > 0.0);
         let susceptance = match x_val {
+            Some(x) if l_x_ohm.is_some() => v_sq / x,
             Some(x) => 1.0 / x,
             None => {
                 n_estimated_reactance += 1;
                 let len = length.unwrap_or(50.0).max(1e-3);
-                1.0 / (X_PER_KM * len / circuits)
+                v_sq / (X_PER_KM * len / circuits)
             }
         };
 
@@ -392,6 +405,35 @@ L3,A,D,4.0,1500,400,500,1
         assert!((l2.susceptance - 1.0 / (X_PER_KM * 40.0 / 2.0)).abs() < 1e-9);
         // s_nom estimate: 400 kV -> 1700 * 2 circuits.
         assert!((l2.limit - 1700.0 * 2.0).abs() < 1e-9);
+    }
+
+    /// Two parallel 40 km lines at 220 and 400 kV: equal Ω, so the power splits
+    /// 0.3025 to 1. With `b = 1/x` alone the split was even.
+    #[test]
+    fn parallel_lines_share_power_by_voltage_squared() {
+        let buses = "bus_id,x,y,country\nA,0,0,ES\nB,1,1,ES\n";
+        let lines = "line_id,bus0,bus1,voltage,length,circuits\nl,A,B,220,40,1\nh,A,B,400,40,1\n";
+        let imp = from_pypsa_csv(buses, lines, None).unwrap();
+        let pinv = crate::eigen::symmetric_eigen(&imp.grid.laplacian(), 2).pseudo_inverse(1e-9);
+        let theta: Vec<f64> = (0..2).map(|i| pinv[i * 2] - pinv[i * 2 + 1]).collect();
+        let f = crate::flow::dc_flows(&imp.grid, &[true; 2], &theta);
+        assert!((f[0] / f[1] - 0.3025).abs() < 1e-9, "{f:?}");
+        assert!((f[0] + f[1] - 1.0).abs() < 1e-9, "{f:?}");
+    }
+
+    /// The voltage term needs Ω and a voltage: a given Ω value is scaled, a
+    /// per-unit value and a file without voltages are not.
+    #[test]
+    fn voltage_term_applies_to_ohms_only() {
+        let buses = "bus_id,x,y,country\nA,0,0,ES\nB,1,1,ES\n";
+        let b = |lines: &str| {
+            let imp = from_pypsa_csv(buses, lines, None).unwrap();
+            imp.grid.edges[0].susceptance
+        };
+        let ohm = b("line_id,bus0,bus1,x,v_nom\nl,A,B,5,220\n");
+        assert!((ohm - 0.3025 / 5.0).abs() < 1e-12, "{ohm}");
+        assert_eq!(b("line_id,bus0,bus1,x_pu,v_nom\nl,A,B,5,220\n"), 0.2);
+        assert_eq!(b("line_id,bus0,bus1,x\nl,A,B,5\n"), 0.2);
     }
 
     #[test]

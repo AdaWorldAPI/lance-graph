@@ -38,7 +38,7 @@ cargo run --manifest-path crates/perturbation-sim/Cargo.toml --example iberian -
 
 **Two real-data gotchas the loader/examples already handle:**
 1. **`length` is in metres**, not km. This is a *uniform* scale on every line, so
-   `b = 1/x` scales uniformly and the DC flow distribution — hence the
+   `b` scales uniformly and the DC flow distribution — hence the
    perturbation *shape* — is invariant. (It would only matter for absolute MW,
    which needs per-unit + real injections anyway.)
 2. **A country filter fragments the grid** (cross-border ties dropped, OSM gaps).
@@ -88,9 +88,9 @@ new source, rename its columns to any alias — or add one to `ingest.rs`:
 | bus lat | `y`, `lat`, `latitude` | |
 | country | `country`, `country_code` | ISO-2 filter |
 | line ends | `bus0`/`bus_0`/`from`, `bus1`/`bus_1`/`to` | endpoints (must match a bus id) |
-| reactance | `x`, `reactance`, `x_pu` | `b = 1/x`; absent → estimated |
+| reactance | `x`, `reactance` (Ω), `x_pu` | `b = (V/400)²/x` for Ω, `1/x` for per-unit; absent → estimated |
 | thermal limit | `s_nom`, `s_nom_mva`, `rating`, `thermal_limit` | line `limit`; absent → estimated |
-| voltage | `v_nom`, `voltage`, `vn` | kV; for limit estimate |
+| voltage | `v_nom`, `voltage`, `vn` | kV; for the voltage term in `b` and the limit estimate; absent → no voltage term |
 | length | `length`, `length_km` | for reactance estimate |
 | circuits | `circuits`, `num_parallel` | parallel circuits |
 
@@ -102,7 +102,9 @@ Note the deliberate per-file meaning of `x`: in **buses** it's longitude; in
 ## Parameter derivation (when the source lacks them) — and the honesty line
 
 - **Reactance absent** → `x = X_PER_KM · length / circuits` (`X_PER_KM = 0.33 Ω/km`,
-  the PyPSA-Eur standard-line regime), then `b = 1/x`.
+  the PyPSA-Eur standard-line regime), then `b = (V/400)²/x`: a line carries
+  `P = V²/x · Δθ`. Before 2026-12-24 the voltage term was missing, so results
+  published before then on grids that mix 220 and 380/400 kV used `b = 1/x`.
 - **`s_nom` absent** → coarse thermal rating by voltage class
   (`estimate_snom_mva`) × circuits.
 - `PypsaImport` reports `n_estimated_reactance` / `n_estimated_limit` so you can
