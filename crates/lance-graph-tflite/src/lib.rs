@@ -5,8 +5,10 @@
 //!
 //! Cold intake ([`model`]) decodes the FlatBuffer with pinned schema slots;
 //! [`exec`] runs it on [`kernels`] (ndarray fixed-point for every int8
-//! requantization); [`certify`] records the comparisons. Nothing here is a
-//! production path and no native crate depends on it.
+//! requantization); [`certify`] records the comparisons. [`program`] runs the
+//! same kernels in memory that is planned at compile time ([`plan`]) and
+//! allocated once per context; it is what a consumer runs repeatedly, and
+//! [`exec`] stays the reference it is compared with.
 //!
 //! Renamed from `tflite-harvest-probe` (2026-12-04). No TFLite op signature
 //! is registered as a behaviour-lens item yet; that is D-OCRL-1 in
@@ -26,6 +28,8 @@ pub mod kernels_i8;
 pub mod landmarks;
 pub mod lanes;
 pub mod model;
+pub mod plan;
+pub mod program;
 pub mod registered;
 pub mod resident;
 pub mod value;

@@ -20,8 +20,8 @@ use lance_graph_dt64::{
 };
 use lance_graph_mask_risc::{execute_into, Foreign, LaneRef, Out, Planes, Scratch};
 use lance_graph_r2il::binding::{
-    prepare, prepare_gated, run, run_gated, ExecPermit, ExecRefusal, FieldLanes, Gate, Prepared,
-    R2ilLens, Receipt, Resolution,
+    prepare, prepare_gated, run, run_bag, run_gated, ExecPermit, ExecRefusal, FieldLanes, Gate,
+    Prepared, R2ilLens, Receipt, Resolution,
 };
 use lance_graph_r2il::binding_native::prepare_native;
 use lance_graph_r2il::{FoldDialect, FoldError, INT_S_LESS};
@@ -1040,6 +1040,76 @@ fn a_gated_plan_folds_only_the_rows_the_gate_keeps() {
     );
     // The plan of a gated method is not the plan of the same steps ungated.
     assert_ne!(plan.plan_id(), f.prepare(COUNT).unwrap().plan_id());
+}
+
+fn exec_bag(
+    f: &Fixture,
+    id: u32,
+    data: &Data,
+    bits: &[u64],
+    positions: &[u32],
+) -> Result<Receipt, ExecRefusal> {
+    let lanes = [
+        LaneRef::I32(&data.a),
+        LaneRef::I32(&data.b),
+        LaneRef::U32(&data.k),
+    ];
+    let masks = [bits];
+    let planes = Planes {
+        n_rows: data.a.len(),
+        masks: &masks,
+        lanes: &lanes,
+    };
+    let mut sink = vec![0u64; data.a.len().div_ceil(64)];
+    let mut d = FoldDialect::with_keep(&planes, &Foreign::NONE, &mut sink);
+    run_bag(
+        &f.prepare_gated(id).unwrap(),
+        &f.store,
+        &f.frames,
+        NOW,
+        &permit(&f.store, &[id]),
+        FieldLanes { lanes: &LANES },
+        &mut d,
+        &f.gate(id),
+        positions,
+    )
+}
+
+/// A selection is a bag of occurrences, not a presence mask: a kept row
+/// listed twice counts twice.
+///
+/// FAILS IF: `run_bag` counts every row the mask keeps, counts each listed
+/// row once, counts a listed row the gate or the effect mask drops, or answers
+/// a fold that has no stated meaning over a bag.
+#[test]
+fn a_bag_plan_counts_every_listed_occurrence() {
+    let f = Fixture::new();
+    let data = Data::new(N);
+    let k3 = |r: usize| data.k[r] == 3;
+    let bits = gate_bits(N, k3);
+    let kept: Vec<u32> = (0..N)
+        .filter(|&r| k3(r) && data.a[r] < 5)
+        .map(|r| r as u32)
+        .collect();
+    let gated_out = (0..N).find(|&r| !k3(r) && data.a[r] < 5).unwrap() as u32;
+    let masked_out = (0..N).find(|&r| k3(r) && data.a[r] >= 5).unwrap() as u32;
+    let (p, q) = (kept[0], kept[1]);
+    let count =
+        |positions: &[u32]| values(&exec_bag(&f, GUARDED_COUNT, &data, &bits, positions).unwrap());
+    assert_eq!(count(&[p, p, q, gated_out, masked_out]), vec![(4, 3)]);
+    assert_eq!(count(&[q, masked_out, p, gated_out, p]), vec![(4, 3)]);
+    assert_eq!(count(&[p, q]), vec![(4, 2)]);
+    assert_eq!(count(&[]), vec![(4, 0)]);
+    assert!(kept.len() > 3, "the mask alone would answer {}", kept.len());
+
+    assert!(matches!(
+        exec_bag(&f, GUARDED, &data, &bits, &[p, p]),
+        Err(ExecRefusal::BagFold { .. })
+    ));
+    assert!(matches!(
+        exec_bag(&f, GUARDED_COUNT, &data, &bits, &[N as u32]),
+        Err(ExecRefusal::Fold { .. })
+    ));
 }
 
 /// FAILS IF: a guarded plan runs without a gate, an unguarded one with a
