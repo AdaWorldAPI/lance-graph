@@ -34,6 +34,7 @@ exactly one of them, never both.
 | 2026-12-24 | `D-TFLP-MEM-1` |  | [2026-12-24-tflite-planned-memory.md](2026-12-24-tflite-planned-memory.md) |
 | 2026-12-24 | `face-in-anatomy-mirror-is-not-a-lockstep` |  | [2026-12-24-face-in-anatomy-mirror-is-not-a-lockstep.md](2026-12-24-face-in-anatomy-mirror-is-not-a-lockstep.md) |
 | 2026-12-24 | `dir-sim-lab-rbac` |  | [2026-12-24-dir-sim-lab-rbac.md](2026-12-24-dir-sim-lab-rbac.md) |
+| 2026-12-24 | `D-CURIOSITY-REOPENS-1` |  | [2026-12-24-curiosity-reopens.md](2026-12-24-curiosity-reopens.md) |
 | 2026-12-23 | `vrl-recipe-cross-moments` |  | [2026-12-23-vrl-recipe-cross-moments.md](2026-12-23-vrl-recipe-cross-moments.md) |
 | 2026-12-23 | `tflite-direct-addressing` |  | [2026-12-23-tflite-direct-addressing.md](2026-12-23-tflite-direct-addressing.md) |
 | 2026-12-23 | `codec9-register-scale-palette` |  | [2026-12-23-codec9-register-scale-palette.md](2026-12-23-codec9-register-scale-palette.md) |
