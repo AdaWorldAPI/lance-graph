@@ -2,7 +2,7 @@
 """Fetch the bronze: ERA5 at 1.5 degrees, 6-hourly, 1959-01-01 to 2023-01-10, from WeatherBench 2.
 
 `fetch.py <dir>` streams about 42 GB of global chunks and keeps a Europe crop
-of 0.9 GB: five int16 .npy files shaped (step, longitude, latitude), -32768 for
+of 0.9 GB (15 W to 39 E, 34.5 to 72 N): five int16 .npy files shaped (step, longitude, latitude), -32768 for
 absent, and axes.npz. Needs numpy and numcodecs.
 """
 import concurrent.futures as cf
@@ -54,7 +54,7 @@ def main(out):
     lat = np.frombuffer(get("latitude/0"), "<f8")
     i = np.where((lon >= -15) & (lon <= 40))[0]
     i = i[np.argsort(lon[i])]
-    j = np.where((lat >= 33) & (lat <= 72))[0]
+    j = np.where((lat > 34) & (lat < 73))[0]
     np.savez(f"{out}/axes.npz", lon=lon[i], lat=lat[j])
     for name, (var, offset, factor) in LANES.items():
         final, part = f"{out}/{name}.npy", f"{out}/{name}.part.npy"

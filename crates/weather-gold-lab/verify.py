@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check `<dir>/gold.bin` against a numpy fold straight from the bronze crop, and read one answer from it.
+"""Check `<dir>/gold.bin` against a numpy fold over the int16 crop from fetch.py, and read one answer from it.
 
 Exits 1 if any group differs. Needs numpy.
 """
