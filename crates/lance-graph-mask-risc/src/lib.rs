@@ -101,7 +101,8 @@
 //! ## Which DuckDB semantics this vocabulary emulates (exactly, and only these)
 //!
 //! Comparison of `i32`/`u32` lanes against a constant (`=`, `<>`, `<`, `<=`,
-//! `>`, `>=`, signed for `i32`, exact bitwise for `u32`), two-valued
+//! `>`, `>=`, signed for `i32`, exact bitwise for `u32`), comparison of two
+//! `i32` lanes row by row ([`Pred::GtI32Lanes`] and its siblings), two-valued
 //! conjunction/disjunction/negation of predicate results (there is no NULL:
 //! absence in the V3 substrate is a zero-fallback, never a validity bit, so
 //! DuckDB's three-valued AND/OR collapses to Boolean algebra), `CASE`-shaped

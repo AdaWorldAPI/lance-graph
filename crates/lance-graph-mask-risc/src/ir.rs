@@ -143,6 +143,22 @@ pub enum Pred {
     EqI32 { lane: u16, v: i32 },
     /// `lane[i] != v`.
     NeI32 { lane: u16, v: i32 },
+    /// `a[i] > b[i]`: two `i32` lanes of this table, row by row, signed.
+    ///
+    /// The other relations need no variant of their own: `a < b` is
+    /// `GtI32Lanes { a: b, b: a }`, `a <= b` is [`Pred::GeI32Lanes`] swapped,
+    /// and `a != b` is `AndNot { a: gate, b: equal }` over [`Pred::EqI32Lanes`]
+    /// ([`MaskOp::Not`] only without a gate: it would set the excluded rows).
+    /// The IR knows no NULL: exclude a row whose value is absent in either
+    /// lane by passing both presence planes ANDed as `under`. The compare
+    /// itself visits every row; the gate is one more `and`.
+    /// Without this, a rule such as `temp < target` needs one equality and one
+    /// compare per distinct value of the second lane.
+    GtI32Lanes { a: u16, b: u16 },
+    /// `a[i] >= b[i]` over two `i32` lanes; see [`Pred::GtI32Lanes`].
+    GeI32Lanes { a: u16, b: u16 },
+    /// `a[i] == b[i]` over two `i32` lanes; see [`Pred::GtI32Lanes`].
+    EqI32Lanes { a: u16, b: u16 },
     /// `lane[i] == v` (`u32` lane, exact bitwise).
     EqU32 { lane: u16, v: u32 },
     /// `lane[i] != v`.
@@ -224,6 +240,7 @@ pub enum MaskOp {
     /// executor is free to skip coarser chunks; the result is identical by
     /// construction, since a skipped chunk is an all-zero gate). Compare cost
     /// follows the gate's live words; the per-word gate test is still ∝ rows/64.
+    /// Exception: [`Pred::GtI32Lanes`] and its siblings compare every row.
     ///
     /// On a V3 table the coarser chunk has a natural size: a 256-row block —
     /// four words, one 256-bit vector, the 2-nibble prefix cell of the OGAR
@@ -1358,6 +1375,17 @@ impl Program {
                     if under.is_some() {
                         h.two_input += 1;
                     }
+                }
+                // Two lanes, one compare pass, and no `*_under` kernel: the
+                // gate is one more `and`, as for the gated range.
+                MaskOp::Pred {
+                    pred:
+                        Pred::GtI32Lanes { .. } | Pred::GeI32Lanes { .. } | Pred::EqI32Lanes { .. },
+                    under,
+                    ..
+                } => {
+                    h.predicates += 1;
+                    h.two_input += usize::from(under.is_some());
                 }
                 MaskOp::Pred { .. } => h.predicates += 1,
                 MaskOp::And { .. }
