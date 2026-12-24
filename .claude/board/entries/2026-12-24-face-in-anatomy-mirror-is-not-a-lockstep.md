@@ -2,8 +2,8 @@
 
 **Status:** done with OGAR #449 merged first. **PR:** #2463.
 
-- **Measured:** adding a class in OGAR turned lance-graph red twice in one day
-  (`myth_face`, seen on #2462), through
+- **Measured:** adding a class in OGAR turned lance-graph red (`myth_face`,
+  seen on #2462, which never used it), through
   `mirror_is_a_faithful_copy_of_ogar_codebook`. `OgarAuthority::activate`
   refused such a class as well (`MirrorDrift`, `mirror_id: None`), so it could
   not be plugged without a second PR here.
