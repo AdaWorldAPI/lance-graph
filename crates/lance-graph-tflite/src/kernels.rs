@@ -900,6 +900,12 @@ pub fn arith(a: &Value, b: &Value, act: Act, op: Builtin) -> KResult<Value> {
         });
     }
     let (shape, walk) = Walk::new(sa, sb)?;
+    let stored = |v: &Value| match &v.data {
+        Data::F32(v) => Ok(v.len()),
+        Data::F16(v) => Ok(v.len()),
+        _ => err(format!("{op:?} on {:?} and {:?}", a.dtype(), b.dtype())),
+    };
+    walk.fits(stored(a)?, stored(b)?)?;
     let mut o = vec![0f32; walk.len[2]];
     match (&a.data, &b.data) {
         (Data::F32(va), Data::F32(vb)) => float_binary(&walk, va, vb, act, op, &mut o)?,
@@ -1060,6 +1066,7 @@ impl Reduce {
 pub fn reduce_f32(x: &Value, axes: &Value, keep_dims: bool, op: Builtin) -> KResult<Value> {
     let (k, shape) = Reduce::new(&x.shape, axes.i32()?, keep_dims)?;
     let mut o = vec![0f32; k.walk.len[1]];
+    k.walk.fits(x.f32()?.len(), o.len())?;
     k.run_f32(x.f32()?, op == Builtin::Mean, &mut o);
     Ok(Value {
         shape,

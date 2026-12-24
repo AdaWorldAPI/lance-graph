@@ -33,8 +33,10 @@ pub struct Layout {
     pub capacity: usize,
     /// The most cells live at one step: no layout can need fewer.
     pub live: usize,
-    /// The same with every value rounded up to the alignment. `aligned - live`
-    /// is what alignment costs; `capacity - aligned` is fragmentation.
+    /// The same with every value rounded up to the alignment, but never more
+    /// than the capacity: nothing follows the last value, so its rounding costs
+    /// nothing. `aligned - live` is what alignment costs, `capacity - aligned`
+    /// is fragmentation, and the three add up to the capacity.
     pub aligned: usize,
 }
 
@@ -47,6 +49,8 @@ pub enum Conflict {
     OutOfBounds(usize),
     /// A value does not start at a multiple of the alignment.
     Misaligned(usize),
+    /// A value has no address.
+    Missing(usize),
 }
 
 /// Place `values` with every address a multiple of `align` (0 counts as 1).
@@ -102,16 +106,19 @@ pub fn layout(values: &[Live], align: usize) -> Layout {
         at,
         capacity,
         live: most(&|n| n),
-        aligned: most(&up),
+        aligned: most(&up).min(capacity),
     }
 }
 
-/// Whether `at` keeps every value intact while it is live, aligned and within
-/// `capacity`.
+/// Whether `at` gives every value an address and keeps it intact while it is
+/// live, aligned and within `capacity`.
 ///
 /// # Errors
 /// The first [`Conflict`] in the order of the list.
 pub fn check(values: &[Live], at: &[usize], capacity: usize, align: usize) -> Result<(), Conflict> {
+    if at.len() < values.len() {
+        return Err(Conflict::Missing(at.len()));
+    }
     for (i, (v, &a)) in values.iter().zip(at).enumerate() {
         if v.len == 0 {
             continue;
@@ -155,7 +162,10 @@ mod tests {
     #[test]
     fn alignment_and_fragmentation_are_reported_apart() {
         let l = layout(&[live(10, 0, 0), live(10, 0, 0)], 16);
-        assert_eq!((l.live, l.aligned, l.capacity), (20, 32, 26));
+        assert_eq!((l.live, l.aligned, l.capacity), (20, 26, 26));
+        // Nothing follows the last value, so its rounding costs nothing.
+        let one = layout(&[live(1, 0, 0)], 16);
+        assert_eq!((one.live, one.aligned, one.capacity), (1, 1, 1));
         assert_eq!(l.at, [0, 16]);
         assert_eq!(layout(&[], 16).capacity, 0);
         assert_eq!(layout(&[live(0, 0, 5)], 16).capacity, 0);
@@ -181,7 +191,7 @@ mod tests {
             let align = [1, 8, 16, 64][next(4)];
             let l = layout(&values, align);
             assert_eq!(check(&values, &l.at, l.capacity, align), Ok(()));
-            assert!(l.live <= l.capacity && l.live <= l.aligned);
+            assert!(l.live <= l.aligned && l.aligned <= l.capacity);
             assert_eq!(l, layout(&values, align));
             reused += usize::from(l.capacity < values.iter().map(|v| v.len).sum());
         }
@@ -199,5 +209,7 @@ mod tests {
             check(&v, &[0, 32, 0], 32, 16),
             Err(Conflict::OutOfBounds(1))
         );
+        assert_eq!(check(&v, &[], 32, 16), Err(Conflict::Missing(0)));
+        assert_eq!(check(&v, &[0, 16], 32, 16), Err(Conflict::Missing(2)));
     }
 }

@@ -843,9 +843,47 @@ fn a_float_graph_keeps_every_bit_in_reused_memory() {
         "{} of {all} bytes: reused",
         f.capacity
     );
-    assert!(f.live <= f.capacity);
+    assert_eq!(f.live + f.alignment + f.fragmentation, f.capacity);
     let files = File::ALL.map(|f| p.capacity().cells(f) > 0);
     assert_eq!(files, [true, false, false, false, false], "f32 only");
+}
+
+/// A producer takes one slope. The second of two PReLUs in a row stays a step
+/// of its own and leaves the first one's slope alone.
+#[test]
+fn a_second_prelu_does_not_replace_the_slope_of_the_first() {
+    let mut b = Build::new(1);
+    let mut g = b.at(0);
+    let shape: &[i32] = &[1, 2, 2, 3];
+    let x = g.input(DType::F32, shape, None);
+    let w = g.f32s(&[3, 1, 1, 3], &[1., 0., 0., 0., 1., 0., 0., 0., 1.]);
+    let conv = Options::Conv2d {
+        padding: Padding::Same,
+        stride: (1, 1),
+        act: Act::None,
+    };
+    let made = [
+        g.op(Builtin::Conv2d, &[x, w, -1], conv, DType::F32, shape, None),
+        g.op(Builtin::Add, &[x, x], NONE, DType::F32, shape, None),
+    ];
+    let slopes = [
+        g.f32s(&[1, 1, 3], &[0.5; 3]),
+        g.f32s(&[1, 1, 3], &[0.25; 3]),
+    ];
+    let outs = made.map(|y| {
+        slopes
+            .iter()
+            .fold(y, |y, &a| g.f(Builtin::Prelu, &[y, a], shape))
+    });
+    g.outputs(&outs);
+    let m = b.model();
+    let sets = inputs(&m, 3, 0..1);
+    let want = reference(&m, &sets, &mut Reference, Rounding::Double);
+    let p = compiled(&m, Rounding::Double, Ints::Codes);
+    let steps = format!("{p:?}");
+    assert_eq!(steps.matches("slope: Some").count(), 2);
+    assert_eq!(steps.matches("Prelu {").count(), 2);
+    agrees(&p, &want, &sets);
 }
 
 #[test]
@@ -1016,6 +1054,50 @@ fn what_does_not_fit_is_refused_before_it_runs() {
         math: Math::Improved,
     };
     assert!(Program::compile(&a, improved, Ints::Codes).is_err());
+}
+
+/// The interpreter takes values as they come: one with fewer elements than its
+/// shape says is an error, not a panic.
+#[test]
+fn a_value_shorter_than_its_shape_is_refused_by_the_interpreter() {
+    use Builtin as B;
+    let codes = q(&[0.25], 0);
+    let mut checked = 0;
+    for (op, dtype) in [
+        (B::Add, DType::F32),
+        (B::Div, DType::F32),
+        (B::Mean, DType::F32),
+        (B::Div, DType::I8),
+        (B::Mean, DType::I8),
+    ] {
+        let quant = codes.filter(|_| dtype == DType::I8);
+        let mut b = Build::new(1);
+        let mut g = b.at(0);
+        let x = g.input(dtype, &[2, 3], quant);
+        let y = if op == B::Mean {
+            let axes = g.i32s(&[1], &[1]);
+            g.op(op, &[x, axes], KEEP, dtype, &[2, 1], quant)
+        } else {
+            g.op(op, &[x, x], NONE, dtype, &[2, 3], quant)
+        };
+        g.outputs(&[y]);
+        let m = b.model();
+        let p = Prepared::new(&m, Config::parity(Rounding::Double)).unwrap();
+        for (n, fits) in [(6, true), (5, false)] {
+            let data = match dtype {
+                DType::F32 => Data::F32(vec![1.0; n]),
+                _ => Data::I8(vec![4; n]),
+            };
+            let x = Value {
+                shape: vec![2, 3],
+                data,
+            };
+            let got = p.infer(vec![x], &mut Reference);
+            assert_eq!(got.is_ok(), fits, "{op:?} {dtype:?} on {n} elements");
+            checked += 1;
+        }
+    }
+    assert_eq!(checked, 10);
 }
 
 #[test]

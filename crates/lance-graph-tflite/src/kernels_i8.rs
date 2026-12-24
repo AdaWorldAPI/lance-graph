@@ -234,7 +234,9 @@ pub fn reduce_i8(
     let xs = &x.value.shape[..];
     let (k, shape) = ReduceI8::new((xs, x.tensor), axes.i32()?, keep_dims, out, op, r)?;
     let (mut sum, mut o) = (vec![0i32; k.slots()], vec![0i8; k.slots()]);
-    k.run(x.value.i8()?, &mut sum, &mut o);
+    let xv = x.value.i8()?;
+    k.reduce.walk.fits(xv.len(), o.len())?;
+    k.run(xv, &mut sum, &mut o);
     Ok(Value {
         shape,
         data: Data::I8(o),
@@ -364,8 +366,10 @@ impl DivI8 {
 pub fn div_i8(a: &Operand, b: &Operand, out: &Tensor, act: Act, r: Rounding) -> KResult<Value> {
     let k = DivI8::new(a.tensor, b.tensor, out, act, r)?;
     let (shape, walk) = Walk::new(&a.value.shape, &b.value.shape)?;
+    let (va, vb) = (a.value.i8()?, b.value.i8()?);
+    walk.fits(va.len(), vb.len())?;
     let mut o = vec![0i8; walk.len[2]];
-    k.run(&walk, a.value.i8()?, b.value.i8()?, &mut o)?;
+    k.run(&walk, va, vb, &mut o)?;
     Ok(Value {
         shape,
         data: Data::I8(o),

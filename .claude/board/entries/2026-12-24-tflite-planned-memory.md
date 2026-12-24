@@ -31,8 +31,9 @@ the files read (dt64, mask-risc, quack, thought-git, contract `register128` /
 | Blendshapes int8, codes | 639,431 | 37,832 | 43,784 | 5,952 | 43,907 |
 | Blendshapes int8, Codec9 | — | 60,433 | 60,465 | 0 | 60,707 |
 
-- Alignment inside a file costs 0 for the float models, 56 and 175 bytes for
-  the int8 ones.
+- Alignment inside a file costs 0 for the float models and the int8 codes, 32
+  bytes for the Codec9 lanes. Live values, alignment and holes add up to the
+  capacity.
 - The lower bound is lower than the first estimate for blendshapes (0.30 MB)
   because binary16 constants are no longer widened into activations' memory.
 - One scratch for the three float models in turn: 3,145,728 bytes, against
@@ -75,6 +76,7 @@ Two findings from getting there:
 - All 69 PRELUs of the landmark model read a convolution or an addition nobody
   else reads, with one slope per channel. The producer applies the slope to its
   own `F32x16`; the step and its register are gone (222 steps to 153).
+  A producer takes one slope; a second PRELU in a row stays a step.
 
 Built without a CPU target, Codec9 lanes were twice as slow as codes; built for
 the CPU they are the fastest int8 form. A timing without `target-cpu` grades the

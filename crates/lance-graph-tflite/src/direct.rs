@@ -20,7 +20,10 @@ const LANES: usize = 16;
 /// Output pixels computed together where the whole filter is inside the image.
 const PIXELS: usize = 4;
 
-/// The most dimensions a walk keeps after merging those that form one line.
+/// The most dimensions a walk keeps after merging those that form one line. A
+/// deliberate limit: it keeps a walk a plain value of fixed size. Only operands
+/// of rank 10 and more can exceed it, and they are refused with an error; the
+/// face models this crate is checked on have at most rank 4.
 const OUTER: usize = 8;
 
 /// How two row-major operands are read for every position of their numpy
@@ -80,7 +83,9 @@ impl Walk {
             outer = d;
         }
         if outer > OUTER {
-            return Err(KernelError(format!("{outer} outer dimensions")));
+            return Err(KernelError(format!(
+                "{outer} outer dimensions, at most {OUTER}"
+            )));
         }
         let first = |v: &[usize]| {
             let mut f = [0; OUTER];
@@ -98,6 +103,18 @@ impl Walk {
             len: [count(a), count(b), count(&out)],
         };
         Ok((out, walk))
+    }
+
+    /// Refuses operands whose lengths differ from the shapes this walk was made
+    /// for. [`Walk::zip`] and [`Walk::fold`] panic on them.
+    ///
+    /// # Errors
+    /// See above.
+    pub fn fits(&self, a: usize, b: usize) -> KResult<()> {
+        if [a, b] != self.len[..2] {
+            return Err(KernelError("operand length differs from its shape".into()));
+        }
+        Ok(())
     }
 
     /// The start of every line in both operands, in output order.
@@ -184,9 +201,7 @@ pub(crate) fn zip_map<A: Copy, B: Copy, T: Copy + Default>(
     f: impl FnMut(A, B) -> T,
 ) -> KResult<(Vec<usize>, Vec<T>)> {
     let (out, walk) = Walk::new(a_shape, b_shape)?;
-    if [a.len(), b.len()] != walk.len[..2] {
-        return Err(KernelError("operand length differs from its shape".into()));
-    }
+    walk.fits(a.len(), b.len())?;
     let mut data = vec![T::default(); walk.len[2]];
     walk.zip(a, b, &mut data, f);
     Ok((out, data))
@@ -551,6 +566,19 @@ mod tests {
         assert!(zip_map((&v[..5], &[2, 3]), (&v[..3], &[3]), |a, b| a + b).is_err());
         let (shape, data) = zip_map((&v[..0], &[0, 3]), (&v[..3], &[3]), |a, b| a + b).unwrap();
         assert_eq!((shape, data.len()), (vec![0, 3], 0));
+    }
+
+    /// What a walk cannot hold is an error, not a panic.
+    #[test]
+    fn a_walk_past_its_dimensions_is_refused() {
+        let kept = |rank: usize| {
+            let mut to = vec![2; rank];
+            to[rank - 1] = 1;
+            Walk::new(&vec![2; rank], &to).map(|(_, w)| w.outer)
+        };
+        assert_eq!(kept(OUTER + 1), Ok(OUTER));
+        let e = kept(OUTER + 2).unwrap_err().0;
+        assert!(e.contains("9 outer dimensions, at most 8"), "{e}");
     }
 
     fn axis(input: usize, filter: usize, stride: usize, same: bool) -> Axis {

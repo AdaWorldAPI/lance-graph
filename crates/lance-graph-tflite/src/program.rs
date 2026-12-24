@@ -721,7 +721,8 @@ pub struct Footprint {
     /// The largest sum of registers live at one step, file by file: what no
     /// layout with these files can go below.
     pub live: usize,
-    /// Alignment: the same sum with every register rounded up, minus `live`.
+    /// Alignment: the same sum with every register rounded up (never past the
+    /// capacity), minus `live`. `live + alignment + fragmentation == capacity`.
     pub alignment: usize,
     /// Holes: the capacity minus the aligned sum.
     pub fragmentation: usize,
@@ -842,7 +843,7 @@ impl Program {
             registers: self.registers.len(),
             live: sum(&|l| l.live),
             alignment: sum(&|l| l.aligned - l.live),
-            fragmentation: sum(&|l| l.capacity.saturating_sub(l.aligned)),
+            fragmentation: sum(&|l| l.capacity - l.aligned),
             capacity: self.capacity.bytes(),
             untyped: plan::layout(&bytes, ALIGN).capacity,
             constants: constants + tables,

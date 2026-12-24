@@ -817,6 +817,7 @@ impl Compiler<'_> {
     /// Give a PRELU's slopes to the step that made its operand `x`, if
     /// that is a convolution or an addition without an activation of its own
     /// and there is one constant slope per channel. The PRELU is then no step.
+    /// A producer takes one slope: a second PRELU in a row stays a step.
     fn absorb(&mut self, x: At, alpha: At, slopes: &[usize], shape: &[usize]) -> bool {
         let channels = shape.last().copied().unwrap_or(1);
         let per_channel = slopes.last() == Some(&channels)
@@ -843,7 +844,10 @@ impl Compiler<'_> {
             _ => None,
         });
         match made {
-            Some((true, slope)) => slope.replace(alpha).is_none(),
+            Some((true, slope @ None)) => {
+                *slope = Some(alpha);
+                true
+            }
             _ => false,
         }
     }
