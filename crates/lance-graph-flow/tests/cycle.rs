@@ -159,6 +159,8 @@ struct Mind {
     /// Per method, its own confidence and effect instead of the common ones.
     judges: Vec<(u8, EvidentialEffect)>,
     runs: usize,
+    /// How often it was asked to compare a prediction with what happened.
+    asked: usize,
 }
 
 impl Thinking for Mind {
@@ -176,6 +178,7 @@ impl Thinking for Mind {
         m: &MethodRef,
         predicted: &Checkout<'_, '_>,
     ) -> Option<(CausalEdge64, RevisionVerdict)> {
+        self.asked += 1;
         let key = rows()[self.at.0].key;
         let said = predicted.read(key).ok()?[self.at.1];
         assert!(
@@ -240,6 +243,7 @@ fn mind(w: &World, guesses: &[u8], seen: Option<u8>) -> Mind {
         effect: EvidentialEffect::IncreaseEligible,
         judges: Vec::new(),
         runs: 0,
+        asked: 0,
     }
 }
 
@@ -653,6 +657,97 @@ fn sealed_casts_are_released_and_positions_keep_rising() {
         assert!(b.next_position() > last);
         last = b.next_position();
     }
+}
+
+/// OPEN GAP, pinned as it is today: after `Commit`, evidence against the
+/// landed row reaches nobody. The board neither asks its thinking again nor
+/// opens a new cycle, also not after `onto` the W0 it landed. A new cycle over
+/// that W0 does correct the row, so only the opening is missing.
+///
+/// FAILS IF: a finished mailbox starts to react to new evidence (then the gap
+/// is closed: turn the first half into the test of that), or a new cycle can
+/// no longer correct a landed row.
+#[test]
+fn open_gap_evidence_after_commit_reaches_nobody() {
+    let (w, base, mut wal) = (world(), rows(), Wal::default());
+    let w0 = AlphaAllocation::over(&base);
+    let mut newer = rows();
+    newer[ROW].value[BYTE - 32] = 60;
+    let w1 = AlphaAllocation::over(&newer);
+    let mut b = board(
+        &w,
+        &w0,
+        &mut wal,
+        vec![(BOX, mind(&w, &[50, 60], Some(60)))],
+    );
+    assert_eq!(
+        walk(&mut b, 9),
+        [K::CognitiveWork, K::Evaluation, K::Commit]
+    );
+    let asked = b.thinking_mut(BOX).unwrap().asked;
+    assert_eq!(asked, 2, "each prediction was judged once");
+    b.thinking_mut(BOX).unwrap().seen = Some(50);
+    assert!(step(&mut b).unwrap().is_empty(), "over the old W0");
+    let head = b.head();
+    let mut b = b.onto(&w1, head).unwrap();
+    assert!(step(&mut b).unwrap().is_empty(), "over the W0 it landed");
+    assert_eq!(b.fleet()[&BOX].phase(), K::Commit);
+    assert_eq!(b.thinking_mut(BOX).unwrap().asked, asked, "never asked");
+    let after = b.next_position();
+    drop(b);
+    assert_eq!(wal.images.len(), 1);
+
+    // The same evidence, in a cycle that the caller opened.
+    let m = mind(&w, &[50, 60], Some(50));
+    let methods = m.guess.iter().map(|(r, _)| r.clone()).collect();
+    let last = wal.sealed.last().unwrap().0;
+    let fleet = HashMap::from([(BOX, Owner(BOX, K::Planning))]);
+    let mut b = Board::new(&mut wal, fleet, head, last, after)
+        .with(ThoughtCycle::new(&w.store, &w1, BOX, methods).unwrap(), m);
+    assert_eq!(
+        walk(&mut b, 9),
+        [K::CognitiveWork, K::Evaluation, K::Commit]
+    );
+    drop(b);
+    assert_eq!(wal.images[1][&(ROW as u64)][BYTE], 50);
+}
+
+/// OPEN GAP, pinned as it is today: `NoIncrease` plans again, and nothing in
+/// the board notices that the evidence is the same one as in the round before.
+/// `Suspend` for the same evidence rests at once and still lands later, so a
+/// thinking that knows it has no new source can already stop the loop itself.
+///
+/// FAILS IF: the board starts to stop such rounds (then the gap is closed:
+/// turn the first half into the test of that), or `Suspend` no longer rests.
+#[test]
+fn open_gap_the_same_evidence_plans_again_every_round() {
+    const ROUNDS: usize = 100;
+    let (w, base, mut wal) = (world(), rows(), Wal::default());
+    let w0 = AlphaAllocation::over(&base);
+    let judged = |effect| {
+        let mut m = mind(&w, &[50, 60], Some(60));
+        m.effect = effect;
+        m
+    };
+    let again = judged(EvidentialEffect::NoIncrease);
+    let mut b = board(&w, &w0, &mut wal, vec![(BOX, again)]);
+    for round in 1..=ROUNDS {
+        assert_eq!(
+            walk(&mut b, 4),
+            [K::CognitiveWork, K::Evaluation, K::Plan, K::Planning],
+            "round {round}"
+        );
+        assert_eq!(b.thinking_mut(BOX).unwrap().asked, 2 * round);
+    }
+    drop(b);
+    assert!(wal.images.is_empty(), "and it never writes");
+
+    let rest = judged(EvidentialEffect::Suspend);
+    let mut b = board(&w, &w0, &mut wal, vec![(BOX, rest)]);
+    assert_eq!(walk(&mut b, 9), [K::CognitiveWork, K::Evaluation]);
+    assert!(step(&mut b).unwrap().is_empty(), "rests");
+    b.thinking_mut(BOX).unwrap().effect = EvidentialEffect::IncreaseEligible;
+    assert_eq!(walk(&mut b, 9), [K::Commit]);
 }
 
 /// The evaluation is `lance_graph_planner::pearl`, not a stub: `PO` earns the

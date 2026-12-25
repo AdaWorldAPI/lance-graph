@@ -25,7 +25,7 @@ index row, (3) no duplicate entry id. Checks 1 and 2 are deliberately
 opposite directions; the stranding this convention prevents shows up in
 exactly one of them, never both.
 
-816 entries, 2026-08-06 .. 2026-12-25.
+817 entries, 2026-08-06 .. 2026-12-25.
 
 | date | entry id | finding | file |
 |---|---|---|---|
@@ -33,6 +33,7 @@ exactly one of them, never both.
 | 2026-12-24 | `weather-gold-and-voltage-term` |  | [2026-12-24-weather-gold-and-voltage-term.md](2026-12-24-weather-gold-and-voltage-term.md) |
 | 2026-12-24 | `two-lane-compare` |  | [2026-12-24-two-lane-compare.md](2026-12-24-two-lane-compare.md) |
 | 2026-12-24 | `D-TFLP-MEM-1` |  | [2026-12-24-tflite-planned-memory.md](2026-12-24-tflite-planned-memory.md) |
+| 2026-12-24 | `D-FLOW-OPEN-GAPS-1` |  | [2026-12-24-flow-open-gaps-reopen-and-replan.md](2026-12-24-flow-open-gaps-reopen-and-replan.md) |
 | 2026-12-24 | `face-in-anatomy-mirror-is-not-a-lockstep` |  | [2026-12-24-face-in-anatomy-mirror-is-not-a-lockstep.md](2026-12-24-face-in-anatomy-mirror-is-not-a-lockstep.md) |
 | 2026-12-24 | `dir-sim-lab-rbac` |  | [2026-12-24-dir-sim-lab-rbac.md](2026-12-24-dir-sim-lab-rbac.md) |
 | 2026-12-24 | `D-CURIOSITY-REOPENS-1` |  | [2026-12-24-curiosity-reopens.md](2026-12-24-curiosity-reopens.md) |
