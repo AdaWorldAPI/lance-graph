@@ -196,10 +196,19 @@ if __name__ == "__main__":
     gen = generate(json.load(open(argv[0])), lic)
     if "--check" in argv:
         target = open(argv[argv.index("--check") + 1]).read()
-        # every generated function must appear in the target, ignoring
-        # indentation; the comment header is not required
-        code = "\n".join(ln for ln in gen.splitlines() if not ln.startswith("// "))
-        if normalise(code) not in normalise(target):
+        # every generated block must appear in the target, ignoring indentation;
+        # blocks start at their `// ` header, which is not required
+        blocks, cur = [], []
+        for ln in gen.splitlines():
+            if ln.startswith("// "):
+                if cur:
+                    blocks.append(cur)
+                    cur = []
+                continue
+            cur.append(ln)
+        blocks.append(cur)
+        missing = [b for b in blocks if normalise("\n".join(b)) and normalise("\n".join(b)) not in normalise(target)]
+        if missing:
             print("generated code not found in", argv[argv.index("--check") + 1])
             print(gen)
             sys.exit(1)

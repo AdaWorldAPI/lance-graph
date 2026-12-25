@@ -295,7 +295,11 @@ fn attached(store: &Path, census: &Path, name: &str) -> Codegraph {
 
 #[test]
 fn main_licenses_at_causes_and_says_it_rests_on_a_lemma() {
-    let g = attached(&data("certificate_store/main"), &data("certificate"), "kaf1_main");
+    let g = attached(
+        &data("certificate_store/main"),
+        &data("certificate"),
+        "kaf1_main",
+    );
     assert_eq!(
         licence(&g, C::Causes),
         Ok(Licence {
@@ -355,7 +359,10 @@ fn the_licence_follows_the_rung_it_is_asked_for() {
 #[test]
 fn no_census_of_the_store_revision_never_licenses() {
     let fresh = Codegraph::open(&data("certificate_store/main")).expect("store");
-    assert_eq!(licence(&fresh, C::Open), Err(LicenceRefusal::NoCertificates));
+    assert_eq!(
+        licence(&fresh, C::Open),
+        Err(LicenceRefusal::NoCertificates)
+    );
     // The HashMap base's census places nothing on main's store.
     let g = attached(
         &data("certificate_store/main"),

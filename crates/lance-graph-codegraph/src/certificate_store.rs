@@ -204,7 +204,8 @@ impl Codegraph {
         let mut weakest: Option<Certification3> = None;
         let mut rests_on_lemma = false;
         for (_, c) in &self.certificates {
-            let (lane, state) = read(declarations, class, rail, c.edge).map_err(LicenceRefusal::Read)?;
+            let (lane, state) =
+                read(declarations, class, rail, c.edge).map_err(LicenceRefusal::Read)?;
             if lane != 0 {
                 continue;
             }
