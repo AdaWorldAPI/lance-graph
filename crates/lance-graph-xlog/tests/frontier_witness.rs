@@ -22,10 +22,17 @@
 //!   witnesses is wrong;
 //! - no host-side candidate list: `rows_materialized` stays 0 throughout.
 //!
-//! Limit, stated rather than hidden: the non-mutating counterfactual
-//! (`stage_closure`) is a closure, a set. It certifies "would close" before
-//! arrival, but it cannot tell a second witness from the first; corroboration
-//! is only readable after commit.
+//! `stage_closure` is a closure, a set: it certifies "would close" before
+//! arrival but cannot tell a second witness from the first. The witness count
+//! before arrival comes from a second read ([`Witness::predict`]): the batch
+//! alone, as lanes under the SAME frame, is read by the same
+//! [`Cube::column_counts`], and per position the side counts add
+//! (`R + ΔR` on each side of the join). Support is where both sums are
+//! non-zero, the bag is their product. The resident cube is only read.
+//!
+//! Limit, stated rather than hidden: a retire is subtracted here, so it must
+//! name an edge that is present; the cube's own fold floors an absent one at
+//! zero. The batch adds no id, so both cubes share one map.
 
 use lance_graph_dt64::dr::{Frame, LocalMap, MapTable, Width};
 use lance_graph_xlog::cube::{Cube, EdgeOp, View};
@@ -64,6 +71,7 @@ struct Witness {
     frame: Frame,
     cube: Cube,
     left: View,
+    right: View,
     join: View,
 }
 
@@ -84,6 +92,7 @@ fn witness() -> Witness {
         frame,
         cube,
         left,
+        right,
         join,
     }
 }
@@ -137,6 +146,35 @@ impl Witness {
         )
     }
 
+    /// Witnesses and derivations as they would be after `ops`, read without
+    /// changing the cube: resident side counts plus the batch's own, added
+    /// position by position under the one frame.
+    fn predict(&self, ops: &[(u32, EdgeOp, u32, u32)]) -> (u32, i128) {
+        let of = |want: EdgeOp| -> Vec<(u32, u32)> {
+            ops.iter()
+                .filter(|&&(_, op, _, _)| op == want)
+                .map(|&(_, _, s, d)| (s, d))
+                .collect()
+        };
+        let (add, retire) = (of(EdgeOp::Add), of(EdgeOp::Retire));
+        let mut delta = Cube::new(&self.table, &self.frame, 0, &[&add[..], &retire[..]]).unwrap();
+        let mut side = |bound: u8, value: u32| -> [Vec<i64>; 2] {
+            [0u32, 1].map(|rel| {
+                let scan = delta.scan(rel).unwrap();
+                let view = delta.bind(&self.table, scan, bound, value).unwrap();
+                delta.column_counts(&self.table, view, 1 - bound).unwrap()
+            })
+        };
+        let (dl, dr) = (side(0, A), side(1, Y));
+        let l = self.cube.column_counts(&self.table, self.left, 1).unwrap();
+        let r = self.cube.column_counts(&self.table, self.right, 0).unwrap();
+        (0..l.len()).fold((0, 0), |(witnesses, bag), p| {
+            let after = |now: &[i64], d: &[Vec<i64>; 2]| i128::from(now[p] + d[0][p] - d[1][p]);
+            let both = after(&l, &dl) * after(&r, &dr);
+            (witnesses + u32::from(both != 0), bag + both)
+        })
+    }
+
     /// Stage `ops`, evaluate the closure counterfactually, prove nothing
     /// changed, then commit the SAME batch and prove the prediction held.
     /// Returns the predicted closure.
@@ -151,6 +189,7 @@ impl Witness {
             programs,
             "the counterfactual runs no program"
         );
+        let expected = self.predict(ops);
         assert_eq!(self.state(), before, "the counterfactual changes nothing");
 
         self.cube.commit(&self.table, &self.frame, staged).unwrap();
@@ -164,6 +203,11 @@ impl Witness {
                 );
             }
         }
+        assert_eq!(
+            (self.witnesses(), self.bag()),
+            expected,
+            "the witness count and the bag were known before arrival"
+        );
         assert_ne!(self.state(), before, "the commit did change the cube");
         predicted
     }
@@ -225,5 +269,49 @@ fn red_a_repeated_premise_is_not_a_second_witness() {
     assert_eq!(w.witnesses(), 1, "the witness count does not");
     // Anti-vacuity: reading the bag as witnesses gives a different answer.
     assert_ne!(w.bag(), i128::from(w.witnesses()));
+    assert_eq!(w.cube.stats().rows_materialized, 0);
+}
+
+/// Before arrival, a second mediator and a repeated premise look alike to the
+/// closure and to the bag; only the predicted witness count separates them.
+#[test]
+fn corroboration_is_known_before_arrival() {
+    let mut w = witness();
+    w.arrive(&[(E, EdgeOp::Add, A, M1), (E, EdgeOp::Add, M1, Y)]);
+    let second = [(E, EdgeOp::Add, A, M2), (E, EdgeOp::Add, M2, Y)];
+    let repeat = [(E, EdgeOp::Add, A, M1)];
+    let half = [(E, EdgeOp::Add, A, M2)];
+    assert_eq!(w.predict(&second), (2, 2), "corroborates");
+    assert_eq!(w.predict(&repeat), (1, 2), "same bag, no new witness");
+    assert_eq!(
+        w.predict(&half),
+        (1, 1),
+        "a one-sided partial closes nothing"
+    );
+    assert_eq!((w.witnesses(), w.bag()), (1, 1), "nothing arrived yet");
+    assert_eq!(w.cube.delta_len(E), 2, "nothing was logged by asking");
+}
+
+/// Withdrawal, the same read with the sign turned: losing one of two
+/// mediators keeps the pair explained, losing the last one does not.
+#[test]
+fn only_the_last_mediator_takes_the_explanation_with_it() {
+    let mut w = witness();
+    w.arrive(&[
+        (E, EdgeOp::Add, A, M1),
+        (E, EdgeOp::Add, M1, Y),
+        (E, EdgeOp::Add, A, M2),
+        (E, EdgeOp::Add, M2, Y),
+    ]);
+    let first = [(E, EdgeOp::Retire, M1, Y)];
+    assert_eq!(w.predict(&first), (1, 1));
+    let p = w.arrive(&first);
+    assert!(reaches(&p, P_A, P_Y), "the other mediator still holds");
+
+    let last = [(E, EdgeOp::Retire, A, M2)];
+    assert_eq!(w.predict(&last), (0, 0));
+    let p = w.arrive(&last);
+    assert!(!reaches(&p, P_A, P_Y), "no mediator is left");
+    assert_eq!(w.partial_at(P_M1), 1, "the one-sided partial stays");
     assert_eq!(w.cube.stats().rows_materialized, 0);
 }
