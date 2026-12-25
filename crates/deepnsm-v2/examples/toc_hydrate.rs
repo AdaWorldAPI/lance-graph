@@ -16,7 +16,7 @@ use deepnsm_v2::corpus::split_verses_detailed;
 use deepnsm_v2::fsm::{parse_readings, Pos, PosSet, Reading};
 use deepnsm_v2::hydrate::hydrate;
 use deepnsm_v2::lexical::{load_word_forms_csv, LexicalEvidence};
-use deepnsm_v2::lexicon::{archaic_pos, coca_pos, normalise, Lexicon};
+use deepnsm_v2::lexicon::{archaic_pos, coca_pos, normalise_into, Lexicon};
 use deepnsm_v2::loci::{loci_from_triples, AnteRule};
 use deepnsm_v2::promote::{key_at, promote, read_lane, row_of};
 use deepnsm_v2::spo::Spo;
@@ -109,12 +109,15 @@ fn main() {
     let readings = ReadingSource::load(&vocab);
     let mut per_verse: Vec<Vec<Spo>> = Vec::with_capacity(verses.len());
     let mut buf: Vec<Reading> = Vec::new();
+    let mut word = String::new();
     for verse in &verses {
         buf.clear();
         for tok in verse.split_whitespace() {
-            let Some(w) = normalise(tok) else { continue };
-            let Some(id) = vocab.id(&w) else { continue };
-            buf.push(Reading::new(id, readings.of(&w, id)));
+            let Some(w) = normalise_into(tok, &mut word) else {
+                continue;
+            };
+            let Some(id) = vocab.id(w) else { continue };
+            buf.push(Reading::new(id, readings.of(w, id)));
         }
         buf.push(Reading::stop());
         per_verse.push(parse_readings(&buf).certain);
