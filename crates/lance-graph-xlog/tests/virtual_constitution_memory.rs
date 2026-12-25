@@ -84,10 +84,10 @@ fn next() -> Step<'static> {
 /// A's three phases: load the pairs, first question (builds the pair plane),
 /// second question.
 fn arm_a(m: &Members, width: usize) -> [Reading; 3] {
-    let rows = explicit(m, LAYERS, 1, &next());
     let t = table(256);
     let first: Vec<u32> = (0..width as u32).collect();
     let ((cube, set), load) = meter(|| {
+        let rows = explicit(m, LAYERS, 1, &next());
         let mut c = Cube::new(&t, &t.seal(), 0, &[&rows]).unwrap();
         let s = c.add_set(&t, &first).unwrap();
         (c, s)
@@ -130,8 +130,10 @@ fn arm_c(w: &World, width: usize) -> [Reading; 3] {
 
 /// B's three phases, as C's; the seven group edges are loaded with the table.
 fn arm_b(w: &World, width: usize) -> [Reading; 3] {
-    let line: Vec<(u32, u32)> = (1..LAYERS as u32).map(|g| (g - 1, g)).collect();
-    let ((m, coarse), load) = meter(|| (members(width), Coarse::new(LAYERS as u32, &line)));
+    let ((m, coarse), load) = meter(|| {
+        let line: Vec<(u32, u32)> = (1..LAYERS as u32).map(|g| (g - 1, g)).collect();
+        (members(width), Coarse::new(LAYERS as u32, &line))
+    });
     let ((b, source, cb, mut fold), prepare) = meter(|| {
         let source = coarse.lanes();
         let cb = coarse.bind(w, &source);

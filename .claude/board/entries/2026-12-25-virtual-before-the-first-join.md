@@ -28,6 +28,7 @@ Reused: `BindStore` registration, `borrow_all_present_bound`, `bind_law`, `LawPr
 | phase | A | B | C |
 |---|---|---|---|
 | resident data, kept | 59,036 | 5,196 (three properties, presence, seven edges) | 3,184 (three properties, presence) |
+| peak while loading, input rows included | 124,572 | 5,252 | 3,512 |
 | cold preparation, kept | 16,384 (pair plane) | 1,388 (two bindings, fold buffers) | 1,368 (one binding, fold buffers) |
 | warm question, allocated | 2,116,480 in 36 allocations | 0 | 0 |
 | peak inside a question | 2,115,968 | 0 | 0 |
