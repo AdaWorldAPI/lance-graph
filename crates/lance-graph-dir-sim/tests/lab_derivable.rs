@@ -270,8 +270,8 @@ fn read_groups_follow_through_their_nesting() {
 
 // Leads, service groups and writers follow from no property the cloud has:
 // every member is an exception, so these must be stored (or synced as
-// memberships). The tier admin groups follow from their OU in AD and from
-// nothing the cloud has.
+// memberships). The tier admin groups, Global and the Domain Local ones they
+// nest into, follow from their OU in AD and from nothing the cloud has.
 #[test]
 fn leads_services_writers_and_admins_must_be_stored() {
     let lab = lab();
@@ -323,6 +323,9 @@ fn leads_services_writers_and_admins_must_be_stored() {
         (0, "GG_T0_Admins"),
         (1, "GG_T1_Admins"),
         (2, "GG_T2_Helpdesk"),
+        (0, "DL_T0_Domain-Control_Admin"),
+        (1, "DL_T1_Server-Ops_Admin"),
+        (2, "DL_T2_Workstation-Support_Admin"),
     ] {
         let r = lab.group(cn, by_ou);
         assert!(r.derivable(), "{cn} follows from its OU in AD");

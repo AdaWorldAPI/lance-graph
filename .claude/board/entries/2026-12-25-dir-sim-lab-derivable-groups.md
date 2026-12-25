@@ -4,14 +4,14 @@
 
 **The check.** A group's users are derivable from a property when every block of users sharing a value is wholly in or wholly out. Exceptions are, per block, the smaller of members and non-members; the law plus those rows rebuilds the group. A block of one person is a list, not a law, so it is refused. Groups are read through their nesting.
 
-**Result: 27 of 48 groups are laws, 21 must be stored.**
+**Result: in the cloud, 27 of 48 groups are laws and 21 must be stored; in AD, 33 are laws.**
 
 | groups | AD (parent OU) | cloud (`department` + enabled) |
 |---|---|---|
 | per department: `DG_All_*`, `GG_Role_*_Member`, `SG_Team_*` (21) | law, 0 exceptions | law, 0 exceptions |
 | `DG_All_Staff`, the five `DL_Res_*_RO` (through nesting) | law | law: the departments that read the resource |
-| `GG_T0/T1/T2_*` admins | law (their OU) | stored: every member is an exception |
-| leads, `GG_Svc_*`, `DL_Res_*_RW`, `DL_T*_Admin` (the other 18) | stored | stored |
+| tier admins, `GG_T*` and the `DL_T*_Admin` they nest into (6) | law (their OU) | stored: every member is an exception |
+| leads, `GG_Svc_*`, `DL_Res_*_RW` (the other 15) | stored | stored |
 
 - **`department` alone is wrong by the leavers:** the 16 JML leavers keep their department and are disabled, so each department group is wrong by that department's leavers. With `enabled` the law is exact again.
 - **The OU is not available in the cloud here:** the bulkUpload plan sends no `onPremises*` attribute (D2). So the cloud law has to use `department` and `enabled`, which the plan does send.
