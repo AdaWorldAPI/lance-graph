@@ -54,8 +54,8 @@ use lance_graph_contract::pg_row::{
     AbsentAs, CodeText, LaneEncoding, PgColumn, PgType, PgTypeRefusal,
 };
 use lance_graph_dt64::dr::{
-    CodeSpaceId, CodeTable, Frame, FrameStore, KeptId, LocalMap, LocateRefusal, MapTable, Scope,
-    TileId, ValueKey, Width,
+    Axis, CodeSpaceId, CodeTable, Frame, FrameStore, KeptId, LocalMap, LocateRefusal, MapTable,
+    Scope, TileId, ValueKey, Width,
 };
 use lance_graph_dt64::{
     BasisDigest, BindStore, ClassSchema, CoordSpace, Extent, LaneAddr, LaneBinding, LaneRefusal,
@@ -614,7 +614,13 @@ impl SourceProfile {
                 ClassSchema {
                     schema_rev: SchemaRev(1),
                     field_count: fields.len(),
-                    extent: Extent::DR64_CUBE,
+                    // The property axis follows the column count (one DR64
+                    // tile up to 64 fields, one DR256 tile above); the other
+                    // axes do not depend on it.
+                    extent: Extent {
+                        property: Axis::for_survivors(fields.len()),
+                        ..Extent::DR64_CUBE
+                    },
                 },
                 Vec::new(),
             )
