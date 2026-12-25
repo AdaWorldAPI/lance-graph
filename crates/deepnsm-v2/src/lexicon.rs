@@ -208,12 +208,23 @@ impl Lexicon {
 /// anything under two letters, which the taggers all skipped.
 #[must_use]
 pub fn normalise(tok: &str) -> Option<String> {
-    let w: String = tok
-        .chars()
-        .filter(char::is_ascii_alphabetic)
-        .collect::<String>()
-        .to_lowercase();
-    (w.len() >= 2).then_some(w)
+    let mut w = String::new();
+    normalise_into(tok, &mut w)?;
+    Some(w)
+}
+
+/// [`normalise`] into a buffer the caller keeps: the word is left in `buf`,
+/// replacing what it held, and lent back. A corpus loop reuses one buffer
+/// for every token, so a token costs no allocation once the buffer has grown
+/// to the longest word. `None` leaves no usable word in `buf`.
+pub fn normalise_into<'b>(tok: &str, buf: &'b mut String) -> Option<&'b str> {
+    buf.clear();
+    buf.extend(
+        tok.chars()
+            .filter(char::is_ascii_alphabetic)
+            .map(|c| c.to_ascii_lowercase()),
+    );
+    (buf.len() >= 2).then_some(buf.as_str())
 }
 
 #[cfg(test)]
@@ -298,5 +309,53 @@ mod tests {
         assert_eq!(normalise("(LORD)").as_deref(), Some("lord"));
         assert_eq!(normalise("a"), None, "one letter was always skipped");
         assert_eq!(normalise("1:1"), None);
+    }
+
+    /// The word a reused buffer lends is the word a fresh one holds, whatever
+    /// the buffer held before: a longer word, a refused token, or letters
+    /// outside ASCII. Dropping the `clear` turns this red.
+    #[test]
+    fn a_reused_buffer_reads_like_a_fresh_one() {
+        // The rule, spelled independently of the code under test.
+        let rule = |t: &str| {
+            let w: Vec<u8> = t
+                .bytes()
+                .filter(u8::is_ascii_alphabetic)
+                .map(|b| b | 0x20)
+                .collect();
+            (w.len() >= 2).then(|| String::from_utf8(w).unwrap())
+        };
+        let toks = [
+            "Nebuchadnezzar's",
+            "God,",
+            "a",
+            "(LORD)",
+            "",
+            "1:1",
+            "Ægypt",
+            "İs",
+            "of",
+        ];
+        let mut buf = String::new();
+        for t in toks {
+            assert_eq!(normalise_into(t, &mut buf), rule(t).as_deref(), "{t:?}");
+            assert_eq!(normalise(t), rule(t), "{t:?}");
+        }
+        // Non-trivial: the list holds refused tokens (`a`, empty, `1:1`, and
+        // `İs`, which keeps one ASCII letter) and accepted ones.
+        assert_eq!(toks.iter().filter(|t| rule(t).is_none()).count(), 4);
+    }
+
+    /// Once the buffer has grown to the longest word it never moves again:
+    /// later tokens allocate nothing.
+    #[test]
+    fn a_reused_buffer_does_not_grow_per_token() {
+        let mut buf = String::new();
+        normalise_into("Mahershalalhashbaz", &mut buf).expect("a word");
+        let (cap, at) = (buf.capacity(), buf.as_ptr());
+        for t in ["In", "the", "beginning", "God", "created", "x", "heaven"] {
+            let _ = normalise_into(t, &mut buf);
+            assert_eq!((buf.capacity(), buf.as_ptr()), (cap, at), "{t:?}");
+        }
     }
 }
