@@ -28,6 +28,9 @@ ndarray = { git = "https://github.com/AdaWorldAPI/ndarray", branch = "master", d
 # edge back to this crate; neither depends on the other in a build.
 causal-edge = { path = "../causal-edge" }
 lance-graph-planner = { path = "../lance-graph-planner" }
+# D-CAUSE-2 (tests/causal_evidence.rs) only: the shipped rule for which
+# evidence may be pooled. It does not depend on this crate.
+lance-graph-nal = { path = "../lance-graph-nal" }
 # Gate N5: the shared alias is the same symbol in both facades.
 lance-graph-onnx = { path = "../lance-graph-onnx" }
 # examples/cube_pg_bijection.rs only: PostgreSQL as the oracle (prints SKIP
