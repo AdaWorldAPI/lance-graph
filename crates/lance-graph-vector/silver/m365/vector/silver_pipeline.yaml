@@ -1,0 +1,31 @@
+# Bronze envelopes on stdin -> m365.silver.v1 remap -> Silver JSONL; refusals -> rejects JSONL (observable, never silent)
+data_dir: "${M365_OUT}/vector-data"
+sources:
+  bronze:
+    type: stdin
+    decoding: { codec: json }
+transforms:
+  silver:
+    type: remap
+    inputs: [bronze]
+    file: "${M365_DIR}/vrl/m365_silver_v1.vrl"
+    drop_on_abort: true
+    drop_on_error: true
+    reroute_dropped: true
+  reject_annotate:
+    type: remap
+    inputs: [silver.dropped]
+    source: |
+      m = string(.metadata.dropped.message) ?? "E_UNKNOWN"
+      . = { "src_file": .file, "src_line": .line_no, "raw": .message, "reason": m, "code": (parse_regex(m, r'^(?P<c>E_[A-Z_]+)').c ?? "E_UNKNOWN") }
+sinks:
+  silver_out:
+    type: file
+    inputs: [silver]
+    path: "${M365_OUT}/silver.jsonl"
+    encoding: { codec: json }
+  rejects_out:
+    type: file
+    inputs: [reject_annotate]
+    path: "${M365_OUT}/rejects.jsonl"
+    encoding: { codec: json }

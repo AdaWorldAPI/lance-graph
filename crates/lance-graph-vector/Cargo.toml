@@ -20,3 +20,5 @@ vrl = { git = "https://github.com/AdaWorldAPI/vrl.git", rev = "7738f74e039df4d92
 [dev-dependencies]
 lance-graph-quack = { path = "../lance-graph-quack" }
 lance-graph-dt64 = { path = "../lance-graph-dt64" }
+# tests/m365_silver.rs reads the checked-in Silver expectations (JSON lines).
+serde_json = "1"

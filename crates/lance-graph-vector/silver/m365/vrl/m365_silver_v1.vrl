@@ -1,0 +1,209 @@
+# m365.silver.v1 — Microsoft 365 / Entra / Defender Bronze line -> canonical Silver observation.
+# Runs unchanged as Vector's `remap` (vrl 0.39/0.40) and in OpenObserve (vrl 0.31).
+#
+# Input envelope, one event per provider record:
+#   { "file": "tenants/<tenant>/m365/<profile>/<name>[_k<µs>].jsonl", "line_no": <int>, "message": "<raw provider JSON>",
+#     "expect_org": "<tenant GUID bound to this source by the collector config>" (optional) }
+# Profiles: entra_signin (Graph signIn, or the diagnostic-settings wrapper), entra_audit (Graph directoryAudit, or the
+# wrapper), o365_audit (Office 365 Management Activity API common schema), defender_alert (Graph security alert v2).
+#
+# Invariants:
+#   * Tenant and profile come from the delivery path, never from the payload. The payload's own tenant id is kept as
+#     `source_tenant_id` and, when the collector bound one (`expect_org`), a different value is refused.
+#   * Every refusal is an `abort` starting with a stable code (E_*); with `reroute_dropped` it is observable.
+#   * Missing is null, never 0 or "". A provider's empty string is read as missing. Every profile emits all its fields.
+#   * Only scalars leave: string, integer, boolean, null (plus `.lg`). No float is produced or accepted.
+#   * Time: the provider string is kept; microseconds are taken from its digits, no float. The seventh fractional
+#     digit (100 ns) is kept separately, not rounded away.
+#   * Identity: obs_id = sha256(tenant|profile|native id). content_hash = sha256(raw line). A re-delivery has the same
+#     pair; a provider update (an alert changing status) has the same obs_id and another content_hash.
+#     lg.event_id = sha256(obs_id|content_hash) is what a receiver deduplicates on.
+
+path = string!(.file)
+line = string!(.message)
+line_no = .line_no
+expect_org = .expect_org
+. = {}
+.mapping_version = "m365.silver.v1"
+.src_file = path
+.src_line = line_no
+.raw = line
+
+# ---------------------------------------------------------------- tenant + profile from the delivery path
+if !starts_with(path, "tenants/") { abort "E_TENANT_MISSING: path is not under tenants/<tenant>/" }
+pm, err = parse_regex(path, r'^tenants/(?P<tenant>[^/]+)/m365/(?P<profile>[^/]+)/[^/]+$')
+if err != null { abort "E_PROFILE_UNRECOGNIZED: " + path }
+tenant = string!(pm.tenant)
+if !match(tenant, r'^[a-z][a-z0-9_]{0,31}$') { abort "E_TENANT_INVALID: " + tenant }
+profile = string!(pm.profile)
+if !includes(["entra_signin", "entra_audit", "o365_audit", "defender_alert"], profile) { abort "E_PROFILE_UNRECOGNIZED: " + path }
+.tenant = tenant
+.source_profile = profile
+kt, err = parse_regex(path, r'_k(?P<k>[0-9]{1,18})\.[a-z]+$')
+.knowledge_time_us = if err == null { to_int!(kt.k) } else { null }
+if expect_org != null && !is_string(expect_org) { abort "E_ENVELOPE: expect_org is not a string" }
+
+# ---------------------------------------------------------------- the provider record
+ev, err = parse_json(line)
+if err != null { abort "E_JSON_SYNTAX: the line is not JSON" }
+if !is_object(ev) { abort "E_JSON_SHAPE: the record is not an object" }
+ev = object!(ev)
+
+# Entra diagnostic settings (Event Hub / storage export) wrap the Graph record in `properties`.
+wrap_org = null
+wrap_cat = null
+if profile == "entra_signin" || profile == "entra_audit" {
+  props = ev.properties
+  cat = ev.category
+  if is_object(props) && is_string(cat) {
+    want = if profile == "entra_signin" { ["SignInLogs", "NonInteractiveUserSignInLogs", "ServicePrincipalSignInLogs", "ManagedIdentitySignInLogs"] } else { ["AuditLogs"] }
+    if !includes(want, cat) { abort "E_CATEGORY_MISMATCH: " + string!(cat) }
+    wrap_cat = cat
+    wrap_org = if ev.tenantId == "" { null } else { ev.tenantId }
+    if wrap_org != null && !is_string(wrap_org) { abort "E_TYPE_STRING: tenantId" }
+    ev = object!(props)
+  }
+}
+
+# `join!` below: vrl 0.31 types `keys()` as fallible to join, 0.40 warns that it is not. The `!` compiles on both.
+# ---------------------------------------------------------------- field maps: Silver name -> path in the provider record
+sspec = {}
+ispec = {}
+bspec = {}
+required = []
+if profile == "entra_signin" {
+  .source = "entra"
+  .obs_kind = "signin"
+  sspec = {
+    "native_id": ["id"], "event_time_raw": ["createdDateTime"], "correlation_id": ["correlationId"],
+    "actor_id": ["userId"], "actor_upn": ["userPrincipalName"], "actor_display_name": ["userDisplayName"],
+    "actor_app_id": ["servicePrincipalId"], "actor_app_name": ["servicePrincipalName"],
+    "app_id": ["appId"], "app_display_name": ["appDisplayName"], "resource_id": ["resourceId"],
+    "client_ip": ["ipAddress"], "client_app": ["clientAppUsed"], "ca_status": ["conditionalAccessStatus"],
+    "risk_level": ["riskLevelAggregated"], "risk_state": ["riskState"], "failure_reason": ["status", "failureReason"],
+    "geo_country": ["location", "countryOrRegion"], "geo_city": ["location", "city"],
+    "device_id": ["deviceDetail", "deviceId"], "device_os": ["deviceDetail", "operatingSystem"]
+  }
+  ispec = {"error_code": ["status", "errorCode"]}
+  bspec = {"is_interactive": ["isInteractive"]}
+  required = ["native_id", "event_time_raw", "error_code"]
+} else if profile == "entra_audit" {
+  .source = "entra"
+  .obs_kind = "directory_audit"
+  sspec = {
+    "native_id": ["id"], "event_time_raw": ["activityDateTime"], "correlation_id": ["correlationId"],
+    "operation": ["activityDisplayName"], "category": ["category"], "operation_type": ["operationType"],
+    "outcome_raw": ["result"], "outcome_reason": ["resultReason"], "logged_by": ["loggedByService"],
+    "actor_user_id": ["initiatedBy", "user", "id"], "actor_upn": ["initiatedBy", "user", "userPrincipalName"],
+    "client_ip": ["initiatedBy", "user", "ipAddress"],
+    "actor_app_id": ["initiatedBy", "app", "servicePrincipalId"], "actor_app_name": ["initiatedBy", "app", "displayName"],
+    "target_id": ["targetResources", 0, "id"], "target_type": ["targetResources", 0, "type"],
+    "target_name": ["targetResources", 0, "displayName"]
+  }
+  required = ["native_id", "event_time_raw", "operation"]
+} else if profile == "o365_audit" {
+  .source = "o365"
+  .obs_kind = "audit"
+  sspec = {
+    "native_id": ["Id"], "event_time_raw": ["CreationTime"], "operation": ["Operation"],
+    "source_tenant_id": ["OrganizationId"], "workload": ["Workload"], "outcome_raw": ["ResultStatus"],
+    "actor_upn": ["UserId"], "actor_key": ["UserKey"], "client_ip": ["ClientIP"], "target_id": ["ObjectId"]
+  }
+  ispec = {"record_type": ["RecordType"], "user_type": ["UserType"]}
+  required = ["native_id", "event_time_raw", "operation", "source_tenant_id", "record_type"]
+} else {
+  .source = "defender"
+  .obs_kind = "alert"
+  sspec = {
+    "native_id": ["id"], "event_time_raw": ["createdDateTime"], "provider_alert_id": ["providerAlertId"],
+    "incident_id": ["incidentId"], "source_tenant_id": ["tenantId"], "title": ["title"], "category": ["category"],
+    "severity": ["severity"], "status": ["status"], "classification": ["classification"],
+    "determination": ["determination"], "service_source": ["serviceSource"], "detection_source": ["detectionSource"],
+    "last_update_raw": ["lastUpdateDateTime"]
+  }
+  required = ["native_id", "event_time_raw"]
+}
+
+sv = map_values(sspec) -> |p| { v = get(ev, array!(p)) ?? null; if v == "" { null } else { v } }
+bad = filter(sv) -> |_k, v| { v != null && !is_string(v) }
+if length(bad) > 0 { abort "E_TYPE_STRING: " + join!(keys(bad), ",") }
+iv = map_values(ispec) -> |p| { v = get(ev, array!(p)) ?? null; if v == "" { null } else { v } }
+bad = filter(iv) -> |_k, v| { v != null && !is_integer(v) }
+if length(bad) > 0 { abort "E_TYPE_INTEGER: " + join!(keys(bad), ",") }
+bv = map_values(bspec) -> |p| { v = get(ev, array!(p)) ?? null; if v == "" { null } else { v } }
+bad = filter(bv) -> |_k, v| { v != null && !is_boolean(v) }
+if length(bad) > 0 { abort "E_TYPE_BOOLEAN: " + join!(keys(bad), ",") }
+vals = merge(merge(sv, iv), bv)
+for_each(required) -> |_i, k| {
+  if get!(vals, [k]) == null { abort "E_REQUIRED_MISSING: " + string!(k) }
+}
+. = merge(., vals)
+
+# ---------------------------------------------------------------- per-profile readings
+if is_string(.actor_upn) { .actor_upn = downcase(string!(.actor_upn)) }
+if profile == "entra_signin" {
+  .source_tenant_id = wrap_org
+  .operation = "signin"
+  # A service principal or managed identity signs in as itself: its id is servicePrincipalId, not userId. The wrapper's
+  # category says which it is. A bare Graph record does not carry one, so there the ids decide, a user id first.
+  by_app = includes(["ServicePrincipalSignInLogs", "ManagedIdentitySignInLogs"], wrap_cat)
+  by_user = includes(["SignInLogs", "NonInteractiveUserSignInLogs"], wrap_cat) || .actor_id != null || .actor_upn != null
+  .actor_kind = if by_app { "app" } else if by_user { "user" } else if .actor_app_id != null { "app" } else { null }
+  if .actor_kind == "app" { .actor_id = .actor_app_id }
+  .outcome = if .error_code == 0 { "success" } else { "failure" }
+} else if profile == "entra_audit" {
+  .source_tenant_id = wrap_org
+  .actor_kind = if .actor_user_id != null { "user" } else if .actor_app_id != null { "app" } else { null }
+  .actor_id = if .actor_user_id != null { .actor_user_id } else { .actor_app_id }
+  tr = ev.targetResources
+  .target_count = if is_array(tr) { length(array!(tr)) } else { null }
+  .outcome = if is_string(.outcome_raw) { downcase(string!(.outcome_raw)) } else { null }
+} else if profile == "o365_audit" {
+  .outcome = if is_string(.outcome_raw) { downcase(string!(.outcome_raw)) } else { null }
+} else {
+  mt = if ev.mitreTechniques == "" { null } else { ev.mitreTechniques }
+  if mt != null && !is_array(mt) { abort "E_TYPE_ARRAY: mitreTechniques" }
+  if is_array(mt) {
+    mt = array!(mt)
+    badm = filter(mt) -> |_i, v| { !is_string(v) }
+    if length(badm) > 0 { abort "E_TYPE_STRING: mitreTechniques" }
+    .mitre_count = length(mt)
+    .mitre_techniques = if length(mt) == 0 { null } else { join!(mt, ",") }
+  } else {
+    .mitre_count = null
+    .mitre_techniques = null
+  }
+}
+org = .source_tenant_id
+if is_string(org) { .source_tenant_id = downcase(string!(org)) }
+if expect_org != null && is_string(org) && downcase(string!(expect_org)) != downcase(string!(org)) {
+  abort "E_TENANT_MISMATCH: the record names another organization than this source is bound to"
+}
+
+# ---------------------------------------------------------------- time: provider string -> exact unix microseconds
+traw = string!(.event_time_raw)
+tm, err = parse_regex(traw, r'^(?P<s>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(?:\.(?P<f>[0-9]{1,7}))?(?P<z>Z?)$')
+if err != null { abort "E_TIMESTAMP_SYNTAX: " + traw }
+# Graph always writes Z. The Management Activity API writes UTC without a designator, by its schema.
+if profile != "o365_audit" && tm.z != "Z" { abort "E_TIMESTAMP_ZONE: " + traw }
+secs = string!(tm.s)
+ts, err = parse_timestamp(secs + "Z", "%Y-%m-%dT%H:%M:%SZ")
+if err != null { abort "E_TIMESTAMP_SYNTAX: " + traw }
+if format_timestamp!(ts, "%Y-%m-%dT%H:%M:%S") != secs { abort "E_TIMESTAMP_SYNTAX: " + traw }
+frac = to_string(tm.f)
+f7 = frac + (slice("0000000", 0, 7 - length(frac)) ?? "")
+# The same instant in two lane-sized parts (whole seconds, microseconds within the second), for 32-bit lanes.
+.event_time_s = to_unix_timestamp(ts, unit: "seconds")
+.event_time_frac_us = to_int!(slice!(f7, 0, 6))
+.event_time_us = .event_time_s * 1000000 + .event_time_frac_us
+.event_time_100ns = to_int!(slice!(f7, 6, 7))
+._timestamp = .event_time_us
+
+# ---------------------------------------------------------------- identity
+obs_key = tenant + "|" + profile + "|" + string!(.native_id)
+obs_id = sha2(obs_key, variant: "SHA-256")
+content_hash = sha2(line, variant: "SHA-256")
+.obs_key = obs_key
+.obs_id = obs_id
+.content_hash = content_hash
+.lg = {"event_id": sha2(obs_id + "|" + content_hash, variant: "SHA-256"), "schema_rev": "m365.silver.v1", "source": profile, "origin": "vector"}
