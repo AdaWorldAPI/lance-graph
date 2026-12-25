@@ -151,7 +151,7 @@ This does not find the missing cause. A residual says that the causes are incomp
 3. Stamps derived from the origins fold give the same admit or refuse decisions as `lance-graph-nal` on the same evidence. *Fails if* the two disagree on one shared-root case.
 4. Splitting on shared origins is only as expensive as the number of origins shared **between alternatives**, not all origins. *Fails if* a chain with many origins and few shared ones needs the full `2^k`.
 
-**The smallest next witness** is prediction 3, still open for `lance-graph-nal`. §9 shows the agreement for `DerivationLedger`.
+Prediction 3 was tested in §10 (D-CAUSE-2) and held, for one of the two origin sets.
 
 ## 9. The same questions on `CausalEdge64` (D-CAUSE-1)
 
@@ -181,3 +181,22 @@ Over 400 changes of presence and 32 conclusions, "does the fold find a derivatio
 | Every match scans the whole table. For 8, 16 and 32 diamonds: about 5, 9 and 19 µs with one match per edge, 14, 34 and 86 µs with six. §2's grouped read takes 1.6 µs for 32 | `examples/causal_cost.rs`; no group key can be taken from bits of a `U64` lane |
 
 Certification is not derived here. It rests on a population and its trials, not on the edges.
+
+## 10. The origins as evidence stamps (D-CAUSE-2)
+
+Several reports state one conclusion, each from its own resident causes. `lance-graph-nal` decides from their stamps whether they may be pooled. Here the fold supplies the stamp. Evidence: `crates/lance-graph-xlog/tests/causal_evidence.rs`, 4 tests. The reference uses neither the fold's sets nor NAL: a report rests on a source when withdrawing that source changes its number of derivations, counted by walking them.
+
+**The stamp is `any`, the sources of *some* derivation.** Over 5,000 random sets of two or three reports NAL's decision on it equals the reference every time: 1,422 pooled, 1,957 refused as dependent, 1,621 refused because a report has no derivation and so no source.
+
+| stamp | wrong decisions where every report has a derivation |
+|---|---|
+| `any` | 0 |
+| `every`, the sources each derivation needs | 342 dependent sets pooled, 21 independent sets refused |
+| all sources resident in the table | 19 independent sets refused, none wrongly pooled |
+
+`every` answers another question: which loss ends the conclusion (§5). As a stamp it hides evidence that is shared but replaceable.
+
+- **Echo.** Two reports of 2^32 derivations each. From two sources their weight is exactly doubled and the confidence rises. From one source with the same truth they count once. From one source with another truth NAL refuses. One derivation and 2^32 derivations from the same source carry the same weight.
+- **Repair.** NAL says that evidence is shared, not which. The intersection of two `any` sets names it. After withdrawing it from both, the pair pools whenever both reports still stand (34 of 1,253 refused pairs), and is refused for missing provenance otherwise.
+
+**Limits.** The truth values are given, not derived from the causes. `Origins` holds 64 sources, a NAL stamp takes any `u64` root. A stamp says what is shared; it certifies nothing. No production code derives a stamp yet.
