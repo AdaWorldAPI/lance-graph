@@ -1,0 +1,61 @@
+# Live pull, one process per tenant: OpenObserve (a cloud or a local one) -> Bronze envelope -> Silver.
+# Polls the tenant's m365_bronze stream over a window that overlaps the previous one. A record seen twice has the same
+# lg.event_id, and the receiver drops it. The window is receive time (`_timestamp`), not event time.
+data_dir: "${M365_OUT}/vector-data"
+secret:
+  # Two files, `user` and `password`. No credential is written into a rendered configuration.
+  o2: { type: directory, path: "${M365_SECRETS}", remove_trailing_whitespace: true }
+sources:
+  openobserve:
+    type: http_client
+    endpoint: "${O2_URL}/api/${M365_TENANT}/_search?type=logs"
+    method: POST
+    auth: { strategy: basic, user: "SECRET[o2.user]", password: "SECRET[o2.password]" }
+    scrape_interval_secs: ${M365_PULL_EVERY_SECS}
+    scrape_timeout_secs: ${M365_PULL_TIMEOUT_SECS}
+    decoding: { codec: json }
+    body:
+      type: vrl
+      value: |
+        t = to_unix_timestamp(now(), unit: "microseconds")
+        encode_json({"query": {
+          "sql": "SELECT * FROM \"m365_bronze\"",
+          "start_time": t - ${M365_PULL_WINDOW_SECS} * 1000000, "end_time": t, "from": 0, "size": ${M365_PULL_SIZE}}})
+transforms:
+  split:
+    type: remap
+    inputs: [openobserve]
+    drop_on_abort: true
+    drop_on_error: true
+    reroute_dropped: true
+    source: |
+      hits = array!(.hits)
+      # A full page may have left records behind. It is refused whole: shorten the window or raise the size.
+      if length(hits) >= ${M365_PULL_SIZE} { abort "E_PULL_PAGE_FULL: ${M365_PULL_SIZE} records in one window" }
+      out = []
+      for_each(hits) -> |_i, h| {
+        out = push(out, {"file": h.file, "line_no": h.line_no, "message": h.message})
+      }
+      . = out
+  bind:
+    type: remap
+    inputs: [split]
+    drop_on_abort: true
+    drop_on_error: true
+    reroute_dropped: true
+    source: |
+      # The stream belongs to one tenant. A record stored under another tenant's path is refused, not relabelled.
+      if !starts_with(string!(.file), "tenants/${M365_TENANT}/") { abort "E_TENANT_FOREIGN: not a record of ${M365_TENANT}" }
+      .expect_org = "${M365_ORG}"
+  pull_refused:
+    type: remap
+    inputs: [split.dropped, bind.dropped]
+    source: |
+      m = string(.metadata.dropped.message) ?? "E_UNKNOWN"
+      . = {"src_file": .file, "src_line": .line_no, "raw": .message, "reason": m, "code": (parse_regex(m, r'^(?P<c>E_[A-Z_]+)').c ?? "E_UNKNOWN")}
+sinks:
+  pull_refused_out:
+    type: file
+    inputs: [pull_refused]
+    path: "${M365_OUT}/pull_refused.jsonl"
+    encoding: { codec: json }
