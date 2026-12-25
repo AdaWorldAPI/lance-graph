@@ -5,7 +5,8 @@ class Refuse(Exception): pass
 def sha(s): return hashlib.sha256(s.encode("utf-8")).hexdigest()
 S = {
  "entra_signin": ("entra", "signin", {"native_id": ["id"], "event_time_raw": ["createdDateTime"], "correlation_id": ["correlationId"],
-    "actor_id": ["userId"], "actor_upn": ["userPrincipalName"], "actor_display_name": ["userDisplayName"], "app_id": ["appId"],
+    "actor_id": ["userId"], "actor_upn": ["userPrincipalName"], "actor_display_name": ["userDisplayName"],
+    "actor_app_id": ["servicePrincipalId"], "actor_app_name": ["servicePrincipalName"], "app_id": ["appId"],
     "app_display_name": ["appDisplayName"], "resource_id": ["resourceId"], "client_ip": ["ipAddress"], "client_app": ["clientAppUsed"],
     "ca_status": ["conditionalAccessStatus"], "risk_level": ["riskLevelAggregated"], "risk_state": ["riskState"],
     "failure_reason": ["status", "failureReason"], "geo_country": ["location", "countryOrRegion"], "geo_city": ["location", "city"],
@@ -41,7 +42,7 @@ def typed(ev, spec, ok, code):
     out, bad = {}, []
     for k in sorted(spec):
         v = dig(ev, spec[k])
-        if code == "E_TYPE_STRING" and v == "": v = None
+        if v == "": v = None
         if v is not None and not ok(v): bad.append(k)
         out[k] = v
     if bad: raise Refuse(code + ": " + ",".join(bad))
@@ -63,10 +64,11 @@ def one(e):
     try: ev = json.loads(line)
     except ValueError: raise Refuse("E_JSON_SYNTAX: the line is not JSON")
     if not isinstance(ev, dict): raise Refuse("E_JSON_SHAPE: the record is not an object")
-    wrap_org = None
+    wrap_org = wrap_cat = None
     if profile in WRAP and isinstance(ev.get("properties"), dict) and isinstance(ev.get("category"), str):
         if ev["category"] not in WRAP[profile]: raise Refuse("E_CATEGORY_MISMATCH: " + ev["category"])
-        wrap_org = ev.get("tenantId")
+        wrap_cat = ev["category"]
+        wrap_org = None if ev.get("tenantId") == "" else ev.get("tenantId")
         if wrap_org is not None and not isinstance(wrap_org, str): raise Refuse("E_TYPE_STRING: tenantId")
         ev = ev["properties"]
     source, kind, ss, isp, bs, req = S[profile]
@@ -80,7 +82,12 @@ def one(e):
     if isinstance(d.get("actor_upn"), str): d["actor_upn"] = d["actor_upn"].lower()
     low = lambda v: v.lower() if isinstance(v, str) else None
     if profile == "entra_signin":
-        d.update(source_tenant_id=wrap_org, operation="signin", actor_kind="user", outcome="success" if d["error_code"] == 0 else "failure")
+        d.update(source_tenant_id=wrap_org, operation="signin", outcome="success" if d["error_code"] == 0 else "failure")
+        if wrap_cat in ("ServicePrincipalSignInLogs", "ManagedIdentitySignInLogs"): kind = "app"
+        elif wrap_cat or d["actor_id"] is not None or d["actor_upn"] is not None: kind = "user"
+        else: kind = "app" if d["actor_app_id"] is not None else None
+        d["actor_kind"] = kind
+        if kind == "app": d["actor_id"] = d["actor_app_id"]
     elif profile == "entra_audit":
         d["source_tenant_id"] = wrap_org
         u, a = d["actor_user_id"], d["actor_app_id"]
@@ -92,7 +99,7 @@ def one(e):
     elif profile == "o365_audit":
         d["outcome"] = low(d["outcome_raw"])
     else:
-        mt = ev.get("mitreTechniques")
+        mt = None if ev.get("mitreTechniques") == "" else ev.get("mitreTechniques")
         if mt is not None and not isinstance(mt, list): raise Refuse("E_TYPE_ARRAY: mitreTechniques")
         if isinstance(mt, list):
             if any(not isinstance(x, str) for x in mt): raise Refuse("E_TYPE_STRING: mitreTechniques")

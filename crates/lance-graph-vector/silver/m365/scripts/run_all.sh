@@ -7,7 +7,9 @@ M="$(cd "$(dirname "$0")/.." && pwd)"; VEC="$1"; H="$2"; C="$M/scripts/compare.p
 mkdir -p "$3"/{oracle,vector/vector-data,vector2/vector-data,h031,h040}; OUT="$(cd "$3" && pwd)"
 python3 -I "$M/scripts/feed.py" "$M" > "$OUT/envelopes.jsonl"
 python3 -I "$M/scripts/oracle.py" "$OUT/oracle" < "$OUT/envelopes.jsonl"
-cmp "$OUT/oracle/silver.jsonl" "$M/expected/silver.jsonl" && cmp "$OUT/oracle/rejects.jsonl" "$M/expected/rejects.jsonl" && echo "oracle: expected/ is fresh"
+cmp "$OUT/oracle/silver.jsonl" "$M/expected/silver.jsonl"
+cmp "$OUT/oracle/rejects.jsonl" "$M/expected/rejects.jsonl"
+echo "oracle: expected/ is fresh"
 for d in vector vector2; do
   sed -e "s#\${M365_DIR}#$M#g" -e "s#\${M365_OUT}#$OUT/$d#g" "$M/vector/silver_pipeline.yaml" > "$OUT/$d/pipeline.yaml"
   "$VEC" --quiet --config "$OUT/$d/pipeline.yaml" < "$OUT/envelopes.jsonl"

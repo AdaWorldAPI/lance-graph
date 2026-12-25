@@ -77,13 +77,13 @@ def datadog(es):
     return json.dumps(out).encode()
 
 # ---- what each tenant is sent: every fixture line whose path the routes can express
-feed = [json.loads(l) for l in subprocess.run([sys.executable, "-I", f"{M}/scripts/feed.py", M], capture_output=True, check=True, text=True).stdout.splitlines()]
+feed = [json.loads(l) for l in subprocess.run([sys.executable, "-I", f"{M}/scripts/feed.py", M], capture_output=True, check=True, text=True).stdout.split("\n") if l]
 def of(src, tenant, org, line=True):
     es = [e for e in feed if re.match(rf"tenants/{src}/m365/[^/]+/[^/]+$", e["file"])]
     return [{"file": e["file"].replace(f"tenants/{src}/", f"tenants/{tenant}/"), "line_no": e["line_no"] if line else None,
              "message": e["message"], "expect_org": org} for e in es]
-SENT = {"lab_a": of("lab_a", "lab_a", ORG_A), "lab_b": of("lab_b", "lab_b", ORG_B), "lab_dd": of("lab_a", "lab_dd", ORG_A, line=False)}
-ORG = {"lab_a": ORG_A, "lab_b": ORG_B, "lab_dd": ORG_A}
+SENT = {"lab_a": of("lab_a", "lab_a", ORG_A), "lab_b": of("lab_b", "lab_b", ORG_B), "lab_c": of("lab_c", "lab_c", ORG_A), "lab_dd": of("lab_a", "lab_dd", ORG_A, line=False)}
+ORG = {"lab_a": ORG_A, "lab_b": ORG_B, "lab_c": ORG_A, "lab_dd": ORG_A}
 def oracle(tenant, es):
     d = f"{OUT}/oracle_{tenant}"; os.makedirs(d)
     subprocess.run([sys.executable, "-I", f"{M}/scripts/oracle.py", d], input="".join(json.dumps(e, ensure_ascii=False) + "\n" for e in es), text=True, check=True, stdout=subprocess.DEVNULL)
@@ -107,11 +107,11 @@ try:
     want = {t: oracle(t, es) for t, es in SENT.items()}
     check("the fixtures reach both outcomes", len(want["lab_a"][0]) > 0 and len(want["lab_a"][1]) > 0, f"{sum(want['lab_a'][0].values())} silver, {sum(want['lab_a'][1].values())} refused")
 
-    # 1. live in: OTLP for lab_a and lab_b, the Datadog Agent format for lab_dd
+    # 1. live in: OTLP for lab_a, lab_b and lab_c, the Datadog Agent format for lab_dd
     live = {t: configure(f"live_{t}", t, ["receive.yaml", "silver.yaml"]) for t in SENT}
     ps = {t: start(d) for t, (d, _) in live.items()}
     for t, (d, s) in live.items(): until(f"{t} listening", lambda: listening(s["M365_OTLP_HTTP"]) and listening(s["M365_DATADOG"]))
-    for t in ("lab_a", "lab_b"): check(f"OTLP {t} answered after the store", post(f"http://{live[t][1]['M365_OTLP_HTTP']}/v1/logs", otlp(SENT[t]), {"Content-Type": "application/x-protobuf"}) == 200)
+    for t in ("lab_a", "lab_b", "lab_c"): check(f"OTLP {t} answered after the store", post(f"http://{live[t][1]['M365_OTLP_HTTP']}/v1/logs", otlp(SENT[t]), {"Content-Type": "application/x-protobuf"}) == 200)
     check("Datadog format answered", post(f"http://{live['lab_dd'][1]['M365_DATADOG']}/api/v2/logs", datadog(SENT["lab_dd"]), {"Content-Type": "application/json", "DD-API-KEY": "lab"}) == 200)
     for t in SENT: until(f"{t} stored", lambda: count(t) == len(SENT[t]))
     for t in SENT: check(f"{t}: OpenObserve holds every record, also the refused", count(t) == len(SENT[t]), f"{len(SENT[t])}")
@@ -122,13 +122,13 @@ try:
     for t in SENT: until(f"{t} polled twice", lambda: len(rows(f"{pull[t][0]}/silver.jsonl")) >= 2 * sum(want[t][0].values()))
     until("the full page refused", lambda: rows(f"{small[0]}/pull_refused.jsonl"))
     for p in pp.values(): stop(p)
-    for t in ("lab_b", "lab_dd"): stop(ps[t])
+    for t in ("lab_b", "lab_c", "lab_dd"): stop(ps[t])
     # 3. retroactive: the closed window, paged by 7, through the stdin pipeline
     t1 = int(time.time() * 1e6)
     env = dict(os.environ, O2_URL=URL, O2_USER=user, O2_PASSWORD=pw)
     def retro(t): return subprocess.run([sys.executable, "-I", f"{M}/scripts/pull_openobserve.py", t, str(T0), str(t1), ORG[t], "7"], capture_output=True, text=True, env=env)
     for t in SENT:
-        r = retro(t); es = [json.loads(l) for l in r.stdout.splitlines()]
+        r = retro(t); es = [json.loads(l) for l in r.stdout.split("\n") if l]
         check(f"{t}: retroactive envelopes equal the sent ones", r.returncode == 0 and bag(es) == bag(SENT[t]), r.stderr.strip())
         d, _ = configure(f"retro_{t}", t, ["silver_pipeline.yaml"])
         subprocess.run([VEC, "--quiet", "--config", f"{d}/conf/silver_pipeline.yaml"], input=r.stdout, text=True, check=True)

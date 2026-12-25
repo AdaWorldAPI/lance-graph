@@ -21,7 +21,7 @@ One envelope per provider record:
 {"file": "tenants/<tenant>/m365/<profile>/<name>[_k<µs>].jsonl", "line_no": 1, "message": "<raw provider JSON>", "expect_org": "<tenant GUID>"}
 ```
 
-`expect_org` is optional. The collector's configuration sets it per source; `bindings.json` plays that part here.
+`expect_org` is optional, and without it a foreign organization is not detected: bind every source. The collector's configuration sets it per source; `bindings.json` plays that part here.
 
 ## Rules
 
@@ -31,6 +31,7 @@ One envelope per provider record:
 - **Only scalars leave** (string, integer, boolean, null) plus `.lg`. A float is refused where an integer is expected.
 - **Time is exact.** `event_time_raw` keeps the provider string. `event_time_us` is unix microseconds taken from the digits; `event_time_s` and `event_time_frac_us` are the same instant in two 32-bit-sized parts; `event_time_100ns` is the seventh fractional digit.
 - **Identity.** `obs_id = sha256(tenant|profile|native id)`, `content_hash = sha256(raw line)`, `lg.event_id = sha256(obs_id|content_hash)`. A re-delivery repeats the event id. A provider update (an alert that changes status) keeps the `obs_id` and gets a new event id.
+- **Actor of a sign-in.** A service principal or managed identity is `actor_kind: app` with its `servicePrincipalId` as `actor_id`. A sign-in that names neither a user nor an application has no actor kind.
 - `actor_upn` is lower-cased. `outcome` is `success` or `failure` for a sign-in (from `status.errorCode`), and the provider's value in lower case elsewhere.
 
 ## Routes
@@ -60,9 +61,9 @@ It checks that `expected/` equals the oracle (`scripts/oracle.py`, plain Python)
 python3 -I scripts/check_routes.py /path/to/vector /path/to/openobserve /path/to/new-out-dir
 ```
 
-It starts an unmodified OpenObserve and Vector on 127.0.0.1, sends the fixtures through all three routes for three tenants, and compares Silver and rejects with the oracle. It takes about half a minute.
+It starts an unmodified OpenObserve and Vector on 127.0.0.1, sends the fixtures through all three routes for four tenants, and compares Silver and rejects with the oracle. It takes about half a minute.
 
-`scripts/make_red.py` writes five variants of the program, each with one safeguard removed. Each must make the comparison fail.
+`scripts/make_red.py` writes six variants of the program, each with one safeguard removed. Each must make the comparison fail.
 
 `tests/m365_silver.rs` lands `expected/silver.jsonl` through `VectorRoute`.
 
