@@ -25,10 +25,11 @@ index row, (3) no duplicate entry id. Checks 1 and 2 are deliberately
 opposite directions; the stranding this convention prevents shows up in
 exactly one of them, never both.
 
-818 entries, 2026-08-06 .. 2026-12-25.
+819 entries, 2026-08-06 .. 2026-12-25.
 
 | date | entry id | finding | file |
 |---|---|---|---|
+| 2026-12-25 | `D-SQUASH-LANES-0` |  | [2026-12-25-squash-between-lanes.md](2026-12-25-squash-between-lanes.md) |
 | 2026-12-25 | `D-DEEPNSM-BUF-0` |  | [2026-12-25-deepnsm-normalise-buffer.md](2026-12-25-deepnsm-normalise-buffer.md) |
 | 2026-12-24 | `weather-gold-and-voltage-term` |  | [2026-12-24-weather-gold-and-voltage-term.md](2026-12-24-weather-gold-and-voltage-term.md) |
 | 2026-12-24 | `two-lane-compare` |  | [2026-12-24-two-lane-compare.md](2026-12-24-two-lane-compare.md) |
