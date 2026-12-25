@@ -465,6 +465,48 @@ fn placement_refusals() {
     );
 }
 
+/// FAILS IF: a table of 65 to 255 columns is refused, or one of its far
+/// columns reads another column's values, loses its NULL, or cannot be
+/// filtered (EXO-657: `account_move` has 70 columns, `res_partner` 68).
+#[test]
+fn wide_tables_are_placed_read_and_filtered() {
+    for width in [64usize, 65, 70, 128, 129, 255] {
+        let names: Vec<String> = (0..width).map(|k| format!("c{k}")).collect();
+        let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+        // Every cell names its own row and column; the last column is NULL
+        // in the last row.
+        let mut rows: Vec<Vec<Option<String>>> = (1..=3)
+            .map(|r| {
+                (0..width)
+                    .map(|k| text(&format!("{}", r * 1000 + k)))
+                    .collect()
+            })
+            .collect();
+        rows[2][width - 1] = None;
+        let config = ShapeConfig {
+            key: Some("c0".to_owned()),
+            ..ShapeConfig::default()
+        };
+        let mut table = Table::from_rows("wide", 0x2B03_0010, &refs, &cells(&rows), &config)
+            .unwrap_or_else(|r| panic!("{width} columns refused: {r:?}"));
+        assert_eq!(table.select_all().expect("read").rows, rows, "{width}");
+
+        let last = names[width - 1].as_str();
+        let value = i32::try_from(2000 + width - 1).expect("fits");
+        let eq = table
+            .bind(&draft("wide").where_eq(last, value))
+            .expect("eq");
+        let ne = table
+            .bind(&draft("wide").where_cmp(last, lance_graph_quack::bind::Op::Ne, value))
+            .expect("ne");
+        assert_eq!(table.positions_bound(&eq), Ok(vec![1]), "{width} =");
+        // The NULL row is UNKNOWN under `<>`, so WHERE rejects it.
+        assert_eq!(table.positions_bound(&ne), Ok(vec![0]), "{width} <>");
+        let kept = table.select_bound(&eq).expect("select");
+        assert_eq!(table.rows_of(&kept).expect("rows").rows, rows[1..2]);
+    }
+}
+
 /// FAILS IF: rows of the same shape are refused, or a new row that turns an
 /// integer column into text is accepted.
 #[test]
