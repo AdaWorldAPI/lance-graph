@@ -321,8 +321,17 @@ fn a_correlation_is_a_second_property() {
     let step = laws(&w, &b, &m, ids).unwrap();
     let mut f = Fold::new(8, LAYERS * WIDTH, WIDTH, m.len());
     let rows = explicit(&m, LAYERS * WIDTH, WIDTH, &step);
-    assert_eq!(rows.len(), 224);
+    // Written by hand: a step that sent every track to track 0 would also
+    // make 224 rows and 32 walks.
+    let tracks: Vec<(u32, u32)> = (0..224).map(|i| (i, i + 32)).collect();
+    let mut sorted = rows.clone();
+    sorted.sort_unstable();
+    assert_eq!(sorted, tracks);
     assert_eq!(f.walk(&lent, &step, None), 32);
+    for (hi, lo) in [(0, 0), (6, 31)] {
+        let at = hi * WIDTH + lo;
+        assert_eq!(f.through(hi, at, at + WIDTH), 1, "one walk per track");
+    }
     assert_eq!(ask_a(&m, &rows, 8, 0).0, 32);
 
     // Asked by layer only, the same rows claim every combination.

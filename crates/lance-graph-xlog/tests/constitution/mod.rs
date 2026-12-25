@@ -290,7 +290,9 @@ impl Coarse {
 /// How a group's successors are found.
 #[derive(Clone, Copy)]
 pub enum Step<'a> {
-    /// B: the coarse edges' two lanes and their live plane.
+    /// B: the coarse edges' two lanes and their live plane. The cube folds
+    /// a withdrawn row out of the lanes it lends, so here the plane is all
+    /// ones; it is read because the lane contract says so.
     Edges {
         src: &'a [u32],
         dst: &'a [u32],
