@@ -255,6 +255,33 @@ Disables, each seen red: (D1) `read_ordinal_delta` returns its base without appl
 `a_delta_read_is_its_base_xor_a_base_free_part` fails; (D3) `--check` against a file without the
 generated code exits 1.
 
+### F12. The canonical-delta rewrite, licensed by the store. (TEST_OBSERVED)
+
+The second move of `after` rests on canonical deltas, not on the XOR law. The KAF-1 writer census
+(`2026-12-02-kaf1-diff-equivalence`) established that every writer of `Table.deltas` stores
+canonical deltas, and its verdicts sit on the codegraph store as certificates. `Codegraph::licence`
+reads every lane-0 certificate the store holds and licenses a rewrite that rests on their
+invariant only if each entails the required rung; a store with no certificate of its own revision
+never licenses. `codegen.py --licence STORE CENSUS NAME RUNG` asks it (the `licence` example of
+`lance-graph-codegraph`) and, on LICENSED, emits a second rewrite: `read_ordinal_canonical` returns
+the restricted delta itself, and `diff_licensed` compares those. On canonical deltas
+`d -> apply(d, 0)` is injective, so comparing deltas equals comparing the rows they build.
+
+| store, census | licence at Causes | emitted |
+|---|---|---|
+| `main`, `kaf1_main` | LICENSED: 6 writers, weakest Causes, rests on a lemma | both rewrites |
+| `main`, `kaf1_18cdd8c` (other revision) | REFUSED: no certificate placed | first rewrite only |
+
+`the_licensed_rewrite_needs_its_licence` shows the licensed form equals the row comparison for
+every pair of heads, and that it reports a difference the rows do not have on an injected
+non-canonical delta, the state no checked writer produces. Disable: making the licence ignore the
+required rung turns `a_base_writer_that_does_not_hold_refuses_the_licence` and
+`the_licence_follows_the_rung_it_is_asked_for` red; the other 12 stay green.
+
+Still not `after`: `restrict` allocates a `Vec` per delta, where `after` compares slot masks and
+words in place. That last step is not a law or an invariant but a representation choice, and the
+generator does not attempt it.
+
 ### F6. Verus proves the law and why canonical deltas are needed.
 
 **Grade:** MODEL-PROVED. 8 items verified, 0 errors, 0.94 s.
@@ -330,11 +357,13 @@ generated code exits 1.
    premise~~: checked (F10); open: an allowlist of pure external paths instead of a list of impure ones.
 2. ~~Def-use for the shared-base premise~~: F9 checks it by term identity. Open: carrying it in CG-5's
    row format, so the rules and the lift share one fact source.
-2b. ~~Code generation from the proof~~: done for the base-cancelling move (F11). Open: the slot
-   restriction of `after`, which needs Open 3, and rewrites of call shapes other than one base call in
-   a function both sides share.
-3. **Representation-invariant discovery:** a census over LLBC of every site that stores a delta
-   (`write`, `write_parallel`), checking that each one goes through `between`.
+2b. ~~Code generation from the proof~~: done for the base-cancelling move (F11) and, licensed by
+   the store, for the canonical-delta comparison (F12). Open: `after`'s allocation-free in-place
+   comparison; rewrites of call shapes other than one base call in a function both sides share; the
+   licence's lane-0 filter is never exercised, because attaching hands back every non-base arm.
+3. ~~**Representation-invariant discovery**~~: done by the writer census
+   (`2026-12-02-kaf1-diff-equivalence`) and consumed by the licence (F12). Open there: the producers
+   and the container summary are pattern-checked, not proved; `cfg(test)` writers are a declared gap.
 4. **Candidates as resident thoughts.** Here candidates were evaluated in scratch crates, not as W1..63
    thoughts. That needs a CodeGraph participant hook (a participant recompute) and a `ProposedMethod`
    type. Neither exists.
@@ -361,6 +390,9 @@ python3 -I "$PROBE/lift.py" --emit "$PROBE/X.cand.tsv" "$PROBE/X.llbc" "reads::{
 cargo run --release --manifest-path "$PROBE/egglog/Cargo.toml" -- "$PROBE/X.cand.tsv"
 python3 -I "$PROBE/lift.py" --self-test
 python3 -I "$PROBE/codegen.py" "$PROBE/X.llbc" --check crates/lance-graph-thought-git/src/spaces/reads.rs
+D=crates/lance-graph-codegraph/tests/data
+python3 -I "$PROBE/codegen.py" "$PROBE/X.llbc" --licence "$PWD/$D/certificate_store/main" "$PWD/$D/certificate" \
+  kaf1_main Causes --check crates/lance-graph-thought-git/src/spaces/reads.rs
 cargo test --release --manifest-path "$PROBE/egglog/Cargo.toml"
 VERUS_Z3_PATH="$VERUS/source/z3" "$VERUS/source/target-verus/release/verus" \
   --triggers-mode silent "$PROBE/verus/kaf1.rs"
