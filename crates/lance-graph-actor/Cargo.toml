@@ -1,0 +1,47 @@
+# lance-graph-actor: resolve a log event's actor against a directory version.
+# EXCLUDED from the lance-graph workspace (own [workspace] root) because it
+# depends on lance-graph-dir-sim, which git-deps OGAR.
+#
+# Build/verify:  cargo test --manifest-path crates/lance-graph-actor/Cargo.toml
+
+[package]
+name = "lance-graph-actor"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.99.0"
+publish = false
+license = "MIT OR Apache-2.0"
+description = "Resolve the actor of a log event (an Entra object id or a userPrincipalName, as text) to exactly one user ordinal of a dir-sim version, or to no row. Positions only: identity fields are read afterwards, from the view."
+
+[workspace]
+
+[dependencies]
+lance-graph-dir-sim = { path = "../lance-graph-dir-sim" }
+ogar-dir-core = { git = "https://github.com/AdaWorldAPI/OGAR", branch = "main" }
+ogar-dir-sim = { git = "https://github.com/AdaWorldAPI/OGAR", branch = "main" }
+
+[dev-dependencies]
+# tests/m365_actor.rs lands the Microsoft 365 Silver fixtures through the
+# route and resolves their actors.
+lance-graph-vector = { path = "../lance-graph-vector" }
+lance-graph-intake = { path = "../lance-graph-intake" }
+lance-graph-vrl = { path = "../lance-graph-vrl" }
+lance-graph-dt64 = { path = "../lance-graph-dt64" }
+lance-graph-contract = { path = "../lance-graph-contract" }
+serde_json = "1"
+
+[features]
+# Disable runs for tests/m365_actor.rs; each removes one safeguard and turns
+# its test red. A compile error outside a debug build.
+disable-actor-scope = []
+disable-actor-kind = []
+disable-actor-id-first = []
+disable-actor-ambiguity = []
+disable-actor-nil = []
+
+# Same patches as lance-graph-dir-sim: one ndarray, one contract.
+[patch."https://github.com/AdaWorldAPI/ndarray"]
+ndarray = { path = "../../../ndarray" }
+
+[patch."https://github.com/AdaWorldAPI/lance-graph"]
+lance-graph-contract = { path = "../lance-graph-contract" }

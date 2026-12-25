@@ -50,5 +50,5 @@ It checks that `expected/` equals the oracle (`scripts/oracle.py`, plain Python)
 
 - No collector. How records reach Vector (Event Hubs through the `kafka` source, an HTTP poll, or a pull from OpenObserve) is not decided or built.
 - No write to OpenObserve and no replay from it.
-- No lookup of `actor_upn` or `actor_id` against the directory (dir-sim).
+- No directory lookup. `crates/lance-graph-actor` resolves `actor_id` / `actor_upn` against a dir-sim version.
 - Vector unit tests in Vector's own `tests:` format.
