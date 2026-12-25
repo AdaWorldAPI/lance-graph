@@ -2022,9 +2022,14 @@ pub fn lower_group_by_auto(g: &GroupBy, filter_plane: u16) -> Result<GroupLoweri
 ///   lane it was bound against, and `col` is the only order identity a
 ///   [`Filter`] carries, so only ranges on the same `col` merge. Ranges on
 ///   different columns are left as they are.
-/// - **Scope**: siblings of one `AND` only. A range under an `OR` or a `NOT`
-///   is never merged with one outside it, and nested `AND`s are not
-///   flattened.
+/// - **Scope**: the conjuncts of one `AND`. A range under an `OR` or a `NOT`
+///   is never merged with one outside it.
+/// - **Nested `AND`s**: one that holds a range directly is spliced into its
+///   parent first. [`Filter::sql_where`] gates each leaf on a nullable column
+///   as `valid ∧ leaf`, so without this two ranges on one nullable column
+///   would never be siblings. A plane already among the parent's conjuncts is
+///   not repeated. An `AND` without a range stays nested, so every filter that
+///   holds no range lowers exactly as written.
 /// - **Refusals**: a range with `lo > hi` is not merged, so mask-risc still
 ///   refuses it. A bound past `n_rows` cannot be checked here (the filter
 ///   carries no row count); if it is on the side the intersection drops, the
@@ -2034,24 +2039,17 @@ fn fold_ranges(f: &Filter) -> Filter {
     match f {
         Filter::And(parts) => {
             let mut out: Vec<Filter> = Vec::with_capacity(parts.len());
-            let mut first: Vec<(Col, usize)> = Vec::new();
             for p in parts {
-                let p = fold_ranges(p);
-                if let Filter::Cmp(col, Cmp::Range { lo, hi }) = p {
-                    if lo <= hi {
-                        let seen = first.iter().find(|(c, _)| *c == col).map(|&(_, i)| i);
-                        if let Some(i) = seen {
-                            if let Filter::Cmp(_, Cmp::Range { lo: l0, hi: h0 }) = &mut out[i] {
-                                let l = (*l0).max(lo);
-                                *h0 = (*h0).min(hi).max(l);
-                                *l0 = l;
+                match fold_ranges(p) {
+                    Filter::And(inner) if inner.iter().any(|q| range_of(q).is_some()) => {
+                        for q in inner {
+                            if !(matches!(q, Filter::Plane(_)) && out.contains(&q)) {
+                                push_conjunct(&mut out, q);
                             }
-                            continue;
                         }
-                        first.push((col, out.len()));
                     }
+                    p => push_conjunct(&mut out, p),
                 }
-                out.push(p);
             }
             Filter::And(out)
         }
@@ -2059,6 +2057,32 @@ fn fold_ranges(f: &Filter) -> Filter {
         Filter::Not(inner) => Filter::Not(Box::new(fold_ranges(inner))),
         leaf => leaf.clone(),
     }
+}
+
+/// The column and bounds of a range that [`fold_ranges`] may merge.
+fn range_of(f: &Filter) -> Option<(Col, u32, u32)> {
+    match *f {
+        Filter::Cmp(col, Cmp::Range { lo, hi }) if lo <= hi => Some((col, lo, hi)),
+        _ => None,
+    }
+}
+
+/// Append `p` to the conjuncts `out`, or intersect it into the range already
+/// there on the same column.
+fn push_conjunct(out: &mut Vec<Filter>, p: Filter) {
+    if let Some((col, lo, hi)) = range_of(&p) {
+        for q in out.iter_mut() {
+            if let Some((c, l0, h0)) = range_of(q) {
+                if c == col {
+                    let l = l0.max(lo);
+                    let h = h0.min(hi).max(l);
+                    *q = Filter::Cmp(col, Cmp::Range { lo: l, hi: h });
+                    return;
+                }
+            }
+        }
+    }
+    out.push(p);
 }
 
 /// The shared front half of every lowering: gate the tree, emit it, read the
@@ -5446,6 +5470,58 @@ mod range_fold_tests {
         assert_eq!(fx.count(&p), 0);
     }
 
+    /// FAILS IF: the validity gate `sql_where` puts around each range keeps
+    /// two ranges on one NULLABLE column apart, or the shared plane is read
+    /// more than once.
+    #[test]
+    fn two_ranges_on_a_nullable_column_lower_to_one_gated_range() {
+        let fx = Fx::new();
+        let valid = Mask(0);
+        let f = Filter::and([range(V, 10, 500), range(V, 300, 900)]).sql_where(&[(V, valid)]);
+        // The plane drops every third row of the 200 in `[300, 500)`.
+        let want = (300..500).filter(|r| r % 3 != 0).count();
+        assert_eq!(fx.want(&f), want);
+        assert!(want < 200);
+        for fused in [false, true] {
+            let p = lowered(&f, fused);
+            assert_eq!(
+                p.ops,
+                vec![MaskOp::Pred {
+                    pred: Pred::Range { lo: 300, hi: 500 },
+                    under: Some(Operand::Plane(valid.0)),
+                    dst: 0,
+                }],
+                "fused = {fused}"
+            );
+            assert_eq!(fx.count(&p), want, "fused = {fused}");
+        }
+    }
+
+    /// FAILS IF: a nested `AND` is flattened through a `NOT` or an `OR`, or
+    /// without a range to merge (any other filter must lower as before), or
+    /// an empty nested `AND` stops being refused.
+    #[test]
+    fn a_nested_and_is_spliced_only_for_its_ranges() {
+        let fx = Fx::new();
+        let gated = |lo, hi| Filter::and([Filter::plane(Mask(0)), range(V, lo, hi)]);
+        for f in [
+            Filter::and([gated(10, 500), Filter::negate(gated(300, 900))]),
+            Filter::and([gated(10, 500), Filter::or([gated(300, 900)])]),
+        ] {
+            let p = lowered(&f, false);
+            assert_eq!(ranges_in(&p).len(), 2, "{f:?} -> {:?}", p.ops);
+            assert_eq!(fx.count(&p), fx.want(&f), "{f:?}");
+        }
+        let lt = |t| Filter::cmp(V, Cmp::LtI32(t));
+        let no_range = Filter::and([lt(5), Filter::and([Filter::plane(Mask(0)), lt(9)])]);
+        assert_eq!(fold_ranges(&no_range), no_range);
+        let empty = Query {
+            filter: Filter::and([gated(10, 500), Filter::And(vec![])]),
+            agg: Agg::Count,
+        };
+        assert_eq!(lower(&empty), Err(LowerError::EmptyJunction));
+    }
+
     /// FAILS IF: ranges on DIFFERENT columns, ranges split by an `OR`, or a
     /// lone range start being rewritten. Each lowers to the ops it lowered
     /// to before the rewrite.
@@ -5493,7 +5569,13 @@ mod range_fold_tests {
                 let a = next(N as u64 + 1) as u32;
                 let b = next(N as u64 + 1) as u32;
                 let col = if next(4) == 0 { W } else { V };
-                parts.push(range(col, a.min(b), a.max(b)));
+                let r = range(col, a.min(b), a.max(b));
+                // Every third one arrives as `sql_where` hands it over.
+                parts.push(if next(3) == 0 {
+                    Filter::and([Filter::plane(Mask(0)), r])
+                } else {
+                    r
+                });
             }
             match next(3) {
                 0 => parts.push(Filter::Plane(Mask(0))),
