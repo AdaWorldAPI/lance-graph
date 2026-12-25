@@ -563,7 +563,7 @@ fn every_authority_is_asked() {
         );
     }
     assert_eq!(
-        w.run_as(&m, &plan, &[r.clone()], Some(&short)),
+        w.run_as(&m, &plan, std::slice::from_ref(&r), Some(&short)),
         Err(CallRefusal::Exec(ExecRefusal::GateMismatch))
     );
 
