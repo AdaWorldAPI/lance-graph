@@ -87,7 +87,7 @@
 //! | [`Filter::prefix_u32`] / [`Filter::prefix_u64`] | R5 | ADAPT — *"the closest DuckDB comes to the V3 address"* |
 //! | [`Query`] → [`Program`] | E1 | ADAPT — a state tree with per-node scratch becomes straight-line code over numbered slots |
 //! | [`Agg`] as one terminal | E2 | ADAPT — Select-vs-Execute's two carriers collapse to one mask + one terminal tag |
-//! | the six `i32` comparisons + two `u32` | E4 | ADAPT — DuckDB's 14-way physical-type switch narrows to what the lanes actually hold |
+//! | the six `i32` comparisons + two `u32`, and [`Filter::Lanes`] over two `i32` columns | E4 | ADAPT — DuckDB's 14-way physical-type switch narrows to what the lanes actually hold |
 //! | `And` / `Or` | E5, E6 | ADAPT / **V3 BETTER** — DuckDB must SORT after OR to restore row order (`execute_conjunction.cpp:139`); a mask never lost it |
 //! | [`Agg::BlendI32`] | E7 | ADAPT — CASE's narrowing false-set becomes a blend |
 //! | [`Agg::Any`] / [`Agg::All`] | C7 | V3 BETTER — `HasNull`/`HasNotNull` are literally `mask_any`/`mask_all` |
@@ -144,8 +144,8 @@
 //!
 //! # Status
 //!
-//! Filter (`=`/`<>`/`<`/`<=`/`>`/`>=`/ternary match/`IN`, `AND`/`OR`/`NOT`,
-//! resident planes), the aggregates `COUNT`/`EXISTS`/`ALL`/`SUM`/`MIN`/`MAX`,
+//! Filter (`=`/`<>`/`<`/`<=`/`>`/`>=` against a constant or a second `i32`
+//! column, ternary match, `IN`, `AND`/`OR`/`NOT`, resident planes), the aggregates `COUNT`/`EXISTS`/`ALL`/`SUM`/`MIN`/`MAX`,
 //! projection ([`Agg::Rows`] keeps the mask, [`Agg::BlendI32`] is the `CASE`
 //! shape), a two-phase `GROUP BY` over a categorical key, and TWO fk join
 //! shapes: [`Filter::EqU32Via`] reads the foreign predicate THROUGH the fk
@@ -301,6 +301,19 @@ pub enum Cmp {
     },
 }
 
+/// How [`Filter::Lanes`] relates its two columns. Three relations are enough:
+/// `<` and `<=` swap the columns ([`Filter::lt_lanes`], [`Filter::le_lanes`])
+/// and `<>` negates `=` ([`Filter::ne_lanes`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LaneCmp {
+    /// `a > b`.
+    GtI32,
+    /// `a >= b`.
+    GeI32,
+    /// `a = b`.
+    EqI32,
+}
+
 /// How [`Filter::prefix_facet`] lowered a facet prefix — reported beside the
 /// filter so a caller (and a probe) can see WHICH fold it got and why.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -392,6 +405,22 @@ pub enum Filter {
         /// Which foreign table's RESIDENT kept plane the fk resolves into.
         foreign: ForeignPlane,
     },
+    /// `a <cmp> b` over two signed `i32` columns of THIS table, row by row
+    /// ([`Pred::GtI32Lanes`] and its siblings). A leaf like [`Filter::Cmp`],
+    /// and a variant of its own rather than a [`Cmp`] because it reads two
+    /// columns: a NULL in either makes it UNKNOWN, so [`Filter::sql_where`]
+    /// gates it on both validity planes.
+    ///
+    /// Unlike a comparison with a constant it reads both lanes at every row;
+    /// a gate masks the result and skips nothing.
+    Lanes {
+        /// The left column.
+        a: Col,
+        /// The relation.
+        cmp: LaneCmp,
+        /// The right column.
+        b: Col,
+    },
     /// Every child must hold.
     And(Vec<Filter>),
     /// Some child must hold.
@@ -404,6 +433,39 @@ impl Filter {
     /// `col <cmp>` — the leaf builder, so call sites read as the query does.
     pub fn cmp(col: Col, cmp: Cmp) -> Self {
         Filter::Cmp(col, cmp)
+    }
+
+    /// `a > b` over two `i32` columns; see [`Filter::Lanes`].
+    pub fn gt_lanes(a: Col, b: Col) -> Self {
+        let cmp = LaneCmp::GtI32;
+        Filter::Lanes { a, cmp, b }
+    }
+
+    /// `a >= b` over two `i32` columns.
+    pub fn ge_lanes(a: Col, b: Col) -> Self {
+        let cmp = LaneCmp::GeI32;
+        Filter::Lanes { a, cmp, b }
+    }
+
+    /// `a < b` over two `i32` columns.
+    pub fn lt_lanes(a: Col, b: Col) -> Self {
+        Filter::gt_lanes(b, a)
+    }
+
+    /// `a <= b` over two `i32` columns.
+    pub fn le_lanes(a: Col, b: Col) -> Self {
+        Filter::ge_lanes(b, a)
+    }
+
+    /// `a = b` over two `i32` columns.
+    pub fn eq_lanes(a: Col, b: Col) -> Self {
+        let cmp = LaneCmp::EqI32;
+        Filter::Lanes { a, cmp, b }
+    }
+
+    /// `a <> b` over two `i32` columns.
+    pub fn ne_lanes(a: Col, b: Col) -> Self {
+        Filter::negate(Filter::eq_lanes(a, b))
     }
 
     /// A resident plane as a predicate.
@@ -552,6 +614,8 @@ impl Filter {
     ///   range stands for a comparison on its provenance lane, so a NULL in
     ///   that lane is UNKNOWN there too and the range is gated on its
     ///   validity.
+    /// - [`Filter::Lanes`]: nullable when EITHER column is listed, and gated on
+    ///   the validity plane of each one that is.
     /// - [`Filter::EqU32Via`]: nullable when its `fk` is listed. It is the
     ///   comparison `f.v = c` through the fk, and a NULL fk reaches no foreign
     ///   row, so the comparison is UNKNOWN there: `T = valid(fk) ∧ leaf`,
@@ -607,17 +671,20 @@ impl Filter {
                 })
             }
             leaf => {
-                let valid = leaf.leaf_validity(nullable)?;
+                let valid = leaf.leaf_validity(nullable);
+                if valid.is_empty() {
+                    return None;
+                }
+                let gate = |leaf: Filter| {
+                    let planes = valid.iter().map(|&m| Filter::Plane(m));
+                    Filter::And(planes.chain([leaf]).collect())
+                };
                 // `EXISTS` over a NULL fk is FALSE, not UNKNOWN: gate the
                 // leaf, then complement the gated leaf for `F`.
-                if let Filter::Semijoin { .. } = leaf {
-                    let gated = Filter::And(vec![Filter::Plane(valid), leaf.clone()]);
-                    return Some(gated.polar(want_true));
-                }
-                Some(Filter::And(vec![
-                    Filter::Plane(valid),
-                    leaf.polar(want_true),
-                ]))
+                Some(match leaf {
+                    Filter::Semijoin { .. } => gate(leaf.clone()).polar(want_true),
+                    _ => gate(leaf.polar(want_true)),
+                })
             }
         }
     }
@@ -631,15 +698,23 @@ impl Filter {
         }
     }
 
-    /// The validity plane of the nullable column this LEAF reads, if any.
-    fn leaf_validity(&self, nullable: &[(Col, Mask)]) -> Option<Mask> {
-        let col = match *self {
-            Filter::Plane(_) => return None,
-            Filter::Cmp(col, _) => col,
-            Filter::EqU32Via { fk, .. } | Filter::Semijoin { fk, .. } => fk,
-            Filter::And(_) | Filter::Or(_) | Filter::Not(_) => return None,
+    /// The validity planes of the nullable columns this LEAF reads, each once.
+    fn leaf_validity(&self, nullable: &[(Col, Mask)]) -> Vec<Mask> {
+        let (first, second) = match *self {
+            Filter::Cmp(col, _) => (col, None),
+            Filter::Lanes { a, b, .. } => (a, Some(b)),
+            Filter::EqU32Via { fk, .. } | Filter::Semijoin { fk, .. } => (fk, None),
+            Filter::Plane(_) | Filter::And(_) | Filter::Or(_) | Filter::Not(_) => return vec![],
         };
-        nullable.iter().find(|(c, _)| *c == col).map(|&(_, m)| m)
+        let mut valid = Vec::new();
+        for col in [Some(first), second].into_iter().flatten() {
+            if let Some(&(_, m)) = nullable.iter().find(|(c, _)| *c == col) {
+                if !valid.contains(&m) {
+                    valid.push(m);
+                }
+            }
+        }
+        valid
     }
 
     /// An `AND` whose children are ordered by how much of the gate each one
@@ -2171,6 +2246,15 @@ fn gate_walk(f: &Filter, gate: Option<Mask>) -> Result<(Node, bool), LowerError>
             },
             gate.is_some(),
         ),
+        Filter::Lanes { a, cmp, b } => {
+            let (a, b) = (a.0, b.0);
+            let pred = match cmp {
+                LaneCmp::GtI32 => Pred::GtI32Lanes { a, b },
+                LaneCmp::GeI32 => Pred::GeI32Lanes { a, b },
+                LaneCmp::EqI32 => Pred::EqI32Lanes { a, b },
+            };
+            (Node::Pred { pred, under: gate }, gate.is_some())
+        }
         Filter::Plane(m) => (Node::Plane(*m), gate == Some(*m)),
         // Exactly the `Cmp` arm above: `Pred::EqU32Via` carries its own
         // `under`, so this is a single `Node::Pred`, not a second `Node`
@@ -3077,6 +3161,14 @@ mod tests {
                         panic!("this fixture has no strided lane (see strided_leaf_tests)")
                     }
                 },
+                Filter::Lanes { a, cmp, b } => {
+                    let (a, b) = (self.i32_at(*a, row), self.i32_at(*b, row));
+                    match cmp {
+                        LaneCmp::GtI32 => a > b,
+                        LaneCmp::GeI32 => a >= b,
+                        LaneCmp::EqI32 => a == b,
+                    }
+                }
                 Filter::Plane(m) => self.bit(*m, row),
                 Filter::EqU32Via { fk, key, v } => {
                     let idx = self.u32_at(*fk, row) as usize;
