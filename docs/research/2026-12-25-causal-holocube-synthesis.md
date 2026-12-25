@@ -123,7 +123,7 @@ The count says nothing about evidence. `every` does, at the price of one 64-bit 
 | infight | `perturbation-sim/src/basin.rs`: the share of lines a cascade trips | **another mechanism**: a threshold decides who trips next, so §3 does not apply. Signed influence is what this work tests |
 | Scallop | donor reference in `xlog-knowledge-spine-v1.md` | **no code here**; its source was not read for this note |
 | fold choice per question | – | **genuinely missing**: words exist for existence, count and sums; none for moments or sets, and none that groups, so a method spends words per edge |
-| "OR a set per group" | – | **genuinely missing** terminal; origins are folded by lab code |
+| "OR a set per group" | – | **genuinely missing** terminal; origins are folded by lab code. For one edge at a time, a group count keyed by the source gives the set (§9) |
 | hidden causes from residuals | – | **unknown**, see §7 |
 
 **Refuted here:** that all multiplicity is propagation (§4, first row), and that the count of derivations measures evidence (§5).
@@ -151,4 +151,33 @@ This does not find the missing cause. A residual says that the causes are incomp
 3. Stamps derived from the origins fold give the same admit or refuse decisions as `lance-graph-nal` on the same evidence. *Fails if* the two disagree on one shared-root case.
 4. Splitting on shared origins is only as expensive as the number of origins shared **between alternatives**, not all origins. *Fails if* a chain with many origins and few shared ones needs the full `2^k`.
 
-**The smallest next witness** is prediction 3. Both halves exist, and it would connect them.
+**The smallest next witness** is prediction 3, still open for `lance-graph-nal`. §9 shows the agreement for `DerivationLedger`.
+
+## 9. The same questions on `CausalEdge64` (D-CAUSE-1)
+
+§2 used a row invented for the test. Here a cause is an edge: subject, predicate, object, thought lane (W) and `EpistemicState5`, with its source and presence beside it. Evidence: `crates/lance-graph-xlog/tests/causal_edges.rs`, 9 tests. The references are the shipped `pearl::hydrate`, the shipped `DerivationLedger`, and full enumeration.
+
+**What carries over**
+
+- **Existence, count and origins.** 128 resident edges answer for 2^32 derivations. Each leaf is one `Pred::MatchU64` over the edge's bits in place, and a group count keyed by the source gives the count and the set of sources together.
+- **Withdrawing one source.** The set of sources every derivation needs answers it without withdrawing anything. It agrees with the ledger's proof search for every single source. For two sources at once the set can be wrong. The fold after the withdrawal agrees with the ledger there too.
+- **A premise is a choice of thought lanes.** "The givens and thought 5" is another W in the match. No edge is copied and no presence bit moves.
+- **Causes or candidates.** A question can admit `Causes` alone or `CausalCandidate` as well. The reserved codes take part in nothing.
+
+**Topology is a consequence**
+
+Over 400 changes of presence and 32 conclusions, "does the fold find a derivation?" equals "does a fresh `hydrate` say `IndirectKnown`?" every time. A conclusion carried along and re-offered to `hydrate` goes stale, always in one way: it outlives its last intermediate. The planner already pins that gap (`open_gap_the_topology_outlives_its_only_mediator`). New here: the fold names exactly the stale edges, and rewriting the two topology bits from it gives the edge the evidence would give, in all 64 bits. No writer was added.
+
+`hydrate` asks for one intermediate and two bindings. Over 32 diamonds no vertex satisfies it from the causes alone. With stored conclusions on the way it does, and keeps doing so after a cause under them is withdrawn, when nothing connects the ends any more.
+
+**Limits**
+
+| limit | shown by |
+|---|---|
+| Subject and object are palette codes. With 97 vertices in 90 codes the count is 256 times too high | a test; the vertex's identity has to be beside the edge |
+| `hydrate` does not read W: a supposition in a thought lane hydrates a given conclusion unless the caller filters it out | a test |
+| Cost and signed influence have no field in the edge | not asked here; no meaning was invented for one |
+| A registered method cannot do this read: its words compare whole `U32` and `I32` lanes, and none matches part of a `U64` | read from `polyfill.rs` and the `INT_EQUAL` arm of `lib.rs`, not tested |
+| One match per edge scans the whole table: about 14, 35 and 86 µs for 8, 16 and 32 diamonds, more than linear. §2's grouped read takes 1.6 µs for 32 | `examples/causal_cost.rs`; no group key can be taken from bits of a `U64` lane |
+
+Certification is not derived here. It rests on a population and its trials, not on the edges.
