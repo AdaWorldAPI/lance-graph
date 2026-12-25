@@ -11,7 +11,7 @@ The resident spaces have no squash operator. They have the replay `rebase_onto`;
 | a lane's stored row is handed over instead of replaying its rule | the other lane's slot is back at W0 | OPEN GAP: the unit is the 512-byte row, and nothing reports the loss |
 | one slot, two values | the value replayed last, reported as `Kept` | OPEN GAP. The gate refuses this over the oracle's chains |
 | disjoint writes, but each lane reads what the other writes | the gate accepts and stores a state neither order gives | OPEN GAP: the gate sees writes, never reads; `order` and `seal` list lanes by id |
-| support per scope (1a, 1b, 1c, control) | distinct roots, once the lanes outside the scope are ablated | right, but the caller has to know the scope |
+| support per scope (1a, 1b, 1c, control), and over two scopes as one (CR-032) | distinct roots, once the lanes outside the scope are ablated; two roots that cover it piecewise support each part and not the whole | right, but the caller has to know the scope |
 | the same question without a scope | adds two roots whose scopes share nothing | OPEN GAP |
 | copies of one root in `resolve::decide` | win when keyed by lane, rest when keyed by root | the resolver is enough; a squash has to pass roots as the key |
 | one of two independent roots is withdrawn | the claim stays | right |

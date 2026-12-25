@@ -342,47 +342,51 @@ fn scoped(l: &DerivationLedger, applies: &[bool]) -> usize {
 }
 
 /// A name, the root behind each lane, the lanes that apply in scope S and in
-/// scope T, and the support expected in each.
-type Case<'t> = (&'t str, &'t [u32], &'t [bool], &'t [bool], [usize; 2]);
+/// scope T, and the support expected in S, in T and over both as one scope.
+type Case<'t> = (&'t str, &'t [u32], &'t [bool], &'t [bool], [usize; 3]);
 
 /// FAILS IF: copies of one root count as more than one, in any scope; two
 /// independent roots in one scope do not count as two; or a root counts in a
-/// scope none of its lanes applies to.
+/// scope none of its lanes applies to, or over a whole it covers only in part.
 #[test]
 fn support_counts_roots_within_one_scope() {
     let cases: [Case<'_>; 4] = [
         (
-            "one root, three lanes, one scope",
+            "one root, three lanes that apply in both",
             &[7, 7, 7],
             &[true; 3],
-            &[false; 3],
-            [1, 0],
+            &[true; 3],
+            [1, 1, 1],
         ),
         (
             "one root, a lane in each scope",
             &[7, 7],
             &[true, false],
             &[false, true],
-            [1, 1],
+            [1, 1, 0],
         ),
         (
             "two roots, a lane in each scope",
             &[7, 8],
             &[true, false],
             &[false, true],
-            [1, 1],
+            [1, 1, 0],
         ),
         (
-            "two roots, one common scope",
+            "two roots that apply in both",
             &[7, 8],
             &[true; 2],
-            &[false; 2],
-            [2, 0],
+            &[true; 2],
+            [2, 2, 2],
         ),
     ];
     for (name, roots, s, t, expect) in cases {
         let l = ledger(roots);
-        assert_eq!([scoped(&l, s), scoped(&l, t)], expect, "{name}");
+        // Over both, only a lane that applies in the whole counts: two roots
+        // that cover it piecewise support each part and not the whole.
+        let both: Vec<bool> = s.iter().zip(t).map(|(s, t)| *s && *t).collect();
+        let got = [scoped(&l, s), scoped(&l, t), scoped(&l, &both)];
+        assert_eq!(got, expect, "{name}");
     }
     // One root in two scopes is still one root: the per-scope numbers do not
     // add up to the support of anything.
