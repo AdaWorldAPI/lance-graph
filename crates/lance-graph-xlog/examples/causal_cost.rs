@@ -1,4 +1,4 @@
-//! D-CAUSE-0, time: observations of 2^32 derivations from 128 causes, and how
+//! D-CAUSE-0 and D-CAUSE-1, time: observations of 2^32 derivations from 128 causes, and how
 //! the fold scales with the number of causes.
 //!
 //! `cargo run --release -p lance-graph-xlog --example causal_cost`
@@ -9,11 +9,14 @@
 mod causes;
 #[path = "../tests/constitution/mod.rs"]
 mod constitution;
+#[path = "../tests/edges/mod.rs"]
+mod edges;
 
 use std::hint::black_box;
 use std::time::Instant;
 
 use causes::*;
+use lance_graph_contract::epistemic_state5::Certification3;
 
 fn time(what: &str, reps: usize, mut f: impl FnMut() -> u64) -> f64 {
     let mut ns: Vec<u128> = (0..reps)
@@ -78,6 +81,22 @@ fn main() {
         time(&format!("method: count, {d} diamonds"), 1001, || {
             constitution::call::answer(&w.run(&t.lent(&w), &p).unwrap()) as u64
         });
+    }
+
+    println!("the same chain as CausalEdge64 edges; matches per edge: 6 (any state), 1 (Causes)");
+    for d in [8usize, 16, 32] {
+        let w = edges::world();
+        let t = edges::Edges::new((0..4 * d as u32).map(|s| (s % 64, edges::cause(s))));
+        let causes_alone = edges::Admit {
+            certified: &[Certification3::Causes],
+            ..edges::GIVENS
+        };
+        for (what, admit) in [("any state", edges::GIVENS), ("Causes", causes_alone)] {
+            let mut leaves = edges::Leaves::new(d, t.edge.len(), admit);
+            time(&format!("edges: {what}, {d} diamonds"), 2001, || {
+                black_box(leaves.read(&w, &t)).count
+            });
+        }
     }
 
     // A count overflows past 63 diamonds; existence and origins do not.
