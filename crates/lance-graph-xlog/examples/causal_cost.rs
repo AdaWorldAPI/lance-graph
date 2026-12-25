@@ -66,8 +66,19 @@ fn main() {
         let source = t.lent(&w);
         let b = w.bind(&source, &all_fields()).unwrap();
         fold.read(&w, &b, &source, &t.frames).unwrap();
-        fold.observe().count
+        // The whole observation, so that no unused part is optimized away.
+        black_box(fold.observe()).count
     });
+
+    println!("scaling: the method, one fold per edge over the whole table");
+    for d in [8usize, 16, 32] {
+        let t = Causes::new(law(d, plain));
+        let w = world(vec![method(1, Ask::Count, 0, d)]);
+        let p = w.plan(&t.frames, &w.method(1)).unwrap();
+        time(&format!("method: count, {d} diamonds"), 1001, || {
+            constitution::call::answer(&w.run(&t.lent(&w), &p).unwrap()) as u64
+        });
+    }
 
     // A count overflows past 63 diamonds; existence and origins do not.
     println!("scaling: every leaf read, then existence and origins");

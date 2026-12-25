@@ -472,8 +472,8 @@ pub enum Ask {
 /// diamond is `(e0 * e1) + (e2 * e3)`; every step overwrites the same few
 /// fields, so the words grow with the edges and the fields do not.
 ///
-/// The WHEN names the demanded slots: a row outside the demand is not read by
-/// the DO, and an absent row is UNKNOWN.
+/// The WHEN names the demanded slots: a row outside the demand does not take
+/// part in the DO, and an absent row is UNKNOWN.
 pub fn method(id: u32, ask: Ask, from: usize, to: usize) -> MethodBinding {
     const MASK: u8 = 4;
     const E: u8 = 5; // ..=8, one per edge of the current diamond

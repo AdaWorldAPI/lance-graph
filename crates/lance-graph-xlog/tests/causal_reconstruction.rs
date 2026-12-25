@@ -246,12 +246,14 @@ fn presence_changes_in_any_order() {
     assert!(partial > 50 && zero > 5, "{partial} {zero}");
 }
 
-/// The demand is the method's WHEN: a magic set as a guard.
+/// The demand is the method's WHEN: a magic set as a guard. It limits which
+/// edges are folded, not which rows are scanned: the guard and every fold
+/// still pass over the whole table.
 ///
-/// FAILS IF: a question about four diamonds folds more than their 16 edges,
+/// FAILS IF: a question about four diamonds runs more than 16 folds,
 /// or notices a change outside them.
 #[test]
-fn a_question_reads_only_what_it_demands() {
+fn a_question_folds_only_what_it_demands() {
     let w = world(vec![
         method(COUNT, Ask::Count, 0, D),
         method(9, Ask::Count, 10, 14),
@@ -477,10 +479,11 @@ fn a_law_and_its_exceptions_are_exact() {
     assert_ne!(written, ALL);
 }
 
-/// How many DIFFERENT total costs are there? The answer needs the set of
-/// costs, and its size is the question.
+/// How many DIFFERENT total costs are there? Folding the set of costs answers
+/// it, and that set can be as large as the shadow. This measures the set fold;
+/// it does not prove that no smaller state could answer.
 ///
-/// FAILS IF: the state does not stay small for small costs, or does not double
+/// FAILS IF: the set does not stay small for small costs, or does not double
 /// per diamond when every choice costs its own power of two.
 #[test]
 fn distinct_values_can_be_the_whole_shadow() {

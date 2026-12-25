@@ -24,7 +24,7 @@ One row per causal edge: `identity[i] : slot, origin, cost, sign`, with presence
 | origins | which occur, and which every derivation needs | one fold, two 64-bit sets |
 | intervention | one presence bit; count halves | the same registered method, a new plan |
 | presence changes | 300 random changes match a vertex walk | the same |
-| demand | 4 diamonds read 16 edges, not 128 | the method's WHEN is the magic set |
+| demand | 4 diamonds take 16 folds, not 128; each still scans the whole table | the method's WHEN is the magic set |
 | aggregates | count, sum, squares, minimum | one fold; mean and variance checked by a second route |
 
 **This narrows a limit of D-VCOMP-2.** There, changing a group edge meant a new method. Here the edges are rows, so an intervention is a data write. The mechanism's shape (which slots exist) is still part of the method.
@@ -53,7 +53,9 @@ Release build, shared 4-vCPU VM, p50, indicative:
 | the method: count, 4 demanded diamonds | 20 |
 | register two methods, prepare one (cold, reported, not gates) | 74, 52 |
 
-Reading and observing costs 11 to 14 ns per cause from 2 KiB to 516 KiB of causes, so no cache step is visible in time. Cache misses were not measured.
+The method takes about 37, 70 and 141 µs for 8, 16 and 32 diamonds. That is linear here because 128 rows are two mask words. Each edge is one fold over the whole table, so the method's work is edges × table, and larger tables should show it. This was not measured.
+
+Reading and observing costs 10 to 14 ns per cause from 2 KiB to 516 KiB of causes, so no cache step is visible in time. Cache misses were not measured.
 
 ## 3. When no witness needs to be enumerated
 
@@ -81,7 +83,7 @@ The last three columns say which **rewrites** are allowed. An equality-saturatio
 |---|---|---|
 | **Irreducible occurrence.** A second measurement of one edge | count 3 · 2^31, and a second source; dropping the "duplicate" loses both | store the row |
 | **Shared uncertainty.** Two arms depend on one uncertain origin | the edge-wise fold is wrong; with one origin per edge it is exact (343 of 4,096 worlds) | split on each shared origin: `2^k` for `k` of them |
-| **Values as the answer.** How many different total costs? | `d + 1` for small costs, `2^d` when each choice costs its own power of two | nothing smaller: the set is the answer |
+| **Values as the answer.** How many different total costs? | `d + 1` for small costs, `2^d` when each choice costs its own power of two | the set fold works at that size; whether a smaller state could answer is not shown |
 | **Cycles** | existence settles; walks double every round (2, 4, 8) | an idempotent `or`, or a step limit |
 | **Causes from effects** | two tables agree on existence, count, influence, moments and cheapest | an intervention; before it the answer is "undecidable" |
 
