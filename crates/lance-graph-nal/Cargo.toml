@@ -21,6 +21,13 @@ lance-graph-r2il = { path = "../lance-graph-r2il" }
 # By git `main`, the coordinate `lance-graph-r2il` uses (one `ogar-loco`).
 ogar-loco = { git = "https://github.com/AdaWorldAPI/OGAR", branch = "main" }
 
+[dev-dependencies]
+# tests/causal_origins.rs only: it includes xlog's cause table (test modules),
+# which is written against these.
+lance-graph-dt64 = { path = "../lance-graph-dt64" }
+lance-graph-quack = { path = "../lance-graph-quack" }
+lance-graph-xlog = { path = "../lance-graph-xlog" }
+
 [patch."https://github.com/AdaWorldAPI/lance-graph"]
 lance-graph-contract = { path = "../lance-graph-contract" }
 
