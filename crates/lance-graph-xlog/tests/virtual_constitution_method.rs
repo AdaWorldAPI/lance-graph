@@ -22,125 +22,28 @@ mod constitution;
 
 use std::collections::BTreeMap;
 
+use constitution::call::{
+    answer, word, CallRefusal, Lending, World, ANSWER, AT, CLASS, FOCUS, LENS,
+};
 use constitution::{chain, explicit, lend, table, Coarse, Fold, Members, Step, READER, REV};
-use lance_graph_contract::class_view::{ClassId, ClassView, WideFieldMask};
+use lance_graph_contract::class_view::WideFieldMask;
 use lance_graph_contract::lane_law::{LawOp, LawProgram};
-use lance_graph_contract::ontology::{DisplayTemplate, FieldRef};
 use lance_graph_contract::set_algebra::{Logic, Res, SetExpr};
 use lance_graph_contract::set_rules::{Population, Truth};
-use lance_graph_dt64::dr::{Focus, Frame, FrameStore, Guards};
+use lance_graph_dt64::dr::Guards;
 use lance_graph_dt64::{
-    AlgebraRef, Arg, BasisDigest, BindStore, ClassSchema, Effect, Extent, Guard, LaneAddr,
-    LaneRefusal, LaneRequest, LaneSource, MethodBinding, MethodId, MethodRef, PresenceSource,
-    Refusal, RouteAt, SchemaRev, SigRev, ValueDemand,
+    Arg, Guard, LaneRefusal, LaneSource, MethodBinding, MethodId, Refusal, SigRev, ValueDemand,
 };
-use lance_graph_mask_risc::{execute_into, Foreign, LaneRef, Out, Planes, Scratch};
-use lance_graph_quack::set::{lower_set, SetLowered};
-use lance_graph_quack::{lower, Agg, Mask, Query};
-use lance_graph_r2il::binding::{
-    prepare, prepare_gated, run, run_gated, ExecPermit, ExecRefusal, FieldLanes, Gate, Prepared,
-    R2ilLens, Receipt, Resolution,
-};
-use lance_graph_r2il::polyfill::{
-    polyfill_arities, position_of, HARDCODED, POLYFILL, POLYFILL_LENS,
-};
+use lance_graph_mask_risc::{Foreign, LaneRef, Planes};
+use lance_graph_r2il::binding::{prepare, run, ExecPermit, ExecRefusal, FieldLanes, Resolution};
 use lance_graph_r2il::{FoldDialect, FoldError, INT_MULT};
 use lance_graph_xlog::cube::{Cube, Restrict, SetExpr as CubeSet};
 
-const CLASS: u32 = constitution::MEMBER;
-const AT: u16 = 2;
-const FOCUS: Focus = Focus { revision: 1 };
-const LENS: R2ilLens = R2ilLens {
-    lens: POLYFILL_LENS,
-    schema_rev: REV,
-};
 /// The class's properties are fields 0..3; the rest hold a method's values.
 const LAYER: u8 = 0;
 const TRACK: u8 = 1;
-const ANSWER: u8 = 3;
 const MASK: u8 = 4;
 const FREE: usize = 6;
-/// `Extent::DR64_CUBE` reserves 64 field positions.
-const N_FIELDS: usize = 64;
-
-struct View {
-    class: Vec<FieldRef>,
-    lens: Vec<FieldRef>,
-}
-
-impl View {
-    fn new() -> Self {
-        let mut class: Vec<_> = ["layer", "track", "priority"]
-            .iter()
-            .map(|n| FieldRef::new(format!("lab:{n}"), *n))
-            .collect();
-        class.extend((3..N_FIELDS).map(|i| FieldRef::new(format!("lab:t{i}"), format!("t{i}"))));
-        let lens = POLYFILL
-            .iter()
-            .map(|w| FieldRef::new(format!("lab:polyfill/{}", w.aliases[0]), w.aliases[0]))
-            .collect();
-        View { class, lens }
-    }
-}
-
-impl ClassView for View {
-    fn fields(&self, class: ClassId) -> &[FieldRef] {
-        match class {
-            c if u32::from(c) == CLASS >> 16 => &self.class,
-            HARDCODED => &self.lens,
-            _ => &[],
-        }
-    }
-    fn lens_fields(&self, lens: u32) -> Option<&[FieldRef]> {
-        (lens == POLYFILL_LENS).then_some(self.lens.as_slice())
-    }
-    fn template(&self, _class: ClassId) -> DisplayTemplate {
-        DisplayTemplate::Card
-    }
-    fn dolce_category_id(&self, _class: ClassId) -> u8 {
-        0
-    }
-}
-
-/// The member table under this file's wider class basis (the same three
-/// properties, plus positions for a method's values).
-struct Lending<'a>(&'a Members, BasisDigest);
-
-impl LaneSource for Lending<'_> {
-    type Lane<'s>
-        = LaneRef<'s>
-    where
-        Self: 's;
-    fn lane_of(&self, class: u32, rev: SchemaRev, field: u8, f: &Frame) -> Option<LaneAddr> {
-        self.0.lane_of(class, rev, field, f)
-    }
-    fn basis(&self, class: u32, rev: SchemaRev) -> Option<BasisDigest> {
-        (class == CLASS && rev == REV).then_some(self.1)
-    }
-    fn borrow(&self, a: &LaneAddr) -> Option<LaneRef<'_>> {
-        self.0.borrow(a)
-    }
-    fn frames(&self) -> &FrameStore {
-        self.0.frames()
-    }
-}
-
-impl PresenceSource for Lending<'_> {
-    fn borrow_presence(&self, a: &LaneAddr) -> Option<&[u64]> {
-        self.0.borrow_presence(a)
-    }
-}
-
-fn word(target: u8, name: &str, args: Vec<Arg>) -> Effect {
-    Effect {
-        target,
-        algebra: AlgebraRef {
-            lens: POLYFILL_LENS,
-            word: position_of(name).unwrap(),
-        },
-        args,
-    }
-}
 
 /// Lay out "walks of `k` stations from `starts` along `step`" as effects.
 ///
@@ -252,186 +155,29 @@ fn compose(
     }
 }
 
-struct World {
-    store: BindStore,
-    view: View,
-    route: RouteAt,
-}
-
-fn schema() -> ClassSchema {
-    ClassSchema {
-        schema_rev: REV,
-        field_count: N_FIELDS,
-        extent: Extent::DR64_CUBE,
-    }
-}
-
 fn try_world(methods: Vec<MethodBinding>) -> Result<World, Refusal> {
-    let (mut store, view) = (BindStore::new(), View::new());
-    store.declare_algebra(POLYFILL_LENS, REV, Extent::DR64_CUBE, polyfill_arities())?;
-    store.register(&view, CLASS, schema(), methods)?;
-    let version = store.route(AT, CLASS)?;
-    Ok(World {
-        store,
-        view,
-        route: RouteAt {
-            position: AT,
-            version,
-        },
-    })
+    World::register(&["layer", "track", "priority"], methods)
 }
 
 fn world(methods: Vec<MethodBinding>) -> World {
     try_world(methods).unwrap()
 }
 
-#[derive(Debug, PartialEq)]
-enum CallRefusal {
-    Lane(LaneRefusal),
-    Exec(ExecRefusal),
-}
-
-impl From<LaneRefusal> for CallRefusal {
-    fn from(r: LaneRefusal) -> Self {
-        CallRefusal::Lane(r)
+/// The member table as the world's class lends it.
+fn lent<'a>(w: &World, m: &'a Members) -> Lending<'a> {
+    let mut l = w.lending(
+        vec![
+            LaneRef::U32(&m.layer),
+            LaneRef::U32(&m.track),
+            LaneRef::I32(&m.priority),
+        ],
+        &m.present,
+        m.frames(),
+    );
+    if !m.lends_presence {
+        l.present = None;
     }
-}
-
-impl From<ExecRefusal> for CallRefusal {
-    fn from(r: ExecRefusal) -> Self {
-        CallRefusal::Exec(r)
-    }
-}
-
-impl World {
-    fn method(&self, id: u32) -> MethodRef {
-        self.store.method_ref(CLASS, MethodId(id)).unwrap()
-    }
-
-    fn plan(&self, m: &Members, r: &MethodRef) -> Result<Prepared, ExecRefusal> {
-        let guards = Guards {
-            frame: m.frames().seal(),
-            focus: FOCUS,
-            scope: READER,
-        };
-        prepare_gated(
-            &self.store,
-            &self.view,
-            LENS,
-            &Resolution {
-                method: r,
-                schema_rev: REV,
-                route: (self.route.version, AT),
-                guards: &guards,
-            },
-            m.frames(),
-            (FOCUS, READER),
-        )
-    }
-
-    /// Run a prepared plan over what `m` lends now. The caller names no lane
-    /// and no plane: the fields come from the admitted method.
-    fn run(&self, m: &Members, plan: &Prepared) -> Result<Receipt, CallRefusal> {
-        self.run_as(m, plan, &[plan.method().clone()], None)
-    }
-
-    fn run_as(
-        &self,
-        m: &Members,
-        plan: &Prepared,
-        permitted: &[MethodRef],
-        gate_of: Option<&MethodRef>,
-    ) -> Result<Receipt, CallRefusal> {
-        let bound = self
-            .store
-            .admit(plan.method())
-            .map_err(ExecRefusal::Binding)?;
-        let when = bound.when.as_ref().unwrap();
-        let source = Lending(m, BasisDigest::registered(&self.view, CLASS, REV).unwrap());
-        let frame = m.frames().seal();
-        let selection = source.lane_of(CLASS, REV, LAYER, &frame).unwrap().space;
-        let binding = self.store.bind_lanes(
-            &self.view,
-            m.frames(),
-            &source,
-            LaneRequest {
-                route: self.route,
-                rev: REV,
-                fields: &bound.reads,
-                frame: &frame,
-                scope: READER,
-                selection,
-            },
-        )?;
-        let mut at = [None; N_FIELDS];
-        let (mut lanes, mut masks, mut nullable) = (Vec::new(), Vec::new(), Vec::new());
-        for lent in binding.borrow_all_present_bound(&self.store, m.frames(), &source)? {
-            let (field, lane, plane) = lent?;
-            at[usize::from(field)] = Some(lanes.len() as u16);
-            nullable.push((u16::from(field), Mask(masks.len() as u16)));
-            lanes.push(lane);
-            masks.push(plane);
-        }
-
-        // WHEN: the rows where the registered guard is TRUE.
-        let SetLowered::Filter(set) = lower_set(&when.expr, when.logic).unwrap() else {
-            panic!("a filter")
-        };
-        assert_eq!(set.lanes(), [u16::from(LAYER)], "lane 0 holds the layer");
-        let program = lower(&Query {
-            filter: set.where_true(set.lanes(), &nullable).unwrap(),
-            agg: Agg::Rows,
-        })
-        .unwrap();
-        let mut fires = vec![0u64; m.len().div_ceil(64)];
-        let planes = Planes {
-            n_rows: m.len(),
-            masks: &masks,
-            lanes: &lanes,
-        };
-        let mut scratch = Scratch::for_program(&program, m.len()).unwrap();
-        execute_into(
-            &program,
-            &planes,
-            &Foreign::NONE,
-            &mut scratch,
-            Out::Mask(&mut fires),
-        )
-        .unwrap();
-
-        // DO.
-        let planes = Planes {
-            n_rows: m.len(),
-            masks: &[&fires],
-            lanes: &lanes,
-        };
-        let foreign = Foreign::NONE;
-        let gate = Gate {
-            plane: 0,
-            guard: gate_of.map_or(plan.method(), |r| r).guard.clone().unwrap(),
-        };
-        Ok(run_gated(
-            plan,
-            &self.store,
-            m.frames(),
-            (FOCUS, READER),
-            &ExecPermit {
-                methods: permitted.to_vec(),
-            },
-            FieldLanes { lanes: &at },
-            &mut FoldDialect::new(&planes, &foreign),
-            &gate,
-        )?)
-    }
-
-    fn call(&self, m: &Members, id: u32) -> i64 {
-        let plan = self.plan(m, &self.method(id)).unwrap();
-        answer(&self.run(m, &plan).unwrap())
-    }
-}
-
-fn answer(r: &Receipt) -> i64 {
-    r.output.values.iter().find(|v| v.0 == ANSWER).unwrap().1
+    l
 }
 
 const LAYERS: usize = 8;
@@ -483,8 +229,8 @@ fn the_registered_method_is_the_composition() {
     );
     for k in ks {
         let r = w.method(k as u32);
-        let plan = w.plan(&m, &r).unwrap();
-        let receipt = w.run(&m, &plan).unwrap();
+        let plan = w.plan(m.frames(), &r).unwrap();
+        let receipt = w.run(&lent(&w, &m), &plan).unwrap();
         let n = answer(&receipt);
         assert_eq!(n, 32i64.pow(k as u32));
         assert_eq!((n, n), other_arms(&m, k), "k {k}");
@@ -509,25 +255,31 @@ fn a_property_write_needs_a_new_plan_and_no_new_method() {
     let mut m = layered();
     let w = world(vec![compose(1, 8, 8, 1, &[0], &law(0))]);
     let r = w.method(1);
-    let old = w.plan(&m, &r).unwrap();
+    let old = w.plan(m.frames(), &r).unwrap();
 
     m.set_layer(70, 5); // from layer 2
     assert!(matches!(
-        w.run(&m, &old),
+        w.run(&lent(&w, &m), &old),
         Err(CallRefusal::Exec(ExecRefusal::Guards(_)))
     ));
-    let n = answer(&w.run(&m, &w.plan(&m, &r).unwrap()).unwrap());
+    let n = answer(
+        &w.run(&lent(&w, &m), &w.plan(m.frames(), &r).unwrap())
+            .unwrap(),
+    );
     assert_eq!(n, 31 * 33 * 32i64.pow(6));
     assert_eq!((n, n), other_arms(&m, 8));
 
     m.withdraw(100); // layer 3; the row now holds 0
-    let n = answer(&w.run(&m, &w.plan(&m, &r).unwrap()).unwrap());
+    let n = answer(
+        &w.run(&lent(&w, &m), &w.plan(m.frames(), &r).unwrap())
+            .unwrap(),
+    );
     assert_eq!(n, 31 * 31 * 33 * 32i64.pow(5));
     assert_eq!((n, n), other_arms(&m, 8));
 
     m.lends_presence = false;
     assert_eq!(
-        w.run(&m, &w.plan(&m, &r).unwrap()),
+        w.run(&lent(&w, &m), &w.plan(m.frames(), &r).unwrap()),
         Err(CallRefusal::Lane(LaneRefusal::PresenceUnbound {
             field: LAYER
         }))
@@ -547,23 +299,23 @@ fn every_authority_is_asked() {
     };
     let w = world(methods());
     let (r, short) = (w.method(1), w.method(2));
-    let plan = w.plan(&m, &r).unwrap();
-    assert!(w.run(&m, &plan).is_ok());
+    let plan = w.plan(m.frames(), &r).unwrap();
+    assert!(w.run(&lent(&w, &m), &plan).is_ok());
 
     assert!(w.store.method_ref(CLASS, MethodId(9)).is_err());
     let foreign = world(methods()).method(1);
     assert_eq!(
-        w.plan(&m, &foreign).unwrap_err(),
+        w.plan(m.frames(), &foreign).unwrap_err(),
         ExecRefusal::Binding(Refusal::ForeignStore { class: CLASS })
     );
     for permitted in [vec![], vec![short.clone()]] {
         assert_eq!(
-            w.run_as(&m, &plan, &permitted, None),
+            w.run_as(&lent(&w, &m), &plan, &permitted, None),
             Err(CallRefusal::Exec(ExecRefusal::NotPermitted))
         );
     }
     assert_eq!(
-        w.run_as(&m, &plan, std::slice::from_ref(&r), Some(&short)),
+        w.run_as(&lent(&w, &m), &plan, std::slice::from_ref(&r), Some(&short)),
         Err(CallRefusal::Exec(ExecRefusal::GateMismatch))
     );
 
@@ -616,15 +368,19 @@ fn the_law_is_behaviour() {
         compose(2, 9, 8, 1, &[0], &law(8)),
     ]);
     assert_ne!(w.method(1).stamp, w.method(2).stamp);
-    assert_eq!(w.call(&m, 1), 0, "the line has no ninth station");
-    assert_eq!(w.call(&m, 2), 32i64.pow(9), "the ring is back at layer 0");
+    assert_eq!(w.call(&lent(&w, &m), 1), 0, "the line has no ninth station");
+    assert_eq!(
+        w.call(&lent(&w, &m), 2),
+        32i64.pow(9),
+        "the ring is back at layer 0"
+    );
 
     let other = vec![
         compose(1, 9, 8, 1, &[0], &law(8)),
         compose(2, 9, 8, 1, &[0], &law(8)),
     ];
     assert_eq!(
-        w.store.register(&w.view, CLASS, schema(), other),
+        w.register_again(other),
         Err(Refusal::BehaviourImmutable(CLASS))
     );
 }
@@ -644,7 +400,7 @@ fn routes_add_and_occurrences_count() {
         let cb = c.bind(&cw, &source);
         let step = constitution::edges(&cw, &c, &source, &cb);
         let w = world(vec![compose(1, 3, 8, 1, &[0], &step)]);
-        let n = w.call(&m, 1);
+        let n = w.call(&lent(&w, &m), 1);
         assert_eq!(n, routes * 32i64.pow(3));
 
         let b = constitution::bind(&cw, &m).unwrap();
@@ -667,14 +423,14 @@ fn it_crosses_tiles_and_refuses_overflow() {
     // Four tiles, every layer spread over all of them.
     let mut m = Members::new(1024, |i| ((i % 8) as u32, 0));
     m.withdraw(513); // layer 1
-    assert_eq!(w.call(&m, 1), 127 * 128i64.pow(7));
+    assert_eq!(w.call(&lent(&w, &m), 1), 127 * 128i64.pow(7));
 
     // 256^8 = 2^64.
     let m = Members::new(2048, |i| ((i % 8) as u32, 0));
-    assert_eq!(w.call(&m, 2), 1 << 56);
-    let plan = w.plan(&m, &w.method(1)).unwrap();
+    assert_eq!(w.call(&lent(&w, &m), 2), 1 << 56);
+    let plan = w.plan(m.frames(), &w.method(1)).unwrap();
     assert!(matches!(
-        w.run(&m, &plan),
+        w.run(&lent(&w, &m), &plan),
         Err(CallRefusal::Exec(ExecRefusal::Fold {
             error: FoldError::Overflow(INT_MULT),
             ..
@@ -695,8 +451,8 @@ fn a_correlation_costs_words_per_group() {
     let by_track = compose(1, 4, 16, 4, &[0, 1, 2, 3], &law(0));
     assert_eq!(by_track.effects.len(), 16 * 4 + 12 + 5);
     let w = world(vec![by_track, compose(2, 4, 4, 1, &[0], &law(0))]);
-    assert_eq!(w.call(&m, 1), 4);
-    assert_eq!(w.call(&m, 2), 256);
+    assert_eq!(w.call(&lent(&w, &m), 1), 4);
+    assert_eq!(w.call(&lent(&w, &m), 2), 256);
 
     let wider = compose(1, 8, 32, 4, &[0, 1, 2, 3], &law(0));
     assert!(matches!(
