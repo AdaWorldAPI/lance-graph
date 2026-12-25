@@ -1,0 +1,63 @@
+# Live route in, one process per tenant: OTLP or Datadog Agent -> Bronze envelope -> OpenObserve (the record) and Silver.
+#
+#   Datadog client / any OpenTelemetry SDK --OTLP--+
+#                                                  +--> envelope --> OpenObserve stream m365_bronze
+#   Datadog Agent (logs intake) -------------------+         \----> m365.silver.v1 --> Silver / rejects
+#
+# Tenant and organization are this process's configuration. The sender names only the profile, the delivery name and
+# the record number, and the Silver program refuses a name that is not one path segment.
+data_dir: "${M365_OUT}/vector-data"
+secret:
+  # Two files, `user` and `password`. No credential is written into a rendered configuration.
+  o2: { type: directory, path: "${M365_SECRETS}", remove_trailing_whitespace: true }
+sources:
+  otlp:
+    type: opentelemetry
+    grpc: { address: "${M365_OTLP_GRPC}" }
+    http: { address: "${M365_OTLP_HTTP}" }
+  datadog:
+    type: datadog_agent
+    address: "${M365_DATADOG}"
+    enabled_data_types: [logs]
+    store_api_key: false
+    parse_ddtags: true
+transforms:
+  # Attributes: m365.profile, log.file.name, log.file.record_number. The body is the raw provider line, as a string.
+  otlp_envelope:
+    type: remap
+    inputs: [otlp.logs]
+    source: |
+      a = object(.attributes) ?? {}
+      p = string(a."m365.profile") ?? ""
+      f = string(a."log.file.name") ?? ""
+      n = to_int(a."log.file.record_number") ?? null
+      . = {"file": "tenants/${M365_TENANT}/m365/" + p + "/" + f, "line_no": n, "message": .message}
+  # Tags: m365_profile:<profile>, and filename:<name>, which the Agent sets for a tailed file. It sends no record number.
+  datadog_envelope:
+    type: remap
+    inputs: [datadog]
+    source: |
+      p = ""
+      f = ""
+      for_each(array(.ddtags) ?? []) -> |_i, t| {
+        t = string(t) ?? ""
+        if starts_with(t, "m365_profile:") { p = slice!(t, 13) }
+        if starts_with(t, "filename:") { f = slice!(t, 9) }
+      }
+      . = {"file": "tenants/${M365_TENANT}/m365/" + p + "/" + f, "line_no": null, "message": .message}
+  bind:
+    type: remap
+    inputs: [otlp_envelope, datadog_envelope]
+    source: |
+      .expect_org = "${M365_ORG}"
+sinks:
+  # Every envelope is stored, also one the Silver program refuses. The sender is answered after OpenObserve stored it.
+  bronze_store:
+    type: http
+    inputs: [otlp_envelope, datadog_envelope]
+    uri: "${O2_URL}/api/${M365_TENANT}/m365_bronze/_json"
+    method: post
+    auth: { strategy: basic, user: "SECRET[o2.user]", password: "SECRET[o2.password]" }
+    encoding: { codec: json }
+    batch: { timeout_secs: 1 }
+    acknowledgements: { enabled: true }
