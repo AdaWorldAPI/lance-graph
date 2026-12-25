@@ -184,6 +184,10 @@ const PRED_ONLY: u32 = 15; // m = a < 5, consumed by no fold
 const GUARDED_COUNT: u32 = 16; // WHEN k == 3: m = a < 5; s = POP_COUNT(m)
 const GUARDED_ALL: u32 = 17; // WHEN k == 3: m = a < 5; s = ALL(m)
 const KLEENE_COUNT: u32 = 18; // WHEN k == 0 AND b < 4, three-valued: m = a < 5; s = POP_COUNT(m)
+/// WHEN k == 3: m = a < LEVELS[i]; s = POP_COUNT(m). One method per level.
+const BELOW: u32 = 19;
+/// The distinct values of the EXO-507 lane, ascending, and one past the last.
+const LEVELS: [i32; 5] = [15, 20, 30, 40, 41];
 
 fn methods() -> Vec<MethodBinding> {
     let with = |id, extra: Vec<Effect>| {
@@ -292,6 +296,17 @@ fn methods() -> Vec<MethodBinding> {
         ),
         kleene_count(),
     ]
+    .into_iter()
+    .chain(LEVELS.iter().enumerate().map(|(i, &level)| {
+        guarded_on_k(
+            BELOW + i as u32,
+            vec![
+                step(3, W_LT, vec![Arg::Field(0), Arg::Const(i64::from(level))]),
+                step(4, W_POP, vec![Arg::Field(3)]),
+            ],
+        )
+    }))
+    .collect()
 }
 
 /// `k == 0 AND b < 4`, three-valued over `k` (field 2) and `b` (field 1).
@@ -1110,6 +1125,39 @@ fn a_bag_plan_counts_every_listed_occurrence() {
         exec_bag(&f, GUARDED_COUNT, &data, &bits, &[N as u32]),
         Err(ExecRefusal::Fold { .. })
     ));
+}
+
+/// EXO-507: a registered bag method answers `SUM` over a bag with the words
+/// it has. With `count(t)` the listed occurrences below `t`,
+/// `SUM = Σ_i LEVELS[i] · (count(LEVELS[i + 1]) - count(LEVELS[i]))`. The sum
+/// is the caller's reading of admitted counts; `run_bag` still refuses a
+/// `SUM` step, and needs none. The cost is one count per distinct value.
+///
+/// FAILS IF: a repeated position is summed once (65), or the counts do not
+/// determine the sum.
+#[test]
+fn a_bag_sum_is_a_reading_of_admitted_counts() {
+    let f = Fixture::new();
+    let data = Data {
+        a: vec![15, 30, 20, 40],
+        b: vec![0; 4],
+        k: vec![3; 4],
+    };
+    let bits = gate_bits(4, |_| true);
+    let sum = |positions: &[u32]| -> i64 {
+        let below: Vec<i64> = (0..LEVELS.len() as u32)
+            .map(|i| values(&exec_bag(&f, BELOW + i, &data, &bits, positions).unwrap())[0].1)
+            .collect();
+        below
+            .windows(2)
+            .zip(LEVELS)
+            .map(|(c, v)| i64::from(v) * (c[1] - c[0]))
+            .sum()
+    };
+    assert_eq!(sum(&[2, 0, 2, 1]), 85);
+    assert_eq!(sum(&[0, 1, 2]), 65, "the support is another question");
+    assert_eq!(sum(&[3, 3, 3]), 120);
+    assert_eq!(sum(&[]), 0);
 }
 
 /// FAILS IF: a guarded plan runs without a gate, an unguarded one with a

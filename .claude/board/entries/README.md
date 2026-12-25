@@ -25,10 +25,12 @@ index row, (3) no duplicate entry id. Checks 1 and 2 are deliberately
 opposite directions; the stranding this convention prevents shows up in
 exactly one of them, never both.
 
-819 entries, 2026-08-06 .. 2026-12-25.
+821 entries, 2026-08-06 .. 2026-12-25.
 
 | date | entry id | finding | file |
 |---|---|---|---|
+| 2026-12-25 | `D-VCOMP-0` |  | [2026-12-25-virtual-composition-is-the-body-recipe.md](2026-12-25-virtual-composition-is-the-body-recipe.md) |
+| 2026-12-25 | `D-VCOMP-1` |  | [2026-12-25-virtual-before-the-first-join.md](2026-12-25-virtual-before-the-first-join.md) |
 | 2026-12-25 | `D-SQUASH-LANES-0` |  | [2026-12-25-squash-between-lanes.md](2026-12-25-squash-between-lanes.md) |
 | 2026-12-25 | `D-DEEPNSM-BUF-0` |  | [2026-12-25-deepnsm-normalise-buffer.md](2026-12-25-deepnsm-normalise-buffer.md) |
 | 2026-12-24 | `weather-gold-and-voltage-term` |  | [2026-12-24-weather-gold-and-voltage-term.md](2026-12-24-weather-gold-and-voltage-term.md) |
