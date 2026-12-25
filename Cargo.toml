@@ -212,6 +212,10 @@ exclude = [
     # (ogar-dir-core / ogar-ad / ogar-dir-sim). Verify via
     # `cargo test --manifest-path crates/lance-graph-dir-sim/Cargo.toml`.
     "crates/lance-graph-dir-sim",
+    # A log event's actor (Entra object id or userPrincipalName) resolved to one
+    # user ordinal of a dir-sim version. EXCLUDED because dir-sim pulls OGAR.
+    # `cargo test --manifest-path crates/lance-graph-actor/Cargo.toml`.
+    "crates/lance-graph-actor",
     # DR's versioned global -> local map table stored in Lance (D-DT64-7
     # O5). Own [workspace], lance + arrow; dt64 stays lance-free. Verify via
     # `cargo test --manifest-path crates/lance-graph-dt64-lance/Cargo.toml`.
