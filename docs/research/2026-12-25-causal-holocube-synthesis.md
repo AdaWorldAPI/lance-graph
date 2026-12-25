@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-25 · **D-id:** D-CAUSE-0 · **Status:** research and tests only. No production code, no merge authorization.
 
-**Evidence:** `crates/lance-graph-xlog/tests/causal_reconstruction.rs` (16 tests), `tests/causal_reconstruction_memory.rs` (1 test), `examples/causal_cost.rs`. A statement without one of these, or a file named beside it, is a reading or a proposal and says so.
+**Evidence:** `crates/lance-graph-xlog/tests/causal_reconstruction.rs` (17 tests), `tests/causal_reconstruction_memory.rs` (1 test), `examples/causal_cost.rs`. A statement without one of these, or a file named beside it, is a reading or a proposal and says so.
 
 ## 1. Answer
 
@@ -24,7 +24,7 @@ One row per causal edge: `identity[i] : slot, origin, cost, sign`, with presence
 | origins | which occur, and which every derivation needs | one fold, two 64-bit sets |
 | intervention | one presence bit; count halves | the same registered method, a new plan |
 | presence changes | 300 random changes match a vertex walk | the same |
-| demand | 4 diamonds take 16 folds, not 128; each still scans the whole table | the method's WHEN is the magic set |
+| demand | 4 diamonds take 16 folds, not 128; each still scans the whole table | the method's DO names only the demanded edges; the WHEN guard alone saves no fold |
 | aggregates | count, sum, squares, minimum | one fold; mean and variance checked by a second route |
 
 **This narrows a limit of D-VCOMP-2.** There, changing a group edge meant a new method. Here the edges are rows, so an intervention is a data write. The mechanism's shape (which slots exist) is still part of the method.
@@ -111,7 +111,8 @@ The count says nothing about evidence. `every` does, at the price of one 64-bit 
 
 | mechanism | where it is | state |
 |---|---|---|
-| demand restriction (Magic Sets) | a method's WHEN; `Restrict` in `xlog/src/cube/body.rs` | **implemented** |
+| demand restriction (Magic Sets) | `Restrict` in `xlog/src/cube/body.rs` | **implemented** for cube bodies |
+| demand restriction in a registered method | – | **composition missing**: the demanded range is written into the DO when the method is built; nothing derives it from the question |
 | presence, bag occurrences | presence planes, `GroupReduce Count` | **implemented** |
 | moments | `GroupPowerSumsI32` (`n, Σx, Σx²`), one pass per group | **implemented**; composing them along a chain is lab code |
 | interventions, counterfactuals | `planner/src/pearl.rs`, `chain_counterfactual.rs` | **implemented for one chain**, over NARS truth; **disconnected** from the cube |

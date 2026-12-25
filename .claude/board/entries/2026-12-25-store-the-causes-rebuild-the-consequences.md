@@ -1,6 +1,6 @@
 # D-CAUSE-0: 128 causes answer for four billion derivations, and what they cannot answer
 
-**Date:** 2026-12-25 · **Status:** TEST-PINNED (`crates/lance-graph-xlog/tests/causal_reconstruction.rs`, 16 tests; `tests/causal_reconstruction_memory.rs`, 1 test) and MEASURED (`examples/causal_cost.rs`). Tests only; `src/` of every crate is unchanged. Synthesis, conditions and reuse map: `docs/research/2026-12-25-causal-holocube-synthesis.md`. Reported on EXO-489.
+**Date:** 2026-12-25 · **Status:** TEST-PINNED (`crates/lance-graph-xlog/tests/causal_reconstruction.rs`, 17 tests; `tests/causal_reconstruction_memory.rs`, 1 test) and MEASURED (`examples/causal_cost.rs`). Tests only; `src/` of every crate is unchanged. Synthesis, conditions and reuse map: `docs/research/2026-12-25-causal-holocube-synthesis.md`. Reported on EXO-489.
 
 **Finding.** A chain of 32 causal diamonds is 128 resident rows, 2,064 bytes. Existence, exact count (2^32), moments, cheapest derivation, signed influence and causal origins are folds over those rows. Existence, count and influence also run as registered methods. An intervention is one presence bit under the same method. Small chains agree with a full enumeration.
 

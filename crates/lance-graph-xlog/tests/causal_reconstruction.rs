@@ -17,6 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use causes::*;
 use constitution::call::{answer, CallRefusal, World};
 use lance_graph_dt64::dr::{LocalMap, MapTable, Width};
+use lance_graph_dt64::MethodBinding;
 use lance_graph_r2il::binding::ExecRefusal;
 use lance_graph_xlog::cube::{Atom, Cube, Restrict, SetExpr};
 
@@ -246,9 +247,9 @@ fn presence_changes_in_any_order() {
     assert!(partial > 50 && zero > 5, "{partial} {zero}");
 }
 
-/// The demand is the method's WHEN: a magic set as a guard. It limits which
-/// edges are folded, not which rows are scanned: the guard and every fold
-/// still pass over the whole table.
+/// A demand limits which edges are folded, not which rows are scanned: the
+/// guard and every fold still pass over the whole table. The next test shows
+/// which part of the method saves the folds.
 ///
 /// FAILS IF: a question about four diamonds runs more than 16 folds,
 /// or notices a change outside them.
@@ -274,6 +275,36 @@ fn a_question_folds_only_what_it_demands() {
     assert_eq!((answer(&run(&t, 9)), answer(&run(&t, COUNT))), (16, 0));
     t.set_present(slot(12, 1, 1) as usize, false);
     assert_eq!(answer(&run(&t, 9)), 8);
+}
+
+/// The narrow DO saves the folds, not the narrow WHEN. A guard only decides
+/// which rows count: on a wide DO it saves nothing, and the diamonds it hides
+/// count as broken.
+///
+/// FAILS IF: a guard alone changes the number of folds, or a narrow DO needs
+/// the narrow guard for its answer.
+#[test]
+fn the_do_saves_the_folds_and_the_guard_does_not() {
+    let narrow = method(1, Ask::Count, 10, 14);
+    let wide = method(2, Ask::Count, 0, D);
+    let w = world(vec![
+        MethodBinding {
+            when: wide.when.clone(),
+            ..narrow.clone()
+        },
+        MethodBinding {
+            when: narrow.when.clone(),
+            ..wide
+        },
+    ]);
+    let t = plain_chain(D);
+    let run = |id| {
+        let plan = w.plan(&t.frames, &w.method(id)).unwrap();
+        let r = w.run(&t.lent(&w), &plan).unwrap();
+        (answer(&r), r.programs_run)
+    };
+    assert_eq!(run(1), (16, 16), "narrow DO, wide guard");
+    assert_eq!(run(2), (0, 128), "wide DO, narrow guard");
 }
 
 // ---------------------------------------------------- origins and evidence
