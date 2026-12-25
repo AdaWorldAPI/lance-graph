@@ -579,29 +579,3 @@ fn the_planner_needs_two_to_the_k_states_not_four() {
         println!("{name:6}: 65536 kept, {states} reached, {unbound} distinct unbound sets");
     }
 }
-
-/// B's step, read through the registered coarse class.
-fn edges<'a>(
-    w: &World,
-    c: &'a Coarse,
-    source: &'a lance_graph_xlog::cube::CubeLanes<'_>,
-    binding: &lance_graph_dt64::LaneBinding,
-) -> Step<'a> {
-    let (mut src, mut dst, mut live): (&[u32], &[u32], &[u64]) = (&[], &[], &[]);
-    for item in binding
-        .borrow_all_present_bound(&w.store, c.table.frames(), source)
-        .unwrap()
-    {
-        let (field, lane, plane) = item.unwrap();
-        let lance_graph_mask_risc::LaneRef::U32(l) = lane else {
-            panic!("a relation lane is u32")
-        };
-        if field == 0 {
-            src = l;
-        } else {
-            dst = l;
-        }
-        live = plane;
-    }
-    Step::Edges { src, dst, live }
-}

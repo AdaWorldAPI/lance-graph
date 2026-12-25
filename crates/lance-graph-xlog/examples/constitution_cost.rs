@@ -13,7 +13,6 @@ use std::time::Instant;
 
 use constitution::*;
 use lance_graph_contract::lane_law::{LawOp, LawProgram};
-use lance_graph_mask_risc::LaneRef;
 use lance_graph_xlog::cube::{Cube, Restrict, SetExpr};
 
 const ALL: u64 = 1 << 40;
@@ -93,22 +92,7 @@ fn main() {
     let mut fold = Fold::new(8, 8, 1, 256);
     time("B question (7 coarse edges, checked borrow)", reps, || {
         let lent = lend(&w, &b, &m).unwrap();
-        let mut l: [&[u32]; 2] = [&[]; 2];
-        let mut live: &[u64] = &[];
-        for item in cb
-            .borrow_all_present_bound(&w.store, coarse.table.frames(), &source)
-            .unwrap()
-        {
-            let (f, LaneRef::U32(lane), p) = item.unwrap() else {
-                unreachable!("relation lanes are u32")
-            };
-            (l[usize::from(f)], live) = (lane, p);
-        }
-        let step = Step::Edges {
-            src: l[0],
-            dst: l[1],
-            live,
-        };
+        let step = edges(&w, &coarse, &source, &cb);
         let n = fold.walk(&lent, &step, Some(0));
         assert_eq!(n, ALL);
         n

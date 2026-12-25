@@ -331,6 +331,32 @@ impl Step<'_> {
     }
 }
 
+/// B's step, read through the registered coarse class.
+pub fn edges<'a>(
+    w: &World,
+    c: &'a Coarse,
+    source: &'a CubeLanes<'_>,
+    binding: &LaneBinding,
+) -> Step<'a> {
+    let (mut src, mut dst, mut live): (&[u32], &[u32], &[u64]) = (&[], &[], &[]);
+    for item in binding
+        .borrow_all_present_bound(&w.store, c.table.frames(), source)
+        .unwrap()
+    {
+        let (field, lane, plane) = item.unwrap();
+        let LaneRef::U32(l) = lane else {
+            panic!("a relation lane is u32")
+        };
+        if field == 0 {
+            src = l;
+        } else {
+            dst = l;
+        }
+        live = plane;
+    }
+    Step::Edges { src, dst, live }
+}
+
 /// The property lanes as the class lends them.
 #[derive(Clone, Copy)]
 pub struct Lent<'a> {

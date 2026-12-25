@@ -128,6 +128,24 @@ fn arm_c(w: &World, width: usize) -> [Reading; 3] {
     [load, prepare, ask]
 }
 
+/// B's three phases, as C's; the seven group edges are loaded with the table.
+fn arm_b(w: &World, width: usize) -> [Reading; 3] {
+    let line: Vec<(u32, u32)> = (1..LAYERS as u32).map(|g| (g - 1, g)).collect();
+    let ((m, coarse), load) = meter(|| (members(width), Coarse::new(LAYERS as u32, &line)));
+    let ((b, source, cb, mut fold), prepare) = meter(|| {
+        let source = coarse.lanes();
+        let cb = coarse.bind(w, &source);
+        let b = bind(w, &m).unwrap();
+        (b, source, cb, Fold::new(8, LAYERS, 1, m.len()))
+    });
+    let (n, ask) = meter(|| {
+        let lent = lend(w, &b, &m).unwrap();
+        fold.walk(&lent, &edges(w, &coarse, &source, &cb), Some(0))
+    });
+    assert_eq!(n, (width as u64).pow(8));
+    [load, prepare, ask]
+}
+
 fn members(width: usize) -> Members {
     Members::new(LAYERS * width, |i| ((i / width) as u32, (i % width) as u32))
 }
@@ -142,6 +160,7 @@ fn what_is_built_before_the_first_answer() {
     for width in [1usize, 8, 32] {
         let m = members(width);
         let a = arm_a(&m, width);
+        let b = arm_b(&w, width);
         let c = arm_c(&w, width);
         println!(
             "width {width}: {} members, {} pairs",
@@ -151,11 +170,15 @@ fn what_is_built_before_the_first_answer() {
         show("A load pairs", a[0]);
         show("A first question", a[1]);
         show("A next question", a[2]);
+        show("B load property and edges", b[0]);
+        show("B bind, size the fold", b[1]);
+        show("B question", b[2]);
         show("C load property", c[0]);
         show("C bind, size the fold", c[1]);
         show("C question", c[2]);
 
-        // C answers its FIRST question without an allocation.
+        // B and C answer their FIRST question without an allocation.
+        assert_eq!(b[2].calls, 0, "width {width}");
         assert_eq!(c[2].calls, 0, "width {width}");
         // A's first question leaves the 256 x 256 plane behind, both ways.
         assert!(a[1].kept >= 2 * 8192, "width {width}");
