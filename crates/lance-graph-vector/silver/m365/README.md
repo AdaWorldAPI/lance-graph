@@ -21,7 +21,7 @@ One envelope per provider record:
 {"file": "tenants/<tenant>/m365/<profile>/<name>[_k<µs>].jsonl", "line_no": 1, "message": "<raw provider JSON>", "expect_org": "<tenant GUID>"}
 ```
 
-`expect_org` is optional. The collector's configuration sets it per source; `bindings.json` plays that part here.
+`expect_org` is optional, and without it a foreign organization is not detected: bind every source. The collector's configuration sets it per source; `bindings.json` plays that part here.
 
 ## Rules
 
@@ -31,6 +31,7 @@ One envelope per provider record:
 - **Only scalars leave** (string, integer, boolean, null) plus `.lg`. A float is refused where an integer is expected.
 - **Time is exact.** `event_time_raw` keeps the provider string. `event_time_us` is unix microseconds taken from the digits; `event_time_s` and `event_time_frac_us` are the same instant in two 32-bit-sized parts; `event_time_100ns` is the seventh fractional digit.
 - **Identity.** `obs_id = sha256(tenant|profile|native id)`, `content_hash = sha256(raw line)`, `lg.event_id = sha256(obs_id|content_hash)`. A re-delivery repeats the event id. A provider update (an alert that changes status) keeps the `obs_id` and gets a new event id.
+- **Actor of a sign-in.** A service principal or managed identity is `actor_kind: app` with its `servicePrincipalId` as `actor_id`. A sign-in that names neither a user nor an application has no actor kind.
 - `actor_upn` is lower-cased. `outcome` is `success` or `failure` for a sign-in (from `status.errorCode`), and the provider's value in lower case elsewhere.
 
 ## Check
@@ -41,7 +42,7 @@ scripts/run_all.sh /path/to/vector /path/to/vrl-harness /path/to/new-out-dir
 
 It checks that `expected/` equals the oracle (`scripts/oracle.py`, plain Python), that Vector's Silver and rejects equal `expected/`, that upstream VRL 0.31 and 0.40 give the same, and that two Vector runs are identical. `vrl-harness` is a small binary that runs a program on both VRL versions; it is not part of this directory yet.
 
-`scripts/make_red.py` writes five variants of the program, each with one safeguard removed. Each must make the comparison fail.
+`scripts/make_red.py` writes six variants of the program, each with one safeguard removed. Each must make the comparison fail.
 
 `tests/m365_silver.rs` lands `expected/silver.jsonl` through `VectorRoute`.
 

@@ -8,7 +8,8 @@ for dp, _, fs in sorted(os.walk(root)):
     for f in sorted(fs):
         p = os.path.join(dp, f); rel = os.path.relpath(p, root).replace(os.sep, "/")
         org = next((v for k, v in sorted(bind.items()) if rel.startswith(k)), None)
-        for i, line in enumerate(open(p, encoding="utf-8", newline="").read().splitlines(), 1):
+        for i, line in enumerate(open(p, encoding="utf-8", newline="\n"), 1):  # only LF ends a record, U+2028 does not
+            line = line.removesuffix("\n")
             e = {"file": rel, "line_no": i, "message": line}
             if org: e["expect_org"] = org
             print(json.dumps(e, separators=(",", ":"), ensure_ascii=False))

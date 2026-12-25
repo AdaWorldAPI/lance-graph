@@ -67,6 +67,7 @@ w(A + "entra_audit/2026-11-30.jsonl", [
     j(wrap("AuditLogs", ORG_A, audit(5, "2026-11-30T10:00:08Z", "Delete user", U, T))),
     j(audit(6, "2026-11-30T10:00:09Z", "", U, T)),
     j(audit(7, "2026-11-30T10:00:10Z", "Update user", U, [{"id": 7, "type": "User"}])),
+    j(wrap("AuditLogs", ORG_B, audit(8, "2026-11-30T10:00:11Z", "Delete user", U, T))),   # another organization: refused
 ])
 # ---- o365_audit (Management Activity API): CreationTime is UTC without a designator
 def mgmt(i, t, op, wl, rt, **kw):
@@ -100,6 +101,29 @@ w(A + "defender_alert/2026-11-30_k1796050000000000.jsonl", [
 ])
 w(A + "defender_alert/2026-11-30_k1796060000000000.jsonl", [
     j(alert(1, "2026-11-30T12:00:00.123Z", "resolved", classification="truePositive", determination="compromisedAccount", lastUpdateDateTime="2026-11-30T13:30:00Z")),
+])
+# ---- lab_c: a source without an organization binding; actors that are not users, and empty strings in typed fields
+C = "tenants/lab_c/m365/"
+def app_signin(i, t, **kw):
+    d = {"id": f"si-{i:04d}", "createdDateTime": t, "appId": "app-0002", "appDisplayName": "Synthetic daemon", "servicePrincipalId": "00000003-0000-4000-8000-000000000003",
+         "servicePrincipalName": "Synthetic daemon", "ipAddress": "203.0.113.90", "status": {"errorCode": 0}}
+    d.update(kw); return d
+w(C + "entra_signin/2026-11-30.jsonl", [
+    j(wrap("ServicePrincipalSignInLogs", ORG_A, app_signin(40, "2026-11-30T09:10:00Z"))),
+    j(wrap("ManagedIdentitySignInLogs", ORG_A, app_signin(41, "2026-11-30T09:10:01Z", userId="", userPrincipalName=""))),
+    j(app_signin(42, "2026-11-30T09:10:02Z", userId="")),                                     # bare Graph record: the ids decide
+    j(wrap("SignInLogs", ORG_A, signin(43, "2026-11-30T09:10:03Z", "actor01@lab-a.example", 0, servicePrincipalId="00000003-0000-4000-8000-000000000003"))),
+    j(wrap("SignInLogs", "", signin(44, "2026-11-30T09:10:04Z", "actor01@lab-a.example", 0, isInteractive=""))),
+    j(signin(45, "2026-11-30T09:10:05Z", "actor01@lab-a.example", 0, status={"errorCode": ""})),
+    j(wrap("ServicePrincipalSignInLogs", ORG_A, app_signin(46, "2026-11-30T09:10:06Z", servicePrincipalId=""))),   # the category alone says it is an application
+])
+w(C + "o365_audit/2026-11-30.jsonl", [
+    j(mgmt(40, "2026-11-30T11:10:00", "Set-Mailbox", "Exchange", 1, UserType="")),
+    j(mgmt(41, "2026-11-30T11:10:01", "Set-Mailbox", "Exchange", "")),
+])
+w(C + "defender_alert/2026-11-30.jsonl", [
+    j(alert(40, "2026-11-30T12:10:00Z", "new", mitreTechniques="", title="one\u2028record")),
+    j(alert(41, "2026-11-30T12:10:01Z", "new")),
 ])
 # ---- path refusals
 w("untenanted/m365/entra_signin/x.jsonl", [j(signin(30, "2026-11-30T08:15:22Z", "a@x.example", 0))])
