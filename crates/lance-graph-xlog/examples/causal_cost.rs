@@ -16,6 +16,7 @@ use std::hint::black_box;
 use std::time::Instant;
 
 use causes::*;
+use lance_graph_contract::epistemic_state5::Certification3;
 
 fn time(what: &str, reps: usize, mut f: impl FnMut() -> u64) -> f64 {
     let mut ns: Vec<u128> = (0..reps)
@@ -82,16 +83,20 @@ fn main() {
         });
     }
 
-    println!("the same chain as CausalEdge64 edges, one match per edge");
+    println!("the same chain as CausalEdge64 edges; matches per edge: 6 (any state), 1 (Causes)");
     for d in [8usize, 16, 32] {
         let w = edges::world();
         let t = edges::Edges::new((0..4 * d as u32).map(|s| (s % 64, edges::cause(s))));
-        let mut leaves = edges::Leaves::new(d, t.edge.len(), edges::GIVENS);
-        time(
-            &format!("edges: count and origins, {d} diamonds"),
-            2001,
-            || black_box(leaves.read(&w, &t)).count,
-        );
+        let causes_alone = edges::Admit {
+            certified: &[Certification3::Causes],
+            ..edges::GIVENS
+        };
+        for (what, admit) in [("any state", edges::GIVENS), ("Causes", causes_alone)] {
+            let mut leaves = edges::Leaves::new(d, t.edge.len(), admit);
+            time(&format!("edges: {what}, {d} diamonds"), 2001, || {
+                black_box(leaves.read(&w, &t)).count
+            });
+        }
     }
 
     // A count overflows past 63 diamonds; existence and origins do not.

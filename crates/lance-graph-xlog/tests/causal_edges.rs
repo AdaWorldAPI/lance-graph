@@ -241,7 +241,8 @@ fn the_topology_follows_from_the_present_edges() {
 /// it needs conclusions stored on the way, and those outlive their causes.
 ///
 /// FAILS IF: some vertex hydrates the whole chain from its causes alone, or
-/// the stored halves stop hydrating it once a cause under them is gone.
+/// the stored halves stop hydrating it once both arms of a diamond under them
+/// are broken.
 #[test]
 fn a_long_path_is_seen_by_the_fold_and_not_by_one_intermediate() {
     let w = world();

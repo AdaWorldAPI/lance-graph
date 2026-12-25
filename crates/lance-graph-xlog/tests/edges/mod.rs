@@ -7,8 +7,9 @@
 //! ```
 //!
 //! The edge says itself where it belongs: subject, predicate and object, the
-//! thought lane (W) and the epistemic state. A leaf is one ternary match over
-//! those bits in place; no edge is unpacked.
+//! thought lane (W) and the epistemic state. A leaf is a ternary match over
+//! those bits in place, one per admitted lane and certification; no edge is
+//! unpacked.
 
 // Each test binary and the example use a different part of this module.
 #![allow(dead_code)]

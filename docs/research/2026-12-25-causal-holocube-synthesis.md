@@ -159,7 +159,7 @@ This does not find the missing cause. A residual says that the causes are incomp
 
 **What carries over**
 
-- **Existence, count and origins.** 128 resident edges answer for 2^32 derivations. Each leaf is one `Pred::MatchU64` over the edge's bits in place, and a group count keyed by the source gives the count and the set of sources together.
+- **Existence, count and origins.** 128 resident edges answer for 2^32 derivations. A leaf takes one `Pred::MatchU64` over the edge's bits in place for each admitted pair of thought lane and certification: six for the givens in any state, one for `Causes` alone. A group count keyed by the source gives the count and the set of sources together.
 - **Withdrawing one source.** The set of sources every derivation needs answers it without withdrawing anything. It agrees with the ledger's proof search for every single source. For two sources at once the set can be wrong. The fold after the withdrawal agrees with the ledger there too.
 - **A premise is a choice of thought lanes.** "The givens and thought 5" is another W in the match. No edge is copied and no presence bit moves.
 - **Causes or candidates.** A question can admit `Causes` alone or `CausalCandidate` as well. The reserved codes take part in nothing.
@@ -168,7 +168,7 @@ This does not find the missing cause. A residual says that the causes are incomp
 
 Over 400 changes of presence and 32 conclusions, "does the fold find a derivation?" equals "does a fresh `hydrate` say `IndirectKnown`?" every time. A conclusion carried along and re-offered to `hydrate` goes stale, always in one way: it outlives its last intermediate. The planner already pins that gap (`open_gap_the_topology_outlives_its_only_mediator`). New here: the fold names exactly the stale edges, and rewriting the two topology bits from it gives the edge the evidence would give, in all 64 bits. No writer was added.
 
-`hydrate` asks for one intermediate and two bindings. Over 32 diamonds no vertex satisfies it from the causes alone. With stored conclusions on the way it does, and keeps doing so after a cause under them is withdrawn, when nothing connects the ends any more.
+`hydrate` asks for one intermediate and two bindings. Over 32 diamonds no vertex satisfies it from the causes alone. With stored conclusions on the way it does, and keeps doing so after one cause is withdrawn from each arm of a diamond under them, when nothing connects the ends.
 
 **Limits**
 
@@ -178,6 +178,6 @@ Over 400 changes of presence and 32 conclusions, "does the fold find a derivatio
 | `hydrate` does not read W: a supposition in a thought lane hydrates a given conclusion unless the caller filters it out | a test |
 | Cost and signed influence have no field in the edge | not asked here; no meaning was invented for one |
 | A registered method cannot do this read: its words compare whole `U32` and `I32` lanes, and none matches part of a `U64` | read from `polyfill.rs` and the `INT_EQUAL` arm of `lib.rs`, not tested |
-| One match per edge scans the whole table: about 14, 35 and 86 µs for 8, 16 and 32 diamonds, more than linear. §2's grouped read takes 1.6 µs for 32 | `examples/causal_cost.rs`; no group key can be taken from bits of a `U64` lane |
+| Every match scans the whole table. For 8, 16 and 32 diamonds: about 5, 9 and 19 µs with one match per edge, 14, 34 and 86 µs with six. §2's grouped read takes 1.6 µs for 32 | `examples/causal_cost.rs`; no group key can be taken from bits of a `U64` lane |
 
 Certification is not derived here. It rests on a population and its trials, not on the edges.
