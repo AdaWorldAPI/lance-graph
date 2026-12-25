@@ -1,3 +1,4 @@
-{"tenants/lab_a/m365/entra_signin/eventhub": "11111111-AAAA-4AAA-8AAA-111111111111",
+{"tenants/lab_a/m365/entra_signin/": "11111111-AAAA-4AAA-8AAA-111111111111",
+ "tenants/lab_a/m365/entra_audit/": "11111111-aaaa-4aaa-8aaa-111111111111",
  "tenants/lab_a/m365/o365_audit/": "11111111-aaaa-4aaa-8aaa-111111111111",
  "tenants/lab_a/m365/defender_alert/": "11111111-aaaa-4aaa-8aaa-111111111111"}

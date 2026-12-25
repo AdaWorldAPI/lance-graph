@@ -51,13 +51,15 @@ ev = object!(ev)
 
 # Entra diagnostic settings (Event Hub / storage export) wrap the Graph record in `properties`.
 wrap_org = null
+wrap_cat = null
 if profile == "entra_signin" || profile == "entra_audit" {
   props = ev.properties
   cat = ev.category
   if is_object(props) && is_string(cat) {
     want = if profile == "entra_signin" { ["SignInLogs", "NonInteractiveUserSignInLogs", "ServicePrincipalSignInLogs", "ManagedIdentitySignInLogs"] } else { ["AuditLogs"] }
     if !includes(want, cat) { abort "E_CATEGORY_MISMATCH: " + string!(cat) }
-    wrap_org = ev.tenantId
+    wrap_cat = cat
+    wrap_org = if ev.tenantId == "" { null } else { ev.tenantId }
     if wrap_org != null && !is_string(wrap_org) { abort "E_TYPE_STRING: tenantId" }
     ev = object!(props)
   }
@@ -75,6 +77,7 @@ if profile == "entra_signin" {
   sspec = {
     "native_id": ["id"], "event_time_raw": ["createdDateTime"], "correlation_id": ["correlationId"],
     "actor_id": ["userId"], "actor_upn": ["userPrincipalName"], "actor_display_name": ["userDisplayName"],
+    "actor_app_id": ["servicePrincipalId"], "actor_app_name": ["servicePrincipalName"],
     "app_id": ["appId"], "app_display_name": ["appDisplayName"], "resource_id": ["resourceId"],
     "client_ip": ["ipAddress"], "client_app": ["clientAppUsed"], "ca_status": ["conditionalAccessStatus"],
     "risk_level": ["riskLevelAggregated"], "risk_state": ["riskState"], "failure_reason": ["status", "failureReason"],
@@ -124,10 +127,10 @@ if profile == "entra_signin" {
 sv = map_values(sspec) -> |p| { v = get(ev, array!(p)) ?? null; if v == "" { null } else { v } }
 bad = filter(sv) -> |_k, v| { v != null && !is_string(v) }
 if length(bad) > 0 { abort "E_TYPE_STRING: " + join!(keys(bad), ",") }
-iv = map_values(ispec) -> |p| { get(ev, array!(p)) ?? null }
+iv = map_values(ispec) -> |p| { v = get(ev, array!(p)) ?? null; if v == "" { null } else { v } }
 bad = filter(iv) -> |_k, v| { v != null && !is_integer(v) }
 if length(bad) > 0 { abort "E_TYPE_INTEGER: " + join!(keys(bad), ",") }
-bv = map_values(bspec) -> |p| { get(ev, array!(p)) ?? null }
+bv = map_values(bspec) -> |p| { v = get(ev, array!(p)) ?? null; if v == "" { null } else { v } }
 bad = filter(bv) -> |_k, v| { v != null && !is_boolean(v) }
 if length(bad) > 0 { abort "E_TYPE_BOOLEAN: " + join!(keys(bad), ",") }
 vals = merge(merge(sv, iv), bv)
@@ -141,7 +144,12 @@ if is_string(.actor_upn) { .actor_upn = downcase(string!(.actor_upn)) }
 if profile == "entra_signin" {
   .source_tenant_id = wrap_org
   .operation = "signin"
-  .actor_kind = "user"
+  # A service principal or managed identity signs in as itself: its id is servicePrincipalId, not userId. The wrapper's
+  # category says which it is. A bare Graph record does not carry one, so there the ids decide, a user id first.
+  by_app = includes(["ServicePrincipalSignInLogs", "ManagedIdentitySignInLogs"], wrap_cat)
+  by_user = includes(["SignInLogs", "NonInteractiveUserSignInLogs"], wrap_cat) || .actor_id != null || .actor_upn != null
+  .actor_kind = if by_app { "app" } else if by_user { "user" } else if .actor_app_id != null { "app" } else { null }
+  if .actor_kind == "app" { .actor_id = .actor_app_id }
   .outcome = if .error_code == 0 { "success" } else { "failure" }
 } else if profile == "entra_audit" {
   .source_tenant_id = wrap_org
@@ -153,7 +161,7 @@ if profile == "entra_signin" {
 } else if profile == "o365_audit" {
   .outcome = if is_string(.outcome_raw) { downcase(string!(.outcome_raw)) } else { null }
 } else {
-  mt = ev.mitreTechniques
+  mt = if ev.mitreTechniques == "" { null } else { ev.mitreTechniques }
   if mt != null && !is_array(mt) { abort "E_TYPE_ARRAY: mitreTechniques" }
   if is_array(mt) {
     mt = array!(mt)

@@ -1,5 +1,6 @@
 """Exact comparison of two JSONL sets keyed by (src_file, src_line). Usage: compare.py <expected.jsonl> <actual.jsonl> [ignore_field,...]"""
 import json, sys
+def canon(v): return json.dumps(v, sort_keys=True)  # tells 0, 0.0, false and "0" apart; `==` does not
 def load(p, ign):
     out = {}
     for l in open(p):
@@ -15,10 +16,10 @@ fails = 0
 for k in sorted(set(e) | set(a)):
     if k not in a: print("MISSING", k); fails += 1
     elif k not in e: print("UNEXPECTED", k); fails += 1
-    elif e[k] != a[k]:
+    elif canon(e[k]) != canon(a[k]):
         fails += 1
         for f in sorted(set(e[k]) | set(a[k])):
-            if e[k].get(f, "<absent>") != a[k].get(f, "<absent>"):
+            if canon(e[k].get(f, "<absent>")) != canon(a[k].get(f, "<absent>")):
                 print("DIFF", k, f, repr(e[k].get(f, "<absent>")), "!=", repr(a[k].get(f, "<absent>")))
 print(f"{sys.argv[2]}: {len(a)} rows, {len(e)} expected, {fails} mismatching")
 sys.exit(1 if fails else 0)
