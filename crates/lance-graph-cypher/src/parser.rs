@@ -7,7 +7,7 @@
 //! It supports a subset of Cypher syntax focused on graph pattern matching and property access.
 
 use crate::ast::*;
-use crate::error::{GraphError, Result};
+use crate::error::{CypherError as GraphError, Result};
 use nom::{
     branch::alt,
     bytes::complete::{tag, tag_no_case, take_while1},

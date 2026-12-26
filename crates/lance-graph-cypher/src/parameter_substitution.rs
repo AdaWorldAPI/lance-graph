@@ -1,5 +1,5 @@
 use crate::ast::*;
-use crate::error::{GraphError, Result};
+use crate::error::{CypherError as GraphError, Result};
 use std::collections::HashMap;
 
 /// Substitute parameters with literal values in the AST

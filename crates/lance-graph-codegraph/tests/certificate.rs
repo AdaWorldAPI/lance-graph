@@ -351,3 +351,47 @@ fn a_verus_row_supports_at_most_directly() {
         );
     }
 }
+
+#[test]
+fn the_invariant_column_must_be_named_and_is_part_of_the_row_key() {
+    let row = fs::read_to_string(data("certificate").join("kaf1_main.census.tsv"))
+        .expect("read")
+        .lines()
+        .find(|l| l.contains("spaces.rs:367\ttrue\tLEMMA"))
+        .expect("row")
+        .to_string();
+    assert!(row.starts_with("B0\tkaf1.canonical_delta\t"), "{row}");
+    let open = |d: &Path| certificate::open(d, "kaf1_main");
+    // An empty invariant certifies nothing and is refused on its line.
+    let blank = variant(
+        "blank-inv",
+        "kaf1_main.census.tsv",
+        &format!("{row}\n"),
+        &format!("{}\n", row.replacen("\tkaf1.canonical_delta\t", "\t\t", 1)),
+    );
+    assert!(matches!(
+        open(&blank).map(|_| ()).unwrap_err(),
+        CertificateRefusal::Field { .. }
+    ));
+    // The same writer site certified for a second invariant is a second certificate, not a
+    // duplicate of the first.
+    let twice = variant(
+        "two-inv",
+        "kaf1_main.census.tsv",
+        &format!("{row}\n"),
+        &format!(
+            "{row}\n{}\n",
+            row.replacen("\tkaf1.canonical_delta\t", "\tother.invariant\t", 1)
+        ),
+    );
+    let base = open(&data("certificate")).expect("census").len();
+    let certs = open(&twice).expect("two invariants are two rows");
+    assert_eq!(certs.len(), base + 1);
+    assert_eq!(
+        certs
+            .iter()
+            .filter(|c| c.invariant == "other.invariant")
+            .count(),
+        1
+    );
+}

@@ -1,0 +1,177 @@
+#version 1
+#schema subject	effect	kind	file	start	end
+lance_graph_thought_git::resolve::decide_with	ASSERT	Overflow:Add	crates/lance-graph-thought-git/src/resolve.rs	3967	3993
+lance_graph_thought_git::resolve::decide_with	DEREF_WRITE	Local	crates/lance-graph-thought-git/src/resolve.rs	3967	3993
+lance_graph_thought_git::resolve::decide_with	DEREF_WRITE	Local	crates/lance-graph-thought-git/src/resolve.rs	4205	4230
+lance_graph_thought_git::resolve::decide_with	DEREF_WRITE	Local	crates/lance-graph-thought-git/src/resolve.rs	4248	4271
+lance_graph_thought_git::resolve::certification_rank	ASSERT	Overflow:Shr	crates/lance-graph-thought-git/src/resolve.rs	6396	6422
+lance_graph_thought_git::resolve::expectation_key	ASSERT	Overflow:Mul	crates/lance-graph-thought-git/src/resolve.rs	6786	6820
+lance_graph_thought_git::resolve::expectation_key	ASSERT	Overflow:Sub	crates/lance-graph-thought-git/src/resolve.rs	6785	6827
+lance_graph_thought_git::resolve::expectation_key	ASSERT	Overflow:Mul	crates/lance-graph-thought-git/src/resolve.rs	6751	6827
+lance_graph_thought_git::spaces::base_slot	ASSERT	Overflow:Sub	crates/lance-graph-thought-git/src/spaces.rs	8925	8932
+lance_graph_thought_git::spaces::base_slot	ASSERT	Overflow:Mul	crates/lance-graph-thought-git/src/spaces.rs	8925	8939
+lance_graph_thought_git::spaces::base_slot	ASSERT	Overflow:Sub	crates/lance-graph-thought-git/src/spaces.rs	8941	8948
+lance_graph_thought_git::spaces::base_slot	ASSERT	Overflow:Mul	crates/lance-graph-thought-git/src/spaces.rs	8941	8955
+lance_graph_thought_git::spaces::never_touched	ASSERT	Overflow:Shl	crates/lance-graph-thought-git/src/spaces.rs	9938	9957
+lance_graph_thought_git::spaces::keep_unknown	ASSERT	Overflow:Add	crates/lance-graph-thought-git/src/spaces.rs	10453	10484
+lance_graph_thought_git::spaces::keep_unknown	ASSERT	BoundsCheck	crates/lance-graph-thought-git/src/spaces.rs	10447	10485
+lance_graph_thought_git::spaces::keep_unknown	ASSERT	Overflow:Add	crates/lance-graph-thought-git/src/spaces.rs	10412	10443
+lance_graph_thought_git::spaces::keep_unknown	ASSERT	BoundsCheck	crates/lance-graph-thought-git/src/spaces.rs	10408	10444
+lance_graph_thought_git::spaces::keep_unknown	DEREF_WRITE	Arg	crates/lance-graph-thought-git/src/spaces.rs	10408	10485
+lance_graph_thought_git::spaces::keep_unknown	ASSERT	Overflow:Shl	crates/lance-graph-thought-git/src/spaces.rs	10507	10516
+lance_graph_thought_git::spaces::keep_unknown	ASSERT	DivisionByZero	crates/lance-graph-thought-git/src/spaces.rs	10668	10676
+lance_graph_thought_git::spaces::keep_unknown	ASSERT	Overflow:Add	crates/lance-graph-thought-git/src/spaces.rs	10639	10676
+lance_graph_thought_git::spaces::keep_unknown	ASSERT	RemainderByZero	crates/lance-graph-thought-git/src/spaces.rs	10685	10695
+lance_graph_thought_git::spaces::keep_unknown	ASSERT	Overflow:Shl	crates/lance-graph-thought-git/src/spaces.rs	10678	10695
+lance_graph_thought_git::spaces::keep_unknown	ASSERT	BoundsCheck	crates/lance-graph-thought-git/src/spaces.rs	10719	10728
+lance_graph_thought_git::spaces::keep_unknown	ASSERT	BoundsCheck	crates/lance-graph-thought-git/src/spaces.rs	10740	10751
+lance_graph_thought_git::spaces::keep_unknown	ASSERT	BoundsCheck	crates/lance-graph-thought-git/src/spaces.rs	10706	10715
+lance_graph_thought_git::spaces::keep_unknown	DEREF_WRITE	Arg	crates/lance-graph-thought-git/src/spaces.rs	10706	10758
+lance_graph_thought_git::slots::{SlotPool}::branch	ASSERT	Overflow:Add	crates/lance-graph-thought-git/src/slots.rs	5287	5302
+lance_graph_thought_git::slots::{SlotPool}::branch	DEREF_WRITE	Arg	crates/lance-graph-thought-git/src/slots.rs	5287	5302
+lance_graph_thought_git::slots::{SlotPool}::branch	ASSERT	Overflow:Sub	crates/lance-graph-thought-git/src/slots.rs	5699	5726
+lance_graph_thought_git::slots::{SlotPool}::branch	ASSERT	Overflow:Sub	crates/lance-graph-thought-git/src/slots.rs	5768	5795
+lance_graph_thought_git::slots::{SlotPool}::branch	ASSERT	BoundsCheck	crates/lance-graph-thought-git/src/slots.rs	5833	5852
+lance_graph_thought_git::slots::{SlotPool}::branch	ASSERT	BoundsCheck	crates/lance-graph-thought-git/src/slots.rs	5911	5923
+lance_graph_thought_git::slots::{SlotPool}::branch	DEREF_WRITE	Arg	crates/lance-graph-thought-git/src/slots.rs	5911	6161
+lance_graph_thought_git::slots::{SlotPool}::touch	ASSERT	BoundsCheck	crates/lance-graph-thought-git/src/slots.rs	6486	6498
+lance_graph_thought_git::slots::{SlotPool}::touch	ASSERT	Overflow:Add	crates/lance-graph-thought-git/src/slots.rs	6522	6533
+lance_graph_thought_git::slots::{SlotPool}::touch	DEREF_WRITE	Local	crates/lance-graph-thought-git/src/slots.rs	6522	6533
+lance_graph_thought_git::slots::{SlotPool}::thought	ASSERT	BoundsCheck	crates/lance-graph-thought-git/src/slots.rs	6792	6804
+lance_graph_thought_git::slots::{SlotPool}::edge	ASSERT	BoundsCheck	crates/lance-graph-thought-git/src/slots.rs	7103	7115
+lance_graph_thought_git::slots::{SlotPool}::set_edge	ASSERT	BoundsCheck	crates/lance-graph-thought-git/src/slots.rs	7529	7541
+lance_graph_thought_git::slots::{SlotPool}::set_edge	DEREF_WRITE	Local	crates/lance-graph-thought-git/src/slots.rs	7565	7598
+lance_graph_thought_git::slots::{SlotPool}::lineage	DEREF_WRITE	Local	crates/lance-graph-thought-git/src/slots.rs	8074	8091
+lance_graph_thought_git::slots::{SlotPool}::lineage	ASSERT	BoundsCheck	crates/lance-graph-thought-git/src/slots.rs	8121	8133
+lance_graph_thought_git::slots::{SlotPool}::free	ASSERT	BoundsCheck	crates/lance-graph-thought-git/src/slots.rs	8608	8620
+lance_graph_thought_git::slots::{SlotPool}::make_room	ASSERT	BoundsCheck	crates/lance-graph-thought-git/src/slots.rs	9041	9053
+lance_graph_thought_git::slots::{SlotPool}::make_room	ASSERT	BoundsCheck	crates/lance-graph-thought-git/src/slots.rs	9832	9847
+lance_graph_thought_git::slots::{SlotPool}::make_room	ASSERT	BoundsCheck	crates/lance-graph-thought-git/src/slots.rs	9880	9895
+lance_graph_thought_git::slots::{SlotPool}::make_room	ASSERT	BoundsCheck	crates/lance-graph-thought-git/src/slots.rs	10228	10243
+lance_graph_thought_git::slots::{SlotPool}::make_room	ASSERT	Overflow:Add	crates/lance-graph-thought-git/src/slots.rs	10267	10288
+lance_graph_thought_git::slots::{SlotPool}::make_room	DEREF_WRITE	Local	crates/lance-graph-thought-git/src/slots.rs	10267	10288
+lance_graph_thought_git::slots::{SlotPool}::make_room	DEREF_WRITE	Local	crates/lance-graph-thought-git/src/slots.rs	10560	10598
+lance_graph_thought_git::slots::{SlotPool}::make_room	DEREF_WRITE	Local	crates/lance-graph-thought-git/src/slots.rs	10616	10650
+lance_graph_thought_git::slots::{SlotPool}::make_room	ASSERT	BoundsCheck	crates/lance-graph-thought-git/src/slots.rs	10825	10840
+lance_graph_thought_git::slots::{SlotPool}::make_room	DEREF_WRITE	Local	crates/lance-graph-thought-git/src/slots.rs	10915	10939
+lance_graph_thought_git::slots::{SlotPool}::reparent	DEREF_WRITE	Local	crates/lance-graph-thought-git/src/slots.rs	12009	12022
+lance_graph_thought_git::slots::{SlotPool}::release	ASSERT	BoundsCheck	crates/lance-graph-thought-git/src/slots.rs	12101	12113
+lance_graph_thought_git::slots::{SlotPool}::release	DEREF_WRITE	Arg	crates/lance-graph-thought-git/src/slots.rs	12101	12120
+lance_graph_thought_git::slots::{SlotPool}::release	ASSERT	BoundsCheck	crates/lance-graph-thought-git/src/slots.rs	12152	12171
+lance_graph_thought_git::slots::{SlotPool}::release	ASSERT	BoundsCheck	crates/lance-graph-thought-git/src/slots.rs	12130	12149
+lance_graph_thought_git::slots::{SlotPool}::release	DEREF_WRITE	Arg	crates/lance-graph-thought-git/src/slots.rs	12130	12187
+lance_graph_thought_git::slots::{SlotPool}::handle	ASSERT	Overflow:Add	crates/lance-graph-thought-git/src/slots.rs	12590	12595
+lance_graph_thought_git::spaces::SLOTS	ASSERT	DivisionByZero	crates/lance-graph-thought-git/src/spaces.rs	2754	2764
+lance_graph_thought_git::spaces::TABLE_ROWS	ASSERT	Overflow:Shl	crates/lance-graph-thought-git/src/spaces.rs	2939	2946
+lance_graph_thought_git::spaces::KEY_SLOT	ASSERT	Overflow:Shl	crates/lance-graph-thought-git/src/spaces.rs	3036	3042
+lance_graph_thought_git::spaces::{RowDelta}::between	ASSERT	Overflow:Mul	crates/lance-graph-thought-git/src/spaces.rs	5378	5386
+lance_graph_thought_git::spaces::{RowDelta}::between	ASSERT	Overflow:Add	crates/lance-graph-thought-git/src/spaces.rs	5378	5390
+lance_graph_thought_git::spaces::{RowDelta}::between	ASSERT	BoundsCheck	crates/lance-graph-thought-git/src/spaces.rs	5373	5391
+lance_graph_thought_git::spaces::{RowDelta}::between	ASSERT	Overflow:Mul	crates/lance-graph-thought-git/src/spaces.rs	5398	5406
+lance_graph_thought_git::spaces::{RowDelta}::between	ASSERT	Overflow:Add	crates/lance-graph-thought-git/src/spaces.rs	5398	5410
+lance_graph_thought_git::spaces::{RowDelta}::between	ASSERT	BoundsCheck	crates/lance-graph-thought-git/src/spaces.rs	5394	5411
+lance_graph_thought_git::spaces::{RowDelta}::between	DEREF_WRITE	Local	crates/lance-graph-thought-git/src/spaces.rs	5368	5411
+lance_graph_thought_git::spaces::{RowDelta}::between	ASSERT	Overflow:Shl	crates/lance-graph-thought-git/src/spaces.rs	5505	5511
+lance_graph_thought_git::spaces::{RowDelta}::apply	ASSERT	Overflow:Shl	crates/lance-graph-thought-git/src/spaces.rs	5835	5843
+lance_graph_thought_git::spaces::{RowDelta}::apply	ASSERT	BoundsCheck	crates/lance-graph-thought-git/src/spaces.rs	5927	5943
+lance_graph_thought_git::spaces::{RowDelta}::apply	ASSERT	Overflow:Mul	crates/lance-graph-thought-git/src/spaces.rs	5910	5918
+lance_graph_thought_git::spaces::{RowDelta}::apply	ASSERT	Overflow:Add	crates/lance-graph-thought-git/src/spaces.rs	5910	5922
+lance_graph_thought_git::spaces::{RowDelta}::apply	ASSERT	BoundsCheck	crates/lance-graph-thought-git/src/spaces.rs	5906	5923
+lance_graph_thought_git::spaces::{RowDelta}::apply	ASSERT	Overflow:Add	crates/lance-graph-thought-git/src/spaces.rs	5979	5985
+lance_graph_thought_git::spaces::{RowDelta}::restrict	ASSERT	Overflow:Shl	crates/lance-graph-thought-git/src/spaces.rs	6281	6289
+lance_graph_thought_git::spaces::{RowDelta}::restrict	ASSERT	Overflow:Shl	crates/lance-graph-thought-git/src/spaces.rs	6323	6331
+lance_graph_thought_git::spaces::{RowDelta}::restrict	ASSERT	Overflow:Shl	crates/lance-graph-thought-git/src/spaces.rs	6368	6374
+lance_graph_thought_git::spaces::{RowDelta}::restrict	ASSERT	Overflow:Add	crates/lance-graph-thought-git/src/spaces.rs	6457	6463
+lance_graph_thought_git::spaces::{RowDelta}::stored_bytes	ASSERT	Overflow:Mul	crates/lance-graph-thought-git/src/spaces.rs	6636	6659
+lance_graph_thought_git::spaces::{ThoughtRow<'t>}::slot	ASSERT	Overflow:Shl	crates/lance-graph-thought-git/src/spaces.rs	8195	8206
+lance_graph_thought_git::spaces::{ThoughtRow<'t>}::slot	ASSERT	Overflow:Sub	crates/lance-graph-thought-git/src/spaces.rs	8194	8211
+lance_graph_thought_git::spaces::{ThoughtRow<'t>}::copy_to	DEREF_WRITE	Local	crates/lance-graph-thought-git/src/spaces.rs	8614	8624
+lance_graph_thought_git::spaces::{ThoughtTables<'a>}::place	DEREF_WRITE	Local	crates/lance-graph-thought-git/src/spaces.rs	13866	13897
+lance_graph_thought_git::spaces::{ThoughtTables<'a>}::place	ASSERT	BoundsCheck	crates/lance-graph-thought-git/src/spaces.rs	14373	14415
+lance_graph_thought_git::spaces::{ThoughtTables<'a>}::place	DEREF_WRITE	Arg	crates/lance-graph-thought-git/src/spaces.rs	14373	14436
+lance_graph_thought_git::spaces::{ThoughtTables<'a>}::place	ASSERT	BoundsCheck	crates/lance-graph-thought-git/src/spaces.rs	14446	14487
+lance_graph_thought_git::spaces::{ThoughtTables<'a>}::place	DEREF_WRITE	Arg	crates/lance-graph-thought-git/src/spaces.rs	14446	14487
+lance_graph_thought_git::spaces::{ThoughtTables<'a>}::place	DEREF_WRITE	Arg	crates/lance-graph-thought-git/src/spaces.rs	14446	14487
+lance_graph_thought_git::spaces::{ThoughtTables<'a>}::place	ASSERT	Overflow:Shl	crates/lance-graph-thought-git/src/spaces.rs	14044	14055
+lance_graph_thought_git::spaces::{ThoughtTables<'a>}::place	ASSERT	BoundsCheck	crates/lance-graph-thought-git/src/spaces.rs	14161	14169
+lance_graph_thought_git::spaces::{ThoughtTables<'a>}::place	ASSERT	BoundsCheck	crates/lance-graph-thought-git/src/spaces.rs	14267	14275
+lance_graph_thought_git::spaces::{ThoughtTables<'a>}::place	DEREF_WRITE	Local	crates/lance-graph-thought-git/src/spaces.rs	14267	14291
+lance_graph_thought_git::spaces::{ThoughtTables<'a>}::place	ASSERT	BoundsCheck	crates/lance-graph-thought-git/src/spaces.rs	14373	14415
+lance_graph_thought_git::spaces::{ThoughtTables<'a>}::place	DEREF_WRITE	Arg	crates/lance-graph-thought-git/src/spaces.rs	14373	14436
+lance_graph_thought_git::spaces::{ThoughtTables<'a>}::place	ASSERT	BoundsCheck	crates/lance-graph-thought-git/src/spaces.rs	14446	14487
+lance_graph_thought_git::spaces::{ThoughtTables<'a>}::place	DEREF_WRITE	Arg	crates/lance-graph-thought-git/src/spaces.rs	14446	14487
+lance_graph_thought_git::spaces::{ThoughtTables<'a>}::place	DEREF_WRITE	Arg	crates/lance-graph-thought-git/src/spaces.rs	14446	14487
+lance_graph_thought_git::spaces::{ThoughtTables<'a>}::base_row	ASSERT	BoundsCheck	crates/lance-graph-thought-git/src/spaces.rs	15756	15787
+lance_graph_thought_git::spaces::{ThoughtTables<'a>}::allowed	ASSERT	Overflow:Shl	crates/lance-graph-thought-git/src/spaces.rs	15975	15981
+lance_graph_thought_git::spaces::{ThoughtTables<'a>}::view	ASSERT	BoundsCheck	crates/lance-graph-thought-git/src/spaces.rs	21358	21389
+lance_graph_thought_git::spaces::{ThoughtTables<'a>}::changed_lanes	ASSERT	Overflow:Shl	crates/lance-graph-thought-git/src/spaces.rs	22527	22533
+lance_graph_thought_git::spaces::{ThoughtTables<'a>}::discard	ASSERT	BoundsCheck	crates/lance-graph-thought-git/src/spaces.rs	24550	24592
+lance_graph_thought_git::spaces::{ThoughtTables<'a>}::discard	DEREF_WRITE	Arg	crates/lance-graph-thought-git/src/spaces.rs	24550	24599
+lance_graph_thought_git::spaces::{ThoughtTables<'a>}::discard	ASSERT	BoundsCheck	crates/lance-graph-thought-git/src/spaces.rs	24609	24650
+lance_graph_thought_git::spaces::{ThoughtTables<'a>}::discard	DEREF_WRITE	Arg	crates/lance-graph-thought-git/src/spaces.rs	24609	24650
+lance_graph_thought_git::spaces::{ThoughtTables<'a>}::discard	DEREF_WRITE	Arg	crates/lance-graph-thought-git/src/spaces.rs	24609	24650
+lance_graph_thought_git::spaces::{ThoughtTables<'a>}::discard	DEREF_WRITE	Local	crates/lance-graph-thought-git/src/spaces.rs	25031	25067
+lance_graph_thought_git::spaces::{ThoughtTables<'a>}::discard	ASSERT	BoundsCheck	crates/lance-graph-thought-git/src/spaces.rs	25129	25146
+lance_graph_thought_git::spaces::{ThoughtTables<'a>}::discard	DEREF_WRITE	Local	crates/lance-graph-thought-git/src/spaces.rs	25129	25153
+lance_graph_thought_git::spaces::{ThoughtTables<'a>}::rebase	ASSERT	Overflow:Shl	crates/lance-graph-thought-git/src/spaces.rs	30037	30052
+lance_graph_thought_git::spaces::{ThoughtTables<'a>}::write_parallel	ASSERT	BoundsCheck	crates/lance-graph-thought-git/src/spaces.rs	31739	31761
+lance_graph_thought_git::spaces::{ThoughtTables<'a>}::write_parallel	ASSERT	BoundsCheck	crates/lance-graph-thought-git/src/spaces.rs	32111	32125
+lance_graph_thought_git::spaces::reads::word	ASSERT	Overflow:Shl	crates/lance-graph-thought-git/src/spaces/reads.rs	6494	6508
+lance_graph_thought_git::spaces::reads::word	ASSERT	Overflow:Sub	crates/lance-graph-thought-git/src/spaces/reads.rs	6493	6513
+lance_graph_thought_git::spaces::{ThoughtRow<'t>}::slot::{impl FnOnce<(&'_4 &'_5 RowDelta,)> for lance_graph_thought_git::spaces::{ThoughtRow<'t>}::slot::{closure}<'t, '_1, '_2, '_3>}::call_once	ASSERT	Overflow:Shr	crates/lance-graph-thought-git/src/spaces.rs	7970	7989
+lance_graph_thought_git::spaces::paged::{PagedDeltas}::insert	DEREF_WRITE	Local	crates/lance-graph-thought-git/src/spaces/paged.rs	4855	4977
+lance_graph_thought_git::spaces::paged::{PagedDeltas}::insert	DEREF_WRITE	Local	crates/lance-graph-thought-git/src/spaces/paged.rs	4855	4977
+lance_graph_thought_git::spaces::{ThoughtTables<'a>}::written_by::{impl FnMut<(u64, (usize, &'_1 Table))> for lance_graph_thought_git::spaces::{ThoughtTables<'a>}::written_by::{closure#1}<'a>}::call_mut	ASSERT	Overflow:Shl	crates/lance-graph-thought-git/src/spaces.rs	23315	23321
+lance_graph_thought_git::spaces::{ThoughtTables<'a>}::discard::{impl FnMut<(&'_2 mut RowDelta,)> for lance_graph_thought_git::spaces::{ThoughtTables<'a>}::discard::{closure}<'a, '_1>}::call_mut	DEREF_WRITE	Local	crates/lance-graph-thought-git/src/spaces.rs	24850	24852
+lance_graph_thought_git::spaces::{ThoughtTables<'a>}::discard::{impl FnMut<(&'_2 mut RowDelta,)> for lance_graph_thought_git::spaces::{ThoughtTables<'a>}::discard::{closure}<'a, '_1>}::call_mut	DEREF_WRITE	Local	crates/lance-graph-thought-git/src/spaces.rs	24850	24852
+lance_graph_thought_git::spaces::paged::{Level<T>}::iter::{impl FnMut<(usize,)> for lance_graph_thought_git::spaces::paged::{Level<T>}::iter::{closure}<'_0, T>}::call_mut	ASSERT	BoundsCheck	crates/lance-graph-thought-git/src/spaces/paged.rs	3568	3583
+lance_graph_thought_git::spaces::paged::{PagedDeltas}::iter::{closure}::{impl FnMut<((u8, &'_0 RowDelta),)> for lance_graph_thought_git::spaces::paged::{PagedDeltas}::iter::{closure}::{closure}}::call_mut	ASSERT	Overflow:Shl	crates/lance-graph-thought-git/src/spaces/paged.rs	5565	5582
+lance_graph_thought_git::spaces::{ThoughtTables<'a>}::write_parallel::{impl FnOnce<(&'_10 Scope<'_10, '_11>,)> for lance_graph_thought_git::spaces::{ThoughtTables<'a>}::write_parallel::{closure#2}<'a, '_1, '_2, '_3, '_4, '_5, '_6, '_7, '_8, '_9>}::call_once	ASSERT	BoundsCheck	crates/lance-graph-thought-git/src/spaces.rs	32299	32310
+lance_graph_thought_git::spaces::{ThoughtTables<'a>}::write_parallel::{impl FnOnce<(&'_10 Scope<'_10, '_11>,)> for lance_graph_thought_git::spaces::{ThoughtTables<'a>}::write_parallel::{closure#2}<'a, '_1, '_2, '_3, '_4, '_5, '_6, '_7, '_8, '_9>}::call_once	ASSERT	BoundsCheck	crates/lance-graph-thought-git/src/spaces.rs	32350	32381
+lance_graph_thought_git::spaces::branch::{ThoughtTables<'a>}::rebase_onto	ASSERT	DivisionByZero	crates/lance-graph-thought-git/src/spaces/branch.rs	3409	3424
+lance_graph_thought_git::spaces::branch::{ThoughtTables<'a>}::rebase_onto	ASSERT	RemainderByZero	crates/lance-graph-thought-git/src/spaces/branch.rs	3426	3432
+lance_graph_thought_git::spaces::branch::{ThoughtTables<'a>}::rebase_onto	ASSERT	Overflow:Shr	crates/lance-graph-thought-git/src/spaces/branch.rs	3454	3474
+lance_graph_thought_git::spaces::branch::{ThoughtTables<'a>}::rebase_onto	ASSERT	Overflow:Shl	crates/lance-graph-thought-git/src/spaces/branch.rs	3569	3575
+lance_graph_thought_git::spaces::branch::{ThoughtTables<'a>}::rebase_onto	DEREF_WRITE	Local	crates/lance-graph-thought-git/src/spaces/branch.rs	3550	3575
+lance_graph_thought_git::spaces::paged::{Level<T>}::has	ASSERT	DivisionByZero	crates/lance-graph-thought-git/src/spaces/paged.rs	1362	1381
+lance_graph_thought_git::spaces::paged::{Level<T>}::has	ASSERT	BoundsCheck	crates/lance-graph-thought-git/src/spaces/paged.rs	1349	1382
+lance_graph_thought_git::spaces::paged::{Level<T>}::has	ASSERT	RemainderByZero	crates/lance-graph-thought-git/src/spaces/paged.rs	1386	1394
+lance_graph_thought_git::spaces::paged::{Level<T>}::has	ASSERT	Overflow:Shr	crates/lance-graph-thought-git/src/spaces/paged.rs	1349	1394
+lance_graph_thought_git::spaces::paged::{Level<T>}::rank	ASSERT	DivisionByZero	crates/lance-graph-thought-git/src/spaces/paged.rs	1540	1559
+lance_graph_thought_git::spaces::paged::{Level<T>}::rank	ASSERT	RemainderByZero	crates/lance-graph-thought-git/src/spaces/paged.rs	1571	1577
+lance_graph_thought_git::spaces::paged::{Level<T>}::rank	ASSERT	BoundsCheck	crates/lance-graph-thought-git/src/spaces/paged.rs	1680	1695
+lance_graph_thought_git::spaces::paged::{Level<T>}::rank	ASSERT	Overflow:Shl	crates/lance-graph-thought-git/src/spaces/paged.rs	1699	1710
+lance_graph_thought_git::spaces::paged::{Level<T>}::rank	ASSERT	Overflow:Sub	crates/lance-graph-thought-git/src/spaces/paged.rs	1698	1715
+lance_graph_thought_git::spaces::paged::{Level<T>}::rank	ASSERT	Overflow:Add	crates/lance-graph-thought-git/src/spaces/paged.rs	1670	1730
+lance_graph_thought_git::spaces::paged::{Level<T>}::claim	ASSERT	RemainderByZero	crates/lance-graph-thought-git/src/spaces/paged.rs	2341	2349
+lance_graph_thought_git::spaces::paged::{Level<T>}::claim	ASSERT	Overflow:Shl	crates/lance-graph-thought-git/src/spaces/paged.rs	2336	2349
+lance_graph_thought_git::spaces::paged::{Level<T>}::claim	ASSERT	DivisionByZero	crates/lance-graph-thought-git/src/spaces/paged.rs	2312	2331
+lance_graph_thought_git::spaces::paged::{Level<T>}::claim	ASSERT	BoundsCheck	crates/lance-graph-thought-git/src/spaces/paged.rs	2299	2332
+lance_graph_thought_git::spaces::paged::{Level<T>}::claim	DEREF_WRITE	Arg	crates/lance-graph-thought-git/src/spaces/paged.rs	2299	2349
+lance_graph_thought_git::spaces::paged::{Level<T>}::release	ASSERT	RemainderByZero	crates/lance-graph-thought-git/src/spaces/paged.rs	2640	2648
+lance_graph_thought_git::spaces::paged::{Level<T>}::release	ASSERT	Overflow:Shl	crates/lance-graph-thought-git/src/spaces/paged.rs	2634	2649
+lance_graph_thought_git::spaces::paged::{Level<T>}::release	ASSERT	DivisionByZero	crates/lance-graph-thought-git/src/spaces/paged.rs	2609	2628
+lance_graph_thought_git::spaces::paged::{Level<T>}::release	ASSERT	BoundsCheck	crates/lance-graph-thought-git/src/spaces/paged.rs	2596	2629
+lance_graph_thought_git::spaces::paged::{Level<T>}::release	DEREF_WRITE	Arg	crates/lance-graph-thought-git/src/spaces/paged.rs	2596	2649
+lance_graph_thought_git::spaces::paged::{Level<T>}::retain	DEREF_WRITE	Local	crates/lance-graph-thought-git/src/spaces/paged.rs	3029	3038
+lance_graph_thought_git::spaces::reads::{ThoughtTables<'a>}::diff	ASSERT	RemainderByZero	crates/lance-graph-thought-git/src/spaces/reads.rs	4655	4665
+lance_graph_thought_git::spaces::reads::{ThoughtTables<'a>}::diff	ASSERT	Overflow:Shl	crates/lance-graph-thought-git/src/spaces/reads.rs	4647	4665
+lance_graph_thought_git::spaces::reads::{ThoughtTables<'a>}::diff	ASSERT	DivisionByZero	crates/lance-graph-thought-git/src/spaces/reads.rs	4623	4633
+lance_graph_thought_git::spaces::reads::{ThoughtTables<'a>}::diff	DEREF_WRITE	Local	crates/lance-graph-thought-git/src/spaces/reads.rs	4617	4665
+lance_graph_thought_git::spaces::paged::{Level<T>}::iter::{closure}::{closure}::{impl FnOnce<()> for lance_graph_thought_git::spaces::paged::{Level<T>}::iter::{closure}::{closure}::{closure}<'_0, '_1, T>}::call_once	ASSERT	Overflow:Sub	crates/lance-graph-thought-git/src/spaces/paged.rs	3752	3760
+lance_graph_thought_git::spaces::paged::{Level<T>}::iter::{closure}::{closure}::{impl FnOnce<()> for lance_graph_thought_git::spaces::paged::{Level<T>}::iter::{closure}::{closure}::{closure}<'_0, '_1, T>}::call_once	DEREF_WRITE	Arg	crates/lance-graph-thought-git/src/spaces/paged.rs	3744	3760
+lance_graph_thought_git::spaces::paged::{Level<T>}::iter::{closure}::{closure}::{impl FnOnce<()> for lance_graph_thought_git::spaces::paged::{Level<T>}::iter::{closure}::{closure}::{closure}<'_0, '_1, T>}::call_once	ASSERT	Overflow:Mul	crates/lance-graph-thought-git/src/spaces/paged.rs	3783	3789
+lance_graph_thought_git::spaces::paged::{Level<T>}::iter::{closure}::{closure}::{impl FnOnce<()> for lance_graph_thought_git::spaces::paged::{Level<T>}::iter::{closure}::{closure}::{closure}<'_0, '_1, T>}::call_once	ASSERT	Overflow:Add	crates/lance-graph-thought-git/src/spaces/paged.rs	3782	3794
+lance_graph_thought_git::spaces::{ThoughtTables<'a>}::write_parallel::{closure#2}::{impl FnOnce<()> for lance_graph_thought_git::spaces::{ThoughtTables<'a>}::write_parallel::{closure#2}::{closure}<'a, '_1, '_2, '_3, '_4, '_5, '_6>}::call_once	ASSERT	BoundsCheck	crates/lance-graph-thought-git/src/spaces.rs	32764	32790
+lance_graph_thought_git::spaces::branch::{ThoughtTables<'a>}::rebase_onto::{impl FnMut<(u32,)> for lance_graph_thought_git::spaces::branch::{ThoughtTables<'a>}::rebase_onto::{closure}<'a, '_1, '_2, '_3, '_4, T1>[for<'_0_1, '_1_1 where '_1_1: '_0_1> TraitClause0<'_, '_>]}::call_mut	ASSERT	BoundsCheck	crates/lance-graph-thought-git/src/spaces/branch.rs	2684	2702
+lance_graph_thought_git::spaces::paged::{Level<T>}::retain::{impl FnMut<(&'_4 mut T,)> for lance_graph_thought_git::spaces::paged::{Level<T>}::retain::{closure}<'_0, '_1, '_2, '_3, T, T1>[for<'_0_1 where T: '_0_1> TraitClause0<'_>]}::call_mut	ASSERT	BoundsCheck	crates/lance-graph-thought-git/src/spaces/paged.rs	3171	3177
+lance_graph_thought_git::spaces::paged::{Level<T>}::retain::{impl FnMut<(&'_4 mut T,)> for lance_graph_thought_git::spaces::paged::{Level<T>}::retain::{closure}<'_0, '_1, '_2, '_3, T, T1>[for<'_0_1 where T: '_0_1> TraitClause0<'_>]}::call_mut	ASSERT	Overflow:Add	crates/lance-graph-thought-git/src/spaces/paged.rs	3191	3197
+lance_graph_thought_git::spaces::paged::{Level<T>}::retain::{impl FnMut<(&'_4 mut T,)> for lance_graph_thought_git::spaces::paged::{Level<T>}::retain::{closure}<'_0, '_1, '_2, '_3, T, T1>[for<'_0_1 where T: '_0_1> TraitClause0<'_>]}::call_mut	DEREF_WRITE	Arg	crates/lance-graph-thought-git/src/spaces/paged.rs	3191	3197
+lance_graph_thought_git::spaces::paged::{Level<T>}::retain::{impl FnMut<(&'_4 mut T,)> for lance_graph_thought_git::spaces::paged::{Level<T>}::retain::{closure}<'_0, '_1, '_2, '_3, T, T1>[for<'_0_1 where T: '_0_1> TraitClause0<'_>]}::call_mut	ASSERT	RemainderByZero	crates/lance-graph-thought-git/src/spaces/paged.rs	3308	3316
+lance_graph_thought_git::spaces::paged::{Level<T>}::retain::{impl FnMut<(&'_4 mut T,)> for lance_graph_thought_git::spaces::paged::{Level<T>}::retain::{closure}<'_0, '_1, '_2, '_3, T, T1>[for<'_0_1 where T: '_0_1> TraitClause0<'_>]}::call_mut	ASSERT	Overflow:Shl	crates/lance-graph-thought-git/src/spaces/paged.rs	3302	3317
+lance_graph_thought_git::spaces::paged::{Level<T>}::retain::{impl FnMut<(&'_4 mut T,)> for lance_graph_thought_git::spaces::paged::{Level<T>}::retain::{closure}<'_0, '_1, '_2, '_3, T, T1>[for<'_0_1 where T: '_0_1> TraitClause0<'_>]}::call_mut	ASSERT	DivisionByZero	crates/lance-graph-thought-git/src/spaces/paged.rs	3277	3296
+lance_graph_thought_git::spaces::paged::{Level<T>}::retain::{impl FnMut<(&'_4 mut T,)> for lance_graph_thought_git::spaces::paged::{Level<T>}::retain::{closure}<'_0, '_1, '_2, '_3, T, T1>[for<'_0_1 where T: '_0_1> TraitClause0<'_>]}::call_mut	ASSERT	BoundsCheck	crates/lance-graph-thought-git/src/spaces/paged.rs	3269	3297
+lance_graph_thought_git::spaces::paged::{Level<T>}::retain::{impl FnMut<(&'_4 mut T,)> for lance_graph_thought_git::spaces::paged::{Level<T>}::retain::{closure}<'_0, '_1, '_2, '_3, T, T1>[for<'_0_1 where T: '_0_1> TraitClause0<'_>]}::call_mut	DEREF_WRITE	Arg	crates/lance-graph-thought-git/src/spaces/paged.rs	3269	3317
+lance_graph_thought_git::spaces::branch::{ThoughtTables<'a>}::rebase_onto::{closure#1}::{impl FnOnce<(u32,)> for lance_graph_thought_git::spaces::branch::{ThoughtTables<'a>}::rebase_onto::{closure#1}::{closure}<'a, '_1, T1>[for<'_0_1, '_1_1 where '_1_1: '_0_1> TraitClause0<'_, '_>]}::call_once	ASSERT	DivisionByZero	crates/lance-graph-thought-git/src/spaces/branch.rs	3846	3861
+lance_graph_thought_git::spaces::branch::{ThoughtTables<'a>}::rebase_onto::{closure#1}::{impl FnOnce<(u32,)> for lance_graph_thought_git::spaces::branch::{ThoughtTables<'a>}::rebase_onto::{closure#1}::{closure}<'a, '_1, T1>[for<'_0_1, '_1_1 where '_1_1: '_0_1> TraitClause0<'_, '_>]}::call_once	ASSERT	RemainderByZero	crates/lance-graph-thought-git/src/spaces/branch.rs	3866	3874
+lance_graph_thought_git::spaces::branch::{ThoughtTables<'a>}::rebase_onto::{closure#1}::{impl FnOnce<(u32,)> for lance_graph_thought_git::spaces::branch::{ThoughtTables<'a>}::rebase_onto::{closure#1}::{closure}<'a, '_1, T1>[for<'_0_1, '_1_1 where '_1_1: '_0_1> TraitClause0<'_, '_>]}::call_once	ASSERT	Overflow:Shr	crates/lance-graph-thought-git/src/spaces/branch.rs	3833	3874
