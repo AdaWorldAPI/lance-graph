@@ -1,3 +1,8 @@
+## 2026-12-26 — Cypher planning without DataFusion, step 3: conditions on joined tables, then top-k → `.claude/plans/cypher-df-free-planning-step3-v1.md`
+
+**Status:** D-CDF-3A IMPLEMENTED: a `WHERE` or property map on any node of one hop or two, read through the edge with one new ordered predicate (`RangeI32Via`; ndarray #474). D-CDF-3B (top-k) has its open questions listed, no design.
+**Confidence:** 147 queries on four graphs against a row-at-a-time oracle and DataFusion; 24 disable runs red; no timing claimed.
+
 ## 2026-12-26 — Cypher planning without DataFusion, step 2: the real parser, two-hop counts, rows → `.claude/plans/cypher-df-free-planning-step2-v1.md`
 
 **Status:** IMPLEMENTED (D-CDF-2A..2D) after `/5plus3`. The planner reads query features from the shared parser's syntax tree; `lance-graph-cypher-quack` answers two-hop counts and rows of one population; later patterns join on the node they share. Steps 3 (filters on joined tables, top-k) and 4 (64-bit integers, dates) are separate PRs.

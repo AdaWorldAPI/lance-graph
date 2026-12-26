@@ -90,7 +90,7 @@ fn pred_lane_and_kind(pred: Pred) -> Option<(u16, LaneKind)> {
         Pred::EqU8 { lane, .. } | Pred::NeU8 { lane, .. } => (lane, LaneKind::U8),
         // The fk is this table's lane; the foreign lane is checked separately
         // (`validate`'s `Pred` arm), against the OTHER address space.
-        Pred::EqU32Via { fk, .. } => (fk, LaneKind::U32),
+        Pred::EqU32Via { fk, .. } | Pred::RangeI32Via { fk, .. } => (fk, LaneKind::U32),
         Pred::EqU32Strided { lane, .. }
         | Pred::NeU32Strided { lane, .. }
         | Pred::MatchFacetStrided { lane, .. }
@@ -514,6 +514,9 @@ pub(crate) fn validate(
                 }
                 if let Pred::EqU32Via { key, .. } = pred {
                     check_foreign_lane(foreign, key, LaneKind::U32)?;
+                }
+                if let Pred::RangeI32Via { key, .. } = pred {
+                    check_foreign_lane(foreign, key, LaneKind::I32)?;
                 }
                 match pred {
                     Pred::EqU32Strided { lane, .. } | Pred::NeU32Strided { lane, .. } => {
@@ -964,6 +967,13 @@ fn eval_pred(planes: &Planes<'_>, foreign: &Foreign<'_>, pred: Pred, row: usize)
             let idx = u32_at(fk) as usize;
             match foreign.lanes[usize::from(key)] {
                 LaneRef::U32(f) => f.get(idx).is_some_and(|&x| x == v),
+                _ => false,
+            }
+        }
+        Pred::RangeI32Via { fk, key, lo, hi } => {
+            let idx = u32_at(fk) as usize;
+            match foreign.lanes[usize::from(key)] {
+                LaneRef::I32(f) => f.get(idx).is_some_and(|x| (lo..=hi).contains(x)),
                 _ => false,
             }
         }

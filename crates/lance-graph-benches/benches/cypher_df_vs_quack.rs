@@ -48,7 +48,7 @@ use futures::TryStreamExt;
 use lance::dataset::{Dataset, WriteMode, WriteParams};
 use lance_graph::{CypherQuery, GraphConfig};
 use lance_graph_cypher_quack::{
-    compile, Answer, Binding, Compiled, EdgeTable, Kind, NodeTable, On, Refusal, TableLanes,
+    compile, Answer, Binding, Compiled, EdgeTable, Kind, NodeTable, On, TableLanes,
 };
 use lance_graph_mask_risc::LaneRef;
 use lance_graph_quack::Col;
@@ -515,10 +515,7 @@ fn angles(c: &mut Criterion) {
     let df_hop_filter = CypherQuery::new(HOP_SRC_FILTER)
         .unwrap()
         .with_config(df_config());
-    match compile(HOP_SRC_FILTER, &HashMap::new(), &bind) {
-        Err(Refusal::Gap(_)) => {}
-        other => panic!("hop with a WHERE: expected a Gap refusal, got {other:?}"),
-    }
+    let q_hop_filter = quack_compile(HOP_SRC_FILTER, &bind);
     let df_filter = CypherQuery::new(FILTER).unwrap().with_config(df_config());
 
     for n in [100usize, 10_000, 1_000_000] {
@@ -590,6 +587,7 @@ fn angles(c: &mut Criterion) {
             datafusion(&rt, &df_hop_filter, &input, true) as u64,
             hop_filter_want
         );
+        assert_eq!(quack_execute(&q_hop_filter, &input) as u64, hop_filter_want);
         assert_eq!(
             p_csr
                 .count(&world, &edges, &csr, hop_range(by_age.gt(50)))
@@ -620,6 +618,9 @@ fn angles(c: &mut Criterion) {
         });
         g.bench_function(BenchmarkId::new("hop_src_filter/datafusion", n), |b| {
             b.iter(|| black_box(datafusion(&rt, &df_hop_filter, &input, true)))
+        });
+        g.bench_function(BenchmarkId::new("hop_src_filter/quack_execute", n), |b| {
+            b.iter(|| black_box(quack_execute(&q_hop_filter, &input)))
         });
         g.bench_function(BenchmarkId::new("hop_src_filter/order_index", n), |b| {
             b.iter(|| {

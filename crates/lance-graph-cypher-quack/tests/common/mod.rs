@@ -430,12 +430,12 @@ pub const SHARED_NODE_CASES: &[(&str, Oracle, bool)] = &[
     (
         "MATCH (a:Person) MATCH (a {age: 50})-[:KNOWS]->(b:Person) RETURN count(*)",
         |g| Some(ages_at(g, &g.src, 50)),
-        false,
+        true,
     ),
     (
         "MATCH (b:Person) MATCH (a:Person)-[:KNOWS]->(b {age: 50}) RETURN count(*)",
         |g| Some(ages_at(g, &g.dst, 50)),
-        false,
+        true,
     ),
     // nothing shared: a cross product
     (
@@ -476,4 +476,103 @@ pub const SHARED_NODE_CASES: &[(&str, Oracle, bool)] = &[
 fn ages_at(g: &Graph, of: &[u32], age: i32) -> i64 {
     let hit = of.iter().filter(|&&r| g.age_of(r as usize) == Some(age));
     hit.count() as i64
+}
+
+/// A condition on one node (`$`), and whether it is TRUE for a node with this
+/// age and id. `None` is a missing age: a comparison with it is unknown, and
+/// so is its `NOT`.
+pub type NodePredicate = (&'static str, fn(Option<i32>, u32) -> bool);
+
+pub const NODE_PREDICATES: &[NodePredicate] = &[
+    ("$.age > 50", |a, _| a.is_some_and(|a| a > 50)),
+    ("$.age >= 50", |a, _| a.is_some_and(|a| a >= 50)),
+    ("$.age < 50", |a, _| a.is_some_and(|a| a < 50)),
+    ("$.age <= 50", |a, _| a.is_some_and(|a| a <= 50)),
+    ("$.age = 50", |a, _| a == Some(50)),
+    ("$.age <> 50", |a, _| a.is_some_and(|a| a != 50)),
+    ("50 < $.age", |a, _| a.is_some_and(|a| a > 50)),
+    ("NOT $.age > 50", |a, _| a.is_some_and(|a| a <= 50)),
+    ("NOT $.age = 50", |a, _| a.is_some_and(|a| a != 50)),
+    ("$.age IS NULL", |a, _| a.is_none()),
+    ("NOT $.age IS NULL", |a, _| a.is_some()),
+    ("$.age IS NOT NULL", |a, _| a.is_some()),
+    ("NOT ($.age > 30 AND $.age <= 60)", |a, _| {
+        a.is_some_and(|a| a <= 30 || a > 60)
+    }),
+    ("($.age < 40 OR $.age > 60)", |a, _| {
+        a.is_some_and(|a| !(40..=60).contains(&a))
+    }),
+    ("NOT ($.age = 50 OR $.age IS NULL)", |a, _| {
+        a.is_some_and(|a| a != 50)
+    }),
+    // no value is past the end of the lane
+    ("$.age > 2147483647", |_, _| false),
+    ("$.age <> 2147483647", |a, _| a.is_some()),
+    ("$.person_id = 1", |_, id| id == 1),
+    ("$.person_id <> 1", |_, id| id != 1),
+    ("NOT $.person_id = 1", |_, id| id != 1),
+    ("($.person_id = 1 OR $.age > 50)", |a, id| {
+        id == 1 || a.is_some_and(|a| a > 50)
+    }),
+];
+
+/// Whether node `r` of `g` passes `p`; a row past the node table is no node.
+fn passes(g: &Graph, p: NodePredicate, r: u32) -> bool {
+    (r as usize) < g.n() && p.1(g.age_of(r as usize), r)
+}
+
+/// `(query, answer)` for conditions on the nodes of one hop and of two: on
+/// each node alone, and a different one on every node at once.
+pub fn filtered_hops(g: &Graph) -> Vec<(String, i64)> {
+    const ANY: NodePredicate = ("", |_, _| true);
+    let all = NODE_PREDICATES;
+    let mut out = Vec::new();
+    for (i, &p) in all.iter().enumerate() {
+        let (q, r) = (all[(i + 5) % all.len()], all[(i + 11) % all.len()]);
+        let one = "MATCH (a:Person)-[:KNOWS]->(b:Person) WHERE";
+        let cases = [(p, ANY), (ANY, p), (p, q)];
+        for (pa, pb) in cases {
+            let terms = [(pa, "a"), (pb, "b")];
+            let n = (0..g.src.len())
+                .filter(|&e| passes(g, pa, g.src[e]) && passes(g, pb, g.dst[e]))
+                .count();
+            out.push((
+                format!("{one} {} RETURN count(*)", conjunction(&terms)),
+                n as i64,
+            ));
+        }
+        let two = "MATCH (a:Person)-[:KNOWS]->(b:Person)-[:KNOWS]->(c:Person) WHERE";
+        let cases = [(p, ANY, ANY), (ANY, p, ANY), (ANY, ANY, p), (p, q, r)];
+        for (pa, pb, pc) in cases {
+            let terms = [(pa, "a"), (pb, "b"), (pc, "c")];
+            let n = pairs(g.src.len(), g.src.len(), |i, j| {
+                g.dst[i] == g.src[j]
+                    && passes(g, pa, g.src[i])
+                    && passes(g, pb, g.dst[i])
+                    && passes(g, pc, g.dst[j])
+            });
+            let q = format!("{two} {} RETURN count(*)", conjunction(&terms));
+            out.push((q, n.unwrap()));
+        }
+    }
+    return out;
+
+    fn conjunction(terms: &[(NodePredicate, &str)]) -> String {
+        let stated = terms.iter().filter(|(p, _)| !p.0.is_empty());
+        let texts: Vec<String> = stated.map(|(p, v)| p.0.replace('$', v)).collect();
+        texts.join(" AND ")
+    }
+}
+
+/// Graphs small enough for [`filtered_hops`]' loops.
+pub fn small_graphs() -> Vec<(&'static str, Graph)> {
+    vec![
+        ("dag", dag()),
+        ("parallel", parallel()),
+        (
+            "dag, ages missing",
+            dag().without_ages(|r| r == 0 || r == 2),
+        ),
+        ("hashed", hashed(150).without_ages(|r| r % 7 < 2)),
+    ]
 }

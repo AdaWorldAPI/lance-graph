@@ -6,7 +6,9 @@
 //! including its final review fix `a37b63b`: hops that do not chain, and a
 //! variable bound twice, fail closed). #1305 put it inside the upstream-owned
 //! `logical_plan.rs`; here it is a free function over the public
-//! `LogicalOperator`, so no upstream file changes. The logic is unchanged.
+//! `LogicalOperator`, so no upstream file changes. One change since: a
+//! `WHERE` is a relation between nodes only if one of its `AND` terms is
+//! (#1305 took the whole predicate).
 //!
 //! **Why it is revived.** `cypher-mask-lowering-v2` §12 harvested only
 //! #1305's measurements, because v2 refuses every path count after a hop.
@@ -154,13 +156,10 @@ impl PatternShape {
         loop {
             match op {
                 LogicalOperator::Filter { input, predicate } => {
-                    let mut vars = Vec::new();
-                    collect_bool_vars(predicate, &mut vars);
-                    vars.sort_unstable();
-                    vars.dedup();
-                    if vars.len() >= 2 {
-                        shape.cross_variable_filter = true;
-                    }
+                    // `a.x > 1 AND b.y < 2` is a filter on each of two
+                    // nodes, not a relation between them.
+                    shape.cross_variable_filter |=
+                        terms(predicate).iter().any(|t| variables(t).len() >= 2);
                     op = input;
                 }
                 LogicalOperator::Expand {
@@ -207,6 +206,23 @@ impl PatternShape {
             }
         }
     }
+}
+
+/// The `AND` terms of a predicate, each of which must hold.
+pub(crate) fn terms(e: &BooleanExpression) -> Vec<&BooleanExpression> {
+    match e {
+        BooleanExpression::And(l, r) => [terms(l), terms(r)].concat(),
+        term => vec![term],
+    }
+}
+
+/// The variables a predicate reads, each once.
+pub(crate) fn variables(e: &BooleanExpression) -> Vec<&str> {
+    let mut vars = Vec::new();
+    collect_bool_vars(e, &mut vars);
+    vars.sort_unstable();
+    vars.dedup();
+    vars
 }
 
 fn collect_value_vars<'a>(v: &'a ValueExpression, out: &mut Vec<&'a str>) {
@@ -379,6 +395,15 @@ mod tests {
         assert_eq!(
             semantics("MATCH (n:Person) RETURN n.name"),
             Demand::TerminalSet
+        );
+        // Nor is one term per variable; one term over two is.
+        assert_eq!(
+            two_hop("WHERE a.age > 30 AND c.age < 9 RETURN count(DISTINCT c) AS n"),
+            Demand::TerminalSet
+        );
+        assert_eq!(
+            two_hop("WHERE a.age > 30 OR c.age < 9 RETURN count(DISTINCT c) AS n"),
+            Demand::Bindings
         );
         // A single-variable WHERE after a hop is not a cross-variable filter.
         assert_eq!(

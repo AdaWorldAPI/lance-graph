@@ -1,4 +1,11 @@
-## 2026-12-26 — Cypher without DataFusion: two-hop counts, rows, planner features from the parser (in PR)
+## 2026-12-26 — Cypher without DataFusion: conditions on the nodes of a hop (in PR)
+
+### Current Contract Inventory — net delta
+
+- `lance_graph_mask_risc::Pred::RangeI32Via { fk, key, lo, hi }` and `lance_graph_quack::Filter::RangeI32Via` / `Filter::range_i32_via` (new): `lo <= foreign.lanes[key][fk[i]] <= hi`. Needs `ndarray::simd::range_i32_via_to_mask` (ndarray #474).
+- `lance_graph_cypher_quack`: a `WHERE` or node property map after a hop is answered; `TableLanes` of a node table must hold lanes of exactly `n_rows`.
+
+## 2026-12-26 — Cypher without DataFusion: two-hop counts, rows, planner features from the parser (merged #2509)
 
 ### Current Contract Inventory — net delta
 

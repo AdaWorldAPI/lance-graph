@@ -63,10 +63,20 @@ Current gaps (each is a primitive gap, not a seam bug):
   rule is legal for count/sum, illegal for count-distinct across factors);
 - **rows after a hop**, and `DISTINCT` / `ORDER BY` / `SKIP` / `LIMIT` over
   rows;
-- **WHERE with a hop** — ordered compare through an fk (only `EqU32Via`
-  exists); a node-table `Keep` fed to the edge `Semijoin` is the forbidden
-  two-program shape;
+- **a term about two nodes after a hop** (`a.age < b.age`, `a.x > 1 OR
+  b.y > 1`) — demand is `Bindings`;
+- **an ordered compare on a `u32` property**;
 - **variable length** — hop chain over a computed frontier.
+
+### A condition after a hop is read through the edge
+
+Each `AND` term of a `WHERE`, and each property map on a node, must be about
+one node. It is evaluated in the pass over the edge table, through the endpoint
+column: `RangeI32Via` / `EqU32Via` for the value, a `Semijoin` with the
+property's resident validity plane for `null`. No mask over the nodes is built,
+so the forbidden `Keep` → `Semijoin` never arises. `NOT` picks the terms that
+are FALSE (`reached(.., want: false)`); complementing would keep the unknown
+rows.
 
 ### One path, one bound node
 

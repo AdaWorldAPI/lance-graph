@@ -36,9 +36,13 @@
 //!
 //! Semantics are WALK, as in DataFusion: one hop counts edge rows, so
 //! parallel edges and self-loops each count, and one edge may serve both of
-//! two hops. A hop with a `WHERE`, a third hop, variable length and every
-//! other shape refuse with the named reason (the gaps are listed on
-//! [`Refusal`]).
+//! two hops. A third hop, variable length and every other shape refuse with
+//! the named reason (the gaps are listed on [`Refusal`]).
+//!
+//! A `WHERE`, or a property map on a node (`(a {age: 50})`), filters any of
+//! them. After a hop each `AND` term must be about one node: it is read
+//! through the edge's endpoint, in the pass over the edge table
+//! ([`Filter::range_i32_via`]), so no mask over the nodes is built for it.
 //!
 //! # Missing properties
 //!
@@ -76,7 +80,7 @@ use lance_graph_mask_risc::{
     Scratch, Value,
 };
 use lance_graph_quack::{
-    lower, Agg, Cmp, Col, Filter, ForeignPlane as FP, GroupAddr, GroupAgg, Mask, Query,
+    lower, Agg, Cmp, Col, Filter, ForeignLane, ForeignPlane as FP, GroupAddr, GroupAgg, Mask, Query,
 };
 
 pub use demand::{classify, Demand};
@@ -214,9 +218,7 @@ pub enum Refusal {
     /// A shape this lowering does not (yet) recognise.
     Shape(String),
     /// A known gap. The current ones:
-    /// - `WHERE` with a hop: ordered compare through an fk (only
-    ///   `EqU32Via` exists), and a node-table `Keep` mask fed to the edge
-    ///   table's `Semijoin` is the forbidden two-program shape;
+    /// - an ordered compare on a `u32` property;
     /// - three or more hops: the walk count needs a foreign-value sum;
     /// - rows after a hop: only a node table's rows are answered;
     /// - variable length: a hop chain over a computed frontier.
@@ -357,33 +359,23 @@ pub fn lower_plan(plan: &LogicalOperator, bind: &Binding) -> Result<Compiled, Re
     };
     let agg = aggregate(item)?;
 
-    match input {
-        LogicalOperator::ScanByLabel { .. } | LogicalOperator::Filter { .. } => {
-            let (var, label, pred) = single_population(input)?;
-            let table = bind
-                .node(label)
-                .ok_or_else(|| Refusal::Unbound(format!("label {label}")))?;
-            let (agg, result, over) = node_agg(&agg, var, table)?;
-            finish(
-                Query {
-                    filter: node_filter(pred, over, var, table)?,
-                    agg,
-                },
-                On::Nodes(table.label.clone()),
-                result,
-                demand,
-            )
-        }
-        LogicalOperator::Expand { .. } => hops(input, &agg, bind, demand),
-        LogicalOperator::VariableLengthExpand { .. } => Err(Refusal::Gap(
-            "variable length: a hop chain over a computed frontier".into(),
-        )),
-        other => Err(Refusal::Shape(format!("{} under RETURN", op_name(other)))),
+    let pattern = Pattern::of(input, bind)?;
+    if !pattern.hops.is_empty() {
+        return hops(&pattern, &agg, bind, demand);
     }
+    let table = pattern.table(bind)?;
+    let (agg, result, over) = node_agg(&agg, pattern.start, table)?;
+    finish(
+        Query {
+            filter: pattern.node_filter(over, table)?,
+            agg,
+        },
+        On::Nodes(table.label.clone()),
+        result,
+        demand,
+    )
 }
 
-const WHERE_WITH_HOP: &str =
-    "WHERE with a hop: ordered compare through an fk / Keep→Semijoin is forbidden";
 const LIVE: Mask = Mask(0);
 const NODES: FP = FP(0);
 
@@ -406,13 +398,12 @@ fn rows(
     bind: &Binding,
     demand: Demand,
 ) -> Result<Compiled, Refusal> {
-    if matches!(input, LogicalOperator::Expand { .. }) {
+    let pattern = Pattern::of(input, bind)?;
+    if !pattern.hops.is_empty() {
         return Err(Refusal::Gap("rows after a hop".into()));
     }
-    let (var, label, pred) = single_population(input)?;
-    let table = bind
-        .node(label)
-        .ok_or_else(|| Refusal::Unbound(format!("label {label}")))?;
+    let var = pattern.start;
+    let table = pattern.table(bind)?;
     let columns = items
         .iter()
         .map(|item| {
@@ -438,7 +429,7 @@ fn rows(
         })
         .collect::<Result<_, _>>()?;
     let query = Query {
-        filter: node_filter(pred, None, var, table)?,
+        filter: pattern.node_filter(None, table)?,
         agg: Agg::Rows,
     };
     let on = On::Nodes(table.label.clone());
@@ -446,25 +437,6 @@ fn rows(
         columns,
         ..finish(query, on, ResultShape::Rows, demand)?
     })
-}
-
-/// The live rows `pred` admits that have a value in `over`, if one is read.
-fn node_filter(
-    pred: Option<&BooleanExpression>,
-    over: Option<Col>,
-    var: &str,
-    t: &NodeTable,
-) -> Result<Filter, Refusal> {
-    let mut parts = vec![Filter::plane(LIVE)];
-    parts.extend(
-        over.filter(|&c| t.validity(c).is_some())
-            .map(|c| Filter::is_not_null(t.present(c))),
-    );
-    if let Some(p) = pred {
-        let nullable: Vec<(Col, Mask)> = t.nullable.iter().map(|&c| (c, t.present(c))).collect();
-        parts.push(filter(p, var, t)?.sql_where(&nullable));
-    }
-    Ok(Filter::and(parts))
 }
 
 /// Strip `Distinct` / `Sort` / `Limit ≥ 1` above a one-row aggregate (no-ops
@@ -530,39 +502,118 @@ fn aggregate(item: &ProjectionItem) -> Result<AggItem<'_>, Refusal> {
     }
 }
 
-/// `ScanByLabel` with at most one `Filter` above it.
-fn single_population(
-    op: &LogicalOperator,
-) -> Result<(&str, &str, Option<&BooleanExpression>), Refusal> {
-    match op {
-        LogicalOperator::ScanByLabel {
-            variable,
-            label,
-            properties,
-        } => {
-            if !properties.is_empty() {
-                return Err(Refusal::Shape("inline pattern properties".into()));
-            }
-            Ok((variable, label, None))
+/// What a plan matches: a start node, the hops from it, and what must hold.
+struct Pattern<'a> {
+    start: &'a str,
+    label: &'a str,
+    hops: Vec<Hop<'a>>,
+    /// Every `WHERE`, and every property map on a node; all must hold.
+    predicates: Vec<BooleanExpression>,
+}
+
+impl<'a> Pattern<'a> {
+    /// Read the operators under a `RETURN`, last hop first.
+    fn of(mut op: &'a LogicalOperator, bind: &'a Binding) -> Result<Self, Refusal> {
+        let mut hops = Vec::new();
+        let mut predicates = Vec::new();
+        loop {
+            op = match op {
+                LogicalOperator::Filter { input, predicate } => {
+                    predicates.push(predicate.clone());
+                    input
+                }
+                LogicalOperator::Expand {
+                    input,
+                    target_variable,
+                    target_properties,
+                    ..
+                } => {
+                    hops.push(hop(op, bind)?);
+                    predicates.extend(node_map(target_variable, target_properties));
+                    input
+                }
+                LogicalOperator::ScanByLabel {
+                    variable,
+                    label,
+                    properties,
+                } => {
+                    predicates.extend(node_map(variable, properties));
+                    hops.reverse();
+                    return Ok(Pattern {
+                        start: variable,
+                        label,
+                        hops,
+                        predicates,
+                    });
+                }
+                LogicalOperator::VariableLengthExpand { .. } => {
+                    return Err(Refusal::Gap(
+                        "variable length: a hop chain over a computed frontier".into(),
+                    ))
+                }
+                other => {
+                    return Err(Refusal::Shape(format!("{} in a pattern", op_name(other))));
+                }
+            };
         }
-        // The planner puts a WHERE above the hops it filters.
-        LogicalOperator::Filter { input, .. }
-            if matches!(
-                input.as_ref(),
-                LogicalOperator::Expand { .. } | LogicalOperator::VariableLengthExpand { .. }
-            ) =>
-        {
-            Err(Refusal::Gap(WHERE_WITH_HOP.into()))
-        }
-        LogicalOperator::Filter { input, predicate } => match single_population(input)? {
-            (v, l, None) => Ok((v, l, Some(predicate))),
-            _ => Err(Refusal::Shape("stacked filters".into())),
-        },
-        other => Err(Refusal::Shape(format!(
-            "{} in a single population",
-            op_name(other)
-        ))),
     }
+
+    fn table(&self, bind: &'a Binding) -> Result<&'a NodeTable, Refusal> {
+        bind.node(self.label)
+            .ok_or_else(|| Refusal::Unbound(format!("label {}", self.label)))
+    }
+
+    /// With no hop: the live rows every predicate admits that have a value
+    /// in `over`, if one is read.
+    fn node_filter(&self, over: Option<Col>, t: &NodeTable) -> Result<Filter, Refusal> {
+        let mut parts = vec![Filter::plane(LIVE)];
+        parts.extend(
+            over.filter(|&c| t.validity(c).is_some())
+                .map(|c| Filter::is_not_null(t.present(c))),
+        );
+        let nullable: Vec<(Col, Mask)> = t.nullable.iter().map(|&c| (c, t.present(c))).collect();
+        for p in &self.predicates {
+            parts.push(filter(p, self.start, t)?.sql_where(&nullable));
+        }
+        Ok(Filter::and(parts))
+    }
+
+    /// After a hop: for each of the pattern's nodes, in order, what must hold
+    /// of it, one entry per `AND` term.
+    fn per_node(&self) -> Result<Vec<Vec<&BooleanExpression>>, Refusal> {
+        let vars: Vec<&str> = std::iter::once(self.start)
+            .chain(self.hops.iter().map(|h| h.to_var))
+            .collect();
+        let mut held = vec![Vec::new(); vars.len()];
+        for term in self.predicates.iter().flat_map(demand::terms) {
+            let at = match demand::variables(term).as_slice() {
+                [v] => vars.iter().position(|x| x == v),
+                _ => None,
+            };
+            let at = at.ok_or_else(|| {
+                Refusal::Shape(format!("after a hop, a term not about one node: {term:?}"))
+            })?;
+            held[at].push(term);
+        }
+        Ok(held)
+    }
+}
+
+/// `(v {k: 1, l: 2})` is `v.k = 1 AND v.l = 2`.
+fn node_map<'a>(
+    variable: &'a str,
+    properties: &'a HashMap<String, PropertyValue>,
+) -> impl Iterator<Item = BooleanExpression> + 'a {
+    properties
+        .iter()
+        .map(move |(property, value)| BooleanExpression::Comparison {
+            left: ValueExpression::Property(PropertyRef {
+                variable: variable.into(),
+                property: property.clone(),
+            }),
+            operator: ComparisonOperator::Equal,
+            right: ValueExpression::Literal(value.clone()),
+        })
 }
 
 /// The aggregate, what it returns, and the column whose missing values it
@@ -657,34 +708,13 @@ fn filter(e: &BooleanExpression, var: &str, t: &NodeTable) -> Result<Filter, Ref
         BooleanExpression::And(a, b) => Filter::and([filter(a, var, t)?, filter(b, var, t)?]),
         BooleanExpression::Or(a, b) => Filter::or([filter(a, var, t)?, filter(b, var, t)?]),
         BooleanExpression::Not(a) => Filter::negate(filter(a, var, t)?),
-        BooleanExpression::Comparison {
-            left,
-            operator,
-            right,
-        } => {
-            // property OP literal, or literal OP property (operator mirrored)
-            let (p, op, lit) = match (left, right) {
-                (ValueExpression::Property(p), ValueExpression::Literal(l)) => {
-                    (p, operator.clone(), l)
-                }
-                (ValueExpression::Literal(l), ValueExpression::Property(p)) => {
-                    (p, mirror(operator.clone()), l)
-                }
-                _ => {
-                    return Err(Refusal::Shape(
-                        "a comparison that is not property-vs-literal".into(),
-                    ))
-                }
-            };
+        BooleanExpression::Comparison { .. } => {
+            let (p, op, value) = comparison(e)?;
             let (col, kind) = property(p)?;
-            let PropertyValue::Integer(v) = lit else {
-                return Err(Refusal::Value(format!("literal {lit:?}")));
-            };
             use ComparisonOperator as C;
             match kind {
                 Kind::I32 => {
-                    let v =
-                        i32::try_from(*v).map_err(|_| Refusal::Value(format!("{v} out of i32")))?;
+                    let v = integer(value, "i32")?;
                     Filter::cmp(
                         col,
                         match op {
@@ -698,18 +728,138 @@ fn filter(e: &BooleanExpression, var: &str, t: &NodeTable) -> Result<Filter, Ref
                     )
                 }
                 Kind::U32 => {
-                    let v =
-                        u32::try_from(*v).map_err(|_| Refusal::Value(format!("{v} out of u32")))?;
+                    let v = integer(value, "u32")?;
                     match op {
                         C::Equal => Filter::cmp(col, Cmp::EqU32(v)),
                         C::NotEqual => Filter::cmp(col, Cmp::NeU32(v)),
-                        _ => return Err(Refusal::Gap("ordered compare on a u32 lane".into())),
+                        _ => return Err(Refusal::Gap(ORDERED_U32.into())),
                     }
                 }
             }
         }
         other => return Err(Refusal::Shape(format!("predicate {other:?}"))),
     })
+}
+
+const ORDERED_U32: &str = "ordered compare on a u32 lane";
+
+/// `property OP literal`, or `literal OP property` with the operator turned.
+fn comparison(
+    e: &BooleanExpression,
+) -> Result<(&PropertyRef, ComparisonOperator, &PropertyValue), Refusal> {
+    use ValueExpression::{Literal, Property};
+    match e {
+        BooleanExpression::Comparison {
+            left: Property(p),
+            operator,
+            right: Literal(l),
+        } => Ok((p, operator.clone(), l)),
+        BooleanExpression::Comparison {
+            left: Literal(l),
+            operator,
+            right: Property(p),
+        } => Ok((p, mirror(operator.clone()), l)),
+        _ => Err(Refusal::Shape(
+            "a comparison that is not property-vs-literal".into(),
+        )),
+    }
+}
+
+/// An integer literal that fits the lane.
+fn integer<T: TryFrom<i64>>(value: &PropertyValue, lane: &str) -> Result<T, Refusal> {
+    let PropertyValue::Integer(v) = value else {
+        return Err(Refusal::Value(format!("literal {value:?}")));
+    };
+    T::try_from(*v).map_err(|_| Refusal::Value(format!("{v} out of {lane}")))
+}
+
+/// The edges whose endpoint `fk` is a node for which `e` is TRUE, or FALSE
+/// when `want` is false. A missing property makes a comparison neither.
+///
+/// The caller also requires the endpoint to be a node, so a leaf need not.
+/// `NOT` flips `want` instead of complementing, because the edges for which
+/// `e` is not true include those for which it is unknown.
+fn reached(e: &BooleanExpression, want: bool, fk: Col, t: &NodeTable) -> Result<Filter, Refusal> {
+    use BooleanExpression as B;
+    let with_value = |p: &PropertyRef| -> Result<Filter, Refusal> {
+        Ok(Filter::semijoin(
+            fk,
+            t.present_foreign(bound(t, &p.property)?.0),
+        ))
+    };
+    Ok(match e {
+        B::Not(a) => reached(a, !want, fk, t)?,
+        B::And(a, b) | B::Or(a, b) => {
+            let both = [reached(a, want, fk, t)?, reached(b, want, fk, t)?];
+            if matches!(e, B::And(..)) == want {
+                Filter::and(both)
+            } else {
+                Filter::or(both)
+            }
+        }
+        B::IsNull(ValueExpression::Property(p)) if want => Filter::negate(with_value(p)?),
+        B::IsNull(ValueExpression::Property(p)) => with_value(p)?,
+        B::IsNotNull(ValueExpression::Property(p)) if want => with_value(p)?,
+        B::IsNotNull(ValueExpression::Property(p)) => Filter::negate(with_value(p)?),
+        B::Comparison { .. } => {
+            let (p, op, value) = comparison(e)?;
+            let op = if want { op } else { opposite(op) };
+            let (col, kind) = bound(t, &p.property)?;
+            let holds = match kind {
+                Kind::I32 => ranges(fk, ForeignLane(col.0), op, integer(value, "i32")?),
+                Kind::U32 => {
+                    let equal = Filter::eq_u32_via(fk, ForeignLane(col.0), integer(value, "u32")?);
+                    match op {
+                        ComparisonOperator::Equal => equal,
+                        ComparisonOperator::NotEqual => Filter::negate(equal),
+                        _ => return Err(Refusal::Gap(ORDERED_U32.into())),
+                    }
+                }
+            };
+            match t.validity(col) {
+                Some(_) => Filter::and([with_value(p)?, holds]),
+                None => holds,
+            }
+        }
+        other => return Err(Refusal::Shape(format!("predicate {other:?}"))),
+    })
+}
+
+/// `lane[fk] OP v` as an inclusive range; `<>` as the complement of one,
+/// which also holds where `fk` is no node or its value is missing, both
+/// excluded by the caller.
+fn ranges(fk: Col, lane: ForeignLane, op: ComparisonOperator, v: i32) -> Filter {
+    use ComparisonOperator as C;
+    let within = |lo, hi| Filter::range_i32_via(fk, lane, lo, hi);
+    let below = || {
+        v.checked_sub(1)
+            .map_or(within(1, 0), |hi| within(i32::MIN, hi))
+    };
+    let above = || {
+        v.checked_add(1)
+            .map_or(within(1, 0), |lo| within(lo, i32::MAX))
+    };
+    match op {
+        C::Equal => within(v, v),
+        C::NotEqual => Filter::negate(within(v, v)),
+        C::LessThan => below(),
+        C::LessThanOrEqual => within(i32::MIN, v),
+        C::GreaterThan => above(),
+        C::GreaterThanOrEqual => within(v, i32::MAX),
+    }
+}
+
+/// The operator that holds exactly where `op` does not, over present values.
+fn opposite(op: ComparisonOperator) -> ComparisonOperator {
+    use ComparisonOperator as C;
+    match op {
+        C::Equal => C::NotEqual,
+        C::NotEqual => C::Equal,
+        C::LessThan => C::GreaterThanOrEqual,
+        C::GreaterThanOrEqual => C::LessThan,
+        C::GreaterThan => C::LessThanOrEqual,
+        C::LessThanOrEqual => C::GreaterThan,
+    }
 }
 
 fn mirror(op: ComparisonOperator) -> ComparisonOperator {
@@ -733,27 +883,24 @@ struct Hop<'a> {
     to_var: &'a str,
 }
 
-/// The outermost hop of `op`, and the plan it starts from.
-fn hop<'a>(
-    op: &'a LogicalOperator,
-    bind: &'a Binding,
-) -> Result<(Hop<'a>, &'a LogicalOperator), Refusal> {
+/// The hop an `Expand` adds.
+fn hop<'a>(op: &'a LogicalOperator, bind: &'a Binding) -> Result<Hop<'a>, Refusal> {
     let LogicalOperator::Expand {
-        input,
-        source_variable: _,
         target_variable,
         target_label,
         relationship_types,
         direction,
         relationship_variable,
         properties,
-        target_properties,
+        ..
     } = op
     else {
         unreachable!("hop is called on an Expand")
     };
-    if !properties.is_empty() || !target_properties.is_empty() {
-        return Err(Refusal::Shape("inline pattern properties".into()));
+    if !properties.is_empty() {
+        return Err(Refusal::Shape(
+            "a property map on a relationship: an edge table has no properties".into(),
+        ));
     }
     let [rel] = relationship_types.as_slice() else {
         return Err(Refusal::Shape(
@@ -773,14 +920,13 @@ fn hop<'a>(
             ))
         }
     };
-    let hop = Hop {
+    Ok(Hop {
         edge,
         rel_var: relationship_variable.as_deref(),
         from,
         to,
         to_var: target_variable,
-    };
-    Ok((hop, input))
+    })
 }
 
 /// Both endpoints of an edge table index one label; the pattern must name it.
@@ -794,50 +940,37 @@ fn indexes(e: &EdgeTable, label: &str) -> Result<(), Refusal> {
     )))
 }
 
-/// One hop or two with no filter, re-anchored on the edge tables.
+/// One hop or two, re-anchored on the edge tables.
 fn hops(
-    op: &LogicalOperator,
+    pattern: &Pattern<'_>,
     agg: &AggItem<'_>,
     bind: &Binding,
     demand: Demand,
 ) -> Result<Compiled, Refusal> {
-    let (last, input) = hop(op, bind)?;
-    let (first, input) = match input {
-        LogicalOperator::Expand { .. } => {
-            let (first, input) = hop(input, bind)?;
-            (Some(first), input)
-        }
-        _ => (None, input),
+    indexes(pattern.hops[0].edge, pattern.label)?;
+    let nodes = pattern.table(bind)?;
+    // What must hold of each node, read through the edge column `fk`.
+    let held = pattern.per_node()?;
+    let at = |node: usize, fk: Col| -> Result<Vec<Filter>, Refusal> {
+        let terms = held[node].iter();
+        terms.map(|e| reached(e, true, fk, nodes)).collect()
     };
-    let (start, label) = match input {
-        LogicalOperator::ScanByLabel {
-            variable,
-            label,
-            properties,
-        } if properties.is_empty() => (variable.as_str(), label.as_str()),
-        LogicalOperator::ScanByLabel { .. } => {
-            return Err(Refusal::Shape("inline pattern properties".into()))
+    match pattern.hops.as_slice() {
+        [hop] => {
+            let mut held = at(0, hop.from)?;
+            held.extend(at(1, hop.to)?);
+            one_hop(pattern.start, hop, held, nodes, agg, demand)
         }
-        LogicalOperator::Expand { .. } => {
-            return Err(Refusal::Gap(
-                "three or more hops: the walk count needs a foreign-value sum".into(),
-            ))
+        [first, second] => {
+            let arriving = at(0, first.from)?;
+            let mut leaving = at(1, second.from)?;
+            leaving.extend(at(2, second.to)?);
+            let held = [arriving, leaving];
+            two_hops(pattern.start, [first, second], held, nodes, agg, demand)
         }
-        LogicalOperator::VariableLengthExpand { .. } => {
-            return Err(Refusal::Gap(
-                "variable length: a hop chain over a computed frontier".into(),
-            ))
-        }
-        LogicalOperator::Filter { .. } => return Err(Refusal::Gap(WHERE_WITH_HOP.into())),
-        other => return Err(Refusal::Shape(format!("{} under a hop", op_name(other)))),
-    };
-    indexes(first.as_ref().unwrap_or(&last).edge, label)?;
-    let nodes = bind
-        .node(&last.edge.label)
-        .ok_or_else(|| Refusal::Unbound(format!("label {}", last.edge.label)))?;
-    match first {
-        None => one_hop(start, &last, nodes, agg, demand),
-        Some(first) => two_hops(start, &first, &last, nodes, agg, demand),
+        _ => Err(Refusal::Gap(
+            "three or more hops: the walk count needs a foreign-value sum".into(),
+        )),
     }
 }
 
@@ -847,10 +980,12 @@ fn hops(
 /// Each side is one grouped count over its own edge table, and neither reads
 /// the other. An edge whose far end is no node, or lacks the counted
 /// property, is filtered out; one whose `b` end is no node has no group.
+/// `held` filters each side; what must hold of `b` is on the second, where
+/// one zero factor is enough.
 fn two_hops(
     a: &str,
-    first: &Hop<'_>,
-    second: &Hop<'_>,
+    [first, second]: [&Hop<'_>; 2],
+    [arriving, leaving]: [Vec<Filter>; 2],
     nodes: &NodeTable,
     agg: &AggItem<'_>,
     demand: Demand,
@@ -876,11 +1011,12 @@ fn two_hops(
             .ok_or_else(|| Refusal::Shape(format!("count over {v}, not a pattern variable")))?;
         ends[at] = nodes.present_foreign(bound(nodes, p)?.0);
     }
-    let side = |b_end: Col, far: Col, far_nodes: FP, b_nodes: FP| {
+    let side = |b_end: Col, far: Col, far_nodes: FP, b_nodes: FP, held: Vec<Filter>| {
         let mut parts = vec![Filter::plane(LIVE), Filter::semijoin(far, far_nodes)];
         if b_nodes != NODES {
             parts.push(Filter::semijoin(b_end, b_nodes));
         }
+        parts.extend(held);
         lower(&Query {
             filter: Filter::and(parts),
             agg: Agg::GroupReduce {
@@ -891,8 +1027,8 @@ fn two_hops(
         .map_err(|e| Refusal::Shape(format!("quack lowering: {e}")))
     };
     Ok(Compiled {
-        program: side(first.to, first.from, ends[0], NODES)?,
-        second: Some(side(second.from, second.to, ends[2], ends[1])?),
+        program: side(first.to, first.from, ends[0], NODES, arriving)?,
+        second: Some(side(second.from, second.to, ends[2], ends[1], leaving)?),
         columns: Vec::new(),
         on: On::TwoHops {
             first: first.edge.rel_type.clone(),
@@ -908,6 +1044,7 @@ fn two_hops(
 fn one_hop(
     src_var: &str,
     hop: &Hop<'_>,
+    held: Vec<Filter>,
     nodes: &NodeTable,
     agg: &AggItem<'_>,
     demand: Demand,
@@ -918,6 +1055,7 @@ fn one_hop(
         Filter::semijoin(src_col, NODES),
         Filter::semijoin(dst_col, NODES),
     ];
+    parts.extend(held);
     let agg = match (demand, agg) {
         // one edge row is one walk: the bag count is exact (#1311)
         (Demand::TerminalCount | Demand::EarlierCount, AggItem::Count(prop)) => {
@@ -1036,19 +1174,22 @@ impl std::fmt::Display for RunError {
 impl std::error::Error for RunError {}
 
 impl TableLanes<'_> {
-    /// Every validity plane of this node table covers exactly its rows.
-    /// mask-risc checks that for the table a program runs over, but accepts
-    /// a foreign plane that is too long, which would be another table's.
+    /// Every lane and validity plane of this node table covers exactly its
+    /// rows. mask-risc checks that for the table a program runs over, but a
+    /// foreign lane or plane may have any length: a row past its end reads as
+    /// no match.
     fn check_foreign(&self) -> Result<(), RunError> {
         let live = ones(self.n_rows);
         let fits = |p: &&[u64]| {
             p.len() == live.len() && p.last().is_none_or(|w| w & !live[live.len() - 1] == 0)
         };
-        if self.validity.iter().all(fits) {
-            Ok(())
-        } else {
-            Err(RunError::Tables("a validity plane of another row count"))
+        if !self.validity.iter().all(fits) {
+            return Err(RunError::Tables("a validity plane of another row count"));
         }
+        if self.lanes.iter().any(|l| l.len() != self.n_rows) {
+            return Err(RunError::Tables("a lane of another row count"));
+        }
+        Ok(())
     }
 }
 
@@ -1178,7 +1319,7 @@ fn run(
     });
     let foreign = Foreign {
         planes: &fplanes,
-        lanes: &[],
+        lanes: nodes.map_or(&[], |n| n.lanes),
     };
     let mut scratch = Scratch::for_program(program, on.n_rows)?;
     Ok(execute_into(program, &planes, &foreign, &mut scratch, out)?)

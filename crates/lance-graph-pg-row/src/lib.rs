@@ -615,7 +615,10 @@ fn filter_columns(f: &Filter) -> Vec<usize> {
             Filter::Not(inner) => walk(inner, out),
             // `admit_filter` refuses these; no wildcard, so a new leaf cannot
             // go ungated.
-            Filter::Plane(_) | Filter::EqU32Via { .. } | Filter::Semijoin { .. } => {}
+            Filter::Plane(_)
+            | Filter::EqU32Via { .. }
+            | Filter::RangeI32Via { .. }
+            | Filter::Semijoin { .. } => {}
         }
     }
     let mut out = Vec::new();
@@ -655,7 +658,9 @@ fn admit_bound(f: &Filter, columns: usize) -> Result<(), PgRowRefusal> {
             parts.iter().try_for_each(|p| admit_bound(p, columns))
         }
         Filter::Not(inner) => admit_bound(inner, columns),
-        Filter::EqU32Via { .. } => Err(PgRowRefusal::FilterNotAdmitted("foreign lane")),
+        Filter::EqU32Via { .. } | Filter::RangeI32Via { .. } => {
+            Err(PgRowRefusal::FilterNotAdmitted("foreign lane"))
+        }
         Filter::Semijoin { .. } => Err(PgRowRefusal::FilterNotAdmitted("semijoin")),
     }
 }
@@ -672,7 +677,9 @@ fn admit_filter(f: &Filter, columns: usize) -> Result<(), PgRowRefusal> {
         }
         Filter::Not(inner) => admit_filter(inner, columns),
         Filter::Plane(_) => Err(PgRowRefusal::FilterNotAdmitted("plane")),
-        Filter::EqU32Via { .. } => Err(PgRowRefusal::FilterNotAdmitted("foreign lane")),
+        Filter::EqU32Via { .. } | Filter::RangeI32Via { .. } => {
+            Err(PgRowRefusal::FilterNotAdmitted("foreign lane"))
+        }
         Filter::Semijoin { .. } => Err(PgRowRefusal::FilterNotAdmitted("semijoin")),
     }
 }
