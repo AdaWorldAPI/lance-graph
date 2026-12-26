@@ -24,6 +24,32 @@ pub(super) struct CountPlanes {
     words: Vec<u64>,
 }
 
+/// Word and bit of `(x, y)` in a plane's forward rows.
+fn forward(x: u32, y: u32) -> (usize, u64) {
+    (x as usize * ROW_WORDS + y as usize / 64, 1 << (y % 64))
+}
+
+/// Word and bit of `(x, y)` in a plane's backward rows.
+fn backward(x: u32, y: u32) -> (usize, u64) {
+    let (at, bit) = forward(y, x);
+    (SIDE + at, bit)
+}
+
+/// Add one at an address: a carry leaves a 0 behind and moves to the next
+/// plane, which is reserved when the last one overflows.
+fn add(words: &mut Vec<u64>, (mut at, bit): (usize, u64)) {
+    loop {
+        if words.len() <= at {
+            words.resize(words.len() + 2 * SIDE, 0);
+        }
+        words[at] ^= bit;
+        if words[at] & bit != 0 {
+            break;
+        }
+        at += 2 * SIDE;
+    }
+}
+
 impl CountPlanes {
     /// Count `pairs`, of which `distinct` are different. As many planes as
     /// the largest multiplicity has bits, so nothing overflows; the vector
@@ -32,20 +58,7 @@ impl CountPlanes {
         let mut words: Vec<u64> = Vec::new();
         if pairs.len() as u64 != distinct {
             for (x, y) in pairs {
-                let (x, y) = (x as usize, y as usize);
-                let (mut at, bit) = (x * ROW_WORDS + y / 64, 1u64 << (y % 64));
-                // Add one at this address: a carry leaves a 0 behind and
-                // moves to the next plane.
-                loop {
-                    if words.len() <= at {
-                        words.resize(words.len() + 2 * SIDE, 0);
-                    }
-                    words[at] ^= bit;
-                    if words[at] & bit != 0 {
-                        break;
-                    }
-                    at += 2 * SIDE;
-                }
+                add(&mut words, forward(x, y));
             }
             for plane in words.as_chunks_mut::<{ 2 * SIDE }>().0 {
                 let (fwd, bwd) = plane.split_at_mut(SIDE);
@@ -80,6 +93,57 @@ impl CountPlanes {
         single
             .into_iter()
             .chain(counted.map(move |p| &p[at..at + SIDE]))
+    }
+
+    /// The multiplicity of a pair that is present.
+    pub(super) fn at(&self, x: u32, y: u32) -> u64 {
+        if self.words.is_empty() {
+            return 1;
+        }
+        let (at, bit) = forward(x, y);
+        let planes = self.words.as_chunks::<{ 2 * SIDE }>().0.iter();
+        planes
+            .enumerate()
+            .map(|(i, p)| u64::from(p[at] & bit != 0) << i)
+            .sum()
+    }
+
+    /// One more of a pair that was absent.
+    pub(super) fn add_new(&mut self, x: u32, y: u32) {
+        // Without planes the presence bit is the count.
+        if !self.words.is_empty() {
+            add(&mut self.words, forward(x, y));
+            add(&mut self.words, backward(x, y));
+        }
+    }
+
+    /// One more of a pair that is present. `presence` is the presence plane
+    /// before the change, forward and backward: the first repeat of the
+    /// relation makes it plane 0, the only time a change reserves planes
+    /// except when a multiplicity reaches a new power of two.
+    pub(super) fn add_repeat(&mut self, x: u32, y: u32, presence: [&[u64]; 2]) {
+        if self.words.is_empty() {
+            self.words.reserve_exact(4 * SIDE);
+            for side in presence {
+                self.words.extend_from_slice(side);
+            }
+        }
+        add(&mut self.words, forward(x, y));
+        add(&mut self.words, backward(x, y));
+    }
+
+    /// One less of a pair that is present.
+    pub(super) fn retire(&mut self, x: u32, y: u32) {
+        for (at, bit) in [forward(x, y), backward(x, y)] {
+            // A borrow leaves a 1 behind and moves to the next plane; the
+            // pair is present, so it ends inside the planes there are.
+            for plane in self.words.as_chunks_mut::<{ 2 * SIDE }>().0 {
+                plane[at] ^= bit;
+                if plane[at] & bit == 0 {
+                    break;
+                }
+            }
+        }
     }
 
     /// Planes held besides the presence plane.

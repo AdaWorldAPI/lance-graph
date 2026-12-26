@@ -267,6 +267,15 @@ fn all_vars(k: usize) -> u8 {
     }
 }
 
+/// The positions whose row holds a bit.
+fn live_rows(rows: &[u64]) -> Row {
+    let mut live = [0u64; ROW_WORDS];
+    for (x, row) in rows.as_chunks::<ROW_WORDS>().0.iter().enumerate() {
+        live[x / 64] |= u64::from(row.iter().any(|&w| w != 0)) << (x % 64);
+    }
+    live
+}
+
 /// `block`'s mean nonzero row popcount over its `n` rows.
 fn selectivity(block: &[u64], n: usize) -> f64 {
     let (mut bits, mut live) = (0u64, 0u64);
@@ -391,7 +400,6 @@ impl<'p> Plan<'p> {
         }
         let mut proj = [full; MAX_BODY_VARS];
         for a in atoms {
-            let rel = cube.lanes(a.rel)?;
             // The relation's own plane, lent under the cube's frame: no row
             // is built here.
             let plane = cube.plane(a.rel)?;
@@ -403,33 +411,23 @@ impl<'p> Plan<'p> {
                         .map_err(|_| CubeRefusal::ForeignView)?,
                 );
             }
-            for (cv, &v) in rel.cols.iter().zip(&a.vars) {
-                let mut col = [0u64; ROW_WORDS];
-                for &x in cv {
-                    col[x as usize / 64] |= 1 << (x % 64);
-                }
-                and_into(&mut proj[usize::from(v)], &col);
+            // Column 0 holds the rows with a bit read forward, column 1
+            // those read backward.
+            for (rows, &v) in blocks[blocks.len() - 2..].iter().zip(&a.vars) {
+                and_into(
+                    &mut proj[usize::from(v)],
+                    &live_rows(&rows[..n * ROW_WORDS]),
+                );
             }
         }
-        // The presence operands: their rows are the operand's pairs, so the
-        // column projections are read off the forward rows (column 0: the
-        // rows with a bit; column 1: the OR of the rows).
+        // The presence operands, read the same way.
         let size = n * ROW_WORDS;
         for (j, op) in presence.iter().enumerate() {
-            let fwd = &operands[2 * j * size..(2 * j + 1) * size];
-            blocks.push(fwd);
-            blocks.push(&operands[(2 * j + 1) * size..(2 * j + 2) * size]);
-            let (mut c0, mut c1) = ([0u64; ROW_WORDS], [0u64; ROW_WORDS]);
-            for (x, row) in fwd.as_chunks::<ROW_WORDS>().0.iter().enumerate() {
-                if row.iter().any(|&w| w != 0) {
-                    c0[x / 64] |= 1 << (x % 64);
-                }
-                for (d, &w) in c1.iter_mut().zip(row) {
-                    *d |= w;
-                }
+            for (dir, &v) in op.vars.iter().enumerate() {
+                let rows = &operands[(2 * j + dir) * size..(2 * j + dir + 1) * size];
+                blocks.push(rows);
+                and_into(&mut proj[usize::from(v)], &live_rows(rows));
             }
-            and_into(&mut proj[usize::from(op.vars[0])], &c0);
-            and_into(&mut proj[usize::from(op.vars[1])], &c1);
         }
         // The links, grouped by variable and in atom order within one.
         let mut start = [0usize; MAX_BODY_VARS + 1];

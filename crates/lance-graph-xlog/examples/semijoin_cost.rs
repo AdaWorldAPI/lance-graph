@@ -68,4 +68,33 @@ fn main() {
             println!("{pairs:<6} {copies:<7} {col:<4} {first:<14.1} {}", ns[100]);
         }
     }
+
+    // A pair added and retired in turn, each change followed by one counted
+    // semijoin.
+    println!("rows    change and next read ns (median of 200)");
+    for len in [2000usize, 20_000] {
+        let rows: Vec<(u32, u32)> = (0..len).map(|_| (id(), id())).collect();
+        let mut c = Cube::new(&t, &t.seal(), 0, &[&rows]).unwrap();
+        let all = c.add_set(&t, &(0..256).collect::<Vec<_>>()).unwrap();
+        let scan = c.scan(0).unwrap();
+        let side = c.restrict(scan, 1, all).unwrap();
+        let mut out = [0i64; 256];
+        c.column_counts_into(&t, side, 0, &mut out).unwrap();
+        let mut ns: Vec<u128> = (0..200)
+            .map(|i| {
+                let t0 = Instant::now();
+                if i % 2 == 0 {
+                    c.add_edge(&t, 0, 9, 200).unwrap();
+                } else {
+                    c.retire_edge(&t, 0, 9, 200).unwrap();
+                }
+                c.column_counts_into(&t, side, 0, black_box(&mut out))
+                    .unwrap();
+                t0.elapsed().as_nanos()
+            })
+            .collect();
+        assert_eq!(out.iter().sum::<i64>(), len as i64);
+        ns.sort_unstable();
+        println!("{len:<7} {}", ns[100]);
+    }
 }

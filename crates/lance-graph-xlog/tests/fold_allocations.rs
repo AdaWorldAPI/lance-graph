@@ -228,3 +228,52 @@ fn joins_and_semijoins_over_lent_buffers_allocate_nothing() {
     }
     assert_eq!(per_call[1], 0);
 }
+
+/// FAILS IF: an edge change drops the plane or the counts of its relation, so
+/// the read after it builds them again, or folds the lanes to read a body.
+/// The log is given room first; its own growth is not what is measured.
+#[test]
+fn an_edge_change_and_the_read_after_it_allocate_nothing() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let n = 60u32;
+    let ids: Vec<u64> = (0..u64::from(n)).collect();
+    let mut t = MapTable::new(1, 1);
+    t.advance(
+        1,
+        1,
+        vec![(0, Some(LocalMap::prepare(Width::W256, &ids).unwrap()))],
+    );
+    let mut e1: Vec<(u32, u32)> = (0..n).map(|x| (x, (x + 1) % n)).collect();
+    e1.push((0, 1));
+    let mut cube = Cube::new(&t, &t.seal(), 0, &[&e1]).unwrap();
+    let all = cube.add_set(&t, &(0..n).collect::<Vec<_>>()).unwrap();
+    let scan = cube.scan(0).unwrap();
+    let side = cube.restrict(scan, 0, all).unwrap();
+    let body = [atom(0, 0, 1), atom(0, 1, 2)];
+    let mut scratch = cube.body_scratch(3, 2, 0, &[]);
+    let (mut counts, mut rows, mut support) = ([0i64; 60], [0u64; 60], [0u64; 3]);
+    // Five operations leave the log room for three more.
+    for _ in 0..5 {
+        cube.add_edge(&t, 0, 7, 8).unwrap();
+    }
+    let mut read = |cube: &Cube| {
+        cube.column_counts_into(&t, side, 1, &mut counts).unwrap();
+        cube.closure_into(&t, 0, &mut rows).unwrap();
+        let paths = cube
+            .body_answer_into(&t, &body, 3, &[], &mut scratch, &mut support)
+            .unwrap();
+        (counts[8], paths)
+    };
+    assert_eq!(read(&cube), (6, 60));
+    let before = ALLOCS.load(Relaxed);
+    // One copy fewer: the pair stays.
+    cube.retire_edge(&t, 0, 7, 8).unwrap();
+    assert_eq!(read(&cube), (5, 60));
+    // A new pair: 20 -> 40 -> 41 and 19 -> 20 -> 40.
+    cube.add_edge(&t, 0, 20, 40).unwrap();
+    assert_eq!(read(&cube), (5, 62));
+    // Its only copy leaves.
+    cube.retire_edge(&t, 0, 20, 40).unwrap();
+    assert_eq!(read(&cube), (5, 60));
+    assert_eq!(ALLOCS.load(Relaxed) - before, 0);
+}

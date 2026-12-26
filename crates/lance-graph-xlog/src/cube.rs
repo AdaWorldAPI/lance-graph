@@ -624,15 +624,15 @@ pub struct Cube {
     effective: Vec<OnceCell<Rel>>,
     /// Per relation, the presence of its effective pairs over the cube's
     /// coordinates, in both directions: the cross-reference, never rows. Built
-    /// from [`Cube::lanes`] on first read under the cube's frame and dropped
-    /// with `effective` (an edge logged, a refold, a commit that grew the
-    /// map, a rebase), so it is never read past the state it was built from.
-    /// Lent through [`RelationSource`]. Parallel to `rels`.
+    /// from [`Cube::lanes`] on first read under the cube's frame; an edge
+    /// change writes its own bit ([`Cube::change`]), and a commit that grew
+    /// the map or a rebase drops it with the frame it was built under. Lent through [`RelationSource`]. Parallel to `rels`.
     planes: Vec<OnceCell<PairPlane>>,
     /// Per relation, how often each effective pair occurs, as bit planes at
     /// the presence plane's addresses (a pair held twice counts 2 here and
     /// 1 bit in `planes`). Built from [`Cube::lanes`] on the first counted
-    /// restricted read and dropped with `planes`. One tile only.
+    /// restricted read, then changed and dropped with `planes`. One tile
+    /// only.
     counts: Vec<OnceCell<CountPlanes>>,
     nodes: Vec<Node>,
     /// One-column sets ([`Cube::add_set`]): one bit per local position of
@@ -903,7 +903,7 @@ impl Cube {
         seed: &SetExpr,
         target: &SetExpr,
     ) -> Result<(Vec<u64>, ClosureStats), CubeRefusal> {
-        self.lanes(rel)?;
+        self.log(rel)?;
         self.check_frame(table)?;
         // The plane spans every reserved position, so the cube's masks are
         // widened to it and the answer narrowed back.
@@ -1238,28 +1238,20 @@ impl Cube {
         }))
     }
 
-    /// Drops relation `rel`'s cached effective lanes.
-    fn invalidate(&mut self, rel: RelId) {
-        if let Some(c) = self.effective.get_mut(rel as usize) {
-            c.take();
-        }
-        if let Some(c) = self.planes.get_mut(rel as usize) {
-            c.take();
-        }
-        if let Some(c) = self.counts.get_mut(rel as usize) {
-            c.take();
-        }
-    }
-
     /// Relation `rel`'s pair plane: one bit per effective pair, both
     /// directions, over `256 * tiles` coordinates per axis. Built once per
     /// state of the relation; see the `planes` field.
     pub(crate) fn plane(&self, rel: RelId) -> Result<&PairPlane, CubeRefusal> {
-        let lanes = self.lanes(rel)?;
         let cell = self
             .planes
             .get(rel as usize)
             .ok_or(CubeRefusal::UnknownRel(rel))?;
+        // A changed relation keeps its plane current in place, so its lanes
+        // are not folded to read one that exists.
+        if let Some(plane) = cell.get() {
+            return Ok(plane);
+        }
+        let lanes = self.lanes(rel)?;
         Ok(cell.get_or_init(|| {
             let axis = Axis::new(Width::W256, self.tiles.len() as u32);
             let mut plane = PairPlane::new(&self.frame, axis, axis);
@@ -1469,12 +1461,15 @@ impl Cube {
         if self.tiled {
             return Err(CubeRefusal::Tiled);
         }
-        let lanes = self.lanes(rel)?;
-        let plane = self.plane(rel)?;
         let cell = self
             .counts
             .get(rel as usize)
             .ok_or(CubeRefusal::UnknownRel(rel))?;
+        if let Some(counts) = cell.get() {
+            return Ok(counts);
+        }
+        let lanes = self.lanes(rel)?;
+        let plane = self.plane(rel)?;
         let distinct = plane
             .rows(&self.frame, PairDir::Forward)
             .map_err(|_| CubeRefusal::ForeignView)?;
@@ -1855,7 +1850,7 @@ impl Cube {
         rel: RelId,
         full: &mut [u64],
     ) -> Result<ClosureStats, CubeRefusal> {
-        let r = self.lanes(rel)?;
+        self.log(rel)?;
         self.check_frame(table)?;
         if self.n > 64 {
             return Err(CubeRefusal::ClosureWidth(self.n));
@@ -1865,8 +1860,13 @@ impl Cube {
         let edge = &mut edge[..self.n];
         let delta = &mut delta[..self.n];
         let next = &mut next[..self.n];
-        for (&a, &b) in r.cols[0].iter().zip(&r.cols[1]) {
-            edge[a as usize] |= 1 << b;
+        let plane = self.plane(rel)?;
+        let rows = plane
+            .rows(&self.frame, PairDir::Forward)
+            .map_err(|_| CubeRefusal::ForeignView)?;
+        let w = plane.words_per_row(PairDir::Forward);
+        for (e, row) in edge.iter_mut().zip(rows.chunks_exact(w)) {
+            *e = row[0];
         }
         full.copy_from_slice(edge);
         delta.copy_from_slice(edge);
@@ -1924,8 +1924,9 @@ impl Cube {
     /// ids are placed exactly as at build, so an id outside the cube's map is
     /// refused: a new symbol is a rebase to a new frame ([`Cube::rebase`]),
     /// never an in-place resize, because positions must not renumber under
-    /// edges already stored. The resident lanes are not touched; the log is
-    /// merged on read.
+    /// edges already stored. The base lanes are not touched. A pair plane and
+    /// counts that are built are changed at the pair's own address; the lanes
+    /// are merged with the log on read.
     pub fn add_edge(
         &mut self,
         table: &MapTable,
@@ -1934,13 +1935,10 @@ impl Cube {
         dst: u32,
     ) -> Result<(), CubeRefusal> {
         let (s, d) = self.log_coords(table, rel, src, dst)?;
-        if let Some(l) = self.logs.get_mut(rel as usize) {
-            if !log_has_room(l.len(), 1) {
-                return Err(CubeRefusal::SpaceExhausted { rel });
-            }
-            l.add(s, d);
+        if !log_has_room(self.log(rel)?.len(), 1) {
+            return Err(CubeRefusal::SpaceExhausted { rel });
         }
-        self.invalidate(rel);
+        self.change(rel, EdgeOp::Add, s, d);
         Ok(())
     }
 
@@ -1958,14 +1956,84 @@ impl Cube {
         dst: u32,
     ) -> Result<(), CubeRefusal> {
         let (s, d) = self.log_coords(table, rel, src, dst)?;
-        if let Some(l) = self.logs.get_mut(rel as usize) {
-            if !log_has_room(l.len(), 1) {
-                return Err(CubeRefusal::SpaceExhausted { rel });
-            }
-            l.retire(s, d);
+        if !log_has_room(self.log(rel)?.len(), 1) {
+            return Err(CubeRefusal::SpaceExhausted { rel });
         }
-        self.invalidate(rel);
+        self.change(rel, EdgeOp::Retire, s, d);
         Ok(())
+    }
+
+    /// Append `op` on `(x, y)` to relation `rel`'s log and bring what is
+    /// built of the relation up to date with it: the pair's own bit in the
+    /// presence plane and its own count, at its own address. The effective
+    /// lanes are dropped, being ordered rows. What is not built stays
+    /// unbuilt.
+    fn change(&mut self, rel: RelId, op: EdgeOp, x: u32, y: u32) {
+        let i = rel as usize;
+        // How often the pair occurs now; asked only if the plane is built,
+        // and read off the log before this operation joins it.
+        let before = match self.planes.get(i).and_then(OnceCell::get) {
+            None => None,
+            Some(plane) => {
+                let there = plane
+                    .contains(&self.frame, x as usize, y as usize)
+                    .unwrap_or(false);
+                Some(match self.counts.get(i).and_then(OnceCell::get) {
+                    _ if !there => 0,
+                    Some(counts) => counts.at(x, y),
+                    // An add needs to know only that the pair is there.
+                    None if op == EdgeOp::Add => 1,
+                    None => self.occurrences(rel, x, y),
+                })
+            }
+        };
+        if let Some(l) = self.logs.get_mut(i) {
+            match op {
+                EdgeOp::Add => l.add(x, y),
+                EdgeOp::Retire => l.retire(x, y),
+            }
+        }
+        if let Some(c) = self.effective.get_mut(i) {
+            c.take();
+        }
+        let Some(before) = before else {
+            return;
+        };
+        let counts = self.counts.get_mut(i).and_then(OnceCell::get_mut);
+        let plane = self.planes.get_mut(i).and_then(OnceCell::get_mut);
+        let (Some(plane), at) = (plane, (x as usize, y as usize)) else {
+            return;
+        };
+        // The counts read the presence plane as it was before the change.
+        if let Some(counts) = counts {
+            let was = [PairDir::Forward, PairDir::Backward]
+                .map(|d| plane.rows(&self.frame, d).unwrap_or_default());
+            match op {
+                EdgeOp::Add if before > 0 => counts.add_repeat(x, y, was),
+                EdgeOp::Add => counts.add_new(x, y),
+                EdgeOp::Retire if before > 0 => counts.retire(x, y),
+                EdgeOp::Retire => {}
+            }
+        }
+        let placed = match (op, before) {
+            (EdgeOp::Add, 0) => plane.insert(at.0, at.1),
+            (EdgeOp::Retire, 1) => plane.remove(at.0, at.1),
+            _ => Ok(false),
+        };
+        debug_assert!(placed.is_ok(), "a logged coordinate past the cube's axis");
+    }
+
+    /// How often `(x, y)` occurs in relation `rel`: the base rows that are
+    /// that pair, then the log's operations on it in order. Two comparisons
+    /// per row; nothing is folded or allocated.
+    fn occurrences(&self, rel: RelId, x: u32, y: u32) -> u64 {
+        let i = rel as usize;
+        let base = self.rels.get(i).map_or(0, |r| {
+            let rows = r.cols[0].iter().zip(&r.cols[1]);
+            rows.map(|(&a, &b)| u64::from((a == x) & (b == y))).sum()
+        });
+        let log = self.logs.get(i);
+        log.map_or(base, |l| l.occurrences(base, x, y))
     }
 
     fn log_coords(
@@ -2129,7 +2197,7 @@ impl Cube {
         if let Some(g) = self.base_gen.get_mut(rel as usize) {
             *g += 1;
         }
-        self.invalidate(rel);
+        // The effective edges are the same bag, so the planes stay.
         Ok(())
     }
 
@@ -2342,13 +2410,7 @@ impl Cube {
             }
         }
         for &(rel, op, s, d) in &staged.ops {
-            if let Some(l) = self.logs.get_mut(rel as usize) {
-                match op {
-                    EdgeOp::Add => l.add(s, d),
-                    EdgeOp::Retire => l.retire(s, d),
-                }
-            }
-            self.invalidate(rel);
+            self.change(rel, op, s, d);
         }
         Ok(())
     }

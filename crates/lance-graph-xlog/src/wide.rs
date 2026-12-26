@@ -446,6 +446,23 @@ impl DeltaLog {
         self.append(src, dst, 0);
     }
 
+    /// How often `src -> dst` occurs after this log is applied, in append
+    /// order, to `base` occurrences: the fold of [`refold`] for one edge.
+    pub fn occurrences(&self, base: u64, src: u32, dst: u32) -> u64 {
+        let rows = self.src.iter().zip(&self.dst).zip(&self.op);
+        rows.filter(|((&s, &d), _)| s == src && d == dst)
+            .fold(
+                base,
+                |n, (_, &op)| {
+                    if op == 1 {
+                        n + 1
+                    } else {
+                        n.saturating_sub(1)
+                    }
+                },
+            )
+    }
+
     /// Number of logged operations.
     pub fn len(&self) -> usize {
         self.src.len()
