@@ -1364,6 +1364,11 @@ impl Cube {
         if self.n == 0 {
             return Ok(());
         }
+        // A changed relation has no lanes until they are folded again; its
+        // plane is current, and holds the same positions.
+        if !self.log(side.rel)?.is_empty() {
+            return self.plane_reached_into(side, join_col, out);
+        }
         if let Some(filter) = Self::filter(side) {
             let q = Query {
                 filter,
@@ -1373,6 +1378,37 @@ impl Cube {
                 },
             };
             self.run(side, &q, Out::Mask(out))?;
+        }
+        Ok(())
+    }
+
+    /// [`Cube::program_reached_into`] read off the pair plane: the rows that
+    /// hold a bit, or the bound value's own row.
+    fn plane_reached_into(
+        &self,
+        side: Side,
+        join_col: u8,
+        out: &mut [u64],
+    ) -> Result<(), CubeRefusal> {
+        let plane = self.plane(side.rel)?;
+        let (at_join, at_free) = directions(join_col);
+        let rows = |dir| {
+            plane
+                .rows(&self.frame, dir)
+                .map_err(|_| CubeRefusal::ForeignView)
+        };
+        match side.bound {
+            Some((_, None)) => {}
+            Some((_, Some(v))) => {
+                let (w, words) = (plane.words_per_row(at_free), out.len());
+                out.copy_from_slice(&rows(at_free)?[v as usize * w..][..words]);
+            }
+            None => {
+                let w = plane.words_per_row(at_join);
+                for (p, row) in rows(at_join)?.chunks_exact(w).take(self.n).enumerate() {
+                    out[p / 64] |= u64::from(mask_any(row)) << (p % 64);
+                }
+            }
         }
         Ok(())
     }
@@ -1391,7 +1427,11 @@ impl Cube {
         let free = 1 - join_col as usize;
         let masks = self.only_masks(side)?;
         let s_join = masks[join_col as usize];
-        let Some(s_free) = masks[free] else {
+        // A changed relation has no lanes until they are folded again; its
+        // planes are current. A tiled cube holds no counts.
+        let planes = !self.tiled && !self.log(side.rel)?.is_empty();
+        let s_free = masks[free].or(planes.then_some(&EVERY[..]));
+        let Some(s_free) = s_free else {
             self.program_degrees_into(side, join_col, None, out)?;
             if let Some(m) = s_join {
                 keep_at(m, out);
@@ -1428,13 +1468,7 @@ impl Cube {
                 .rows(&self.frame, dir)
                 .map_err(|_| CubeRefusal::ForeignView)
         };
-        // Rows at the join coordinate hold the free ends, and the other way
-        // round for a bound free value.
-        let (at_join, at_free) = if join_col == 0 {
-            (PairDir::Forward, PairDir::Backward)
-        } else {
-            (PairDir::Backward, PairDir::Forward)
-        };
+        let (at_join, at_free) = directions(join_col);
         match side.bound {
             Some((_, Some(v))) => {
                 let v = v as usize;
@@ -2595,6 +2629,19 @@ fn side_positions<'a>(
 }
 
 /// Bit `x` of a mask; a position past its words reads as 0.
+/// Every position of one tile.
+const EVERY: [u64; BLOCK_POSITIONS / 64] = [u64::MAX; BLOCK_POSITIONS / 64];
+
+/// How a pair plane is read for a side joined on `join_col`: rows at the join
+/// coordinate hold the free ends, rows at the free one the join ends.
+fn directions(join_col: u8) -> (PairDir, PairDir) {
+    if join_col == 0 {
+        (PairDir::Forward, PairDir::Backward)
+    } else {
+        (PairDir::Backward, PairDir::Forward)
+    }
+}
+
 /// Zero every count whose position is not in `m`.
 fn keep_at(m: &[u64], counts: &mut [i64]) {
     for (p, c) in counts.iter_mut().enumerate() {
@@ -2683,11 +2730,17 @@ fn log_has_room(len: usize, more: usize) -> bool {
 /// what [`Cube::check_log_capacity`] measures against each log's remaining
 /// room. One pass over the batch, one entry per touched relation.
 fn batch_growth(staged: &StagedEdges) -> Vec<(RelId, usize)> {
-    let mut counts = std::collections::BTreeMap::<RelId, usize>::new();
-    for &(rel, _, _, _) in &staged.ops {
-        *counts.entry(rel).or_insert(0) += 1;
+    // One slot per relation id up to the largest one touched.
+    let rels = staged.ops.iter().map(|op| op.0 as usize + 1).max();
+    let mut counts = vec![0usize; rels.unwrap_or(0)];
+    for &(rel, ..) in &staged.ops {
+        counts[rel as usize] += 1;
     }
-    counts.into_iter().collect()
+    let slots = counts.into_iter().enumerate();
+    slots
+        .filter(|&(_, n)| n > 0)
+        .map(|(rel, n)| (rel as RelId, n))
+        .collect()
 }
 
 /// Whether a base generation can advance once more and stay inside the
