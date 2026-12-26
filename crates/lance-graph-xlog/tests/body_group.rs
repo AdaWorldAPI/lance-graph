@@ -99,7 +99,7 @@ fn a_group_counts_its_bindings() {
             }
             let body = atoms(&list);
             let over = [PresenceAtom {
-                plane: &operand,
+                plane: (&operand).into(),
                 vars: [1, 0],
             }];
             let over = &over[..usize::from(i % 3 == 0 && !split)];
@@ -316,9 +316,11 @@ fn the_last_position_of_an_odd_extent_is_counted() {
     let e = vec![(0, 1), (0, 2), (1, 2), (1, 4), (2, 4)];
     let op = vec![(1, 4), (2, 4), (4, 4), (4, 0), (2, 1)];
     let (t, c) = cube(5, &[e, op]);
-    let operand = c.body_pair(&t, &atoms(&[(1, 0, 1)]), 2, &[], [0, 1]);
+    let operand = c
+        .body_pair(&t, &atoms(&[(1, 0, 1)]), 2, &[], [0, 1])
+        .unwrap();
     let over = [PresenceAtom {
-        plane: &operand.unwrap(),
+        plane: (&operand).into(),
         vars: [1, 2],
     }];
     let mut scratch = c.body_scratch(3, 1, 1, &[]);

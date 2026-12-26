@@ -8,7 +8,8 @@ mod counting;
 
 use counting::seen;
 use lance_graph_dt64::dr::{LocalMap, MapTable, Width};
-use lance_graph_xlog::cube::{Atom, Cube, PresenceAtom, Restrict, SetExpr};
+use lance_graph_dt64::relation::{RelNo, RelationSource};
+use lance_graph_xlog::cube::{Atom, Cube, OperandPlane, PresenceAtom, Restrict, SetExpr};
 
 /// Allocations this thread has made so far.
 fn allocs() -> u64 {
@@ -123,13 +124,20 @@ fn a_body_over_lent_buffers_allocates_nothing() {
             .body_answer_into(&t, &chain, 8, &[], &mut scratch, &mut sup8)
             .unwrap();
         let after_long = allocs();
-        let over = [PresenceAtom {
-            plane: &operand,
-            vars: [0, 1],
-        }];
+        let plane = cube.borrow_relation(RelNo::from(0u32)).unwrap();
+        let over = [
+            PresenceAtom {
+                plane: OperandPlane::Lent { plane, tile: 0 },
+                vars: [1, 2],
+            },
+            PresenceAtom {
+                plane: (&operand).into(),
+                vars: [0, 1],
+            },
+        ];
         cube.body_pair_into(
             &t,
-            &[atom(0, 1, 2)],
+            &[],
             &over,
             3,
             &[[0, 2]],
@@ -150,7 +158,7 @@ fn a_body_over_lent_buffers_allocates_nothing() {
                     after_pair - after_long
                 ],
                 [0, 0, 0],
-                "triangle, chain of 8, projection over a presence operand"
+                "triangle, chain of 8, projection over a lent and a copied operand"
             );
         }
     }
