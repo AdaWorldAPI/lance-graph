@@ -6,7 +6,7 @@
 > **MANDATORY BEFORE:** editing `crates/lance-graph-cypher-quack`, adding a
 > Cypher fast path, or routing any Cypher query away from DataFusion.
 > **Status:** CURRENT-CONTRACT for the experimental crate (TEST-PINNED by
-> `tests/differential.rs`); MEASURED numbers in
+> `tests/oracle.rs`); MEASURED numbers in
 > `.claude/research/cypher-engine-autopsy.md`.
 
 ## 1. The seam
@@ -21,6 +21,10 @@ bind a second time. Quack's `bind::Draft` is too narrow to be the seam
 text → parse → semantic → LogicalOperator → demand::classify → lower_plan(Binding)
      → quack::Query → quack::lower → mask-risc Program → execute over borrowed lanes
 ```
+
+The first three stages are `lance-graph-cypher`, which has no engine
+dependency. `lance-graph` re-exports them. (Until 2026-12-26 they lived in
+`lance-graph`, which cannot build without DataFusion.)
 
 ## 2. Demand before lowering (the #1305 law)
 

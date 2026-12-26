@@ -26,8 +26,11 @@ Checklist:
 3. Is every unhandled shape a typed `Refusal`? No fallback inside the seam.
 4. Are layout preconditions (`dst_ordered`) checked, with a `Layout` refusal
    when absent?
-5. Do the differential tests still run all three ways (Quack, DataFusion, row
-   oracle) over the DAG (4 vs 3), cycle (5), parallel-edge (4 vs 2) fixtures?
+5. Do the DAG (4 vs 3), cycle (5) and parallel-edge (4 vs 2) fixtures still
+   run against the row oracle (`lance-graph-cypher-quack/tests/oracle.rs`)?
+   DataFusion is compared with the same oracle and queries in
+   `lance-graph-benches/tests/cypher_vs_datafusion.rs`, never in the lowering
+   crate: `tests/no_engine.rs` keeps every engine out of its build.
 6. Was each new guard disable-verified, with an asserted anchor?
 7. Inherited DataFusion divergences (`<var>__id`, NULL `sum`) stay pinned as
    such — never "fixed" by bending the oracle.

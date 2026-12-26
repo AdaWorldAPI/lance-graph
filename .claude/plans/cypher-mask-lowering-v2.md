@@ -56,6 +56,18 @@ lance-graph project and which were added here. **D-CML-0 checks it** against the
 upstream history before any code lands. If a file turns out to be fork-owned, the rule
 for that file relaxes; the design does not change.
 
+> ⊘ SUPERSEDED IN PART 2026-12-26 (DECISION: the front-end files are ours to
+> move; SCOPE: `ast`, `parser`, `semantic`, `logical_plan`, `config`,
+> `case_insensitive`, `parameter_substitution`; BASIS: the 2026-09-05 ruling
+> puts DataFusion in its grace period, so a Cypher path that must build it is
+> the wrong side to protect; REVISIT WHEN: an upstream parser change is worth
+> taking). They were MOVED, not copied, to `crates/lance-graph-cypher`, and
+> `lance-graph` re-exports them, so there is still one AST. Function bodies are
+> unchanged. This also answers OQ-CML-1 C2: the crate that lowers Cypher to
+> Quack no longer builds DataFusion. `query.rs`, `error.rs` and
+> `datafusion_planner/**` stay under the zero-edit rule, except `GraphError`'s
+> new conversion from the front end's error.
+
 **The public API v2 consumes** (verified by reading, 2026-09-30):
 
 - `lance_graph::parser::parse_cypher_query(&str) -> Result<ast::CypherQuery>` (`parser.rs:23`).

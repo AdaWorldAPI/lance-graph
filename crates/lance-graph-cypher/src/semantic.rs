@@ -11,7 +11,7 @@
 use crate::ast::*;
 use crate::case_insensitive::CaseInsensitiveLookup;
 use crate::config::GraphConfig;
-use crate::error::{GraphError, Result};
+use crate::error::{CypherError as GraphError, Result};
 use std::collections::{HashMap, HashSet};
 
 /// Semantic analyzer - validates and enriches the AST
