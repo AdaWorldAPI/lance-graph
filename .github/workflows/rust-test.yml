@@ -803,6 +803,11 @@ jobs:
       # build.yml already uses for lance-graph's own benches.
       - name: Check benches compile (previously ungated)      # no tests by design
         run: cargo check --manifest-path crates/lance-graph-benches/Cargo.toml --benches
+      # Cypher over tables, lowered to Quack. The differential runs every query
+      # three ways (Quack, DataFusion, a row oracle), missing properties
+      # included. The bench check above only compiles this crate.
+      - name: Run cypher-quack tests (previously ungated)
+        run: cargo test --manifest-path crates/lance-graph-cypher-quack/Cargo.toml
       # lance-graph-hydrate: the crate this whole sweep came out of. It is a
       # workspace MEMBER and did not compile at #981 — `object_store 0.13.2`, a
       # semver-compatible release already in the lockfile, moved `get`/`put`

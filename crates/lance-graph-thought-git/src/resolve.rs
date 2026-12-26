@@ -23,7 +23,9 @@
 //! The best value lands only if it is strictly ahead of every other value on
 //! that key, and only if its best belief leans FOR it (expectation above ½,
 //! key `> 0`). A tie, or a winner nobody believes in, stays open: an
-//! unresolved conflict is recorded, never decided by a guess.
+//! unresolved conflict is recorded, never decided by a guess. A caller that
+//! has to move on passes a rule for the tie to [`decide_with`]; the rule never
+//! sees a leader nobody believes in.
 //!
 //! [`decide`] is the general form over any offers (a value, the lane that
 //! offered it, that lane's belief). The oracle adapter ([`resolve`], feature
@@ -67,6 +69,17 @@ pub enum Decision<V, K> {
 pub fn decide<V: Ord + Clone, K: Ord + Copy>(
     offers: impl IntoIterator<Item = (V, K, Option<CausalEdge64>)>,
 ) -> Decision<V, K> {
+    decide_with(offers, |_| None)
+}
+
+/// [`decide`], with a rule for the case where several values share first place
+/// and are believed in. `tie` gets those values in ascending order and names
+/// the one that lands; `None`, or a value that is not among them, stays open.
+#[must_use]
+pub fn decide_with<V: Ord + Clone, K: Ord + Copy>(
+    offers: impl IntoIterator<Item = (V, K, Option<CausalEdge64>)>,
+    tie: impl FnOnce(&[V]) -> Option<V>,
+) -> Decision<V, K> {
     let mut by_value: BTreeMap<V, (Standing, Vec<K>)> = BTreeMap::new();
     for (value, lane, belief) in offers {
         let entry = by_value.entry(value).or_insert((
@@ -97,16 +110,22 @@ pub fn decide<V: Ord + Clone, K: Ord + Copy>(
         })
         .collect();
     ranked.sort_by_key(|r| std::cmp::Reverse(r.0));
-    let mut it = ranked.into_iter();
-    let Some((best, value, by)) = it.next() else {
+    let Some(best) = ranked.first().map(|r| r.0).filter(|b| b.expectation > 0) else {
         return Decision::Open;
     };
-    let ahead = it.next().is_none_or(|(second, ..)| best > second);
-    if ahead && best.expectation > 0 {
-        Decision::Lands { value, by }
+    ranked.retain(|r| r.0 == best);
+    let at = if ranked.len() == 1 {
+        Some(0)
     } else {
-        Decision::Open
-    }
+        // The sort is stable, so equal standings keep the map's value order.
+        let tied: Vec<V> = ranked.iter().map(|r| r.1.clone()).collect();
+        tie(&tied).and_then(|v| tied.iter().position(|t| *t == v))
+    };
+    let Some(at) = at else {
+        return Decision::Open;
+    };
+    let (_, value, by) = ranked.swap_remove(at);
+    Decision::Lands { value, by }
 }
 
 /// What the resolver did with one divergence.
@@ -365,6 +384,45 @@ mod decide_tests {
             }
         );
         assert_eq!(decide([("fix", 1u8, belief(50, 100))]), Decision::Open);
+    }
+
+    /// FAILS IF: the rule sees a value that is not tied for first place, its
+    /// answer is ignored, or a value nobody offered in the tie lands.
+    #[test]
+    fn a_tie_rule_picks_among_the_tied_values_only() {
+        let (b, weak) = (belief(200, 200), belief(150, 200));
+        let offers = [("c", 1u8, b), ("a", 2, b), ("b", 3, weak)];
+        let with = |pick: Option<&'static str>| {
+            decide_with(offers, |tied| {
+                assert_eq!(tied, ["a", "c"]);
+                pick
+            })
+        };
+        let lands = |value, lane| Decision::Lands {
+            value,
+            by: vec![lane],
+        };
+        assert_eq!(with(Some("a")), lands("a", 2));
+        assert_eq!(with(Some("c")), lands("c", 1));
+        assert_eq!(with(Some("b")), Decision::Open, "offered, but behind");
+        assert_eq!(with(None), Decision::Open);
+        assert_eq!(decide(offers), Decision::Open, "no rule");
+    }
+
+    /// FAILS IF: the rule is asked where the beliefs already decide, or gets
+    /// to land a value nobody believes in.
+    #[test]
+    fn a_tie_rule_is_not_asked_without_a_believed_tie() {
+        fn never(_: &[u8]) -> Option<u8> {
+            panic!("nothing to break")
+        }
+        let (b, weak, against) = (belief(200, 200), belief(150, 200), belief(50, 200));
+        let ahead = decide_with([(1u8, 1u8, weak), (2, 2, b)], never);
+        assert!(matches!(ahead, Decision::Lands { value: 2, .. }));
+        for nobody in [None, against] {
+            let d = decide_with([(1u8, 1u8, nobody), (2, 2, nobody)], never);
+            assert_eq!(d, Decision::Open);
+        }
     }
 
     #[test]

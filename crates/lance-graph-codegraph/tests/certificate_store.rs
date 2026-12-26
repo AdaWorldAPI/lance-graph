@@ -9,7 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use lance_graph_codegraph::certificate::{self, Certificate, Route};
-use lance_graph_codegraph::certificate_store::AttachRefusal;
+use lance_graph_codegraph::certificate_store::{AttachRefusal, Licence, LicenceRefusal, Revision};
 use lance_graph_codegraph::Codegraph;
 use lance_graph_contract::epistemic_state5::{
     Certification3 as C, Epi5Declarations, Epi5ReadError, Epi5Reading,
@@ -278,5 +278,133 @@ fn reading_the_store_goes_through_a_declaration() {
     assert_eq!(
         g.certified(&Epi5Declarations::new(), CLASS, RAIL, 0, C::Open),
         Err(Epi5ReadError::UndeclaredClass(CLASS))
+    );
+}
+
+// --- licence: may a rewrite that rests on the certified invariant be emitted? ---
+
+/// The store's own revision, read the way the store reads it.
+fn main_revision() -> u64 {
+    Revision::read(&data("certificate_store/main"), "lance_graph_thought_git")
+        .expect("read")
+        .expect("files.tsv")
+        .digest
+}
+
+fn licence(g: &Codegraph, required: C) -> Result<Licence, LicenceRefusal> {
+    g.licence(&decls(), CLASS, RAIL, required, main_revision())
+}
+
+fn attached(store: &Path, census: &Path, name: &str) -> Codegraph {
+    let mut g = Codegraph::open(store).expect("store");
+    g.attach_certificates(certs(census, name)).expect("attach");
+    g
+}
+
+#[test]
+fn main_licenses_at_causes_and_says_it_rests_on_a_lemma() {
+    let g = attached(
+        &data("certificate_store/main"),
+        &data("certificate"),
+        "kaf1_main",
+    );
+    assert_eq!(
+        licence(&g, C::Causes),
+        Ok(Licence {
+            writers: 6,
+            weakest: C::Causes,
+            rests_on_lemma: true,
+        })
+    );
+}
+
+#[test]
+fn a_base_writer_that_does_not_hold_refuses_the_licence() {
+    let census = variant(
+        "lic-open",
+        "certificate",
+        "kaf1_main.census.tsv",
+        "spaces.rs:367\ttrue\tLEMMA",
+        "spaces.rs:367\tfalse\tLEMMA",
+    );
+    let g = attached(&data("certificate_store/main"), &census, "kaf1_main");
+    match licence(&g, C::Supports) {
+        Err(LicenceRefusal::Below {
+            writer,
+            certification,
+            ..
+        }) => {
+            assert!(writer.ends_with("::open_table"), "{writer}");
+            assert_eq!(certification, C::Open);
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn the_licence_follows_the_rung_it_is_asked_for() {
+    let census = variant(
+        "lic-nointerv",
+        "certificate",
+        "kaf1_main.runs.tsv",
+        "B0\tbase\t0\ttrue\ttrue\ttrue",
+        "B0\tbase\t0\ttrue\ttrue\tfalse",
+    );
+    let g = attached(&data("certificate_store/main"), &census, "kaf1_main");
+    assert!(matches!(
+        licence(&g, C::Causes),
+        Err(LicenceRefusal::Below {
+            certification: C::CausalCandidate,
+            ..
+        })
+    ));
+    assert_eq!(
+        licence(&g, C::CausalCandidate).map(|l| l.weakest),
+        Ok(C::CausalCandidate)
+    );
+}
+
+#[test]
+fn no_census_of_the_store_revision_never_licenses() {
+    let fresh = Codegraph::open(&data("certificate_store/main")).expect("store");
+    assert_eq!(
+        licence(&fresh, C::Open),
+        Err(LicenceRefusal::NoCertificates)
+    );
+    // The HashMap base's census places nothing on main's store.
+    let g = attached(
+        &data("certificate_store/main"),
+        &data("certificate"),
+        "kaf1_18cdd8c",
+    );
+    assert_eq!(licence(&g, C::Open), Err(LicenceRefusal::NoCertificates));
+}
+
+#[test]
+fn only_proved_routes_clear_rests_on_lemma() {
+    let dir = std::env::temp_dir().join(format!("cg-cstore-{}-lic-direct", std::process::id()));
+    copy_dir(&data("certificate"), &dir);
+    let target = dir.join("kaf1_main.census.tsv");
+    let text = fs::read_to_string(&target).expect("read");
+    assert_eq!(text.matches("\ttrue\tLEMMA\t").count(), 6, "anchor moved");
+    fs::write(&target, text.replace("\ttrue\tLEMMA\t", "\ttrue\tDIRECT\t")).expect("write");
+    let g = attached(&data("certificate_store/main"), &dir, "kaf1_main");
+    assert_eq!(licence(&g, C::Causes).map(|l| l.rests_on_lemma), Ok(false));
+}
+
+#[test]
+fn code_of_another_revision_is_never_licensed() {
+    let g = attached(
+        &data("certificate_store/main"),
+        &data("certificate"),
+        "kaf1_main",
+    );
+    assert!(licence(&g, C::Causes).is_ok());
+    // Same store, same placed certificates; only the code asked about differs. The census's
+    // B2 arm is such code: its unchecked writer breaks the invariant the B0 rows certify.
+    let other = main_revision() ^ 1;
+    assert_eq!(
+        g.licence(&decls(), CLASS, RAIL, C::Causes, other),
+        Err(LicenceRefusal::OtherRevision { asked: other })
     );
 }

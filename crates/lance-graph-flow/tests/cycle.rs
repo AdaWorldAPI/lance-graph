@@ -20,12 +20,15 @@ use lance_graph_contract::scheduler::DatasetVersion;
 use lance_graph_contract::soa_view::{MailboxSoaOwner, MailboxSoaView};
 use lance_graph_dt64::rubicon::{register_rubicon, RubiconView};
 use lance_graph_dt64::MethodRef;
-use lance_graph_flow::cycle::{Board, Rows, StepError, Thinking, ThoughtCycle};
+use lance_graph_flow::cycle::{
+    keep_open, lowest_lane, Board, Rows, StepError, Thinking, ThoughtCycle, TieRule,
+};
 use lance_graph_planner::persist_sink::{
     CommitError, CommitOutcome, CycleId, DetachedCycleBatch, FrameMeta, LandedSlot, WalSink,
     WriteFailed,
 };
 use lance_graph_supervisor::cycle_driver::{CycleError, SealRecovery};
+use lance_graph_thought_git::slots::Slot;
 use lance_graph_thought_git::spaces::reads::Checkout;
 use lance_graph_thought_git::spaces::row_bytes;
 
@@ -334,15 +337,17 @@ fn all_refuted_is_pruned_and_writes_nothing() {
     assert!(wal.images.is_empty());
 }
 
-/// FAILS IF: a tie is broken by lane order, or the thoughts are lost or
-/// thought again while the mailbox waits.
+/// FAILS IF: a tie that is kept open is broken by lane order, or the thoughts
+/// are lost or thought again while the mailbox waits.
 #[test]
-fn a_tie_rests_until_something_is_seen() {
+fn a_tie_kept_open_rests_until_something_is_seen() {
     let (w, base, mut wal) = (world(), rows(), Wal::default());
     let w0 = AlphaAllocation::over(&base);
     let mut b = board(&w, &w0, &mut wal, vec![(BOX, mind(&w, &[50, 60], None))]);
+    assert!(b.set_tie_rule(BOX, keep_open));
     assert_eq!(walk(&mut b, 9), [K::CognitiveWork, K::Evaluation]);
     assert!(step(&mut b).unwrap().is_empty(), "still resting");
+    assert_eq!(b.mind(BOX).unwrap().picked_by_rule(), None);
     assert_eq!(b.mind(BOX).unwrap().thoughts().len(), 2);
     b.thinking_mut(BOX).unwrap().seen = Some(50);
     assert_eq!(walk(&mut b, 9), [K::Commit]);
@@ -362,6 +367,7 @@ fn an_echo_is_not_a_second_vote() {
         &mut wal,
         vec![(BOX, mind(&w, &[50, 50, 60], None))],
     );
+    assert!(b.set_tie_rule(BOX, keep_open));
     assert_eq!(walk(&mut b, 9), [K::CognitiveWork, K::Evaluation]);
     drop(b);
     let mut b = board(&w, &w0, &mut wal, vec![(BOX, mind(&w, &[50, 50], None))]);
@@ -370,6 +376,155 @@ fn an_echo_is_not_a_second_vote() {
         [K::CognitiveWork, K::Evaluation, K::Commit],
         "agreeing thoughts alone are not a tie"
     );
+}
+
+/// The rule that must not be asked.
+fn never(_: &[(Slot, CausalEdge64)]) -> Option<Slot> {
+    panic!("there is no tie to break")
+}
+
+/// The opposite of the default.
+fn highest_lane(tied: &[(Slot, CausalEdge64)]) -> Option<Slot> {
+    tied.iter().map(|t| t.0).max_by_key(|s| s.index)
+}
+
+/// Names a slot no thought has.
+fn nobody(_: &[(Slot, CausalEdge64)]) -> Option<Slot> {
+    Some(Slot {
+        index: 63,
+        generation: 9,
+    })
+}
+
+/// Lanes 1, 2, 3 say 70, 50, 60; nothing is seen, so all three tie.
+///
+/// FAILS IF: a tie rests although no rule was set, the default picks by the
+/// value and not by the lane, a rule the caller sets is not the one that
+/// decides, a rule can land a thought that was not offered, or the cycle does
+/// not say that a rule picked.
+#[test]
+fn an_exact_tie_is_decided_by_the_callers_rule() {
+    let (w, base) = (world(), rows());
+    let w0 = AlphaAllocation::over(&base);
+    /// The rule, and the lane and value that land.
+    type Case = (Option<TieRule>, Option<(u8, u8)>);
+    let cases: [Case; 5] = [
+        (None, Some((1, 70))),
+        (Some(lowest_lane), Some((1, 70))),
+        (Some(highest_lane), Some((3, 60))),
+        (Some(keep_open), None),
+        (Some(nobody), None),
+    ];
+    for (case, (rule, lands)) in cases.into_iter().enumerate() {
+        let mut wal = Wal::default();
+        let m = mind(&w, &[70, 50, 60], None);
+        let methods = m.guess.iter().map(|(r, _)| r.clone()).collect();
+        let mut cycle = ThoughtCycle::new(&w.store, &w0, BOX, methods).unwrap();
+        if let Some(rule) = rule {
+            cycle = cycle.with_tie_rule(rule);
+        }
+        let fleet = HashMap::from([(BOX, Owner(BOX, K::Planning))]);
+        let mut b = Board::new(&mut wal, fleet, DatasetVersion(0), CycleId(0), 0).with(cycle, m);
+        assert_eq!(walk(&mut b, 9).contains(&K::Commit), lands.is_some());
+        let picked = b.mind(BOX).unwrap().picked_by_rule();
+        drop(b);
+        let landed = wal.images.first().map(|i| i[&(ROW as u64)][BYTE]);
+        assert_eq!(
+            picked.zip(landed).map(|(s, v)| (s.index, v)),
+            lands,
+            "case {case}"
+        );
+        assert_eq!(
+            (picked.is_some(), landed.is_some()),
+            (lands.is_some(), lands.is_some())
+        );
+    }
+}
+
+/// FAILS IF: the rule is asked although one thought is ahead or all say the
+/// same, or it is shown a thought that is behind.
+#[test]
+fn a_rule_sees_only_the_thoughts_that_tie() {
+    use EvidentialEffect::IncreaseEligible as Yes;
+    fn two(tied: &[(Slot, CausalEdge64)]) -> Option<Slot> {
+        let lanes: Vec<u8> = tied.iter().map(|t| t.0.index).collect();
+        assert_eq!(lanes, [2, 4], "lane 1 is behind, lane 3 a weaker echo of 2");
+        highest_lane(tied)
+    }
+    let (w, base) = (world(), rows());
+    let w0 = AlphaAllocation::over(&base);
+    /// What the thoughts say, how sure they are, the rule, and what lands.
+    type Case<'t> = (&'t [u8], &'t [u8], TieRule, u8);
+    let cases: [Case<'_>; 3] = [
+        (&[50, 60], &[100, 200], never, 60),
+        (&[50, 50], &[200, 200], never, 50),
+        (&[50, 60, 60, 70], &[100, 200, 100, 200], two, 70),
+    ];
+    for (guesses, confidence, rule, lands) in cases {
+        let mut wal = Wal::default();
+        let mut m = mind(&w, guesses, None);
+        m.judges = confidence.iter().map(|&c| (c, Yes)).collect();
+        let mut b = board(&w, &w0, &mut wal, vec![(BOX, m)]);
+        assert!(b.set_tie_rule(BOX, rule));
+        assert_eq!(walk(&mut b, 9).last(), Some(&K::Commit), "{guesses:?}");
+        drop(b);
+        assert_eq!(wal.images[0][&(ROW as u64)][BYTE], lands);
+    }
+}
+
+/// FAILS IF: being picked by a rule is enough to land without a verdict that
+/// allows it, or the pick is forgotten when W0 moves or outlives a prune.
+#[test]
+fn a_rule_cannot_land_what_the_verdict_holds_back() {
+    let (w, base, newer) = (world(), rows(), rows());
+    let (w0, w1) = (AlphaAllocation::over(&base), AlphaAllocation::over(&newer));
+    for (seen, ends) in [(None, K::Commit), (Some(99), K::Prune)] {
+        let mut wal = Wal::default();
+        let mut m = mind(&w, &[50, 60], None);
+        m.effect = EvidentialEffect::Suspend;
+        let mut b = board(&w, &w0, &mut wal, vec![(BOX, m)]);
+        assert_eq!(walk(&mut b, 9), [K::CognitiveWork, K::Evaluation]);
+        let mut b = b.onto(&w1, DatasetVersion(0)).unwrap();
+        let picked = |b: &Loop<'_, '_>| b.mind(BOX).unwrap().picked_by_rule().map(|s| s.index);
+        assert_eq!(picked(&b), Some(1), "the rule did pick");
+        let thinking = b.thinking_mut(BOX).unwrap();
+        thinking.effect = EvidentialEffect::IncreaseEligible;
+        thinking.seen = seen;
+        assert_eq!(walk(&mut b, 9), [ends]);
+        assert_eq!(picked(&b), (ends == K::Commit).then_some(1));
+        drop(b);
+        assert_eq!(wal.images.len(), usize::from(ends == K::Commit));
+    }
+}
+
+/// FAILS IF: a mailbox that rests on a tie does not use the rule it is given
+/// later, one mailbox's rule decides for another, the rule is lost when W0
+/// moves, or a rule for an unknown mailbox seems to be set.
+#[test]
+fn a_rule_can_be_changed_while_the_board_runs() {
+    let (w, base, mut wal) = (world(), rows(), Wal::default());
+    let w0 = AlphaAllocation::over(&base);
+    let minds = vec![
+        (7, mind(&w, &[50, 60], None)),
+        (8, at(mind(&w, &[50, 60], None), ROW + 1, BYTE)),
+    ];
+    let mut b = board(&w, &w0, &mut wal, minds);
+    assert!(b.set_tie_rule(7, keep_open) && b.set_tie_rule(8, keep_open));
+    assert!(!b.set_tie_rule(9, keep_open));
+    for n in [2, 2, 0] {
+        assert_eq!(step(&mut b).unwrap().len(), n);
+    }
+    assert!(b.set_tie_rule(7, highest_lane));
+    let newer = rows();
+    let w1 = AlphaAllocation::over(&newer);
+    let mut b = b.onto(&w1, DatasetVersion(0)).unwrap();
+    assert_eq!(step(&mut b).unwrap().len(), 1);
+    assert!(step(&mut b).unwrap().is_empty(), "8 still rests");
+    let phase = |id| b.fleet()[&id].phase();
+    assert_eq!([phase(7), phase(8)], [K::Commit, K::Evaluation]);
+    drop(b);
+    assert_eq!(wal.images.len(), 1);
+    assert_eq!(wal.images[0][&(ROW as u64)][BYTE], 60);
 }
 
 /// FAILS IF: of two thoughts that say the same, the weaker one's verdict
@@ -468,6 +623,7 @@ fn mailboxes_share_the_seal_and_keep_their_own_thoughts() {
         (9, mind(&w, &[50, 60], None)),
     ];
     let mut b = board(&w, &w0, &mut wal, minds);
+    assert!(b.set_tie_rule(9, keep_open));
     assert_eq!(step(&mut b).unwrap().len(), 3);
     assert_eq!(step(&mut b).unwrap().len(), 3);
     assert_eq!(step(&mut b).unwrap().len(), 2, "mailbox 9 rests");
@@ -511,6 +667,7 @@ fn a_later_landing_replays_over_the_earlier_one() {
         (9, mind(&w, &[50, 60], None)),
     ];
     let mut b = board(&w, &w0, &mut wal, minds);
+    assert!(b.set_tie_rule(8, keep_open) && b.set_tie_rule(9, keep_open));
     for n in [3, 3, 1] {
         assert_eq!(step(&mut b).unwrap().len(), n);
     }
@@ -909,7 +1066,9 @@ mod pearl_decides {
         let methods = ladder.guess.iter().map(|(r, _)| r.clone()).collect();
         let fleet = HashMap::from([(BOX, Owner(BOX, K::Planning))]);
         let mut b = Board::new(&mut wal, fleet, DatasetVersion(0), CycleId(0), 0).with(
-            ThoughtCycle::new(&w.store, &w0, BOX, methods).unwrap(),
+            ThoughtCycle::new(&w.store, &w0, BOX, methods)
+                .unwrap()
+                .with_tie_rule(keep_open),
             ladder,
         );
         let phases = walk(&mut b, 3);

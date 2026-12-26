@@ -249,13 +249,28 @@ pub enum Op {
     Like,
 }
 
-/// One unbound predicate: `field <op> literal`.
+/// One unbound predicate on a field: `field <op> literal`, `field <op> other`
+/// or `field IS [NOT] NULL`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Predicate {
     table: Option<String>,
     field: String,
-    op: Op,
-    value: Literal,
+    test: Test,
+}
+
+/// What a [`Predicate`] asks of its field.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum Test {
+    /// `<op> literal`.
+    Value(Op, Literal),
+    /// `<op> other`, a second field of the same table.
+    Field {
+        op: Op,
+        table: Option<String>,
+        other: String,
+    },
+    /// `IS NULL`, or `IS NOT NULL` when `false`.
+    Null(bool),
 }
 
 /// A typed field descriptor, for a schema written down in code
@@ -304,12 +319,31 @@ impl FieldRef {
     pub fn between(self, lo: impl Into<Literal>, hi: impl Into<Literal>) -> [Predicate; 2] {
         [self.ge(lo), self.le(hi)]
     }
+    /// `field <op> other`: two integer fields of one table, row by row. See
+    /// [`Draft::where_fields`].
+    pub fn cmp_field(self, op: Op, other: FieldRef) -> Predicate {
+        self.test(Test::Field {
+            op,
+            table: Some(other.table.to_string()),
+            other: other.field.to_string(),
+        })
+    }
+    /// `field IS NULL`. See [`Draft::where_null`].
+    pub fn is_null(self) -> Predicate {
+        self.test(Test::Null(true))
+    }
+    /// `field IS NOT NULL`.
+    pub fn is_not_null(self) -> Predicate {
+        self.test(Test::Null(false))
+    }
     fn pred(self, op: Op, value: impl Into<Literal>) -> Predicate {
+        self.test(Test::Value(op, value.into()))
+    }
+    fn test(self, test: Test) -> Predicate {
         Predicate {
             table: Some(self.table.to_string()),
             field: self.field.to_string(),
-            op,
-            value: value.into(),
+            test,
         }
     }
 }
@@ -390,6 +424,15 @@ pub enum BindError {
         /// Field.
         field: String,
     },
+    /// Two fields compared by an operator their lanes have no comparison for.
+    /// Only two integer fields compare. Codes of two fields are identities
+    /// issued per domain, so equal numbers do not mean equal values.
+    FieldCompare {
+        /// The left field.
+        field: String,
+        /// The right field.
+        other: String,
+    },
     /// [`Draft::count_by`]: the group key is not a non-nullable coded field.
     /// An integer lane has no group universe the binder can size, and a
     /// NULL key would be counted into the group of code 0.
@@ -417,20 +460,40 @@ pub enum BindError {
 impl Draft {
     /// `AND field = value`.
     pub fn where_eq(self, field: &str, value: impl Into<Literal>) -> Self {
-        self.where_(Predicate {
-            table: None,
-            field: field.to_string(),
-            op: Op::Eq,
-            value: value.into(),
-        })
+        self.where_cmp(field, Op::Eq, value)
     }
     /// `AND field <op> value`, for any [`Op`].
     pub fn where_cmp(self, field: &str, op: Op, value: impl Into<Literal>) -> Self {
+        self.where_test(field, Test::Value(op, value.into()))
+    }
+    /// `AND field <op> other`: two integer fields of this table, row by row.
+    /// UNKNOWN, so not kept, where either is NULL. Any other pair of kinds,
+    /// and [`Op::Like`], is refused ([`BindError::FieldCompare`]).
+    pub fn where_fields(self, field: &str, op: Op, other: &str) -> Self {
+        self.where_test(
+            field,
+            Test::Field {
+                op,
+                table: None,
+                other: other.to_string(),
+            },
+        )
+    }
+    /// `AND field IS NULL`: the live rows whose validity bit is clear, for a
+    /// field of any kind. A field without a validity plane has a value in
+    /// every live row, so this keeps none of them.
+    pub fn where_null(self, field: &str) -> Self {
+        self.where_test(field, Test::Null(true))
+    }
+    /// `AND field IS NOT NULL`.
+    pub fn where_not_null(self, field: &str) -> Self {
+        self.where_test(field, Test::Null(false))
+    }
+    fn where_test(self, field: &str, test: Test) -> Self {
         self.where_(Predicate {
             table: None,
             field: field.to_string(),
-            op,
-            value: value.into(),
+            test,
         })
     }
     /// `AND field LIKE pattern`, in SQL's spelling ([`Pattern::like`]).
@@ -504,31 +567,43 @@ impl Draft {
         let mut parts = vec![Filter::plane(b.live(t))];
         let mut nullable = Vec::new();
         for p in &self.preds {
-            if let Some(owner) = &p.table {
-                if owner != &self.table {
-                    return Err(BindError::WrongTable {
-                        query: self.table.clone(),
-                        field: owner.clone(),
-                    });
+            self.own(&p.table)?;
+            let f = self.field(b, t, &p.field)?;
+            nullable.extend(f.validity.map(|valid| (f.col, valid)));
+            parts.push(match &p.test {
+                Test::Value(op, value) => {
+                    let leaf = self.bind_value(b, t, &p.field, f, *op, value)?;
+                    if f.kind == FieldKind::Code {
+                        on_code(t, f.col, &p.field);
+                    }
+                    leaf
                 }
-            }
-            let (leaf, f) = self.bind_pred(b, t, p)?;
-            if f.kind == FieldKind::Code {
-                on_code(t, f.col, &p.field);
-            }
-            if let Some(valid) = f.validity {
-                nullable.push((f.col, valid));
-            }
-            parts.push(leaf);
+                Test::Field { op, table, other } => {
+                    self.own(table)?;
+                    let g = self.field(b, t, other)?;
+                    nullable.extend(g.validity.map(|valid| (g.col, valid)));
+                    bind_fields(f, *op, g).ok_or_else(|| BindError::FieldCompare {
+                        field: p.field.clone(),
+                        other: other.clone(),
+                    })?
+                }
+                // Known on every row: a plane leaf, which `sql_where` leaves
+                // alone. Without a validity plane every live row has a value.
+                Test::Null(null) => {
+                    let valid = f.validity.unwrap_or_else(|| b.live(t));
+                    if *null {
+                        Filter::is_null(valid)
+                    } else {
+                        Filter::is_not_null(valid)
+                    }
+                }
+            });
         }
         let agg = match &self.want {
             Want::Count => Agg::Count,
             Want::Rows => Agg::Rows,
             Want::CountBy(field) => {
-                let key = b.field(t, field).ok_or_else(|| BindError::UnknownField {
-                    table: self.table.clone(),
-                    field: field.clone(),
-                })?;
+                let key = self.field(b, t, field)?;
                 if key.kind != FieldKind::Code || key.validity.is_some() {
                     return Err(BindError::GroupKey {
                         field: field.clone(),
@@ -549,27 +624,40 @@ impl Draft {
         })
     }
 
-    fn bind_pred(
+    /// Refuse a descriptor of another table.
+    fn own(&self, owner: &Option<String>) -> Result<(), BindError> {
+        match owner {
+            Some(owner) if owner != &self.table => Err(BindError::WrongTable {
+                query: self.table.clone(),
+                field: owner.clone(),
+            }),
+            _ => Ok(()),
+        }
+    }
+
+    fn field(&self, b: &dyn Binder, t: TableId, name: &str) -> Result<BoundField, BindError> {
+        b.field(t, name).ok_or_else(|| BindError::UnknownField {
+            table: self.table.clone(),
+            field: name.to_string(),
+        })
+    }
+
+    /// `name <op> value`, where `f` is `name` resolved.
+    fn bind_value(
         &self,
         b: &dyn Binder,
         t: TableId,
-        p: &Predicate,
-    ) -> Result<(Filter, BoundField), BindError> {
-        let f = b
-            .field(t, &p.field)
-            .ok_or_else(|| BindError::UnknownField {
-                table: self.table.clone(),
-                field: p.field.clone(),
-            })?;
-        let mismatch = || BindError::KindMismatch {
-            field: p.field.clone(),
-        };
-        let cmp = match (f.kind, &p.value) {
+        name: &str,
+        f: BoundField,
+        op: Op,
+        value: &Literal,
+    ) -> Result<Filter, BindError> {
+        let field = || name.to_string();
+        let mismatch = || BindError::KindMismatch { field: field() };
+        let cmp = match (f.kind, value) {
             (FieldKind::I32, Literal::Int(v)) => {
-                let v = i32::try_from(*v).map_err(|_| BindError::OutOfRange {
-                    field: p.field.clone(),
-                })?;
-                match p.op {
+                let v = i32::try_from(*v).map_err(|_| BindError::OutOfRange { field: field() })?;
+                match op {
                     Op::Eq => Cmp::EqI32(v),
                     Op::Ne => Cmp::NeI32(v),
                     Op::Lt => Cmp::LtI32(v),
@@ -579,8 +667,7 @@ impl Draft {
                     Op::Like => return Err(mismatch()),
                 }
             }
-            (FieldKind::Code, Literal::Text(s)) if p.op == Op::Like => {
-                let field = || p.field.clone();
+            (FieldKind::Code, Literal::Text(s)) if op == Op::Like => {
                 let pattern =
                     Pattern::like(s).ok_or_else(|| BindError::BadPattern { field: field() })?;
                 let codes = b
@@ -588,45 +675,55 @@ impl Draft {
                     .ok_or_else(|| BindError::PatternUnsupported { field: field() })?;
                 // `x IN ()` has no lowering; a pattern that covers no value
                 // keeps no row of the table.
-                let leaf = if codes.is_empty() {
+                return Ok(if codes.is_empty() {
                     Filter::negate(Filter::plane(b.live(t)))
                 } else {
                     Filter::in_u32(f.col, codes)
-                };
-                return Ok((leaf, f));
+                });
             }
             (FieldKind::Code, Literal::Text(s)) => {
                 // Refused before the codebook is asked: no order to resolve.
-                if !matches!(p.op, Op::Eq | Op::Ne) {
-                    return Err(BindError::Unordered {
-                        field: p.field.clone(),
-                    });
+                if !matches!(op, Op::Eq | Op::Ne) {
+                    return Err(BindError::Unordered { field: field() });
                 }
                 let id = b.code(t, f.col, s).ok_or_else(|| BindError::UnknownValue {
-                    field: p.field.clone(),
+                    field: field(),
                     value: s.clone(),
                 })?;
-                match p.op {
+                match op {
                     Op::Ne => Cmp::NeU32(id),
                     _ => Cmp::EqU32(id),
                 }
             }
             (FieldKind::Bool, Literal::Bool(v)) => {
                 let v = u32::from(*v);
-                match p.op {
+                match op {
                     Op::Eq => Cmp::EqU32(v),
                     Op::Ne => Cmp::NeU32(v),
-                    _ => {
-                        return Err(BindError::Unordered {
-                            field: p.field.clone(),
-                        })
-                    }
+                    _ => return Err(BindError::Unordered { field: field() }),
                 }
             }
             _ => return Err(mismatch()),
         };
-        Ok((Filter::cmp(f.col, cmp), f))
+        Ok(Filter::cmp(f.col, cmp))
     }
+}
+
+/// `f <op> g`, for the pairs the lanes have a comparison for.
+fn bind_fields(f: BoundField, op: Op, g: BoundField) -> Option<Filter> {
+    if (f.kind, g.kind) != (FieldKind::I32, FieldKind::I32) {
+        return None;
+    }
+    let (a, b) = (f.col, g.col);
+    Some(match op {
+        Op::Eq => Filter::eq_lanes(a, b),
+        Op::Ne => Filter::ne_lanes(a, b),
+        Op::Lt => Filter::lt_lanes(a, b),
+        Op::Le => Filter::le_lanes(a, b),
+        Op::Gt => Filter::gt_lanes(a, b),
+        Op::Ge => Filter::ge_lanes(a, b),
+        Op::Like => return None,
+    })
 }
 
 // ---- code-space admission --------------------------------------------------
@@ -1218,6 +1315,117 @@ mod tests {
         assert!(matches!(
             create_table("groups").width(100).register(&mut mem),
             Err(RegisterError::Refused { .. })
+        ));
+    }
+
+    // ---- NULL tests and field-to-field comparisons -------------------------
+
+    /// FAILS IF: `IS NULL` reads a value instead of the validity plane, keeps
+    /// a dead row, or a field without a plane is anything but always present.
+    #[test]
+    fn null_tests_read_the_validity_plane() {
+        const NAGE: FieldRef = FieldRef::new("users", "nage");
+        let users = Users::new();
+        let rows = |d: Draft| run(&d.rows().bind(&users).unwrap()).1;
+        let null = rows(table("users").where_null("nage"));
+        assert_eq!(null, oracle(|i| i.is_multiple_of(7)));
+        assert!(!null.is_empty() && null.len() * 3 < 200);
+        assert_eq!(
+            rows(table("users").where_not_null("nage")),
+            oracle(|i| !i.is_multiple_of(7))
+        );
+        assert_eq!(rows(table("users").where_(NAGE.is_null())), null);
+        // Beside a comparison on the same field: never both.
+        assert!(rows(
+            table("users")
+                .where_null("nage")
+                .where_cmp("nage", Op::Ge, 0)
+        )
+        .is_empty());
+        // Every live row of a field without a plane has a value, coded too.
+        for field in ["age", "smtp"] {
+            assert!(rows(table("users").where_null(field)).is_empty(), "{field}");
+            assert_eq!(rows(table("users").where_not_null(field)), oracle(|_| true));
+        }
+        assert_eq!(
+            table("users").where_null("nope").bind(&users),
+            Err(BindError::UnknownField {
+                table: "users".into(),
+                field: "nope".into()
+            })
+        );
+    }
+
+    /// FAILS IF: an operator binds to another relation, the second field's
+    /// validity is dropped, or a pair the lanes cannot compare is accepted.
+    #[test]
+    fn two_fields_compare_row_by_row() {
+        const AGE: FieldRef = FieldRef::new("users", "age");
+        const NAGE: FieldRef = FieldRef::new("users", "nage");
+        let users = Users::new();
+        let bind = |op, a: &str, b: &str| table("users").where_fields(a, op, b).bind(&users);
+        // `age` and `nage` are one lane, so only the second field's plane
+        // tells the relations apart: `=` keeps exactly the non-NULL rows.
+        let present = oracle(|i| !i.is_multiple_of(7));
+        for (op, want) in [
+            (Op::Eq, present.clone()),
+            (Op::Ge, present.clone()),
+            (Op::Le, present.clone()),
+            (Op::Lt, vec![]),
+            (Op::Gt, vec![]),
+            (Op::Ne, vec![]),
+        ] {
+            assert_eq!(
+                run(&bind(op, "age", "nage").unwrap()).1,
+                want,
+                "age {op:?} nage"
+            );
+            assert_eq!(
+                run(&bind(op, "nage", "age").unwrap()).1,
+                want,
+                "nage {op:?} age"
+            );
+        }
+        // Operand order, on the query an expert writes.
+        let (a, b) = (Col(1), Col(1));
+        for (op, leaf) in [
+            (Op::Lt, Filter::lt_lanes(a, b)),
+            (Op::Ne, Filter::ne_lanes(a, b)),
+        ] {
+            assert_eq!(
+                bind(op, "age", "age").unwrap().filter,
+                Filter::and([Filter::plane(Mask(0)), leaf])
+            );
+        }
+        assert_eq!(
+            table("users")
+                .where_(AGE.cmp_field(Op::Eq, NAGE))
+                .bind(&users),
+            bind(Op::Eq, "age", "nage")
+        );
+
+        for (op, f, g) in [
+            (Op::Eq, "smtp", "smtp"),
+            (Op::Eq, "age", "smtp"),
+            (Op::Like, "age", "nage"),
+        ] {
+            assert_eq!(
+                bind(op, f, g),
+                Err(BindError::FieldCompare {
+                    field: f.into(),
+                    other: g.into()
+                })
+            );
+        }
+        assert!(matches!(
+            bind(Op::Eq, "age", "nope"),
+            Err(BindError::UnknownField { field, .. }) if field == "nope"
+        ));
+        assert!(matches!(
+            table("users")
+                .where_(AGE.cmp_field(Op::Eq, FieldRef::new("groups", "age")))
+                .bind(&users),
+            Err(BindError::WrongTable { field, .. }) if field == "groups"
         ));
     }
 

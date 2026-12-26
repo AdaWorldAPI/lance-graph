@@ -64,6 +64,18 @@ all. Sort order, uniqueness and run guarantees are V3 representation: they
 belong to the binding and invalidate it when they change. They are never
 execution statistics.
 
+### Missing properties are bind facts too
+
+Cypher's `null` is a cleared bit in a column's validity plane, never a lane
+value. `NodeTable::nullable` names the columns, `TableLanes::validity` supplies
+the planes in the same order.
+
+- `WHERE` goes through `Filter::sql_where`; `IS [NOT] NULL` reads the plane.
+- `count(n.p)`, `sum`, `min`, `max` conjoin `p`'s plane.
+- After a hop, `count(b.p)` semijoins the endpoint with `p`'s plane. The plane
+  is resident node state, so this is not the forbidden `Keep` → `Semijoin`.
+- A nullable id property is an `InvalidBinding`: rows are addressed by it.
+
 ## 5. Inherited DataFusion divergences (pinned, not ours to hide)
 
 - `count(n)` / `count(DISTINCT b)` fail to plan — `<var>__id` is hard-coded.

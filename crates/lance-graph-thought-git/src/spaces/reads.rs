@@ -612,6 +612,80 @@ mod tests {
         }
     }
 
+    // The canonical-delta rewrite `codegen.py --licence` emits after the codegraph
+    // store answers LICENSED for the KAF-1 census (`kaf1_main`, Causes): when every
+    // stored delta is canonical, `d -> apply(d, 0)` is injective, so the comparison
+    // compares the deltas instead of the rows they build. `codegen.py --licence ...
+    // --check` fails when this copy drifts.
+    impl ThoughtTables<'_> {
+        fn read_ordinal_canonical(&self, head: Head, ord: u32) -> Option<RowDelta> {
+            self.delta_at(head, ord)
+        }
+
+        pub fn diff_licensed(&self, a: Head, b: Head) -> Result<AlphaMask, Refusal> {
+            self.checkout(a)?;
+            self.checkout(b)?;
+            let n = self.alloc.base().len();
+            let mut words = vec![0u64; n.div_ceil(64)];
+            for ord in self.delta_ordinals(a).chain(self.delta_ordinals(b)) {
+                if self.read_ordinal_canonical(a, ord) != self.read_ordinal_canonical(b, ord) {
+                    words[(ord / 64) as usize] |= 1u64 << (ord % 64);
+                }
+            }
+            Ok(AlphaMask::from_words(
+                words.into_boxed_slice(),
+                u32::try_from(n).unwrap_or(u32::MAX),
+            ))
+        }
+    }
+
+    /// The licensed rewrite equals the row comparison wherever its licence holds, and the
+    /// licence is load-bearing: on a store with a non-canonical delta, which no checked
+    /// writer can produce, it reports a difference the rows do not have.
+    #[test]
+    fn the_licensed_rewrite_needs_its_licence() {
+        let rows = base(2048);
+        let alloc = AlphaAllocation::over(&rows);
+        let tt = wide(&alloc, &rows, 1500);
+        let mut differs = 0;
+        for &a in &all_heads() {
+            for &b in &all_heads() {
+                let got = tt.diff_licensed(a, b).unwrap();
+                assert_eq!(got, diff_by_rows(&tt, a, b), "{a:?} vs {b:?}");
+                differs += got.count();
+            }
+        }
+        assert!(differs > 0);
+
+        let rows = base(4);
+        let alloc = AlphaAllocation::over(&rows);
+        let mut tt = ThoughtTables::over(&alloc, 1);
+        for i in 1..=2 {
+            let t = tt.open_table().unwrap();
+            tt.place(thought(i), Placement::Table(t)).unwrap();
+        }
+        let mut word = [0u8; SLOT];
+        word[3] = 0x5a;
+        tt.tables[0].deltas.insert(
+            2,
+            RowDelta {
+                slots: 1 << 4,
+                words: vec![word],
+            },
+        );
+        tt.tables[1].deltas.insert(
+            2,
+            RowDelta {
+                slots: (1 << 4) | (1 << 5),
+                words: vec![word, [0u8; SLOT]],
+            },
+        );
+        let (t1, t2) = (Head::Thought(thought(1)), Head::Thought(thought(2)));
+        assert!(diff_by_rows(&tt, t1, t2).is_empty());
+        assert!(tt.diff_generated(t1, t2).unwrap().is_empty());
+        assert!(tt.diff_licensed(t1, t2).unwrap().contains(2));
+    }
+
     /// The premise the proof cannot state: a read is `B ^ D` with `D`
     /// independent of `B`. For `RowDelta::apply` that is
     /// `apply(d, B) == B ^ apply(d, 0)` for every delta and base.

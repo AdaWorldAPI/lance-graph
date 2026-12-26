@@ -18,7 +18,7 @@ use lance_graph_mask_risc::{
     Value,
 };
 use lance_graph_quack::{
-    avg_finish, lower, lower_avg, lower_fused, Agg, Cmp, Col, Filter, Mask, Query,
+    avg_finish, lower, lower_avg, lower_fused, Agg, Cmp, Col, Filter, LaneCmp, Mask, Query,
 };
 
 const X: Col = Col(0);
@@ -168,6 +168,23 @@ fn eval(f: &Filter, t: &Table, r: usize) -> Tv {
                 // ordinal, UNKNOWN (above) where that lane is NULL.
                 Cmp::Range { lo, hi } => (lo as usize..hi as usize).contains(&r),
                 other => panic!("oracle: unsupported {other:?}"),
+            })
+        }
+        Filter::Lanes { a, cmp, b } => {
+            let at = |c: Col| {
+                if c == X {
+                    t.cells[r].0.v
+                } else {
+                    t.cells[r].1.v
+                }
+            };
+            let (Some(a), Some(b)) = (at(*a), at(*b)) else {
+                return Tv::U;
+            };
+            tv(match cmp {
+                LaneCmp::GtI32 => a > b,
+                LaneCmp::GeI32 => a >= b,
+                LaneCmp::EqI32 => a == b,
             })
         }
         Filter::Plane(m) => {
@@ -389,6 +406,54 @@ fn null_is_not_zero() {
         .all(|r| !got.contains(r) && !ne0.contains(r)));
 }
 
+/// FAILS IF: a comparison of two nullable columns is gated on one validity
+/// plane instead of both, on neither polarity, or a relation is swapped. The
+/// payloads at NULL rows (`5`, `0`, `7`) satisfy some of these relations.
+#[test]
+fn two_nullable_columns_compare_three_valued() {
+    let t = table();
+    type Rel = (&'static str, fn(Col, Col) -> Filter, fn(i32, i32) -> bool);
+    let rels: [Rel; 6] = [
+        ("x < y", Filter::lt_lanes, |a, b| a < b),
+        ("x <= y", Filter::le_lanes, |a, b| a <= b),
+        ("x > y", Filter::gt_lanes, |a, b| a > b),
+        ("x >= y", Filter::ge_lanes, |a, b| a >= b),
+        ("x = y", Filter::eq_lanes, |a, b| a == b),
+        ("x <> y", Filter::ne_lanes, |a, b| a != b),
+    ];
+    let mut wrong_alone = 0;
+    for (name, build, rel) in rels {
+        let f = build(X, Y);
+        check(name, &f, &t);
+        check(name, &not(f.clone()), &t);
+        // The relation itself, read without the Kleene walk.
+        let want: Vec<usize> = (0..t.cells.len())
+            .filter(
+                |&r| matches!((t.cells[r].0.v, t.cells[r].1.v), (Some(a), Some(b)) if rel(a, b)),
+            )
+            .collect();
+        assert_eq!(kept(&f.sql_where(&NULLABLE), &t, false), want, "{name}");
+        assert!(!want.is_empty(), "{name} selects nothing");
+
+        // One gate alone keeps a row that is NULL in the other column and
+        // passes the relation on its payload.
+        for one in NULLABLE {
+            let half = kept(&f.sql_where(&[one]), &t, false);
+            assert!(want.iter().all(|r| half.contains(r)), "{name}: {one:?}");
+            wrong_alone += usize::from(half.len() > want.len());
+        }
+    }
+    // All 12 but `x = y` gated on y: no NULL x carries a payload y holds.
+    assert_eq!(wrong_alone, 11);
+    // `x = x` is UNKNOWN, not TRUE, where x is NULL.
+    let same = Filter::eq_lanes(X, X);
+    check("x = x", &same, &t);
+    assert_eq!(
+        kept(&same.sql_where(&NULLABLE), &t, false),
+        kept(&Filter::is_not_null(VX), &t, false)
+    );
+}
+
 fn lcg(s: &mut u64) -> u64 {
     *s = s
         .wrapping_mul(6364136223846793005)
@@ -400,7 +465,10 @@ fn random_filter(s: &mut u64, depth: u32) -> Filter {
     let leaf = |s: &mut u64| -> Filter {
         let col = if lcg(s).is_multiple_of(2) { X } else { Y };
         let v = [0, 3, 5, 7, 10][(lcg(s) % 5) as usize];
-        match lcg(s) % 8 {
+        match lcg(s) % 11 {
+            8 => Filter::gt_lanes(X, Y),
+            9 => Filter::le_lanes(X, Y),
+            10 => Filter::ne_lanes(X, Y),
             0 => Filter::cmp(col, Cmp::EqI32(v)),
             1 => Filter::cmp(col, Cmp::NeI32(v)),
             2 => Filter::cmp(col, Cmp::LtI32(v)),

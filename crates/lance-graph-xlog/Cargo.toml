@@ -29,7 +29,8 @@ ndarray = { git = "https://github.com/AdaWorldAPI/ndarray", branch = "master", d
 causal-edge = { path = "../causal-edge" }
 lance-graph-planner = { path = "../lance-graph-planner" }
 # D-CAUSE-2 (tests/causal_evidence.rs) only: the shipped rule for which
-# evidence may be pooled. It does not depend on this crate.
+# evidence may be pooled. That crate's own tests use this one in turn; neither
+# needs the other in a build.
 lance-graph-nal = { path = "../lance-graph-nal" }
 # Gate N5: the shared alias is the same symbol in both facades.
 lance-graph-onnx = { path = "../lance-graph-onnx" }

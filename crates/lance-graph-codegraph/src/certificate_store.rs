@@ -19,7 +19,9 @@ use std::fs;
 use std::path::Path;
 
 use lance_graph_contract::class_view::ClassId;
-use lance_graph_contract::epistemic_state5::{Certification3, Epi5Declarations, Epi5ReadError};
+use lance_graph_contract::epistemic_state5::{
+    Certification3, Epi5Declarations, Epi5ReadError, Topology2,
+};
 use lance_graph_contract::rail_geometry::RailAxis;
 
 use crate::certificate::{read, Certificate};
@@ -184,4 +186,97 @@ impl Codegraph {
         }
         Ok(mask)
     }
+
+    /// Whether the invariant the placed certificates are about licenses a rewrite that rests
+    /// on it: every lane-0 certificate on the store must entail `required`, and at least one
+    /// must be placed. A census of another revision places nothing, so it never licenses.
+    /// `revision` is the digest of the code to be rewritten (computed the way the census
+    /// computes it); it must be the store's, or the certificates say nothing about that code.
+    ///
+    /// The certificates carry no invariant column: the store is assumed to hold the
+    /// certificates of one invariant (today the KAF-1 canonical-delta census).
+    pub fn licence(
+        &self,
+        declarations: &Epi5Declarations,
+        class: ClassId,
+        rail: RailAxis,
+        required: Certification3,
+        revision: u64,
+    ) -> Result<Licence, LicenceRefusal> {
+        // The certificates speak for the store's revision only; code of any other revision,
+        // even a sibling arm with the same writers, may break the invariant they certify.
+        if !self.revisions.values().any(|r| r.digest == revision) {
+            return Err(LicenceRefusal::OtherRevision { asked: revision });
+        }
+        let mut writers = 0usize;
+        let mut weakest: Option<Certification3> = None;
+        let mut rests_on_lemma = false;
+        for (_, c) in &self.certificates {
+            let (lane, state) =
+                read(declarations, class, rail, c.edge).map_err(LicenceRefusal::Read)?;
+            if lane != 0 {
+                continue;
+            }
+            let got = state.certification();
+            if !got.entails(required) {
+                return Err(LicenceRefusal::Below {
+                    writer: c.writer.clone(),
+                    site: c.site.clone(),
+                    certification: got,
+                });
+            }
+            writers += 1;
+            rests_on_lemma |= !matches!(
+                state.topology(),
+                Topology2::Direct | Topology2::IndirectKnown
+            );
+            weakest = Some(match weakest {
+                Some(w) if got.entails(w) => w,
+                _ => got,
+            });
+        }
+        match weakest {
+            Some(weakest) => Ok(Licence {
+                writers,
+                weakest,
+                rests_on_lemma,
+            }),
+            None => Err(LicenceRefusal::NoCertificates),
+        }
+    }
+}
+
+/// A rewrite resting on the certified invariant may be emitted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Licence {
+    /// Lane-0 certificates read (one per writer site and callee).
+    pub writers: usize,
+    /// The weakest certification among them.
+    pub weakest: Certification3,
+    /// Some certificate reaches the invariant through a pattern-checked or untraced step
+    /// (`IndirectUnknown` or `Unknown`), not a proof.
+    pub rests_on_lemma: bool,
+}
+
+/// Why [`Codegraph::licence`] refused.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LicenceRefusal {
+    /// The code to be rewritten is not of the store's revision.
+    OtherRevision {
+        /// The revision asked about.
+        asked: u64,
+    },
+    /// No lane-0 certificate is placed: no census of the store's revision was attached.
+    NoCertificates,
+    /// A lane-0 certificate is below the required rung.
+    Below {
+        /// The writer.
+        writer: String,
+        /// Its site.
+        site: String,
+        /// What it earned.
+        certification: Certification3,
+    },
+    /// A certificate could not be read through the declarations.
+    Read(Epi5ReadError),
 }
