@@ -529,56 +529,49 @@ type Edges = (Vec<u32>, Vec<u32>);
 /// The edges whose presence the log changes: `(retired, added)`, each in
 /// position order. An edge is present while it occurs at least once, so a
 /// count going from 2 to 1 retires nothing. Only edges the log names can
-/// change: base rows are read once, and a row whose source the log does not
-/// name costs one bit test.
+/// change: a base row costs two bit tests, and those whose source and target
+/// are both logged are placed with the log's own rows.
 fn flips(n: u32, base_src: &[u32], base_dst: &[u32], log: &DeltaLog) -> (Edges, Edges) {
-    let order = by_position(log.len(), |i| (log.src[i as usize], log.dst[i as usize]));
-    // Logged sources as bits, and before each word how many came earlier: a
-    // source's rank is its slot in `first`, where its rows of `order` start.
-    let mut named = vec![0u64; (n as usize).div_ceil(64)];
-    let mut first: Vec<u32> = Vec::new();
-    for (at, &i) in order.iter().enumerate() {
-        let x = log.src[i as usize] as usize;
-        if named[x / 64] >> (x % 64) & 1 == 0 {
-            named[x / 64] |= 1 << (x % 64);
-            first.push(at as u32);
+    let named = [&log.src, &log.dst].map(|lane| {
+        let mut bits = vec![0u64; (n as usize).div_ceil(64)];
+        for &x in lane {
+            bits[x as usize / 64] |= 1 << (x % 64);
         }
-    }
-    first.push(order.len() as u32);
-    let mut before = 0u32;
-    let earlier: Vec<u32> = named
-        .iter()
-        .map(|w| {
-            let earlier = before;
-            before += w.count_ones();
-            earlier
-        })
-        .collect();
-    // Base occurrences, kept at an edge's first row of `order`.
-    let mut count = vec![0u64; order.len()];
+        bits
+    });
+    let logged = |end: usize, x: u32| named[end][x as usize / 64] >> (x % 64) & 1 == 1;
+    let mut near = Edges::default();
     for (&x, &y) in base_src.iter().zip(base_dst) {
-        let (w, bit) = (x as usize / 64, 1u64 << (x % 64));
-        if named[w] & bit == 0 {
-            continue;
-        }
-        let slot = (earlier[w] + (named[w] & (bit - 1)).count_ones()) as usize;
-        let rows = first[slot] as usize..first[slot + 1] as usize;
-        for (c, &i) in count[rows.clone()].iter_mut().zip(&order[rows]) {
-            if log.dst[i as usize] == y {
-                *c += 1;
-                break;
-            }
+        if logged(0, x) && logged(1, y) {
+            near.0.push(x);
+            near.1.push(y);
         }
     }
+    let rows = near.0.len();
+    let edge = |i: u32| {
+        let i = i as usize;
+        if i < rows {
+            (near.0[i], near.1[i])
+        } else {
+            (log.src[i - rows], log.dst[i - rows])
+        }
+    };
+    // An edge's rows come together, base rows first, then its operations in
+    // append order.
+    let order = by_position(rows + log.len(), edge);
     let (mut retired, mut added) = (Edges::default(), Edges::default());
     let mut at = 0;
     while at < order.len() {
-        let edge = |i: u32| (log.src[i as usize], log.dst[i as usize]);
         let e = edge(order[at]);
-        let was = count[at];
-        let mut now = was;
+        let (mut was, mut now) = (0u64, 0u64);
         while at < order.len() && edge(order[at]) == e {
-            now = apply(now, log.op[order[at] as usize]);
+            let i = order[at] as usize;
+            if i < rows {
+                was += 1;
+                now += 1;
+            } else {
+                now = apply(now, log.op[i - rows]);
+            }
             at += 1;
         }
         let into = match (was, now) {
@@ -820,8 +813,8 @@ mod tests {
     }
 
     /// FAILS IF: placement loses the append order of equal edges, a digit
-    /// above the first is dropped, a source's rank points at another source's
-    /// rows, or an edge counts as changed while a copy remains. Coordinates
+    /// above the first is dropped, a base row of a logged edge is passed over, or
+    /// an edge counts as changed while a copy remains. Coordinates
     /// straddle 256 and 65,536; the oracle keeps a plain list of rows.
     #[test]
     fn folds_equal_a_list_of_rows() {
