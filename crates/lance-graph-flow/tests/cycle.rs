@@ -4,7 +4,10 @@
 //! and what then happens is this file's. In [`pearl_decides`] the evaluation is
 //! the production one: `pearl::{reason, revise, hydrate}`.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
+use std::ops::ControlFlow;
+use std::rc::Rc;
 
 use causal_edge::edge::{CausalEdge64, InferenceType};
 use causal_edge::pearl::CausalMask;
@@ -21,7 +24,8 @@ use lance_graph_contract::soa_view::{MailboxSoaOwner, MailboxSoaView};
 use lance_graph_dt64::rubicon::{register_rubicon, RubiconView};
 use lance_graph_dt64::MethodRef;
 use lance_graph_flow::cycle::{
-    keep_open, lowest_lane, Board, Rows, StepError, Thinking, ThoughtCycle, TieRule,
+    keep_open, lowest_lane, Board, ParkedBoard, Replay, Rows, RunConfig, RunError, StepError,
+    Thinking, ThoughtCycle, TieRule, W0Source,
 };
 use lance_graph_planner::persist_sink::{
     CommitError, CommitOutcome, CycleId, DetachedCycleBatch, FrameMeta, LandedSlot, WalSink,
@@ -101,13 +105,12 @@ struct Wal {
     /// The stream position of every landing, in the order they were sealed.
     positions: Vec<u64>,
     lost: Option<Lost>,
+    /// Refuse every landing and name the current head, whatever its base is.
+    stuck: bool,
 }
 
-impl WalSink for &mut Wal {
-    async fn commit_cycle(
-        &mut self,
-        batch: DetachedCycleBatch,
-    ) -> Result<CommitOutcome, CommitError> {
+impl Wal {
+    fn commit(&mut self, batch: DetachedCycleBatch) -> Result<CommitOutcome, CommitError> {
         let id = (batch.frame.cycle, batch.batch_hash);
         if self.sealed.contains(&id) {
             return Ok(CommitOutcome::Reconciled {
@@ -125,7 +128,7 @@ impl WalSink for &mut Wal {
         if lost == Some(Lost::Write) {
             return Err(ambiguous);
         }
-        if batch.frame.base_version != DatasetVersion(self.head) {
+        if self.stuck || batch.frame.base_version != DatasetVersion(self.head) {
             return Err(CommitError::Fenced {
                 current_head: DatasetVersion(self.head),
             });
@@ -143,6 +146,15 @@ impl WalSink for &mut Wal {
             cycle: batch.frame.cycle,
             batch_hash: batch.batch_hash,
         })
+    }
+}
+
+impl WalSink for &mut Wal {
+    async fn commit_cycle(
+        &mut self,
+        batch: DetachedCycleBatch,
+    ) -> Result<CommitOutcome, CommitError> {
+        self.commit(batch)
     }
     async fn scan_sealed(&self, _: Option<CycleId>) -> Result<Vec<LandedSlot>, WriteFailed> {
         Ok(Vec::new())
@@ -250,7 +262,7 @@ fn mind(w: &World, guesses: &[u8], seen: Option<u8>) -> Mind {
     }
 }
 
-type Loop<'a, 's, T = Mind> = Board<'a, &'s mut Wal, HashMap<MailboxId, Owner>, T>;
+type Loop<'a, 's, T = Mind> = Board<'a, 'a, &'s mut Wal, HashMap<MailboxId, Owner>, T>;
 
 fn board<'a, 's>(
     w: &'a World,
@@ -814,6 +826,269 @@ fn sealed_casts_are_released_and_positions_keep_rising() {
         assert!(b.next_position() > last);
         last = b.next_position();
     }
+}
+
+/// The dataset: the board seals into it, the test and the board read from it.
+#[derive(Clone, Default)]
+struct Store {
+    wal: Rc<RefCell<Wal>>,
+    /// The version of every load, in order.
+    loads: Rc<RefCell<Vec<u64>>>,
+    /// How many loads from now on fail.
+    broken: Rc<RefCell<usize>>,
+}
+
+impl WalSink for Store {
+    async fn commit_cycle(
+        &mut self,
+        batch: DetachedCycleBatch,
+    ) -> Result<CommitOutcome, CommitError> {
+        self.wal.borrow_mut().commit(batch)
+    }
+    async fn scan_sealed(&self, _: Option<CycleId>) -> Result<Vec<LandedSlot>, WriteFailed> {
+        Ok(Vec::new())
+    }
+    async fn timeline(&self) -> Result<Vec<FrameMeta>, WriteFailed> {
+        Ok(Vec::new())
+    }
+}
+
+impl W0Source for Store {
+    type Rows = Vec<NodeRow>;
+    type Error = &'static str;
+
+    async fn rows(&mut self, at: DatasetVersion) -> Result<Vec<NodeRow>, &'static str> {
+        self.loads.borrow_mut().push(at.0);
+        assert!(
+            self.loads.borrow().len() < 20,
+            "W0 is loaded again and again"
+        );
+        if *self.broken.borrow() > 0 {
+            *self.broken.borrow_mut() -= 1;
+            return Err("no answer");
+        }
+        let mut out = rows();
+        for image in &self.wal.borrow().images[..at.0 as usize] {
+            for (&row, bytes) in image {
+                out[row as usize].value.copy_from_slice(&bytes[32..]);
+            }
+        }
+        Ok(out)
+    }
+}
+
+type Parked<'s> = ParkedBoard<'s, Store, HashMap<MailboxId, Owner>, Mind>;
+type Running<'s, 'a> = Board<'s, 'a, Store, HashMap<MailboxId, Owner>, Mind>;
+type Ended<'s> = RunError<'s, Store, HashMap<MailboxId, Owner>, Mind, &'static str>;
+
+/// A board over `store` that has not started, let go of the W0 it was built on.
+fn parked<'s>(w: &'s World, store: &Store, minds: Vec<(MailboxId, Mind)>) -> Parked<'s> {
+    let base = rows();
+    let w0 = AlphaAllocation::over(&base);
+    let phases = minds.iter().map(|m| (m.0, Owner(m.0, K::Planning)));
+    let fleet = phases.collect();
+    let mut b = Board::new(store.clone(), fleet, DatasetVersion(0), CycleId(0), 0);
+    for (id, m) in minds {
+        let methods = m.guess.iter().map(|(r, _)| r.clone()).collect();
+        let cycle = ThoughtCycle::new(&w.store, &w0, id, methods).unwrap();
+        b = b.with(cycle.with_tie_rule(keep_open), m);
+    }
+    b.park()
+}
+
+/// Run until `each` breaks, or until nothing moves any more.
+fn drive<'s>(
+    b: Parked<'s>,
+    store: &Store,
+    replay: Replay,
+    mut each: impl FnMut(&mut Running<'s, '_>, &Result<Vec<KanbanMove>, StepError>) -> ControlFlow<()>,
+) -> Result<Parked<'s>, Ended<'s>> {
+    let mut steps = 0;
+    let mut source = store.clone();
+    let run = b.run(&mut source, RunConfig { replay }, |b, done| {
+        steps += 1;
+        assert!(steps < 50, "the loop does not end: {done:?}");
+        each(b, &done)
+    });
+    tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap()
+        .block_on(run)
+}
+
+/// Break when every mailbox rests or is done.
+fn until_rest(done: &Result<Vec<KanbanMove>, StepError>) -> ControlFlow<()> {
+    match done {
+        Ok(moves) if moves.is_empty() => ControlFlow::Break(()),
+        _ => ControlFlow::Continue(()),
+    }
+}
+
+/// 7 and 8 land different bytes of one row, so the second landing has to be
+/// worked out over the first. Nobody but the board loads W0.
+///
+/// FAILS IF: replaying after a landing is not the default, a policy does not
+/// decide what its name says, a replayed landing drops the byte that landed
+/// before it, or W0 is loaded when no mailbox is left to use it.
+#[test]
+fn the_board_replays_by_itself_as_the_config_says() {
+    assert_eq!(RunConfig::default().replay, Replay::AfterLanding);
+    let w = world();
+    for (replay, phases, loads, refused) in [
+        (Replay::AfterLanding, [K::Commit, K::Commit], &[0, 1][..], 0),
+        (Replay::WhenFenced, [K::Commit, K::Commit], &[0, 1], 0),
+        (Replay::Never, [K::Commit, K::Evaluation], &[0], 1),
+    ] {
+        let store = Store::default();
+        let minds = vec![
+            (7, mind(&w, &[50, 60], Some(60))),
+            (8, at(mind(&w, &[70, 80], Some(80)), ROW, BYTE + 1)),
+        ];
+        let mut errors = 0;
+        let b = drive(parked(&w, &store, minds), &store, replay, |_, done| {
+            if let Err(StepError::Cycle(CycleError::Seal(f))) = done {
+                assert_eq!(f.recovery(), SealRecovery::Regenerate);
+                errors += 1;
+                return ControlFlow::Break(());
+            }
+            until_rest(done)
+        })
+        .unwrap();
+        assert_eq!(errors, refused, "{replay:?}");
+        assert_eq!(*store.loads.borrow(), loads, "{replay:?}");
+        assert_eq!([7, 8].map(|id| b.fleet()[&id].phase()), phases);
+        let wal = store.wal.borrow();
+        assert_eq!(b.head(), DatasetVersion(wal.images.len() as u64));
+        let last = &wal.images.last().unwrap()[&(ROW as u64)];
+        let second = if refused == 0 { 80 } else { ROW as u8 };
+        assert_eq!((last[BYTE], last[BYTE + 1]), (60, second), "{replay:?}");
+    }
+}
+
+/// 8 rests while 7 lands a row that 8 does not touch.
+///
+/// FAILS IF: `AfterLanding` leaves a resting thought over the old W0, or
+/// `WhenFenced` loads W0 although nothing was refused.
+#[test]
+fn only_after_landing_replays_what_was_not_refused() {
+    let w = world();
+    for (replay, loads, thought) in [
+        (Replay::AfterLanding, &[0, 1][..], 4),
+        (Replay::WhenFenced, &[0], 2),
+        (Replay::Never, &[0], 2),
+    ] {
+        let store = Store::default();
+        let minds = vec![
+            (7, mind(&w, &[50, 60], Some(60))),
+            (8, at(mind(&w, &[70, 80], None), ROW + 1, BYTE)),
+        ];
+        let mut b = drive(parked(&w, &store, minds), &store, replay, |_, d| {
+            until_rest(d)
+        })
+        .unwrap();
+        assert_eq!(*store.loads.borrow(), loads, "{replay:?}");
+        assert_eq!(b.thinking_mut(8).unwrap().runs, thought, "{replay:?}");
+        assert_eq!(b.fleet()[&8].phase(), K::Evaluation);
+    }
+}
+
+/// While 7 rests, somebody else lands another byte of its row. Then 7 gets its
+/// evidence.
+///
+/// FAILS IF: the refused landing reaches the caller, overwrites the other one,
+/// or evidence handed over at rest is lost in the replay.
+#[test]
+fn a_foreign_landing_is_replayed_over_not_overwritten() {
+    let w = world();
+    for replay in [Replay::AfterLanding, Replay::WhenFenced] {
+        let store = Store::default();
+        let minds = vec![(7, mind(&w, &[50, 60], None))];
+        let mut foreign = false;
+        let b = drive(parked(&w, &store, minds), &store, replay, |b, done| {
+            assert!(done.is_ok(), "{done:?}");
+            if foreign || until_rest(done).is_continue() {
+                return until_rest(done);
+            }
+            foreign = true;
+            let mut row = row_bytes(&rows()[ROW]);
+            row[BYTE + 1] = 0xEE;
+            let mut wal = store.wal.borrow_mut();
+            wal.images
+                .push(BTreeMap::from([(ROW as u64, row.to_vec())]));
+            wal.head += 1;
+            b.thinking_mut(7).unwrap().seen = Some(60);
+            ControlFlow::Continue(())
+        })
+        .unwrap();
+        assert_eq!(b.fleet()[&7].phase(), K::Commit);
+        assert_eq!(
+            (b.head(), &*store.loads.borrow()),
+            (DatasetVersion(2), &vec![0, 1])
+        );
+        let row = &store.wal.borrow().images[1][&(ROW as u64)];
+        assert_eq!((row[BYTE], row[BYTE + 1]), (60, 0xEE), "{replay:?}");
+    }
+}
+
+/// FAILS IF: a W0 that cannot be loaded costs the board, its thoughts or what
+/// already landed, or the next run does not continue over the same version.
+#[test]
+fn a_board_survives_a_w0_that_cannot_be_loaded() {
+    let w = world();
+    let store = Store::default();
+    let minds = vec![
+        (7, mind(&w, &[50, 60], Some(60))),
+        (8, at(mind(&w, &[70, 80], Some(80)), ROW, BYTE + 1)),
+    ];
+    let b = drive(
+        parked(&w, &store, minds),
+        &store,
+        Replay::default(),
+        |_, d| {
+            if matches!(d, Ok(moves) if moves.iter().any(|m| m.to == K::Commit)) {
+                *store.broken.borrow_mut() = 1;
+            }
+            until_rest(d)
+        },
+    );
+    let Err(RunError::Source(b, cause)) = b else {
+        panic!("the load failed");
+    };
+    assert_eq!((cause, b.head()), ("no answer", DatasetVersion(1)));
+    let b = drive(*b, &store, Replay::default(), |_, d| until_rest(d)).unwrap();
+    assert_eq!([7, 8].map(|id| b.fleet()[&id].phase()), [K::Commit; 2]);
+    assert_eq!(*store.loads.borrow(), [0, 1, 1]);
+    let wal = store.wal.borrow();
+    let row = &wal.images[1][&(ROW as u64)];
+    assert_eq!((row[BYTE], row[BYTE + 1]), (60, 80));
+    let rising = wal.positions.windows(2).all(|p| p[0] < p[1]);
+    assert!(rising, "{:?}", wal.positions);
+}
+
+/// FAILS IF: the board loads the W0 it already has, again and again, because a
+/// sink refuses the landing without having moved.
+#[test]
+fn a_refusal_at_the_same_version_reaches_the_caller() {
+    let w = world();
+    let store = Store::default();
+    store.wal.borrow_mut().stuck = true;
+    let minds = vec![(7, mind(&w, &[50, 60], Some(60)))];
+    let mut refused = 0;
+    let b = drive(
+        parked(&w, &store, minds),
+        &store,
+        Replay::default(),
+        |_, d| {
+            refused += usize::from(d.is_err());
+            match refused {
+                3 => ControlFlow::Break(()),
+                _ => ControlFlow::Continue(()),
+            }
+        },
+    )
+    .unwrap();
+    assert_eq!(b.fleet()[&7].phase(), K::Evaluation);
+    assert_eq!(*store.loads.borrow(), [0]);
 }
 
 /// OPEN GAP, pinned as it is today: after `Commit`, evidence against the
