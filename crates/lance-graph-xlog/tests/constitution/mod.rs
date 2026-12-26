@@ -14,6 +14,8 @@
 // Each test binary and the example use a different part of this module.
 #![allow(dead_code)]
 
+pub mod call;
+
 use lance_graph_contract::class_view::{ClassId, ClassView, WideFieldMask};
 use lance_graph_contract::lane_law::LawProgram;
 use lance_graph_contract::ontology::{DisplayTemplate, FieldRef};
