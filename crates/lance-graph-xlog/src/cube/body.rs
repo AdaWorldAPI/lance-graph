@@ -31,6 +31,8 @@
 //! occur in at least one witness, the single-column projection of the head.
 //! [`Cube::materialize_witnesses`] is the one named place this module builds
 //! rows, for a caller that downloads the answer (the edge).
+//! [`Cube::materialize_kept_over`] builds them over some of the variables, each
+//! row once.
 //!
 //! [`Cube::body_group_counts_into`] is the same count per position of one
 //! variable: the aggregate `count` of a rule grouped by that variable.
@@ -818,25 +820,58 @@ impl Walk<'_, '_> {
         Ok(total)
     }
 
-    /// Push every witness under the current binding of `0..v`, as local
-    /// positions, `k` per witness.
-    fn emit(&mut self, v: usize, out: &mut Vec<usize>) {
-        let k = self.plan.k;
-        // `emit` binds in order, so exactly the earlier variables are bound.
-        let cand = self.plan.candidates(v, (1u8 << v) - 1, &self.bound);
-        for (wi, &word) in cand.iter().enumerate() {
-            let mut bits = word;
-            while bits != 0 {
-                let x = wi * 64 + bits.trailing_zeros() as usize;
-                bits &= bits - 1;
-                self.bound[v] = x;
-                if v + 1 == k {
-                    out.extend_from_slice(&self.bound[..k]);
-                } else {
-                    self.emit(v + 1, out);
-                }
+    /// Push each binding of the `keep` variables a witness holds, as local
+    /// positions, once: the variables `keep[..at]` (`bound`) stay as they are.
+    ///
+    /// The variables outside `keep` are asked for one witness and never
+    /// enumerated. They are asked for at every level, so a binding is only
+    /// extended when it leads to a row.
+    fn emit(&mut self, keep: &[u8], at: usize, bound: u8, out: &mut Vec<usize>) {
+        let v = usize::from(keep[at]);
+        let bound = bound | 1 << v;
+        let rest = all_vars(self.plan.k) & !bound;
+        // With every variable kept, the walk itself is the search.
+        let asked = keep.len() < self.plan.k;
+        for x in positions(&self.plan.candidates(v, bound & !(1 << v), &self.bound)) {
+            self.bound[v] = x;
+            if asked && !self.any(rest, bound) {
+                continue;
+            }
+            if at + 1 == keep.len() {
+                out.extend(keep.iter().map(|&v| self.bound[usize::from(v)]));
+            } else {
+                self.emit(keep, at + 1, bound, out);
             }
         }
+    }
+
+    /// Whether the unbound variables `rem` have a witness, given `bound`. The
+    /// first one found ends the search; independent parts are searched apart.
+    fn any(&mut self, rem: u8, bound: u8) -> bool {
+        let plan = self.plan;
+        let (comps, n) = plan.components(rem);
+        comps[..n].iter().all(|&comp| {
+            // The variable with the fewest candidates; one with none ends it.
+            let fewest = (0..plan.k)
+                .filter(|&v| comp >> v & 1 == 1)
+                .map(|v| {
+                    let cand = plan.candidates(v, bound, &self.bound);
+                    (cand.iter().map(|w| w.count_ones()).sum::<u32>(), v, cand)
+                })
+                .min_by_key(|&(n, v, _)| (n, v));
+            let Some((n, v, cand)) = fewest else {
+                return true;
+            };
+            let bit = 1u8 << v;
+            if n == 0 || comp == bit {
+                return n > 0;
+            }
+            let found = positions(&cand).any(|x| {
+                self.bound[v] = x;
+                self.any(comp & !bit, bound | bit)
+            });
+            found
+        })
     }
 }
 
@@ -1077,6 +1112,33 @@ impl Cube {
         distinct: &[[u8; 2]],
         restrict: &[Restrict],
     ) -> Result<Vec<u64>, BodyRefusal> {
+        let all: [u8; MAX_BODY_VARS] = std::array::from_fn(|v| v as u8);
+        let keep = all.get(..k).ok_or(BodyRefusal::Arity(k))?;
+        self.materialize_kept_over(table, atoms, presence, k, distinct, restrict, keep)
+    }
+
+    /// The distinct bindings of the variables `keep`, as global ids in the
+    /// order of `keep`, `keep.len()` per row: the body's witnesses projected
+    /// to those variables. The others are existential. Each row is built
+    /// once, however many witnesses it has, and the work follows the rows, not
+    /// the witnesses.
+    ///
+    /// # Errors
+    ///
+    /// As [`Cube::materialize_witnesses_over`]; [`BodyRefusal::Arity`] when
+    /// `keep` is empty, [`BodyRefusal::SameDemand`] when it names a variable
+    /// twice.
+    #[allow(clippy::too_many_arguments)]
+    pub fn materialize_kept_over(
+        &self,
+        table: &MapTable,
+        atoms: &[Atom],
+        presence: &[PresenceAtom<'_>],
+        k: usize,
+        distinct: &[[u8; 2]],
+        restrict: &[Restrict],
+        keep: &[u8],
+    ) -> Result<Vec<u64>, BodyRefusal> {
         if self.tiled {
             return Err(CubeRefusal::Tiled.into());
         }
@@ -1091,13 +1153,24 @@ impl Cube {
         let mut scratch = self.body_scratch(k, atoms.len(), presence.len(), restrict);
         let mut locals = Vec::new();
         self.with_plan(body, &mut scratch, |plan, at_v, _| {
+            if keep.is_empty() {
+                return Err(BodyRefusal::Arity(0));
+            }
+            let mut seen = 0u8;
+            for &v in keep {
+                body.check_var(v)?;
+                if seen >> v & 1 == 1 {
+                    return Err(BodyRefusal::SameDemand);
+                }
+                seen |= 1 << v;
+            }
             if plan.n > 0 {
                 let mut walk = Walk {
                     plan,
                     bound: [0; MAX_BODY_VARS],
                     at_v,
                 };
-                walk.emit(0, &mut locals);
+                walk.emit(keep, 0, 0, &mut locals);
             }
             Ok(())
         })?;
@@ -1106,7 +1179,7 @@ impl Cube {
             .map(|&x| map.global(x as u8).expect("local position from intake"))
             .collect();
         let mut s = self.stats.get();
-        s.rows_materialized += (out.len() / k) as u64;
+        s.rows_materialized += (out.len() / keep.len()) as u64;
         self.stats.set(s);
         Ok(out)
     }

@@ -1,3 +1,9 @@
+## 2026-12-26 — A body's rows over some of its variables (D-XCPU-2E, in PR)
+
+### Current Contract Inventory — net delta
+
+- `lance_graph_xlog::cube::Cube::materialize_kept_over(.., keep: &[u8])` (new): the distinct bindings of the kept variables, in their order, each row built once. The others are asked for one witness, so the work follows the rows. `materialize_witnesses_over` is the same walk with every variable kept.
+
 ## 2026-12-26 — Cypher without DataFusion: conditions on the nodes of a hop (in PR)
 
 ### Current Contract Inventory — net delta
