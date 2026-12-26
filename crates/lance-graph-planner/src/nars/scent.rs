@@ -7,7 +7,7 @@
 //! the ledger and the sealed chain. It decides nothing:
 //!
 //! - it never writes an edge, a truth value or a certification;
-//! - `pearl::hydrate` alone moves the topology, and only on a sealed chain
+//! - `pearl::hydrate` alone raises the topology, and only on a sealed chain
 //!   that holds both `A → B` and `B → Y`;
 //! - a score is a reason to look, never evidence.
 //!
