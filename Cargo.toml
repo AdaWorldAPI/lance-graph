@@ -47,6 +47,7 @@ members = [
     "crates/virtual-address-lab",
     # EXPERIMENTAL, routed nowhere: Cypher (upstream front end, read-only) →
     # bound LogicalOperator → Quack, with typed refusals.
+    "crates/lance-graph-cypher",
     "crates/lance-graph-cypher-quack",
     "crates/lance-graph-lane-fold",
     # Z8RUN capstone: the ReportPlan / zero-copy pivot layer Quack and z8run

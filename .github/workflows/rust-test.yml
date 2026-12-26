@@ -250,6 +250,13 @@ jobs:
       # un-checked LOWERING, not merely an un-run test.
       - name: Run quack tests
         run: cargo test --manifest-path crates/lance-graph-quack/Cargo.toml
+      # The Cypher front end and its Quack lowering. Neither builds DataFusion,
+      # Lance or Arrow, so they belong in this job; `tests/no_engine.rs` fails
+      # if one comes back.
+      - name: Run cypher front end tests
+        run: cargo test --manifest-path crates/lance-graph-cypher/Cargo.toml
+      - name: Run cypher-quack tests
+        run: cargo test --manifest-path crates/lance-graph-cypher-quack/Cargo.toml
       # lance-graph-dt64 and lance-graph-xlog are workspace members whose tests
       # no workflow ran: same reason as the mask-risc and quack lines above.
       # dt64: bind_store + dr integration tests; xlog: conformance, cube, lens
@@ -796,18 +803,16 @@ jobs:
             lance-graph
       - name: Install dependencies
         run: .github/scripts/install-protoc.sh
+      # ⊘ It carries one test since 2026-12-26: `cypher_vs_datafusion` compares
+      # DataFusion with the oracle the Quack path is tested with. It is compiled
+      # here and run locally, because DataFusion's Cypher path is on its way out.
       # lance-graph-benches carries NO tests — it is a benches-only crate with
       # one `harness = false` target (`graph_execution`). `cargo test` on it
       # runs zero tests and would be a gate that cannot fail; the meaningful
       # check is that the bench target still COMPILES, which is the same shape
       # build.yml already uses for lance-graph's own benches.
       - name: Check benches compile (previously ungated)      # no tests by design
-        run: cargo check --manifest-path crates/lance-graph-benches/Cargo.toml --benches
-      # Cypher over tables, lowered to Quack. The differential runs every query
-      # three ways (Quack, DataFusion, a row oracle), missing properties
-      # included. The bench check above only compiles this crate.
-      - name: Run cypher-quack tests (previously ungated)
-        run: cargo test --manifest-path crates/lance-graph-cypher-quack/Cargo.toml
+        run: cargo check --manifest-path crates/lance-graph-benches/Cargo.toml --benches --tests
       # lance-graph-hydrate: the crate this whole sweep came out of. It is a
       # workspace MEMBER and did not compile at #981 — `object_store 0.13.2`, a
       # semver-compatible release already in the lockfile, moved `get`/`put`
