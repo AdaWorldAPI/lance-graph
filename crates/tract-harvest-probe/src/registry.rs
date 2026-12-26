@@ -2607,6 +2607,80 @@ fn do_conv2d_f32(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
     Ok(vec![Value::F32(lance_graph_onnx::nn::to_array(out))])
 }
 
+/// The `Gemm` attributes; any non-zero `transA`/`transB` transposes.
+fn gemm_spec(n: &SourceNode) -> lance_graph_onnx::nn::Gemm {
+    lance_graph_onnx::nn::Gemm {
+        alpha: float_attr(n, "alpha", 1.0),
+        beta: float_attr(n, "beta", 1.0),
+        trans_a: int_attr(n, "transA", 0) != 0,
+        trans_b: int_attr(n, "transB", 0) != 0,
+    }
+}
+
+fn has_input(n: &SourceNode, i: usize) -> bool {
+    n.inputs.get(i).is_some_and(|s| !s.is_empty())
+}
+
+/// `Gemm`: rank-2 `A` and `B` whose inner dimensions agree, and a `C`, if
+/// given, that broadcasts to the output.
+fn guard_gemm(v: &NodeView) -> K3 {
+    if !(2..=3).contains(&v.node.inputs.len()) {
+        return K3::False;
+    }
+    let shape = |i: usize| known(&arg_shape(v, i).cloned());
+    let (Some(a), Some(b)) = (shape(0), shape(1)) else {
+        return K3::Unknown;
+    };
+    let (Ok(a), Ok(b)) = (a.try_into(), b.try_into()) else {
+        return K3::False;
+    };
+    let c = has_input(v.node, 2).then(|| shape(2));
+    if c == Some(None) {
+        return K3::Unknown;
+    }
+    match gemm_spec(v.node).output_shape(a, b, c.flatten().as_deref()) {
+        Ok(_) => K3::True,
+        Err(_) => K3::False,
+    }
+}
+
+fn do_gemm_f32(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
+    let matrix = |i: usize| {
+        f32_arg(a, i, n)?
+            .view()
+            .into_dimensionality::<ndarray::Ix2>()
+            .map_err(|e| runtime(n, format!("arg {i}: {e}")))
+    };
+    let c = match has_input(n, 2) {
+        true => Some(f32_arg(a, 2, n)?.view()),
+        false => None,
+    };
+    let out = gemm_spec(n).eval(matrix(0)?, matrix(1)?, c)?;
+    Ok(vec![Value::F32(out.into_dyn())])
+}
+
+const GEMM_ATTRS: &[AttrRule] = &[
+    AttrRule {
+        name: "alpha",
+        value: None,
+        default: Some(0),
+    },
+    AttrRule {
+        name: "beta",
+        value: None,
+        default: Some(0),
+    },
+    AttrRule {
+        name: "transA",
+        value: None,
+        default: Some(0),
+    },
+    AttrRule {
+        name: "transB",
+        value: None,
+        default: Some(0),
+    },
+];
 const REDUCE_MEAN_AXES_ATTR: &[AttrRule] = &[
     AttrRule {
         name: "keepdims",
@@ -3312,6 +3386,8 @@ pub fn registry() -> Registry {
         reg!("2-D average pooling, ceil_mode 0", "AveragePool", Some(0), F32, AVG_POOL_ATTRS, guard_avg_pool2d, do_avg_pool2d,
             Bounded("float sum order")),
         reg!("nn::conv2d NCHW/OIHW: exact f64 products, add_mul_f64 sum, one narrowing", "Conv", Some(0), F32, CONV_ATTRS, guard_conv2d, do_conv2d_f32,
+            Bounded("f64 add_mul accumulation, about k*2^-53 relative before the single f32 narrowing")),
+        reg!("nn::Gemm: exact f64 products, add_mul sum, one narrowing", "Gemm", Some(0), F32, GEMM_ATTRS, guard_gemm, do_gemm_f32,
             Bounded("f64 add_mul accumulation, about k*2^-53 relative before the single f32 narrowing")),
     ];
     drafts.extend(crate::generated::drafts());
@@ -4251,6 +4327,39 @@ mod tests {
         };
         assert_eq!(g(&[1, 2, 2, 2]), K3::True);
         assert_eq!(g(&[1, 2]), K3::False);
+    }
+
+    /// A layer as exporters write it: transposed weights and a rank-1 bias.
+    #[test]
+    fn gemm_reads_its_attributes_and_optional_bias() {
+        let attrs = vec![
+            ("transB".into(), Attr::Int(1)),
+            ("alpha".into(), Attr::Float(2.0)),
+        ];
+        let x = pv(&[1, 2], vec![1.0, 10.0]);
+        let w = pv(&[3, 2], vec![1.0, 0.0, 0.0, 1.0, 1.0, 1.0]);
+        let b = pv(&[3], vec![0.5, 0.25, 0.125]);
+        let n = node("Gemm", 3, attrs.clone());
+        let y = do_gemm_f32(&[&x, &w, &b], &n).unwrap();
+        assert_eq!(y[0].shape(), vec![1, 3]);
+        assert_eq!(fvals(&y[0]), [2.5, 20.25, 22.125]);
+        let no_bias = node("Gemm", 2, attrs);
+        let y = do_gemm_f32(&[&x, &w], &no_bias).unwrap();
+        assert_eq!(fvals(&y[0]), [2.0, 20.0, 22.0]);
+
+        let g = |n: &SourceNode, shapes: &[&[usize]]| {
+            let facts: Vec<Fact> = shapes.iter().map(|s| known_fact(s)).collect();
+            guard_gemm(&NodeView {
+                node: n,
+                args: facts.iter().map(Some).collect(),
+                consts: vec![None; shapes.len()],
+            })
+        };
+        assert_eq!(g(&n, &[&[1, 2], &[3, 2], &[3]]), K3::True);
+        assert_eq!(g(&no_bias, &[&[1, 2], &[3, 2]]), K3::True);
+        assert_eq!(g(&n, &[&[1, 2], &[3, 2], &[2]]), K3::False, "bias width");
+        assert_eq!(g(&n, &[&[1, 3], &[3, 2], &[3]]), K3::False, "inner size");
+        assert_eq!(g(&n, &[&[1, 1, 2], &[3, 2], &[3]]), K3::False, "rank");
     }
 
     /// Padding is part of the answer: with pads 1 the corner sums only the
