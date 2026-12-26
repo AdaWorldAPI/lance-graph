@@ -288,7 +288,7 @@ fn refusals() {
 
 #[test]
 fn a_free_column_restriction_needs_one_tile() {
-    // The free-column fold reads n² multiplicities, so a tiled cube refuses
+    // The free-column fold reads one tile's count planes, so a tiled cube refuses
     // it by name; a join-column restriction still runs there.
     let ids_a: Vec<u64> = (1..=4).collect();
     let ids_b: Vec<u64> = (101..=104).collect();

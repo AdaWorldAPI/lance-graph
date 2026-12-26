@@ -10,7 +10,7 @@
 //! columns is a law, never a table: [`CartesianLaw::address`] is the
 //! mixed-radix sum `Σ x_j · n^(k-1-j)` over the columns in a chosen order. At
 //! `k = 2` in the order `[0, 1]` it is the cube's `x · n + y`, the address the
-//! binary bag (`mults`) already counts at. Another column order permutes the
+//! binary bag counts at. Another column order permutes the
 //! digits of the law; no row and no lane moves, so one relation serves every
 //! order.
 //!
@@ -560,8 +560,11 @@ mod tests {
                     "seed {seed} row {i}"
                 );
             }
-            // Count for count: the bag at every cell equals `mults`.
-            let mults = cube.mults(0).unwrap().to_vec();
+            // Count for count: the bag at every cell equals the binary one.
+            let mut mults = vec![0i64; n * n];
+            for (&x, &y) in lanes.cols[0].iter().zip(&lanes.cols[1]) {
+                mults[x as usize * n + y as usize] += 1;
+            }
             let groups = cube.nary_groups(&t, id, &[0, 1], 2).unwrap();
             let mut seen = 0;
             for b in 0..groups.len() {

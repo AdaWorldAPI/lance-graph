@@ -133,7 +133,7 @@ fn semijoins_equal_counting_the_rows() {
 }
 
 /// A semijoin on the free column asks only which pairs exist, so its support
-/// is answered on a tiled cube, where the count (`n²` multiplicities) is
+/// is answered on a tiled cube, where the count is
 /// refused. FAILS IF: it is refused too, reads the wrong direction, or
 /// confuses a tile's local positions with the cube's.
 #[test]

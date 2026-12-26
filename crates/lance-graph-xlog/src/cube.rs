@@ -37,6 +37,7 @@
 //! inside the cube; nothing is added to the cube and no tuple is built.
 
 mod body;
+mod counts;
 mod lend;
 mod nary;
 mod prepared;
@@ -61,6 +62,8 @@ use lance_graph_dt64::{
 use lance_graph_mask_risc::{LaneRef, Out};
 use lance_graph_quack::{Agg, Cmp, Col, Filter, GroupAddr, GroupAgg, Mask, Query};
 use ndarray::simd::{checked_binary_i64, mask_and, mask_andnot, mask_any, mask_or_assign, I64Op};
+
+use counts::{add_masked, add_row, CountPlanes};
 
 use crate::wide::{self, DeltaLog, WideRefusal, WideRows, WideStats, BLOCK_POSITIONS};
 use crate::{all_live, check_bag_count_shape, run_lanes, BoundRefusal, NativeRefusal, Word};
@@ -626,12 +629,11 @@ pub struct Cube {
     /// map, a rebase), so it is never read past the state it was built from.
     /// Lent through [`RelationSource`]. Parallel to `rels`.
     planes: Vec<OnceCell<PairPlane>>,
-    /// Per relation, how often each effective pair occurs, at the law
-    /// address `x · n + y` (the bag beside the presence plane: a pair held
-    /// twice counts 2 here and 1 bit in `planes`). Built from
-    /// [`Cube::lanes`] on the first restricted read and dropped with
-    /// `planes`. `n²` counts, so only a single-tile cube builds one.
-    mults: Vec<OnceCell<Vec<i64>>>,
+    /// Per relation, how often each effective pair occurs, as bit planes at
+    /// the presence plane's addresses (a pair held twice counts 2 here and
+    /// 1 bit in `planes`). Built from [`Cube::lanes`] on the first counted
+    /// restricted read and dropped with `planes`. One tile only.
+    counts: Vec<OnceCell<CountPlanes>>,
     nodes: Vec<Node>,
     /// One-column sets ([`Cube::add_set`]): one bit per local position of
     /// the shared map, placed under the cube's frame like a relation's lanes.
@@ -669,7 +671,7 @@ impl Cube {
             base_gen: vec![0; rels.len()],
             effective: empty_effective(rels.len()),
             planes: empty_planes(rels.len()),
-            mults: empty_mults(rels.len()),
+            counts: empty_counts(rels.len()),
             rels,
             nodes: Vec::new(),
             sets: Vec::new(),
@@ -722,7 +724,7 @@ impl Cube {
             base_gen: vec![0; rels.len()],
             effective: empty_effective(rels.len()),
             planes: empty_planes(rels.len()),
-            mults: empty_mults(rels.len()),
+            counts: empty_counts(rels.len()),
             rels,
             nodes: Vec::new(),
             sets: Vec::new(),
@@ -750,7 +752,7 @@ impl Cube {
         self.base_gen.push(0);
         self.effective.push(OnceCell::new());
         self.planes.push(OnceCell::new());
-        self.mults.push(OnceCell::new());
+        self.counts.push(OnceCell::new());
         let mut s = self.stats.get();
         s.relations_added += 1;
         self.stats.set(s);
@@ -1023,7 +1025,7 @@ impl Cube {
     /// relation's resident multiplicities at the law address `x · n + y`
     /// against the set at the loop's own coordinate:
     /// `c(p) = [p ∈ S_join] · Σ_f M(p, f) · [f ∈ S_free]`. A free-column
-    /// restriction therefore needs a single-tile cube (`n²` counts) and is
+    /// restriction therefore needs a single-tile cube and is
     /// [`CubeRefusal::Tiled`] on a tiled one. Only a stored set may restrict,
     /// never a set expression. [`Cube::materialize_rows`] over a free-column
     /// restriction is [`CubeRefusal::RestrictedMaterialize`]: building those
@@ -1244,7 +1246,7 @@ impl Cube {
         if let Some(c) = self.planes.get_mut(rel as usize) {
             c.take();
         }
-        if let Some(c) = self.mults.get_mut(rel as usize) {
+        if let Some(c) = self.counts.get_mut(rel as usize) {
             c.take();
         }
     }
@@ -1391,20 +1393,20 @@ impl Cube {
     /// - join column only: the program's counts, masked at their own
     ///   coordinate `p`;
     /// - free column: `c(p) = [p ∈ S_join] · Σ_f M(p, f) · [f ∈ S_free]`
-    ///   over the relation's multiplicities `M` at the law address, so a
-    ///   pair held twice counts twice.
+    ///   over the relation's multiplicities `M`, kept as bit planes: an AND
+    ///   and a popcount per plane, so a pair held twice counts twice.
     fn degrees_into(&self, side: Side, join_col: u8, out: &mut [i64]) -> Result<(), CubeRefusal> {
         let free = 1 - join_col as usize;
         let masks = self.only_masks(side)?;
         let s_join = masks[join_col as usize];
-        if masks[free].is_none() {
+        let Some(s_free) = masks[free] else {
             self.program_degrees_into(side, join_col, None, out)?;
             if let Some(m) = s_join {
                 keep_at(m, out);
             }
             return Ok(());
-        }
-        self.restricted_degrees_into(side, join_col, s_join, masks[free], out)
+        };
+        self.restricted_degrees_into(side, join_col, s_join, s_free, out)
     }
 
     /// [`Cube::degrees_into`] in a lane of its own.
@@ -1420,61 +1422,67 @@ impl Cube {
         side: Side,
         join_col: u8,
         s_join: Option<&[u64]>,
-        s_free: Option<&[u64]>,
+        s_free: &[u64],
         out: &mut [i64],
     ) -> Result<(), CubeRefusal> {
-        let n = self.n;
         out.fill(0);
-        let free_values: std::ops::Range<usize> = match side.bound {
-            Some((_, None)) => return Ok(()),
-            Some((_, Some(v))) => v as usize..v as usize + 1,
-            None => 0..n,
+        if matches!(side.bound, Some((_, None))) {
+            return Ok(());
+        }
+        let counts = self.counts(side.rel)?;
+        let plane = self.plane(side.rel)?;
+        let rows = |dir| {
+            plane
+                .rows(&self.frame, dir)
+                .map_err(|_| CubeRefusal::ForeignView)
         };
-        let m = self.mults(side.rel)?;
-        let at = |p: usize, f: usize| {
-            if join_col == 0 {
-                p * n + f
-            } else {
-                f * n + p
-            }
+        // Rows at the join coordinate hold the free ends, and the other way
+        // round for a bound free value.
+        let (at_join, at_free) = if join_col == 0 {
+            (PairDir::Forward, PairDir::Backward)
+        } else {
+            (PairDir::Backward, PairDir::Forward)
         };
-        let admitted = |mask: Option<&[u64]>, x: usize| mask.is_none_or(|m| has_bit(m, x));
-        for (p, c) in out.iter_mut().enumerate() {
-            if !admitted(s_join, p) {
-                continue;
+        match side.bound {
+            Some((_, Some(v))) => {
+                let v = v as usize;
+                if has_bit(s_free, v) {
+                    for (i, p) in counts.planes(rows(at_free)?, at_free).enumerate() {
+                        add_row(out, p, i, v);
+                    }
+                }
             }
-            *c = free_values
-                .clone()
-                .filter(|&f| admitted(s_free, f))
-                .map(|f| m[at(p, f)])
-                .sum();
+            _ => {
+                for (i, p) in counts.planes(rows(at_join)?, at_join).enumerate() {
+                    add_masked(out, p, i, s_free);
+                }
+            }
+        }
+        if let Some(m) = s_join {
+            keep_at(m, out);
         }
         Ok(())
     }
 
-    /// Relation `rel`'s multiplicities at the law address `x · n + y`; see
-    /// the `mults` field. One counting pass over the effective lanes, where
-    /// the address is the row's own two coordinates (a write, as
-    /// `GroupReduce` keys by its column), never a read through one.
-    fn mults(&self, rel: RelId) -> Result<&[i64], CubeRefusal> {
+    /// Relation `rel`'s multiplicities; see the `counts` field.
+    fn counts(&self, rel: RelId) -> Result<&CountPlanes, CubeRefusal> {
         if self.tiled {
             return Err(CubeRefusal::Tiled);
         }
         let lanes = self.lanes(rel)?;
+        let plane = self.plane(rel)?;
         let cell = self
-            .mults
+            .counts
             .get(rel as usize)
             .ok_or(CubeRefusal::UnknownRel(rel))?;
-        let n = self.n;
+        let distinct = plane
+            .rows(&self.frame, PairDir::Forward)
+            .map_err(|_| CubeRefusal::ForeignView)?;
         Ok(cell.get_or_init(|| {
-            let mut m = vec![0i64; n * n];
-            for i in 0..lanes.n {
-                if has_bit(&lanes.live, i) {
-                    let (x, y) = (lanes.cols[0][i] as usize, lanes.cols[1][i] as usize);
-                    m[x * n + y] += 1;
-                }
-            }
-            m
+            let distinct = distinct.iter().map(|w| u64::from(w.count_ones())).sum();
+            let [xs, ys] = &lanes.cols;
+            let pairs = xs.iter().copied().zip(ys.iter().copied());
+            CountPlanes::count(pairs, distinct)
         }))
     }
 
@@ -2329,7 +2337,7 @@ impl Cube {
             for c in &mut self.planes {
                 c.take();
             }
-            for c in &mut self.mults {
+            for c in &mut self.counts {
                 c.take();
             }
         }
@@ -2381,7 +2389,7 @@ impl Cube {
         for c in &mut self.planes {
             c.take();
         }
-        for c in &mut self.mults {
+        for c in &mut self.counts {
             c.take();
         }
         Ok(())
@@ -2538,7 +2546,7 @@ fn has_bit(m: &[u64], x: usize) -> bool {
     m.get(x / 64).is_some_and(|w| w >> (x % 64) & 1 == 1)
 }
 
-fn empty_mults(n: usize) -> Vec<OnceCell<Vec<i64>>> {
+fn empty_counts(n: usize) -> Vec<OnceCell<CountPlanes>> {
     (0..n).map(|_| OnceCell::new()).collect()
 }
 
