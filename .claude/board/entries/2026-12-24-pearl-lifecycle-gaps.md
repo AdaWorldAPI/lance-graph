@@ -21,4 +21,5 @@ Eight deliberate breaks of `pearl.rs`, each red in the expected tests. The alter
 ## OPEN
 
 - Who lowers topology, and from which signal. The signal exists; no writer uses it.
+  - ⊘ 2026-12-26: answered by `pearl::dehydrate`, from the sealed chain (`2026-12-26-pearl-dehydrate.md`).
 - Whether evidence should carry its relation, or the caller proves the match.

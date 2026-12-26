@@ -2,7 +2,8 @@
 //! changes (D-PEARL-LIFECYCLE-0).
 //!
 //! `pearl::hydrate` raises the topology and `pearl::revise` the certification.
-//! These tests ask for the way back, with the shipped operators only. A test
+//! These tests ask for the way back (`pearl::dehydrate`, `pearl::retract`),
+//! with the shipped operators only. A test
 //! named `open_gap_*` pins a behaviour that is not what the evidence says; it
 //! turns red when the gap is closed. The other tests hold today and say what a
 //! repair must not break.
@@ -12,7 +13,6 @@
 //! chain.
 
 use causal_edge::edge::InferenceType;
-use causal_edge::layout::EPISTEMIC_MASK;
 use causal_edge::{CausalEdge64, CausalMask, PlasticityState};
 use lance_graph_contract::band_reading::EdgeProvenance;
 use lance_graph_contract::causal_audit::{EvidenceSourceId, SupportBasis};
@@ -27,7 +27,9 @@ use lance_graph_planner::nars::belief::{CStmt, Copula};
 use lance_graph_planner::nars::scent::{scent, LeadStatus};
 use lance_graph_planner::nars::support::{Ablation, ChainId, DerivationLedger, Law, Load};
 use lance_graph_planner::nars::truth::TruthValue;
-use lance_graph_planner::pearl::{hydrate, reason, retract, revise, Edit, Evidence, Reading};
+use lance_graph_planner::pearl::{
+    dehydrate, hydrate, reason, retract, revise, Edit, Evidence, Reading,
+};
 
 const CLASS: ClassId = 0x0902;
 const RAIL: RailAxis = RailAxis::Taxonomy;
@@ -128,7 +130,9 @@ fn evidence(withdrawn: &[u64]) -> CertificationModel {
 }
 
 /// Everything that is shipped, offered to one edge: every candidate mediator
-/// to `hydrate`, then the edge's own question to `retract`.
+/// to `hydrate`, the whole chain to `dehydrate`, then the edge's own question
+/// to `retract`. `dehydrate` comes last of the two, so that nothing repairs an
+/// edge it lowers wrongly.
 fn recheck(
     mut e: CausalEdge64,
     chain: &[ChainStep],
@@ -139,6 +143,7 @@ fn recheck(
     for m in [B, M2] {
         e = hydrate(e, (a, m as u8, y), chain, reading(d)).unwrap().0;
     }
+    e = dehydrate(e, chain, reading(d)).unwrap();
     let ev = Evidence { model, chain: None };
     retract(&reason(e, &ev, Edit::None), reading(d)).unwrap()
 }
@@ -156,17 +161,15 @@ fn earned(d: &Epi5Declarations) -> CausalEdge64 {
     e
 }
 
-/// OPEN GAP: the only mediator is withdrawn and the edge still says that the
-/// intermediate is known. An edge that never saw the mediator says the
-/// opposite over the same evidence, so the bits depend on the history. The
-/// shipped readers know better: the ledger's proof is gone and `scent` calls
-/// the lead testable again. Nothing writes that back.
+/// The only mediator is withdrawn. The edge then says what an edge that never
+/// saw the mediator says, so the bits do not depend on the history. The ledger
+/// and `scent` agree: the proof is gone and the lead is testable again.
 ///
-/// FAILS IF: the topology starts to follow its evidence (then the gap is
-/// closed), or the withdrawal costs the certificate, whose trial still stands,
-/// or an edge that never had a mediator is touched.
+/// FAILS IF: the topology outlives its evidence, or the withdrawal costs the
+/// certificate, whose trial still stands, or an edge that never had a mediator
+/// is touched.
 #[test]
-fn open_gap_the_topology_outlives_its_only_mediator() {
+fn the_topology_falls_with_its_only_mediator() {
     let d = declarations();
     let model = evidence(&[]);
     let only_b = [3, 4];
@@ -177,7 +180,7 @@ fn open_gap_the_topology_outlives_its_only_mediator() {
     let after = recheck(known, &sealed(&gone), &model, &d);
     let fresh = recheck(earned(&d), &sealed(&gone), &model, &d);
     assert_eq!(state(fresh), (T::IndirectUnknown, C::Causes));
-    assert_eq!(state(after), (T::IndirectKnown, C::Causes), "stale");
+    assert_eq!(after, fresh);
     let unrelated = edge(A, M2, CausalMask::PO, T::Direct, C::Causes);
     assert_eq!(recheck(unrelated, &sealed(&gone), &model, &d), unrelated);
 
@@ -191,8 +194,8 @@ fn open_gap_the_topology_outlives_its_only_mediator() {
 }
 
 /// One mediator is withdrawn and another still holds, so `IndirectKnown` is
-/// right. A repair must look at every mediator: the withdrawn one alone reads
-/// as lost.
+/// right. `dehydrate` must look at every mediator: the withdrawn one alone
+/// reads as lost.
 ///
 /// FAILS IF: losing one of two mediators lowers the edge.
 #[test]
@@ -218,16 +221,15 @@ fn an_alternative_mediator_keeps_the_topology() {
 }
 
 /// FAILS IF: a mediator that comes back does not hydrate an edge whose
-/// topology was lowered, or anything but the topology differs afterwards. The
-/// lowering is written with the raw setter, as a stand-in: the setter checks no
-/// evidence and is not the missing operator.
+/// topology was lowered, or anything but the topology differs afterwards.
 #[test]
 fn a_restored_mediator_hydrates_again() {
     let d = declarations();
     let model = evidence(&[]);
     let known = recheck(earned(&d), &sealed(&[3, 4]), &model, &d);
-    let lowered = edge(A, Y, CausalMask::PO, T::IndirectUnknown, C::Causes);
-    assert_eq!(lowered.0 & !EPISTEMIC_MASK, known.0 & !EPISTEMIC_MASK);
+    let lowered = recheck(known, &sealed(&[2, 3, 4]), &model, &d);
+    let by_hand = edge(A, Y, CausalMask::PO, T::IndirectUnknown, C::Causes);
+    assert_eq!(lowered, by_hand);
     assert_eq!(recheck(lowered, &sealed(&[2, 3, 4]), &model, &d), lowered);
     assert_eq!(recheck(lowered, &sealed(&[3, 4]), &model, &d), known);
 }

@@ -3,12 +3,8 @@
 //!
 //! D-CAUSE-0 invented a row for its causes. Here a cause is an edge: subject,
 //! predicate and object, thought lane and epistemic state, with its source
-//! beside it. The references are the shipped `pearl::hydrate` and
-//! `DerivationLedger`, and the full enumeration.
-//!
-//! That nothing lowers a topology is pinned in the planner
-//! (`tests/pearl_lifecycle_gaps.rs`,
-//! `open_gap_the_topology_outlives_its_only_mediator`) and only used here.
+//! beside it. The references are the shipped `pearl::hydrate`,
+//! `pearl::dehydrate` and `DerivationLedger`, and the full enumeration.
 //! Nothing here is a writer for bits 59..63.
 
 mod causes;
@@ -28,7 +24,7 @@ use lance_graph_planner::chain_replay::ChainStep;
 use lance_graph_planner::nars::belief::{CStmt, Copula};
 use lance_graph_planner::nars::support::{Ablation, ChainId, DerivationLedger, Law};
 use lance_graph_planner::nars::truth::TruthValue;
-use lance_graph_planner::pearl::{hydrate, Hydration, Reading};
+use lance_graph_planner::pearl::{dehydrate, hydrate, Hydration, Reading};
 
 const D: usize = 32;
 const ALL: u64 = 1 << D;
@@ -188,17 +184,18 @@ fn hydrated(
 }
 
 /// Causes come and go 400 times. One copy of the 32 conclusions is carried
-/// along and offered to `hydrate` after every step, as a caller can today.
+/// along and offered to `hydrate` alone after every step, never lowered.
 /// Another is hydrated from nothing each time: that is what the evidence says.
 ///
 /// The fold over the causes agrees with the evidence every time, so the
 /// topology bits need not be stored to be known. It also names the carried
 /// edges that have gone stale, and rewriting those two bits from it gives the
-/// evidence's edge in all 64.
+/// evidence's edge in all 64. `pearl::dehydrate` gets the same edge from the
+/// chain, without the fold.
 ///
 /// FAILS IF: the fold and a fresh hydration differ on any diamond, a carried
 /// edge is wrong in any other way than by outliving its last intermediate, or
-/// the correction touches another bit.
+/// one of the two corrections misses or touches another bit.
 #[test]
 fn the_topology_follows_from_the_present_edges() {
     let w = world();
@@ -232,6 +229,7 @@ fn the_topology_follows_from_the_present_edges() {
             };
             let corrected = carried.with_epistemic_raw5(says.with_topology(from_fold).raw());
             assert_eq!(corrected, fresh);
+            assert_eq!(dehydrate(*carried, &sealed, r).unwrap(), fresh);
         }
     }
     assert!(stale > 1000 && known > 1000, "{stale} {known}");
@@ -242,7 +240,8 @@ fn the_topology_follows_from_the_present_edges() {
 ///
 /// FAILS IF: some vertex hydrates the whole chain from its causes alone, or
 /// the stored halves stop hydrating it once both arms of a diamond under them
-/// are broken.
+/// are broken. `dehydrate` is no way out: it keeps the edge until the stored
+/// halves are taken out of the chain.
 #[test]
 fn a_long_path_is_seen_by_the_fold_and_not_by_one_intermediate() {
     let w = world();
@@ -268,6 +267,10 @@ fn a_long_path_is_seen_by_the_fold_and_not_by_one_intermediate() {
     sealed.extend(halves.map(|e| (0, e)));
     let (_, h) = hydrate(q, (a, half, y), &sealed, r).unwrap();
     assert_eq!(h, Hydration::Hydrated, "a stored consequence, now wrong");
+    let q = edge(a, P, y, known);
+    assert_eq!(dehydrate(q, &sealed, r).unwrap(), q);
+    let lowered = dehydrate(q, &steps(&t), r).unwrap();
+    assert_eq!(state_of(lowered).topology(), T::IndirectUnknown);
 }
 
 // ------------------------------------------------------ evidence and sources

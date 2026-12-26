@@ -25,11 +25,11 @@
 //!   only from executed randomized arms. SPO and SP earn nothing: a
 //!   counterfactual reaction and a confounding diagnostic are evidence beside
 //!   the certification, not certifications.
-//! - **Topology changes only through [`hydrate`]**: `IndirectUnknown` becomes
-//!   `IndirectKnown` when both bindings `A → B` and `B → Y` exist in the sealed
-//!   chain under the edge's own predicate. Proposing a candidate is not
-//!   evidence, and neither is a step of another relation between the same
-//!   nodes.
+//! - **Topology changes only through [`hydrate`] and [`dehydrate`]**:
+//!   `IndirectUnknown` becomes `IndirectKnown` when both bindings `A → B` and
+//!   `B → Y` exist in the sealed chain under the edge's own predicate, and
+//!   falls back when no `B` has both. Proposing a candidate is not evidence,
+//!   and neither is a step of another relation between the same nodes.
 //! - **Only bits 59..63 move.** The projection, mantissa, frequency and
 //!   confidence of the edge are inputs, never outputs.
 //! - **A pass cannot be asserted.** [`Measured`] has private fields; only
@@ -527,6 +527,56 @@ pub fn hydrate(
         ))
     } else {
         Ok((edge, found))
+    }
+}
+
+/// Re-check a written topology against the sealed chain that is left, for
+/// example after a step was withdrawn. The counterpart of [`hydrate`]:
+/// `IndirectKnown` falls to `IndirectUnknown` when no intermediate has both
+/// bindings any more. Nothing is ever raised, and nothing else moves.
+///
+/// For diagnosis after a contradiction or a withdrawal. Never call it
+/// automatically: over a chain that is only partly loaded it lowers edges that
+/// still stand.
+///
+/// It takes no intermediate, because losing one says nothing while another
+/// still connects the edge's ends. A binding is what [`hydrate`] calls one, so
+/// an edge is lowered exactly when `hydrate` would find no intermediate for it.
+///
+/// `sealed` must hold every step of the relation that still stands: a step that
+/// was left out reads as withdrawn. As in `hydrate`, a step counts whatever its
+/// own bits 53..63 say. The caller leaves out suppositions of a thought lane,
+/// and stored conclusions that have lost their own support.
+///
+/// # Errors
+///
+/// The edge's bits 59..63 do not project under `reading`.
+pub fn dehydrate(
+    edge: CausalEdge64,
+    sealed: &[ChainStep],
+    reading: Reading<'_>,
+) -> Result<CausalEdge64, Epi5ReadError> {
+    let state = reading.project(edge)?;
+    if state.topology() != Topology2::IndirectKnown {
+        return Ok(edge);
+    }
+    // The nodes `a` leads to and the nodes that lead to `y`, one bit each.
+    let (mut from_a, mut to_y) = ([0u64; 4], [0u64; 4]);
+    let bit = |node: u8| (usize::from(node >> 6), 1u64 << (node & 63));
+    for (_, e) in sealed.iter().filter(|(_, e)| e.p_idx() == edge.p_idx()) {
+        if e.s_idx() == edge.s_idx() {
+            let (word, b) = bit(e.o_idx());
+            from_a[word] |= b;
+        }
+        if e.o_idx() == edge.o_idx() {
+            let (word, b) = bit(e.s_idx());
+            to_y[word] |= b;
+        }
+    }
+    if from_a.iter().zip(&to_y).any(|(a, y)| a & y != 0) {
+        Ok(edge)
+    } else {
+        Ok(stamp(edge, state.with_topology(Topology2::IndirectUnknown)))
     }
 }
 
@@ -1539,6 +1589,56 @@ mod tests {
         let (out, h) = hydrate(q, (A, B, Y), &chain_steps(), reading(&d)).unwrap();
         assert_eq!(h, Hydration::Hydrated);
         assert_eq!(state(out).0, Topology2::IndirectKnown);
+    }
+
+    /// Every chain of up to three steps over a few nodes and two predicates,
+    /// for every topology and certification: `dehydrate` lowers exactly the
+    /// `IndirectKnown` edges for which `hydrate` finds no intermediate among
+    /// all 256, and it changes nothing but the topology.
+    #[test]
+    fn dehydrate_lowers_exactly_what_no_intermediate_hydrates() {
+        let d = declarations();
+        // Nodes 5 and 69 share a bit position in different words.
+        let nodes = [A, Y, 5, 69, 255];
+        let mut steps = Vec::new();
+        for s in nodes {
+            for o in nodes {
+                steps.push((PREDICATE, edge(s, o, 200, 200, CausalMask::SO)));
+            }
+        }
+        steps.extend([foreign(A, 5), foreign(5, Y)]);
+        let n = steps.len();
+        let (mut lowered, mut kept) = (0, 0);
+        for i in 0..n {
+            for j in 0..n {
+                for k in [i, (i + 7) % n] {
+                    let chain = [steps[i], steps[j], steps[k]];
+                    let held = (0..=u8::MAX).any(|b| {
+                        let q = query(CausalMask::PO, Certification3::Open, Topology2::Direct);
+                        hydrate(q, (A, b, Y), &chain, reading(&d)).unwrap().1 == Hydration::Hydrated
+                    });
+                    for t in Topology2::ALL {
+                        for c in Certification3::ALL {
+                            let e = query(CausalMask::PO, c, t);
+                            let out = dehydrate(e, &chain, reading(&d)).unwrap();
+                            let falls = t == Topology2::IndirectKnown && !held;
+                            let want = if falls { Topology2::IndirectUnknown } else { t };
+                            assert_eq!(out, query(CausalMask::PO, c, want));
+                        }
+                    }
+                    lowered += u32::from(!held);
+                    kept += u32::from(held);
+                }
+            }
+        }
+        assert!(lowered > 100 && kept > 10, "{lowered} {kept}");
+    }
+
+    #[test]
+    fn dehydrate_needs_a_declared_reading() {
+        let d = Epi5Declarations::new();
+        let e = query(CausalMask::PO, Certification3::Open, Topology2::Direct);
+        assert!(dehydrate(e, &[], reading(&d)).is_err());
     }
 
     #[test]
