@@ -55,6 +55,11 @@ def gemm(**attrs):
     return [h.make_node("Gemm", ["a", "w", *c], ["y"], **attrs)], {"w": rand(*b), **c}, {"a": rand(*a)}, 13
 
 
+def einsum(eq, *shapes):
+    names = [f"x{i}" for i in range(len(shapes))]
+    return [h.make_node("Einsum", names, ["y"], equation=eq)], {}, {n: rand(*s) for n, s in zip(names, shapes)}, 13
+
+
 def bits(a):
     return [int(v) for v in np.ascontiguousarray(a, np.float32).view(np.uint32).ravel()]
 
@@ -65,9 +70,13 @@ CASES = {
     "gelu": gelu,
     "gemm": lambda: gemm(),
     "gemm_all": lambda: gemm(alpha=0.5, beta=-2.0, transA=1, transB=1),
+    "einsum_attention": lambda: einsum("bqhd,bkhd->bhqk", (2, 5, 3, 8), (2, 6, 3, 8)),
+    "einsum_ellipsis": lambda: einsum("...ij,jk", (2, 3, 4, 5), (5, 6)),
+    "einsum_diagonal": lambda: einsum("iij,jk->ki", (4, 4, 5), (5, 3)),
+    "einsum_three": lambda: einsum("ij,jk,kl->li", (3, 4), (4, 5), (5, 6)),
 }
 
-RANK = {"gemm": 2, "gemm_all": 2}
+RANK = {"gemm": 2, "gemm_all": 2, "einsum_attention": 4, "einsum_ellipsis": 4, "einsum_diagonal": 2, "einsum_three": 2}
 
 
 if __name__ == "__main__":

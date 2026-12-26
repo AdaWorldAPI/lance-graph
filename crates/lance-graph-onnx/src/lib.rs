@@ -95,6 +95,7 @@ pub mod bounded {
 }
 
 pub mod compare;
+mod einsum;
 mod gemm;
 pub mod nn;
 mod nn_bounded;

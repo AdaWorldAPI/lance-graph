@@ -44,6 +44,7 @@
 use ndarray::hpc::quantized::F16;
 use ndarray::simd::add_mul_f64;
 
+pub use crate::einsum::{Einsum, EinsumError, EinsumRefusal};
 pub use crate::gemm::Gemm;
 use ndarray::{ArrayD, ArrayViewD, IxDyn};
 
