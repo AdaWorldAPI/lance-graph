@@ -1530,7 +1530,7 @@ fn do_cast_i64_f32(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> 
     Ok(vec![Value::F32(i64_arg(a, 0, n)?.mapv(|v| v as f32))])
 }
 
-/// `MatMul` with a sum that rounds at every f32 step. Retired at version 9 for
+/// `MatMul` with a sum that rounds at every f32 step. Retired at version 10 for
 /// [`do_matmul_f32_wide`].
 fn do_matmul_f32(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
     matmul_f32_by(
@@ -3446,7 +3446,7 @@ fn later_drafts() -> Vec<(Method, Registration)> {
     use DType::F32;
     use Numeric::{Bounded, Exact};
     vec![
-        // Version 9.
+        // Version 10.
         reg!("nn::Gemm: exact f64 products, add_mul sum, one narrowing", "Gemm", Some(0), F32, GEMM_ATTRS, guard_gemm, do_gemm_f32,
             Bounded("f64 sums: error at most about (k+1)*2^-53 * (|alpha|*sum|a*b| + |beta*c|), then one f32 narrowing")),
         reg!("simd::matmul_f32_batched_wide: exact f64 products, add_mul sum, one narrowing", "MatMul", Some(0), F32, NO_ATTRS, guard_matmul, do_matmul_f32_wide,
@@ -3470,7 +3470,7 @@ pub fn registry() -> Registry {
     let mut drafts = first_drafts();
     drafts.extend(crate::generated::drafts());
     drafts.extend(later_drafts());
-    let mut r = Registry::build(ONNX_LENS, 9, drafts);
+    let mut r = Registry::build(ONNX_LENS, 10, drafts);
     for &(ordinal, op) in RETIRED {
         assert_eq!(r.regs[ordinal].op_type, op, "field {ordinal}");
         r.expose(ordinal, false);
@@ -3485,7 +3485,7 @@ pub fn registry() -> Registry {
 pub fn hand_written() -> Registry {
     let mut drafts = first_drafts();
     drafts.extend(later_drafts());
-    let mut r = Registry::build(ONNX_LENS, 9, drafts);
+    let mut r = Registry::build(ONNX_LENS, 10, drafts);
     for &(ordinal, _) in RETIRED {
         r.expose(ordinal, false);
     }

@@ -191,7 +191,7 @@ Registry v5 registers what §0.4 listed as the remaining shape-only blockers, ea
 |---|---|---|
 | Cast int64 → f32 | `v as f32` (round to nearest, as ONNX) | exact |
 | Cast bool → bool | identity | exact |
-| MatMul f32 | `matmul_plan` + `ndarray::simd::matmul_f32_batched` *(replaced in version 9, §0.11)* | bounded (sgemm accumulation order; exact when K = 1) |
+| MatMul f32 | `matmul_plan` + `ndarray::simd::matmul_f32_batched` *(replaced, §0.11)* | bounded (sgemm accumulation order; exact when K = 1) |
 | Transpose f32 / int64 | `permuted_axes` + `as_standard_layout` | exact |
 | Cos / Sin | `ndarray::hpc::vml::vscos` / `vssin` | bounded |
 | And (bool) | `mask_and` after broadcasting the bit words | exact |
@@ -335,7 +335,7 @@ It refuses an op whose Tract parser reads attributes or branches on the opset. I
 
 ### 0.11 Row folds, `Gemm`, the exact `MatMul` (2026-12-26)
 
-- **Registry version 9:** 75 hand-written and 6 generated fields. `Gemm` (78), `MatMul` on exact f64 products (79) and `Pow` by 2 at the rank of the broadcast (80) come after the generated fields, so no earlier ordinal moves. The replaced `MatMul` (30) and `Pow` (11) are unchanged and hidden.
+- **Registry version 10:** 75 hand-written and 6 generated fields. `Gemm` (78), `MatMul` on exact f64 products (79) and `Pow` by 2 at the rank of the broadcast (80) come after the generated fields, so no earlier ordinal moves. The replaced `MatMul` (30) and `Pow` (11) are as in version 8, and hidden. Version 9 had `Gemm` at 72 and the exact `MatMul` at 30.
 - **Row folds:** `row_fold.rs` groups element-wise nodes and last-axis means; `Plan::run` runs a group row by row, `Plan::run_node_by_node` does not. Same bits, NaN payloads aside.
 - **Lifetimes:** a run borrows constants and inputs, drops a value after its last use, and returns the graph outputs only.
 - **Oracle:** `fixtures/ops` (LayerNorm at opset 13 and 18, GELU, two `Gemm`) against ONNX Runtime 1.32, `tests/ort_ops.rs`.
