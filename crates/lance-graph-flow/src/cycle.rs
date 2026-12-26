@@ -32,6 +32,12 @@
 //! are discarded only when that move comes back applied. A landing is sealed
 //! against the W0 its thought read, so it never overwrites a newer one.
 //!
+//! **Replay.** A landing moves W0, and every other thought was worked out over
+//! the old one. [`ParkedBoard::run`] drives the board, loads the new W0 through
+//! a [`W0Source`] and replays the thoughts over it, without the caller doing
+//! anything. [`RunConfig`] is the data that changes when it does so. A caller
+//! that drives [`Board::step`] itself calls [`Board::onto`].
+//!
 //! The alternatives answer one question, so their beliefs are comparable as
 //! wholes. Two thoughts that read the same are one offer, not two votes.
 //!
@@ -39,6 +45,7 @@
 //! [`Board::step`]; nothing here calls or needs one.
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::ops::{ControlFlow, Deref};
 
 use causal_edge::CausalEdge64;
 use lance_graph_contract::alpha::{AlphaAddr, AlphaAllocation};
@@ -50,7 +57,9 @@ use lance_graph_contract::scheduler::DatasetVersion;
 use lance_graph_dt64::rubicon::{ROUTE_ON_REVISION, RUBICON_CLASS};
 use lance_graph_dt64::{BindStore, MethodRef};
 use lance_graph_planner::batch_writer::BatchWriter;
-use lance_graph_planner::persist_sink::{CommitOutcome, CycleFrame, CycleId, SweepSlot, WalSink};
+use lance_graph_planner::persist_sink::{
+    CommitError, CommitOutcome, CycleFrame, CycleId, PersistError, SweepSlot, WalSink,
+};
 use lance_graph_supervisor::cycle_driver::{
     apply_sealed_transitions, collect_casts, seal_cycle, CycleError, MailboxFleet, SealRecovery,
 };
@@ -138,9 +147,10 @@ impl From<Stale> for CycleRefusal {
     }
 }
 
-/// One mailbox's thoughts, driven by the moves applied to that mailbox.
-pub struct ThoughtCycle<'a> {
-    store: &'a BindStore,
+/// One mailbox's thoughts, driven by the moves applied to that mailbox. The
+/// store (`'s`) outlives a W0 (`'a`), because W0 moves and the store does not.
+pub struct ThoughtCycle<'s, 'a> {
+    store: &'s BindStore,
     route: MethodRef,
     alternatives: Vec<MethodRef>,
     w0: &'a AlphaAllocation<'a>,
@@ -156,7 +166,97 @@ pub struct ThoughtCycle<'a> {
     picked: Option<Slot>,
 }
 
-impl<'a> ThoughtCycle<'a> {
+/// Empty tables over `w0`, one for each of `n` alternatives.
+fn open_tables<'a>(
+    w0: &'a AlphaAllocation<'a>,
+    n: usize,
+) -> Result<ThoughtTables<'a>, CycleRefusal> {
+    let mut tables = ThoughtTables::over(w0, 0);
+    for _ in 0..n {
+        tables.open_table()?;
+    }
+    Ok(tables)
+}
+
+/// Every alternative has the table of its slot.
+fn table_of(slot: Slot) -> Placement {
+    Placement::Table(TableId(slot.index - 1))
+}
+
+/// Replay the `live` thoughts over `w0`. A thought that no longer applies, or
+/// that concludes what W0 already says, is freed.
+fn replay<'b>(
+    live: &mut Vec<Thought>,
+    overlay: &mut Overlay,
+    cycle: u32,
+    tables: ThoughtTables<'_>,
+    w0: &'b AlphaAllocation<'b>,
+    thinking: &mut impl Thinking,
+) -> Result<ThoughtTables<'b>, CycleRefusal> {
+    let (next, kept, _, _) = tables.rebase(w0, cycle, |slot, w0| {
+        let t = live.iter().find(|t| t.slot == slot)?;
+        thinking.think(&t.method, w0.base())
+    });
+    for t in std::mem::take(live) {
+        if kept >> t.slot.index & 1 == 1 {
+            live.push(t);
+        } else {
+            overlay.discard(&t)?;
+        }
+    }
+    Ok(next)
+}
+
+/// A [`ThoughtCycle`] without its W0: which thoughts are live and where the
+/// mailbox stands, but nothing they concluded.
+struct ParkedCycle<'s> {
+    store: &'s BindStore,
+    route: MethodRef,
+    alternatives: Vec<MethodRef>,
+    overlay: Overlay,
+    live: Vec<Thought>,
+    at: KanbanMove,
+    tie: TieRule,
+    picked: Option<Slot>,
+}
+
+impl<'s> ParkedCycle<'s> {
+    /// The cycle over `w0`, every live thought replayed there.
+    fn over<'b>(
+        mut self,
+        w0: &'b AlphaAllocation<'b>,
+        thinking: &mut impl Thinking,
+    ) -> Result<ThoughtCycle<'s, 'b>, CycleRefusal> {
+        let mut tables = open_tables(w0, self.alternatives.len())?;
+        for t in &self.live {
+            tables.place(t.slot, table_of(t.slot))?;
+        }
+        let cycle = self.at.witness_chain_position;
+        let tables = replay(
+            &mut self.live,
+            &mut self.overlay,
+            cycle,
+            tables,
+            w0,
+            thinking,
+        )?;
+        Ok(ThoughtCycle {
+            store: self.store,
+            route: self.route,
+            alternatives: self.alternatives,
+            w0,
+            tables,
+            overlay: self.overlay,
+            live: self.live,
+            at: self.at,
+            rows: VecDeque::new(),
+            tie: self.tie,
+            picked: self.picked,
+        })
+    }
+}
+
+impl<'s, 'a> ThoughtCycle<'s, 'a> {
     /// The thoughts of `mailbox` over `w0`. `alternatives` are the methods
     /// that entering `CognitiveWork` triggers, issued by `store`, which must
     /// also hold the Rubicon lifecycle (`register_rubicon`).
@@ -165,7 +265,7 @@ impl<'a> ThoughtCycle<'a> {
     /// [`CycleRefusal::TooManyAlternatives`], or the store does not hold the
     /// routing method.
     pub fn new(
-        store: &'a BindStore,
+        store: &'s BindStore,
         w0: &'a AlphaAllocation<'a>,
         mailbox: MailboxId,
         alternatives: Vec<MethodRef>,
@@ -173,10 +273,7 @@ impl<'a> ThoughtCycle<'a> {
         if alternatives.len() > LIVE_SLOTS {
             return Err(CycleRefusal::TooManyAlternatives(alternatives.len()));
         }
-        let mut tables = ThoughtTables::over(w0, 0);
-        for _ in &alternatives {
-            tables.open_table()?;
-        }
+        let tables = open_tables(w0, alternatives.len())?;
         Ok(ThoughtCycle {
             store,
             route: store
@@ -288,7 +385,14 @@ impl<'a> ThoughtCycle<'a> {
             KanbanColumn::CognitiveWork => {
                 self.place_missing()?;
                 let tables = std::mem::replace(&mut self.tables, ThoughtTables::over(self.w0, 0));
-                self.tables = self.replay(tables, self.w0, thinking)?;
+                self.tables = replay(
+                    &mut self.live,
+                    &mut self.overlay,
+                    self.at.witness_chain_position,
+                    tables,
+                    self.w0,
+                    thinking,
+                )?;
             }
             KanbanColumn::Commit | KanbanColumn::Prune => {
                 for t in std::mem::take(&mut self.live) {
@@ -396,28 +500,25 @@ impl<'a> ThoughtCycle<'a> {
     /// # Errors
     /// See [`CycleRefusal`].
     pub fn onto<'b>(
-        mut self,
+        self,
         w0: &'b AlphaAllocation<'b>,
         thinking: &mut impl Thinking,
-    ) -> Result<ThoughtCycle<'b>, CycleRefusal>
-    where
-        'a: 'b,
-    {
-        let tables = std::mem::replace(&mut self.tables, ThoughtTables::over(self.w0, 0));
-        let tables = self.replay(tables, w0, thinking)?;
-        Ok(ThoughtCycle {
+    ) -> Result<ThoughtCycle<'s, 'b>, CycleRefusal> {
+        self.park().over(w0, thinking)
+    }
+
+    /// Let go of W0 and of everything concluded over it.
+    fn park(self) -> ParkedCycle<'s> {
+        ParkedCycle {
             store: self.store,
             route: self.route,
             alternatives: self.alternatives,
-            w0,
-            tables,
             overlay: self.overlay,
             live: self.live,
             at: self.at,
-            rows: VecDeque::new(),
             tie: self.tie,
             picked: self.picked,
-        })
+        }
     }
 
     /// Give every alternative that is not live a slot and the table of that
@@ -428,34 +529,10 @@ impl<'a> ThoughtCycle<'a> {
                 continue;
             }
             let (t, _) = self.overlay.place(i as u32, None, method.clone())?;
-            self.tables
-                .place(t.slot, Placement::Table(TableId(t.slot.index - 1)))?;
+            self.tables.place(t.slot, table_of(t.slot))?;
             self.live.push(t);
         }
         Ok(())
-    }
-
-    /// Replay every live thought over `w0`. A thought that no longer applies,
-    /// or that concludes what W0 already says, is freed.
-    fn replay<'b>(
-        &mut self,
-        tables: ThoughtTables<'_>,
-        w0: &'b AlphaAllocation<'b>,
-        thinking: &mut impl Thinking,
-    ) -> Result<ThoughtTables<'b>, CycleRefusal> {
-        let live = &self.live;
-        let (next, kept, _, _) = tables.rebase(w0, self.at.witness_chain_position, |slot, w0| {
-            let t = live.iter().find(|t| t.slot == slot)?;
-            thinking.think(&t.method, w0.base())
-        });
-        for t in std::mem::take(&mut self.live) {
-            if kept >> t.slot.index & 1 == 1 {
-                self.live.push(t);
-            } else {
-                self.overlay.discard(&t)?;
-            }
-        }
-        Ok(next)
     }
 
     fn drop_thought(&mut self, t: &Thought) -> Result<(), CycleRefusal> {
@@ -505,18 +582,82 @@ pub enum StepError {
     Thought(MailboxId, CycleRefusal),
 }
 
+impl StepError {
+    /// The head that refused a landing worked out over an older W0. Nothing
+    /// was written.
+    fn fenced_by(&self) -> Option<DatasetVersion> {
+        match self {
+            StepError::Cycle(CycleError::Seal(f)) => match f.cause {
+                PersistError::Commit(CommitError::Fenced { current_head }) => Some(current_head),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+}
+
+/// When [`ParkedBoard::run`] loads W0 again and replays the live thoughts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Replay {
+    /// After every landing, while a mailbox is still at work: each thought is
+    /// judged over what has landed.
+    #[default]
+    AfterLanding,
+    /// Only when a landing was refused because W0 had moved. Fewer loads, but
+    /// until then thoughts are judged over the older W0.
+    WhenFenced,
+    /// Never. A refused landing reaches the caller as an error.
+    Never,
+}
+
+/// How [`ParkedBoard::run`] runs: plain data, so that it can come from wherever
+/// the caller keeps its settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct RunConfig {
+    pub replay: Replay,
+}
+
+/// Where a running board gets W0 from. The rows are borrowed for as long as the
+/// board thinks over them and dropped before the next ones are used.
+#[allow(async_fn_in_trait)]
+pub trait W0Source {
+    /// The rows of one version, in the order the landings address them.
+    type Rows: Deref<Target = [NodeRow]>;
+    type Error;
+
+    /// The rows as of version `at`.
+    async fn rows(&mut self, at: DatasetVersion) -> Result<Self::Rows, Self::Error>;
+}
+
+/// Why [`ParkedBoard::run`] stopped without being told to.
+pub enum RunError<'s, S, F, T, E> {
+    /// W0 could not be loaded. The board is intact and can run again.
+    Source(Box<ParkedBoard<'s, S, F, T>>, E),
+    /// A mailbox could not take its thoughts over the new W0.
+    Replay(StepError),
+}
+
+impl<S, F, T, E: std::fmt::Debug> std::fmt::Debug for RunError<'_, S, F, T, E> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            RunError::Source(_, cause) => f.debug_tuple("Source").field(cause).finish(),
+            RunError::Replay(cause) => f.debug_tuple("Replay").field(cause).finish(),
+        }
+    }
+}
+
 /// The loop: one board of mailboxes over one W0 and one writer.
 ///
 /// [`step`](Self::step) is the cycle driver's `collect_casts`, `seal_cycle`
 /// and `apply_sealed_transitions` (through `try_advance_phase`), followed by
 /// the trigger for every move that was applied.
-pub struct Board<'a, S, F, T> {
+pub struct Board<'s, 'a, S, F, T> {
     sink: S,
     fleet: F,
     writer: BatchWriter<Vec<u8>>,
     /// Ordered, so that which of two landings yields does not vary. Boxed,
     /// because a map node holds several entries inline and `T` may be large.
-    minds: BTreeMap<MailboxId, Box<(ThoughtCycle<'a>, T)>>,
+    minds: BTreeMap<MailboxId, Box<(ThoughtCycle<'s, 'a>, T)>>,
     /// The version of the W0 the minds read: the base of every seal.
     over: DatasetVersion,
     head: DatasetVersion,
@@ -529,7 +670,7 @@ pub struct Board<'a, S, F, T> {
     watermarks: HashMap<MailboxId, Option<u64>>,
 }
 
-impl<'a, S: WalSink, F: MailboxFleet, T: Thinking> Board<'a, S, F, T> {
+impl<'s, 'a, S: WalSink, F: MailboxFleet, T: Thinking> Board<'s, 'a, S, F, T> {
     /// A board that seals into `sink`, whose head `head` is the version of the
     /// W0 the minds are over. `after` is the
     /// last cycle already sealed there; `position_base` is above every stream
@@ -557,7 +698,7 @@ impl<'a, S: WalSink, F: MailboxFleet, T: Thinking> Board<'a, S, F, T> {
 
     /// Think for a mailbox of the fleet that is in `Planning`.
     #[must_use]
-    pub fn with(mut self, cycle: ThoughtCycle<'a>, thinking: T) -> Self {
+    pub fn with(mut self, cycle: ThoughtCycle<'s, 'a>, thinking: T) -> Self {
         self.minds
             .insert(cycle.mailbox(), Box::new((cycle, thinking)));
         self
@@ -565,7 +706,7 @@ impl<'a, S: WalSink, F: MailboxFleet, T: Thinking> Board<'a, S, F, T> {
 
     /// The thoughts of `mailbox`, and its last applied move.
     #[must_use]
-    pub fn mind(&self, mailbox: MailboxId) -> Option<&ThoughtCycle<'a>> {
+    pub fn mind(&self, mailbox: MailboxId) -> Option<&ThoughtCycle<'s, 'a>> {
         self.minds.get(&mailbox).map(|m| &m.0)
     }
 
@@ -718,30 +859,152 @@ impl<'a, S: WalSink, F: MailboxFleet, T: Thinking> Board<'a, S, F, T> {
         mut self,
         w0: &'b AlphaAllocation<'b>,
         head: DatasetVersion,
-    ) -> Result<Board<'b, S, F, T>, StepError>
-    where
-        'a: 'b,
-    {
+    ) -> Result<Board<'s, 'b, S, F, T>, StepError> {
+        self.head = head;
+        self.park().over(w0)
+    }
+
+    /// Let go of W0. The thoughts stay live and are replayed over the next W0;
+    /// what was staged from the old one is dropped and staged again.
+    #[must_use]
+    pub fn park(mut self) -> ParkedBoard<'s, S, F, T> {
         self.renew_writer();
+        let minds = self.minds.into_iter();
+        ParkedBoard {
+            sink: self.sink,
+            fleet: self.fleet,
+            minds: minds
+                .map(|(id, mind)| {
+                    let (cycle, thinking) = *mind;
+                    (id, Box::new((cycle.park(), thinking)))
+                })
+                .collect(),
+            head: self.head,
+            cycle: self.cycle,
+            position_base: self.position_base,
+            unsettled: self.unsettled,
+            watermarks: self.watermarks,
+        }
+    }
+
+    /// Whether every mailbox has landed or was pruned.
+    fn finished(&self) -> bool {
+        let done = [KanbanColumn::Commit, KanbanColumn::Prune];
+        self.minds.values().all(|m| done.contains(&m.0.at.to))
+    }
+}
+
+/// A [`Board`] between two W0s: it borrows none, so the old one can be freed.
+pub struct ParkedBoard<'s, S, F, T> {
+    sink: S,
+    fleet: F,
+    minds: BTreeMap<MailboxId, Box<(ParkedCycle<'s>, T)>>,
+    head: DatasetVersion,
+    cycle: CycleId,
+    position_base: u64,
+    unsettled: Option<(CycleFrame, Vec<SweepSlot>)>,
+    watermarks: HashMap<MailboxId, Option<u64>>,
+}
+
+impl<'s, S: WalSink, F: MailboxFleet, T: Thinking> ParkedBoard<'s, S, F, T> {
+    /// The fleet, for reading.
+    pub fn fleet(&self) -> &F {
+        &self.fleet
+    }
+
+    /// The version of the W0 to continue over.
+    #[must_use]
+    pub fn head(&self) -> DatasetVersion {
+        self.head
+    }
+
+    /// The caller's thinking for `mailbox`, to hand it new evidence.
+    pub fn thinking_mut(&mut self, mailbox: MailboxId) -> Option<&mut T> {
+        self.minds.get_mut(&mailbox).map(|m| &mut m.1)
+    }
+
+    /// The board over `w0`, which is the W0 of version [`head`](Self::head).
+    /// Every live thought is replayed over it.
+    ///
+    /// # Errors
+    /// See [`StepError::Thought`].
+    pub fn over<'b>(
+        self,
+        w0: &'b AlphaAllocation<'b>,
+    ) -> Result<Board<'s, 'b, S, F, T>, StepError> {
         let mut minds = BTreeMap::new();
         for (id, mind) in self.minds {
             let (cycle, mut thinking) = *mind;
             let cycle = cycle
-                .onto(w0, &mut thinking)
+                .over(w0, &mut thinking)
                 .map_err(|e| StepError::Thought(id, e))?;
             minds.insert(id, Box::new((cycle, thinking)));
         }
         Ok(Board {
             sink: self.sink,
             fleet: self.fleet,
-            writer: self.writer,
+            writer: BatchWriter::new(),
             minds,
-            over: head,
-            head,
+            over: self.head,
+            head: self.head,
             cycle: self.cycle,
             position_base: self.position_base,
             unsettled: self.unsettled,
             watermarks: self.watermarks,
         })
+    }
+
+    /// Step the board until `each` breaks. When W0 moves, load it from `source`
+    /// and replay the live thoughts, as `config` says.
+    ///
+    /// `each` gets the board and the result of every step. An empty result
+    /// means that every mailbox rests or is done: hand over new evidence and
+    /// continue, or break. A landing refused because W0 had moved is not
+    /// reported; it is replayed. It is reported under [`Replay::Never`], and
+    /// when the sink names the very version the board is already over, because
+    /// loading that again would change nothing.
+    ///
+    /// Drive the future to its end, as for [`Board::step`].
+    ///
+    /// # Errors
+    /// See [`RunError`].
+    pub async fn run<W: W0Source>(
+        self,
+        source: &mut W,
+        config: RunConfig,
+        mut each: impl FnMut(
+            &mut Board<'s, '_, S, F, T>,
+            Result<Vec<KanbanMove>, StepError>,
+        ) -> ControlFlow<()>,
+    ) -> Result<Self, RunError<'s, S, F, T, W::Error>> {
+        let mut parked = self;
+        loop {
+            let rows = match source.rows(parked.head).await {
+                Ok(rows) => rows,
+                Err(cause) => return Err(RunError::Source(Box::new(parked), cause)),
+            };
+            let w0 = AlphaAllocation::over(&rows);
+            let mut board = parked.over(&w0).map_err(RunError::Replay)?;
+            loop {
+                let done = board.step().await;
+                let fence = done.as_ref().err().and_then(StepError::fenced_by);
+                if let Some(head) = fence.filter(|&head| head != board.over) {
+                    if config.replay != Replay::Never {
+                        board.head = head;
+                        break;
+                    }
+                }
+                if each(&mut board, done).is_break() {
+                    return Ok(board.park());
+                }
+                if config.replay == Replay::AfterLanding
+                    && board.head != board.over
+                    && !board.finished()
+                {
+                    break;
+                }
+            }
+            parked = board.park();
+        }
     }
 }
