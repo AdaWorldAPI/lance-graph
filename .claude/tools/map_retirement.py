@@ -30,7 +30,7 @@ it is exported.
 The comparison works on statements, over the whole repository and not per file,
 so code may move. A statement with a use passes when the base has it, or when it
 is an edit of one that disappeared: no type the old one did not have, in the same
-order, and mostly the same text. Each old statement pays for one new one, so the number of uses
+order, and mostly the same text, in the statement or right around each use. Each old statement pays for one new one, so the number of uses
 cannot rise. A new use that closely resembles one removed in the same change
 passes as an edit; the number still does not rise.
 
@@ -164,10 +164,30 @@ def uses(files):
     return out
 
 
-def keeps_order(some, whole):
-    """Whether `some` is `whole` with nothing added: its types, in order."""
-    left = iter(whole)
-    return all(t in left for t in some)
+def around(s, hit):
+    """The few tokens on each side of every use in the statement."""
+    names = set(hit)
+    return [s[max(0, i - 4) : i + 5] for i, t in enumerate(s) if t in names]
+
+
+def alike(old, old_hit, s, hit):
+    """How much `s` is an edit of `old`, 0 to 1: 0 when it has a type `old` has
+    not, else the match of the statements, or of the places if that is better."""
+    # best[n]: the worst place, for the best way to match the uses so far, in
+    # order, to some of the first `n` old ones. -1 when there is no way.
+    there = list(zip(old_hit, around(old, old_hit)))
+    best = [1.0] * (len(there) + 1)
+    for t, here in zip(hit, around(s, hit)):
+        row = [-1.0]
+        for n, (u, w) in enumerate(there):
+            fits = min(best[n], ratio(w, here)) if u == t and best[n] >= 0 else -1.0
+            row.append(max(row[-1], fits))
+        best = row
+    return max(ratio(old, s), best[-1]) if best[-1] >= 0 else 0.0
+
+
+def ratio(a, b):
+    return SequenceMatcher(None, a, b, autojunk=False).ratio()
 
 
 def new_uses(base, head):
@@ -184,10 +204,9 @@ def new_uses(base, head):
     for path, s, hit in added:
         best, at = 0.0, None
         for i, (old, old_hit) in enumerate(gone):
-            if keeps_order(hit, old_hit):
-                r = SequenceMatcher(None, old, s, autojunk=False).ratio()
-                if r > best:
-                    best, at = r, i
+            r = alike(old, old_hit, s, hit)
+            if r > best:
+                best, at = r, i
         if at is not None and best >= SAME_STATEMENT:
             gone.pop(at)
         else:
@@ -276,6 +295,8 @@ def self_test():
         "fn f(m: &BTreeMap<u32, u8>, n: &HashSet<u8>) -> usize { m.len() }\n"
         "fn g() { let mut seen: HashSet<String> = HashSet::new(); seen.clear(); }\n",
         b: "fn h() {}\n",
+        "crates/a/src/s.rs": "fn s() { S { a: HashMap::new(), b: HashMap::new(), "
+        "c: HashMap::new(), d: HashSet::new(), kept: HashSet::new(), e: HashMap::new() } }",
         "crates/pub/src/lib.rs": "pub type Event = std::collections::BTreeMap<String, i64>;",
         "crates/c/src/lib.rs": "struct Event; fn e(x: Event) {}",
     }
@@ -340,6 +361,12 @@ def self_test():
             "let mut seen: HashSet<String> =\n        HashSet::new();",
         ),
         "removed": with_(a, "let mut seen: HashSet<String> = HashSet::new();", ""),
+        "one field kept in a literal that changed": {
+            **base,
+            "crates/a/src/s.rs": "fn s() { S { a: Lane::default(), "
+            "b: rows.iter().map(|(&r, &k)| (r, k)).collect(), c: wide(3).collect(), d: None, "
+            "kept: HashSet::new(), e: rest.iter().map(|(&r, &k)| (r, k)).collect() } }",
+        },
         "one of two removed from a statement": with_(
             a, "fn f(m: &BTreeMap<u32, u8>, n: &HashSet<u8>)", "fn f(m: &Lane<u8>, n: &HashSet<u8>)"
         ),
