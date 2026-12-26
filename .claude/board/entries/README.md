@@ -29,6 +29,7 @@ exactly one of them, never both.
 
 | date | entry id | finding | file |
 |---|---|---|---|
+| 2026-12-26 | `xlog-one-and-zero-column-heads` |  | [2026-12-26-xlog-one-and-zero-column-heads.md](2026-12-26-xlog-one-and-zero-column-heads.md) |
 | 2026-12-26 | `xlog-cube-late-bind-lost-on-commit` |  | [2026-12-26-xlog-cube-late-bind-lost-on-commit.md](2026-12-26-xlog-cube-late-bind-lost-on-commit.md) |
 | 2026-12-26 | `D-CAUSE-3` |  | [2026-12-26-where-to-start-looking-for-a-mistake.md](2026-12-26-where-to-start-looking-for-a-mistake.md) |
 | 2026-12-26 | `D-W0-RESIDENT-0` |  | [2026-12-26-w0-stays-resident.md](2026-12-26-w0-stays-resident.md) |

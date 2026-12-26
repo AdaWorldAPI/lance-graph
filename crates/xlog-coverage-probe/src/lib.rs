@@ -244,6 +244,9 @@ enum BaseRows {
     /// rules over it the fork routes to set expressions. The program's facts
     /// when it states any, otherwise random ids per seed.
     Unary(Option<Vec<u32>>),
+    /// No column: a truth, handed to the cube with `put_truth`. True when
+    /// the program states it, otherwise `None` (either truth, per seed).
+    Nullary(Option<bool>),
     /// Any other arity or type: the cube cannot hold it, so it never gets
     /// rows and refuses every rule that reads it. The naive oracle gets the
     /// stated integer facts (none stated is the empty relation), or the
@@ -269,6 +272,9 @@ type Supplied = Vec<(String, Vec<(u32, u32)>)>;
 
 /// The one-column bases handed to the cube as sets, per relation name.
 type SuppliedSets = Vec<(String, Vec<u32>)>;
+
+/// The zero-column relations handed to the cube as truths.
+type SuppliedTruths = Vec<(String, bool)>;
 
 fn first_line(s: &str) -> String {
     s.lines().next().unwrap_or("").to_string()
@@ -582,7 +588,7 @@ fn oracle_stage(
     };
     for &seed in seeds {
         let seeded = seed_relations(&base, &op, seed, &pool);
-        let (ex, seed_report) = match run_cube(plan, rel_ids, &seeded.supplied, &seeded.sets) {
+        let (ex, seed_report) = match run_cube(plan, rel_ids, &seeded) {
             Ok(x) => x,
             Err(e) => {
                 for head in ran {
@@ -692,8 +698,9 @@ fn first_three(rows: &[Vec<i128>]) -> &[Vec<i128>] {
 /// reads that is not the head of a rule with a non-empty body. A binary one
 /// whose every use and stated fact has arity 2, with ground facts that fit
 /// `u32`, is [`BaseRows::Binary`]; a one-column one under the same
-/// conditions is [`BaseRows::Unary`]; any other is [`BaseRows::Other`] and
-/// affects only the rules that read it.
+/// conditions is [`BaseRows::Unary`], one with no column
+/// [`BaseRows::Nullary`]; any other is [`BaseRows::Other`] and affects only
+/// the rules that read it.
 fn base_relations(program: &Program) -> Vec<BaseSpec> {
     let derived: BTreeSet<&str> = program
         .proper_rules()
@@ -751,6 +758,13 @@ fn base_relations(program: &Program) -> Vec<BaseSpec> {
             }
             Some(Some(rows))
         };
+        if used.iter().all(|&n| n == 0)
+            && stated.is_none_or(|atoms| atoms.iter().all(|a| a.terms.is_empty()))
+        {
+            let truth = stated.map(|_| true);
+            out.push(((*name).to_string(), BaseRows::Nullary(truth)));
+            continue;
+        }
         let rows = match (binary_rows(), unary_rows()) {
             (Some(rows), _) => BaseRows::Binary(rows),
             (None, Some(rows)) => BaseRows::Unary(rows),
@@ -973,17 +987,31 @@ fn rows_unary(name: &str, facts: &Option<Vec<u32>>, seed: u64, pool: &[u32]) -> 
     rows
 }
 
+/// The truth of one zero-column base predicate for one seed: what the program
+/// states, true for [`DENSE_SEED`], false for [`DENSE_SMALL_SEED`] (so both
+/// truths are always tried), otherwise one bit of the seeded name.
+fn truth_for(name: &str, stated: Option<bool>, seed: u64) -> bool {
+    match stated {
+        Some(holds) => holds,
+        None if seed == DENSE_SEED => true,
+        None if seed == DENSE_SMALL_SEED => false,
+        None => (seed ^ fnv1a64(name)).count_ones() % 2 == 1,
+    }
+}
+
 /// One seed's rows. `store` is the reference evaluator's (binary bases
 /// only, schema `[U32, U32]`); `naive` holds every base relation the naive
 /// oracle can read, binary or not, plus the stated facts of derived
 /// predicates; `supplied` is what the cube gets: the binary bases and the
 /// binary `u32` facts of derived predicates, as a host would put them;
-/// `sets` is the same for one-column `u32` relations (`put_set`).
+/// `sets` is the same for one-column `u32` relations (`put_set`), `truths`
+/// for zero-column ones (`put_truth`).
 struct Seeded {
     store: RefRelationStore,
     naive: BTreeMap<String, naive::Relation>,
     supplied: Supplied,
     sets: SuppliedSets,
+    truths: SuppliedTruths,
 }
 
 fn seed_relations(base: &[BaseSpec], op: &OracleProgram, seed: u64, pool: &[u32]) -> Seeded {
@@ -991,6 +1019,7 @@ fn seed_relations(base: &[BaseSpec], op: &OracleProgram, seed: u64, pool: &[u32]
     let mut naive: BTreeMap<String, naive::Relation> = BTreeMap::new();
     let mut supplied = Vec::with_capacity(base.len());
     let mut sets: SuppliedSets = Vec::new();
+    let mut truths: SuppliedTruths = Vec::new();
     for (name, rows) in base {
         match rows {
             BaseRows::Binary(facts) => {
@@ -1021,6 +1050,11 @@ fn seed_relations(base: &[BaseSpec], op: &OracleProgram, seed: u64, pool: &[u32]
                 );
                 sets.push((name.clone(), rows));
             }
+            BaseRows::Nullary(stated) => {
+                let holds = truth_for(name, *stated, seed);
+                naive.insert(name.clone(), holds.then(Vec::new).into_iter().collect());
+                truths.push((name.clone(), holds));
+            }
             BaseRows::Other(Ok(rows)) => {
                 naive.insert(name.clone(), rows.iter().cloned().collect());
             }
@@ -1050,12 +1084,16 @@ fn seed_relations(base: &[BaseSpec], op: &OracleProgram, seed: u64, pool: &[u32]
         if let Some(singles) = singles {
             sets.push((name.clone(), singles));
         }
+        if !rows.is_empty() && rows.iter().all(Vec::is_empty) {
+            truths.push((name.clone(), true));
+        }
     }
     Seeded {
         store,
         naive,
         supplied,
         sets,
+        truths,
     }
 }
 
@@ -1063,18 +1101,20 @@ fn seed_relations(base: &[BaseSpec], op: &OracleProgram, seed: u64, pool: &[u32]
 fn run_cube(
     plan: &ExecutionPlan,
     rel_ids: &[(String, RelId)],
-    supplied: &[(String, Vec<(u32, u32)>)],
-    sets: &[(String, Vec<u32>)],
+    seeded: &Seeded,
 ) -> Result<(CubeExecutor, Report), String> {
     let mut ex = CubeExecutor::new();
     for (name, id) in rel_ids {
         ex.register_relation(*id, name);
     }
-    for (name, rows) in supplied {
+    for (name, rows) in &seeded.supplied {
         ex.put_relation(name, rows);
     }
-    for (name, rows) in sets {
+    for (name, rows) in &seeded.sets {
         ex.put_set(name, rows);
+    }
+    for (name, holds) in &seeded.truths {
+        ex.put_truth(name, *holds);
     }
     let report = ex.execute_plan(plan).map_err(|e| format!("{e:?}"))?;
     Ok((ex, report))
@@ -1094,7 +1134,7 @@ fn oracle_for_seed(
 ) -> BTreeMap<String, OracleRows> {
     let mut unavailable: BTreeMap<String, String> = base
         .iter()
-        .filter(|(_, r)| matches!(r, BaseRows::Other(_) | BaseRows::Unary(_)))
+        .filter(|(_, r)| !matches!(r, BaseRows::Binary(_)))
         .map(|(n, _)| {
             (
                 n.clone(),
@@ -1602,6 +1642,27 @@ mod tests {
         );
     }
 
+    /// A zero-column base is a truth, and an unstated one takes both truths
+    /// over the seeds: a census that only ever tried one would not see a
+    /// negation read the wrong way round.
+    #[test]
+    fn an_unstated_truth_takes_both_values_over_the_seeds() {
+        let p = parse_program("dry() :- not rain(). wet() :- cloud(). cloud().").unwrap();
+        let base = base_relations(&p);
+        assert!(
+            matches!(&base[..], [(c, BaseRows::Nullary(Some(true))), (r, BaseRows::Nullary(None))]
+                if c == "cloud" && r == "rain"),
+            "{base:?}"
+        );
+        for name in ["rain", "a", "b", "on"] {
+            let truths: BTreeSet<bool> = DEFAULT_SEEDS
+                .iter()
+                .map(|&seed| truth_for(name, None, seed))
+                .collect();
+            assert_eq!(truths.len(), 2, "{name}");
+        }
+    }
+
     #[test]
     fn base_relations_classify_one_column_u32_as_unary() {
         let sets = parse_program("q(X) :- a(X), b(X). a(3). a(7).").unwrap();
@@ -1675,8 +1736,7 @@ mod tests {
             .iter()
             .filter(|&&seed| {
                 let seeded = seed_relations(&base, &op, seed, &POOL);
-                let (ex, report) =
-                    run_cube(&plan, &rel_ids, &seeded.supplied, &seeded.sets).expect("plan");
+                let (ex, report) = run_cube(&plan, &rel_ids, &seeded).expect("plan");
                 assert!(report.refused.is_empty(), "{report:?}");
                 !ex.relation("q").unwrap_or_default().is_empty()
             })
