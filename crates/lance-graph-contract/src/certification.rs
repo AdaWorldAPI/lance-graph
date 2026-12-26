@@ -36,6 +36,7 @@
 //! `cognitive-shader-driver/examples/relational_certification_probe.rs`.
 
 use crate::causal_audit::{EvidenceSourceId, SupportBasis, SupportLedger, SupportReceipt};
+use crate::class_view::ClassId;
 use crate::epistemic_state5::Certification3;
 use crate::revision::EvidenceMask;
 use crate::scheduler::DatasetVersion;
@@ -112,10 +113,25 @@ impl<const N: usize> PopulationMask for [u64; N] {
 /// A satisfaction fold over a sealed model.
 type Evaluator<M> = fn(&CertificationModel<M>) -> Sat;
 
+/// The relation a model's evidence is about: the terms of the edge it may
+/// certify, and the class they are read in. The terms are the edge's own
+/// codes, so two relations that share all three codes in one class are not
+/// told apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct CertifiedRelation {
+    pub class: ClassId,
+    pub s: u8,
+    pub p: u8,
+    pub o: u8,
+}
+
 /// One sealed model: unit masks over at most [`PopulationMask::CAPACITY`]
 /// units of `M`.
 #[derive(Debug, Clone)]
 pub struct CertificationModel<M: PopulationMask = u64> {
+    /// The relation whose exposure and outcome the masks hold. `None`: the
+    /// evidence does not say, and nothing can check what it is offered to.
+    pub about: Option<CertifiedRelation>,
     pub seal: DatasetVersion,
     pub universe: M,
     pub exposed: M,
@@ -379,6 +395,7 @@ impl<M: PopulationMask> Default for ModelBuilder<M> {
         ModelBuilder {
             next: 0,
             m: CertificationModel {
+                about: None,
                 seal: DatasetVersion(1),
                 universe: M::empty(),
                 exposed: M::empty(),
@@ -396,6 +413,12 @@ impl<M: PopulationMask> Default for ModelBuilder<M> {
 }
 
 impl<M: PopulationMask> ModelBuilder<M> {
+    /// Say which relation the evidence is about.
+    pub fn about(&mut self, relation: CertifiedRelation) -> &mut Self {
+        self.m.about = Some(relation);
+        self
+    }
+
     /// `n` fresh units, the first `hits` of them with the outcome.
     pub fn units(&mut self, n: u32, hits: u32) -> (M, M) {
         assert!(
