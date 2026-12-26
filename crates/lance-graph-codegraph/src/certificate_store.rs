@@ -195,7 +195,10 @@ impl Codegraph {
     /// computes it); it must be the store's, or the certificates say nothing about that code.
     ///
     /// Only certificates about `invariant` count: a store may hold several censuses, and a
-    /// certificate about one invariant is no evidence for another.
+    /// certificate about one invariant is no evidence for another. Of those, only the ones of
+    /// `revision` are counted as writers: in a store of several crates, another crate's
+    /// certificates are not evidence about this code. Any lane-0 certificate of the invariant
+    /// below `required` still refuses, whatever its crate: the licence fails closed.
     pub fn licence(
         &self,
         declarations: &Epi5Declarations,
@@ -230,6 +233,9 @@ impl Codegraph {
                     site: c.site.clone(),
                     certification: got,
                 });
+            }
+            if c.revision != revision {
+                continue;
             }
             writers += 1;
             rests_on_lemma |= !matches!(

@@ -520,3 +520,91 @@ fn the_rerun_runs_file_matches_the_hand_written_one() {
         read("kaf1_main").expect("main")
     );
 }
+
+// --- a store of two crates: certificates of another crate are not evidence about this code ---
+
+/// A temporary store: the 3d55c28 crate plus one synthetic crate `side` with a single
+/// definition, and a census of `side` (one writer, `holds` as given) in `dir/census`.
+fn two_crate_store(name: &str, side_holds: bool) -> (Codegraph, u64) {
+    let dir = std::env::temp_dir().join(format!("cg-cstore-{}-{name}", std::process::id()));
+    copy_dir(&data("certificate_store/kaf1_3d55c28"), &dir);
+    fs::write(
+        dir.join("side.rows.tsv"),
+        "#version 2\n#schema predicate\tsubject\tobject\tgrade\tfile\tstart\tend\n\
+         CRATE\tside\tCOMPLETE\tCOMPILER\t-\t-\t-\n\
+         DEFINES\tside::put\tside::put\tCOMPILER\tside/src/lib.rs\t10\t90\n",
+    )
+    .expect("rows");
+    fs::write(
+        dir.join("side.files.tsv"),
+        "#version 1\n#schema path\tfnv64\nside/src/lib.rs\t00000000000000aa\n",
+    )
+    .expect("files");
+    let side = Revision::read(&dir, "side")
+        .expect("read")
+        .expect("side files")
+        .digest;
+    let census = dir.join("census");
+    fs::create_dir_all(&census).expect("census dir");
+    fs::write(
+        census.join("side.census.tsv"),
+        format!(
+            "#version 3\n#schema arm\tinvariant\twriter\tcallee\tsite\tholds\troute\trevision\tfile\tstart\tend\n\
+             S0\t{INVARIANT}\tside::put\tinsert\tside/src/lib.rs:2\t{side_holds}\tDIRECT\t{side:016x}\tside/src/lib.rs\t10\t90\n"
+        ),
+    )
+    .expect("census");
+    fs::write(
+        census.join("side.runs.tsv"),
+        "#version 1\n#schema arm\tkind\tlane\tpreregistered\toracle_agrees\tintervention\n\
+         S0\tbase\t0\ttrue\ttrue\ttrue\n",
+    )
+    .expect("runs");
+    let mut g = Codegraph::open(&dir).expect("store");
+    let a = g
+        .attach_certificates(certs(&data("certificate"), "kaf1_3d55c28"))
+        .expect("attach main");
+    assert_eq!(a.placed, 6);
+    let a = g
+        .attach_certificates(certs(&census, "side"))
+        .expect("attach side");
+    assert_eq!(a.placed, 1, "the side crate's certificate is placed: {a:?}");
+    (g, side)
+}
+
+#[test]
+fn another_crates_certificates_never_count_for_this_code() {
+    let (g, side) = two_crate_store("two-crates", true);
+    let lic = |rev| {
+        g.licence(&decls(), CLASS, RAIL, INVARIANT, C::Causes, rev)
+            .map(|l| l.writers)
+    };
+    assert_eq!(
+        lic(rerun_revision()),
+        Ok(6),
+        "main's licence counts main's writers only"
+    );
+    assert_eq!(
+        lic(side),
+        Ok(1),
+        "the side crate's licence counts its own writer only"
+    );
+}
+
+#[test]
+fn a_failing_certificate_of_another_crate_still_refuses() {
+    // Fail closed: a lane-0 certificate of the invariant below the rung refuses the licence
+    // whatever crate it belongs to.
+    let (g, _) = two_crate_store("two-crates-below", false);
+    match g.licence(
+        &decls(),
+        CLASS,
+        RAIL,
+        INVARIANT,
+        C::Supports,
+        rerun_revision(),
+    ) {
+        Err(LicenceRefusal::Below { writer, .. }) => assert_eq!(writer, "side::put"),
+        other => panic!("{other:?}"),
+    }
+}
