@@ -1034,31 +1034,42 @@ fn u2b_three_valued_guard_is_refused() {
     );
 }
 
-/// U2-c. FAILS IF: a row guard is combined with a free-column restriction,
-/// whose count is taken over aggregated multiplicities.
+/// W8. FAILS IF: a row guard beside a set on the same leaf's free column
+/// drops either one, or a repeated row counts once.
 #[test]
-fn u2c_guard_with_a_free_column_restriction_is_refused() {
-    let f = fixture();
+fn w8_a_guard_beside_a_free_column_restriction_keeps_both() {
+    let mut f = fixture();
+    f.a = f.a.repeat(3);
     let mut cube = cube(&f);
-    let set = cube.add_set(&f.t, &[103, 104, 105]).unwrap();
-    let a = cube.scan(REL_A).unwrap();
-    let a = cube.restrict(a, 0, set).unwrap();
     let b = cube.scan(REL_B).unwrap();
-    let view = cube.join(a, 1, b, 0).unwrap();
-    // Unguarded, the same restricted view folds.
-    let got = fold(&f, &cube, view, id::BAG).expect("unguarded folds");
-    let keep = [103, 104, 105];
-    assert_eq!(
-        by_global(&f.t, &got),
-        oracle(&f.a, &f.b, |x| keep.contains(&x), |_| true)
-    );
-    refused(
-        &f,
-        &mut cube,
-        view,
-        id::GUARD_A,
-        PreparedRefusal::GuardWithFreeRestrict { side: 0 },
-    );
+    let mut answers = Vec::new();
+    // The guard's own value is in the first set and not in the second.
+    for keep in [[GUARD_AX, 104, 105], [101, 104, 105]] {
+        let set = cube.add_set(&f.t, &keep).unwrap();
+        let a = cube.scan(REL_A).unwrap();
+        let a = cube.restrict(a, 0, set).unwrap();
+        let view = cube.join(a, 1, b, 0).unwrap();
+        for (id, ga, gb) in [
+            (id::BAG, false, false),
+            (id::GUARD_A, true, false),
+            (id::GUARD_AB, true, true),
+        ] {
+            let got = fold(&f, &cube, view, id).expect("folds");
+            let want = oracle(
+                &f.a,
+                &f.b,
+                |x| keep.contains(&x) && (!ga || x == GUARD_AX),
+                |y| !gb || y != GUARD_BY,
+            );
+            assert_eq!(by_global(&f.t, &got), want, "method {id}, {keep:?}");
+            answers.push(want.values().sum::<i64>());
+        }
+    }
+    let [all, by_a, by_ab, other, none, none_too] = answers[..] else {
+        panic!("six answers");
+    };
+    assert!(all > by_a && by_a > by_ab && by_ab > 0, "{answers:?}");
+    assert!(other > 0 && none == 0 && none_too == 0, "{answers:?}");
 }
 
 /// U2-d. FAILS IF: a guard naming a resident plane no leaf lends is folded.

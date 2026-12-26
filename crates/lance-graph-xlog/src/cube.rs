@@ -63,7 +63,7 @@ use lance_graph_mask_risc::{LaneRef, Out};
 use lance_graph_quack::{Agg, Cmp, Col, Filter, GroupAddr, GroupAgg, Mask, Query};
 use ndarray::simd::{checked_binary_i64, mask_and, mask_andnot, mask_any, mask_or_assign, I64Op};
 
-use counts::{add_masked, add_row, CountPlanes};
+use counts::{add_masked, add_row, row_of, CountPlanes};
 
 use crate::wide::{self, DeltaLog, WideRefusal, WideRows, WideStats, BLOCK_POSITIONS};
 use crate::{all_live, check_bag_count_shape, run_lanes, BoundRefusal, NativeRefusal, Word};
@@ -1440,14 +1440,8 @@ impl Cube {
     ///   over the relation's multiplicities `M`, kept as bit planes: an AND
     ///   and a popcount per plane, so a pair held twice counts twice.
     fn degrees_into(&self, side: Side, join_col: u8, out: &mut [i64]) -> Result<(), CubeRefusal> {
-        let free = 1 - join_col as usize;
-        let masks = self.only_masks(side)?;
-        let s_join = masks[join_col as usize];
-        // A changed relation has no lanes until they are folded again; its
-        // planes are current. A tiled cube holds no counts.
-        let planes = !self.tiled && !self.log(side.rel)?.is_empty();
-        let s_free = masks[free].or(planes.then_some(&EVERY[..]));
-        let Some(s_free) = s_free else {
+        let s_join = self.only_masks(side)?[join_col as usize];
+        let Some(s_free) = self.free_mask(side, join_col)? else {
             self.program_degrees_into(side, join_col, None, out)?;
             if let Some(m) = s_join {
                 keep_at(m, out);
@@ -1455,6 +1449,17 @@ impl Cube {
             return Ok(());
         };
         self.restricted_degrees_into(side, join_col, s_join, s_free, out)
+    }
+
+    /// The free positions a side's counts are taken over, when they are read
+    /// off the count planes: its set on the free column, or every position of
+    /// a changed relation, which has no lanes until they are folded again
+    /// while its planes are current. `None` leaves the count to the rows'
+    /// program, as on a tiled cube, which holds no counts.
+    fn free_mask(&self, side: Side, join_col: u8) -> Result<Option<&[u64]>, CubeRefusal> {
+        let set = self.only_masks(side)?[1 - usize::from(join_col)];
+        let changed = !self.tiled && !self.log(side.rel)?.is_empty();
+        Ok(set.or(changed.then_some(&EVERY[..])))
     }
 
     /// The free-column form of [`Cube::degrees_into`].
@@ -1488,8 +1493,9 @@ impl Cube {
                 }
             }
             _ => {
+                let s_free = row_of(s_free);
                 for (i, p) in counts.planes(rows(at_join)?, at_join).enumerate() {
-                    add_masked(out, p, i, s_free);
+                    add_masked(out, p, i, |_| s_free);
                 }
             }
         }
@@ -2637,7 +2643,6 @@ fn side_positions<'a>(
         .filter(move |&i| bound.is_none_or(|v| v == Some(f[i])))
 }
 
-/// Bit `x` of a mask; a position past its words reads as 0.
 /// Every position of one tile.
 const EVERY: [u64; BLOCK_POSITIONS / 64] = [u64::MAX; BLOCK_POSITIONS / 64];
 
@@ -2660,6 +2665,7 @@ fn keep_at(m: &[u64], counts: &mut [i64]) {
     }
 }
 
+/// Bit `x` of a mask; a position past its words reads as 0.
 fn has_bit(m: &[u64], x: usize) -> bool {
     m.get(x / 64).is_some_and(|w| w >> (x % 64) & 1 == 1)
 }
