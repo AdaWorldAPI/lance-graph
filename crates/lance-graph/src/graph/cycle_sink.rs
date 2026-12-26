@@ -76,7 +76,7 @@
 //! ARTIFACT payloads only — intent-only casts never reach this writer, so the
 //! `restage_held` empty-payload shape can never trip the gate.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
@@ -1257,6 +1257,13 @@ fn unread(seen: &HashSet<u64>, now: &HashSet<u64>) -> Option<HashSet<u64>> {
         .then(|| now.difference(seen).copied().collect())
 }
 
+/// Whether fragments `ids` can be out of publication order. Appends number them
+/// 0, 1, 2, ... and keep them in that order. A rewrite takes numbers away, and
+/// Lance puts the result of merging fragments that were not neighbours last.
+fn rewritten(ids: &HashSet<u64>) -> bool {
+    ids.iter().any(|&id| id >= ids.len() as u64)
+}
+
 fn fragment_ids(ds: &Dataset) -> HashSet<u64> {
     ds.fragments().iter().map(|f| f.id).collect()
 }
@@ -1305,9 +1312,13 @@ impl LandedImages {
     }
 
     /// Give `each` the row images (`row`, 512 bytes) published after version
-    /// `after` up to and including `at`, in the order they were published.
-    /// After a compaction, or when version `after` is no longer kept, all
-    /// images up to `at` are given; the last one of a row is the same.
+    /// `after` up to and including `at`. The last one given for a row is the
+    /// newest one. After a compaction, or when version `after` is no longer
+    /// kept, images from before `after` can be among them.
+    ///
+    /// After a rewrite the place in the store says nothing about age, so the
+    /// version an image was landed over decides. It rises with every landing,
+    /// because the writer refuses one that is not over its head.
     pub async fn read(
         &mut self,
         after: DatasetVersion,
@@ -1318,10 +1329,11 @@ impl LandedImages {
             return Ok(());
         }
         let now = self.at(at).await?;
+        let ids = fragment_ids(&now);
         let new = match after.0 {
             0 => None,
             _ => match self.at(after).await {
-                Ok(seen) => unread(&fragment_ids(&seen), &fragment_ids(&now)),
+                Ok(seen) => unread(&fragment_ids(&seen), &ids),
                 Err(_) => None,
             },
         };
@@ -1337,9 +1349,11 @@ impl LandedImages {
         }
         scan.filter(&format!("kind = {KIND_IMAGE}"))
             .map_err(|e| WriteFailed(format!("filter: {e}")))?;
-        scan.project(&["row", "payload"])
+        scan.project(&["row", "base_version", "payload"])
             .map_err(|e| WriteFailed(format!("project: {e}")))?;
         self.reads += 1;
+        let by_age = rewritten(&ids);
+        let mut newest: HashMap<u64, u64> = HashMap::new();
         let failed = |e| WriteFailed(format!("scan: {e}"));
         let mut stream = scan.try_into_stream().await.map_err(failed)?;
         while let Some(b) = stream.try_next().await.map_err(failed)? {
@@ -1347,11 +1361,22 @@ impl LandedImages {
                 .column_by_name("row")
                 .and_then(|c| c.as_any().downcast_ref())
                 .ok_or_else(|| WriteFailed("missing column row".into()))?;
+            let base: &UInt64Array = b
+                .column_by_name("base_version")
+                .and_then(|c| c.as_any().downcast_ref())
+                .ok_or_else(|| WriteFailed("missing column base_version".into()))?;
             let payload: &FixedSizeBinaryArray = b
                 .column_by_name("payload")
                 .and_then(|c| c.as_any().downcast_ref())
                 .ok_or_else(|| WriteFailed("missing column payload".into()))?;
             for i in 0..b.num_rows() {
+                if by_age {
+                    let newest = newest.entry(row.value(i)).or_insert(0);
+                    if base.value(i) < *newest {
+                        continue;
+                    }
+                    *newest = base.value(i);
+                }
                 if payload.is_null(i) {
                     return Err(WriteFailed(format!("image row {} is null", row.value(i))));
                 }
@@ -2722,6 +2747,45 @@ mod tests {
         assert_eq!(read(&mut r, head, w.head().0).await, [(5, 4)]);
     }
 
+    /// Fragments that are not neighbours are merged, so Lance puts the result,
+    /// which holds an older image of row 5, behind the newer one.
+    ///
+    /// FAILS IF: the place in the store decides which image is the newest, or
+    /// the merged fragment alone is read for what is new since version 3.
+    #[tokio::test]
+    async fn an_older_image_that_a_compaction_moved_back_does_not_win() {
+        use lance::dataset::optimize::{
+            commit_compaction, CompactionOptions, CompactionTask, IgnoreRemap, TaskData,
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cycles.lance");
+        let path = path.to_str().unwrap();
+        let cycles: &[(&[u64], u64)] = &[(&[9], 1), (&[5], 2), (&[5], 3), (&[7], 4)];
+        drop(landed_store(path, cycles).await);
+        let mut ds = Dataset::open(path).await.unwrap();
+        let apart = [1, 3].map(|i| ds.fragments()[i].clone()).to_vec();
+        let options = CompactionOptions::default();
+        let task = CompactionTask {
+            task: TaskData::rewrite_fragments(apart),
+            read_version: ds.version().version,
+            options: options.clone(),
+        };
+        let done = vec![task.execute(&ds).await.unwrap()];
+        commit_compaction(&mut ds, done, Arc::new(IgnoreRemap {}), &options)
+            .await
+            .unwrap();
+        let ids: Vec<u64> = ds.fragments().iter().map(|f| f.id).collect();
+        assert!(ids.len() == 3 && ids[..2] == [0, 2], "{ids:?}");
+        let head = ds.version().version;
+        let mut r = LandedImages::new(path);
+        // From version 1 on only new fragments are read, otherwise all.
+        for after in [0, 1, 2, 3] {
+            let last: std::collections::BTreeMap<u64, u8> =
+                read(&mut r, after, head).await.into_iter().collect();
+            assert_eq!((last[&5], last[&7]), (3, 4), "after {after}");
+        }
+    }
+
     /// FAILS IF: only the new fragments are read although a seen one was
     /// merged: `M` may hold an older image of a row than the kept fragment 3.
     #[test]
@@ -2730,6 +2794,8 @@ mod tests {
         assert_eq!(unread(&set(&[1, 2, 3]), &set(&[3, 9, 10])), None);
         assert_eq!(unread(&set(&[1, 2]), &set(&[1, 2, 3])), Some(set(&[3])));
         assert_eq!(unread(&set(&[1]), &set(&[1])), Some(set(&[])));
+        assert!(!rewritten(&set(&[0, 1, 2])) && !rewritten(&set(&[])));
+        assert!(rewritten(&set(&[0, 2])) && rewritten(&set(&[5])));
     }
 
     /// FAILS IF: a store that is missing, has another layout, or does not have
