@@ -1,5 +1,7 @@
-//! Strategy #1: CypherParse — Intent parsing via lance-graph's nom parser.
+//! Strategy #1: CypherParse — query features via the shared Cypher parser
+//! (`lance-graph-cypher`); see [`super::cypher_features`].
 
+use super::cypher_features::detect;
 use crate::ir::{Arena, LogicalOp};
 use crate::traits::*;
 use crate::PlanError;
@@ -32,41 +34,7 @@ impl PlanStrategy for CypherParse {
         mut input: PlanInput,
         _arena: &mut Arena<LogicalOp>,
     ) -> Result<PlanInput, PlanError> {
-        let q = input.context.query.to_uppercase();
-
-        // Detect query features from syntax
-        input.context.features.has_graph_pattern = q.contains("MATCH");
-        input.context.features.has_fingerprint_scan =
-            q.contains("HAMMING") || q.contains("FINGERPRINT") || q.contains("RESONATE");
-        input.context.features.has_variable_length_path =
-            q.contains("*..") || q.contains("*1..") || q.contains("*2..");
-        input.context.features.has_aggregation =
-            q.contains("COUNT") || q.contains("SUM") || q.contains("AVG") || q.contains("COLLECT");
-        input.context.features.has_mutation = q.contains("CREATE")
-            || q.contains("SET")
-            || q.contains("DELETE")
-            || q.contains("MERGE");
-        input.context.features.has_resonance = q.contains("RESONATE");
-        input.context.features.has_truth_values = q.contains("TRUTH") || q.contains("CONFIDENCE");
-        input.context.features.has_workflow = q.contains("WORKFLOW") || q.contains("TASK");
-        input.context.features.num_match_clauses = q.matches("MATCH").count();
-
-        // Estimate complexity from detected features
-        let mut complexity = input.context.features.num_match_clauses as f64 * 0.2;
-        if input.context.features.has_variable_length_path {
-            complexity += 0.3;
-        }
-        if input.context.features.has_fingerprint_scan {
-            complexity += 0.2;
-        }
-        if input.context.features.has_aggregation {
-            complexity += 0.1;
-        }
-        input.context.features.estimated_complexity = complexity.min(1.0);
-
-        // Real implementation: call lance-graph's parser::parse_cypher_query()
-        // to produce a full AST. For now, feature detection is the output.
-
+        input.context.features = detect(&input.context.query);
         Ok(input)
     }
 }

@@ -35,6 +35,12 @@ any op is emitted:
 - one-hop `count(*)` → edge-table row count (one edge row is one walk);
 - one-hop `count(DISTINCT target)` → `CountDistinctOrderedU32` over a
   dst-ordered edge table;
+- two-hop `count` → `Σ_b in(b)·out(b)`: one `GroupReduce Count` per edge
+  table keyed by the shared node, then one checked fold over the two count
+  lanes. The lanes are multiplicities, not masks, and neither program reads
+  the other's output;
+- a population's rows → `Agg::Rows`: the kept mask plus the address of each
+  returned column. No row is built;
 - `Bindings` → refuse (needs tuples, not a scalar).
 
 **Standing oracles (never delete):**
@@ -53,13 +59,24 @@ seam; a caller that wants one must make that routing decision explicitly and
 visibly.
 
 Current gaps (each is a primitive gap, not a seam bug):
-- **two or more hops** — needs a foreign-value sum (2-hop count = Σ in·out, a
-  factorized fold rule; legal for count/sum, illegal for count-distinct across
-  factors);
+- **three or more hops** — needs a foreign-value sum (the two-hop factorized
+  rule is legal for count/sum, illegal for count-distinct across factors);
+- **rows after a hop**, and `DISTINCT` / `ORDER BY` / `SKIP` / `LIMIT` over
+  rows;
 - **WHERE with a hop** — ordered compare through an fk (only `EqU32Via`
   exists); a node-table `Keep` fed to the edge `Semijoin` is the forbidden
   two-program shape;
 - **variable length** — hop chain over a computed frontier.
+
+### One path, one bound node
+
+An `Expand` starts at a node its input binds. The front end
+(`LogicalPlanner::plan_path`) therefore starts a later path at its first
+already-bound node and grows it both ways; a path with no bound node is
+planned on its own and cross-joined; a property map on an already-bound node
+is a `Filter`. Until 2026-12-26 it attached every later path at its written
+start, and DataFusion answered `MATCH (a)-->(b), (c)-->(b)` with 5 for 7.
+Cases: `SHARED_NODE_CASES` in `lance-graph-cypher-quack/tests/common/mod.rs`.
 
 ## 4. Layout facts are bind facts
 

@@ -40,6 +40,9 @@ impl PlanStrategy for SparqlParse {
     }
 
     fn affinity(&self, context: &PlanContext) -> f32 {
+        if super::cypher_features::is_cypher(&context.query) {
+            return 0.0; // its keywords may appear in a Cypher string
+        }
         let q = context.query.to_uppercase();
         if q.contains("PREFIX ")
             || q.contains("SELECT ?")

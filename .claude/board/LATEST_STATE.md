@@ -1,3 +1,11 @@
+## 2026-12-26 — Cypher without DataFusion: two-hop counts, rows, planner features from the parser (in PR)
+
+### Current Contract Inventory — net delta
+
+- `lance_graph_cypher_quack`: new `Column`, `RunError { Exec, Tables, Overflow }`, `On::TwoHops`, `ResultShape::Rows`, `Compiled::{second, columns, execute_two_hops, execute_rows}`. `Compiled::execute` now returns `RunError` instead of `ExecError`.
+- `lance_graph_planner::strategy::cypher_features::{detect, is_cypher}` (new); `lance-graph-planner` depends on `lance-graph-cypher`.
+- `lance_graph_cypher::logical_plan::LogicalPlanner`: no type changed; a later path starts at a node already bound. Entry: [2026-12-26-later-patterns-joined-wrong](entries/2026-12-26-later-patterns-joined-wrong.md).
+
 ## 2026-12-15 — no manifest path-deps the OGAR sibling except deprecated symbiont (merged #2403)
 
 ### Current Contract Inventory — net delta
