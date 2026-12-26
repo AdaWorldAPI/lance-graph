@@ -83,7 +83,7 @@ Across index spaces, a join is the DR binding's concern (`MapTable` / `LocalMap`
   executor's tile loop does not yet skip dead tiles.
 - Whether "next to the data" also means interleaving presence into a
   contiguous lane, rather than a parallel plane, is not measured.
-- Lance whitelist: traced in the 15.0.0 source (2026-12-26; 13 and 14 not read). Nothing built or measured on the write half.
+- Lance whitelist: traced in the 15.0.0 source, which we use (2026-12-26). The overlay format and its flag are already in 12.0.0, 13.0.0 and 14.0.2, with the same "not yet a released feature" text in all four. Nothing built or measured on the write half.
   - **Read:** `RowAddrMask::{AllowList, BlockList}` with `Scanner::with_row_addr_prefilter`. Released; used here by probes and benches only.
   - **Write:** data overlay files (`lance-table/src/format/overlay.rs`). An overlay carries a coverage bitmap per fragment, shared by all fields or one per field, and only the covered values. A covered value sits at its **rank**, the popcount of the coverage below it. An uncovered cell falls through to the base file; the newest covering overlay wins. This is "reserve, don't claim" on disk.
   - **Not released:** a release build refuses to read or write such a dataset unless `LANCE_ENABLE_UNSTABLE_DATA_OVERLAY_FILES` is set; debug builds always accept it. So a test can pass where production refuses.
