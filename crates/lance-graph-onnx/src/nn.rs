@@ -43,6 +43,8 @@
 
 use ndarray::hpc::quantized::F16;
 use ndarray::simd::add_mul_f64;
+
+pub use crate::gemm::Gemm;
 use ndarray::{ArrayD, ArrayViewD, IxDyn};
 
 use crate::Refusal;
@@ -533,6 +535,13 @@ pub fn reduce_mean_f32(
     keep_dims: bool,
 ) -> Result<Dense<f32>, Refusal> {
     reduce_f32(x, shape, axes, keep_dims, true)
+}
+
+/// The mean of one row, as [`reduce_mean_f32`] computes it: the f64 sum in
+/// input order, divided in f64, narrowed once. `NaN` for an empty row.
+pub fn mean_f32(row: &[f32]) -> f32 {
+    let sum = row.iter().fold(0f64, |s, &v| s + f64::from(v));
+    (sum / row.len() as f64) as f32
 }
 
 // ── PRelu ──────────────────────────────────────────────────────────────────

@@ -5,12 +5,16 @@
 //!
 //! - a census file, `<name>.census.tsv`, written by the KAF-1 writer census
 //!   (`.claude/probes/2026-12-02-kaf1-diff-equivalence/census.py --certificate-out`), one row
-//!   per writer site and arm (version 2, columns `arm writer callee site holds route revision
-//!   file start end`: `revision` is the census's crate revision, FNV-1a 64 over the sorted
+//!   per writer site and arm (version 3, columns `arm invariant writer callee site holds route
+//!   revision file start end`: `invariant` names what the row certifies (the KAF-1 census writes
+//!   `kaf1.canonical_delta`: every stored delta is canonical), so certificates of different
+//!   invariants sharing one store are never read as evidence for each other; `revision` is the
+//!   census's crate revision, FNV-1a 64 over the sorted
 //!   `path\tfnv64\n` lines of the crate's files, and `file start end` the byte span of the
 //!   writer function's definition, as `ruff_charon` writes it on that function's `DEFINES` row);
-//! - a runs file, `<name>.runs.tsv`, written by hand from the probe's report, one row per arm
-//!   (version 1, columns `arm kind lane preregistered oracle_agrees intervention`);
+//! - a runs file, `<name>.runs.tsv`, one row per arm (version 1, columns `arm kind lane
+//!   preregistered oracle_agrees intervention`): written by `rerun.sh` from what it measured
+//!   (`derive_runs.py`), or, for the two oldest fixtures, by hand from the probe's report;
 //!
 //! and a Verus row from [`crate::proofs`] maps the same way.
 //!
@@ -69,9 +73,9 @@ pub const CENSUS_SUFFIX: &str = ".census.tsv";
 /// File-name suffix of a runs file.
 pub const RUNS_SUFFIX: &str = ".runs.tsv";
 
-const CENSUS_VERSION: &str = "#version 2";
+const CENSUS_VERSION: &str = "#version 3";
 const CENSUS_SCHEMA: &str =
-    "#schema arm\twriter\tcallee\tsite\tholds\troute\trevision\tfile\tstart\tend";
+    "#schema arm\tinvariant\twriter\tcallee\tsite\tholds\troute\trevision\tfile\tstart\tend";
 const RUNS_VERSION: &str = "#version 1";
 const RUNS_SCHEMA: &str = "#schema arm\tkind\tlane\tpreregistered\toracle_agrees\tintervention";
 
@@ -168,7 +172,7 @@ pub enum CertificateRefusal {
     Lane(u32),
     /// A file could not be read.
     Io(String),
-    /// The `#version` line is not the file's (2 for a census, 1 for a runs file).
+    /// The `#version` line is not the file's (3 for a census, 1 for a runs file).
     Version(String),
     /// The `#schema` line is not the format's.
     Schema(String),
@@ -183,7 +187,8 @@ pub enum CertificateRefusal {
     LaneAssignment(String),
     /// A census row names an arm the runs file does not.
     UnknownArm(String),
-    /// A census row repeats the arm, writer, callee, site and span of an earlier row; 1-based line.
+    /// A census row repeats the arm, invariant, writer, callee, site and span of an earlier row;
+    /// 1-based line.
     Duplicate {
         /// The file.
         file: String,
@@ -243,6 +248,8 @@ pub struct Run {
 pub struct Certificate {
     /// The arm.
     pub arm: String,
+    /// The invariant the certificate is about (e.g. `kaf1.canonical_delta`).
+    pub invariant: String,
     /// The writer function.
     pub writer: String,
     /// What it calls on the stored map.
@@ -362,7 +369,10 @@ pub fn open(dir: &Path, name: &str) -> Result<Vec<Certificate>, CertificateRefus
             file: census_name.clone(),
             line,
         };
-        if !seen.insert((f[0], f[1], f[2], f[3], f[7], f[8], f[9])) {
+        if f[1].is_empty() {
+            return Err(bad());
+        }
+        if !seen.insert((f[0], f[1], f[2], f[3], f[4], f[8], f[9], f[10])) {
             return Err(CertificateRefusal::Duplicate {
                 file: census_name,
                 line,
@@ -373,26 +383,27 @@ pub fn open(dir: &Path, name: &str) -> Result<Vec<Certificate>, CertificateRefus
             .find(|r| r.arm == f[0])
             .ok_or_else(|| CertificateRefusal::UnknownArm(f[0].to_string()))?;
         let evidence = Evidence {
-            holds: flag(f[4]).ok_or_else(bad)?,
-            route: Route::parse(f[5]).ok_or_else(bad)?,
+            holds: flag(f[5]).ok_or_else(bad)?,
+            route: Route::parse(f[6]).ok_or_else(bad)?,
             preregistered: run.preregistered,
             oracle_agrees: run.oracle_agrees,
             intervention: run.intervention,
         };
         let edge = certify(CausalEdge64(0), run.lane, evidence.state())?;
-        let revision = u64::from_str_radix(f[6], 16).map_err(|_| bad())?;
-        let start: u32 = f[8].parse().map_err(|_| bad())?;
-        let end: u32 = f[9].parse().map_err(|_| bad())?;
-        if f[6].len() != 16 || start > end {
+        let revision = u64::from_str_radix(f[7], 16).map_err(|_| bad())?;
+        let start: u32 = f[9].parse().map_err(|_| bad())?;
+        let end: u32 = f[10].parse().map_err(|_| bad())?;
+        if f[7].len() != 16 || start > end {
             return Err(bad());
         }
         out.push(Certificate {
             arm: f[0].to_string(),
-            writer: f[1].to_string(),
-            callee: f[2].to_string(),
-            site: f[3].to_string(),
+            invariant: f[1].to_string(),
+            writer: f[2].to_string(),
+            callee: f[3].to_string(),
+            site: f[4].to_string(),
             revision,
-            file: f[7].to_string(),
+            file: f[8].to_string(),
             start,
             end,
             evidence,

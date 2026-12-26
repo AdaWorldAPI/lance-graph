@@ -23,8 +23,6 @@
 //!   retired source is recomputed, and every other row is kept bit for bit.
 //!   Insertions are monotone, so they are merged exactly by seeding.
 
-use std::collections::{BTreeMap, BTreeSet};
-
 use ndarray::simd::{mask_andnot, mask_any, mask_or_assign};
 
 /// Positions in one block: one dt64 tile.
@@ -117,34 +115,42 @@ impl WideRows {
         (self.words.len() / BLOCK_WORDS) as u64
     }
 
-    /// Whether position `y` is in row `x`. Tests the presence bit, then ranks
-    /// it with a popcount to find the stored block; there is no search.
-    pub fn contains(&self, x: u32, y: u32) -> bool {
+    /// The stored word holding position `y` of row `x`, `None` when its block
+    /// is absent. Tests the presence bit, then ranks it with a popcount to
+    /// find the stored block; there is no search.
+    fn word_of(&self, x: u32, y: u32) -> Option<usize> {
         if x >= self.n || y >= self.n {
-            return false;
+            return None;
         }
         let pw = pw_of(self.blocks);
         let b = y as usize / BLOCK_POSITIONS;
         let (j, bit) = (b / 64, b % 64);
-        let Some(row) = self.presence.get(x as usize * pw..(x as usize + 1) * pw) else {
-            return false;
-        };
-        let Some(&word) = row.get(j) else {
-            return false;
-        };
+        let row = self.presence.get(x as usize * pw..(x as usize + 1) * pw)?;
+        let &word = row.get(j)?;
         if word >> bit & 1 == 0 {
-            return false;
+            return None;
         }
         let below: u32 = row.iter().take(j).map(|w| w.count_ones()).sum::<u32>()
             + (word & ((1u64 << bit) - 1)).count_ones();
-        let Some(&start) = self.offset.get(x as usize) else {
-            return false;
-        };
-        let slot = start as usize + below as usize;
-        let within = (y as usize % BLOCK_POSITIONS) / 64;
-        self.words
-            .get(slot * BLOCK_WORDS + within)
+        let slot = *self.offset.get(x as usize)? as usize + below as usize;
+        Some(slot * BLOCK_WORDS + (y as usize % BLOCK_POSITIONS) / 64)
+    }
+
+    /// Whether position `y` is in row `x`.
+    pub fn contains(&self, x: u32, y: u32) -> bool {
+        self.word_of(x, y)
+            .and_then(|w| self.words.get(w))
             .is_some_and(|w| w >> (y % 64) & 1 == 1)
+    }
+
+    /// Takes `edges` out. A block left empty stays allocated, so this is for
+    /// edge rows that are only read, never for a closure that is returned.
+    fn clear(&mut self, edges: &Edges) {
+        for (&x, &y) in edges.0.iter().zip(&edges.1) {
+            if let Some(w) = self.word_of(x, y).and_then(|w| self.words.get_mut(w)) {
+                *w &= !(1 << (y % 64));
+            }
+        }
     }
 
     /// Writes row `x` as dense words into `out` (`ceil(n / 64)` words are
@@ -446,6 +452,14 @@ impl DeltaLog {
         self.append(src, dst, 0);
     }
 
+    /// How often `src -> dst` occurs after this log is applied, in append
+    /// order, to `base` occurrences: the fold of [`refold`] for one edge.
+    pub fn occurrences(&self, base: u64, src: u32, dst: u32) -> u64 {
+        let rows = self.src.iter().zip(&self.dst).zip(&self.op);
+        rows.filter(|((&s, &d), _)| s == src && d == dst)
+            .fold(base, |n, (_, &op)| apply(n, op))
+    }
+
     /// Number of logged operations.
     pub fn len(&self) -> usize {
         self.src.len()
@@ -462,41 +476,118 @@ impl DeltaLog {
     }
 }
 
-fn key(s: u32, d: u32) -> u64 {
-    u64::from(s) << 32 | u64::from(d)
-}
-
-fn lanes(keys: impl Iterator<Item = u64>) -> (Vec<u32>, Vec<u32>) {
-    keys.map(|k| ((k >> 32) as u32, (k & 0xffff_ffff) as u32))
-        .unzip()
-}
-
-/// The edge multiset after applying the log in append (= version) order:
-/// occurrences per `(src, dst)` in the base (duplicates kept), ADD = +1,
-/// RETIRE = -1 floored at 0 (retiring an absent edge is a no-op). Entries
-/// with count 0 are removed.
-fn fold_counts(base_src: &[u32], base_dst: &[u32], log: &DeltaLog) -> BTreeMap<u64, u32> {
-    let mut counts: BTreeMap<u64, u32> = BTreeMap::new();
-    for (&s, &d) in base_src.iter().zip(base_dst) {
-        *counts.entry(key(s, d)).or_insert(0) += 1;
-    }
-    for ((&s, &d), &op) in log.src.iter().zip(&log.dst).zip(&log.op) {
-        let k = key(s, d);
-        if op == 1 {
-            *counts.entry(k).or_insert(0) += 1;
-        } else if let Some(c) = counts.get_mut(&k) {
-            *c -= 1;
-            if *c == 0 {
-                counts.remove(&k);
+/// The indices `0..len` ordered by the edge `at` names, source first, equal
+/// edges in index order. The coordinates are placed digit by digit, eight
+/// bits at a time, over as many digits as the largest one has; no two are
+/// compared.
+///
+/// # Panics
+///
+/// At `2^32` rows or more, which an order of `u32` cannot name.
+fn by_position(len: usize, at: impl Fn(u32) -> (u32, u32)) -> Vec<u32> {
+    assert!(u32::try_from(len).is_ok(), "{len} rows in one relation");
+    let mut order: Vec<u32> = (0..len as u32).collect();
+    let mut placed = vec![0u32; len];
+    let (src, dst) = order.iter().fold((0, 0), |m, &i| {
+        let e = at(i);
+        (m.0 | e.0, m.1 | e.1)
+    });
+    for (used, by_dst) in [(dst, true), (src, false)] {
+        let mut shift = 0;
+        while shift < 32 && used >> shift != 0 {
+            let digit = |i: u32| {
+                let e = at(i);
+                (if by_dst { e.1 } else { e.0 } >> shift & 0xff) as usize
+            };
+            let mut start = [0u32; 257];
+            for &i in &order {
+                start[digit(i) + 1] += 1;
             }
+            for d in 0..256 {
+                start[d + 1] += start[d];
+            }
+            for &i in &order {
+                let to = &mut start[digit(i)];
+                placed[*to as usize] = i;
+                *to += 1;
+            }
+            std::mem::swap(&mut order, &mut placed);
+            shift += 8;
         }
     }
-    counts
+    order
 }
 
-/// The set of edges present (count > 0) in the folded multiset.
-fn fold_keys(base_src: &[u32], base_dst: &[u32], log: &DeltaLog) -> BTreeSet<u64> {
-    fold_counts(base_src, base_dst, log).into_keys().collect()
+/// Applies one log operation to an edge's occurrences: ADD is +1, RETIRE is
+/// -1 floored at 0 (retiring an absent edge is a no-op).
+fn apply(count: u64, op: u8) -> u64 {
+    if op == 1 {
+        count + 1
+    } else {
+        count.saturating_sub(1)
+    }
+}
+
+/// `src` / `dst` lanes of one edge set.
+type Edges = (Vec<u32>, Vec<u32>);
+
+/// The edges whose presence the log changes: `(retired, added)`, each in
+/// position order. An edge is present while it occurs at least once, so a
+/// count going from 2 to 1 retires nothing. Only edges the log names can
+/// change: a base row costs two bit tests, and those whose source and target
+/// are both logged are placed with the log's own rows.
+fn flips(n: u32, base_src: &[u32], base_dst: &[u32], log: &DeltaLog) -> (Edges, Edges) {
+    let named = [&log.src, &log.dst].map(|lane| {
+        let mut bits = vec![0u64; (n as usize).div_ceil(64)];
+        for &x in lane {
+            bits[x as usize / 64] |= 1 << (x % 64);
+        }
+        bits
+    });
+    let logged = |end: usize, x: u32| named[end][x as usize / 64] >> (x % 64) & 1 == 1;
+    let mut near = Edges::default();
+    for (&x, &y) in base_src.iter().zip(base_dst) {
+        if logged(0, x) && logged(1, y) {
+            near.0.push(x);
+            near.1.push(y);
+        }
+    }
+    let rows = near.0.len();
+    let edge = |i: u32| {
+        let i = i as usize;
+        if i < rows {
+            (near.0[i], near.1[i])
+        } else {
+            (log.src[i - rows], log.dst[i - rows])
+        }
+    };
+    // An edge's rows come together, base rows first, then its operations in
+    // append order.
+    let order = by_position(rows + log.len(), edge);
+    let (mut retired, mut added) = (Edges::default(), Edges::default());
+    let mut at = 0;
+    while at < order.len() {
+        let e = edge(order[at]);
+        let (mut was, mut now) = (0u64, 0u64);
+        while at < order.len() && edge(order[at]) == e {
+            let i = order[at] as usize;
+            if i < rows {
+                was += 1;
+                now += 1;
+            } else {
+                now = apply(now, log.op[i - rows]);
+            }
+            at += 1;
+        }
+        let into = match (was, now) {
+            (0, 1..) => &mut added,
+            (1.., 0) => &mut retired,
+            _ => continue,
+        };
+        into.0.push(e.0);
+        into.1.push(e.1);
+    }
+    (retired, added)
 }
 
 /// Folds `base` and the log into the effective edge multiset, as `src` /
@@ -508,12 +599,34 @@ fn fold_keys(base_src: &[u32], base_dst: &[u32], log: &DeltaLog) -> BTreeSet<u64
 /// result and the log emptied; nothing triggers it automatically. Lanes of
 /// unequal length are zipped to the shorter.
 pub fn refold(base_src: &[u32], base_dst: &[u32], log: &DeltaLog) -> (Vec<u32>, Vec<u32>) {
-    let counts = fold_counts(base_src, base_dst, log);
-    lanes(
-        counts
-            .into_iter()
-            .flat_map(|(k, c)| std::iter::repeat_n(k, c as usize)),
-    )
+    let rows = base_src.len().min(base_dst.len());
+    // Base rows first, then the log in append order; an edge's rows keep
+    // that order when they are brought together.
+    let edge = |i: u32| {
+        let i = i as usize;
+        if i < rows {
+            (base_src[i], base_dst[i])
+        } else {
+            (log.src[i - rows], log.dst[i - rows])
+        }
+    };
+    let order = by_position(rows + log.len(), edge);
+    let (mut src, mut dst) = Edges::default();
+    src.reserve(order.len());
+    dst.reserve(order.len());
+    let mut at = 0;
+    while at < order.len() {
+        let e = edge(order[at]);
+        let mut count = 0u64;
+        while at < order.len() && edge(order[at]) == e {
+            let i = order[at] as usize;
+            count = apply(count, if i < rows { 1 } else { log.op[i - rows] });
+            at += 1;
+        }
+        src.resize(src.len() + count as usize, e.0);
+        dst.resize(dst.len() + count as usize, e.1);
+    }
+    (src, dst)
 }
 
 /// Copies `rows` into a builder of `n` rows (`n >= rows.n()`), padding with
@@ -575,24 +688,14 @@ pub fn refresh(
     validate(old.n(), base_src, base_dst)?;
     validate(n_new, &log.src, &log.dst)?;
 
-    let base: BTreeSet<u64> = base_src
-        .iter()
-        .zip(base_dst)
-        .map(|(&s, &d)| key(s, d))
-        .collect();
-    // Set-level view of the multiset fold: an edge is present iff its count
-    // is > 0. A count dropping 2 -> 1 retires nothing; only a drop to 0
-    // retires, only a rise from 0 adds.
-    let eff = fold_keys(base_src, base_dst, log);
-    let retired: Vec<u64> = base.difference(&eff).copied().collect();
-    let added: Vec<u64> = eff.difference(&base).copied().collect();
+    let (retired, added) = flips(n_new, base_src, base_dst, log);
 
     let mut stats = WideStats::default();
     let mut s = Scratch::new(blocks);
 
     // Phase 1: retired edges.
     let phase1;
-    let r1: &WideRows = if retired.is_empty() {
+    let r1: &WideRows = if retired.0.is_empty() {
         if n_new == old.n() {
             old
         } else {
@@ -600,8 +703,7 @@ pub fn refresh(
             &phase1
         }
     } else {
-        let (rs, _) = lanes(retired.iter().copied());
-        let retired_mask = position_mask(blocks, rs.iter().copied());
+        let retired_mask = position_mask(blocks, retired.0.iter().copied());
         let mut affected = vec![false; n_new as usize];
         for x in 0..n_new {
             let hit = if retired_mask
@@ -617,8 +719,9 @@ pub fn refresh(
                 *a = hit;
             }
         }
-        let (e1s, e1d) = lanes(base.intersection(&eff).copied());
-        let e1 = build_edges(n_new, blocks, &e1s, &e1d)?;
+        // The edges that survive: the base without the retired ones.
+        let mut e1 = build_edges(n_new, blocks, base_src, base_dst)?;
+        e1.clear(&retired);
         let reuse = Reuse {
             old,
             affected: &affected,
@@ -640,7 +743,7 @@ pub fn refresh(
     };
 
     // Phase 2: added edges.
-    if added.is_empty() {
+    if added.0.is_empty() {
         let result = if std::ptr::eq(r1, old) {
             old.clone()
         } else {
@@ -649,11 +752,15 @@ pub fn refresh(
         let stats = finish(stats, &result);
         return Ok((result, stats));
     }
-    let (as_, ad) = lanes(added.iter().copied());
-    let added_edges = build_edges(n_new, blocks, &as_, &ad)?;
-    let (es, ed) = lanes(eff.iter().copied());
-    let eff_edges = build_edges(n_new, blocks, &es, &ed)?;
-    let added_mask = position_mask(blocks, as_.iter().copied());
+    let added_edges = build_edges(n_new, blocks, &added.0, &added.1)?;
+    let mut eff_edges = build_edges(
+        n_new,
+        blocks,
+        &[base_src, &added.0].concat(),
+        &[base_dst, &added.1].concat(),
+    )?;
+    eff_edges.clear(&retired);
+    let added_mask = position_mask(blocks, added.0.iter().copied());
     let mut out = WideRows::builder(n_new, blocks);
     for x in 0..n_new {
         r1.row_into(x, &mut s.full);
@@ -708,6 +815,66 @@ mod tests {
         log.add(5, 6);
         log.retire(5, 6);
         assert_eq!(refold(&bs, &bd, &log), (vec![1, 1], vec![2, 2]));
+    }
+
+    /// FAILS IF: placement loses the append order of equal edges, a digit
+    /// above the first is dropped, a base row of a logged edge is passed over, or
+    /// an edge counts as changed while a copy remains. Coordinates
+    /// straddle 256 and 65,536; the oracle keeps a plain list of rows.
+    #[test]
+    fn folds_equal_a_list_of_rows() {
+        let at = [0u32, 1, 63, 64, 255, 256, 700, 65_535, 65_536, 65_600];
+        let n = 65_601;
+        let mut s = 0x000F_01D5_u64;
+        let mut pick = |m: u64| {
+            s ^= s << 13;
+            s ^= s >> 7;
+            s ^= s << 17;
+            s % m
+        };
+        let (mut retired_seen, mut added_seen, mut copies_seen) = (0, 0, 0);
+        for round in 0..200 {
+            // Few targets, so edges repeat and logs come back to one edge.
+            let mut edge = || (at[pick(10) as usize], at[pick(4) as usize * 3]);
+            let mut rows: Vec<(u32, u32)> = (0..round % 40).map(|_| edge()).collect();
+            let base = rows.clone();
+            let mut log = DeltaLog::new();
+            for i in 0..round % 23 {
+                let e = if i % 3 == 0 && !base.is_empty() {
+                    base[i % base.len()]
+                } else {
+                    edge()
+                };
+                if i % 2 == 0 {
+                    log.retire(e.0, e.1);
+                    if let Some(k) = rows.iter().position(|&r| r == e) {
+                        rows.remove(k);
+                        copies_seen += u32::from(rows.contains(&e));
+                    }
+                } else {
+                    log.add(e.0, e.1);
+                    rows.push(e);
+                }
+            }
+            let (bs, bd): Edges = base.iter().copied().unzip();
+            rows.sort_unstable();
+            let (src, dst) = refold(&bs, &bd, &log);
+            let got: Vec<_> = src.into_iter().zip(dst).collect();
+            assert_eq!(got, rows, "round {round}");
+
+            let gone = |from: &[(u32, u32)], of: &[(u32, u32)]| -> Edges {
+                let mut e: Vec<_> = from.iter().copied().filter(|e| !of.contains(e)).collect();
+                e.sort_unstable();
+                e.dedup();
+                e.into_iter().unzip()
+            };
+            let (retired, added) = flips(n, &bs, &bd, &log);
+            assert_eq!(retired, gone(&base, &rows), "round {round}");
+            assert_eq!(added, gone(&rows, &base), "round {round}");
+            retired_seen += retired.0.len();
+            added_seen += added.0.len();
+        }
+        assert!(retired_seen > 100 && added_seen > 100 && copies_seen > 20);
     }
 
     /// Naive reachability by DFS from every node, written independently of

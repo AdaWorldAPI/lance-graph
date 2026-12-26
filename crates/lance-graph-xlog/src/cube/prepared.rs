@@ -29,9 +29,14 @@
 //! Not here: self-joins (refused by name in P1: two occurrences of one
 //! relation share one row-order space, so a field cannot name its
 //! occurrence), three-valued guards (EXO-495), signed guards on the cube's
-//! u32 code columns, a guard on a side that is
-//! also restricted on its free column, a guard across leaves, and
-//! authorization (the caller's, as for `borrow_all_at`).
+//! u32 code columns, a guard across leaves, and authorization (the caller's,
+//! as for `borrow_all_at`).
+//!
+//! A guard compares a leaf's two columns with codes, so whether it keeps a
+//! row depends only on the row's pair, and a repeated pair is kept or dropped
+//! whole. Where the counts are read off the planes, the guard is therefore a
+//! mask over the free positions at each join position, ANDed with the
+//! restricting set.
 
 use lance_graph_contract::set_algebra::{normalize, Logic, Res, SetExpr};
 use lance_graph_contract::set_rules::Population;
@@ -41,9 +46,13 @@ use lance_graph_quack::set::{lower_set, SetLowerError, SetLowered};
 use lance_graph_quack::Filter;
 use lance_graph_r2il::binding::Prepared;
 use lance_graph_r2il::{INT_MULT, POP_COUNT};
-use ndarray::simd::{checked_binary_i64, I64Op};
+use ndarray::simd::{checked_binary_i64, I64Op, U64x4};
 
-use super::{has_bit, Cube, CubeLanes, CubeRefusal, RelId, Side, View, ViewFoldRefusal};
+use super::counts::{add_masked, row_of, ROWS};
+use super::{
+    check_out, directions, keep_at, Cube, CubeLanes, CubeRefusal, JoinScratch, RelId, Side, View,
+    ViewFoldRefusal,
+};
 use crate::NativeRefusal;
 
 /// Why [`Cube::bag_count_view_prepared`] did not evaluate: the plan, the
@@ -96,16 +105,20 @@ pub enum PreparedRefusal {
     /// The guard compares a leaf field as a signed value. The cube's columns
     /// are u32 codes, so only `==` / `!=` on a code can read them.
     GuardLaneKind { field: u16 },
-    /// The guarded side is also restricted on its free column, whose count
-    /// is taken over aggregated multiplicities a row guard cannot reach.
-    GuardWithFreeRestrict { side: u8 },
     /// The guard did not lower to a filter over the leaf's lanes.
     GuardLower(SetLowerError),
 }
 
+/// One leaf's guard over its relation's two columns: as a set over codes, and
+/// the same set lowered to a row filter.
+struct LeafGuard {
+    set: SetExpr,
+    filter: Filter,
+}
+
 /// A guard split by leaf, or one of the two constant answers.
 enum LeafGuards {
-    Split([Option<Filter>; 2]),
+    Split([Option<LeafGuard>; 2]),
     /// The guard keeps no row: every count is 0.
     Empty,
 }
@@ -211,24 +224,25 @@ fn split_guard(
         let side = owner(&c, leaves)?;
         per_leaf[side].push(to_columns(&c, leaves[side])?);
     }
-    let mut out: [Option<Filter>; 2] = [None, None];
+    let mut out: [Option<LeafGuard>; 2] = [None, None];
     for (side, cs) in per_leaf.into_iter().enumerate() {
         if cs.is_empty() {
             continue;
         }
-        let expr = if cs.len() == 1 {
+        let set = if cs.len() == 1 {
             cs.into_iter().next().unwrap_or(SetExpr::All)
         } else {
             SetExpr::And(cs)
         };
-        match lower_set(&expr, Logic::TwoValued).map_err(PreparedRefusal::GuardLower)? {
+        match lower_set(&set, Logic::TwoValued).map_err(PreparedRefusal::GuardLower)? {
             SetLowered::All => {}
             SetLowered::Empty => return Ok(LeafGuards::Empty),
             SetLowered::Filter(f) => {
                 // The conjuncts already name relation columns, and column i of
                 // the side's program reads relation column i. A field bound
                 // past column 1 is not supplied and refuses here.
-                out[side] = Some(f.two_valued(&[0, 1]).map_err(PreparedRefusal::GuardLower)?);
+                let filter = f.two_valued(&[0, 1]).map_err(PreparedRefusal::GuardLower)?;
+                out[side] = Some(LeafGuard { set, filter });
             }
         }
     }
@@ -273,6 +287,37 @@ impl Cube {
         view: View,
         leaves: [(&LaneBinding, &CubeLanes<'_>); 2],
     ) -> Result<Vec<i64>, ViewFoldRefusal> {
+        let mut out = vec![0i64; self.n];
+        let scratch = &mut JoinScratch::counts(self.n);
+        self.bag_count_view_prepared_into(
+            store, frames, plan, table, view, leaves, scratch, &mut out,
+        )?;
+        Ok(out)
+    }
+
+    /// [`Cube::bag_count_view_prepared`] into `out`, one count per position,
+    /// over the caller's `scratch`. An unguarded fold allocates nothing once
+    /// the lanes it reads exist. A guard allocates its expressions and, on a
+    /// side counted by its rows' program, a mask of one bit per row.
+    ///
+    /// # Errors
+    ///
+    /// As [`Cube::bag_count_view_prepared`]; [`CubeRefusal::BufferSize`] when
+    /// `scratch` is of a smaller cube or `out` is not exactly this cube's
+    /// length. `out` is written only when every check has passed.
+    // One argument per authority, as the allocating form, plus the buffers.
+    #[allow(clippy::too_many_arguments)]
+    pub fn bag_count_view_prepared_into(
+        &self,
+        store: &BindStore,
+        frames: &FrameStore,
+        plan: &Prepared,
+        table: &MapTable,
+        view: View,
+        leaves: [(&LaneBinding, &CubeLanes<'_>); 2],
+        scratch: &mut JoinScratch,
+        out: &mut [i64],
+    ) -> Result<(), ViewFoldRefusal> {
         let refuse = ViewFoldRefusal::Prepared;
         // 1. identity, 2. residency, 3. currency: the #2327 preflight.
         self.node(view).map_err(|_| ViewFoldRefusal::ForeignView)?;
@@ -373,58 +418,277 @@ impl Cube {
                 return Err(refuse(PreparedRefusal::Target { step: k as u8 }));
             }
         }
-        // 8. the guard, split by leaf.
+        // 8. the caller's buffers.
+        check_out(out, self.n).map_err(ViewFoldRefusal::Cube)?;
+        let [a, b] = JoinScratch::sides(&mut scratch.counts, "counts", self.n)
+            .map_err(ViewFoldRefusal::Cube)?;
+        // 9. the guard, split by leaf.
         if plan.is_gated() != binding.when.is_some() {
             return Err(refuse(PreparedRefusal::Gate));
         }
         let guards = match split_guard(binding.when.as_ref(), bound).map_err(refuse)? {
-            LeafGuards::Empty => return Ok(vec![0; self.n]),
+            LeafGuards::Empty => {
+                out.fill(0);
+                return Ok(());
+            }
             LeafGuards::Split(g) => g,
         };
-        for (i, ((side, join_col), g)) in sides.iter().zip(&guards).enumerate() {
-            let free = 1 - usize::from(*join_col);
-            if g.is_some() && self.only_masks(*side).map_err(ViewFoldRefusal::Cube)?[free].is_some()
-            {
-                return Err(refuse(PreparedRefusal::GuardWithFreeRestrict {
-                    side: i as u8,
-                }));
-            }
-        }
-        // 9. evaluate: each leaf's own degree program, then the product.
-        let a = self
-            .guarded_degrees(l, lc, guards[0].as_ref())
+        // 10. evaluate: each leaf's own degree program, then the product.
+        self.guarded_degrees_into(l, lc, guards[0].as_ref(), a)
             .map_err(ViewFoldRefusal::Cube)?;
-        let b = self
-            .guarded_degrees(r, rc, guards[1].as_ref())
+        self.guarded_degrees_into(r, rc, guards[1].as_ref(), b)
             .map_err(ViewFoldRefusal::Cube)?;
-        let mut out = vec![0i64; self.n];
-        checked_binary_i64(I64Op::Mul, &a, &b, &mut out)
-            .map_err(|e| ViewFoldRefusal::Cube(CubeRefusal::Native(NativeRefusal::Count(e))))?;
-        Ok(out)
+        checked_binary_i64(I64Op::Mul, a, b, out)
+            .map_err(|e| ViewFoldRefusal::Cube(CubeRefusal::Native(NativeRefusal::Count(e))))
     }
 
-    /// [`Cube::degrees`] with a leaf guard: the guard is conjoined into the
-    /// side's own program, and a join-column restriction still masks the
-    /// counts at their own coordinate afterwards. A free-column restriction
-    /// together with a guard is refused before this runs.
-    fn guarded_degrees(
+    /// [`Cube::degrees_into`] with a leaf guard. Counted by the rows' program,
+    /// the guard is conjoined into it; read off the count planes, it is a
+    /// mask per join position, ANDed with the free column's set. A set on the
+    /// join column masks the counts at their own coordinate either way.
+    fn guarded_degrees_into(
         &self,
         side: Side,
         join_col: u8,
-        guard: Option<&Filter>,
-    ) -> Result<Vec<i64>, CubeRefusal> {
+        guard: Option<&LeafGuard>,
+        out: &mut [i64],
+    ) -> Result<(), CubeRefusal> {
         let Some(g) = guard else {
-            return self.degrees(side, join_col);
+            return self.degrees_into(side, join_col, out);
         };
-        let masks = self.only_masks(side)?;
-        let mut counts = self.program_degrees_under(side, join_col, Some(g))?;
-        if let Some(m) = masks[usize::from(join_col)] {
-            for (p, c) in counts.iter_mut().enumerate() {
-                if !has_bit(m, p) {
-                    *c = 0;
+        match self.free_mask(side, join_col)? {
+            None => self.program_degrees_into(side, join_col, Some(&g.filter), out)?,
+            Some(free) => self.guarded_planes_into(side, join_col, &g.set, free, out)?,
+        }
+        if let Some(m) = self.only_masks(side)?[usize::from(join_col)] {
+            keep_at(m, out);
+        }
+        Ok(())
+    }
+
+    /// The rows at each join position `p` that `set` keeps and whose free end
+    /// is in `free`: `Σ_i 2^i · popcount(plane_i[p] ∧ free ∧ set at p)`.
+    fn guarded_planes_into(
+        &self,
+        side: Side,
+        join_col: u8,
+        set: &SetExpr,
+        free: &[u64],
+        out: &mut [i64],
+    ) -> Result<(), CubeRefusal> {
+        out.fill(0);
+        if matches!(side.bound, Some((_, None))) {
+            return Ok(());
+        }
+        // Refuses a tiled cube, whose sets are longer than one tile's row.
+        let counts = self.counts(side.rel)?;
+        let free = match side.bound {
+            None => row_of(free),
+            Some((_, None)) => return Ok(()),
+            Some((_, Some(v))) => row_of(free) & one(v),
+        };
+        let (at_join, _) = directions(join_col);
+        let rows = self
+            .plane(side.rel)?
+            .rows(&self.frame, at_join)
+            .map_err(|_| CubeRefusal::ForeignView)?;
+        let kept: [U64x4; ROWS] =
+            std::array::from_fn(|p| free & free_at(set, u16::from(join_col), p as u32));
+        for (i, plane) in counts.planes(rows, at_join).enumerate() {
+            add_masked(out, plane, i, |p| kept[p]);
+        }
+        Ok(())
+    }
+}
+
+/// The one free position `v`; a code past the tile is no position.
+fn one(v: u32) -> U64x4 {
+    U64x4::from_array(std::array::from_fn(|w| {
+        u64::from(v as usize / 64 == w) << (v % 64)
+    }))
+}
+
+/// The free positions a leaf's guard keeps beside join position `p`.
+fn free_at(set: &SetExpr, join_col: u16, p: u32) -> U64x4 {
+    let every = U64x4::splat(u64::MAX);
+    let all_if = |b: bool| if b { every } else { U64x4::splat(0) };
+    match set {
+        SetExpr::All => every,
+        SetExpr::Empty => all_if(false),
+        SetExpr::Res(Res::U32 { lane, eq, v }) if *lane == join_col => all_if((*v == p) == *eq),
+        SetExpr::Res(Res::U32 { eq, v, .. }) => one(*v) ^ all_if(!eq),
+        SetExpr::Not(c) => free_at(c, join_col, p) ^ every,
+        SetExpr::And(cs) => cs.iter().fold(every, |m, c| m & free_at(c, join_col, p)),
+        SetExpr::Or(cs) => cs
+            .iter()
+            .fold(all_if(false), |m, c| m | free_at(c, join_col, p)),
+        SetExpr::Sym(_) | SetExpr::Res(Res::I32 { .. }) => {
+            unreachable!("`to_columns` refuses planes and signed comparisons")
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lance_graph_dt64::dr::{LocalMap, Width};
+
+    /// A random guard over the two columns, `depth` junctions deep.
+    fn guard(next: &mut impl FnMut(u32) -> u32, n: u32, depth: u32) -> SetExpr {
+        let kind = if depth == 0 { next(2) } else { next(5) };
+        let two = |next: &mut _| vec![guard(next, n, depth - 1), guard(next, n, depth - 1)];
+        match kind {
+            // Codes of the tile, and one past it.
+            0 => SetExpr::eq_u32(next(2) as u16, next(n + 1)),
+            1 => SetExpr::ne_u32(next(2) as u16, next(n + 1)),
+            2 => SetExpr::And(two(next)),
+            3 => SetExpr::Or(two(next)),
+            _ => SetExpr::negated(guard(next, n, depth - 1)),
+        }
+    }
+
+    fn holds(e: &SetExpr, row: [u32; 2]) -> bool {
+        match e {
+            SetExpr::Res(Res::U32 { lane, eq, v }) => (row[usize::from(*lane)] == *v) == *eq,
+            SetExpr::And(cs) => cs.iter().all(|c| holds(c, row)),
+            SetExpr::Or(cs) => cs.iter().any(|c| holds(c, row)),
+            SetExpr::Not(c) => !holds(c, row),
+            _ => unreachable!("not generated"),
+        }
+    }
+
+    /// FAILS IF: a guard beside a set on the free column drops the set or
+    /// itself, reads the wrong column or direction, counts a repeated row
+    /// once, forgets a bind or a set on the join column, or sees a changed
+    /// relation as it was. The oracle counts rows one by one.
+    #[test]
+    fn a_guard_beside_any_restriction_counts_the_rows_it_keeps() {
+        let mut s = 0x6A2D_u64;
+        let mut next = move |m: u32| {
+            s ^= s << 13;
+            s ^= s >> 7;
+            s ^= s << 17;
+            (s % u64::from(m)) as u32
+        };
+        // How often each case had a non-zero answer: with a free set, a join
+        // set, a bind, a changed relation; and how often the guard mattered.
+        let (mut seen, mut guarded) = ([0u32; 4], 0);
+        for (n, rows) in [(6u32, 40), (70, 500), (256, 1500)] {
+            let ids: Vec<u64> = (0..u64::from(n)).collect();
+            let mut t = MapTable::new(1, 1);
+            let map = LocalMap::prepare(Width::W256, &ids).unwrap();
+            t.advance(1, 1, vec![(0, Some(map))]);
+            let mut edges: Vec<(u32, u32)> = (0..rows).map(|_| (next(n), next(n))).collect();
+            edges.extend_from_within(..rows / 2);
+            let mut c = Cube::new(&t, &t.seal(), 0, &[&edges]).unwrap();
+            let members: Vec<u32> = (0..n).filter(|x| x % 3 != 1).collect();
+            let set = c.add_set(&t, &members).unwrap();
+            for i in 0..240 {
+                let changed = i >= 120;
+                if changed && i % 2 == 0 {
+                    let (x, y) = edges[next(edges.len() as u32) as usize];
+                    c.retire_edge(&t, 0, x, y).unwrap();
+                    let at = edges.iter().position(|&e| e == (x, y)).unwrap();
+                    edges.swap_remove(at);
+                    let e = (next(n), next(n));
+                    c.add_edge(&t, 0, e.0, e.1).unwrap();
+                    edges.push(e);
                 }
+                let join_col = next(2) as u8;
+                let free = 1 - join_col;
+                // A narrow bind leaves few rows, so bind to a row's value.
+                let at = edges[next(edges.len() as u32) as usize];
+                let bound = (i % 4 == 0).then_some([at.0, at.1][usize::from(free)]);
+                let only = [next(3) != 0, next(2) == 0];
+                let mut v = c.scan(0).unwrap();
+                if let Some(b) = bound {
+                    v = c.bind(&t, v, free, b).unwrap();
+                }
+                for (on, col) in only.into_iter().zip([free, join_col]) {
+                    if on {
+                        v = c.restrict(v, col, set).unwrap();
+                    }
+                }
+                let j = c.join(v, join_col, v, join_col).unwrap();
+                let ((side, _), _) = c.sides(j).unwrap();
+
+                let g = guard(&mut next, n, 2);
+                let leaf = match lower_set(&g, Logic::TwoValued).unwrap() {
+                    // A constant never reaches the fold.
+                    SetLowered::All | SetLowered::Empty => continue,
+                    SetLowered::Filter(f) => LeafGuard {
+                        filter: f.two_valued(&[0, 1]).unwrap(),
+                        set: g.clone(),
+                    },
+                };
+                let (mut want, mut without) = (vec![0i64; n as usize], 0);
+                for &(x, y) in &edges {
+                    let row = [x, y];
+                    let (p, f) = (row[usize::from(join_col)], row[usize::from(free)]);
+                    if bound.is_none_or(|b| f == b)
+                        && (!only[0] || f % 3 != 1)
+                        && (!only[1] || p % 3 != 1)
+                    {
+                        without += 1;
+                        want[p as usize] += i64::from(holds(&g, row));
+                    }
+                }
+                let mut out = vec![-3i64; n as usize];
+                c.guarded_degrees_into(side, join_col, Some(&leaf), &mut out)
+                    .unwrap();
+                assert_eq!(out, want, "case {i} over {n}: {g:?}");
+                let kept: i64 = want.iter().sum();
+                if kept > 0 {
+                    for (s, case) in
+                        seen.iter_mut()
+                            .zip([only[0], only[1], bound.is_some(), changed])
+                    {
+                        *s += u32::from(case);
+                    }
+                }
+                guarded += u32::from(kept > 0 && kept < without);
             }
         }
-        Ok(counts)
+        assert!(seen.iter().all(|&s| s > 60), "answered cases: {seen:?}");
+        assert!(guarded > 200, "the guard dropped rows in {guarded} cases");
+    }
+
+    /// FAILS IF: a tiled cube, which holds no counts, answers or panics for a
+    /// guard beside a set on the free column instead of refusing it by name.
+    #[test]
+    fn a_tiled_guard_beside_a_free_set_is_refused() {
+        let mut t = MapTable::new(1, 1);
+        let map = |at: u64| {
+            let ids: Vec<u64> = (at..at + 10).collect();
+            Some(LocalMap::prepare(Width::W256, &ids).unwrap())
+        };
+        t.advance(1, 1, vec![(0, map(0)), (1, map(100))]);
+        let edges = [(1u32, 101u32), (2, 102)];
+        let mut c = Cube::new_tiled(&t, &t.seal(), &[0, 1], &[&edges]).unwrap();
+        let set = c.add_set(&t, &[1, 102]).unwrap();
+        let set_guard = SetExpr::ne_u32(0, 5);
+        let SetLowered::Filter(f) = lower_set(&set_guard, Logic::TwoValued).unwrap() else {
+            panic!("not a constant");
+        };
+        let leaf = LeafGuard {
+            filter: f.two_valued(&[0, 1]).unwrap(),
+            set: set_guard,
+        };
+        let mut run = |bound: Option<u32>| {
+            let mut v = c.scan(0).unwrap();
+            if let Some(b) = bound {
+                v = c.bind(&t, v, 0, b).unwrap();
+            }
+            let v = c.restrict(v, 0, set).unwrap();
+            let j = c.join(v, 1, v, 1).unwrap();
+            let ((side, _), _) = c.sides(j).unwrap();
+            let mut out = vec![7i64; c.n];
+            c.guarded_degrees_into(side, 1, Some(&leaf), &mut out)
+                .map(|()| out)
+        };
+        assert_eq!(run(None), Err(CubeRefusal::Tiled));
+        assert_eq!(run(Some(1)), Err(CubeRefusal::Tiled));
+        // A value no tile holds has no row, tiled or not.
+        assert!(run(Some(55)).unwrap().iter().all(|&x| x == 0));
     }
 }

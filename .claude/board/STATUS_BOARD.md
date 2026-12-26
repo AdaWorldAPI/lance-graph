@@ -9,8 +9,17 @@ Plans: `.claude/plans/xlog-cpu-endgame-v1.md` (rules, order), `xlog-cpu-endgame-
 | D-XCPU-0C | Generated parity ledger | Queued |
 | D-XCPU-0D | Census oracle with arithmetic | Queued |
 | D-XCPU-R0..R7 | Trees and hash maps deprecated 100 %: census and ratchet, cube, `xlog-cube`, dt64 registry, XLOG front end, ported crates, other lance-graph crates, oracles | Queued; R0 first |
-| D-XCPU-1G, 1H, 1I, 1J | Caller-owned buffers (0 allocations per fold), multiplicity as count planes, edge change in place, wide change without trees | Queued, before 1A..1F |
-| D-XCPU-1A..1F | Cube terminals: `2^k` planner, grouped count, value folds, guarded restriction, kept planes, lent operand | Queued |
+| D-XCPU-1G part 1 | Body terminals over caller-owned buffers: `Cube::body_answer_into`, `body_pair_into`, set evaluation inside them; 0 allocations per call | In PR |
+| D-XCPU-1G part 2 | Joins, semijoins, counts and the narrow closure over caller-owned buffers: `support_into`, `bag_count_into`, `join_size_with`, `column_counts_into`, `closure_into`; 0 allocations per call. A semijoin's support reads presence rows | In PR. Open in 1G: `nary_groups`, the prepared view fold, moving callers off the allocating forms, the position-list timing |
+| D-XCPU-1A | The body planner holds `2^k` sets instead of `4^k` states | In PR |
+| D-XCPU-1H | Multiplicity as bit planes beside presence; the `n²` table is gone. As many planes as the largest multiplicity has bits, none when no pair repeats, so nothing is refused; 1I decides what an in-place add reserves | In PR |
+| D-XCPU-1I | An edge change writes its own bit and count; the read after it builds nothing. Open: the second generation number that moves only when a presence bit flips goes with 1J, which owns the closures that would key on it. Unrestricted joins still fold the lanes through a tree after a change (1J) | In PR |
+| D-XCPU-1E | An edge change that flips no bit keeps the plane | Closed: 1I does this |
+| D-XCPU-1J | No tree on the cube's paths: refold places rows by coordinate digits, a refresh reads only the edges its log names, joins on a changed relation read planes. Open: a refresh still returns a new closure, so one that flips nothing copies it instead of allocating 0; the closure's own generation number | In PR |
+| D-XCPU-1G part 3 | One prefix of an n-ary relation asked by row masks (`nary_rows_at_into`, `nary_reached_into`, `nary_counts_into`; 0 allocations) and the prepared view fold over lent buffers. The forms that own their buffers reserve only the lanes they write. Position-list timing, 16,000 rows: the mask is faster at 1/2 and 1/8 selected (6.7 against 11.4 µs, 2.0 against 3.0 µs) and slightly slower at 1/64 (0.57 against 0.52 µs) | In PR. Open in 1G: `nary_groups` still lists every row (only `nary_support` and tests use it); a guard allocates one bit per row in mask-risc; `xlog-cube` still calls the allocating body forms |
+| D-XCPU-1B | A body's count grouped by one variable: `Cube::body_group_counts_into`, 0 allocations. The loop is shared with `body_pair`; variables the group has no part in are counted once, not once per position (an edge beside an unconnected triangle: 4.2 ms to 29 µs) | In PR |
+| D-XCPU-1D | A guard beside a set on the free column is answered; `PreparedRefusal::GuardWithFreeRestrict` is gone. A guard depends only on a row's pair, so it is one mask over the free positions per join position, ANDed with the set into the count planes: no gather, no row mask, and a changed relation keeps its lanes unfolded | In PR |
+| D-XCPU-1C, 1F | Cube terminals: value folds, lent operand | Queued |
 | D-XCPU-2A..2I | Admission in `xlog-cube`: small arities, wide atoms, negation, aggregates, typed filters, `is`; recursion without row sets | Queued |
 | D-XCPU-3A..3C | Typed host intake, CPU `run`, example parity | Queued |
 | D-XCPU-4A..4D | More than 256 ids: bodies, recursion, packed egress, wide recursion | Queued |

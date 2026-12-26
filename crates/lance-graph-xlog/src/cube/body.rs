@@ -32,12 +32,20 @@
 //! [`Cube::materialize_witnesses`] is the one named place this module builds
 //! rows, for a caller that downloads the answer (the edge).
 //!
-//! Scope: one tile (the row masks are `n × words` per atom and direction,
-//! built per call, as [`Cube::reach`] builds its edge rows), at most
-//! [`MAX_BODY_VARS`] variables, no repeated variable inside one atom.
+//! [`Cube::body_group_counts_into`] is the same count per position of one
+//! variable: the aggregate `count` of a rule grouped by that variable.
+//!
+//! Scope: one tile, at most [`MAX_BODY_VARS`] variables, no repeated variable
+//! inside one atom.
+//!
+//! The caller owns the memory: [`Cube::body_answer_into`] and
+//! [`Cube::body_pair_into`] write into a [`BodyScratch`] and an answer the
+//! caller reserved ([`Cube::body_scratch`], [`Cube::pair_buffer`]) and
+//! allocate nothing once those exist. The other terminals reserve both per
+//! call and run the same code.
 
 use lance_graph_dt64::dr::{Frame, MapTable, PairDir, TileId};
-use ndarray::simd::{mask_and, mask_or_assign, mask_ternlog_popcount, ternlog, U64x4};
+use ndarray::simd::{mask_or_assign, mask_ternlog_popcount, ternlog, U64x4};
 
 use super::{Cube, CubeRefusal, RelId, SetExpr};
 
@@ -73,15 +81,6 @@ pub struct PresenceAtom<'a> {
     pub vars: [u8; 2],
 }
 
-/// A presence operand prepared for a walk: its rows at the walk's fixed row
-/// stride, forward and transposed. The walk reads both directions, as it
-/// does a relation's lent pair plane. Built per call; bounded by the tile.
-struct Prepared {
-    fwd: Vec<u64>,
-    bwd: Vec<u64>,
-    vars: [u8; 2],
-}
-
 /// Why a body did not run.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BodyRefusal {
@@ -105,6 +104,13 @@ pub enum BodyRefusal {
     /// issue, or over different extents: their positions are not one
     /// coordinate domain.
     ForeignAnswer,
+    /// A buffer the caller lent does not fit this body: `part` holds `have`
+    /// elements and `need` are required. Nothing is grown.
+    ScratchTooSmall {
+        part: &'static str,
+        need: usize,
+        have: usize,
+    },
 }
 
 impl From<CubeRefusal> for BodyRefusal {
@@ -122,30 +128,111 @@ pub struct BodyAnswer {
     pub support: Vec<Vec<u64>>,
 }
 
-/// One constraint on a variable from an atom whose other end is earlier.
-#[derive(Clone, Copy)]
-struct Check {
-    /// Which lent row block: `atom * 2 + dir` (0 forward, 1 backward).
+/// One atom as seen from one of its two variables.
+#[derive(Clone, Copy, Default)]
+struct Link {
+    /// The atom's other variable.
+    other: usize,
+    /// Which lent row block: `atom * 2 + dir` (0 forward, 1 backward). The
+    /// row at `other`'s bound position holds this variable's candidates.
     base: usize,
-    /// The earlier variable whose bound position selects the row.
-    earlier: usize,
+    /// That block's mean nonzero row popcount over `n`.
+    sel: f64,
+}
+
+/// Words per row mask: a tile holds at most 256 positions, so one row is one
+/// `U64x4`; the words past the tile's extent stay 0.
+const ROW_WORDS: usize = 4;
+
+/// One mask over the tile's positions.
+type Row = [u64; ROW_WORDS];
+
+/// Every buffer a body terminal writes besides its answer. Reserved once by
+/// [`Cube::body_scratch`] and lent to any number of calls: a call overwrites
+/// what it reads, so what an earlier body left behind never shows, and a body
+/// that does not fit is refused ([`BodyRefusal::ScratchTooSmall`]), never
+/// given a larger buffer.
+pub struct BodyScratch {
+    /// The variables and positions the sizes below were taken for.
+    k: usize,
+    n: usize,
+    /// Per presence operand, its rows forward then transposed.
+    operands: Vec<u64>,
+    /// Two per atom, grouped by variable.
+    links: Vec<Link>,
+    /// The row bases [`Walk::bind_leaves`] reads at its bound variable.
+    at_v: Vec<usize>,
+    /// Two lent row blocks per atom. Empty between calls; only its capacity
+    /// is kept ([`recycle`]).
+    blocks: Vec<&'static [u64]>,
+    steps: Vec<Step>,
+    cost: Vec<f64>,
+    /// Support blocks of the walk's splits.
+    arena: Vec<u64>,
+    /// Intermediate masks and hop table of the semijoin sets.
+    set: Vec<u64>,
+    hop: Vec<u16>,
+}
+
+impl BodyScratch {
+    /// Bytes a call may write here.
+    pub fn bytes(&self) -> usize {
+        std::mem::size_of_val(self.operands.as_slice())
+            + std::mem::size_of_val(self.links.as_slice())
+            + std::mem::size_of_val(self.at_v.as_slice())
+            + self.blocks.capacity() * std::mem::size_of::<&[u64]>()
+            + std::mem::size_of_val(self.steps.as_slice())
+            + std::mem::size_of_val(self.cost.as_slice())
+            + std::mem::size_of_val(self.arena.as_slice())
+            + std::mem::size_of_val(self.set.as_slice())
+            + std::mem::size_of_val(self.hop.as_slice())
+    }
+}
+
+/// The emptied vector with its allocation kept, free of the borrow its
+/// elements had. An in-place `collect` over the same element layout reuses the
+/// buffer; `tests/fold_allocations.rs` turns red if it ever stops doing so.
+fn recycle(mut v: Vec<&[u64]>) -> Vec<&'static [u64]> {
+    v.clear();
+    v.into_iter()
+        .map(|_| -> &'static [u64] { unreachable!("cleared") })
+        .collect()
+}
+
+/// `buf[..need]`, or the refusal that names the buffer.
+fn fit<'a, T>(
+    buf: &'a mut [T],
+    part: &'static str,
+    need: usize,
+) -> Result<&'a mut [T], BodyRefusal> {
+    let have = buf.len();
+    buf.get_mut(..need)
+        .ok_or(BodyRefusal::ScratchTooSmall { part, need, have })
+}
+
+/// A body's description, as the caller gave it.
+#[derive(Clone, Copy)]
+struct Body<'b> {
+    atoms: &'b [Atom],
+    presence: &'b [PresenceAtom<'b>],
+    k: usize,
+    distinct: &'b [[u8; 2]],
+    restrict: &'b [Restrict],
 }
 
 /// The checks of one body over the row masks the cube lends.
-struct Plan<'c> {
+struct Plan<'p> {
     n: usize,
-    words: usize,
     k: usize,
     /// Per atom and direction (`atom * 2 + dir`), the relation's pair-plane
-    /// rows, lent by the cube: `words` words per position. Never copied.
-    blocks: Vec<&'c [u64]>,
-    proj: Vec<u64>,
-    checks: Vec<Vec<Check>>,
-    /// Per variable, every atom touching it: `(other variable, row block,
-    /// selectivity)`. The row at `other`'s bound position holds this
-    /// variable's candidates; the selectivity is that block's mean nonzero
-    /// row popcount over `n`.
-    adj: Vec<Vec<(usize, usize, f64)>>,
+    /// rows, lent by the cube (or the prepared operand's, lent by the
+    /// scratch): [`ROW_WORDS`] words per position.
+    blocks: &'p [&'p [u64]],
+    proj: [Row; MAX_BODY_VARS],
+    /// Variable `v`'s links are `links[start[v]..start[v + 1]]`, in atom
+    /// order.
+    links: &'p [Link],
+    start: [usize; MAX_BODY_VARS + 1],
     /// Per variable, the variables it shares an atom with, or must differ
     /// from: a distinctness pair couples its two variables, so a split must
     /// not separate them.
@@ -155,56 +242,104 @@ struct Plan<'c> {
     /// bound at `p`, bit `p` is cleared from this variable's candidates.
     /// Nothing is stored for it.
     distinct: [u8; MAX_BODY_VARS],
-    /// The count's step for each `(unbound, bound)` state, indexed
-    /// `rem | bound << k`, chosen once by [`Plan::optimize`].
-    steps: Vec<Step>,
+    /// The count's step for each set of unbound variables, chosen once by
+    /// [`Plan::optimize`]. That set alone names a state: a variable outside
+    /// it is either bound or in another component, and one in another
+    /// component touches none of it, so the bound variables that matter are
+    /// the same whichever way the walk got there.
+    steps: &'p mut [Step],
     /// The estimated cost of each state; negative means not yet planned.
-    cost: Vec<f64>,
+    cost: &'p mut [f64],
 }
 
-/// Words per row mask: a tile holds at most 256 positions.
-const ROW_WORDS: usize = 4;
-
-/// What the factorized count does in one `(unbound, bound)` state.
+/// What the factorized count does with one set of unbound variables.
 #[derive(Clone, Copy)]
 enum Step {
     /// The unbound variables fall into independent components.
-    Split([u8; MAX_BODY_VARS], usize),
+    Split([u8; MAX_BODY_VARS], u8),
     /// Bind this variable next.
-    Bind(usize),
+    Bind(u8),
 }
 
-impl<'c> Plan<'c> {
+/// The variables `0..k` as a set.
+fn all_vars(k: usize) -> u8 {
+    if k == 8 {
+        u8::MAX
+    } else {
+        (1u8 << k) - 1
+    }
+}
+
+/// The positions whose row holds a bit.
+fn live_rows(rows: &[u64]) -> Row {
+    let mut live = [0u64; ROW_WORDS];
+    for (x, row) in rows.as_chunks::<ROW_WORDS>().0.iter().enumerate() {
+        live[x / 64] |= u64::from(row.iter().any(|&w| w != 0)) << (x % 64);
+    }
+    live
+}
+
+/// `block`'s mean nonzero row popcount over its `n` rows.
+fn selectivity(block: &[u64], n: usize) -> f64 {
+    let (mut bits, mut live) = (0u64, 0u64);
+    for row in block[..n * ROW_WORDS].as_chunks::<ROW_WORDS>().0 {
+        let c: u32 = row.iter().map(|x| x.count_ones()).sum();
+        bits += u64::from(c);
+        live += u64::from(c > 0);
+    }
+    if live == 0 {
+        0.0
+    } else {
+        bits as f64 / live as f64 / n as f64
+    }
+}
+
+impl Body<'_> {
+    /// Every operand's two variables: the atoms, then the presence operands.
+    fn vars(&self) -> impl Iterator<Item = [u8; 2]> + '_ {
+        let atoms = self.atoms.iter().map(|a| a.vars);
+        atoms.chain(self.presence.iter().map(|p| p.vars))
+    }
+}
+
+/// The scratch buffers planning writes.
+struct PlanBufs<'p> {
+    k: usize,
+    n: usize,
+    links: &'p mut [Link],
+    steps: &'p mut [Step],
+    cost: &'p mut [f64],
+    set: &'p mut [u64],
+    hop: &'p mut [u16],
+}
+
+/// `dst &= src`.
+#[inline]
+fn and_into(dst: &mut Row, src: &Row) {
+    *dst = (U64x4::from_array(*dst) & U64x4::from_array(*src)).to_array();
+}
+
+impl<'p> Plan<'p> {
     /// Row `x` of block `b`.
     #[inline]
-    fn row(&self, b: usize, x: usize) -> &'c [u64] {
-        let w = self.words;
-        &self.blocks[b][x * w..(x + 1) * w]
+    fn row(&self, b: usize, x: usize) -> &'p [u64] {
+        &self.blocks[b][x * ROW_WORDS..(x + 1) * ROW_WORDS]
     }
 
-    fn new(
-        cube: &'c Cube,
-        atoms: &[Atom],
-        k: usize,
-        distinct_pairs: &[[u8; 2]],
-        restrict: &[Restrict],
-    ) -> Result<Self, BodyRefusal> {
-        Self::with_presence(cube, atoms, &[], k, distinct_pairs, restrict)
+    /// Variable `v`'s links.
+    #[inline]
+    fn links_of(&self, v: usize) -> &'p [Link] {
+        &self.links[self.start[v]..self.start[v + 1]]
     }
 
-    fn with_presence(
-        cube: &'c Cube,
-        atoms: &[Atom],
-        presence: &'c [Prepared],
-        k: usize,
-        distinct_pairs: &[[u8; 2]],
-        restrict: &[Restrict],
-    ) -> Result<Self, BodyRefusal> {
+    /// The distinctness masks of a well-formed body.
+    fn check(body: Body<'_>) -> Result<[u8; MAX_BODY_VARS], BodyRefusal> {
+        let k = body.k;
         if k == 0 || k > MAX_BODY_VARS {
             return Err(BodyRefusal::Arity(k));
         }
         let mut distinct = [0u8; MAX_BODY_VARS];
-        for (i, &[a, b]) in distinct_pairs.iter().enumerate() {
+        for (i, &[a, b]) in body.distinct.iter().enumerate() {
             for v in [a, b] {
                 if usize::from(v) >= k {
                     return Err(BodyRefusal::VarOutOfRange { atom: i, var: v });
@@ -217,54 +352,61 @@ impl<'c> Plan<'c> {
             distinct[usize::from(b)] |= 1 << a;
         }
         let mut used = [false; MAX_BODY_VARS];
-        let all_vars = atoms
-            .iter()
-            .map(|a| a.vars)
-            .chain(presence.iter().map(|p| p.vars));
-        for (i, vars) in all_vars.enumerate() {
-            let a = Atom { rel: 0, vars };
-            for &v in &a.vars {
+        for (i, vars) in body.vars().enumerate() {
+            for v in vars {
                 if usize::from(v) >= k {
                     return Err(BodyRefusal::VarOutOfRange { atom: i, var: v });
                 }
                 used[usize::from(v)] = true;
             }
-            if a.vars[0] == a.vars[1] {
+            if vars[0] == vars[1] {
                 return Err(BodyRefusal::SameVariable { atom: i });
             }
         }
         if let Some(v) = (0..k).find(|&v| !used[v]) {
             return Err(BodyRefusal::Unused(v as u8));
         }
-        let n = cube.n;
+        Ok(distinct)
+    }
+
+    /// Plan `body` over the cube's lent rows and `operands`, writing only
+    /// into the lent buffers.
+    fn build<'c: 'p>(
+        cube: &'c Cube,
+        body: Body<'_>,
+        operands: &'c [u64],
+        blocks: &'p mut Vec<&'c [u64]>,
+        bufs: PlanBufs<'p>,
+    ) -> Result<Self, BodyRefusal> {
+        let distinct = Self::check(body)?;
+        let (n, k) = (cube.n, body.k);
         debug_assert!(n <= ROW_WORDS * 64, "one tile is at most 256 positions");
-        // A fixed stride: one row is one `U64x4`; the words past `n` stay 0.
-        let words = ROW_WORDS;
-        let mut blocks: Vec<&'c [u64]> = Vec::with_capacity(atoms.len() * 2);
-        let mut proj = vec![0u64; k * words];
-        for v in 0..k {
-            let p = &mut proj[v * words..(v + 1) * words];
-            for (i, w) in p.iter_mut().enumerate() {
-                let bits = n.saturating_sub(i * 64).min(64);
-                *w = if bits == 64 {
-                    u64::MAX
-                } else {
-                    (1u64 << bits) - 1
-                };
+        for (part, need, have) in [("variables", k, bufs.k), ("positions", n, bufs.n)] {
+            if need > have {
+                return Err(BodyRefusal::ScratchTooSmall { part, need, have });
             }
         }
-        let mut col = vec![0u64; words];
-        let mut checks: Vec<Vec<Check>> = vec![Vec::new(); k];
-        let mut adj: Vec<Vec<(usize, usize, f64)>> = vec![Vec::new(); k];
-        let mut nbr = distinct;
-        for (i, a) in atoms.iter().enumerate() {
-            let rel = cube.lanes(a.rel)?;
-            let (c0, c1) = (&rel.cols[0], &rel.cols[1]);
+        let states = 1usize << k;
+        let steps = fit(bufs.steps, "steps", states)?;
+        let cost = fit(bufs.cost, "cost", states)?;
+        let (atoms, presence) = (body.atoms, body.presence);
+        let links = fit(bufs.links, "atoms", 2 * (atoms.len() + presence.len()))?;
+
+        let mut full = [0u64; ROW_WORDS];
+        for (i, w) in full.iter_mut().enumerate() {
+            let bits = n.saturating_sub(i * 64).min(64);
+            *w = if bits == 64 {
+                u64::MAX
+            } else {
+                (1u64 << bits) - 1
+            };
+        }
+        let mut proj = [full; MAX_BODY_VARS];
+        for a in atoms {
             // The relation's own plane, lent under the cube's frame: no row
             // is built here.
             let plane = cube.plane(a.rel)?;
-            debug_assert_eq!(plane.words_per_row(PairDir::Forward), words);
-            let (fwd, bwd) = (i * 2, i * 2 + 1);
+            debug_assert_eq!(plane.words_per_row(PairDir::Forward), ROW_WORDS);
             for dir in [PairDir::Forward, PairDir::Backward] {
                 blocks.push(
                     plane
@@ -272,107 +414,51 @@ impl<'c> Plan<'c> {
                         .map_err(|_| CubeRefusal::ForeignView)?,
                 );
             }
-            for (side, cv) in [(0usize, c0), (1, c1)] {
-                col.fill(0);
-                for &x in cv {
-                    col[x as usize / 64] |= 1 << (x % 64);
-                }
-                let v = usize::from(a.vars[side]);
-                let p = &mut proj[v * words..(v + 1) * words];
-                for (dst, &c) in p.iter_mut().zip(&col) {
-                    *dst &= c;
-                }
-            }
-            let (u, w) = (usize::from(a.vars[0]), usize::from(a.vars[1]));
-            let sel = |base: usize| {
-                let (mut bits, mut live) = (0u64, 0u64);
-                for row in blocks[base][..n * words].chunks_exact(words) {
-                    let c: u32 = row.iter().map(|x| x.count_ones()).sum();
-                    bits += u64::from(c);
-                    live += u64::from(c > 0);
-                }
-                if live == 0 {
-                    0.0
-                } else {
-                    bits as f64 / live as f64 / n as f64
-                }
-            };
-            adj[w].push((u, fwd, sel(fwd)));
-            adj[u].push((w, bwd, sel(bwd)));
-            nbr[u] |= 1 << w;
-            nbr[w] |= 1 << u;
-            if u < w {
-                // rel(u, w): w's candidates are u's forward row.
-                checks[w].push(Check {
-                    base: fwd,
-                    earlier: u,
-                });
-            } else {
-                // rel(u, w) with w earlier: u's candidates are w's reverse row.
-                checks[u].push(Check {
-                    base: bwd,
-                    earlier: w,
-                });
+            // Column 0 holds the rows with a bit read forward, column 1
+            // those read backward.
+            for (rows, &v) in blocks[blocks.len() - 2..].iter().zip(&a.vars) {
+                and_into(
+                    &mut proj[usize::from(v)],
+                    &live_rows(&rows[..n * ROW_WORDS]),
+                );
             }
         }
-        // The presence operands: their rows are the operand's pairs, so the
-        // column projections are read off the forward rows (column 0: the
-        // rows with a bit; column 1: the OR of the rows).
+        // The presence operands, read the same way.
+        let size = n * ROW_WORDS;
         for (j, op) in presence.iter().enumerate() {
-            let i = atoms.len() + j;
-            let (fwd, bwd) = (i * 2, i * 2 + 1);
-            blocks.push(&op.fwd);
-            blocks.push(&op.bwd);
-            let mut c0 = vec![0u64; words];
-            let mut c1 = vec![0u64; words];
-            for (x, row) in op.fwd[..n * words].chunks_exact(words).enumerate() {
-                if row.iter().any(|&w| w != 0) {
-                    c0[x / 64] |= 1 << (x % 64);
-                }
-                for (d, &w) in c1.iter_mut().zip(row) {
-                    *d |= w;
-                }
+            for (dir, &v) in op.vars.iter().enumerate() {
+                let rows = &operands[(2 * j + dir) * size..(2 * j + dir + 1) * size];
+                blocks.push(rows);
+                and_into(&mut proj[usize::from(v)], &live_rows(rows));
             }
-            for (side, c) in [(0usize, &c0), (1, &c1)] {
-                let v = usize::from(op.vars[side]);
-                let p = &mut proj[v * words..(v + 1) * words];
-                for (dst, &m) in p.iter_mut().zip(c) {
-                    *dst &= m;
-                }
-            }
-            let (u, w) = (usize::from(op.vars[0]), usize::from(op.vars[1]));
-            let sel = |base: usize| {
-                let (mut bits, mut live) = (0u64, 0u64);
-                for row in blocks[base][..n * words].chunks_exact(words) {
-                    let c: u32 = row.iter().map(|x| x.count_ones()).sum();
-                    bits += u64::from(c);
-                    live += u64::from(c > 0);
-                }
-                if live == 0 {
-                    0.0
-                } else {
-                    bits as f64 / live as f64 / n as f64
-                }
-            };
-            adj[w].push((u, fwd, sel(fwd)));
-            adj[u].push((w, bwd, sel(bwd)));
-            nbr[u] |= 1 << w;
-            nbr[w] |= 1 << u;
-            if u < w {
-                checks[w].push(Check {
-                    base: fwd,
-                    earlier: u,
-                });
-            } else {
-                checks[u].push(Check {
-                    base: bwd,
-                    earlier: w,
-                });
+        }
+        // The links, grouped by variable and in atom order within one.
+        let mut start = [0usize; MAX_BODY_VARS + 1];
+        for v in body.vars().flatten() {
+            start[usize::from(v) + 1] += 1;
+        }
+        for v in 0..MAX_BODY_VARS {
+            start[v + 1] += start[v];
+        }
+        let mut at = start;
+        let mut nbr = distinct;
+        for (i, [u, w]) in body.vars().enumerate() {
+            let (u, w) = (usize::from(u), usize::from(w));
+            // `rel(u, w)`: w's candidates are u's forward row, u's are w's
+            // backward row.
+            for (v, other, base) in [(w, u, i * 2), (u, w, i * 2 + 1)] {
+                links[at[v]] = Link {
+                    other,
+                    base,
+                    sel: selectivity(blocks[base], n),
+                };
+                at[v] += 1;
+                nbr[v] |= 1 << other;
             }
         }
         // The semijoins: `proj[v] &= set`, before the walk is planned.
         let set_words = n.div_ceil(64);
-        for (i, r) in restrict.iter().enumerate() {
+        for (i, r) in body.restrict.iter().enumerate() {
             let v = usize::from(r.var);
             if v >= k {
                 return Err(BodyRefusal::VarOutOfRange {
@@ -380,63 +466,59 @@ impl<'c> Plan<'c> {
                     var: r.var,
                 });
             }
-            let set = cube.eval(&r.set, set_words)?;
-            let p = &mut proj[v * words..(v + 1) * words];
-            for (dst, &m) in p.iter_mut().zip(&set) {
-                *dst &= m;
-            }
+            let (words, hops) = cube.set_need(&r.set);
+            let arena = fit(&mut *bufs.set, "set", words)?;
+            let hop = fit(&mut *bufs.hop, "hop", hops)?;
+            let mut set = [0u64; ROW_WORDS];
+            cube.eval_into(&r.set, &mut set[..set_words], arena, hop)?;
+            and_into(&mut proj[v], &set);
         }
-        let states = 1usize << (2 * k);
+        cost.fill(-1.0);
         let mut plan = Self {
             n,
-            words,
             k,
             blocks,
             proj,
-            checks,
-            adj,
+            links,
+            start,
             nbr,
             distinct,
-            steps: vec![Step::Bind(0); states],
-            cost: vec![-1.0; states],
+            steps,
+            cost,
         };
-        let all = if k == 8 { u8::MAX } else { (1u8 << k) - 1 };
-        plan.optimize(all, 0);
+        plan.optimize(all_vars(k), 0);
         Ok(plan)
     }
 
-    fn state(&self, rem: u8, bound: u8) -> usize {
-        usize::from(rem) | usize::from(bound) << self.k
-    }
-
-    /// Plan the state `(rem, bound)` and every state it reaches: independent
+    /// Plan the unbound set `rem` and every set it reaches: independent
     /// components split (their costs add, their counts multiply); otherwise
     /// bind the variable minimising `candidates × (1 + cost of the rest)`,
     /// with candidates estimated as `|proj| × Π selectivity` over the atoms
     /// to bound variables. The last variable costs one popcount.
     fn optimize(&mut self, rem: u8, bound: u8) -> f64 {
-        let at = self.state(rem, bound);
+        let at = usize::from(rem);
+        debug_assert_eq!(
+            self.touching(rem) & !bound,
+            0,
+            "a neighbour of {rem:#b} is neither in it nor bound"
+        );
         if self.cost[at] >= 0.0 {
             return self.cost[at];
         }
         let (comps, n) = self.components(rem);
         let (step, cost) = if rem.count_ones() == 1 {
-            (Step::Bind(rem.trailing_zeros() as usize), 1.0)
+            (Step::Bind(rem.trailing_zeros() as u8), 1.0)
         } else if n > 1 {
             let c = comps[..n].iter().map(|&c| self.optimize(c, bound)).sum();
-            (Step::Split(comps, n), c)
+            (Step::Split(comps, n as u8), c)
         } else {
-            let w = self.words;
             let mut best = (usize::MAX, f64::INFINITY);
             for v in (0..self.k).filter(|&v| rem >> v & 1 == 1) {
-                let proj: u32 = self.proj[v * w..(v + 1) * w]
-                    .iter()
-                    .map(|x| x.count_ones())
-                    .sum();
+                let proj: u32 = self.proj[v].iter().map(|x| x.count_ones()).sum();
                 let mut cand = f64::from(proj);
-                for &(other, _, sel) in &self.adj[v] {
-                    if bound >> other & 1 == 1 {
-                        cand *= sel;
+                for l in self.links_of(v) {
+                    if bound >> l.other & 1 == 1 {
+                        cand *= l.sel;
                     }
                 }
                 let c = cand * (1.0 + self.optimize(rem & !(1 << v), bound | 1 << v));
@@ -444,11 +526,20 @@ impl<'c> Plan<'c> {
                     best = (v, c);
                 }
             }
-            (Step::Bind(best.0), best.1)
+            (Step::Bind(best.0 as u8), best.1)
         };
         self.steps[at] = step;
         self.cost[at] = cost;
         cost
+    }
+
+    /// The variables outside `rem` that share an atom or a distinctness pair
+    /// with one inside it.
+    fn touching(&self, rem: u8) -> u8 {
+        (0..self.k)
+            .filter(|&v| rem >> v & 1 == 1)
+            .fold(0, |t, v| t | self.nbr[v])
+            & !rem
     }
 
     /// The connected components of `rem` over atoms inside it.
@@ -478,17 +569,16 @@ impl<'c> Plan<'c> {
     }
 
     /// `v`'s candidates under the bound variables `bound` at `vals`.
-    fn candidates_bound(&self, v: usize, bound: u8, vals: &[usize], cand: &mut [u64]) {
-        let w = self.words;
-        cand.copy_from_slice(&self.proj[v * w..(v + 1) * w]);
-        for &(other, base, _) in &self.adj[v] {
-            if bound >> other & 1 == 1 {
-                let mut tmp = [0u64; 4];
-                mask_and(cand, self.row(base, vals[other]), &mut tmp[..w]);
-                cand.copy_from_slice(&tmp[..w]);
+    fn candidates(&self, v: usize, bound: u8, vals: &[usize]) -> Row {
+        let mut cand = U64x4::from_array(self.proj[v]);
+        for l in self.links_of(v) {
+            if bound >> l.other & 1 == 1 {
+                cand &= U64x4::from_slice(self.row(l.base, vals[l.other]));
             }
         }
-        self.clear_distinct(v, bound, vals, cand);
+        let mut cand = cand.to_array();
+        self.clear_distinct(v, bound, vals, &mut cand);
+        cand
     }
 
     /// Clear, from `v`'s candidates, the position of every bound variable
@@ -503,43 +593,18 @@ impl<'c> Plan<'c> {
             cand[p / 64] &= !(1 << (p % 64));
         }
     }
-
-    /// `cand[v] = proj[v] ∧ rows of every check at the bound positions`.
-    fn candidates(&self, v: usize, bound: &[usize], cand: &mut [u64]) {
-        let w = self.words;
-        cand.copy_from_slice(&self.proj[v * w..(v + 1) * w]);
-        for c in &self.checks[v] {
-            let row = self.row(c.base, bound[c.earlier]);
-            let mut tmp = [0u64; 4];
-            mask_and(cand, row, &mut tmp[..w]);
-            cand.copy_from_slice(&tmp[..w]);
-        }
-        // `emit` binds in order, so every earlier variable is bound.
-        let earlier = if v == 0 { 0 } else { u8::MAX >> (8 - v) };
-        self.clear_distinct(v, earlier, bound, cand);
-    }
 }
 
-/// The walk's state: one bound position per variable, allocated once per
-/// call, and the row bases [`Walk::bind_leaves`] reads at its bound
-/// variable, kept across its calls so a fold does not allocate per bound
-/// position. Candidates live in a 4-word stack buffer per level (a tile is
-/// at most 256 positions).
-struct Walk<'p> {
-    plan: &'p Plan<'p>,
-    bound: Vec<usize>,
-    at_v: Vec<usize>,
+/// The walk's state: one bound position per variable, and the caller's buffer
+/// for the row bases [`Walk::bind_leaves`] reads. Candidates live in one row
+/// on the stack per level.
+struct Walk<'w, 'p> {
+    plan: &'w Plan<'p>,
+    bound: [usize; MAX_BODY_VARS],
+    at_v: &'w mut [usize],
 }
 
-impl<'p> Walk<'p> {
-    fn new(plan: &'p Plan<'p>) -> Self {
-        Self {
-            plan,
-            bound: vec![0; plan.k],
-            at_v: Vec::new(),
-        }
-    }
-
+impl Walk<'_, '_> {
     /// Witnesses over the unbound variables `rem`, given `bound`; marks
     /// support. Independent components multiply; a component's marks are
     /// kept only when every component has a witness.
@@ -554,13 +619,14 @@ impl<'p> Walk<'p> {
             return Ok(1);
         }
         let plan = self.plan;
-        let (w, k) = (plan.words, plan.k);
-        let step = plan.steps[plan.state(rem, bound)];
+        let (w, k) = (ROW_WORDS, plan.k);
+        let step = plan.steps[usize::from(rem)];
         match step {
             Step::Split(comps, n) => {
+                let n = usize::from(n);
                 // One support block per component from the arena; the rest of
                 // the arena goes to the components' own splits.
-                let (parts, rest) = scratch.split_at_mut(MAX_BODY_VARS * k * w);
+                let (parts, rest) = scratch.split_at_mut(n * k * w);
                 let mut total = 1u64;
                 for (comp, part) in comps[..n].iter().zip(parts.chunks_exact_mut(k * w)) {
                     part.fill(0);
@@ -570,17 +636,17 @@ impl<'p> Walk<'p> {
                     }
                     total = total.checked_mul(c).ok_or(BodyRefusal::CountOverflow)?;
                 }
-                for part in parts.chunks_exact(k * w).take(n) {
+                for part in parts.chunks_exact(k * w) {
                     mask_or_assign(support, part);
                 }
                 Ok(total)
             }
             Step::Bind(v) => {
-                let mut cand = [0u64; 4];
-                plan.candidates_bound(v, bound, &self.bound, &mut cand[..w]);
+                let v = usize::from(v);
+                let cand = plan.candidates(v, bound, &self.bound);
                 let bit = 1u8 << v;
                 if rem == bit {
-                    let c = &cand[..w];
+                    let c = &cand;
                     let n = mask_ternlog_popcount::<{ ternlog::AND2 }>(c, c, c);
                     if n > 0 {
                         mask_or_assign(&mut support[v * w..(v + 1) * w], c);
@@ -589,15 +655,16 @@ impl<'p> Walk<'p> {
                 }
                 let rest = rem & !bit;
                 if rest.count_ones() == 1 {
-                    return self.bind_leaves(v, &cand[..w], &[rest], bound, support);
+                    return self.bind_leaves(v, &cand, &[rest], bound, support);
                 }
-                if let Step::Split(comps, n) = plan.steps[plan.state(rest, bound | bit)] {
+                if let Step::Split(comps, n) = plan.steps[usize::from(rest)] {
+                    let n = usize::from(n);
                     if comps[..n].iter().all(|c| c.count_ones() == 1) {
-                        return self.bind_leaves(v, &cand[..w], &comps[..n], bound, support);
+                        return self.bind_leaves(v, &cand, &comps[..n], bound, support);
                     }
                 }
                 let mut total = 0u64;
-                for (wi, &word) in cand[..w].iter().enumerate() {
+                for (wi, &word) in cand.iter().enumerate() {
                     let mut bits = word;
                     while bits != 0 {
                         let x = wi * 64 + bits.trailing_zeros() as usize;
@@ -628,26 +695,29 @@ impl<'p> Walk<'p> {
         support: &mut [u64],
     ) -> Result<u64, BodyRefusal> {
         let plan = self.plan;
-        let w = plan.words;
+        let w = ROW_WORDS;
         let m = comps.len();
         // Per leaf: the fixed part, and the row bases it reads at `v` (one
         // per atom between the leaf and `v`, so as many as the body repeats
         // that atom): `at_v[span[i].0..span[i].1]`.
         let mut fixed = [[0u64; 4]; MAX_BODY_VARS];
-        // The walk's buffer, refilled here; its contents depend only on
-        // `comps` and `v`, never on an earlier call.
-        let mut at_v = std::mem::take(&mut self.at_v);
-        at_v.clear();
+        // The caller's buffer, refilled here up to `len`; what is read depends
+        // only on `comps` and `v`, never on an earlier call.
+        let mut len = 0usize;
         let mut span = [(0usize, 0usize); MAX_BODY_VARS];
         let mut var = [0usize; MAX_BODY_VARS];
         for i in 0..m {
             let u = comps[i].trailing_zeros() as usize;
             var[i] = u;
-            plan.candidates_bound(u, bound, &self.bound, &mut fixed[i][..w]);
-            let start = at_v.len();
-            at_v.extend(plan.adj[u].iter().filter(|a| a.0 == v).map(|a| a.1));
-            span[i] = (start, at_v.len());
+            fixed[i] = plan.candidates(u, bound, &self.bound);
+            let start = len;
+            for l in plan.links_of(u).iter().filter(|l| l.other == v) {
+                self.at_v[len] = l.base;
+                len += 1;
+            }
+            span[i] = (start, len);
         }
+        let at_v = &self.at_v[..len];
         let fixed: [U64x4; MAX_BODY_VARS] = std::array::from_fn(|i| U64x4::from_array(fixed[i]));
         let mut sup = [U64x4::splat(0); MAX_BODY_VARS];
         let mut tmp = [U64x4::splat(0); MAX_BODY_VARS];
@@ -686,24 +756,23 @@ impl<'p> Walk<'p> {
             let u = var[i];
             mask_or_assign(&mut support[u * w..(u + 1) * w], &sup[i].to_array());
         }
-        self.at_v = at_v;
         Ok(total)
     }
 
     /// Push every witness under the current binding of `0..v`, as local
     /// positions, `k` per witness.
     fn emit(&mut self, v: usize, out: &mut Vec<usize>) {
-        let (w, k) = (self.plan.words, self.plan.k);
-        let mut cand = [0u64; 4];
-        self.plan.candidates(v, &self.bound, &mut cand[..w]);
-        for (wi, &word) in cand[..w].iter().enumerate() {
+        let k = self.plan.k;
+        // `emit` binds in order, so exactly the earlier variables are bound.
+        let cand = self.plan.candidates(v, (1u8 << v) - 1, &self.bound);
+        for (wi, &word) in cand.iter().enumerate() {
             let mut bits = word;
             while bits != 0 {
                 let x = wi * 64 + bits.trailing_zeros() as usize;
                 bits &= bits - 1;
                 self.bound[v] = x;
                 if v + 1 == k {
-                    out.extend_from_slice(&self.bound);
+                    out.extend_from_slice(&self.bound[..k]);
                 } else {
                     self.emit(v + 1, out);
                 }
@@ -743,27 +812,142 @@ impl Cube {
         k: usize,
         restrict: &[Restrict],
     ) -> Result<BodyAnswer, BodyRefusal> {
+        let mut scratch = self.body_scratch(k, atoms.len(), 0, restrict);
+        let words = self.n.div_ceil(64);
+        let vars = k.min(MAX_BODY_VARS);
+        let mut flat = vec![0u64; vars * words];
+        let count = self.body_answer_into(table, atoms, k, restrict, &mut scratch, &mut flat)?;
+        let support = (0..vars)
+            .map(|v| flat[v * words..(v + 1) * words].to_vec())
+            .collect();
+        Ok(BodyAnswer { count, support })
+    }
+
+    /// The buffers a body of `k` variables needs over this cube: up to `atoms`
+    /// relation atoms, `operands` presence operands and the semijoins
+    /// `restrict`. They serve every smaller body too, over any cube with no
+    /// more positions.
+    pub fn body_scratch(
+        &self,
+        k: usize,
+        atoms: usize,
+        operands: usize,
+        restrict: &[Restrict],
+    ) -> BodyScratch {
+        let (k, n) = (k.min(MAX_BODY_VARS), self.n);
+        let ends = 2 * (atoms + operands);
+        let states = 1usize << k;
+        let (set, hop) = restrict
+            .iter()
+            .map(|r| self.set_need(&r.set))
+            .fold((0, 0), |a, b| (a.0.max(b.0), a.1.max(b.1)));
+        BodyScratch {
+            k,
+            n,
+            operands: vec![0; operands * 2 * n * ROW_WORDS],
+            links: vec![Link::default(); ends],
+            at_v: vec![0; ends],
+            blocks: Vec::with_capacity(ends),
+            steps: vec![Step::Bind(0); states],
+            cost: vec![0.0; states],
+            // One support block (`k` rows) per part of every split on the
+            // walk's stack. Splitting `m` variables into `p` parts leaves at
+            // most `m - p + 1` in one of them, and a bind takes one more
+            // before the next split, so nested parts sum to at most `m`. A
+            // walk starts with one variable bound, or with parts of two or
+            // more (every variable has an atom): at most `k - 1` either way.
+            arena: vec![0; k.saturating_sub(1) * k * ROW_WORDS],
+            set: vec![0; set],
+            hop: vec![0; hop],
+        }
+    }
+
+    /// Plan `body` in `scratch` and run `f` on the plan with the walk's row
+    /// base buffer and split arena.
+    fn with_plan<R>(
+        &self,
+        body: Body<'_>,
+        scratch: &mut BodyScratch,
+        f: impl FnOnce(&mut Plan<'_>, &mut [usize], &mut [u64]) -> Result<R, BodyRefusal>,
+    ) -> Result<R, BodyRefusal> {
+        self.prepare(body.presence, &mut scratch.operands)?;
+        let mut blocks: Vec<&[u64]> = std::mem::take(&mut scratch.blocks);
+        let ran = Plan::build(
+            self,
+            body,
+            &scratch.operands,
+            &mut blocks,
+            PlanBufs {
+                k: scratch.k,
+                n: scratch.n,
+                links: &mut scratch.links,
+                steps: &mut scratch.steps,
+                cost: &mut scratch.cost,
+                set: &mut scratch.set,
+                hop: &mut scratch.hop,
+            },
+        )
+        .and_then(|mut plan| f(&mut plan, &mut scratch.at_v, &mut scratch.arena));
+        scratch.blocks = recycle(blocks);
+        ran
+    }
+
+    /// [`Cube::body_answer_restricted`] into buffers the caller owns: the
+    /// count is returned, and variable `v`'s support mask is
+    /// `support[v * words..(v + 1) * words]` with `words` the positions over
+    /// 64, rounded up. Allocates nothing once the relations' planes exist.
+    /// `support` is written only when the body ran.
+    ///
+    /// # Errors
+    ///
+    /// As [`Cube::body_answer_restricted`];
+    /// [`BodyRefusal::ScratchTooSmall`] when `scratch` was reserved for a
+    /// smaller body or `support` is not `k * words` long.
+    pub fn body_answer_into(
+        &self,
+        table: &MapTable,
+        atoms: &[Atom],
+        k: usize,
+        restrict: &[Restrict],
+        scratch: &mut BodyScratch,
+        support: &mut [u64],
+    ) -> Result<u64, BodyRefusal> {
         if self.tiled {
             return Err(CubeRefusal::Tiled.into());
         }
         self.check_frame(table)?;
-        let plan = Plan::new(self, atoms, k, &[], restrict)?;
-        let mut support = vec![0u64; k * plan.words];
-        let count = if plan.n == 0 {
-            0
-        } else {
-            let all = if k == 8 { u8::MAX } else { (1u8 << k) - 1 };
-            // A split's blocks never nest more than `k` deep: a component
-            // is connected, so a bind separates any two splits.
-            let mut scratch = vec![0u64; k * MAX_BODY_VARS * k * plan.words];
-            Walk::new(&plan).count(all, 0, &mut support, &mut scratch)?
+        let body = Body {
+            atoms,
+            presence: &[],
+            k,
+            distinct: &[],
+            restrict,
         };
-        let out = plan.n.div_ceil(64);
-        let support = support
-            .chunks(plan.words)
-            .map(|c| c[..out].to_vec())
-            .collect();
-        Ok(BodyAnswer { count, support })
+        self.with_plan(body, scratch, |plan, at_v, arena| {
+            let words = plan.n.div_ceil(64);
+            if support.len() != k * words {
+                return Err(BodyRefusal::ScratchTooSmall {
+                    part: "support",
+                    need: k * words,
+                    have: support.len(),
+                });
+            }
+            let mut rows = [0u64; MAX_BODY_VARS * ROW_WORDS];
+            let mut count = 0;
+            if plan.n > 0 {
+                let mut walk = Walk {
+                    plan,
+                    bound: [0; MAX_BODY_VARS],
+                    at_v,
+                };
+                count = walk.count(all_vars(k), 0, &mut rows[..k * ROW_WORDS], arena)?;
+            }
+            for v in 0..k {
+                support[v * words..(v + 1) * words]
+                    .copy_from_slice(&rows[v * ROW_WORDS..v * ROW_WORDS + words]);
+            }
+            Ok(count)
+        })
     }
 
     /// The witnesses of a conjunctive body as global ids, `k` per witness,
@@ -838,12 +1022,26 @@ impl Cube {
             return Err(CubeRefusal::Tiled.into());
         }
         let map = self.map(table)?;
-        let prepared = self.prepare(presence)?;
-        let plan = Plan::with_presence(self, atoms, &prepared, k, distinct, restrict)?;
+        let body = Body {
+            atoms,
+            presence,
+            k,
+            distinct,
+            restrict,
+        };
+        let mut scratch = self.body_scratch(k, atoms.len(), presence.len(), restrict);
         let mut locals = Vec::new();
-        if plan.n > 0 {
-            Walk::new(&plan).emit(0, &mut locals);
-        }
+        self.with_plan(body, &mut scratch, |plan, at_v, _| {
+            if plan.n > 0 {
+                let mut walk = Walk {
+                    plan,
+                    bound: [0; MAX_BODY_VARS],
+                    at_v,
+                };
+                walk.emit(0, &mut locals);
+            }
+            Ok(())
+        })?;
         let out: Vec<u64> = locals
             .iter()
             .map(|&x| map.global(x as u8).expect("local position from intake"))
@@ -943,6 +1141,12 @@ impl PairAnswer {
         Ok(())
     }
 
+    /// The empty projection over the same domain, in place.
+    fn clear(&mut self) {
+        self.rows.fill(0);
+        self.pairs = 0;
+    }
+
     /// Whether the projection holds no pair.
     pub fn is_empty(&self) -> bool {
         self.pairs == 0
@@ -970,17 +1174,24 @@ impl Cube {
     /// transposed, after checking that it was taken under this cube's frame
     /// issue, from its tile and over its extent. Counted in [`CubeStats::operands_prepared`]
     /// and [`CubeStats::operand_words`].
-    fn prepare(&self, presence: &[PresenceAtom<'_>]) -> Result<Vec<Prepared>, BodyRefusal> {
+    fn prepare(
+        &self,
+        presence: &[PresenceAtom<'_>],
+        operands: &mut [u64],
+    ) -> Result<(), BodyRefusal> {
         let n = self.n;
         let w = ROW_WORDS;
-        let mut out = Vec::with_capacity(presence.len());
         for p in presence {
-            let a = p.plane;
-            if !a.in_domain(&self.frame, self.tile, n) {
+            if !p.plane.in_domain(&self.frame, self.tile, n) {
                 return Err(BodyRefusal::ForeignAnswer);
             }
-            let mut fwd = vec![0u64; n * w];
-            let mut bwd = vec![0u64; n * w];
+        }
+        let size = n * w;
+        let operands = fit(operands, "operands", presence.len() * 2 * size)?;
+        operands.fill(0);
+        for (j, p) in presence.iter().enumerate() {
+            let a = p.plane;
+            let (fwd, bwd) = operands[2 * j * size..(2 * j + 2) * size].split_at_mut(size);
             for x in 0..n {
                 let row = &a.rows[x * a.words..(x + 1) * a.words];
                 fwd[x * w..x * w + a.words].copy_from_slice(row);
@@ -993,17 +1204,12 @@ impl Cube {
                     }
                 }
             }
-            out.push(Prepared {
-                fwd,
-                bwd,
-                vars: p.vars,
-            });
         }
         let mut s = self.stats.get();
-        s.operands_prepared += out.len() as u64;
-        s.operand_words += (out.len() * 2 * n * w) as u64;
+        s.operands_prepared += presence.len() as u64;
+        s.operand_words += operands.len() as u64;
         self.stats.set(s);
-        Ok(out)
+        Ok(())
     }
 }
 
@@ -1065,64 +1271,237 @@ impl Cube {
         k: usize,
         distinct: &[[u8; 2]],
         restrict: &[Restrict],
-        [u, v]: [u8; 2],
+        demand: [u8; 2],
     ) -> Result<PairAnswer, BodyRefusal> {
+        let mut out = self.pair_buffer()?;
+        let mut scratch = self.body_scratch(k, atoms.len(), presence.len(), restrict);
+        self.body_pair_into(
+            table,
+            atoms,
+            presence,
+            k,
+            distinct,
+            restrict,
+            demand,
+            &mut scratch,
+            &mut out,
+        )?;
+        Ok(out)
+    }
+
+    /// An empty projection in this cube's coordinate domain: the buffer
+    /// [`Cube::body_pair_into`] answers into.
+    ///
+    /// # Errors
+    ///
+    /// [`CubeRefusal::Tiled`] on a tiled cube, which answers no body.
+    pub fn pair_buffer(&self) -> Result<PairAnswer, BodyRefusal> {
+        if self.tiled {
+            return Err(CubeRefusal::Tiled.into());
+        }
+        let words = self.n.div_ceil(64);
+        Ok(PairAnswer {
+            positions: self.n,
+            words,
+            rows: vec![0; self.n * words],
+            pairs: 0,
+            frame: self.frame.clone(),
+            tile: self.tile,
+        })
+    }
+
+    /// [`Cube::body_pair_over`] into buffers the caller owns. `out` is
+    /// overwritten, never merged into; it keeps its allocation, so a fixpoint
+    /// swaps two of them between rounds. Allocates nothing once the
+    /// relations' planes exist.
+    ///
+    /// # Errors
+    ///
+    /// As [`Cube::body_pair_over`]; [`BodyRefusal::ForeignAnswer`] also when
+    /// `out` is not a buffer of this cube's domain, and
+    /// [`BodyRefusal::ScratchTooSmall`] when `scratch` was reserved for a
+    /// smaller body. A refused body leaves `out` as it was;
+    /// [`BodyRefusal::CountOverflow`], found while walking, leaves it empty.
+    #[allow(clippy::too_many_arguments)]
+    pub fn body_pair_into(
+        &self,
+        table: &MapTable,
+        atoms: &[Atom],
+        presence: &[PresenceAtom<'_>],
+        k: usize,
+        distinct: &[[u8; 2]],
+        restrict: &[Restrict],
+        [u, v]: [u8; 2],
+        scratch: &mut BodyScratch,
+        out: &mut PairAnswer,
+    ) -> Result<(), BodyRefusal> {
         if self.tiled {
             return Err(CubeRefusal::Tiled.into());
         }
         self.check_frame(table)?;
-        let prepared = self.prepare(presence)?;
-        let mut plan = Plan::with_presence(self, atoms, &prepared, k, distinct, restrict)?;
-        for x in [u, v] {
-            if usize::from(x) >= k {
+        if !out.in_domain(&self.frame, self.tile, self.n) {
+            return Err(BodyRefusal::ForeignAnswer);
+        }
+        let body = Body {
+            atoms,
+            presence,
+            k,
+            distinct,
+            restrict,
+        };
+        self.with_plan(body, scratch, |plan, at_v, arena| {
+            for x in [u, v] {
+                if usize::from(x) >= k {
+                    return Err(BodyRefusal::VarOutOfRange {
+                        atom: atoms.len() + presence.len(),
+                        var: x,
+                    });
+                }
+            }
+            if u == v {
+                return Err(BodyRefusal::SameDemand);
+            }
+            out.clear();
+            let ran = plan.pair_rows(usize::from(u), usize::from(v), at_v, arena, out);
+            if ran.is_err() {
+                out.clear();
+            }
+            ran
+        })
+    }
+}
+
+impl Cube {
+    /// The witnesses of a body grouped by variable `group`: `out[x]` is how
+    /// many bindings of all `k` variables have `group` at position `x`, zero
+    /// where none has. The slots add up to [`BodyAnswer::count`]. Independent
+    /// variables multiply; no binding a product covers is visited. A group
+    /// holds at most `256^7` bindings, so a body whose whole count overflows
+    /// is still answered by group. A [`Restrict`] on `group` limits which
+    /// groups are looked at.
+    ///
+    /// Allocates nothing once the relations' planes exist.
+    ///
+    /// # Errors
+    ///
+    /// As [`Cube::body_pair_over`], with `group` for the demand;
+    /// [`BodyRefusal::ScratchTooSmall`] when `scratch` was reserved for a
+    /// smaller body or `out` is not one slot per position. A refused body
+    /// leaves `out` as it was.
+    #[allow(clippy::too_many_arguments)]
+    pub fn body_group_counts_into(
+        &self,
+        table: &MapTable,
+        atoms: &[Atom],
+        presence: &[PresenceAtom<'_>],
+        k: usize,
+        distinct: &[[u8; 2]],
+        restrict: &[Restrict],
+        group: u8,
+        scratch: &mut BodyScratch,
+        out: &mut [u64],
+    ) -> Result<(), BodyRefusal> {
+        if self.tiled {
+            return Err(CubeRefusal::Tiled.into());
+        }
+        self.check_frame(table)?;
+        let body = Body {
+            atoms,
+            presence,
+            k,
+            distinct,
+            restrict,
+        };
+        self.with_plan(body, scratch, |plan, at_v, arena| {
+            if usize::from(group) >= k {
                 return Err(BodyRefusal::VarOutOfRange {
                     atom: atoms.len() + presence.len(),
-                    var: x,
+                    var: group,
                 });
             }
+            if out.len() != plan.n {
+                return Err(BodyRefusal::ScratchTooSmall {
+                    part: "out",
+                    need: plan.n,
+                    have: out.len(),
+                });
+            }
+            out.fill(0);
+            plan.each_group(usize::from(group), at_v, arena, |x, c, _| out[x] = c)
+        })
+    }
+}
+
+impl Plan<'_> {
+    /// Row `x` of the emptied `out`, for each candidate `x` of `u`: the
+    /// support of `v` with `u` bound at `x`.
+    fn pair_rows(
+        &mut self,
+        u: usize,
+        v: usize,
+        at_v: &mut [usize],
+        arena: &mut [u64],
+        out: &mut PairAnswer,
+    ) -> Result<(), BodyRefusal> {
+        let words = out.words;
+        self.each_group(u, at_v, arena, |x, _, support| {
+            let row = &support[v * ROW_WORDS..v * ROW_WORDS + words];
+            out.pairs += row.iter().map(|b| u64::from(b.count_ones())).sum::<u64>();
+            out.rows[x * words..(x + 1) * words].copy_from_slice(row);
+        })
+    }
+
+    /// For each position `x` that `u` holds in a witness, in order: `f(x,
+    /// witnesses with u at x, their support by variable)`. The variables `x`
+    /// has no part in are counted once, not once per `x`.
+    fn each_group(
+        &mut self,
+        u: usize,
+        at_v: &mut [usize],
+        arena: &mut [u64],
+        mut f: impl FnMut(usize, u64, &[u64]),
+    ) -> Result<(), BodyRefusal> {
+        if self.n == 0 {
+            return Ok(());
         }
-        if u == v {
-            return Err(BodyRefusal::SameDemand);
+        let (k, ubit) = (self.k, 1u8 << u);
+        let rest = all_vars(k) & !ubit;
+        let (comps, n) = self.components(rest);
+        let apart = comps[..n]
+            .iter()
+            .filter(|&&c| self.touching(c) & ubit == 0)
+            .fold(0, |a, c| a | c);
+        let joined = rest & !apart;
+        // The planner reached only the sets below `all_vars`; the walks here
+        // start with `u` bound.
+        self.optimize(apart, ubit);
+        self.optimize(joined, ubit);
+        let cand = self.proj[u];
+        let mut walk = Walk {
+            plan: self,
+            bound: [0; MAX_BODY_VARS],
+            at_v,
+        };
+        let mut always = [0u64; MAX_BODY_VARS * ROW_WORDS];
+        let times = walk.count(apart, ubit, &mut always[..k * ROW_WORDS], arena)?;
+        if times == 0 {
+            return Ok(());
         }
-        let (u, v) = (usize::from(u), usize::from(v));
-        let w = plan.words;
-        let out = plan.n.div_ceil(64);
-        let mut rows = vec![0u64; plan.n * out];
-        let mut pairs = 0u64;
-        if plan.n > 0 {
-            let all = if k == 8 { u8::MAX } else { (1u8 << k) - 1 };
-            let ubit = 1u8 << u;
-            // The planner reached only the states below `(all, 0)`; the walk
-            // here starts from `(all - u, {u})`.
-            plan.optimize(all & !ubit, ubit);
-            let mut cand = [0u64; 4];
-            cand[..w].copy_from_slice(&plan.proj[u * w..(u + 1) * w]);
-            let mut support = vec![0u64; k * w];
-            let mut scratch = vec![0u64; k * MAX_BODY_VARS * k * w];
-            let mut walk = Walk::new(&plan);
-            for (wi, &word) in cand[..w].iter().enumerate() {
-                let mut bits = word;
-                while bits != 0 {
-                    let x = wi * 64 + bits.trailing_zeros() as usize;
-                    bits &= bits - 1;
-                    walk.bound[u] = x;
-                    support.fill(0);
-                    if walk.count(all & !ubit, ubit, &mut support, &mut scratch)? > 0 {
-                        let row = &support[v * w..v * w + out];
-                        pairs += row.iter().map(|b| u64::from(b.count_ones())).sum::<u64>();
-                        rows[x * out..(x + 1) * out].copy_from_slice(row);
-                    }
+        for (wi, &word) in cand.iter().enumerate() {
+            let mut bits = word;
+            while bits != 0 {
+                let x = wi * 64 + bits.trailing_zeros() as usize;
+                bits &= bits - 1;
+                walk.bound[u] = x;
+                let mut support = always;
+                let c = walk.count(joined, ubit, &mut support[..k * ROW_WORDS], arena)?;
+                if c > 0 {
+                    let c = c.checked_mul(times).ok_or(BodyRefusal::CountOverflow)?;
+                    f(x, c, &support[..k * ROW_WORDS]);
                 }
             }
         }
-        Ok(PairAnswer {
-            positions: plan.n,
-            words: out,
-            rows,
-            pairs,
-            frame: self.frame.clone(),
-            tile: self.tile,
-        })
+        Ok(())
     }
 }
 
@@ -1153,16 +1532,39 @@ mod tests {
         }
     }
 
+    /// Run `f` on the plan of `atoms` under `distinct`.
+    fn planned(
+        cube: &Cube,
+        atoms: &[Atom],
+        k: usize,
+        distinct: &[[u8; 2]],
+        f: impl FnOnce(&Plan<'_>),
+    ) {
+        let body = Body {
+            atoms,
+            presence: &[],
+            k,
+            distinct,
+            restrict: &[],
+        };
+        let mut scratch = cube.body_scratch(k, atoms.len(), 0, &[]);
+        cube.with_plan(body, &mut scratch, |plan, _, _| {
+            f(plan);
+            Ok(())
+        })
+        .unwrap();
+    }
+
     /// Variable 3 must differ from 0, 1 and 2. With 0, 1 and 2 bound at the
     /// word boundaries 63, 64 and 255, exactly those three bits are cleared.
     #[test]
     fn clear_distinct_at_word_boundaries_with_several_partners() {
         let (_t, cube) = full_tile();
         let atoms = [atom(0, 1), atom(1, 2), atom(2, 3)];
-        let plan = Plan::new(&cube, &atoms, 4, &[[3, 0], [3, 1], [3, 2]], &[]).unwrap();
-        assert_eq!(plan.words, 4, "a full tile is four words per row");
         let mut cand = [u64::MAX; 4];
-        plan.clear_distinct(3, 0b0111, &[63, 64, 255, 0], &mut cand);
+        planned(&cube, &atoms, 4, &[[3, 0], [3, 1], [3, 2]], |plan| {
+            plan.clear_distinct(3, 0b0111, &[63, 64, 255, 0], &mut cand);
+        });
         for p in 0..256 {
             let set = cand[p / 64] >> (p % 64) & 1 == 1;
             assert_eq!(set, ![63, 64, 255].contains(&p), "position {p}");
@@ -1175,10 +1577,11 @@ mod tests {
     fn clear_distinct_ignores_unbound_partners() {
         let (_t, cube) = full_tile();
         let atoms = [atom(0, 1), atom(1, 2)];
-        let plan = Plan::new(&cube, &atoms, 3, &[[2, 0], [2, 1]], &[]).unwrap();
         let mut cand = [u64::MAX; 4];
         // Only variable 1 is bound (at 64); variable 0's slot says 63.
-        plan.clear_distinct(2, 0b010, &[63, 64, 0], &mut cand);
+        planned(&cube, &atoms, 3, &[[2, 0], [2, 1]], |plan| {
+            plan.clear_distinct(2, 0b010, &[63, 64, 0], &mut cand);
+        });
         assert_eq!(cand, [u64::MAX, !1, u64::MAX, u64::MAX]);
     }
 
@@ -1187,12 +1590,133 @@ mod tests {
     fn clear_distinct_is_symmetric_for_the_identity() {
         let (_t, cube) = full_tile();
         let atoms = [atom(0, 1)];
-        let plan = Plan::new(&cube, &atoms, 2, &[[0, 1]], &[]).unwrap();
-        let mut a = [u64::MAX; 4];
-        plan.clear_distinct(1, 0b01, &[255, 0], &mut a);
-        let mut b = [u64::MAX; 4];
-        plan.clear_distinct(0, 0b10, &[0, 255], &mut b);
+        let (mut a, mut b) = ([u64::MAX; 4], [u64::MAX; 4]);
+        planned(&cube, &atoms, 2, &[[0, 1]], |plan| {
+            plan.clear_distinct(1, 0b01, &[255, 0], &mut a);
+            plan.clear_distinct(0, 0b10, &[0, 255], &mut b);
+        });
         assert_eq!(a, b);
         assert_eq!(a[3], !(1u64 << 63));
+    }
+
+    /// Every state a walk can reach, by the walk's own moves and by nothing
+    /// the planner recorded: split into components, or bind any variable of
+    /// a connected set. Calls `at` with each `(rem, bound)`.
+    fn reach_states(plan: &Plan<'_>, rem: u8, bound: u8, at: &mut impl FnMut(u8, u8)) {
+        if rem == 0 {
+            return;
+        }
+        at(rem, bound);
+        let (comps, n) = plan.components(rem);
+        if n > 1 {
+            for &c in &comps[..n] {
+                reach_states(plan, c, bound, at);
+            }
+            return;
+        }
+        for v in (0..plan.k).filter(|&v| rem >> v & 1 == 1) {
+            reach_states(plan, rem & !(1 << v), bound | 1 << v, at);
+        }
+    }
+
+    /// The planner's rule for one state, evaluated from its text without a
+    /// table: the variable to bind (`None`: the state splits) and the cost.
+    fn by_rule(plan: &Plan<'_>, rem: u8, bound: u8) -> (Option<u8>, f64) {
+        let (comps, n) = plan.components(rem);
+        if rem.count_ones() == 1 {
+            return (Some(rem.trailing_zeros() as u8), 1.0);
+        }
+        if n > 1 {
+            let cost = comps[..n].iter().map(|&c| by_rule(plan, c, bound).1).sum();
+            return (None, cost);
+        }
+        let mut best = (None, f64::INFINITY);
+        for v in (0..plan.k).filter(|&v| rem >> v & 1 == 1) {
+            let mut cand = f64::from(plan.proj[v].iter().map(|x| x.count_ones()).sum::<u32>());
+            for l in plan
+                .links_of(v)
+                .iter()
+                .filter(|l| bound >> l.other & 1 == 1)
+            {
+                cand *= l.sel;
+            }
+            let c = cand * (1.0 + by_rule(plan, rem & !(1 << v), bound | 1 << v).1);
+            if c < best.1 {
+                best = (Some(v as u8), c);
+            }
+        }
+        best
+    }
+
+    /// FAILS IF: two ways to one unbound set leave different bound
+    /// neighbours, so the set alone would not name the state; or the planned
+    /// step or cost of a reached state differs from the rule applied to that
+    /// very `(rem, bound)`. Bodies: chain, star, cycle, two components, a
+    /// clique, a component held together by a distinctness pair only.
+    #[test]
+    fn an_unbound_set_names_its_state() {
+        let ids: Vec<u64> = (0..256).collect();
+        let mut t = MapTable::new(1, 1);
+        t.advance(
+            1,
+            1,
+            vec![(0, Some(LocalMap::prepare(Width::W256, &ids).unwrap()))],
+        );
+        // Relations of different density, so the costs differ.
+        let rels = [3u32, 17, 90].map(|m| -> Vec<(u32, u32)> {
+            (0..256)
+                .flat_map(|i| (0..m).map(move |j| (i * j % 256, (i + 5 * j) % 256)))
+                .collect()
+        });
+        let cube = Cube::new(&t, &t.seal(), 0, &[&rels[0], &rels[1], &rels[2]]).unwrap();
+        let of = |edges: &[(u8, u8)]| -> Vec<Atom> {
+            edges
+                .iter()
+                .enumerate()
+                .map(|(i, &(a, b))| Atom {
+                    rel: i as u32 % 3,
+                    vars: [a, b],
+                })
+                .collect()
+        };
+        let clique: Vec<(u8, u8)> = (0..5)
+            .flat_map(|a| (a + 1..5).map(move |b| (a, b)))
+            .collect();
+        type Case<'a> = (&'a [(u8, u8)], usize, &'a [[u8; 2]]);
+        let cases: [Case<'_>; 6] = [
+            (&[(0, 1), (1, 2), (2, 3), (3, 4), (4, 5)], 6, &[]),
+            (&[(0, 1), (2, 0), (0, 3), (4, 0), (0, 5)], 6, &[]),
+            (&[(0, 1), (1, 2), (2, 3), (3, 4), (4, 0)], 5, &[]),
+            (&[(0, 1), (1, 2), (3, 4), (4, 5)], 6, &[]),
+            (&clique, 5, &[]),
+            (&[(0, 1), (2, 3), (3, 4)], 5, &[[1, 2]]),
+        ];
+        let mut met_again = 0;
+        for (edges, k, distinct) in cases {
+            planned(&cube, &of(edges), k, distinct, |plan| {
+                let mut seen = [None::<u8>; 1 << MAX_BODY_VARS];
+                let mut visit = |rem: u8, bound: u8| {
+                    let near = bound & plan.touching(rem);
+                    match seen[usize::from(rem)] {
+                        None => {
+                            seen[usize::from(rem)] = Some(near);
+                            let (bind, cost) = by_rule(plan, rem, bound);
+                            assert_eq!(plan.cost[usize::from(rem)], cost, "{rem:#b}");
+                            match (plan.steps[usize::from(rem)], bind) {
+                                (Step::Bind(a), Some(b)) => assert_eq!(a, b, "{rem:#b}"),
+                                (Step::Split(..), None) => {}
+                                _ => panic!("bind or split at {rem:#b}"),
+                            }
+                        }
+                        Some(first) => {
+                            assert_eq!(near, first, "bound neighbours of {rem:#b}");
+                            met_again += 1;
+                        }
+                    }
+                };
+                reach_states(plan, all_vars(k), 0, &mut visit);
+            });
+        }
+        assert!(met_again > 100, "states met more than once: {met_again}");
     }
 }

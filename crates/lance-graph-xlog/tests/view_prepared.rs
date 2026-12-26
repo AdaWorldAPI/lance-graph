@@ -10,6 +10,8 @@
 //! W1..W5 positive, U1-a..e, M1, U2-a..d, U3-a negative. Every negative also
 //! asserts that no program ran for the refused call.
 
+mod counting;
+
 use std::collections::BTreeMap;
 
 use lance_graph_contract::class_view::{ClassId, ClassView, WideFieldMask};
@@ -31,7 +33,9 @@ use lance_graph_r2il::polyfill::{
     polyfill_arities, position_of, HARDCODED, POLYFILL, POLYFILL_LENS,
 };
 use lance_graph_r2il::FoldDialect;
-use lance_graph_xlog::cube::{Cube, CubeLanes, PreparedRefusal, View, ViewFoldRefusal};
+use lance_graph_xlog::cube::{
+    Cube, CubeLanes, CubeRefusal, PreparedRefusal, View, ViewFoldRefusal,
+};
 
 const TILE: u32 = 5;
 const CLASS: u32 = 0x7F0E_0055;
@@ -524,6 +528,77 @@ fn w1_two_leaf_bag_count_matches_the_edge_walk() {
     assert_eq!(cube.stats().rows_materialized, 0, "no tuple built");
 }
 
+/// W1b. FAILS IF: the fold over lent buffers answers otherwise, keeps what a
+/// buffer held, allocates without a guard, or writes before every check has
+/// passed; or a guard allocates more per row than one bit.
+#[test]
+fn w1b_lent_buffers_answer_the_same_and_allocate_no_lane() {
+    let mut guarded = Vec::new();
+    for copies in [1, 16] {
+        let mut f = fixture();
+        f.a = f.a.repeat(copies);
+        f.b = f.b.repeat(copies);
+        let mut cube = cube(&f);
+        let view = ab_view(&mut cube);
+        let (sa, sb) = (lanes(&cube, &f.t, REL_A), lanes(&cube, &f.t, REL_B));
+        let (ba, bb) = (
+            bind(&f.w, &f.t, &sa, &[AX, AY]),
+            bind(&f.w, &f.t, &sb, &[BX, BY]),
+        );
+        let mut scratch = cube.join_scratch();
+        let n = fold(&f, &cube, view, id::BAG).unwrap().len();
+        let mut out = vec![-7i64; n];
+        let mut fold_into = |id: u32, out: &mut [i64]| {
+            let p = plan(&f.w, &f.t, id).expect("R2IL prepares the plan");
+            let before = counting::seen();
+            let r = cube.bag_count_view_prepared_into(
+                &f.w.store,
+                f.t.frames(),
+                &p,
+                &f.t,
+                view,
+                [(&ba, &sa), (&bb, &sb)],
+                &mut scratch,
+                out,
+            );
+            let after = counting::seen();
+            (r, after.0 - before.0, after.1 - before.1)
+        };
+        // Refused while the plan is read: nothing written.
+        let (r, ..) = fold_into(id::CROSS, &mut out);
+        assert!(matches!(r, Err(ViewFoldRefusal::Prepared(_))), "{r:?}");
+        assert!(out.iter().all(|&x| x == -7), "a refusal writes nothing");
+        let (r, ..) = fold_into(id::BAG, &mut out[1..]);
+        assert_eq!(
+            r,
+            Err(ViewFoldRefusal::Cube(CubeRefusal::BufferSize {
+                part: "out",
+                need: n,
+                have: n - 1
+            }))
+        );
+        let mut answers = Vec::new();
+        for id in [id::BAG, id::GUARD_AB, id::BAG] {
+            let (r, count, bytes) = fold_into(id, &mut out);
+            assert_eq!(r, Ok(()));
+            assert_eq!(out, fold(&f, &cube, view, id).unwrap(), "method {id}");
+            if id == id::BAG {
+                assert_eq!(count, 0, "an unguarded fold");
+            } else {
+                guarded.push((count, bytes));
+            }
+            answers.push(out.clone());
+        }
+        assert_eq!(answers[0], answers[2], "the guarded fold left nothing");
+        assert_ne!(answers[0], answers[1], "the guard drops derivations");
+    }
+    // The guard's own expressions, plus one row mask per leaf: 40 and 35 rows
+    // are a word each, 640 and 560 are 10 and 9.
+    assert!(guarded[0].0 > 0);
+    assert_eq!(guarded[1].0, guarded[0].0);
+    assert_eq!(guarded[1].1 - guarded[0].1, 8 * (10 + 9 - 2));
+}
+
 /// W2. FAILS IF: the guard is dropped, applied to the wrong leaf, or applied
 /// after the counts.
 #[test]
@@ -959,31 +1034,42 @@ fn u2b_three_valued_guard_is_refused() {
     );
 }
 
-/// U2-c. FAILS IF: a row guard is combined with a free-column restriction,
-/// whose count is taken over aggregated multiplicities.
+/// W8. FAILS IF: a row guard beside a set on the same leaf's free column
+/// drops either one, or a repeated row counts once.
 #[test]
-fn u2c_guard_with_a_free_column_restriction_is_refused() {
-    let f = fixture();
+fn w8_a_guard_beside_a_free_column_restriction_keeps_both() {
+    let mut f = fixture();
+    f.a = f.a.repeat(3);
     let mut cube = cube(&f);
-    let set = cube.add_set(&f.t, &[103, 104, 105]).unwrap();
-    let a = cube.scan(REL_A).unwrap();
-    let a = cube.restrict(a, 0, set).unwrap();
     let b = cube.scan(REL_B).unwrap();
-    let view = cube.join(a, 1, b, 0).unwrap();
-    // Unguarded, the same restricted view folds.
-    let got = fold(&f, &cube, view, id::BAG).expect("unguarded folds");
-    let keep = [103, 104, 105];
-    assert_eq!(
-        by_global(&f.t, &got),
-        oracle(&f.a, &f.b, |x| keep.contains(&x), |_| true)
-    );
-    refused(
-        &f,
-        &mut cube,
-        view,
-        id::GUARD_A,
-        PreparedRefusal::GuardWithFreeRestrict { side: 0 },
-    );
+    let mut answers = Vec::new();
+    // The guard's own value is in the first set and not in the second.
+    for keep in [[GUARD_AX, 104, 105], [101, 104, 105]] {
+        let set = cube.add_set(&f.t, &keep).unwrap();
+        let a = cube.scan(REL_A).unwrap();
+        let a = cube.restrict(a, 0, set).unwrap();
+        let view = cube.join(a, 1, b, 0).unwrap();
+        for (id, ga, gb) in [
+            (id::BAG, false, false),
+            (id::GUARD_A, true, false),
+            (id::GUARD_AB, true, true),
+        ] {
+            let got = fold(&f, &cube, view, id).expect("folds");
+            let want = oracle(
+                &f.a,
+                &f.b,
+                |x| keep.contains(&x) && (!ga || x == GUARD_AX),
+                |y| !gb || y != GUARD_BY,
+            );
+            assert_eq!(by_global(&f.t, &got), want, "method {id}, {keep:?}");
+            answers.push(want.values().sum::<i64>());
+        }
+    }
+    let [all, by_a, by_ab, other, none, none_too] = answers[..] else {
+        panic!("six answers");
+    };
+    assert!(all > by_a && by_a > by_ab && by_ab > 0, "{answers:?}");
+    assert!(other > 0 && none == 0 && none_too == 0, "{answers:?}");
 }
 
 /// U2-d. FAILS IF: a guard naming a resident plane no leaf lends is folded.

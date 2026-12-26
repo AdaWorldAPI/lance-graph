@@ -10,7 +10,7 @@
 //! columns is a law, never a table: [`CartesianLaw::address`] is the
 //! mixed-radix sum `Σ x_j · n^(k-1-j)` over the columns in a chosen order. At
 //! `k = 2` in the order `[0, 1]` it is the cube's `x · n + y`, the address the
-//! binary bag (`mults`) already counts at. Another column order permutes the
+//! binary bag counts at. Another column order permutes the
 //! digits of the law; no row and no lane moves, so one relation serves every
 //! order.
 //!
@@ -19,7 +19,15 @@
 //! copy of a row), sorted by the address of the first `p` columns of the
 //! order with `p` stable counting passes over `n + 1` offsets, the pass
 //! [`Cube::materialize_rows`] uses for its join key. Rows with one prefix
-//! form one contiguous bucket. It is built per call and dropped.
+//! form one contiguous bucket. It is built per call and dropped. It lists
+//! every row, so it is for walking all groups, not for asking about one.
+//!
+//! One prefix is asked with masks, never with a list of rows:
+//! [`Cube::nary_rows_at_into`] keeps, under the rows of the shorter prefix,
+//! the rows holding one more bound column (one compare per row group, and
+//! nothing where the shorter prefix has no row).
+//! [`Cube::nary_reached_into`] and [`Cube::nary_counts_into`] read another
+//! column over such a mask. The masks belong to the caller, one per depth.
 //!
 //! Axes (D-XLOG-NARY-2). [`Cube::add_nary_relation`] places every column in
 //! the cube's one shared map, so every digit has the radix `n`, the cube's
@@ -35,8 +43,11 @@
 //! The address law takes `k` lanes as input, so it is not a `lane_law` (which
 //! is single-lane by its own text); it lives here, beside `x · n + y`.
 
-use super::{Cube, CubeRefusal, BLOCK_POSITIONS};
+use super::{check_out, Cube, CubeRefusal, BLOCK_POSITIONS};
 use lance_graph_dt64::dr::{MapTable, TileId};
+use ndarray::simd::{
+    eq_u32_to_mask, eq_u32_to_mask_under, mask_scatter_or_u32, masked_group_count_u32,
+};
 
 /// An n-ary relation in a [`Cube`]; issued by [`Cube::add_nary_relation`].
 pub type NaryId = u32;
@@ -416,6 +427,107 @@ impl Cube {
         })
     }
 
+    /// The words of a mask over `rel`'s rows, one bit per row ordinal.
+    pub fn nary_row_words(&self, rel: NaryId) -> Result<usize, CubeRefusal> {
+        Ok(self.nary_rows(rel)?.div_ceil(64))
+    }
+
+    /// The rows of `rel` whose column `col` holds the coordinate `at`, into
+    /// `rows`, one bit per row ordinal. With `under`, only rows set there: the
+    /// rows of a prefix of length `d` are the rows of its first `d - 1`
+    /// columns narrowed by the last one. A coordinate no row holds, or one
+    /// past the column's radix, gives no rows. Allocates nothing.
+    ///
+    /// # Errors
+    ///
+    /// A stale frame, an unknown relation or column, and
+    /// [`CubeRefusal::BufferSize`] when a mask is not exactly
+    /// [`Cube::nary_row_words`] long.
+    pub fn nary_rows_at_into(
+        &self,
+        table: &MapTable,
+        rel: NaryId,
+        col: u8,
+        at: u32,
+        under: Option<&[u64]>,
+        rows: &mut [u64],
+    ) -> Result<(), CubeRefusal> {
+        let (lane, _) = self.nary_lane(table, rel, col)?;
+        check_out(rows, lane.len().div_ceil(64))?;
+        match under {
+            None => eq_u32_to_mask(lane, at, rows),
+            Some(u) => {
+                check_rows(u, lane)?;
+                eq_u32_to_mask_under(lane, at, u, rows);
+            }
+        }
+        Ok(())
+    }
+
+    /// The coordinates column `col` holds over the rows set in `rows`, into
+    /// `out`, one bit per position of the column's axis. Allocates nothing.
+    ///
+    /// # Errors
+    ///
+    /// As [`Cube::nary_rows_at_into`]; `out` covers the column's radix
+    /// ([`Cube::nary_radix`]).
+    pub fn nary_reached_into(
+        &self,
+        table: &MapTable,
+        rel: NaryId,
+        col: u8,
+        rows: &[u64],
+        out: &mut [u64],
+    ) -> Result<(), CubeRefusal> {
+        let (lane, radix) = self.nary_lane(table, rel, col)?;
+        check_rows(rows, lane)?;
+        check_out(out, radix.div_ceil(64))?;
+        out.fill(0);
+        mask_scatter_or_u32(rows, lane, out, radix);
+        Ok(())
+    }
+
+    /// How many rows set in `rows` hold each coordinate of column `col`, into
+    /// `out`, one count per position of the column's axis; repeated tuples
+    /// count each time. Allocates nothing.
+    ///
+    /// # Errors
+    ///
+    /// As [`Cube::nary_reached_into`].
+    pub fn nary_counts_into(
+        &self,
+        table: &MapTable,
+        rel: NaryId,
+        col: u8,
+        rows: &[u64],
+        out: &mut [i64],
+    ) -> Result<(), CubeRefusal> {
+        let (lane, radix) = self.nary_lane(table, rel, col)?;
+        check_rows(rows, lane)?;
+        check_out(out, radix)?;
+        out.fill(0);
+        masked_group_count_u32(rows, lane, out);
+        Ok(())
+    }
+
+    /// Column `col`'s lane and radix, under a current frame.
+    fn nary_lane(
+        &self,
+        table: &MapTable,
+        rel: NaryId,
+        col: u8,
+    ) -> Result<(&[u32], usize), CubeRefusal> {
+        self.check_frame(table)?;
+        let r = self.nary(rel)?;
+        let c = usize::from(col);
+        let (lane, axis) = r
+            .cols
+            .get(c)
+            .zip(r.axes.get(c))
+            .ok_or(CubeRefusal::NoSuchColumn(col))?;
+        Ok((lane, axis.as_ref().map_or(self.n, |(_, n)| *n)))
+    }
+
     /// The distinct tuples of `rel`: the set the bag supports.
     pub fn nary_support(&self, table: &MapTable, rel: NaryId) -> Result<usize, CubeRefusal> {
         let k = self.nary_arity(rel)?;
@@ -482,6 +594,20 @@ fn check_row_count(rows: usize) -> Result<(), CubeRefusal> {
         Err(CubeRefusal::NaryRows(rows))
     } else {
         Ok(())
+    }
+}
+
+/// Refuses a mask that is not over exactly `lane`'s rows.
+fn check_rows(rows: &[u64], lane: &[u32]) -> Result<(), CubeRefusal> {
+    let need = lane.len().div_ceil(64);
+    if rows.len() == need {
+        Ok(())
+    } else {
+        Err(CubeRefusal::BufferSize {
+            part: "rows",
+            need,
+            have: rows.len(),
+        })
     }
 }
 
@@ -560,8 +686,11 @@ mod tests {
                     "seed {seed} row {i}"
                 );
             }
-            // Count for count: the bag at every cell equals `mults`.
-            let mults = cube.mults(0).unwrap().to_vec();
+            // Count for count: the bag at every cell equals the binary one.
+            let mut mults = vec![0i64; n * n];
+            for (&x, &y) in lanes.cols[0].iter().zip(&lanes.cols[1]) {
+                mults[x as usize * n + y as usize] += 1;
+            }
             let groups = cube.nary_groups(&t, id, &[0, 1], 2).unwrap();
             let mut seen = 0;
             for b in 0..groups.len() {
