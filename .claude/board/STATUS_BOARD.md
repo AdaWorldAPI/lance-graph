@@ -21,10 +21,11 @@ Plans: `.claude/plans/xlog-cpu-endgame-v1.md` (rules, order), `xlog-cpu-endgame-
 | D-id | Deliverable | Status |
 |---|---|---|
 | D-XCPU-0A | `xlog-cube` in xlog CI | Queued |
-| D-XCPU-0B | `ENGINEERING.md` admits a CPU backend (needs owner) | Queued |
+| D-XCPU-0B | `ENGINEERING.md`: the CPU is the production backend, no CUDA (owner, 2026-12-26) | In PR (xlog #33) |
 | D-XCPU-0C | Generated parity ledger | Queued |
 | D-XCPU-0D | Census oracle with arithmetic | Queued |
-| D-XCPU-R0..R7 | Trees and hash maps deprecated 100 %: census and ratchet, cube, `xlog-cube`, dt64 registry, XLOG front end, ported crates, other lance-graph crates, oracles | Queued; R0 first |
+| D-XCPU-R0 | CI refuses a new `BTreeMap`, `BTreeSet`, `HashMap` or `HashSet`: `.claude/tools/map_retirement.py`, compared with the merge base. Census 2026-12-26: 4,656 uses left in lance-graph | In PR |
+| D-XCPU-R1..R7 | Trees and hash maps leave: cube, `xlog-cube`, dt64 registry, XLOG front end, ported crates, other lance-graph crates, oracles | Queued; R2 is next, before 2F |
 | D-XCPU-1G part 1 | Body terminals over caller-owned buffers: `Cube::body_answer_into`, `body_pair_into`, set evaluation inside them; 0 allocations per call | Merged |
 | D-XCPU-1G part 2 | Joins, semijoins, counts and the narrow closure over caller-owned buffers: `support_into`, `bag_count_into`, `join_size_with`, `column_counts_into`, `closure_into`; 0 allocations per call. A semijoin's support reads presence rows | Merged. Open in 1G: `nary_groups`, the prepared view fold, moving callers off the allocating forms, the position-list timing |
 | D-XCPU-1A | The body planner holds `2^k` sets instead of `4^k` states | Merged |

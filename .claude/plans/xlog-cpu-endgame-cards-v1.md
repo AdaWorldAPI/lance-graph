@@ -23,7 +23,7 @@
 - **Goal:** the standard says: the CPU backend is a production backend once its ledger rows agree; the backend is chosen explicitly; there is no silent fallback; the GPU backend takes no new work and is removed by D-XCPU-13.
 - **Files:** `ENGINEERING.md`, `AGENTS.md`.
 - **Steps:** change only the sentences that contradict this. Keep every rule about evidence, shims and duplicate paths.
-- **Gate:** owner's written yes (stop rule 2). 0A, 0C, 0D, P1 and P2 may proceed without it; 3B may not merge without it.
+- **Gate:** owner's written yes (stop rule 2). Given 2026-12-26; xlog #33. 0A, 0C, 0D, P1 and P2 may proceed without it; 3B may not merge without it.
 
 ### D-XCPU-0C Parity ledger
 - **Goal:** one generated table says, for every behaviour XLOG promises, whether CPU serves it.
@@ -56,6 +56,7 @@
 On the CPU path of XLOG itself: `lance-graph-xlog` 5, `lance-graph-dt64` 17, `xlog-cube` 77 lines. Quack and mask-risc have none.
 
 ### D-XCPU-R0 Census and ratchet
+- **Built (2026-12-26), one change against the steps below:** there is no committed baseline per file. Every PR that removes a use would rewrite it, so concurrent PRs would conflict. `.claude/tools/map_retirement.py` compares with the merge base over the whole repository instead: each old statement pays for one new one, and only when the new one is an edit of it. The number of uses therefore cannot rise. `--census` prints what is left. Step (4) stays with the card that brings a crate to zero.
 - **Steps:** (1) `.claude/tools/map_retirement.py` with a baseline per file: counts trees and hash maps in all Rust source, tests included, by token and not by line, skipping comments and strings. An alias counts as the type it names: names introduced by `use .. as X` or `type X = ..` for one of the four types join the list, in their file, or everywhere if they are exported. The baseline is taken after this step. (2) CI fails when a file's number rises or a file not in the baseline uses one. The baseline may only shrink; the tool rewrites it downwards. Counts alone would let a removed use pay for a new one, so CI also compares with the merge base: a use whose statement does not occur in the base version of the repository fails, even when the file's number falls. Moved and reformatted code passes, because statements are compared without whitespace. (3) The same check in xlog. (4) `clippy.toml` `disallowed-types` for a crate as soon as it reaches zero, so the compiler keeps it there.
 - **Gate:** each of these turns CI red: one more `BTreeMap` in a file; one removed and a different one added in the same file; `Tally::new()` where `type Tally = BTreeMap<..>`; the same through `use .. as M`. Each of these stays green: the word in a comment or a string; a function with a map moved to another file; a use removed.
 - **Disable runs:** drop the alias step → the `Tally` case passes → red. Drop the merge-base comparison → the swap passes → red.
@@ -65,6 +66,7 @@ On the CPU path of XLOG itself: `lance-graph-xlog` 5, `lance-graph-dt64` 17, `xl
 - **Is** 1J, plus `batch_growth` in `cube.rs` (counts per relation: a lane indexed by relation) and `NaryGroups::rows_at` (binary search over keys: read by law address). Crate reaches zero.
 
 ### D-XCPU-R2 `xlog-cube`
+- **Moved before 2F (2026-12-26).** Cards 2A to 2E raised the crate from 189 uses to 264. Adding 2F to 2H on top would raise it further, and R0 refuses that.
 - **Is** 2I and 4C, plus the bookkeeping: relation ids and labels become dense indices given at intake, `labels`, `arity`, `exprs`, `recipes`, `binary`, `deferred` and `wide` become lanes over the label with presence, `BTreeSet<Label>` becomes `[u64; 4]`. Names live in the codebook only.
 - **Gate:** the census is unchanged; the crate reaches zero.
 

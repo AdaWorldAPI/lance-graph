@@ -37,6 +37,7 @@ passes as an edit; the number still does not rise.
 Exit 0: no new use. Exit 1: a new use, or the comparison could not be made.
 """
 
+import functools
 import io
 import re
 import subprocess
@@ -85,6 +86,7 @@ def tokens(src):
     return out
 
 
+@functools.lru_cache(maxsize=None)
 def statements(src):
     """Token lists between `;`, `{` and `}`. An import is one statement, and the
     `;` in `[u32; 4]` ends none."""
@@ -100,7 +102,7 @@ def statements(src):
             cur.append(t)
     if cur:
         out.append(tuple(cur))
-    return out
+    return tuple(out)
 
 
 def is_import(s):
