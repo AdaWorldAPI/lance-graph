@@ -33,6 +33,9 @@ use lance_graph_quack::Col;
 
 struct Graph {
     age: Vec<i32>,
+    /// Rows whose age is missing. Their `age` entry is a stale payload that
+    /// only a reader ignoring the validity plane would see.
+    missing: Vec<bool>,
     pid: Vec<u32>,
     src: Vec<u32>,
     dst: Vec<u32>,
@@ -43,7 +46,23 @@ impl Graph {
         edges.sort_by_key(|&(s, t)| (t, s));
         let (src, dst) = edges.into_iter().unzip();
         let pid = (0..age.len() as u32).collect();
-        Graph { age, pid, src, dst }
+        Graph {
+            missing: vec![false; age.len()],
+            age,
+            pid,
+            src,
+            dst,
+        }
+    }
+    fn without_ages(mut self, missing: impl Fn(usize) -> bool) -> Self {
+        self.missing = (0..self.n()).map(missing).collect();
+        self
+    }
+    fn nullable(&self) -> bool {
+        self.missing.contains(&true)
+    }
+    fn age_of(&self, r: usize) -> Option<i32> {
+        (!self.missing[r]).then(|| self.age[r])
     }
     fn n(&self) -> usize {
         self.age.len()
@@ -53,7 +72,7 @@ impl Graph {
             Arc::new(Schema::new(vec![
                 Field::new("person_id", DataType::Int32, false),
                 Field::new("name", DataType::Utf8, false),
-                Field::new("age", DataType::Int32, false),
+                Field::new("age", DataType::Int32, self.nullable()),
             ])),
             vec![
                 Arc::new(Int32Array::from_iter_values(
@@ -62,7 +81,7 @@ impl Graph {
                 Arc::new(StringArray::from_iter_values(
                     (0..self.n()).map(|i| format!("p{i}")),
                 )),
-                Arc::new(Int32Array::from(self.age.clone())),
+                Arc::new(Int32Array::from_iter((0..self.n()).map(|r| self.age_of(r)))),
             ],
         )
         .unwrap();
@@ -123,6 +142,7 @@ fn binding() -> Binding {
                 ("age".into(), Col(0), Kind::I32),
                 ("person_id".into(), Col(1), Kind::U32),
             ],
+            nullable: vec![],
         }],
         edges: vec![EdgeTable {
             rel_type: "KNOWS".into(),
@@ -144,16 +164,29 @@ fn df_config() -> GraphConfig {
 
 /// The Cypher → Quack answer.
 fn quack(g: &Graph, q: &str) -> Result<(Answer, Demand), Refusal> {
-    let c = compile(q, &HashMap::new(), &binding())?;
+    let mut b = binding();
+    let mut present = vec![0u64; g.n().div_ceil(64)];
+    for r in (0..g.n()).filter(|&r| !g.missing[r]) {
+        present[r / 64] |= 1 << (r % 64);
+    }
+    let planes: &[&[u64]] = if g.nullable() {
+        b.nodes[0].nullable = vec![Col(0)];
+        &[&present]
+    } else {
+        &[]
+    };
+    let c = compile(q, &HashMap::new(), &b)?;
     let person = [LaneRef::I32(&g.age), LaneRef::U32(&g.pid)];
     let edges = [LaneRef::U32(&g.src), LaneRef::U32(&g.dst)];
     let p = TableLanes {
         n_rows: g.n(),
         lanes: &person,
+        validity: planes,
     };
     let e = TableLanes {
         n_rows: g.src.len(),
         lanes: &edges,
+        validity: &[],
     };
     let a = match c.on {
         lance_graph_cypher_quack::On::Nodes(_) => c.execute(p, None),
@@ -322,6 +355,143 @@ fn lowered_queries_agree_with_datafusion_and_the_oracle() {
             }
         }
     }
+}
+
+/// FAILS IF: a missing property is read as its stale payload, `null` stops
+/// being UNKNOWN under `NOT`, or a value aggregate counts it. Three ways, on
+/// graphs where the payloads at the missing rows pass the predicates.
+#[test]
+fn missing_properties_agree_with_datafusion_and_the_oracle() {
+    fn some(g: &Graph, keep: impl Fn(i32) -> bool) -> Vec<i64> {
+        let ages = (0..g.n()).filter_map(|r| g.age_of(r));
+        ages.filter(|&a| keep(a)).map(i64::from).collect()
+    }
+    fn ends(g: &Graph, of: &[u32]) -> Option<i64> {
+        let have = of.iter().filter(|&&r| g.age_of(r as usize).is_some());
+        Some(have.count() as i64)
+    }
+    type Oracle = fn(&Graph) -> Option<i64>;
+    let cases: &[(&str, Oracle)] = &[
+        ("MATCH (n:Person) RETURN count(*)", |g| Some(g.n() as i64)),
+        ("MATCH (n:Person) RETURN count(n.age)", |g| {
+            Some(some(g, |_| true).len() as i64)
+        }),
+        ("MATCH (n:Person) WHERE n.age >= 40 RETURN count(*)", |g| {
+            Some(some(g, |a| a >= 40).len() as i64)
+        }),
+        (
+            "MATCH (n:Person) WHERE NOT n.age >= 40 RETURN count(*)",
+            |g| Some(some(g, |a| a < 40).len() as i64),
+        ),
+        ("MATCH (n:Person) WHERE n.age <> 40 RETURN count(*)", |g| {
+            Some(some(g, |a| a != 40).len() as i64)
+        }),
+        (
+            "MATCH (n:Person) WHERE n.age IS NULL RETURN count(*)",
+            |g| Some(g.missing.iter().filter(|&&m| m).count() as i64),
+        ),
+        (
+            "MATCH (n:Person) WHERE n.age IS NOT NULL RETURN count(*)",
+            |g| Some(some(g, |_| true).len() as i64),
+        ),
+        (
+            "MATCH (n:Person) WHERE n.person_id IS NULL RETURN count(*)",
+            |_| Some(0),
+        ),
+        (
+            "MATCH (n:Person) WHERE n.person_id IS NOT NULL RETURN count(*)",
+            |g| Some(g.n() as i64),
+        ),
+        (
+            "MATCH (n:Person) WHERE n.age IS NULL OR n.age > 50 RETURN count(*)",
+            |g| Some((g.n() - some(g, |a| a <= 50).len()) as i64),
+        ),
+        ("MATCH (n:Person) RETURN sum(n.age)", |g| {
+            Some(some(g, |_| true).iter().sum())
+        }),
+        ("MATCH (n:Person) RETURN min(n.age)", |g| {
+            some(g, |_| true).into_iter().min()
+        }),
+        ("MATCH (n:Person) RETURN max(n.age)", |g| {
+            some(g, |_| true).into_iter().max()
+        }),
+        (
+            "MATCH (a:Person)-[:KNOWS]->(b:Person) RETURN count(*)",
+            |g| Some(walks1(g)),
+        ),
+        (
+            "MATCH (a:Person)-[:KNOWS]->(b:Person) RETURN count(b.age)",
+            |g| ends(g, &g.dst),
+        ),
+        (
+            "MATCH (a:Person)-[:KNOWS]->(b:Person) RETURN count(a.age)",
+            |g| ends(g, &g.src),
+        ),
+        (
+            "MATCH (b:Person)<-[:KNOWS]-(a:Person) RETURN count(a.age)",
+            |g| ends(g, &g.src),
+        ),
+        (
+            "MATCH (a:Person)-[:KNOWS]->(b:Person) RETURN count(DISTINCT b.person_id)",
+            |g| Some(distinct_dst(g)),
+        ),
+    ];
+    let graphs = [
+        // the first and the oldest are missing
+        ("dag", dag().without_ages(|r| r == 0 || r == 4)),
+        ("parallel", parallel().without_ages(|r| r == 1)),
+        ("hashed1000", hashed(1000).without_ages(|r| r % 7 < 3)),
+        ("all missing", dag().without_ages(|_| true)),
+    ];
+    let mut dense_differs = 0;
+    for (name, g) in graphs {
+        // The same payloads with nothing missing: what ignoring the plane
+        // would answer.
+        let dense = Graph::new(
+            g.age.clone(),
+            g.src.iter().copied().zip(g.dst.iter().copied()).collect(),
+        );
+        for &(q, oracle) in cases {
+            let want = oracle(&g);
+            let (got, _) = quack(&g, q).unwrap_or_else(|r| panic!("{name}: {q} refused: {r:?}"));
+            assert_eq!(int(got), want, "{name}: Quack vs oracle for {q}");
+            dense_differs += usize::from(oracle(&dense) != want);
+            let df =
+                datafusion(&g, q).unwrap_or_else(|e| panic!("{name}: DataFusion failed {q}: {e}"));
+            // pinned separately: sum_over_no_rows_is_null_in_datafusion
+            if q.contains("sum(") && g.missing.iter().all(|&m| m) {
+                assert_eq!(df, None, "{name}: {q}");
+            } else {
+                assert_eq!(df, want, "{name}: DataFusion vs oracle for {q}");
+            }
+        }
+    }
+    assert!(
+        dense_differs > 30,
+        "only {dense_differs} answers depend on the plane"
+    );
+}
+
+/// A node table's id is what its rows are addressed by, so it cannot be
+/// missing; and a program over a nullable column does not run without its
+/// plane.
+#[test]
+fn a_nullable_id_and_an_absent_plane_are_refused() {
+    let mut b = binding();
+    b.nodes[0].nullable = vec![Col(1)];
+    let r = compile("MATCH (n:Person) RETURN count(*)", &HashMap::new(), &b);
+    assert!(matches!(r, Err(Refusal::InvalidBinding(_))), "{r:?}");
+
+    b.nodes[0].nullable = vec![Col(0)];
+    let g = dag();
+    let c = compile("MATCH (n:Person) RETURN count(n.age)", &HashMap::new(), &b).unwrap();
+    let person = [LaneRef::I32(&g.age), LaneRef::U32(&g.pid)];
+    let bare = TableLanes {
+        n_rows: g.n(),
+        lanes: &person,
+        validity: &[],
+    };
+    assert!(c.execute(bare, None).is_err());
 }
 
 /// openCypher's `sum()` over no rows is 0; DataFusion returns SQL NULL.

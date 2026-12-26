@@ -25,7 +25,7 @@ index row, (3) no duplicate entry id. Checks 1 and 2 are deliberately
 opposite directions; the stranding this convention prevents shows up in
 exactly one of them, never both.
 
-825 entries, 2026-08-06 .. 2026-12-25.
+828 entries, 2026-08-06 .. 2026-12-25.
 
 | date | entry id | finding | file |
 |---|---|---|---|
@@ -34,6 +34,9 @@ exactly one of them, never both.
 | 2026-12-25 | `D-CAUSE-0` |  | [2026-12-25-store-the-causes-rebuild-the-consequences.md](2026-12-25-store-the-causes-rebuild-the-consequences.md) |
 | 2026-12-25 | `D-SQUASH-LANES-0` |  | [2026-12-25-squash-between-lanes.md](2026-12-25-squash-between-lanes.md) |
 | 2026-12-25 | `kaf1-store-licensed-rewrite` |  | [2026-12-25-kaf1-store-licensed-rewrite.md](2026-12-25-kaf1-store-licensed-rewrite.md) |
+| 2026-12-25 | `dir-sim-lab-role-origins` |  | [2026-12-25-dir-sim-lab-role-origins.md](2026-12-25-dir-sim-lab-role-origins.md) |
+| 2026-12-25 | `dir-sim-lab-drift-residual` |  | [2026-12-25-dir-sim-lab-drift-residual.md](2026-12-25-dir-sim-lab-drift-residual.md) |
+| 2026-12-25 | `dir-sim-lab-derivable-groups` |  | [2026-12-25-dir-sim-lab-derivable-groups.md](2026-12-25-dir-sim-lab-derivable-groups.md) |
 | 2026-12-25 | `D-DEEPNSM-BUF-0` |  | [2026-12-25-deepnsm-normalise-buffer.md](2026-12-25-deepnsm-normalise-buffer.md) |
 | 2026-12-25 | `D-VCOMP-2` |  | [2026-12-25-composition-called-through-a-registered-method.md](2026-12-25-composition-called-through-a-registered-method.md) |
 | 2026-12-25 | `D-CAUSE-1` |  | [2026-12-25-causes-as-causaledge64.md](2026-12-25-causes-as-causaledge64.md) |

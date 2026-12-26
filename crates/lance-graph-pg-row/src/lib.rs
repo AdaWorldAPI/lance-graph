@@ -610,9 +610,12 @@ fn filter_columns(f: &Filter) -> Vec<usize> {
     fn walk(f: &Filter, out: &mut Vec<usize>) {
         match f {
             Filter::Cmp(Col(c), _) => out.push(usize::from(*c)),
+            Filter::Lanes { a, b, .. } => out.extend([a, b].map(|c| usize::from(c.0))),
             Filter::And(parts) | Filter::Or(parts) => parts.iter().for_each(|p| walk(p, out)),
             Filter::Not(inner) => walk(inner, out),
-            _ => {}
+            // `admit_filter` refuses these; no wildcard, so a new leaf cannot
+            // go ungated.
+            Filter::Plane(_) | Filter::EqU32Via { .. } | Filter::Semijoin { .. } => {}
         }
     }
     let mut out = Vec::new();
@@ -642,7 +645,10 @@ pub const fn bound_validity(k: u16) -> Mask {
 fn admit_bound(f: &Filter, columns: usize) -> Result<(), PgRowRefusal> {
     match f {
         Filter::Cmp(Col(c), _) if usize::from(*c) < columns => Ok(()),
-        Filter::Cmp(..) => Err(PgRowRefusal::FilterNotAdmitted("column out of range")),
+        Filter::Lanes { a, b, .. } if usize::from(a.0.max(b.0)) < columns => Ok(()),
+        Filter::Cmp(..) | Filter::Lanes { .. } => {
+            Err(PgRowRefusal::FilterNotAdmitted("column out of range"))
+        }
         Filter::Plane(Mask(m)) if usize::from(*m) <= columns => Ok(()),
         Filter::Plane(_) => Err(PgRowRefusal::FilterNotAdmitted("plane out of range")),
         Filter::And(parts) | Filter::Or(parts) => {
@@ -657,7 +663,10 @@ fn admit_bound(f: &Filter, columns: usize) -> Result<(), PgRowRefusal> {
 fn admit_filter(f: &Filter, columns: usize) -> Result<(), PgRowRefusal> {
     match f {
         Filter::Cmp(Col(c), _) if usize::from(*c) < columns => Ok(()),
-        Filter::Cmp(..) => Err(PgRowRefusal::FilterNotAdmitted("column out of range")),
+        Filter::Lanes { a, b, .. } if usize::from(a.0.max(b.0)) < columns => Ok(()),
+        Filter::Cmp(..) | Filter::Lanes { .. } => {
+            Err(PgRowRefusal::FilterNotAdmitted("column out of range"))
+        }
         Filter::And(parts) | Filter::Or(parts) => {
             parts.iter().try_for_each(|p| admit_filter(p, columns))
         }
