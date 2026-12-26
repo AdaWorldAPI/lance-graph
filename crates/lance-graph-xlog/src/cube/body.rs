@@ -46,7 +46,7 @@
 //! allocate nothing once those exist. The other terminals reserve both per
 //! call and run the same code.
 
-use lance_graph_dt64::dr::{Frame, MapTable, PairDir, TileId};
+use lance_graph_dt64::dr::{Axis, Frame, MapTable, PairDir, PairPlane, TileId, Width};
 use ndarray::simd::{mask_or_assign, mask_ternlog_popcount, ternlog, U64x4, U64x8};
 
 use super::{Cube, CubeRefusal, RelId, SetExpr};
@@ -72,15 +72,35 @@ pub struct Restrict {
     pub set: SetExpr,
 }
 
-/// `vars[0], vars[1]` read from a presence plane instead of a cube relation:
-/// a [`PairAnswer`] taken under this cube's frame (a body's demanded
-/// projection, a recursive delta, the full fixpoint so far). Bit `(x, y)` of
-/// the plane is the row `(x, y)` of the operand. Nothing is decoded: the
-/// terminal reads the plane's rows as it reads a relation's pair plane.
+/// `vars[0], vars[1]` read from a presence plane instead of a cube relation.
+/// Bit `(x, y)` of the plane is the row `(x, y)` of the operand. Nothing is
+/// decoded: the terminal reads the plane's rows as it reads a relation's pair
+/// plane.
 #[derive(Clone, Copy, Debug)]
 pub struct PresenceAtom<'a> {
-    pub plane: &'a PairAnswer,
+    pub plane: OperandPlane<'a>,
     pub vars: [u8; 2],
+}
+
+/// The presence plane behind a [`PresenceAtom`], taken under this cube's
+/// frame, over its tile.
+#[derive(Clone, Copy, Debug)]
+pub enum OperandPlane<'a> {
+    /// A body's demanded projection, a recursive delta, the fixpoint so far.
+    /// It holds one direction, so each call re-strides and transposes it into
+    /// the [`BodyScratch`].
+    Answer(&'a PairAnswer),
+    /// A plane that holds both directions, read in place: what a
+    /// [`RelationSource`](lance_graph_dt64::relation::RelationSource) lends, this
+    /// cube included. A plane does not record its tile, so the lender names
+    /// it. Pairs past this cube's positions are not read.
+    Lent { plane: &'a PairPlane, tile: TileId },
+}
+
+impl<'a> From<&'a PairAnswer> for OperandPlane<'a> {
+    fn from(answer: &'a PairAnswer) -> Self {
+        OperandPlane::Answer(answer)
+    }
 }
 
 /// Why a body did not run.
@@ -399,7 +419,7 @@ impl<'p> Plan<'p> {
     /// into the lent buffers.
     fn build<'c: 'p>(
         cube: &'c Cube,
-        body: Body<'_>,
+        body: Body<'c>,
         operands: &'c [u64],
         blocks: &'p mut Vec<&'c [u64]>,
         bufs: PlanBufs<'p>,
@@ -449,13 +469,26 @@ impl<'p> Plan<'p> {
                 );
             }
         }
-        // The presence operands, read the same way.
+        // The presence operands, read the same way: a lent plane in place, an
+        // answer from the copy `prepare` made, in operand order.
         let size = n * ROW_WORDS;
-        for (j, op) in presence.iter().enumerate() {
-            for (dir, &v) in op.vars.iter().enumerate() {
-                let rows = &operands[(2 * j + dir) * size..(2 * j + dir + 1) * size];
+        let mut copies = operands.chunks(size.max(1));
+        for op in presence {
+            let [fwd, bwd] = match op.plane {
+                OperandPlane::Answer(_) => [(); 2].map(|()| copies.next().unwrap_or_default()),
+                OperandPlane::Lent { plane, .. } => {
+                    let mut rows = [&[][..]; 2];
+                    for (r, dir) in rows.iter_mut().zip([PairDir::Forward, PairDir::Backward]) {
+                        *r = plane
+                            .rows(&cube.frame, dir)
+                            .map_err(|_| BodyRefusal::ForeignAnswer)?;
+                    }
+                    rows
+                }
+            };
+            for (rows, &v) in [fwd, bwd].into_iter().zip(&op.vars) {
                 blocks.push(rows);
-                and_into(&mut proj[usize::from(v)], &live_rows(rows));
+                and_into(&mut proj[usize::from(v)], &live_rows(&rows[..size]));
             }
         }
         // The links, grouped by variable and in atom order within one.
@@ -1196,10 +1229,12 @@ impl PairAnswer {
 }
 
 impl Cube {
-    /// Each presence operand at the walk's row stride, forward and
-    /// transposed, after checking that it was taken under this cube's frame
-    /// issue, from its tile and over its extent. Counted in [`CubeStats::operands_prepared`]
-    /// and [`CubeStats::operand_words`].
+    /// Check that every presence operand was taken under this cube's frame
+    /// issue, from its tile and over its extent, and write each
+    /// [`OperandPlane::Answer`] at the walk's row stride, forward and
+    /// transposed. Counted in [`CubeStats::operands_prepared`] and
+    /// [`CubeStats::operand_words`]; a lent plane is neither copied nor
+    /// counted.
     fn prepare(
         &self,
         presence: &[PresenceAtom<'_>],
@@ -1207,16 +1242,28 @@ impl Cube {
     ) -> Result<(), BodyRefusal> {
         let n = self.n;
         let w = ROW_WORDS;
-        for p in presence {
-            if !p.plane.in_domain(&self.frame, self.tile, n) {
-                return Err(BodyRefusal::ForeignAnswer);
+        let axis = Axis::new(Width::W256, 1);
+        let here = |p: &PresenceAtom<'_>| match p.plane {
+            OperandPlane::Answer(a) => a.in_domain(&self.frame, self.tile, n),
+            // Its rows are lent under this cube's frame or not at all.
+            OperandPlane::Lent { plane, tile } => {
+                tile == self.tile && [plane.src(), plane.dst()] == [axis; 2]
             }
+        };
+        if !presence.iter().all(here) {
+            return Err(BodyRefusal::ForeignAnswer);
         }
+        let answers = || {
+            presence.iter().filter_map(|p| match p.plane {
+                OperandPlane::Answer(a) => Some(a),
+                OperandPlane::Lent { .. } => None,
+            })
+        };
+        let copied = answers().count();
         let size = n * w;
-        let operands = fit(operands, "operands", presence.len() * 2 * size)?;
+        let operands = fit(operands, "operands", copied * 2 * size)?;
         operands.fill(0);
-        for (j, p) in presence.iter().enumerate() {
-            let a = p.plane;
+        for (j, a) in answers().enumerate() {
             let (fwd, bwd) = operands[2 * j * size..(2 * j + 2) * size].split_at_mut(size);
             for x in 0..n {
                 let row = &a.rows[x * a.words..(x + 1) * a.words];
@@ -1232,7 +1279,7 @@ impl Cube {
             }
         }
         let mut s = self.stats.get();
-        s.operands_prepared += presence.len() as u64;
+        s.operands_prepared += copied as u64;
         s.operand_words += operands.len() as u64;
         self.stats.set(s);
         Ok(())
