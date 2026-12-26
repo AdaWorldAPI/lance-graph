@@ -1,5 +1,6 @@
 //! The witnesses of a body counted by one variable
-//! ([`Cube::body_group_counts_into`]) against nested loops over the pairs.
+//! ([`Cube::body_group_counts_into`]) and by two
+//! ([`Cube::body_group_pair_counts`]) against nested loops over the pairs.
 
 mod counting;
 
@@ -28,12 +29,12 @@ fn atoms(list: &[(u32, u8, u8)]) -> Vec<Atom> {
 }
 
 /// Every binding of `k` variables over `0..n`, one loop per variable.
-fn by_loops(n: u32, k: usize, group: usize, holds: impl Fn(&[u32]) -> bool) -> Vec<u64> {
-    let mut out = vec![0; n as usize];
+fn by_loops(n: u32, k: usize, holds: impl Fn(&[u32]) -> bool) -> Vec<Vec<u32>> {
+    let mut out = Vec::new();
     let mut at = vec![0u32; k];
     'all: loop {
         if holds(&at) {
-            out[at[group] as usize] += 1;
+            out.push(at.clone());
         }
         for x in at.iter_mut() {
             *x += 1;
@@ -48,8 +49,8 @@ fn by_loops(n: u32, k: usize, group: usize, holds: impl Fn(&[u32]) -> bool) -> V
 
 /// FAILS IF: a group's count drops or repeats a binding, a repeated pair
 /// counts twice, a constraint is lost (atom, operand, distinctness, set), an
-/// independent part is not multiplied, a buffer's old content shows, or a
-/// call allocates.
+/// independent part is not multiplied, a buffer's old content shows, a pair
+/// of positions is missing, repeated or out of order, or a call allocates.
 #[test]
 fn a_group_counts_its_bindings() {
     let mut s = 0xB0D1_u64;
@@ -60,6 +61,7 @@ fn a_group_counts_its_bindings() {
         (s % u64::from(n)) as u32
     };
     let mut seen = [0u32; 4];
+    let mut shared = 0;
     for (n, len, most, bodies) in [(9u32, 26, 4usize, 160), (70, 420, 3, 12)] {
         let rels: Vec<Pairs> = (0..4)
             .map(|_| {
@@ -115,8 +117,12 @@ fn a_group_counts_its_bindings() {
                     && distinct.iter().all(|&[a, b]| v(a) != v(b))
                     && restrict.iter().all(|r| v(r.var) % 3 != 1)
             };
+            let bindings = by_loops(n, k, holds);
             for group in 0..k {
-                let want = by_loops(n, k, group, holds);
+                let mut want = vec![0u64; n as usize];
+                for b in &bindings {
+                    want[b[group] as usize] += 1;
+                }
                 let before = counting::seen();
                 c.body_group_counts_into(
                     &t,
@@ -136,6 +142,41 @@ fn a_group_counts_its_bindings() {
                     let all = c.body_answer_restricted(&t, &body, k, restrict).unwrap();
                     assert_eq!(all.count, want.iter().sum::<u64>(), "body {i}");
                 }
+                for value in (0..k).filter(|&v| v != group) {
+                    let mut pairs = vec![0u64; (n * n) as usize];
+                    for b in &bindings {
+                        pairs[(b[group] * n + b[value]) as usize] += 1;
+                    }
+                    let mut left = pairs.iter().enumerate().filter(|(_, &c)| c > 0);
+                    let before = counting::seen();
+                    c.body_group_pair_counts(
+                        &t,
+                        &body,
+                        over,
+                        k,
+                        distinct,
+                        restrict,
+                        [group as u8, value as u8],
+                        &mut scratch,
+                        |g, v, count| {
+                            // In order, each pair once, with its own count.
+                            let next = left.next().map(|(at, &c)| (at, c));
+                            assert_eq!(
+                                next,
+                                Some((g * n as usize + v, count)),
+                                "body {i} by {group}, {value}: {list:?}"
+                            );
+                            out[g] -= count;
+                            shared += u32::from(count > 1);
+                        },
+                    )
+                    .unwrap();
+                    assert_eq!(counting::seen(), before, "body {i} allocated");
+                    assert_eq!(left.next(), None, "body {i} by {group}, {value}");
+                    // The counts of a group's pairs were the group's count.
+                    assert!(out.iter().all(|&x| x == 0), "body {i} by {group}");
+                    out.copy_from_slice(&want);
+                }
                 seen[0] += u32::from(want.iter().any(|&x| x > 1));
                 seen[1] += u32::from(split && want.iter().any(|&x| x > 0));
                 seen[2] += u32::from(!over.is_empty() && want.iter().any(|&x| x > 0));
@@ -144,6 +185,7 @@ fn a_group_counts_its_bindings() {
         }
     }
     assert!(seen.iter().all(|&s| s >= 40), "answered cases: {seen:?}");
+    assert!(shared > 1000, "{shared} pairs held by several bindings");
 }
 
 /// The shapes of the card, by hand: 1 points at 2, 3, 4 and is pointed at by
@@ -211,6 +253,21 @@ fn an_unconnected_part_without_a_witness_empties_every_group() {
         .unwrap();
     assert_eq!(out, [0; 6]);
     assert!(c.body_pair(&t, &body, 5, &[], [0, 1]).unwrap().is_empty());
+    // Whichever two variables are asked for.
+    for ends in [[0, 1], [0, 2], [2, 0], [2, 4]] {
+        c.body_group_pair_counts(
+            &t,
+            &body,
+            &[],
+            5,
+            &[],
+            &[],
+            ends,
+            &mut scratch,
+            |g, v, n| panic!("{ends:?}: ({g}, {v}) held by {n}"),
+        )
+        .unwrap();
+    }
 }
 
 /// FAILS IF: a refusal writes, or a wrong variable, buffer or cube is
@@ -235,6 +292,58 @@ fn a_refused_group_count_writes_nothing() {
     };
     assert_eq!(run(&c, 0, &mut out[..5]), Err(short));
     let tiled = Cube::new_tiled(&t, &t.seal(), &[0], &[&[(1, 2)]]).unwrap();
+    let mut other = c.body_scratch(2, 1, 0, &[]);
+    let mut pairs = |c: &Cube, ends| {
+        c.body_group_pair_counts(&t, &body, &[], 2, &[], &[], ends, &mut other, |_, _, _| {
+            panic!("a refused body calls nothing")
+        })
+    };
+    assert_eq!(pairs(&c, [1, 1]), Err(BodyRefusal::SameDemand));
+    for ends in [[0, 2], [2, 0]] {
+        let refused = Err(BodyRefusal::VarOutOfRange { atom: 1, var: 2 });
+        assert_eq!(pairs(&c, ends), refused);
+    }
+    assert_eq!(pairs(&tiled, [0, 1]), Err(CubeRefusal::Tiled.into()));
     assert_eq!(run(&tiled, 0, &mut out), Err(CubeRefusal::Tiled.into()));
     assert_eq!(out, [7; 6]);
+}
+
+/// `e(X, Y), op(Y, Z)` over 5 positions, `Z` reached only through the operand.
+/// FAILS IF: the last position of an odd extent, whose row has no neighbour in
+/// the operand's block, is lost or read past the block's end.
+#[test]
+fn the_last_position_of_an_odd_extent_is_counted() {
+    let e = vec![(0, 1), (0, 2), (1, 2), (1, 4), (2, 4)];
+    let op = vec![(1, 4), (2, 4), (4, 4), (4, 0), (2, 1)];
+    let (t, c) = cube(5, &[e, op]);
+    let operand = c.body_pair(&t, &atoms(&[(1, 0, 1)]), 2, &[], [0, 1]);
+    let over = [PresenceAtom {
+        plane: &operand.unwrap(),
+        vars: [1, 2],
+    }];
+    let mut scratch = c.body_scratch(3, 1, 1, &[]);
+    let mut got = Vec::new();
+    let body = atoms(&[(0, 0, 1)]);
+    c.body_group_pair_counts(
+        &t,
+        &body,
+        &over,
+        3,
+        &[],
+        &[],
+        [0, 2],
+        &mut scratch,
+        |x, z, n| got.push((x, z, n)),
+    )
+    .unwrap();
+    let want = [
+        (0, 1, 1),
+        (0, 4, 2),
+        (1, 0, 1),
+        (1, 1, 1),
+        (1, 4, 2),
+        (2, 0, 1),
+        (2, 4, 1),
+    ];
+    assert_eq!(got, want);
 }

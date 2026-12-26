@@ -34,6 +34,8 @@
 //!
 //! [`Cube::body_group_counts_into`] is the same count per position of one
 //! variable: the aggregate `count` of a rule grouped by that variable.
+//! [`Cube::body_group_pair_counts`] hands over the count per position of two
+//! variables, a group and a value: what `sum`, `min` and `max` fold.
 //!
 //! Scope: one tile, at most [`MAX_BODY_VARS`] variables, no repeated variable
 //! inside one atom.
@@ -45,7 +47,7 @@
 //! call and run the same code.
 
 use lance_graph_dt64::dr::{Frame, MapTable, PairDir, TileId};
-use ndarray::simd::{mask_or_assign, mask_ternlog_popcount, ternlog, U64x4};
+use ndarray::simd::{mask_or_assign, mask_ternlog_popcount, ternlog, U64x4, U64x8};
 
 use super::{Cube, CubeRefusal, RelId, SetExpr};
 
@@ -143,6 +145,9 @@ struct Link {
 /// Words per row mask: a tile holds at most 256 positions, so one row is one
 /// `U64x4`; the words past the tile's extent stay 0.
 const ROW_WORDS: usize = 4;
+
+/// Positions of one tile.
+const POSITIONS: usize = ROW_WORDS * 64;
 
 /// One mask over the tile's positions.
 type Row = [u64; ROW_WORDS];
@@ -295,6 +300,27 @@ fn selectivity(block: &[u64], n: usize) -> f64 {
 }
 
 impl Body<'_> {
+    /// Refuses a demanded variable the body does not have.
+    fn check_var(&self, var: u8) -> Result<(), BodyRefusal> {
+        if usize::from(var) < self.k {
+            return Ok(());
+        }
+        Err(BodyRefusal::VarOutOfRange {
+            atom: self.atoms.len() + self.presence.len(),
+            var,
+        })
+    }
+
+    /// Refuses two demanded variables that are not two of the body's.
+    fn check_pair(&self, u: u8, v: u8) -> Result<(), BodyRefusal> {
+        self.check_var(u)?;
+        self.check_var(v)?;
+        if u == v {
+            return Err(BodyRefusal::SameDemand);
+        }
+        Ok(())
+    }
+
     /// Every operand's two variables: the atoms, then the presence operands.
     fn vars(&self) -> impl Iterator<Item = [u8; 2]> + '_ {
         let atoms = self.atoms.iter().map(|a| a.vars);
@@ -1350,17 +1376,7 @@ impl Cube {
             restrict,
         };
         self.with_plan(body, scratch, |plan, at_v, arena| {
-            for x in [u, v] {
-                if usize::from(x) >= k {
-                    return Err(BodyRefusal::VarOutOfRange {
-                        atom: atoms.len() + presence.len(),
-                        var: x,
-                    });
-                }
-            }
-            if u == v {
-                return Err(BodyRefusal::SameDemand);
-            }
+            body.check_pair(u, v)?;
             out.clear();
             let ran = plan.pair_rows(usize::from(u), usize::from(v), at_v, arena, out);
             if ran.is_err() {
@@ -1413,12 +1429,7 @@ impl Cube {
             restrict,
         };
         self.with_plan(body, scratch, |plan, at_v, arena| {
-            if usize::from(group) >= k {
-                return Err(BodyRefusal::VarOutOfRange {
-                    atom: atoms.len() + presence.len(),
-                    var: group,
-                });
-            }
+            body.check_var(group)?;
             if out.len() != plan.n {
                 return Err(BodyRefusal::ScratchTooSmall {
                     part: "out",
@@ -1428,6 +1439,54 @@ impl Cube {
             }
             out.fill(0);
             plan.each_group(usize::from(group), at_v, arena, |x, c, _| out[x] = c)
+        })
+    }
+
+    /// The bindings of a body counted by two of its variables: calls
+    /// `sink(g, v, count)` for every pair of positions that `group` and
+    /// `value` hold in a binding, `count` being how many bindings hold it, by
+    /// ascending `g`, then ascending `v`. Nothing is stored.
+    ///
+    /// This is what an aggregate over `value` grouped by `group` needs: `sum`
+    /// is `Σ value(v) · count`, `min` and `max` ask only which pairs there
+    /// are. What value a position stands for is the caller's; the cube holds
+    /// positions. Over one `g` the counts add up to
+    /// [`Cube::body_group_counts_into`]. A pair holds at most `256^6`
+    /// bindings, so no count overflows.
+    ///
+    /// Allocates nothing once the relations' planes exist.
+    ///
+    /// # Errors
+    ///
+    /// As [`Cube::body_group_counts_into`]; [`BodyRefusal::SameDemand`] when
+    /// `group == value`. Every refusal comes before the first call.
+    #[allow(clippy::too_many_arguments)]
+    pub fn body_group_pair_counts(
+        &self,
+        table: &MapTable,
+        atoms: &[Atom],
+        presence: &[PresenceAtom<'_>],
+        k: usize,
+        distinct: &[[u8; 2]],
+        restrict: &[Restrict],
+        [group, value]: [u8; 2],
+        scratch: &mut BodyScratch,
+        sink: impl FnMut(usize, usize, u64),
+    ) -> Result<(), BodyRefusal> {
+        if self.tiled {
+            return Err(CubeRefusal::Tiled.into());
+        }
+        self.check_frame(table)?;
+        let body = Body {
+            atoms,
+            presence,
+            k,
+            distinct,
+            restrict,
+        };
+        self.with_plan(body, scratch, |plan, at_v, arena| {
+            body.check_pair(group, value)?;
+            plan.each_pair(usize::from(group), usize::from(value), at_v, arena, sink)
         })
     }
 }
@@ -1503,6 +1562,285 @@ impl Plan<'_> {
         }
         Ok(())
     }
+}
+
+impl Plan<'_> {
+    /// `f(x, y, witnesses with g at x and v at y)` for each pair of positions
+    /// in a witness, in order. What `g` has no part in is counted once per
+    /// position of `v`; the rest once per `g`, by [`Walk::per_end`].
+    fn each_pair(
+        &mut self,
+        g: usize,
+        v: usize,
+        at_v: &mut [usize],
+        arena: &mut [u64],
+        mut f: impl FnMut(usize, usize, u64),
+    ) -> Result<(), BodyRefusal> {
+        if self.n == 0 {
+            return Ok(());
+        }
+        let gbit = 1u8 << g;
+        let rest = all_vars(self.k) & !gbit & !(1 << v);
+        let (comps, n) = self.components(rest);
+        let beside = comps[..n]
+            .iter()
+            .filter(|&&c| self.touching(c) & gbit == 0)
+            .fold(0, |a, c| a | c);
+        let with_g = rest & !beside;
+        self.plan_ends(beside, v, gbit);
+        self.plan_ends(with_g, v, gbit);
+        let plan = &*self;
+        let mut walk = Walk {
+            plan,
+            bound: [0; MAX_BODY_VARS],
+            at_v,
+        };
+        let mut alone = [1u64; POSITIONS];
+        let mut values = plan.proj[v];
+        walk.per_end(beside, v, gbit, &mut values, &mut alone, arena)?;
+        let mut counts = [0u64; POSITIONS];
+        for x in positions(&plan.proj[g]) {
+            walk.bound[g] = x;
+            let mut live = plan.candidates(v, gbit, &walk.bound);
+            and_into(&mut live, &values);
+            for y in positions(&live) {
+                counts[y] = alone[y];
+            }
+            walk.per_end(with_g, v, gbit, &mut live, &mut counts, arena)?;
+            for y in positions(&live) {
+                f(x, y, counts[y]);
+            }
+        }
+        Ok(())
+    }
+
+    /// The one variable through which the component `c` is joined to `end`,
+    /// if there is one.
+    fn hinge(&self, c: u8, end: usize) -> Option<usize> {
+        let at = self.nbr[end] & c;
+        (at.count_ones() == 1).then(|| at.trailing_zeros() as usize)
+    }
+
+    /// The rows [`Facing`] reads for `b` beside each position of `end`.
+    fn facing(&self, b: usize, end: usize) -> Facing<'_> {
+        let links = self.links_of(b);
+        let mut joined = links.iter().filter(|l| l.other == end);
+        let first = joined.next().map(|l| self.blocks[l.base]);
+        Facing {
+            blocks: self.blocks,
+            first,
+            more: if joined.next().is_some() { links } else { &[] },
+            end,
+            differ: self.distinct[b] >> end & 1 == 1,
+        }
+    }
+
+    /// Plan every set [`Walk::per_end`] counts for the same arguments.
+    fn plan_ends(&mut self, set: u8, end: usize, gbit: u8) {
+        let (comps, n) = self.components(set);
+        for &c in &comps[..n] {
+            match self.hinge(c, end) {
+                Some(b) => self.plan_ends(c & !(1 << b), b, gbit),
+                None => {
+                    self.optimize(c, gbit | 1 << end);
+                }
+            }
+        }
+    }
+}
+
+impl Walk<'_, '_> {
+    /// Multiply `counts[y]`, for every `y` in `live`, by the bindings of the
+    /// unbound variables `set` with `end` at `y`, under the bound `gbit`; a
+    /// `y` left with none leaves `live`.
+    ///
+    /// Independent parts multiply. A part joined to `end` through one variable
+    /// `b` is counted per position of `b` first, in the same way; those counts
+    /// as bit planes give `Σ_i 2^i · popcount(plane_i ∧ b's positions beside
+    /// y)` for every `y`, so no binding of the part is visited per `y`.
+    fn per_end(
+        &mut self,
+        set: u8,
+        end: usize,
+        gbit: u8,
+        live: &mut Row,
+        counts: &mut [u64; POSITIONS],
+        arena: &mut [u64],
+    ) -> Result<(), BodyRefusal> {
+        let plan = self.plan;
+        let ebit = 1u8 << end;
+        // The walk marks support as it counts; nothing here reads it.
+        let mut marks = [0u64; MAX_BODY_VARS * ROW_WORDS];
+        let marks = &mut marks[..plan.k * ROW_WORDS];
+        let (comps, n) = plan.components(set);
+        for &c in &comps[..n] {
+            let among = *live;
+            let mut multiply = |y: usize, n: u64| -> Result<(), BodyRefusal> {
+                counts[y] = counts[y].checked_mul(n).ok_or(BodyRefusal::CountOverflow)?;
+                live[y / 64] &= !(u64::from(n == 0) << (y % 64));
+                Ok(())
+            };
+            if let Some(b) = plan.hinge(c, end) {
+                let mut inner = [1u64; POSITIONS];
+                let mut at_b = plan.candidates(b, gbit, &self.bound);
+                self.per_end(c & !(1 << b), b, gbit, &mut at_b, &mut inner, arena)?;
+                // Far fewer positions of `b` than of `end`: ask only those
+                // `end` positions that one of them is joined to. The factor
+                // is measured (`examples/body_group_cost.rs`); any gives the
+                // same counts.
+                let mut asked = among;
+                if 8 * size(&at_b) < size(&among) {
+                    let from_b = plan.facing(end, b);
+                    let beside = positions(&at_b).fold(U64x4::splat(0), |m, z| m | from_b.one(z));
+                    and_into(&mut asked, &beside.to_array());
+                }
+                let mut planes = [[0u64; 2 * ROW_WORDS]; 64];
+                let planes = count_planes(&inner, &at_b, &mut planes);
+                let to_b = plan.facing(b, end);
+                for y in pairs(&asked) {
+                    let beside = to_b.two(y);
+                    // `2·sum + popcount` from the highest plane down.
+                    let sums = planes.iter().rev().fold(U64x8::splat(0), |sum, p| {
+                        sum + sum + (U64x8::from_array(*p) & beside).popcnt()
+                    });
+                    let sums = sums.to_array();
+                    for (y, sums) in [y, y + 1].into_iter().zip(sums.as_chunks::<ROW_WORDS>().0) {
+                        if asked[y / 64] >> (y % 64) & 1 == 1 {
+                            multiply(y, sums.iter().sum())?;
+                        }
+                    }
+                }
+                and_into(live, &asked);
+            } else if plan.nbr[end] & c == 0 {
+                let all = self.count(c, gbit, marks, arena)?;
+                for y in positions(&among) {
+                    multiply(y, all)?;
+                }
+            } else {
+                for y in positions(&among) {
+                    self.bound[end] = y;
+                    let one = self.count(c, gbit | ebit, marks, arena)?;
+                    multiply(y, one)?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The positions of one variable that a body allows beside each position of
+/// another, `end`, by what joins the two alone.
+struct Facing<'p> {
+    blocks: &'p [&'p [u64]],
+    /// The rows of the first atom that joins them; none when they only have
+    /// to differ.
+    first: Option<&'p [u64]>,
+    /// The variable's links when several atoms join them, else none.
+    more: &'p [Link],
+    end: usize,
+    /// Whether the two must differ.
+    differ: bool,
+}
+
+impl Facing<'_> {
+    /// Beside `y`, `y` itself included even when the two must differ: enough
+    /// to say which positions are worth asking.
+    #[inline]
+    fn one(&self, y: usize) -> U64x4 {
+        let at = |rows: &[u64]| U64x4::from_slice(&rows[y * ROW_WORDS..]);
+        let first = self.first.map_or(U64x4::splat(u64::MAX), at);
+        let more = self.more.iter().filter(|l| l.other == self.end);
+        more.fold(first, |m, l| m & at(self.blocks[l.base]))
+    }
+
+    /// Beside `y` in the low words and beside `y + 1` in the high ones; none
+    /// beside a position past the tile's extent.
+    #[inline]
+    fn two(&self, y: usize) -> U64x8 {
+        let at = |rows: &[u64]| {
+            let rows = &rows[y * ROW_WORDS..];
+            if rows.len() >= 2 * ROW_WORDS {
+                return U64x8::from_slice(rows);
+            }
+            let mut last = [0; 2 * ROW_WORDS];
+            last[..ROW_WORDS].copy_from_slice(rows);
+            U64x8::from_array(last)
+        };
+        let first = self.first.map_or(U64x8::splat(u64::MAX), at);
+        let more = self.more.iter().filter(|l| l.other == self.end);
+        let rows = more.fold(first, |m, l| m & at(self.blocks[l.base]));
+        if !self.differ {
+            return rows;
+        }
+        // `y` is even, so both positions lie in one word.
+        let mut other = rows.to_array();
+        other[y / 64] &= !(1 << (y % 64));
+        other[y / 64 + ROW_WORDS] &= !(2 << (y % 64));
+        U64x8::from_array(other)
+    }
+}
+
+/// The counts of the positions in `at` as bit planes, lowest first, each row
+/// held twice for [`Facing::two`]: one plane per bit of the largest count.
+fn count_planes<'a>(
+    counts: &[u64; POSITIONS],
+    at: &Row,
+    planes: &'a mut [[u64; 2 * ROW_WORDS]; 64],
+) -> &'a [[u64; 2 * ROW_WORDS]] {
+    let eights = || {
+        counts
+            .as_chunks()
+            .0
+            .iter()
+            .map(|c| U64x8::from_array(*c))
+            .enumerate()
+    };
+    // Counts outside `at` may cost an empty plane, never a wrong one.
+    let any = eights().fold(U64x8::splat(0), |any, (_, c)| any | c);
+    let used = 64 - any.to_array().iter().fold(0, |m, w| m | w).leading_zeros();
+    let planes = &mut planes[..used as usize];
+    let one = U64x8::splat(1);
+    for (i, plane) in planes.iter_mut().enumerate() {
+        for (w, c) in eights() {
+            let set = ((c >> U64x8::splat(i as u64)) & one).cmpeq_mask(one);
+            plane[w / 8] |= u64::from(set) << (w % 8 * 8);
+        }
+        for w in 0..ROW_WORDS {
+            plane[w] &= at[w];
+            plane[w + ROW_WORDS] = plane[w];
+        }
+    }
+    planes
+}
+
+/// The even positions `y` with `y` or `y + 1` set in `row`, ascending.
+fn pairs(row: &Row) -> impl Iterator<Item = usize> + '_ {
+    const EVEN: u64 = 0x5555_5555_5555_5555;
+    row.iter().enumerate().flat_map(|(w, &word)| {
+        let mut bits = (word | word >> 1) & EVEN;
+        std::iter::from_fn(move || {
+            let b = (bits != 0).then(|| bits.trailing_zeros() as usize)?;
+            bits &= bits - 1;
+            Some(w * 64 + b)
+        })
+    })
+}
+
+/// How many positions are set in `row`.
+fn size(row: &Row) -> u32 {
+    row.iter().map(|w| w.count_ones()).sum()
+}
+
+/// The positions set in `row`, ascending.
+fn positions(row: &Row) -> impl Iterator<Item = usize> + '_ {
+    row.iter().enumerate().flat_map(|(w, &word)| {
+        let mut bits = word;
+        std::iter::from_fn(move || {
+            let b = (bits != 0).then(|| bits.trailing_zeros() as usize)?;
+            bits &= bits - 1;
+            Some(w * 64 + b)
+        })
+    })
 }
 
 #[cfg(test)]
