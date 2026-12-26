@@ -608,3 +608,49 @@ fn a_failing_certificate_of_another_crate_still_refuses() {
         other => panic!("{other:?}"),
     }
 }
+
+#[test]
+fn a_failing_certificate_of_another_invariant_does_not_block_this_one() {
+    // The same store holds the KAF-1 census and a second census of another invariant whose
+    // writers do not hold. The KAF-1 licence is unaffected; the other invariant's is refused.
+    let dir = std::env::temp_dir().join(format!("cg-cstore-{}-two-inv", std::process::id()));
+    copy_dir(&data("certificate"), &dir);
+    let text = fs::read_to_string(dir.join("kaf1_3d55c28.census.tsv")).expect("read");
+    let rows = text
+        .lines()
+        .filter(|l| !l.starts_with('#') && !l.is_empty())
+        .count();
+    assert_eq!(
+        text.matches("\tkaf1.canonical_delta\t").count(),
+        rows,
+        "anchor moved"
+    );
+    let other = text
+        .replace("\tkaf1.canonical_delta\t", "\tother.invariant\t")
+        .replace("\ttrue\tLEMMA\t", "\tfalse\tUNKNOWN\t");
+    fs::write(dir.join("other.census.tsv"), other).expect("write");
+    fs::copy(
+        dir.join("kaf1_3d55c28.runs.tsv"),
+        dir.join("other.runs.tsv"),
+    )
+    .expect("runs");
+    let mut g = Codegraph::open(&data("certificate_store/kaf1_3d55c28")).expect("store");
+    assert_eq!(
+        g.attach_certificates(certs(&dir, "kaf1_3d55c28"))
+            .expect("kaf1")
+            .placed,
+        6
+    );
+    assert_eq!(
+        g.attach_certificates(certs(&dir, "other"))
+            .expect("other")
+            .placed,
+        6
+    );
+    let lic = |inv| g.licence(&decls(), CLASS, RAIL, inv, C::Supports, rerun_revision());
+    assert_eq!(lic(INVARIANT).map(|l| l.writers), Ok(6));
+    assert!(matches!(
+        lic("other.invariant"),
+        Err(LicenceRefusal::Below { .. })
+    ));
+}
