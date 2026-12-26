@@ -34,6 +34,7 @@ exactly one of them, never both.
 | 2026-12-25 | `D-TIE-RULE-0` |  | [2026-12-25-tie-rule-as-code.md](2026-12-25-tie-rule-as-code.md) |
 | 2026-12-25 | `D-CAUSE-0` |  | [2026-12-25-store-the-causes-rebuild-the-consequences.md](2026-12-25-store-the-causes-rebuild-the-consequences.md) |
 | 2026-12-25 | `D-SQUASH-LANES-0` |  | [2026-12-25-squash-between-lanes.md](2026-12-25-squash-between-lanes.md) |
+| 2026-12-25 | `kaf1-store-licensed-rewrite` |  | [2026-12-25-kaf1-store-licensed-rewrite.md](2026-12-25-kaf1-store-licensed-rewrite.md) |
 | 2026-12-25 | `dir-sim-lab-role-origins` |  | [2026-12-25-dir-sim-lab-role-origins.md](2026-12-25-dir-sim-lab-role-origins.md) |
 | 2026-12-25 | `dir-sim-lab-drift-residual` |  | [2026-12-25-dir-sim-lab-drift-residual.md](2026-12-25-dir-sim-lab-drift-residual.md) |
 | 2026-12-25 | `dir-sim-lab-derivable-groups` |  | [2026-12-25-dir-sim-lab-derivable-groups.md](2026-12-25-dir-sim-lab-derivable-groups.md) |
