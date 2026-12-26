@@ -68,6 +68,18 @@ REVISIT WHEN: D-XCPU-11A shows a model workload that CPU cannot serve at a usabl
 
 After the first use of a size a run makes **0 heap allocations**. A value that does not fit the reserved buffer is a typed refusal. The contract exists: `Scratch::for_program` in mask-risc ("execute never allocates") and planned memory in `lance-graph-tflite` (D-TFLP-MEM-1, 0 allocations per run). Reuse it; do not add an arena type per crate.
 
+**Why.** Compute was never the shortage; the L1 cache was. A selection vector is a second stream on the heap whose length depends on the result: it is written, read back, and evicts the lanes it points into. A presence bit has the shape of the data: one bit per position, at the same ordinal, lent with the lane and consumed in the same pass. Nothing is written between selecting and folding ("fire and forget"), and the size is known before the run.
+
+| | Selection vector (`u32` per hit) | Presence plane |
+|---|---|---|
+| 256 positions, all selected | 1,024 bytes | 32 bytes |
+| size depends on | how many match | how many positions exist |
+| smaller only when | fewer than 1 in 32 match | otherwise |
+
+That last row is the limit of the idea. For few hits in a wide domain, dense words cost more than a short list. The answer there is not a list but presence one level up: a bit per block, and empty blocks are skipped (`WideRows` does this already).
+
+**Budget.** What a run *writes* (targets, `full`, `next`, scratch) is stated in bytes per card and stays within 32 KiB for one tile. One 256 × 256 plane is 8 KiB. Lent planes are read only and are counted separately. A list of row positions between two folds is a selection vector whatever its name (`perm`, `rows`, `hits`, `Vec<usize>`), and is refused in review.
+
 "Shader" names the execution shape only. Nothing here adds floats, scores or probabilities to a logical answer.
 
 ### 3.2 What replaces a tree or a hash map
