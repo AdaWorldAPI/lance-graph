@@ -7,7 +7,8 @@
 
 **DECISION (operator, 2026-12-26).** Cypher and Gremlin run on Quack / mask-risc,
 never on DataFusion. A hop is not a node table: it is presence bit × selection
-vector. Vector compares only, never a gather. SCOPE: both languages' execution.
+vector. Vector compares only, never a gather; all of it algebra and masks in the Quack SQL
+polyfill / mask-risc, never shaped as single-item queries. SCOPE: both languages' execution.
 
 **The form.** Quack's SQL layer already has it: a field is a lane and its presence
 plane (`bind::BoundField`), a condition is a vector compare ANDed with that plane
@@ -20,9 +21,13 @@ A hop uses the same three things over the edge table's rows:
 | a property of the source or target | `EdgeTable::{src,dst}_properties`, a lane at the edge's row |
 | does it have a value | `EdgeTable::nullable`, that lane's presence plane |
 | its id | the endpoint column itself |
+| how many edges go on from it | `EdgeTable::degrees`, an `i32` lane at the edge's row |
 
 No op was added. The endpoint `Semijoin`s of step 2 (#2509) are gone too, and an edge
-program takes one table. A test reads every lowered program for `Gather` / `EqU32Via`.
+program takes one table. **A two-hop count is one masked sum** (`Agg::SumI32` of the degree
+lane under the selection mask). It replaces step 2's two `GroupReduce` counts and their
+product loop, which wrote one counter per edge (9,133 µs at 1M). A test reads every lowered program: no `Gather`, no `EqU32Via`, and the terminal is `Count` or
+`MaskedSumI32`.
 
 **Rejected first version (this PR, `7eb91fbed`).** `Pred::RangeI32Via` read the node
 lane at the position the edge column holds. Correct answers, but a gather: ADMISSION B
@@ -31,9 +36,10 @@ at 1M edges. `ndarray::simd::range_i32_via_to_mask` (ndarray #474) has no caller
 
 **Refused:** a property the edge table does not carry (never fetched from the node
 table), an edge table that carries it with another kind or nullability, a term about two
-nodes or none, a condition on a relationship, an ordered compare on a `Code` lane.
+nodes or none, two hops with a condition on both `a` and `c`, a condition on a relationship, an ordered compare on a `Code` lane.
 
-**Gates.** 147 queries (21 conditions; each node of one hop and two, and all at once) on
+**Gates.** 189 queries (21 conditions; each node of one hop and two, neighbours, and all at once, of
+which those on both far ends are refused) on
 four graphs, with and without edges that end nowhere, against a row-at-a-time oracle.
 Every guard removed alone turns a test red.
 
@@ -41,16 +47,16 @@ Every guard removed alone turns a test red.
 
 | | 10k edges | 1M edges |
 |---|---|---|
-| one hop, no condition | 0.18 µs | 2.67 µs |
-| `a.age > 50` | 1.13 µs | 159 µs |
-| `a.age > 50 AND b.age < 40` | 2.22 µs | 311 µs |
-| two hops, no condition | 29.9 µs | FAILS the P0 time gate |
+| one hop, no condition | 0.18 µs | 3.04 µs |
+| `a.age > 50` | 1.07 µs | 147 µs |
+| `a.age > 50 AND b.age < 40` | 2.22 µs | 292 µs |
+| two hops, no condition | 1.53 µs | 141 µs |
+| two hops, `a.age > 50 AND b.age < 40` | 3.13 µs | 555 µs |
 
 **OPEN**
 
-- Two hops: the two `GroupReduce` counts of #2509 write at the edge's key, one scalar
-  step per edge. Over 1M nodes that fails the time gate. A vector form is a masked sum of
-  a degree lane at the edge's row; it covers conditions on `a` and `b`, not on `c`.
+- Two hops with conditions on both far ends, and three or more hops: the degree of a node
+  depends on what is asked further on, so no lane prepared once holds it.
 - Who keeps an edge table's lanes and planes in step with the node table. ADMISSION B
   admits a sequential, version-witnessed projection; no owner builds one yet.
 - A condition on one end only is a range over an ordered index (`Cmp::Range`; 2.2 µs at 1M in

@@ -8,11 +8,11 @@ Plan: `.claude/plans/cypher-df-free-planning-step2-v1.md`. Step 1 (the front end
 | D-CDF-2B | Two-hop `count` as `Σ_b in(b)·out(b)` over two edge tables | Shipped (#2509) |
 | D-CDF-2C | Rows of one population: a kept mask and where the columns live | Shipped (#2509) |
 | D-CDF-2D | A later pattern joins on the node it shares (wrong answers on DataFusion too) | Shipped (#2509) |
-| D-CDF-3A | Conditions on the nodes of one hop and two: presence bit × selection vector at the edge's row, no gather (plan step 3) | In PR |
+| D-CDF-3A | Conditions on the nodes of one hop and two: presence bit × selection vector at the edge's row, no gather; a two-hop count is one masked sum (plan step 3) | In PR |
 | D-CDF-3B | Top-k | Queued |
 | D-CDF-4 | 64-bit integers, dates | Queued |
 
-OPEN: the largest node table for which two count sinks are the right carrier (capstone point 8); `WITH b MATCH (b)…` does not plan.
+OPEN: `WITH b MATCH (b)…` does not plan.
 
 ## D-XCPU / D-XHG: XLOG from GPU to CPU, then the shared loop (2026-12-26)
 

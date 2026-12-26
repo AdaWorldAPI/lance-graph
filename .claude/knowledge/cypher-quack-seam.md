@@ -35,10 +35,9 @@ any op is emitted:
 - one-hop `count(*)` → edge-table row count (one edge row is one walk);
 - one-hop `count(DISTINCT target)` → `CountDistinctOrderedU32` over a
   dst-ordered edge table;
-- two-hop `count` → `Σ_b in(b)·out(b)`: one `GroupReduce Count` per edge
-  table keyed by the shared node, then one checked fold over the two count
-  lanes. The lanes are multiplicities, not masks, and neither program reads
-  the other's output;
+- two-hop `count` → one masked sum over one edge table: the selection mask
+  picks the edges, `SumI32` adds how many edges each walk goes on by, a lane
+  at the edge's own row (`EdgeTable::degrees`). No counter per node;
 - a population's rows → `Agg::Rows`: the kept mask plus the address of each
   returned column. No row is built;
 - `Bindings` → refuse (needs tuples, not a scalar).
@@ -58,8 +57,9 @@ refusal is the answer. There is no fallback to DataFusion, silent or stated
 (DECISION, 2026-12-26, below); a refused shape is a gap to close in Quack.
 
 Current gaps (each is a primitive gap, not a seam bug):
-- **three or more hops** — needs a foreign-value sum (the two-hop factorized
-  rule is legal for count/sum, illegal for count-distinct across factors);
+- **three or more hops, and two hops with a condition on both far ends** —
+  how many edges go on depends on what is asked further on, so no lane
+  prepared once holds it;
 - **rows after a hop**, and `DISTINCT` / `ORDER BY` / `SKIP` / `LIMIT` over
   rows;
 - **a term about two nodes after a hop** (`a.age < b.age`, `a.x > 1 OR

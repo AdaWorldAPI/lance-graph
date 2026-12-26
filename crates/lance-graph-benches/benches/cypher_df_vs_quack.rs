@@ -48,7 +48,7 @@ use futures::TryStreamExt;
 use lance::dataset::{Dataset, WriteMode, WriteParams};
 use lance_graph::{CypherQuery, GraphConfig};
 use lance_graph_cypher_quack::{
-    compile, Answer, Binding, Compiled, EdgeTable, FieldKind, NodeTable, On, TableLanes,
+    compile, Answer, Binding, Compiled, Degree, EdgeTable, FieldKind, NodeTable, On, TableLanes,
 };
 use lance_graph_mask_risc::LaneRef;
 use lance_graph_quack::Col;
@@ -83,6 +83,8 @@ struct Input {
     /// people, and the source's age. Built once, untimed.
     live: Vec<u64>,
     src_age: Vec<i32>,
+    /// How many edges leave each edge's target.
+    goes_on: Vec<i32>,
 }
 
 fn people_batch(n: usize) -> RecordBatch {
@@ -210,10 +212,16 @@ impl Input {
         }
         let ages = age.values();
         let src_age = src.values().iter().map(|&s| ages[s as usize]).collect();
+        let mut leaving = vec![0i32; n];
+        for &s in src.values() {
+            leaving[s as usize] += 1;
+        }
+        let goes_on = dst.values().iter().map(|&t| leaving[t as usize]).collect();
         Input {
             n,
             live,
             src_age,
+            goes_on,
             person,
             friends,
             age,
@@ -275,6 +283,12 @@ fn binding() -> Binding {
             src_properties: vec![("age".into(), Col(2), FieldKind::I32)],
             dst_properties: vec![],
             nullable: vec![],
+            degrees: vec![Degree {
+                at: Col(1),
+                rel_type: "FRIEND_OF".into(),
+                by: Col(0),
+                lane: Col(3),
+            }],
         }],
     }
 }
@@ -311,6 +325,7 @@ fn quack_execute(c: &Compiled, input: &Input) -> i64 {
         LaneRef::U32(input.src.values()),
         LaneRef::U32(input.dst.values()),
         LaneRef::I32(&input.src_age),
+        LaneRef::I32(&input.goes_on),
     ];
     let p = TableLanes {
         n_rows: input.n,
@@ -327,7 +342,6 @@ fn quack_execute(c: &Compiled, input: &Input) -> i64 {
     let a = match c.on {
         On::Nodes(_) => c.execute(p),
         On::Edges { .. } => c.execute(e),
-        On::TwoHops { .. } => c.execute_two_hops(e, e, input.n),
     }
     .expect("quack executes");
     match a {

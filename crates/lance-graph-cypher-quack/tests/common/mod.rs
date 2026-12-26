@@ -12,8 +12,8 @@
 use std::collections::HashMap;
 
 use lance_graph_cypher_quack::{
-    compile, Answer, Binding, Compiled, Demand, EdgeTable, FieldKind, NodeTable, On, Refusal,
-    RunError, TableLanes,
+    compile, Answer, Binding, Compiled, Degree, Demand, EdgeTable, FieldKind, NodeTable, On,
+    Refusal, RunError, TableLanes,
 };
 use lance_graph_mask_risc::LaneRef;
 use lance_graph_quack::Col;
@@ -108,6 +108,15 @@ pub fn binding() -> Binding {
             src_properties: vec![("age".into(), Col(2), FieldKind::I32)],
             dst_properties: vec![("age".into(), Col(3), FieldKind::I32)],
             nullable: vec![],
+            // on by the edges that leave, or arrive at, the row's node
+            degrees: [(1, 0, 4), (0, 1, 5), (1, 1, 6), (0, 0, 7)]
+                .map(|(at, by, lane)| Degree {
+                    at: Col(at),
+                    rel_type: "KNOWS".into(),
+                    by: Col(by),
+                    lane: Col(lane),
+                })
+                .into(),
         }],
     }
 }
@@ -125,22 +134,33 @@ pub fn binding_of(g: &Graph) -> Binding {
 /// The Cypher → Quack answer.
 pub fn quack(g: &Graph, q: &str) -> Result<(Answer, Demand), Refusal> {
     let c = compile(q, &HashMap::new(), &binding_of(g))?;
-    let a = with_tables(g, |person, knows| run(&c, person, knows, knows)).expect("executes");
+    let a = with_tables(g, |person, knows| run(&c, person, knows)).expect("executes");
     Ok((a, c.demand))
 }
 
-/// Execute a one-row query with the method its plan names.
+/// Execute a one-row query over the table its plan names.
 pub fn run(
     c: &Compiled,
     person: TableLanes<'_>,
-    first: TableLanes<'_>,
-    second: TableLanes<'_>,
+    knows: TableLanes<'_>,
 ) -> Result<Answer, RunError> {
-    match c.on {
-        On::Nodes(_) => c.execute(person),
-        On::Edges { .. } => c.execute(first),
-        On::TwoHops { .. } => c.execute_two_hops(first, second, person.n_rows),
+    c.execute(match c.on {
+        On::Nodes(_) => person,
+        On::Edges { .. } => knows,
+    })
+}
+
+/// At each edge, how many edges of `h` that join two of its people have the
+/// person `at[edge]` at their end `by`.
+pub fn degree(at: &[u32], h: &Graph, by: &[u32]) -> Vec<i32> {
+    let joins = |e: &usize| h.src[*e].max(h.dst[*e]) < h.n() as u32;
+    let mut count = HashMap::new();
+    for e in (0..by.len()).filter(joins) {
+        *count.entry(by[e]).or_insert(0) += 1;
     }
+    at.iter()
+        .map(|r| count.get(r).copied().unwrap_or(0))
+        .collect()
 }
 
 /// One bit per row, set where `on`.
@@ -164,6 +184,12 @@ pub fn with_tables<T>(g: &Graph, f: impl FnOnce(TableLanes<'_>, TableLanes<'_>) 
     let edges = g.src.len();
     let (src_age, dst_age) = (ages(&g.src), ages(&g.dst));
     let node = |r: u32| (r as usize) < g.n();
+    let degrees = [
+        degree(&g.dst, g, &g.src),
+        degree(&g.src, g, &g.dst),
+        degree(&g.dst, g, &g.dst),
+        degree(&g.src, g, &g.src),
+    ];
     let live = plane(edges, |e| node(g.src[e]) && node(g.dst[e]));
     let present = plane(g.n(), |r| !g.missing[r]);
     let src_present = plane(edges, |e| has_age(g.src[e]));
@@ -187,6 +213,10 @@ pub fn with_tables<T>(g: &Graph, f: impl FnOnce(TableLanes<'_>, TableLanes<'_>) 
             LaneRef::U32(&g.dst),
             LaneRef::I32(&src_age),
             LaneRef::I32(&dst_age),
+            LaneRef::I32(&degrees[0]),
+            LaneRef::I32(&degrees[1]),
+            LaneRef::I32(&degrees[2]),
+            LaneRef::I32(&degrees[3]),
         ],
         validity: ends,
     };
@@ -581,7 +611,14 @@ pub fn filtered_hops(g: &Graph) -> Vec<(String, i64)> {
             ));
         }
         let two = "MATCH (a:Person)-[:KNOWS]->(b:Person)-[:KNOWS]->(c:Person) WHERE";
-        let cases = [(p, ANY, ANY), (ANY, p, ANY), (ANY, ANY, p), (p, q, r)];
+        let cases = [
+            (p, ANY, ANY),
+            (ANY, p, ANY),
+            (ANY, ANY, p),
+            (p, q, ANY),
+            (ANY, q, r),
+            (p, q, r),
+        ];
         for (pa, pb, pc) in cases {
             let terms = [(pa, "a"), (pb, "b"), (pc, "c")];
             let n = pairs(g.src.len(), g.src.len(), |i, j| {

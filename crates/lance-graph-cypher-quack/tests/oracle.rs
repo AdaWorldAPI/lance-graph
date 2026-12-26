@@ -19,10 +19,10 @@ use std::collections::HashMap;
 
 use common::*;
 use lance_graph_cypher_quack::{
-    compile, Answer, Binding, Column, Compiled, EdgeTable, FieldKind, On, Refusal, RunError,
-    TableLanes,
+    compile, Answer, Binding, Column, Compiled, Degree, EdgeTable, FieldKind, On, Refusal,
+    RunError, TableLanes,
 };
-use lance_graph_mask_risc::{LaneRef, MaskOp, Pred};
+use lance_graph_mask_risc::{LaneRef, MaskOp, Pred, Terminal};
 use lance_graph_quack::Col;
 
 #[test]
@@ -111,29 +111,75 @@ fn two_hop_counts_are_walks_not_support() {
     assert!(unlike_all.iter().all(|&k| k >= 2), "{unlike_all:?}");
 }
 
-/// Two relationship types: each hop reads its own table, in its own arrow.
+/// Two relationship types, summed over either table: `KNOWS` carries how many
+/// `LIKES` edges go on from its target, or the reverse.
 #[test]
 fn two_hops_over_two_relationship_types() {
-    let mut b = binding();
-    b.edges.push(EdgeTable {
-        rel_type: "LIKES".into(),
-        src: Col(1), // stored the other way round
-        dst: Col(0),
-        src_properties: b.edges[0].dst_properties.clone(),
-        dst_properties: b.edges[0].src_properties.clone(),
-        ..b.edges[0].clone()
-    });
     let (g, h) = (dag(), cycle());
     let q = "MATCH (a:Person)-[:KNOWS]->(b:Person)-[:LIKES]->(c:Person) RETURN count(*)";
-    let c = compile(q, &HashMap::new(), &b).unwrap();
-    let got = with_tables(&g, |person, knows| {
-        with_tables(&h, |_, likes| run(&c, person, knows, likes))
-    });
-    // KNOWS reaches a node LIKES leaves: LIKES reads `h` backwards
+    // `LIKES` is stored the other way round: it leaves `Col(1)`
     let want = pairs(g.src.len(), h.src.len(), |i, j| g.dst[i] == h.dst[j]);
-    assert_eq!(int(got.unwrap()), want);
     let swapped = pairs(h.src.len(), g.src.len(), |i, j| h.src[i] == g.src[j]);
     assert_ne!(want, swapped);
+    let on_by = |rel: &str, at, by| Degree {
+        at,
+        rel_type: rel.into(),
+        by,
+        lane: Col(4),
+    };
+    let mut b = binding();
+    b.edges[0].degrees.clear();
+    b.edges.push(EdgeTable {
+        rel_type: "LIKES".into(),
+        src: Col(1),
+        dst: Col(0),
+        src_properties: vec![],
+        dst_properties: vec![],
+        ..b.edges[0].clone()
+    });
+    let none = compile(q, &HashMap::new(), &b);
+    assert!(matches!(none, Err(Refusal::Unbound(_))), "{none:?}");
+
+    let answer = |b: &Binding, table: &Graph, lane: &[i32]| {
+        let c = compile(q, &HashMap::new(), b).unwrap();
+        let live = plane(table.src.len(), |_| true);
+        let lanes = [
+            LaneRef::U32(&table.src),
+            LaneRef::U32(&table.dst),
+            LaneRef::I32(lane), // two lanes the query does not name
+            LaneRef::I32(lane),
+            LaneRef::I32(lane),
+        ];
+        let on = TableLanes {
+            n_rows: table.src.len(),
+            live: Some(&live),
+            lanes: &lanes,
+            validity: &[],
+        };
+        (c.on.clone(), int(c.execute(on).unwrap()))
+    };
+    let mut knows = b.clone();
+    knows.edges[0].degrees = vec![on_by("LIKES", Col(1), Col(1))];
+    let (on, got) = answer(&knows, &g, &degree(&g.dst, &h, &h.dst));
+    assert!(matches!(on, On::Edges { ref rel_type, .. } if rel_type == "KNOWS"));
+    assert_eq!(got, want);
+    let mut likes = b.clone();
+    likes.edges[1].degrees = vec![on_by("KNOWS", Col(1), Col(1))];
+    let (on, got) = answer(&likes, &h, &degree(&h.dst, &g, &g.dst));
+    assert!(matches!(on, On::Edges { ref rel_type, .. } if rel_type == "LIKES"));
+    assert_eq!(got, want);
+
+    // a lane that counts another end, or stands at another, is not that one
+    for wrong in [
+        on_by("LIKES", Col(1), Col(0)),
+        on_by("LIKES", Col(0), Col(1)),
+        on_by("KNOWS", Col(1), Col(1)),
+    ] {
+        let mut b = b.clone();
+        b.edges[0].degrees = vec![wrong.clone()];
+        let r = compile(q, &HashMap::new(), &b);
+        assert!(matches!(r, Err(Refusal::Unbound(_))), "{wrong:?}: {r:?}");
+    }
 }
 
 /// An edge to a row past the node table reaches no person.
@@ -231,13 +277,11 @@ fn a_wrong_method_or_table_is_an_error() {
     let count = plan("MATCH (n:Person) RETURN count(*)");
     let rows = plan("MATCH (n:Person) RETURN n.age");
     let walks = plan(&TWO_HOPS.replace("(*)", "(c.age)"));
-    assert!(matches!(walks.on, On::TwoHops { .. }));
+    assert!(matches!(walks.on, On::Edges { .. }));
     let tables = |r: Result<Answer, RunError>| matches!(r, Err(RunError::Tables(_)));
     let mut out = [0u64; 1];
     with_tables(&g, |person, knows| {
         assert!(tables(rows.execute(person)));
-        assert!(tables(walks.execute(knows)));
-        assert!(tables(count.execute_two_hops(knows, knows, g.n())));
         for c in [&count, &walks] {
             let r = c.execute_rows(person, &mut out);
             assert!(matches!(r, Err(RunError::Tables(_))), "{r:?}");
@@ -278,8 +322,7 @@ fn a_wrong_method_or_table_is_an_error() {
                 ..knows
             };
             for t in [present, live] {
-                assert!(tables(walks.execute_two_hops(t, knows, g.n())));
-                assert!(tables(walks.execute_two_hops(knows, t, g.n())));
+                assert!(tables(walks.execute(t)));
                 assert!(tables(one.execute(t)));
             }
         }
@@ -288,7 +331,7 @@ fn a_wrong_method_or_table_is_an_error() {
             ..knows
         };
         assert!(tables(one.execute(unstated)));
-        assert!(tables(walks.execute_two_hops(unstated, knows, g.n())));
+        assert!(tables(walks.execute(unstated)));
 
         // a carried lane that is not one value per edge
         let filtered =
@@ -304,11 +347,14 @@ fn a_wrong_method_or_table_is_an_error() {
             ..knows
         };
         assert!(filtered.execute(short).is_err());
-
-        // no people, no walks
-        let r = walks.execute_two_hops(knows, knows, 0);
-        assert_eq!(r, Ok(Answer::Int(0)));
     });
+}
+
+/// Two hops with a condition on `a` and on `c`: no lane at one edge's row
+/// says how many of the other edges are kept.
+fn asks_of_both_ends(q: &str) -> bool {
+    let (_, asked) = q.split_once(" WHERE ").expect("a condition");
+    asked.contains("a.") && asked.contains("c.")
 }
 
 /// Conditions on the nodes of one hop and two, missing ages included.
@@ -324,6 +370,12 @@ fn a_condition_on_any_node_of_a_hop_filters_the_walks() {
                 g.dst.extend([1, n, 0, n + 70]);
             }
             for (q, want) in filtered_hops(&g) {
+                if asks_of_both_ends(&q) {
+                    let r = quack(&g, &q);
+                    let why = |w: &str| w.contains("both ends");
+                    assert!(matches!(&r, Err(Refusal::Gap(w)) if why(w)), "{q}: {r:?}");
+                    continue;
+                }
                 let (got, _) = quack(&g, &q).unwrap_or_else(|r| panic!("{name}: {q}: {r:?}"));
                 assert_eq!(int(got), Some(want), "{name}, dangling {dangling}: {q}");
                 let all = if q.contains("(c:") {
@@ -348,17 +400,20 @@ fn a_condition_on_any_node_of_a_hop_filters_the_walks() {
 fn a_hop_reads_the_edge_row_only() {
     let g = &small_graphs()[2].1;
     let mut b = binding_of(g);
-    let queries: Vec<String> = filtered_hops(g).into_iter().map(|(q, _)| q).collect();
+    let all = filtered_hops(g).into_iter().map(|(q, _)| q);
+    let queries: Vec<String> = all.filter(|q| !asks_of_both_ends(q)).collect();
     for q in &queries {
         let c = compile(q, &HashMap::new(), &b).unwrap();
-        for p in [Some(&c.program), c.second.as_ref()].into_iter().flatten() {
-            let reads_through = p.ops.iter().any(|op| match op {
-                MaskOp::Gather { .. } => true,
-                MaskOp::Pred { pred, .. } => matches!(pred, Pred::EqU32Via { .. }),
-                _ => false,
-            });
-            assert!(!reads_through, "{q}: {:?}", p.ops);
-        }
+        let reads_through = c.program.ops.iter().any(|op| match op {
+            MaskOp::Gather { .. } => true,
+            MaskOp::Pred { pred, .. } => matches!(pred, Pred::EqU32Via { .. }),
+            _ => false,
+        });
+        assert!(!reads_through, "{q}: {:?}", c.program.ops);
+        // a selection mask, then one fold over it: no counter per node
+        let fold = &c.program.terminal;
+        let folds = matches!(fold, Terminal::Count { .. } | Terminal::MaskedSumI32 { .. });
+        assert!(folds, "{q}: {fold:?}");
     }
 
     b.edges[0].src_properties.clear();
