@@ -871,13 +871,11 @@ pub fn for_each_derivation(
 
 /// True when the program contains an op that reads at a position taken from
 /// another lane's values, or writes by one (the 2026-10-16 ruling): a
-/// `Gather`, an `EqU32Via` or `RangeI32Via` predicate, a scatter terminal or `GroupSumViaI32`.
+/// `Gather`, an `EqU32Via` predicate, a scatter terminal or `GroupSumViaI32`.
 pub fn has_foreign_hop(p: &Program) -> bool {
     let op_hops = p.ops.iter().any(|op| match op {
         MaskOp::Gather { .. } => true,
-        MaskOp::Pred { pred, .. } => {
-            matches!(pred, Pred::EqU32Via { .. } | Pred::RangeI32Via { .. })
-        }
+        MaskOp::Pred { pred, .. } => matches!(pred, Pred::EqU32Via { .. }),
         _ => false,
     });
     let terminal_hops = matches!(

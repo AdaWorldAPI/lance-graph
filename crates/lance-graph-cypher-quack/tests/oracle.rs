@@ -19,9 +19,10 @@ use std::collections::HashMap;
 
 use common::*;
 use lance_graph_cypher_quack::{
-    compile, Answer, Column, Compiled, EdgeTable, Kind, On, Refusal, RunError, TableLanes,
+    compile, Answer, Binding, Column, Compiled, EdgeTable, FieldKind, On, Refusal, RunError,
+    TableLanes,
 };
-use lance_graph_mask_risc::LaneRef;
+use lance_graph_mask_risc::{LaneRef, MaskOp, Pred};
 use lance_graph_quack::Col;
 
 #[test]
@@ -118,6 +119,8 @@ fn two_hops_over_two_relationship_types() {
         rel_type: "LIKES".into(),
         src: Col(1), // stored the other way round
         dst: Col(0),
+        src_properties: b.edges[0].dst_properties.clone(),
+        dst_properties: b.edges[0].src_properties.clone(),
         ..b.edges[0].clone()
     });
     let (g, h) = (dag(), cycle());
@@ -151,21 +154,18 @@ fn an_edge_that_ends_nowhere_is_no_walk() {
 fn rows_are_a_mask_and_where_the_columns_live() {
     let mut selective = 0;
     for (name, g) in fixtures().into_iter().chain(missing_graphs()) {
-        let mut b = binding();
-        if g.nullable() {
-            b.nodes[0].nullable = vec![Col(0)];
-        }
+        let b = binding_of(&g);
         let validity = g.nullable().then_some(0);
         let age = |name: &str| Column {
             name: name.into(),
             col: Col(0),
-            kind: Kind::I32,
+            kind: FieldKind::I32,
             validity,
         };
         let id = |name: &str| Column {
             name: name.into(),
             col: Col(1),
-            kind: Kind::U32,
+            kind: FieldKind::Code,
             validity: None,
         };
         type Keep = fn(&Graph, usize) -> bool;
@@ -226,8 +226,7 @@ fn rows_are_a_mask_and_where_the_columns_live() {
 #[test]
 fn a_wrong_method_or_table_is_an_error() {
     let g = dag().without_ages(|r| r == 1);
-    let mut b = binding();
-    b.nodes[0].nullable = vec![Col(0)];
+    let b = binding_of(&g);
     let plan = |q: &str| -> Compiled { compile(q, &HashMap::new(), &b).unwrap() };
     let count = plan("MATCH (n:Person) RETURN count(*)");
     let rows = plan("MATCH (n:Person) RETURN n.age");
@@ -236,9 +235,9 @@ fn a_wrong_method_or_table_is_an_error() {
     let tables = |r: Result<Answer, RunError>| matches!(r, Err(RunError::Tables(_)));
     let mut out = [0u64; 1];
     with_tables(&g, |person, knows| {
-        assert!(tables(rows.execute(person, None)));
-        assert!(tables(walks.execute(knows, Some(person))));
-        assert!(tables(count.execute_two_hops(knows, knows, person)));
+        assert!(tables(rows.execute(person)));
+        assert!(tables(walks.execute(knows)));
+        assert!(tables(count.execute_two_hops(knows, knows, g.n())));
         for c in [&count, &walks] {
             let r = c.execute_rows(person, &mut out);
             assert!(matches!(r, Err(RunError::Tables(_))), "{r:?}");
@@ -266,33 +265,48 @@ fn a_wrong_method_or_table_is_an_error() {
             assert!(matches!(r, Err(RunError::Exec(_))), "{wrong}: {r:?}");
         }
 
-        // a node table's plane of another length, or with bits past its rows
+        // a plane of another length, or with bits past its rows (5 edges);
+        // an edge table that does not say which rows join two nodes
+        let one = plan("MATCH (a:Person)-[:KNOWS]->(b:Person) RETURN count(b.age)");
         for plane in [&[][..], &[0b11101, 0], &[1 << 5]] {
-            let nodes = TableLanes {
-                validity: &[plane],
-                ..person
+            let present = TableLanes {
+                validity: &[plane, plane],
+                ..knows
             };
-            assert!(tables(walks.execute_two_hops(knows, knows, nodes)));
-            let one = plan("MATCH (a:Person)-[:KNOWS]->(b:Person) RETURN count(b.age)");
-            assert!(tables(one.execute(knows, Some(nodes))));
+            let live = TableLanes {
+                live: Some(plane),
+                ..knows
+            };
+            for t in [present, live] {
+                assert!(tables(walks.execute_two_hops(t, knows, g.n())));
+                assert!(tables(walks.execute_two_hops(knows, t, g.n())));
+                assert!(tables(one.execute(t)));
+            }
         }
+        let unstated = TableLanes {
+            live: None,
+            ..knows
+        };
+        assert!(tables(one.execute(unstated)));
+        assert!(tables(walks.execute_two_hops(unstated, knows, g.n())));
 
-        // a node lane that is too short would read as "no such node"
+        // a carried lane that is not one value per edge
         let filtered =
             plan("MATCH (a:Person)-[:KNOWS]->(b:Person) WHERE b.age > 1 RETURN count(*)");
         let short = TableLanes {
-            lanes: &[LaneRef::I32(&g.age[..3]), LaneRef::U32(&g.pid)],
-            ..person
+            lanes: &[
+                knows.lanes[0],
+                knows.lanes[1],
+                knows.lanes[2],
+                person.lanes[0],
+            ],
+            n_rows: knows.n_rows - 1,
+            ..knows
         };
-        assert!(tables(filtered.execute(knows, Some(short))));
+        assert!(filtered.execute(short).is_err());
 
         // no people, no walks
-        let nobody = TableLanes {
-            n_rows: 0,
-            lanes: &[LaneRef::I32(&[]), LaneRef::U32(&[])],
-            validity: &[&[]],
-        };
-        let r = walks.execute_two_hops(knows, knows, nobody);
+        let r = walks.execute_two_hops(knows, knows, 0);
         assert_eq!(r, Ok(Answer::Int(0)));
     });
 }
@@ -325,6 +339,69 @@ fn a_condition_on_any_node_of_a_hop_filters_the_walks() {
     }
     assert!(kept_some * 2 > cases, "{kept_some} of {cases} keep a walk");
     assert!(selective > 100, "{selective} of {cases} keep under a third");
+}
+
+/// A hop reads its own table and no other: no program uses a value as a read
+/// position. And a property the edge table does not carry is refused, never
+/// fetched from the node table.
+#[test]
+fn a_hop_reads_the_edge_row_only() {
+    let g = &small_graphs()[2].1;
+    let mut b = binding_of(g);
+    let queries: Vec<String> = filtered_hops(g).into_iter().map(|(q, _)| q).collect();
+    for q in &queries {
+        let c = compile(q, &HashMap::new(), &b).unwrap();
+        for p in [Some(&c.program), c.second.as_ref()].into_iter().flatten() {
+            let reads_through = p.ops.iter().any(|op| match op {
+                MaskOp::Gather { .. } => true,
+                MaskOp::Pred { pred, .. } => matches!(pred, Pred::EqU32Via { .. }),
+                _ => false,
+            });
+            assert!(!reads_through, "{q}: {:?}", p.ops);
+        }
+    }
+
+    b.edges[0].src_properties.clear();
+    b.edges[0].dst_properties.clear();
+    let (mut refused, mut by_id) = (0, 0);
+    for q in &queries {
+        match compile(q, &HashMap::new(), &b) {
+            Err(Refusal::Unbound(_)) if q.contains(".age") => refused += 1,
+            // a node's id is the endpoint column itself
+            Ok(_) if !q.contains(".age") => by_id += 1,
+            other => panic!("{q}: {other:?}"),
+        }
+    }
+    assert!(
+        refused > 100 && by_id > 5,
+        "{refused} refused, {by_id} by id"
+    );
+}
+
+/// An edge table must carry a node's property as the node table has it.
+#[test]
+fn a_carried_property_that_disagrees_with_the_node_is_refused() {
+    let q = "MATCH (a:Person)-[:KNOWS]->(b:Person) RETURN count(*)";
+    let refused = |change: &dyn Fn(&mut Binding)| {
+        let mut b = binding();
+        change(&mut b);
+        let r = compile(q, &HashMap::new(), &b);
+        matches!(r, Err(Refusal::InvalidBinding(_)))
+    };
+    assert!(!refused(&|_| ()));
+    // the node's age may be missing and the edge table does not say so
+    assert!(refused(&|b| b.nodes[0].nullable = vec![Col(0)]));
+    assert!(refused(&|b| b.edges[0].nullable = vec![Col(3)]));
+    assert!(refused(
+        &|b| b.edges[0].src_properties[0].2 = FieldKind::Code
+    ));
+    assert!(refused(
+        &|b| b.edges[0].dst_properties[0].0 = "height".into()
+    ));
+    // the id is the endpoint column, never a second lane
+    assert!(refused(&|b| {
+        b.edges[0].dst_properties[0] = ("person_id".into(), Col(3), FieldKind::Code)
+    }));
 }
 
 /// A property map on a node is a condition on it, wherever the node stands.
@@ -410,15 +487,17 @@ fn a_nullable_id_and_an_absent_plane_are_refused() {
     assert!(matches!(r, Err(Refusal::InvalidBinding(_))), "{r:?}");
 
     b.nodes[0].nullable = vec![Col(0)];
+    b.edges.clear();
     let g = dag();
     let c = compile("MATCH (n:Person) RETURN count(n.age)", &HashMap::new(), &b).unwrap();
     let person = [LaneRef::I32(&g.age), LaneRef::U32(&g.pid)];
     let bare = TableLanes {
         n_rows: g.n(),
+        live: None,
         lanes: &person,
         validity: &[],
     };
-    assert!(c.execute(bare, None).is_err());
+    assert!(c.execute(bare).is_err());
 }
 
 /// The one-hop bag/support distinction, measured on the fixture built to

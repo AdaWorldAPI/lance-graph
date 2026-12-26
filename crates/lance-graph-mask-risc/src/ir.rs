@@ -182,14 +182,6 @@ pub enum Pred {
     /// row does not match. `fk` is a `U32` lane of THIS table; `key` indexes
     /// [`Foreign::lanes`] and must be `U32`.
     EqU32Via { fk: u16, key: u16, v: u32 },
-    /// `lo <= foreign.lanes[key][fk[i]] <= hi`, signed: the ordered sibling of
-    /// [`Pred::EqU32Via`] (`ndarray::simd::range_i32_via_to_mask`). One
-    /// inclusive range is every ordered comparison with a constant; `lo > hi`
-    /// is the empty range. An `fk` that names no foreign row is in no range,
-    /// so [`MaskOp::Not`] of this is not "outside the range": test the outer
-    /// ranges instead. `fk` is a `U32` lane of THIS table; `key` indexes
-    /// [`Foreign::lanes`] and must be `I32`.
-    RangeI32Via { fk: u16, key: u16, lo: i32, hi: i32 },
     /// `lo <= i < hi` — a predicate on the ROW INDEX, reading no lane.
     ///
     /// The contiguous-range write. On an address-ordered lane an address

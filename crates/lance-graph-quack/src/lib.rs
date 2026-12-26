@@ -149,8 +149,7 @@
 //! projection ([`Agg::Rows`] keeps the mask, [`Agg::BlendI32`] is the `CASE`
 //! shape), a two-phase `GROUP BY` over a categorical key, and TWO fk join
 //! shapes: [`Filter::EqU32Via`] reads the foreign predicate THROUGH the fk
-//! in one facade pass (`lance-graph-mask-risc`'s [`Pred::EqU32Via`];
-//! [`Filter::RangeI32Via`] is its ordered `i32` sibling), no
+//! in one facade pass (`lance-graph-mask-risc`'s [`Pred::EqU32Via`]), no
 //! foreign plane and no gathered mask; [`Filter::Semijoin`] lowers to
 //! [`MaskOp::Gather`] over a caller-supplied RESIDENT foreign plane — never
 //! a mask another `Program` produced — alongside [`Agg::ScatterOrU32`] for
@@ -379,20 +378,6 @@ pub enum Filter {
         /// The value the resolved lane entry must equal.
         v: u32,
     },
-    /// `lo <= f.v <= hi` read through the fk, signed: the ordered sibling of
-    /// [`Filter::EqU32Via`], lowered to [`Pred::RangeI32Via`]. An fk that
-    /// names no foreign row is in no range, so [`Filter::Not`] of this keeps
-    /// such rows; for "outside the range" use the two outer ranges.
-    RangeI32Via {
-        /// The foreign-key column on THIS table.
-        fk: Col,
-        /// Which foreign table's `i32` value lane the fk resolves into.
-        key: ForeignLane,
-        /// The least value kept.
-        lo: i32,
-        /// The greatest value kept; `lo > hi` keeps nothing.
-        hi: i32,
-    },
     /// The fk SEMIJOIN — `EXISTS(SELECT 1 FROM foreign f WHERE f.rid =
     /// this.fk AND <pred on f>)`, lowered to [`MaskOp::Gather`] over the
     /// caller-supplied [`Foreign`](lance_graph_mask_risc::Foreign). A LEAF,
@@ -486,11 +471,6 @@ impl Filter {
     /// A resident plane as a predicate.
     pub fn plane(mask: Mask) -> Self {
         Filter::Plane(mask)
-    }
-
-    /// The ordered fk join leaf — see [`Filter::RangeI32Via`].
-    pub fn range_i32_via(fk: Col, key: ForeignLane, lo: i32, hi: i32) -> Self {
-        Filter::RangeI32Via { fk, key, lo, hi }
     }
 
     /// The fk join leaf, factored — see [`Filter::EqU32Via`].
@@ -636,8 +616,8 @@ impl Filter {
     ///   validity.
     /// - [`Filter::Lanes`]: nullable when EITHER column is listed, and gated on
     ///   the validity plane of each one that is.
-    /// - [`Filter::EqU32Via`] and [`Filter::RangeI32Via`]: nullable when the
-    ///   `fk` is listed. It is a comparison of `f.v` through the fk, and a NULL fk reaches no foreign
+    /// - [`Filter::EqU32Via`]: nullable when its `fk` is listed. It is the
+    ///   comparison `f.v = c` through the fk, and a NULL fk reaches no foreign
     ///   row, so the comparison is UNKNOWN there: `T = valid(fk) ∧ leaf`,
     ///   `F = valid(fk) ∧ ¬leaf`.
     /// - [`Filter::Semijoin`]: NOT three-valued. It is
@@ -723,9 +703,7 @@ impl Filter {
         let (first, second) = match *self {
             Filter::Cmp(col, _) => (col, None),
             Filter::Lanes { a, b, .. } => (a, Some(b)),
-            Filter::EqU32Via { fk, .. }
-            | Filter::RangeI32Via { fk, .. }
-            | Filter::Semijoin { fk, .. } => (fk, None),
+            Filter::EqU32Via { fk, .. } | Filter::Semijoin { fk, .. } => (fk, None),
             Filter::Plane(_) | Filter::And(_) | Filter::Or(_) | Filter::Not(_) => return vec![],
         };
         let mut valid = Vec::new();
@@ -2293,18 +2271,6 @@ fn gate_walk(f: &Filter, gate: Option<Mask>) -> Result<(Node, bool), LowerError>
             },
             gate.is_some(),
         ),
-        Filter::RangeI32Via { fk, key, lo, hi } => (
-            Node::Pred {
-                pred: Pred::RangeI32Via {
-                    fk: fk.0,
-                    key: key.0,
-                    lo: *lo,
-                    hi: *hi,
-                },
-                under: gate,
-            },
-            gate.is_some(),
-        ),
         // Same "vanishes with the gate" reasoning as `Cmp` above: both
         // emitters bake `under` into `MaskOp::Gather { under }`, so the
         // emitted value is literally `gather & gate` whenever `under` is
@@ -3208,9 +3174,6 @@ mod tests {
                     let idx = self.u32_at(*fk, row) as usize;
                     let lane = &self.foreign_lanes[usize::from(key.0)];
                     idx < lane.len() && lane[idx] == *v
-                }
-                Filter::RangeI32Via { .. } => {
-                    unreachable!("no foreign i32 lane in this fixture; see tests/sql_null_3vl.rs")
                 }
                 Filter::Semijoin { fk, foreign } => {
                     let idx = self.u32_at(*fk, row) as usize;

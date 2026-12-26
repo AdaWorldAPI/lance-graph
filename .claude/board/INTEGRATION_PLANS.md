@@ -1,7 +1,7 @@
 ## 2026-12-26 — Cypher planning without DataFusion, step 3: conditions on joined tables, then top-k → `.claude/plans/cypher-df-free-planning-step3-v1.md`
 
-**Status:** D-CDF-3A IMPLEMENTED: a `WHERE` or property map on any node of one hop or two, read through the edge with one new ordered predicate (`RangeI32Via`; ndarray #474). D-CDF-3B (top-k) has its open questions listed, no design.
-**Confidence:** 147 queries on four graphs against a row-at-a-time oracle and DataFusion; 24 disable runs red; no timing claimed.
+**Status:** D-CDF-3A IMPLEMENTED: a `WHERE` or property map on any node of one hop or two, read as vector compares over lanes and presence planes at the edge's own row; no gather, no new op. D-CDF-3B (top-k) has its open questions listed, no design.
+**Confidence:** 147 queries on four graphs against a row-at-a-time oracle; every guard red when removed. Two hops over 1M nodes fail the time gate (OPEN).
 
 ## 2026-12-26 — Cypher planning without DataFusion, step 2: the real parser, two-hop counts, rows → `.claude/plans/cypher-df-free-planning-step2-v1.md`
 

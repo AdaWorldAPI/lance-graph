@@ -750,7 +750,6 @@ mod fk {
     /// The foreign table: 4 rows, kept plane `{0, 2}`, value lane `[9, 1, 9, 1]`.
     const KEPT: [u64; 1] = [0b0101];
     const FVAL: [u32; 4] = [9, 1, 9, 1];
-    const FAGE: [i32; 4] = [50, -3, 41, 40];
     const N: usize = 130;
 
     /// Every row's fk payload is `r % 4`, so NULL rows (every third row) point
@@ -785,8 +784,6 @@ mod fk {
             // f.v = 9 through a NULL fk is UNKNOWN.
             Filter::EqU32Via { .. } if is_null => Tv::U,
             Filter::EqU32Via { v, .. } => b(FVAL[fk[r] as usize] == *v),
-            Filter::RangeI32Via { .. } if is_null => Tv::U,
-            Filter::RangeI32Via { lo, hi, .. } => b((*lo..=*hi).contains(&FAGE[fk[r] as usize])),
             Filter::Not(i) => match eval(i, fk, r) {
                 Tv::T => Tv::F,
                 Tv::F => Tv::T,
@@ -819,7 +816,7 @@ mod fk {
             words: &KEPT,
             rows: 4,
         }];
-        let flanes = [LaneRef::U32(&FVAL), LaneRef::I32(&FAGE)];
+        let flanes = [LaneRef::U32(&FVAL)];
         let foreign = Foreign {
             planes: &fplanes,
             lanes: &flanes,
@@ -841,10 +838,6 @@ mod fk {
     }
     fn via() -> Filter {
         Filter::eq_u32_via(FK, ForeignLane(0), 9)
-    }
-    /// `f.age > 40`: foreign rows 0 and 2, the ones [`KEPT`] holds.
-    fn older() -> Filter {
-        Filter::range_i32_via(FK, ForeignLane(1), 41, i32::MAX)
     }
     fn not(f: Filter) -> Filter {
         Filter::negate(f)
@@ -870,12 +863,6 @@ mod fk {
             ("NOT semijoin", not(sj())),
             ("eq_via", via()),
             ("NOT eq_via", not(via())),
-            ("range_via", older()),
-            ("NOT range_via", not(older())),
-            (
-                "NOT (range_via OR eq_via)",
-                not(Filter::or([older(), via()])),
-            ),
             ("semijoin OR NOT semijoin", Filter::or([sj(), not(sj())])),
             ("eq_via OR NOT eq_via", Filter::or([via(), not(via())])),
             ("NOT (semijoin AND eq_via)", not(Filter::and([sj(), via()]))),

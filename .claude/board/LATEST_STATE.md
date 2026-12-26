@@ -2,8 +2,10 @@
 
 ### Current Contract Inventory — net delta
 
-- `lance_graph_mask_risc::Pred::RangeI32Via { fk, key, lo, hi }` and `lance_graph_quack::Filter::RangeI32Via` / `Filter::range_i32_via` (new): `lo <= foreign.lanes[key][fk[i]] <= hi`. Needs `ndarray::simd::range_i32_via_to_mask` (ndarray #474).
-- `lance_graph_cypher_quack`: a `WHERE` or node property map after a hop is answered; `TableLanes` of a node table must hold lanes of exactly `n_rows`.
+- `lance_graph_cypher_quack`: a `WHERE` or node property map after a hop is answered from the edge table's own lanes and planes; no program gathers.
+  - `EdgeTable` gains `src_properties`, `dst_properties`, `nullable`; `TableLanes` gains `live` (required for an edge table).
+  - `Compiled::execute(table)` and `execute_two_hops(first, second, n_nodes)` no longer take the node table.
+  - `Kind` is replaced by Quack's `bind::FieldKind` (`Code` for a `u32` lane).
 
 ## 2026-12-26 — Cypher without DataFusion: two-hop counts, rows, planner features from the parser (merged #2509)
 

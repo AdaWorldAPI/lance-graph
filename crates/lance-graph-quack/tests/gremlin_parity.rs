@@ -277,8 +277,8 @@ enum Refusal {
     /// workspace inside one computation. Gap: no typed phase handoff exists
     /// (#1308 options (b)/(d), #1310 "b-lite").
     NonFunctionalChain,
-    /// `has(field, gt(..))` on a `u32` field reached through an fk. The IR
-    /// orders `i32` foreign lanes only (`RangeI32Via`).
+    /// `has(field, gt(..))` on a table reached through an fk. The IR has
+    /// `EqU32Via` only. Gap: ordered comparison through an fk.
     ViaPredicateNotEquality(Field),
     /// `has` on a `u32` field with an ordered comparison. The IR orders
     /// `i32` lanes only (`fixture.rs` records the same gap for `doc_id`).
@@ -1353,8 +1353,8 @@ fn many_to_many_two_hop_is_refused_one_hop_is_not() {
     assert_eq!(lower_traversal(&share), Err(Refusal::NonFunctionalChain));
 }
 
-/// An ordered comparison on a `u32` field reached through an fk. Equality
-/// lowers (`EqU32Via`); the ordered form (`RangeI32Via`) reads `i32` only.
+/// An ordered comparison on a table reached through an fk. Equality lowers
+/// (`EqU32Via`); `gt` has no via form.
 #[test]
 fn far_side_ordered_predicate_is_refused_equality_is_not() {
     let gt = [

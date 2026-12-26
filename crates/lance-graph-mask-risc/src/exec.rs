@@ -40,7 +40,7 @@ use ndarray::simd::{
     masked_group_sum_sym_i32_pair, masked_group_sum_sym_i32_via, masked_key_run_count_u32,
     masked_max_i32, masked_min_i32, masked_strided_group_sum, masked_sum_i32, ne_i32_to_mask,
     ne_i32_to_mask_under, ne_u32_to_mask, ne_u32_to_mask_under, ne_u8_to_mask, popcount_batch_u64,
-    range_i32_via_to_mask, ternary_match_strided16_to_mask, ternary_match_strided16_to_mask_under,
+    ternary_match_strided16_to_mask, ternary_match_strided16_to_mask_under,
     ternary_match_strided_to_mask, ternary_match_strided_to_mask_under, ternary_match_u32_to_mask,
     ternary_match_u32_to_mask_under, ternary_match_u64_to_mask, ternary_match_u64_to_mask_under,
     CrossPowerSums, KeyRunCarry, PowerSums,
@@ -591,16 +591,6 @@ fn run_pred<'a>(
                 v,
                 dst,
             );
-            if let Some(u) = under {
-                mask_and_assign(dst, read(planes, s, u, t));
-            }
-        }
-        (Pred::RangeI32Via { fk, key, lo, hi }, under) => {
-            let table = match foreign.lanes[usize::from(key)] {
-                LaneRef::I32(v) => v,
-                _ => &[],
-            };
-            range_i32_via_to_mask(lane_u32(planes, fk, t), table, lo, hi, dst);
             if let Some(u) = under {
                 mask_and_assign(dst, read(planes, s, u, t));
             }

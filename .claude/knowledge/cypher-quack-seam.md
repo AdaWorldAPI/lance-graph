@@ -54,9 +54,8 @@ A mask is support. Never answer a walk count with a mask.
 ## 3. Refuse, never fall back
 
 Every unlowered shape returns a typed `Refusal` carrying the construct. A
-refusal is the answer. There is no silent fallback to DataFusion inside the
-seam; a caller that wants one must make that routing decision explicitly and
-visibly.
+refusal is the answer. There is no fallback to DataFusion, silent or stated
+(DECISION, 2026-12-26, below); a refused shape is a gap to close in Quack.
 
 Current gaps (each is a primitive gap, not a seam bug):
 - **three or more hops** — needs a foreign-value sum (the two-hop factorized
@@ -68,15 +67,17 @@ Current gaps (each is a primitive gap, not a seam bug):
 - **an ordered compare on a `u32` property**;
 - **variable length** — hop chain over a computed frontier.
 
-### A condition after a hop is read through the edge
+### A hop is presence bit × selection vector
 
-Each `AND` term of a `WHERE`, and each property map on a node, must be about
-one node. It is evaluated in the pass over the edge table, through the endpoint
-column: `RangeI32Via` / `EqU32Via` for the value, a `Semijoin` with the
-property's resident validity plane for `null`. No mask over the nodes is built,
-so the forbidden `Keep` → `Semijoin` never arises. `NOT` picks the terms that
-are FALSE (`reached(.., want: false)`); complementing would keep the unknown
-rows.
+**DECISION (operator, 2026-12-26):** Cypher and Gremlin run on Quack / mask-risc, never
+on DataFusion; vectors only, never a gather.
+
+What a query asks of an edge's two nodes is read at the edge's own row: the live plane
+says which rows join two nodes, `EdgeTable::{src,dst}_properties` are lanes, `nullable`
+their presence planes. A condition is a vector compare ANDed with the lane's presence,
+as in Quack's SQL layer (`bind::BoundField`, `Filter::sql_where`). No program here
+contains `Gather` or `EqU32Via` (`a_hop_reads_the_edge_row_only`). A property the edge
+table does not carry is refused, never fetched from the node table.
 
 ### One path, one bound node
 
@@ -103,8 +104,8 @@ the planes in the same order.
 
 - `WHERE` goes through `Filter::sql_where`; `IS [NOT] NULL` reads the plane.
 - `count(n.p)`, `sum`, `min`, `max` conjoin `p`'s plane.
-- After a hop, `count(b.p)` semijoins the endpoint with `p`'s plane. The plane
-  is resident node state, so this is not the forbidden `Keep` → `Semijoin`.
+- After a hop, `count(b.p)` reads the presence plane the edge table carries for
+  `p`. It must be nullable exactly where the node table's is.
 - A nullable id property is an `InvalidBinding`: rows are addressed by it.
 
 ## 5. Inherited DataFusion divergences (pinned, not ours to hide)

@@ -12,8 +12,8 @@
 use std::collections::HashMap;
 
 use lance_graph_cypher_quack::{
-    compile, Answer, Binding, Compiled, Demand, EdgeTable, Kind, NodeTable, On, Refusal, RunError,
-    TableLanes,
+    compile, Answer, Binding, Compiled, Demand, EdgeTable, FieldKind, NodeTable, On, Refusal,
+    RunError, TableLanes,
 };
 use lance_graph_mask_risc::LaneRef;
 use lance_graph_quack::Col;
@@ -94,8 +94,8 @@ pub fn binding() -> Binding {
             label: "Person".into(),
             id_property: "person_id".into(),
             properties: vec![
-                ("age".into(), Col(0), Kind::I32),
-                ("person_id".into(), Col(1), Kind::U32),
+                ("age".into(), Col(0), FieldKind::I32),
+                ("person_id".into(), Col(1), FieldKind::Code),
             ],
             nullable: vec![],
         }],
@@ -105,17 +105,26 @@ pub fn binding() -> Binding {
             src: Col(0),
             dst: Col(1),
             dst_ordered: true,
+            src_properties: vec![("age".into(), Col(2), FieldKind::I32)],
+            dst_properties: vec![("age".into(), Col(3), FieldKind::I32)],
+            nullable: vec![],
         }],
     }
 }
 
-/// The Cypher → Quack answer.
-pub fn quack(g: &Graph, q: &str) -> Result<(Answer, Demand), Refusal> {
+/// [`binding`], with the age nullable where `g` misses one.
+pub fn binding_of(g: &Graph) -> Binding {
     let mut b = binding();
     if g.nullable() {
         b.nodes[0].nullable = vec![Col(0)];
+        b.edges[0].nullable = vec![Col(2), Col(3)];
     }
-    let c = compile(q, &HashMap::new(), &b)?;
+    b
+}
+
+/// The Cypher → Quack answer.
+pub fn quack(g: &Graph, q: &str) -> Result<(Answer, Demand), Refusal> {
+    let c = compile(q, &HashMap::new(), &binding_of(g))?;
     let a = with_tables(g, |person, knows| run(&c, person, knows, knows)).expect("executes");
     Ok((a, c.demand))
 }
@@ -128,28 +137,58 @@ pub fn run(
     second: TableLanes<'_>,
 ) -> Result<Answer, RunError> {
     match c.on {
-        On::Nodes(_) => c.execute(person, None),
-        On::Edges { .. } => c.execute(first, Some(person)),
-        On::TwoHops { .. } => c.execute_two_hops(first, second, person),
+        On::Nodes(_) => c.execute(person),
+        On::Edges { .. } => c.execute(first),
+        On::TwoHops { .. } => c.execute_two_hops(first, second, person.n_rows),
     }
 }
 
-/// `g` as [`binding`] names it: the node table, then the edge table.
-pub fn with_tables<T>(g: &Graph, f: impl FnOnce(TableLanes<'_>, TableLanes<'_>) -> T) -> T {
-    let mut present = vec![0u64; g.n().div_ceil(64)];
-    for r in (0..g.n()).filter(|&r| !g.missing[r]) {
-        present[r / 64] |= 1 << (r % 64);
+/// One bit per row, set where `on`.
+pub fn plane(rows: usize, on: impl Fn(usize) -> bool) -> Vec<u64> {
+    let mut words = vec![0u64; rows.div_ceil(64)];
+    for r in (0..rows).filter(|&r| on(r)) {
+        words[r / 64] |= 1 << (r % 64);
     }
-    let planes: &[&[u64]] = if g.nullable() { &[&present] } else { &[] };
+    words
+}
+
+/// `g` as [`binding`] names it: the node table, then the edge table with its
+/// nodes' ages beside each edge. An end that is no node carries age 50, which
+/// most conditions admit, so only the live plane keeps it out.
+pub fn with_tables<T>(g: &Graph, f: impl FnOnce(TableLanes<'_>, TableLanes<'_>) -> T) -> T {
+    let has_age = |r: u32| g.missing.get(r as usize).is_none_or(|m| !m);
+    let ages = |of: &[u32]| -> Vec<i32> {
+        let age = |&r: &u32| g.age.get(r as usize).copied().unwrap_or(50);
+        of.iter().map(age).collect()
+    };
+    let edges = g.src.len();
+    let (src_age, dst_age) = (ages(&g.src), ages(&g.dst));
+    let node = |r: u32| (r as usize) < g.n();
+    let live = plane(edges, |e| node(g.src[e]) && node(g.dst[e]));
+    let present = plane(g.n(), |r| !g.missing[r]);
+    let src_present = plane(edges, |e| has_age(g.src[e]));
+    let dst_present = plane(edges, |e| has_age(g.dst[e]));
+    let (nodes, ends): (&[&[u64]], &[&[u64]]) = if g.nullable() {
+        (&[&present], &[&src_present, &dst_present])
+    } else {
+        (&[], &[])
+    };
     let person = TableLanes {
         n_rows: g.n(),
+        live: None,
         lanes: &[LaneRef::I32(&g.age), LaneRef::U32(&g.pid)],
-        validity: planes,
+        validity: nodes,
     };
     let knows = TableLanes {
-        n_rows: g.src.len(),
-        lanes: &[LaneRef::U32(&g.src), LaneRef::U32(&g.dst)],
-        validity: &[],
+        n_rows: edges,
+        live: Some(&live),
+        lanes: &[
+            LaneRef::U32(&g.src),
+            LaneRef::U32(&g.dst),
+            LaneRef::I32(&src_age),
+            LaneRef::I32(&dst_age),
+        ],
+        validity: ends,
     };
     f(person, knows)
 }
