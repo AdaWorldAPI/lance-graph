@@ -206,9 +206,10 @@ Every P2 card: read `lib.rs` around the named refusal, `sets.rs`, and the plan s
 
 ### D-XCPU-2B Bodies that join a three-column relation
 - **Today:** `Refusal::WideAtom`; `user_perm`, `local_order`, `external_consumer_commit` hold back 7 rows. The wide relation itself is held (`cube/nary.rs`).
-- **Steps:** (1) if at least one of the three columns is a constant or is used nowhere else, reduce to a two-column presence plane with that restriction and use it as a `PresenceAtom`. (2) Otherwise bind the row ordinal as a body variable with one two-column relation per column (`(row, column)`), which is the shape KAF-1 used. It costs one of the eight variables and needs `rows ≤ 256` until 4A; refuse beyond that with the row count. (3) The row variable is existential: it must be projected away before counting, because XLOG inputs are sets. Deduplicate the relation at intake and assert it.
+- **Steps:** (1) if a column is a constant, reduce to a two-column presence plane with that restriction and use it as a `PresenceAtom`. A column whose variable is used nowhere else may be dropped the same way **only when the consumer asks for existence**. Under an aggregate it is part of the binding (L4, 2D) and stays a body variable. (2) Otherwise bind the row ordinal as a body variable with one two-column relation per column (`(row, column)`), which is the shape KAF-1 used. It costs one of the eight variables and needs `rows ≤ 256` until 4A; refuse beyond that with the row count. (3) The row variable is existential: it must be projected away before counting, because XLOG inputs are sets. Deduplicate the relation at intake and assert it.
 - **Gate:** the 7 rows agree.
-- **Disable runs:** skip deduplication and count → a duplicated row changes a count. Drop one column's atom → red.
+- **Fixture:** `r(a,b,c1)` and `r(a,b,c2)`, counted by `a`, gives 2; asked for existence, it gives one bit.
+- **Disable runs:** drop the unused column under the count → 1 instead of 2 → red. Skip deduplication and count → a duplicated row changes a count. Drop one column's atom → red.
 
 ### D-XCPU-2C Negation inside a body
 - **Today:** `keep(X,Y) :- pair(X,Y), not blocked(X)` and the pair form are refused as `JoinSide`/`FilterOver`. Pair planes have `andnot_assign`; sets have `and_not`.
