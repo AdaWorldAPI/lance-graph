@@ -137,6 +137,25 @@ fn base_through_the_graph_is_bit_exact_against_ort() {
     );
 }
 
+/// A run reads the weights where the graph holds them. A weight in the result
+/// would mean the run copied it (on MiniLM: about 90 MB per call).
+#[test]
+fn a_run_does_not_copy_the_weights() {
+    let reg = registry();
+    let (fx, p) = plan("base", &reg);
+    let p = p.unwrap();
+    let out = p.run(&fx.store, &inputs(None)).unwrap();
+    let g = &p.graph;
+    let weights: Vec<&String> = (0..g.props.len())
+        .filter(|i| g.consts[*i].is_some() && !g.outputs.contains(i) && !g.inputs.contains(i))
+        .map(|i| &g.props[i])
+        .collect();
+    assert!(!weights.is_empty());
+    for w in weights {
+        assert!(!out.contains_key(w), "{w} was copied into the result");
+    }
+}
+
 /// `dep = do_ ∘ read_by` is exactly the source dataflow (no more, no less),
 /// and the schedule is a topological order of it.
 #[test]

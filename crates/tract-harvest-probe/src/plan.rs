@@ -162,7 +162,8 @@ pub fn resolve<'r>(
 
 impl Plan<'_> {
     /// Run the plan: bind the caller's inputs by name, route each step to its
-    /// DO, return every value by name. Refuses first if the frame is stale.
+    /// DO, return every bound or computed value and every graph output by
+    /// name. Refuses first if the frame is stale.
     pub fn run(
         &self,
         store: &FrameStore,
@@ -170,7 +171,9 @@ impl Plan<'_> {
     ) -> Result<HashMap<String, Value>, Refusal> {
         store.check(&self.frame).map_err(Refusal::Frame)?;
         let g = &self.graph;
-        let mut vals: Vec<Option<Value>> = g.consts.clone();
+        // Weights stay in the graph and are read there; `vals` holds only what
+        // this run binds or computes.
+        let mut vals: Vec<Option<Value>> = vec![None; g.consts.len()];
         for (name, v) in inputs {
             let p = g
                 .props
@@ -195,15 +198,23 @@ impl Plan<'_> {
                 .iter()
                 .flatten()
                 .map(|&p| {
-                    vals[p].as_ref().ok_or_else(|| Refusal::Runtime {
-                        node: node.name.clone(),
-                        what: format!("value {} unbound", g.props[p]),
-                    })
+                    vals[p]
+                        .as_ref()
+                        .or(g.consts[p].as_ref())
+                        .ok_or_else(|| Refusal::Runtime {
+                            node: node.name.clone(),
+                            what: format!("value {} unbound", g.props[p]),
+                        })
                 })
                 .collect::<Result<_, _>>()?;
             let out = (self.registry.method(&self.registry.regs[s.reg]).do_)(&args, node)?;
             for (&p, v) in g.outs[s.node].iter().zip(out) {
                 vals[p] = Some(v);
+            }
+        }
+        for &p in &g.outputs {
+            if vals[p].is_none() {
+                vals[p].clone_from(&g.consts[p]);
             }
         }
         Ok(g.props
