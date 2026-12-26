@@ -1031,9 +1031,14 @@ fn ids_of(row: &[i128]) -> Option<Vec<u32>> {
     row.iter().map(|&v| u32::try_from(v).ok()).collect()
 }
 
+/// The most rows a dense seed gives a wide relation: as many as the cube joins
+/// in one tile. All `n^k` of them grow past memory with the width `k`.
+const DENSE_ROWS: u32 = 256;
+
 /// The rows of one wide base predicate for one seed, drawn as [`rows_for`]
 /// draws pairs: the program's facts when it states any, every row over `0..3`
-/// for [`DENSE_SEED`] and over `0..2` for [`DENSE_SMALL_SEED`], otherwise
+/// for [`DENSE_SEED`] and over `0..2` for [`DENSE_SMALL_SEED`] (the first
+/// [`DENSE_ROWS`] of them when a relation is wide), otherwise
 /// 1..=12 rows from `pool`. Sorted, deduplicated.
 fn rows_wide(
     name: &str,
@@ -1042,9 +1047,20 @@ fn rows_wide(
     seed: u64,
     pool: &[u32],
 ) -> Vec<Vec<u32>> {
+    // The rows over `0..n` in counting order, column 0 fastest.
     let every = |n: u32| {
-        (0..n.pow(k as u32))
-            .map(|i| (0..k as u32).map(|c| i / n.pow(c) % n).collect())
+        let all = u32::try_from(k).ok().and_then(|k| n.checked_pow(k));
+        (0..all.map_or(DENSE_ROWS, |a| a.min(DENSE_ROWS)))
+            .map(|i| {
+                let mut rest = i;
+                (0..k)
+                    .map(|_| {
+                        let digit = rest % n;
+                        rest /= n;
+                        digit
+                    })
+                    .collect()
+            })
             .collect()
     };
     let mut rows: Vec<Vec<u32>> = match facts {
@@ -1762,6 +1778,22 @@ mod tests {
                 "{base:?}"
             );
         }
+    }
+
+    /// A dense seed gives every row of a narrow relation, and a bounded number
+    /// of distinct rows however wide the relation is.
+    #[test]
+    fn dense_wide_rows_are_complete_or_bounded() {
+        let dense = |k| rows_wide("t", k, &None, DENSE_SEED, &POOL);
+        assert_eq!(dense(3).len(), 27);
+        assert!(dense(3).contains(&vec![2, 1, 0]));
+        assert_eq!(dense(5).len(), 243);
+        for k in [6, 21, 200] {
+            let rows = dense(k);
+            assert_eq!(rows.len(), 256, "width {k}");
+            assert!(rows.iter().all(|r| r.len() == k), "width {k}");
+        }
+        assert_eq!(rows_wide("t", 3, &None, DENSE_SMALL_SEED, &POOL).len(), 8);
     }
 
     /// A zero-column base is a truth, and an unstated one takes both truths
