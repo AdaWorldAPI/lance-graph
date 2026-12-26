@@ -8,6 +8,7 @@ Plans: `.claude/plans/xlog-cpu-endgame-v1.md` (rules, order), `xlog-cpu-endgame-
 | D-XCPU-0B | `ENGINEERING.md` admits a CPU backend (needs owner) | Queued |
 | D-XCPU-0C | Generated parity ledger | Queued |
 | D-XCPU-0D | Census oracle with arithmetic | Queued |
+| D-XCPU-R0..R7 | Trees and hash maps deprecated 100 %: census and ratchet, cube, `xlog-cube`, dt64 registry, XLOG front end, ported crates, other lance-graph crates, oracles | Queued; R0 first |
 | D-XCPU-1G, 1H, 1I, 1J | Caller-owned buffers (0 allocations per fold), multiplicity as count planes, edge change in place, wide change without trees | Queued, before 1A..1F |
 | D-XCPU-1A..1F | Cube terminals: `2^k` planner, grouped count, value folds, guarded restriction, kept planes, lent operand | Queued |
 | D-XCPU-2A..2I | Admission in `xlog-cube`: small arities, wide atoms, negation, aggregates, typed filters, `is`; recursion without row sets | Queued |
@@ -24,7 +25,7 @@ Plans: `.claude/plans/xlog-cpu-endgame-v1.md` (rules, order), `xlog-cpu-endgame-
 | D-XCPU-12A..12D | Python, DLPack, CLI `prob`/`solve` | Queued |
 | D-XCPU-13A..13C | Switch defaults, delete CUDA, test disposition (needs owner) | Queued |
 | D-XCPU-14A..14C | Convergence: Ascent, Crepe, egglog, DialEgg | Queued |
-| D-XHG-0..7 | Answer contract, why, evidence, weighted mode, registered rules, lent relation, reached heads, first whole loop | Queued |
+| D-XHG-0..8 | Answer contract, why, evidence, weighted mode, registered rules, lent relation, reached heads, first whole loop, coverage-write probe | Queued |
 
 ## D-DT64-XB: cross-basis reads, branch lenses and relation paths (2026-12-15)
 

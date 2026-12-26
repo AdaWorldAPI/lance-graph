@@ -44,9 +44,62 @@
 
 ---
 
+## R Retirement of trees and hash maps (L10)
+
+**Today (MEASURED, a line count, not a parser):** non-test source lines naming one of the types, without `use` lines and comments. It stops at a file's first `#[cfg(test)]`, so it is a lower bound.
+
+| Repository | `BTree*` | `Hash*` | Largest |
+|---|---|---|---|
+| lance-graph | 563 | 874 | lance-graph core 72/177, xlog-coverage-probe 69/0, onebrc-probe 50/6, dir-sim 43/3, planner 41/48, thought-git 36/0, contract 28/37, codegraph 24/10, holograph 2/155, cognitive 2/58 |
+| xlog | 1,014 | 749 | xlog-logic 347/325, world-model 206/16, cuda 131/20, pyxlog 112/26, prob 103/145, xlog-cube 48/29, runtime 28/77 |
+
+On the CPU path of XLOG itself: `lance-graph-xlog` 5, `lance-graph-dt64` 17, `xlog-cube` 77 lines. Quack and mask-risc have none.
+
+### D-XCPU-R0 Census and ratchet
+- **Steps:** (1) `.claude/tools/map_retirement.py` with a baseline per file: counts trees and hash maps in all Rust source, tests included, by token and not by line, skipping comments and strings. An alias counts as the type it names: names introduced by `use .. as X` or `type X = ..` for one of the four types join the list, in their file, or everywhere if they are exported. The baseline is taken after this step. (2) CI fails when a file's number rises or a file not in the baseline uses one. The baseline may only shrink; the tool rewrites it downwards. Counts alone would let a removed use pay for a new one, so CI also compares with the merge base: a use whose statement does not occur in the base version of the repository fails, even when the file's number falls. Moved and reformatted code passes, because statements are compared without whitespace. (3) The same check in xlog. (4) `clippy.toml` `disallowed-types` for a crate as soon as it reaches zero, so the compiler keeps it there.
+- **Gate:** each of these turns CI red: one more `BTreeMap` in a file; one removed and a different one added in the same file; `Tally::new()` where `type Tally = BTreeMap<..>`; the same through `use .. as M`. Each of these stays green: the word in a comment or a string; a function with a map moved to another file; a use removed.
+- **Disable runs:** drop the alias step → the `Tally` case passes → red. Drop the merge-base comparison → the swap passes → red.
+- **Note:** this affects every open pull request in both repositories. Announce it on `P-EXO-10` before it lands.
+
+### D-XCPU-R1 The cube
+- **Is** 1J, plus `batch_growth` in `cube.rs` (counts per relation: a lane indexed by relation) and `NaryGroups::rows_at` (binary search over keys: read by law address). Crate reaches zero.
+
+### D-XCPU-R2 `xlog-cube`
+- **Is** 2I and 4C, plus the bookkeeping: relation ids and labels become dense indices given at intake, `labels`, `arity`, `exprs`, `recipes`, `binary`, `deferred` and `wide` become lanes over the label with presence, `BTreeSet<Label>` becomes `[u64; 4]`. Names live in the codebook only.
+- **Gate:** the census is unchanged; the crate reaches zero.
+
+### D-XCPU-R3 dt64: registry, routes, maps, codes
+- **Today:** `BindStore { classes: BTreeMap<u32, ClassEntry>, algebra: BTreeMap<u32, AlgebraLens> }`, `RouteLog { routes: BTreeMap<u16, Vec<(RouteVersion, Option<u32>)>> }`, `MapTable { tiles: BTreeMap<TileId, TileLog> }`, `CodeGeneration { by_key, by_code }`. The registry that should be addressed is searched.
+- **Steps:** (1) routes: one append-only event log with position and version lanes; the current state is a slot lane over the 16-bit positions, reserved by page, with presence. An older frame reads by a masked fold over the log. (2) classes and lenses: entries in a slab, reached through the route's slot; the classid is compared at the slot, not searched for. (3) tiles: dense tile ordinal → log. (4) codes: a bijection is two lanes, `code → key` by index and `key → code` through the placed map.
+- **Gate:** all dt64 tests unchanged, including forked clocks, foreign stores and historical frames; `lane_check_cost` is not slower; a second registration of an address is still refused.
+- **Disable run:** read the slot without comparing the classid → a stale route answers for another class → red.
+- **Coordinate:** dt64 is shared by most crates. One card at a time, announced on `P-EXO-10`.
+
+### D-XCPU-R4 XLOG front end
+- **Scope:** `xlog-logic`, `xlog-ir`, `xlog-core`, `xlog-stats`: parser, resolver, stratification, planner, magic sets.
+- **Steps:** (1) interning at parse time: predicates, variables per rule and relations get dense ids; names are read again only for messages. (2) Dependency graph, components, strata and reachability are planes over predicate ids; stratification is the wide closure we already have. (3) Variable sets of a rule are masks. (4) One module per PR, its tests unchanged.
+- **Oracle:** plans before and after are byte-identical over all 299 examples (`dump_plan`), with ids in the same order. Where today's order comes from a hash map and is not stable, say so in the PR and compare plans up to that order.
+- **Disable run:** place ids in reverse → the plan comparison turns red.
+
+### D-XCPU-R5 Crates that move anyway
+- **Rule:** a file ported in P7–P12 arrives without trees or hash maps. Nothing is carried over to be cleaned later. CUDA crates are not cleaned; they are deleted (13B).
+
+### D-XCPU-R6 The other lance-graph crates
+- **Order by who reads them:** contract → planner → codegraph → flow, thought-git, ontology, callcenter → core → dir-sim → `holograph`, `cognitive`. Each crate has an owner session; ask on `P-EXO-10`, never edit under a running branch.
+- **Known case:** `BatchWriter { board: BTreeMap<CastId, ..> }` belongs to EXO-574/EXO-584. Its order is cast order, which is an append-only lane.
+- **Gate per crate:** its tests unchanged, its number zero, its measured hot path not slower.
+- **First step per crate:** is it still used? A crate nobody depends on is reported for removal, not cleaned.
+
+### D-XCPU-R7 Oracles and probes
+- **Why too:** #2345 did it for the HG IV and HG V witnesses.
+- **Steps:** an oracle compares position by position against a nested loop over the input lanes, or over a sorted `Vec`. It stays independent: it may not use the planes it judges.
+- **Gate:** each converted oracle still catches the disable runs of the cards that rely on it.
+
+---
+
 ## P1 Cube terminals (lance-graph)
 
-Order inside P1: 1G, 1A, 1H, 1I, then the rest. L9 applies to every card here.
+Order inside P1: 1G, 1A, 1H, 1I, 1J, then the rest. L9 and L10 apply to every card here.
 
 ### D-XCPU-1G Buffers belong to the caller
 - **Today (MEASURED, debug build, one tile of 256, 1,024 rows per relation, planes already built; counts do not depend on the profile):**
@@ -66,6 +119,8 @@ Order inside P1: 1G, 1A, 1H, 1I, then the rest. L9 applies to every card here.
 - **Steps:** (1) `BodyScratch::for_body(k, n, operands)` holds what `Plan`, `Walk`, `prepare` and the terminals allocate now: projections, checks and adjacency as fixed arrays bounded by `MAX_BODY_VARS` and the operand count, planner steps, support, split arena, operand planes. (2) `*_into(.., scratch, out)` for `body_answer`, `body_pair_over`, `support`, `bag_count`, `column_counts`, `closure` and set evaluation. (3) The allocating forms become one-line wrappers, then go once their callers have moved. (4) A scratch that is too small is refused by name.
 - **Gate:** the allocation test asserts **0** for every `_into` terminal on the second call with one scratch, and the answers equal the old forms bit for bit over the existing body corpus. A scratch left dirty by another body of the same size gives the same answers.
 - **Disable runs:** put one `Vec` back into the walk → the count is 1 → red. Skip the clear → the dirty-scratch test turns red.
+- **Cache gate:** each `_into` terminal states the bytes it writes. For one tile the sum stays within 32 KiB; today the `k = 8` planner tables (2.1 MB) and the `mults` table (512 KiB) do not. HYPOTHESIS to measure, reported in ns: the same body with a deliberately written `u32` position list between select and fold is slower at 1/2, 1/8 and 1/64 selected. If it is not at 1/64, record that; it is where block presence has to do the work.
+- **Selection vectors still in the cube:** `nary_groups` (`perm`, `next`, `starts`, `keys` over all rows, built per call) and `materialize_rows` (`right: Vec<usize>`, `at`). The second is egress and may keep its pointer table. The first is on the read path: replace it by presence per prefix value, one bit per row ordinal, so a prefix probe is an AND.
 - **Not here:** a shared arena type, or any change of result.
 
 ### D-XCPU-1H Multiplicity as count planes
@@ -85,7 +140,7 @@ Order inside P1: 1G, 1A, 1H, 1I, then the rest. L9 applies to every card here.
 - **Disable run:** skip the borrow → red on the first retire of a doubled pair.
 
 ### D-XCPU-1J Wide relations change without trees
-- **Today:** `fold_counts`, `fold_keys`, `refold` and `refresh` in `wide.rs` fold the edge log through `BTreeMap<u64, u32>` and `BTreeSet<u64>` over **all** base edges, on every refresh. This is the one place in the cube where a tree sits on the execution path.
+- **Today:** `fold_counts`, `fold_keys`, `refold` and `refresh` in `wide.rs` fold the edge log through `BTreeMap<u64, u32>` and `BTreeSet<u64>` over **all** base edges, on every refresh. This is where trees sit on the cube's execution path.
 - **Steps:** (1) one tile: 1I has the answer already; `retired` and `added` are two and-nots against the base plane. (2) Several tiles: only `(x, block)` rows the log names can change; bring those blocks, reserve them, and compare words. (3) Order comes from position, so nothing is sorted.
 - **Gate:** `tests/wide_closure.rs`, `reach_tiled.rs` unchanged; a refresh whose log flips no bit does 0 recomputed rows and 0 allocations (today 371).
 - **Disable run:** treat a count going from 2 to 1 as retired → red.
@@ -154,9 +209,10 @@ Every P2 card: read `lib.rs` around the named refusal, `sets.rs`, and the plan s
 
 ### D-XCPU-2B Bodies that join a three-column relation
 - **Today:** `Refusal::WideAtom`; `user_perm`, `local_order`, `external_consumer_commit` hold back 7 rows. The wide relation itself is held (`cube/nary.rs`).
-- **Steps:** (1) if at least one of the three columns is a constant or is used nowhere else, reduce to a two-column presence plane with that restriction and use it as a `PresenceAtom`. (2) Otherwise bind the row ordinal as a body variable with one two-column relation per column (`(row, column)`), which is the shape KAF-1 used. It costs one of the eight variables and needs `rows ≤ 256` until 4A; refuse beyond that with the row count. (3) The row variable is existential: it must be projected away before counting, because XLOG inputs are sets. Deduplicate the relation at intake and assert it.
+- **Steps:** (1) if a column is a constant, reduce to a two-column presence plane with that restriction and use it as a `PresenceAtom`. A column whose variable is used nowhere else may be dropped the same way **only when the consumer asks for existence**. Under an aggregate it is part of the binding (L4, 2D) and stays a body variable. (2) Otherwise bind the row ordinal as a body variable with one two-column relation per column (`(row, column)`), which is the shape KAF-1 used. It costs one of the eight variables and needs `rows ≤ 256` until 4A; refuse beyond that with the row count. (3) The row variable is existential: it must be projected away before counting, because XLOG inputs are sets. Deduplicate the relation at intake and assert it.
 - **Gate:** the 7 rows agree.
-- **Disable runs:** skip deduplication and count → a duplicated row changes a count. Drop one column's atom → red.
+- **Fixture:** `r(a,b,c1)` and `r(a,b,c2)`, counted by `a`, gives 2; asked for existence, it gives one bit.
+- **Disable runs:** drop the unused column under the count → 1 instead of 2 → red. Skip deduplication and count → a duplicated row changes a count. Drop one column's atom → red.
 
 ### D-XCPU-2C Negation inside a body
 - **Today:** `keep(X,Y) :- pair(X,Y), not blocked(X)` and the pair form are refused as `JoinSide`/`FilterOver`. Pair planes have `andnot_assign`; sets have `and_not`.

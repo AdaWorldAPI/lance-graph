@@ -15,8 +15,9 @@ REVISIT WHEN: D-XCPU-11A shows a model workload that CPU cannot serve at a usabl
 1. `xlog run`, `prob`, `solve`, `explain`, `watch`, `repl` and `import pyxlog` work on a machine without an NVIDIA driver, and no crate in the build depends on `cudarc`.
 2. Every row of the parity ledger (D-XCPU-0C) is `cpu-agrees`, or `removed` with a named decision. No row is `refused` or `unknown`.
 3. The agreement was judged by an oracle that does not share the code under test.
-4. `xlog-cuda`, its kernels and `xlog-cuda-tests` are gone, and no fallback path to them exists.
-5. The CI convergence arms (D-XCPU-14) agree.
+4. No tree and no hash map is left (L10, gate G-R2).
+5. `xlog-cuda`, its kernels and `xlog-cuda-tests` are gone, and no fallback path to them exists.
+6. The CI convergence arms (D-XCPU-14) agree.
 
 "It compiles without CUDA" is not done. `XLOG_NO_CUDA_CHECK=1` already gives that today.
 
@@ -37,22 +38,68 @@ REVISIT WHEN: D-XCPU-11A shows a model workload that CPU cannot serve at a usabl
 
 ## 3. Laws (a change that breaks one is wrong, however fast)
 
-- **L1 One population.** The cube owns the rows. No second owned copy, no tuple rows, no `BTreeMap`/`BTreeSet` carrier on an execution path (#2160, #2332). Rows leave only through a named `materialize_*` builder.
+- **L1 One population.** The cube owns the rows. No second owned copy, no tuple rows, no tree or hash carrier (#2160, #2332, L10). Rows leave only through a named `materialize_*` builder.
 - **L2 Presence travels with the lane.** Read through `borrow_all_present` (`.claude/knowledge/presence-stride.md`).
 - **L3 Folds in nanoseconds, a batch in microseconds.** A millisecond in-fold result is a failed gate. Program compile, circuit compile, SAT search and training are cold or iterative: report them in µs, labelled "reported, not a gate".
 - **L4 XLOG's meaning wins.** `count` is the number of **distinct full body bindings over deduplicated inputs**. Bag counts (`mults`) are our own extra mode and never answer an XLOG query.
 - **L5 Refuse, never fall back.** An unsupported shape returns a typed refusal that names it. No silent switch to another engine, in either direction.
 - **L6 SIMD only through `ndarray::simd`.**
 - **L7 One implementation per behaviour.** A CPU version replaces the GPU one at its caller in the same change that flips that caller. The two live side by side only as oracle and subject, until D-XCPU-13.
-- **L9 A fold draws into a buffer it was given.** The model is a frame buffer with a depth buffer:
-  - *Buffer:* every plane, count lane and scratch block has its size fixed by `(k, n, operands)` before the run and is owned by the caller. A run clears and overwrites it. After the first use of a size: **0 heap allocations**, not "the same number each time".
-  - *Address:* a coordinate **is** the position. No hash, no tree, no search by value during a run. `LocalMap::local` searches once per id at intake and nowhere else.
-  - *Depth test:* `full` is the depth buffer. A round is `next = next AND NOT full; full = full OR next`, then `delta` and `next` swap. No clone, no set of rows.
-  - *Count:* popcount of a masked row. With several independent variables it is a product or sum of popcounts. Never a table of counters keyed by a value.
-  - *Growth:* a value that does not fit the reserved planes is a typed refusal, never a silent reallocation.
-  - Precedent for the shape: `Scratch::for_program` in mask-risc ("execute never allocates") and the planned memory of `lance-graph-tflite` (0 allocations in a run, D-TFLP-MEM-1). Reuse that contract; no new arena type with a name of its own per crate.
-  - Outside a run (parsing, planning, registering, intake, egress) maps are allowed where the count is bounded by the program, not by the data.
 - **L8 No constant weakened to make a test pass.** No test skipped, deleted, loosened or re-pinned without a `DECISION:` issue.
+- **L9 A shader, not a table lookup.** A rule is a program bound once to lanes and run over whole planes. It never asks "is this key in the map?"; it reads the bit at the key's address. Shape of a read: #2160 (`identity[index].key : identity[index].value`, one ordinal, join last). Binding: #2332 (field position and basis digest, no string). Precedent for tests: #2345 (the `BTreeSet` witnesses are gone too). See §3.1.
+- **L10 `BTreeMap`, `BTreeSet`, `HashMap` and `HashSet` are deprecated everywhere, 100 %.** Execution, registry, planning, intake, egress and oracles. No new use from now on; existing ones leave through phase R. "It is cold", "it is only the planner" and "it is only a test" are not reasons.
+  DECISION: retire all of them in favour of register-contract addressing. SCOPE: lance-graph and xlog. BASIS: owner, 2026-12-26, with #2160, #2332 and #2345 as the reference. REVISIT WHEN: a card of phase R finds a use that §3.2 cannot express; that is a stop, not an exception.
+
+### 3.1 The shader
+
+| Graphics | Here | Rule |
+|---|---|---|
+| shader program | a planned body, or a word at `0xFFFF :: 0xF###` | planned once, no decision per row |
+| bound textures | lent lanes and pair planes with their presence | `borrow_all_present`; checked once per binding |
+| uniforms | bound constants, restriction masks, laws (`lane_law`) | read, never written, during a run |
+| render target | answer plane or count lane | caller-owned, size fixed before the run |
+| depth buffer | `full` | depth test: `next = next AND NOT full` |
+| depth write | the fixpoint so far | `full = full OR next` |
+| double buffering | `delta` and `next` | swap; never a clone |
+| blending | union of two rules | OR of planes |
+| occlusion query | `count` | how many samples passed: popcount. Independent variables multiply their popcounts, dependent ones add them |
+| clear | start of a run | overwrite, do not reallocate |
+| readback | `materialize_*` | last, once, only what was asked |
+
+After the first use of a size a run makes **0 heap allocations**. A value that does not fit the reserved buffer is a typed refusal. The contract exists: `Scratch::for_program` in mask-risc ("execute never allocates") and planned memory in `lance-graph-tflite` (D-TFLP-MEM-1, 0 allocations per run). Reuse it; do not add an arena type per crate.
+
+**Why.** Compute was never the shortage; the L1 cache was. A selection vector is a second stream on the heap whose length depends on the result: it is written, read back, and evicts the lanes it points into. A presence bit has the shape of the data: one bit per position, at the same ordinal, lent with the lane and consumed in the same pass. Nothing is written between selecting and folding ("fire and forget"), and the size is known before the run.
+
+| | Selection vector (`u32` per hit) | Presence plane |
+|---|---|---|
+| 256 positions, all selected | 1,024 bytes | 32 bytes |
+| size depends on | how many match | how many positions exist |
+| smaller only when | fewer than 1 in 32 match | otherwise |
+
+That last row is the limit of the idea. For few hits in a wide domain, dense words cost more than a short list. The answer there is not a list but presence one level up: a bit per block, and empty blocks are skipped (`WideRows` does this already).
+
+**Budget.** What a run *writes* (targets, `full`, `next`, scratch) is stated in bytes per card and stays within 32 KiB for one tile. One 256 × 256 plane is 8 KiB. Lent planes are read only and are counted separately. A list of row positions between two folds is a selection vector whatever its name (`perm`, `rows`, `hits`, `Vec<usize>`), and is refused in review.
+
+"Shader" names the execution shape only. Nothing here adds floats, scores or probabilities to a logical answer.
+
+### 3.2 What replaces a tree or a hash map
+
+| It was used as | Replacement | Address |
+|---|---|---|
+| set of ids, visited set, frontier | presence plane; membership is a bit test, union OR, difference AND-NOT | position in the bound map |
+| id → value | value lane beside the key lane at one ordinal, with its presence plane | ordinal |
+| id → value that follows a rule | no lane at all: `lane_law` | computed from the key |
+| (id, id) → count | bit-sliced count planes | `x · n + y` |
+| id → list of ids | the row of a pair plane | row `x` |
+| k-column key | Cartesian law address | mixed radix, `CartesianLaw` |
+| "in sorted order" | position order; ids are placed in the order wanted, once | rank |
+| one-byte label → thing | array of 256 with a presence word group | the label |
+| classid → entry | DR route: position to lane slot | `u16` position |
+| name → id | codebook, resolved once at intake; afterwards only the position moves | sorted lane, then rank |
+| version history of a key | append-only lane with a version lane; "latest at `v`" is a masked fold | ordinal |
+| memo by content | fixed table addressed by the state's own masks; compare the full key, overwrite the older entry (a z-buffer slot) | the masks |
+
+A search happens at most once per id, while it is placed. If a use fits no row of this table, stop and post it (§4.3); do not invent a thirteenth.
 
 ## 4. Working without supervision
 
@@ -107,7 +154,7 @@ A stop is one `BLOCKED: …` issue in `P-EXO-10` with: card, the exact conflict,
 - Edit `.cu` kernels, tune GPU code, or add a CUDA feature.
 - Port sorted tries, hash-join caches, GPU publication or device allocators. They solve a GPU problem.
 - Add a second relation store, scheduler, event bus, writer or registry.
-- Use `HashMap`, `HashSet`, `BTreeMap`, `BTreeSet`, `entry(..)`, or a growing `Vec` between the first fold and the last (L9).
+- Use `HashMap`, `HashSet`, `BTreeMap`, `BTreeSet` or `entry(..)` anywhere (L10), or a growing `Vec` between the first fold and the last (L9).
 - Build an "interpreter" that decodes rows to answer a query, except inside an oracle crate or test.
 - Report a green run without the number of tests or rows it judged.
 - Call a row agreeing when both answers are empty. That is `empty-only` and does not count.
@@ -138,6 +185,7 @@ Size: S = one sitting, M = one PR with several commits, L = must be split before
 | Phase | Cards | Repo | Needs | Size |
 |---|---|---|---|---|
 | **P0 ground** | 0A cube crate in CI · 0B standards text · 0C parity ledger · 0D census oracle for arithmetic | xlog, xlog, xlog, lance-graph | none | S S M M |
+| **R retirement** | R0 census and ratchet · R1 cube · R2 `xlog-cube` · R3 dt64 registry and maps · R4 XLOG front end · R5 crates that move in P7–P12 · R6 the other lance-graph crates · R7 oracles and probes | both | R0 first; R1 = 1J, R2 = 2I + 4C; the rest beside their phase | M M L L L L L M |
 | **P1 cube terminals** | **1G caller-owned buffers first** · 1A body plan `2^k` · 1H count planes · 1I edge changes in place · 1B grouped count · 1C grouped value folds · 1D bound guard with free restriction · 1E keep planes when no bit flips · 1F lent plane as operand · 1J wide change without trees | lance-graph | 1G before the rest | M S M M M M M S M M |
 | **P2 admission** | 2A one-column and zero-column reads · 2B three-column atoms · 2C negation in bodies · 2D grouped count · 2E projected wide heads · 2F typed filters · 2G `is` expressions · 2H sum/min/max/logsumexp · 2I recursion without row sets | xlog | matching P1 card | S M M S S M M M L |
 | **P3 product** | 3A typed host intake and result · 3B CPU `run` · 3C example parity | xlog | 2A–2D | M M M |
@@ -161,6 +209,8 @@ Independent lanes that can run at the same time without touching the same files:
 - **G-B** (after P3): the 48 `examples/xlog` and 21 `examples/language-completeness` programs are each `cpu-agrees` or typed-refused with a card id.
 - **G-C** (after P4–P6): a program with more than 256 ids, recursion and deletes agrees with the naive oracle.
 - **G-D** (after P7–P10): no ledger row outside P11/P12 is refused.
+- **G-R1** (before P13B): the R0 census is 0 for trees and hash maps in both repositories, not counting the files 13B deletes. 13B's own file list is the exclusion list; a file on it that survives 13B fails G-R2.
+- **G-R2** (after P13B): the census is 0 with no exclusion.
 - **G-E** (before P13B): the owner has seen the ledger and said so in writing.
 
 ## 7. Texts to copy
