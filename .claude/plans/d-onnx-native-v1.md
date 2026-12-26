@@ -73,6 +73,8 @@ Every ALIAS and INLINE row was checked against the native source. The checks cov
 | ONNX protobuf import | out of scope. It would be a separate optional crate. |
 | Palette substitution for any op | approximate. Never automatic. |
 
+> ⊘ 2026-12-26: `Gemm` (`float`) is INLINE as `nn::Gemm` over `ndarray::simd::gemm_f32_wide`. It uses no `CompiledLinear` table, so the identity defect does not apply to it.
+
 ## 3. Cross-check against relalg and mask-risc
 
 The composite answer is checked against four independent computations in one test (`composite_matches_the_oracle_mask_risc_r2il_and_relalg`):

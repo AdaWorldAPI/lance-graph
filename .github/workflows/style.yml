@@ -221,6 +221,10 @@ jobs:
         run: cargo fmt --manifest-path crates/bgz-tensor/Cargo.toml -- --check
       - name: Rustfmt lance-graph-quack
         run: cargo fmt --manifest-path crates/lance-graph-quack/Cargo.toml -- --check
+      - name: Rustfmt lance-graph-cypher
+        run: cargo fmt --manifest-path crates/lance-graph-cypher/Cargo.toml -- --check
+      - name: Rustfmt lance-graph-cypher-quack
+        run: cargo fmt --manifest-path crates/lance-graph-cypher-quack/Cargo.toml -- --check
       - name: Rustfmt lance-graph-ontology (previously ungated)
         run: cargo fmt --manifest-path crates/lance-graph-ontology/Cargo.toml -- --check
       - name: Rustfmt lance-graph-rbac (previously ungated)

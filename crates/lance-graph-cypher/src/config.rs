@@ -3,7 +3,7 @@
 
 //! Graph configuration for mapping Lance datasets to property graphs
 
-use crate::error::{GraphError, Result};
+use crate::error::{CypherError as GraphError, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
