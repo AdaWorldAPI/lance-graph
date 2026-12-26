@@ -452,8 +452,8 @@ fn guard_cast_identity(v: &NodeView) -> K3 {
 }
 
 /// `Pow(x, e)` admitted as `Mul(x, x)` only when every exponent element is
-/// exactly 2.0 AND broadcasting `e` against `x` leaves `x`'s shape unchanged
-/// (the polyfill ignores `e`, so it cannot grow the output).
+/// exactly 2.0 AND broadcasting `e` against `x` adds no elements: at most
+/// size-1 dimensions in front.
 fn guard_pow2(v: &NodeView) -> K3 {
     let Some(e) = v.consts.get(1).copied().flatten() else {
         return K3::Unknown;
@@ -475,7 +475,7 @@ fn guard_pow2(v: &NodeView) -> K3 {
 }
 
 /// Does broadcasting a tensor of `exp` shape against `base` leave `base`'s
-/// shape unchanged?
+/// shape unchanged, apart from size-1 dimensions in front?
 fn exponent_keeps_shape(base: &[Dim], exp: &[usize]) -> K3 {
     if exp.len() > base.len() {
         return if exp.iter().take(exp.len() - base.len()).all(|&d| d == 1) {
@@ -1090,6 +1090,18 @@ fn do_pow2(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
     Ok(vec![Value::F32(lance_graph_onnx::mul(x, x)?)])
 }
 
+/// [`do_pow2`] at the rank ONNX gives the output: a longer exponent shape
+/// (all 1 in front, by the guard) prepends size-1 dimensions.
+fn do_pow2_broadcast(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
+    let x = f32_arg(a, 0, n)?;
+    let mut y = lance_graph_onnx::mul(x, x)?;
+    let rank = a.get(1).map_or(0, |e| e.shape().len());
+    while y.ndim() < rank {
+        y = y.insert_axis(Axis(0));
+    }
+    Ok(vec![Value::F32(y)])
+}
+
 fn axis_of(a: &[&Value], n: &SourceNode, rank: usize) -> Result<usize, Refusal> {
     let ax = a
         .get(1)
@@ -1518,7 +1530,37 @@ fn do_cast_i64_f32(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> 
     Ok(vec![Value::F32(i64_arg(a, 0, n)?.mapv(|v| v as f32))])
 }
 
+/// `MatMul` with a sum that rounds at every f32 step. Retired at version 10 for
+/// [`do_matmul_f32_wide`].
 fn do_matmul_f32(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
+    matmul_f32_by(
+        |x, y, out| ndarray::simd::matmul_f32_batched(x, y, out).map_err(|e| format!("{e:?}")),
+        a,
+        n,
+    )
+}
+
+/// `MatMul`: every product exact in f64, one narrowing of the sum.
+fn do_matmul_f32_wide(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
+    matmul_f32_by(
+        |x, y, out| {
+            ndarray::simd::matmul_f32_batched_wide(x, y, out);
+            Ok(())
+        },
+        a,
+        n,
+    )
+}
+
+fn matmul_f32_by(
+    kernel: impl Fn(
+        ndarray::ArrayView3<'_, f32>,
+        ndarray::ArrayView3<'_, f32>,
+        ndarray::ArrayViewMut3<'_, f32>,
+    ) -> Result<(), String>,
+    a: &[&Value],
+    n: &SourceNode,
+) -> Result<Vec<Value>, Refusal> {
     let x = f32_arg(a, 0, n)?;
     let y = f32_arg(a, 1, n)?;
     let bad = |e: String| runtime(n, e);
@@ -1536,7 +1578,7 @@ fn do_matmul_f32(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
         .into_shape_with_order((rb, k, nn))
         .map_err(|e| bad(e.to_string()))?;
     let mut out = ndarray::Array3::<f32>::zeros((b, m, nn));
-    ndarray::simd::matmul_f32_batched_wide(xv, yv, out.view_mut());
+    kernel(xv, yv, out.view_mut()).map_err(bad)?;
     Ok(vec![Value::F32(
         out.into_shape_with_order(IxDyn(&out_shape))
             .map_err(|e| bad(e.to_string()))?,
@@ -2875,11 +2917,12 @@ macro_rules! reg {
     };
 }
 
-/// The lab registry: every op the fixtures use, nothing else.
-pub fn registry() -> Registry {
+/// The first hand-written fields. Closed: a new field goes to
+/// [`later_drafts`].
+fn first_drafts() -> Vec<(Method, Registration)> {
     use DType::*;
     use Numeric::*;
-    let mut drafts = vec![
+    vec![
             reg!(
                 "Constant: the attribute tensor",
                 "Constant",
@@ -3182,14 +3225,14 @@ pub fn registry() -> Registry {
                 Exact
             ),
             reg!(
-                "simd::matmul_f32_batched_wide: exact f64 products, add_mul sum, one narrowing",
+                "simd::matmul_f32_batched (f32 sgemm, never AMX)",
                 "MatMul",
                 Some(0),
                 F32,
                 NO_ATTRS,
                 guard_matmul,
                 do_matmul_f32,
-                Bounded("f64 add_mul accumulation, about k*2^-53 relative before the single f32 narrowing")
+                Bounded("sgemm accumulation order; exact when K = 1")
             ),
             reg!(
                 "ndarray permuted_axes, standard layout",
@@ -3392,24 +3435,59 @@ pub fn registry() -> Registry {
         reg!("2-D average pooling, ceil_mode 0", "AveragePool", Some(0), F32, AVG_POOL_ATTRS, guard_avg_pool2d, do_avg_pool2d,
             Bounded("float sum order")),
         reg!("nn::conv2d NCHW/OIHW: exact f64 products, add_mul_f64 sum, one narrowing", "Conv", Some(0), F32, CONV_ATTRS, guard_conv2d, do_conv2d_f32,
-            Bounded("f64 add_mul accumulation, about k*2^-53 relative before the single f32 narrowing")),
+            Bounded("f64 sums: error at most about (k+1)*2^-53 * (sum|a*b| + |bias|), then one f32 narrowing")),
+    ]
+}
+
+/// The fields added after [`crate::generated`], so that no earlier ordinal
+/// moves.
+#[rustfmt::skip]
+fn later_drafts() -> Vec<(Method, Registration)> {
+    use DType::F32;
+    use Numeric::{Bounded, Exact};
+    vec![
+        // Version 10.
         reg!("nn::Gemm: exact f64 products, add_mul sum, one narrowing", "Gemm", Some(0), F32, GEMM_ATTRS, guard_gemm, do_gemm_f32,
-            Bounded("f64 add_mul accumulation, about k*2^-53 relative before the single f32 narrowing")),
-    ];
+            Bounded("f64 sums: error at most about (k+1)*2^-53 * (|alpha|*sum|a*b| + |beta*c|), then one f32 narrowing")),
+        reg!("simd::matmul_f32_batched_wide: exact f64 products, add_mul sum, one narrowing", "MatMul", Some(0), F32, NO_ATTRS, guard_matmul, do_matmul_f32_wide,
+            Bounded("f64 sums: error at most about k*2^-53 * sum|a*b|, then one f32 narrowing")),
+        reg!("Pow(x, 2.0) = lance_graph_onnx::mul(x, x), at the rank of the broadcast", "Pow", Some(0), F32, NO_ATTRS, guard_pow2, do_pow2_broadcast, Exact),
+    ]
+}
+
+/// Fields a later one replaces, as `(ordinal, op)`: still in the table,
+/// unchanged, and not exposed.
+pub const RETIRED: &[(usize, &str)] = &[
+    // Kept the rank of `x` where a longer exponent shape raises it.
+    (11, "Pow"),
+    // Rounded at every f32 step; the exact-product field replaces it.
+    (30, "MatMul"),
+];
+
+/// The lab registry: every op the fixtures use, nothing else. The first
+/// hand-written fields, the generated ones, then the later hand-written ones.
+pub fn registry() -> Registry {
+    let mut drafts = first_drafts();
     drafts.extend(crate::generated::drafts());
-    Registry::build(ONNX_LENS, 9, drafts)
+    drafts.extend(later_drafts());
+    let mut r = Registry::build(ONNX_LENS, 10, drafts);
+    for &(ordinal, op) in RETIRED {
+        assert_eq!(r.regs[ordinal].op_type, op, "field {ordinal}");
+        r.expose(ordinal, false);
+    }
+    r
 }
 
 /// The hand-written fields alone, without `generated`. The generator triages
 /// against this table, so regenerating is a fixed point: its own output never
-/// hides the gaps it was generated from.
+/// hides the gaps it was generated from. Ordinals are not those of
+/// [`registry`].
 pub fn hand_written() -> Registry {
-    let mut r = registry();
-    let n = r.regs.len() - crate::generated::drafts().len();
-    r.regs.truncate(n);
-    r.exposed = Registry::build(r.lens, r.version, Vec::new()).exposed;
-    for i in 0..n {
-        r.expose(i, true);
+    let mut drafts = first_drafts();
+    drafts.extend(later_drafts());
+    let mut r = Registry::build(ONNX_LENS, 10, drafts);
+    for &(ordinal, _) in RETIRED {
+        r.expose(ordinal, false);
     }
     r
 }
@@ -4336,12 +4414,41 @@ mod tests {
     }
 
     /// A layer as exporters write it: transposed weights and a rank-1 bias.
+    /// A changed behaviour is a new field (D-DT64-6 D5): the fields it replaces
+    /// are still there, with their old behaviour, and are not looked up.
+    #[test]
+    fn a_replaced_field_is_kept_and_hidden() {
+        let r = registry();
+        for &(old, op) in RETIRED {
+            assert!(!r.exposes(old));
+            let new: Vec<usize> = (0..r.regs.len())
+                .filter(|&i| {
+                    r.exposes(i) && r.regs[i].op_type == op && r.regs[i].dtype == DType::F32
+                })
+                .collect();
+            assert_eq!(new.len(), 1, "{op}");
+            assert!(new[0] > old);
+        }
+        let generated = crate::generated::drafts().len();
+        assert_eq!(r.regs[72].op_type, crate::generated::drafts()[0].1.op_type);
+        assert_eq!(r.regs[72 + generated].op_type, "Gemm");
+        let x = pv(&[1, 3], vec![1e8, 1.0, -1e8]);
+        let y = pv(&[3, 1], vec![1.0; 3]);
+        let run = |i: usize, a: &[&Value]| {
+            (r.method(&r.regs[i]).do_)(a, &node("n", a.len(), vec![])).unwrap()
+        };
+        assert_eq!(fvals(&run(30, &[&x, &y])[0]), [0.0]);
+        let e = pv(&[1, 1, 1], vec![2.0]);
+        assert_eq!(run(11, &[&x, &e])[0].shape(), [1, 3]);
+        assert_eq!(run(r.regs.len() - 1, &[&x, &e])[0].shape(), [1, 1, 3]);
+    }
+
     /// `1e8 + 1 - 1e8`: an f32 sum loses the 1 and returns 0.
     #[test]
     fn matmul_f32_keeps_every_product_bit() {
         let x = pv(&[2, 1, 3], vec![1e8, 1.0, -1e8, 1e8, 3.0, -1e8]);
         let y = pv(&[3, 1], vec![1.0; 3]);
-        let out = do_matmul_f32(&[&x, &y], &node("MatMul", 2, vec![])).unwrap();
+        let out = do_matmul_f32_wide(&[&x, &y], &node("MatMul", 2, vec![])).unwrap();
         assert_eq!(out[0].shape(), [2, 1, 1]);
         assert_eq!(fvals(&out[0]), [1.0, 3.0]);
     }
@@ -4374,12 +4481,42 @@ mod tests {
         assert_eq!(g(&n, &[&[1, 2], &[3, 2], &[3]]), K3::True);
         assert_eq!(g(&no_bias, &[&[1, 2], &[3, 2]]), K3::True);
         assert_eq!(g(&n, &[&[1, 2], &[3, 2], &[2]]), K3::False, "bias width");
-        for (name, wrong) in [("alpha", Attr::Int(2)), ("transB", Attr::Float(1.0))] {
+        for (name, wrong) in [
+            ("alpha", Attr::Int(2)),
+            ("beta", Attr::Int(2)),
+            ("transA", Attr::Float(1.0)),
+            ("transB", Attr::Float(1.0)),
+        ] {
             let n = node("Gemm", 2, vec![(name.into(), wrong)]);
             assert_eq!(g(&n, &[&[2, 2], &[2, 2]]), K3::False, "{name}");
         }
         assert_eq!(g(&n, &[&[1, 3], &[3, 2], &[3]]), K3::False, "inner size");
         assert_eq!(g(&n, &[&[1, 1, 2], &[3, 2], &[3]]), K3::False, "rank");
+        let four = node("Gemm", 4, vec![]);
+        assert_eq!(
+            g(&four, &[&[1, 2], &[2, 3], &[3], &[3]]),
+            K3::False,
+            "four inputs"
+        );
+        assert_eq!(
+            g(&node("Gemm", 1, vec![]), &[&[1, 2]]),
+            K3::False,
+            "one input"
+        );
+        let (a, w, c) = (
+            known_fact(&[1, 2]),
+            known_fact(&[3, 2]),
+            Fact {
+                shape: None,
+                ..known_fact(&[3])
+            },
+        );
+        let unknown_c = guard_gemm(&NodeView {
+            node: &n,
+            args: vec![Some(&a), Some(&w), Some(&c)],
+            consts: vec![None; 3],
+        });
+        assert_eq!(unknown_c, K3::Unknown);
     }
 
     /// Padding is part of the answer: with pads 1 the corner sums only the

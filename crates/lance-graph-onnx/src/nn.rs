@@ -294,9 +294,10 @@ pub struct Conv2d {
 ///
 /// Every product is exact in f64 (see the module doc). The running sum is
 /// `ndarray::simd::add_mul_f64` over output-channel vectors, one add per tap
-/// in the fixed order `ky`, `kx`, input channel: a dot of `k` terms carries
-/// at most about `k * 2^-53` relative error, below `2^-39` for `k < 2^14`
-/// against the f32 half-ulp `2^-24`. The sum is not integer-exact (that
+/// in the fixed order `ky`, `kx`, input channel: the error of a dot of `k` terms
+/// is at most about `k * 2^-53` times the sum of `|x * w|`. Without
+/// cancellation that is below `2^-39` of the result for `k < 2^14`, against the
+/// f32 half-ulp `2^-24`; terms that cancel can leave less. The sum is not integer-exact (that
 /// needs a super-accumulator, not built). The bias is added in f64, then the
 /// value is narrowed to f32 once and the activation applied.
 ///
@@ -475,24 +476,21 @@ fn reduce_f32(
         .zip(&reduced)
         .map(|(&d, &r)| if r { 1 } else { d })
         .collect();
-    let kstr = row_major(&kept);
-    let ostr: Vec<usize> = kstr
-        .iter()
-        .zip(&reduced)
-        .map(|(&s, &r)| if r { 0 } else { s })
-        .collect();
-    let mut acc = vec![0f64; elements(&kept)];
-    walk(shape, &ostr, |flat, o| acc[o] += f64::from(x[flat]));
-    let data = acc
-        .iter()
-        .map(|&a| {
-            if mean {
-                (a / count as f64) as f32
-            } else {
-                a as f32
-            }
-        })
-        .collect();
+    let data = if mean && reduced.is_sorted() {
+        // The reduced axes are the last ones: one row of `x` per output.
+        x.chunks_exact(count).map(mean_f32).collect()
+    } else {
+        let kstr = row_major(&kept);
+        let ostr: Vec<usize> = kstr
+            .iter()
+            .zip(&reduced)
+            .map(|(&s, &r)| if r { 0 } else { s })
+            .collect();
+        let mut acc = vec![0f64; elements(&kept)];
+        walk(shape, &ostr, |flat, o| acc[o] += f64::from(x[flat]));
+        let over = if mean { count as f64 } else { 1.0 };
+        acc.iter().map(|&a| (a / over) as f32).collect()
+    };
     let shape = if keep_dims {
         kept
     } else {

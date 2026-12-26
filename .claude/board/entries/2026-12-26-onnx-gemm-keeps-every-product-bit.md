@@ -9,4 +9,6 @@
 - `data/onnx_op_coverage.tsv` regenerated: 45 operators registered (it said 37), 118 of Tract's 163 missing.
 - `d-onnx-native-v1` held `Gemm` back for the CompiledLinear identity defect. That defect is in approximate codebook tables of ndarray's Burn backend; this path has no codebook.
 
-**OPEN:** `MatMul` still runs on the f32 `matmul_f32_batched`, which rounds at every step. `Einsum` is next.
+`MatMul` followed in the same pull request: `2026-12-26-onnx-row-folds-and-exact-matmul.md`.
+
+**OPEN:** `Einsum` is next.

@@ -9,7 +9,8 @@ use crate::Refusal;
 /// INLINE: the shape rules, then `ndarray::simd::gemm_f32_wide`. Products are
 /// exact in f64, their sum is f64 `add_mul`, and the result is narrowed to f32
 /// once. A transpose and the broadcast of `C` are strided views, so no operand
-/// is copied.
+/// is copied. With `beta = 0`, `C` is not read, so a NaN in it does not reach the
+/// result; ONNX Runtime does the same.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Gemm {
     pub alpha: f32,
