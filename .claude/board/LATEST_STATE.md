@@ -1,4 +1,4 @@
-## 2026-12-26 — A body's rows over some of its variables (D-XCPU-2E, in PR)
+## 2026-12-26 — A body's rows over some of its variables (D-XCPU-2E, merged #2516)
 
 ### Current Contract Inventory — net delta
 

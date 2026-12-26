@@ -179,13 +179,17 @@ fn a_derived_predicate_with_facts_is_judged_with_its_facts() {
     assert_eq!(q.nonempty_seeds, DEFAULT_SEEDS.len(), "{q:?}");
 }
 
+/// `keep` is refused: its two atoms share no variable. Both evaluators have an
+/// answer for it, and for the query reading it.
+const REFUSED_WITH_READER: &str = "pair(1, 10). pair(1, 20). pair(2, 10). blocked(1, 10). \
+     keep(X, Y) :- pair(X, A), blocked(B, Y). ?- keep(X, Y).";
+
 /// A query over a relation the cube refuses is refused too, by name. Before
 /// xlog-cube propagated the refusal it ran over an empty stand-in and was an
-/// oracle disagreement (shape of executor_config_tests.rs literal 5).
+/// oracle disagreement.
 #[test]
 fn a_reader_of_a_refused_relation_is_refused() {
-    let src = "pair(1, 10). pair(1, 20). pair(2, 10). blocked(1, 10). \
-               keep(X, Y) :- pair(X, Y), not blocked(X, Y). ?- keep(X, Y).";
+    let src = REFUSED_WITH_READER;
     let rec = reconcile(src, &DEFAULT_SEEDS);
     let q = rec
         .rules
@@ -318,8 +322,7 @@ fn an_unreadable_base_blocks_only_its_readers() {
 /// refused rules, or run over empty relations only.
 #[test]
 fn a_refused_rule_has_a_reference_answer() {
-    let src = "pair(1, 10). pair(1, 20). pair(2, 10). blocked(1, 10). \
-               keep(X, Y) :- pair(X, Y), not blocked(X, Y). ?- keep(X, Y).";
+    let src = REFUSED_WITH_READER;
     let rec = reconcile(src, &DEFAULT_SEEDS);
     let q = rec
         .rules

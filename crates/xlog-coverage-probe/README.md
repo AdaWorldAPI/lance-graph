@@ -144,7 +144,18 @@ no rule (empty head; rung `observed` or `compiled`). Columns: file, literal
 index, head, rung, host_loop, oracle, xlog_ref, nonempty_seeds, reason,
 datafrog, datafrog_reason, reference, reference_nonempty, reference_reason,
 route (empty, `set` or `reach`).
-The census is committed as `census-01ccb42.tsv` (2026-12-26). It was taken at XLOG
+The census is committed as `census-e6729c2.tsv` (2026-12-26). It was taken at XLOG
+`e6729c2` (xlog#32), which since the previous census runs negated atoms inside a body (#29),
+counts by up to two keys (#31), and lets a wide head leave out body variables (#32, over
+`Cube::materialize_kept_over`). Six rows changed against `census-01ccb42.tsv` (below, now in git
+history). Three refused rules now agree with the oracle and with Datafrog, non-empty on all 8
+seeds: `keep` and the query reading it in `executor_config_tests.rs`, and `user_perm` in
+`real_world_tests.rs`. The two `out_degree` rules of `e2e_integration_tests.rs` now run, but
+neither evaluator here knows aggregates, so they are `lowered-unverified`; `xlog-cube`'s own tests
+check counts. `sales_by_cat_region` changed only its reason (`aggregate Sum`). Totals: 243 rules,
+183 oracle-agrees, 52 refused, 5 refused-on-data, 3 lowered-unverified, 0 oracle-disagrees.
+
+The previous census, `census-01ccb42.tsv` (2026-12-26). It was taken at XLOG
 `01ccb42` (xlog#27: a body may join and filter relations of more than two columns). The probe now
 hands such a base to the cube with `put_rows`: the program's facts, or random rows per seed.
 Against `census-9fa7649.tsv` (below, now in git history) four refused rules now agree with the
