@@ -198,6 +198,21 @@ fn a_body_too_large_to_count_is_counted_by_group() {
     assert!(out.iter().all(|&x| x == 1 << 56));
 }
 
+/// FAILS IF: a part of the body that shares no variable with the group and
+/// has no witness is skipped instead of emptying every group.
+#[test]
+fn an_unconnected_part_without_a_witness_empties_every_group() {
+    let (t, c) = cube(6, &[vec![(1, 2), (3, 4)]]);
+    // c -> d -> e has no witness: no pair starts where one ends.
+    let body = atoms(&[(0, 0, 1), (0, 2, 3), (0, 3, 4)]);
+    let mut scratch = c.body_scratch(5, 3, 0, &[]);
+    let mut out = [7u64; 6];
+    c.body_group_counts_into(&t, &body, &[], 5, &[], &[], 0, &mut scratch, &mut out)
+        .unwrap();
+    assert_eq!(out, [0; 6]);
+    assert!(c.body_pair(&t, &body, 5, &[], [0, 1]).unwrap().is_empty());
+}
+
 /// FAILS IF: a refusal writes, or a wrong variable, buffer or cube is
 /// answered.
 #[test]
