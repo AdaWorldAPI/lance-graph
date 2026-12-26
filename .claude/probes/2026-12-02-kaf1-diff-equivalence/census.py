@@ -1132,10 +1132,21 @@ def route_of(cx, callee, safe):
     return "LEMMA"
 
 
+def check_certificate_out(path):
+    """Refuse to append to an existing file of another format: its rows would sit under a
+    header that does not describe them."""
+    out = Path(path)
+    if out.exists() and out.stat().st_size > 0:
+        head = out.read_text().splitlines()[:2]
+        if head != ["#version 3", CERT_SCHEMA]:
+            sys.exit(f"--certificate-out: {path} is not a format-3 certificate file; write a new one")
+
+
 def write_certificate_rows(cx, rows, proved, path, arm):
     """Append one row per writer site for `lance_graph_codegraph::certificate`. `holds` is
     true only when the writer is SAFE and the whole run PROVED: a SAFE writer in an arm whose
     producer or container check failed rests on a lemma that does not hold."""
+    check_certificate_out(path)
     out = Path(path)
     new = not out.exists() or out.stat().st_size == 0
     if not new:
