@@ -336,17 +336,15 @@ fn a_wrong_method_or_table_is_an_error() {
         // a carried lane that is not one value per edge
         let filtered =
             plan("MATCH (a:Person)-[:KNOWS]->(b:Person) WHERE b.age > 1 RETURN count(*)");
+        assert!(filtered.execute(knows).is_ok());
+        let mut lanes = knows.lanes.to_vec();
+        lanes[3] = LaneRef::I32(&g.age[..knows.n_rows - 1]);
         let short = TableLanes {
-            lanes: &[
-                knows.lanes[0],
-                knows.lanes[1],
-                knows.lanes[2],
-                person.lanes[0],
-            ],
-            n_rows: knows.n_rows - 1,
+            lanes: &lanes,
             ..knows
         };
-        assert!(filtered.execute(short).is_err());
+        let r = filtered.execute(short);
+        assert!(matches!(r, Err(RunError::Exec(_))), "{r:?}");
     });
 }
 
