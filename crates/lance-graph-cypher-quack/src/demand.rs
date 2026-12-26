@@ -6,9 +6,10 @@
 //! including its final review fix `a37b63b`: hops that do not chain, and a
 //! variable bound twice, fail closed). #1305 put it inside the upstream-owned
 //! `logical_plan.rs`; here it is a free function over the public
-//! `LogicalOperator`, so no upstream file changes. One change since: a
-//! `WHERE` is a relation between nodes only if one of its `AND` terms is
-//! (#1305 took the whole predicate).
+//! `LogicalOperator`, so no upstream file changes. One change since: #1305
+//! needed the bindings for every `WHERE` that names two variables. Here only
+//! an `AND` term over two nodes that no single hop joins does: the two nodes
+//! of one hop lie at one edge row, so a term about both filters that row.
 //!
 //! **Why it is revived.** `cypher-mask-lowering-v2` §12 harvested only
 //! #1305's measurements, because v2 refuses every path count after a hop.
@@ -132,6 +133,7 @@ struct PatternShape {
     hops: usize,
     terminal: String,
     relationship_vars: Vec<String>,
+    /// An `AND` term over variables that no one hop joins.
     cross_variable_filter: bool,
 }
 
@@ -152,14 +154,14 @@ impl PatternShape {
         // The source the next inner hop (or the scan) must produce.
         let mut expect: Option<&str> = None;
         let mut bound: Vec<&str> = Vec::new();
+        let mut related: Vec<Vec<&str>> = Vec::new();
+        let mut joined: Vec<[&str; 2]> = Vec::new();
         let mut op = op;
         loop {
             match op {
                 LogicalOperator::Filter { input, predicate } => {
-                    // `a.x > 1 AND b.y < 2` is a filter on each of two
-                    // nodes, not a relation between them.
-                    shape.cross_variable_filter |=
-                        terms(predicate).iter().any(|t| variables(t).len() >= 2);
+                    let vars = terms(predicate).into_iter().map(variables);
+                    related.extend(vars.filter(|v| v.len() >= 2));
                     op = input;
                 }
                 LogicalOperator::Expand {
@@ -182,6 +184,7 @@ impl PatternShape {
                         return None;
                     }
                     bound.push(target_variable);
+                    joined.push([source_variable, target_variable]);
                     expect = Some(source_variable);
                     // The outermost hop is the last one: its target is terminal.
                     if shape.hops == 0 {
@@ -200,6 +203,9 @@ impl PatternShape {
                     if shape.hops == 0 {
                         shape.terminal = variable.clone();
                     }
+                    shape.cross_variable_filter = !related
+                        .iter()
+                        .all(|vars| joined.iter().any(|j| vars.iter().all(|v| j.contains(v))));
                     return Some(shape);
                 }
                 _ => return None,
@@ -396,11 +402,18 @@ mod tests {
             semantics("MATCH (n:Person) RETURN n.name"),
             Demand::TerminalSet
         );
-        // Nor is one term per variable; one term over two is.
+        // Nor is one term per variable, nor one over the two nodes of a hop;
+        // one over two nodes that no hop joins is.
         assert_eq!(
             two_hop("WHERE a.age > 30 AND c.age < 9 RETURN count(DISTINCT c) AS n"),
             Demand::TerminalSet
         );
+        for joined in ["a.age < b.age", "b.age < 9 OR c.age > b.age"] {
+            assert_eq!(
+                two_hop(&format!("WHERE {joined} RETURN count(DISTINCT c) AS n")),
+                Demand::TerminalSet
+            );
+        }
         assert_eq!(
             two_hop("WHERE a.age > 30 OR c.age < 9 RETURN count(DISTINCT c) AS n"),
             Demand::Bindings

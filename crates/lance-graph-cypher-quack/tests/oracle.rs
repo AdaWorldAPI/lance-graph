@@ -457,22 +457,149 @@ fn a_carried_property_that_disagrees_with_the_node_is_refused() {
     }));
 }
 
-/// A boolean property is refused when compiled, returned or compared.
+/// A boolean property is compared with `true` and `false`, and a missing one
+/// is neither.
 #[test]
-fn a_boolean_property_is_refused() {
+fn a_boolean_property_is_compared_with_true_and_false() {
     let mut b = binding();
     let flag = ("flag".into(), Col(2), FieldKind::Bool);
     b.nodes[0].properties.push(flag);
-    for q in [
-        "MATCH (n:Person) RETURN n.flag",
-        "MATCH (n:Person) WHERE n.flag = 1 RETURN count(*)",
+    b.nodes[0].nullable = vec![Col(2)];
+    b.edges.clear();
+    // rows 0..4: true, false, missing (its payload says true), true
+    let g = Graph::new(vec![1, 2, 3, 4], vec![]);
+    let on = TableLanes {
+        n_rows: 4,
+        live: None,
+        lanes: &[
+            LaneRef::I32(&g.age),
+            LaneRef::U32(&g.pid),
+            LaneRef::U32(&[1, 0, 1, 1]),
+        ],
+        validity: &[&[0b1011]],
+    };
+    let plan = |q: &str| compile(q, &HashMap::new(), &b);
+    for (asked, want) in [
+        ("n.flag = true", 0b1001),
+        ("n.flag <> true", 0b0010),
+        ("NOT n.flag = false", 0b1001),
+        ("n.flag = false OR n.flag IS NULL", 0b0110),
     ] {
-        let r = compile(q, &HashMap::new(), &b);
-        assert!(
-            matches!(&r, Err(Refusal::Gap(w)) if w.contains("boolean")),
-            "{q}: {r:?}"
-        );
+        let c = plan(&format!(
+            "MATCH (n:Person) WHERE {asked} RETURN n.flag, n.age"
+        ))
+        .unwrap();
+        assert_eq!(c.columns[0].kind, FieldKind::Bool);
+        let mut out = [0];
+        c.execute_rows(on, &mut out).unwrap();
+        assert_eq!(out, [want], "{asked}");
     }
+    // a number is no boolean, a boolean no number, and neither has an order
+    for (asked, value) in [
+        ("n.flag = 1", true),
+        ("n.age = true", true),
+        ("n.person_id = true", true),
+        ("n.flag < true", false),
+    ] {
+        let r = plan(&format!("MATCH (n:Person) WHERE {asked} RETURN count(*)"));
+        let ok = match &r {
+            Err(Refusal::Value(_)) => value,
+            Err(Refusal::Gap(w)) => !value && w.contains("ordered"),
+            _ => false,
+        };
+        assert!(ok, "{asked}: {r:?}");
+    }
+}
+
+/// One edge row holds both of its nodes: a term may be about the two of them,
+/// and a value of either is folded once per walk.
+#[test]
+fn an_edge_row_answers_for_both_its_nodes() {
+    type Age = Option<i32>;
+    type Holds = fn(Age, Age) -> bool; // is the condition TRUE of (a, b)
+    let conditions: &[(&str, Holds)] = &[
+        ("a.age < b.age", |a, b| a.zip(b).is_some_and(|(a, b)| a < b)),
+        ("a.age >= b.age", |a, b| {
+            a.zip(b).is_some_and(|(a, b)| a >= b)
+        }),
+        ("NOT a.age < b.age", |a, b| {
+            a.zip(b).is_some_and(|(a, b)| a >= b)
+        }),
+        ("(a.age > 60 OR b.age > 60)", |a, b| {
+            a.is_some_and(|a| a > 60) || b.is_some_and(|b| b > 60)
+        }),
+        ("NOT (a.age > 60 OR b.age > 60)", |a, b| {
+            a.zip(b).is_some_and(|(a, b)| a <= 60 && b <= 60)
+        }),
+        ("(a.age IS NULL OR a.age = b.age)", |a, b| {
+            a.is_none() || a == b
+        }),
+        ("a.age IS NOT NULL", |a, _| a.is_some()),
+    ];
+    let hop = "MATCH (a:Person)-[:KNOWS]->(b:Person)";
+    let mut selective = 0;
+    for (name, mut g) in small_graphs() {
+        // a row past the table is no node; its carried ages would pass
+        g.src.push(g.n() as u32);
+        g.dst.push(g.n() as u32 + 1);
+        let n = g.n() as u32;
+        let age = |r: u32| g.age_of(r as usize);
+        let edges = g.src.iter().copied().zip(g.dst.iter().copied());
+        let walks: Vec<(u32, u32)> = edges.filter(|e| e.0.max(e.1) < n).collect();
+        let ask = |q: &str| int(quack(&g, q).unwrap_or_else(|r| panic!("{q}: {r:?}")).0);
+        for (asked, holds) in conditions {
+            let kept = walks.iter().filter(|e| holds(age(e.0), age(e.1)));
+            let kept: Vec<(u32, u32)> = kept.copied().collect();
+            selective += usize::from(!kept.is_empty() && kept.len() * 2 < walks.len());
+            let ages: [Vec<i64>; 2] = [
+                kept.iter()
+                    .filter_map(|e| age(e.0))
+                    .map(i64::from)
+                    .collect(),
+                kept.iter()
+                    .filter_map(|e| age(e.1))
+                    .map(i64::from)
+                    .collect(),
+            ];
+            let mut targets: Vec<u32> = kept.iter().map(|e| e.1).collect();
+            targets.dedup(); // stored in `dst` order
+            for (returned, want) in [
+                ("count(*)", Some(kept.len() as i64)),
+                ("count(b.age)", Some(ages[1].len() as i64)),
+                ("sum(a.age)", Some(ages[0].iter().sum())),
+                ("sum(b.age)", Some(ages[1].iter().sum())),
+                ("min(a.age)", ages[0].iter().min().copied()),
+                ("max(b.age)", ages[1].iter().max().copied()),
+                ("count(DISTINCT b)", Some(targets.len() as i64)),
+            ] {
+                let q = format!("{hop} WHERE {asked} RETURN {returned}");
+                assert_eq!(ask(&q), want, "{name}: {q}");
+            }
+            // the same column, reached against the arrow
+            let q = "MATCH (b:Person)<-[:KNOWS]-(a:Person) WHERE";
+            let q = format!("{q} {asked} RETURN count(DISTINCT b)");
+            assert_eq!(ask(&q), Some(targets.len() as i64), "{name}: {q}");
+
+            // two hops: a term about both nodes of either
+            for (term, first) in [
+                (asked.to_string(), true),
+                (asked.replace("b.", "c.").replace("a.", "b."), false),
+            ] {
+                let want: usize = walks
+                    .iter()
+                    .flat_map(|e| walks.iter().map(move |f| (e, f)))
+                    .filter(|(e, f)| e.1 == f.0)
+                    .filter(|(e, f)| {
+                        let e = if first { e } else { f };
+                        holds(age(e.0), age(e.1))
+                    })
+                    .count();
+                let q = TWO_HOPS.replace(" RETURN", &format!(" WHERE {term} RETURN"));
+                assert_eq!(ask(&q), Some(want as i64), "{name}: {q}");
+            }
+        }
+    }
+    assert!(selective >= 8, "{selective} conditions keep under half");
 }
 
 /// A property map on a node is a condition on it, wherever the node stands.
@@ -647,22 +774,44 @@ fn every_other_shape_is_a_typed_refusal() {
             "MATCH (a:Person)-[:KNOWS]->(b:Person) RETURN b.age",
             |r| matches!(r, Refusal::Gap(w) if w.contains("rows after a hop")),
         ),
-        // after a hop, a term about two nodes, or about none
+        // after a hop, a term about two nodes no hop joins, or about none
         (
-            "MATCH (a:Person)-[:KNOWS]->(b:Person) WHERE a.age < b.age RETURN count(*)",
+            "MATCH (a:Person)-[:KNOWS]->(b:Person)-[:KNOWS]->(c:Person) WHERE a.age < c.age \
+             RETURN count(*)",
             |r| *r == Refusal::Bindings,
         ),
+        // each hop's own pair: no lane at one edge says how many go on
         (
-            "MATCH (a:Person)-[:KNOWS]->(b:Person) WHERE a.age > 1 OR b.age > 1 RETURN count(*)",
-            |r| *r == Refusal::Bindings,
+            "MATCH (a:Person)-[:KNOWS]->(b:Person)-[:KNOWS]->(c:Person) \
+             WHERE a.age < b.age AND b.age < c.age RETURN count(*)",
+            |r| matches!(r, Refusal::Gap(w) if w.contains("both ends")),
+        ),
+        // identities of two nodes: no comparison of two u32 lanes
+        (
+            "MATCH (a:Person)-[:KNOWS]->(b:Person) WHERE a.person_id = b.person_id RETURN count(*)",
+            |r| matches!(r, Refusal::Gap(w) if w.contains("not two i32 lanes")),
+        ),
+        (
+            "MATCH (a:Person)-[:KNOWS]->(b:Person) RETURN sum(b.person_id)",
+            |r| matches!(r, Refusal::Value(_)),
+        ),
+        (
+            "MATCH (a:Person)-[:KNOWS]->(b:Person) RETURN count(DISTINCT b.age)",
+            |r| matches!(r, Refusal::Value(_)),
+        ),
+        // the lane two hops are summed over is no property
+        (
+            "MATCH (a:Person)-[:KNOWS]->(b:Person)-[:KNOWS]->(c:Person) WHERE b.goes_on_by > 1 \
+             RETURN count(*)",
+            |r| matches!(r, Refusal::Unbound(_)),
         ),
         (
             "MATCH (a:Person)-[:KNOWS]->(b:Person) WHERE 1 = 1 RETURN count(*)",
-            |r| matches!(r, Refusal::Shape(w) if w.contains("not about one node")),
+            |r| matches!(r, Refusal::Shape(w) if w.contains("reads no property")),
         ),
         (
             "MATCH (a:Person)-[r:KNOWS]->(b:Person) WHERE r.since > 1 RETURN count(*)",
-            |r| matches!(r, Refusal::Shape(w) if w.contains("not about one node")),
+            |r| matches!(r, Refusal::Unbound(w) if w.contains("r.since")),
         ),
         (
             "MATCH (a:Person)-[:KNOWS]->(b:Person) WHERE a.person_id > 1 RETURN count(*)",

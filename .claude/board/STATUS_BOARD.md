@@ -8,7 +8,7 @@ Plan: `.claude/plans/cypher-df-free-planning-step2-v1.md`. Step 1 (the front end
 | D-CDF-2B | Two-hop `count` as `Σ_b in(b)·out(b)` over two edge tables | Shipped (#2509) |
 | D-CDF-2C | Rows of one population: a kept mask and where the columns live | Shipped (#2509) |
 | D-CDF-2D | A later pattern joins on the node it shares (wrong answers on DataFusion too) | Shipped (#2509) |
-| D-CDF-3A | Conditions on the nodes of one hop and two: presence bit × selection vector at the edge's row, no gather; a two-hop count is one masked sum (plan step 3) | In PR |
+| D-CDF-3A | Conditions on the nodes of one hop and two: presence bit × selection vector at the edge's row, no gather; a two-hop count is one masked sum; the lowering writes Quack's `bind::Draft` (plan step 3) | In PR |
 | D-CDF-3B | Top-k | Queued |
 | D-CDF-4 | 64-bit integers, dates | Queued |
 

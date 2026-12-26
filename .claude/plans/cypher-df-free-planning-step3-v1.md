@@ -29,6 +29,14 @@ lane under the selection mask). It replaces step 2's two `GroupReduce` counts an
 product loop, which wrote one counter per edge (9,133 µs at 1M). A test reads every lowered program: no `Gather`, no `EqU32Via`, and the terminal is `Count` or
 `MaskedSumI32`.
 
+**Quack's front door.** The lowering writes a `bind::Draft` and is itself only a
+`Binder` for one table; its own filter language, null handling and aggregates are gone.
+What `Draft` lacked was added there: `Predicate::{and, or, negate}`, `count_of`,
+`count_distinct`, `sum`, `min`, `max`. The 956 test queries (860 programs, 96 refusals) compile to
+exactly what they compiled to before, so the timings below stand. It also answers
+more: a term about both nodes of a hop (`a.age < b.age`, `a.age > 1 OR b.age > 1`),
+`sum` / `min` / `max` after one hop, and boolean properties.
+
 **Rejected first version (this PR, `7eb91fbed`).** `Pred::RangeI32Via` read the node
 lane at the position the edge column holds. Correct answers, but a gather: ADMISSION B
 (`entries/2026-10-20-six-decisions.md` §1) does not admit it, and it took milliseconds
@@ -36,12 +44,13 @@ at 1M edges. `ndarray::simd::range_i32_via_to_mask` (ndarray #474) has no caller
 
 **Refused:** a property the edge table does not carry (never fetched from the node
 table), an edge table that carries it with another kind or nullability, a term about two
-nodes or none, two hops with a condition on both `a` and `c`, a condition on a relationship, an ordered compare on a `Code` lane.
+nodes no single hop joins or about none, two hops with a condition on both `a` and `c`, a condition on a relationship, an ordered compare on a `Code` lane, a compare of two properties not both `i32`.
 
 **Gates.** 189 queries (21 conditions; each node of one hop and two, neighbours, and all at once, of
 which those on both far ends are refused) on
 four graphs, with and without edges that end nowhere, against a row-at-a-time oracle.
-Every guard removed alone turns a test red.
+Seven conditions (six of them about both nodes of a hop) times seven aggregates, over one hop
+and two. Every guard removed alone turns a test red.
 
 **Measured** (scratch probe, AVX-512, medians of 101, random edges, answers asserted):
 

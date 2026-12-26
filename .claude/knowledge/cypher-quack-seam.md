@@ -14,13 +14,19 @@
 Lower from the **bound `LogicalOperator`**, never from the raw AST. The
 upstream parser + `SemanticAnalyzer` + `LogicalPlanner` already bind names
 against `GraphConfig` and substitute `$params`; lowering from the AST would
-bind a second time. Quack's `bind::Draft` is too narrow to be the seam
-(eq/ne, count/rows, one table).
+bind a second time.
 
 ```
 text → parse → semantic → LogicalOperator → demand::classify → lower_plan(Binding)
-     → quack::Query → quack::lower → mask-risc Program → execute over borrowed lanes
+     → quack::bind::Draft → Draft::bind → quack::Query → quack::lower
+     → mask-risc Program → execute over borrowed lanes
 ```
+
+The target is Quack's own front door, `bind::Draft`. The Cypher crate is only a
+`Binder` for one table (`Scope`: the pattern's variables are read from its rows,
+`v.p` is a field). It has no comparison, null logic or fold of its own. A missing
+capability is added to `Draft`, not here (2026-12-26: `AND`/`OR`/`NOT` over
+`Predicate`s, `count_of`, `count_distinct`, `sum`, `min`, `max`).
 
 The first three stages are `lance-graph-cypher`, which has no engine
 dependency. `lance-graph` re-exports them. (Until 2026-12-26 they lived in
@@ -35,6 +41,8 @@ any op is emitted:
 - one-hop `count(*)` → edge-table row count (one edge row is one walk);
 - one-hop `count(DISTINCT target)` → `CountDistinctOrderedU32` over a
   dst-ordered edge table;
+- one-hop `count(v.p)` / `sum` / `min` / `max` of either node → the same fold
+  over the edge rows;
 - two-hop `count` → one masked sum over one edge table: the selection mask
   picks the edges, `SumI32` adds how many edges each walk goes on by, a lane
   at the edge's own row (`EdgeTable::degrees`). No counter per node;
@@ -62,9 +70,11 @@ Current gaps (each is a primitive gap, not a seam bug):
   prepared once holds it;
 - **rows after a hop**, and `DISTINCT` / `ORDER BY` / `SKIP` / `LIMIT` over
   rows;
-- **a term about two nodes after a hop** (`a.age < b.age`, `a.x > 1 OR
-  b.y > 1`) — demand is `Bindings`;
-- **an ordered compare on a `u32` property**;
+- **a term about two nodes that no single hop joins** (`a.age < c.age` over
+  two hops) — demand is `Bindings`. The two nodes of one hop lie at one edge
+  row, so `a.age < b.age` and `a.x > 1 OR b.y > 1` do lower;
+- **an ordered compare on a `u32` property**, and a compare of two properties
+  that are not both `i32`;
 - **variable length** — hop chain over a computed frontier.
 
 ### A hop is presence bit × selection vector

@@ -249,16 +249,65 @@ pub enum Op {
     Like,
 }
 
-/// One unbound predicate on a field: `field <op> literal`, `field <op> other`
-/// or `field IS [NOT] NULL`.
+/// One unbound condition: a test of a field (`field <op> literal`,
+/// `field <op> other`, `field IS [NOT] NULL`), or `AND` / `OR` / `NOT` over
+/// conditions.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct Predicate {
-    table: Option<String>,
-    field: String,
-    test: Test,
+pub struct Predicate(Node);
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum Node {
+    Test {
+        table: Option<String>,
+        field: String,
+        test: Test,
+    },
+    All(Vec<Predicate>),
+    Any(Vec<Predicate>),
+    Not(Box<Predicate>),
 }
 
-/// What a [`Predicate`] asks of its field.
+impl Predicate {
+    /// `field <op> value`, on a field of the query's own table.
+    pub fn cmp(field: &str, op: Op, value: impl Into<Literal>) -> Self {
+        Self::test(field, Test::Value(op, value.into()))
+    }
+    /// `field <op> other`. See [`Draft::where_fields`].
+    pub fn cmp_field(field: &str, op: Op, other: &str) -> Self {
+        let (table, other) = (None, other.to_string());
+        Self::test(field, Test::Field { op, table, other })
+    }
+    /// `field IS NULL`. See [`Draft::where_null`].
+    pub fn is_null(field: &str) -> Self {
+        Self::test(field, Test::Null(true))
+    }
+    /// `field IS NOT NULL`.
+    pub fn is_not_null(field: &str) -> Self {
+        Self::test(field, Test::Null(false))
+    }
+    /// `self AND other`.
+    pub fn and(self, other: Predicate) -> Self {
+        Predicate(Node::All(vec![self, other]))
+    }
+    /// `self OR other`.
+    pub fn or(self, other: Predicate) -> Self {
+        Predicate(Node::Any(vec![self, other]))
+    }
+    /// `NOT self`: UNKNOWN stays UNKNOWN, so a row whose tested field is
+    /// NULL is kept by neither a comparison nor its negation.
+    pub fn negate(self) -> Self {
+        Predicate(Node::Not(Box::new(self)))
+    }
+    fn test(field: &str, test: Test) -> Self {
+        Predicate(Node::Test {
+            table: None,
+            field: field.to_string(),
+            test,
+        })
+    }
+}
+
+/// What a [`Predicate`] asks of one field.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum Test {
     /// `<op> literal`.
@@ -340,11 +389,11 @@ impl FieldRef {
         self.test(Test::Value(op, value.into()))
     }
     fn test(self, test: Test) -> Predicate {
-        Predicate {
+        Predicate(Node::Test {
             table: Some(self.table.to_string()),
             field: self.field.to_string(),
             test,
-        }
+        })
     }
 }
 
@@ -355,6 +404,18 @@ enum Want {
     Rows,
     /// `GROUP BY <field> COUNT(*)`.
     CountBy(String),
+    /// `<fold>(<field>)` over the kept rows where the field has a value.
+    Fold(Fold, String),
+}
+
+/// A fold of one field, as SQL spells it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Fold {
+    Count,
+    CountDistinct,
+    Sum,
+    Min,
+    Max,
 }
 
 /// An unbound query over one table. Holds text; [`Draft::bind`] is the only
@@ -395,7 +456,8 @@ pub enum BindError {
         /// The literal.
         value: String,
     },
-    /// A text literal for an integer field, or an integer for a coded one.
+    /// A text literal for an integer field, or an integer for a coded one; or
+    /// a `sum` / `min` / `max` of a field that holds no integers.
     KindMismatch {
         /// Field.
         field: String,
@@ -433,7 +495,8 @@ pub enum BindError {
         /// The right field.
         other: String,
     },
-    /// [`Draft::count_by`]: the group key is not a non-nullable coded field.
+    /// [`Draft::count_by`] or [`Draft::count_distinct`]: the key is not a
+    /// non-nullable coded field.
     /// An integer lane has no group universe the binder can size, and a
     /// NULL key would be counted into the group of code 0.
     GroupKey {
@@ -464,37 +527,23 @@ impl Draft {
     }
     /// `AND field <op> value`, for any [`Op`].
     pub fn where_cmp(self, field: &str, op: Op, value: impl Into<Literal>) -> Self {
-        self.where_test(field, Test::Value(op, value.into()))
+        self.where_(Predicate::cmp(field, op, value))
     }
     /// `AND field <op> other`: two integer fields of this table, row by row.
     /// UNKNOWN, so not kept, where either is NULL. Any other pair of kinds,
     /// and [`Op::Like`], is refused ([`BindError::FieldCompare`]).
     pub fn where_fields(self, field: &str, op: Op, other: &str) -> Self {
-        self.where_test(
-            field,
-            Test::Field {
-                op,
-                table: None,
-                other: other.to_string(),
-            },
-        )
+        self.where_(Predicate::cmp_field(field, op, other))
     }
     /// `AND field IS NULL`: the live rows whose validity bit is clear, for a
     /// field of any kind. A field without a validity plane has a value in
     /// every live row, so this keeps none of them.
     pub fn where_null(self, field: &str) -> Self {
-        self.where_test(field, Test::Null(true))
+        self.where_(Predicate::is_null(field))
     }
     /// `AND field IS NOT NULL`.
     pub fn where_not_null(self, field: &str) -> Self {
-        self.where_test(field, Test::Null(false))
-    }
-    fn where_test(self, field: &str, test: Test) -> Self {
-        self.where_(Predicate {
-            table: None,
-            field: field.to_string(),
-            test,
-        })
+        self.where_(Predicate::is_not_null(field))
     }
     /// `AND field LIKE pattern`, in SQL's spelling ([`Pattern::like`]).
     pub fn where_like(self, field: &str, pattern: &str) -> Self {
@@ -528,6 +577,33 @@ impl Draft {
     /// past it is dropped.
     pub fn count_by(mut self, field: &str) -> Self {
         self.want = Want::CountBy(field.to_string());
+        self
+    }
+    /// Return `COUNT(field)`: the matching rows where `field` has a value.
+    pub fn count_of(self, field: &str) -> Self {
+        self.fold(Fold::Count, field)
+    }
+    /// Return `COUNT(DISTINCT field)`, for a non-nullable coded field
+    /// ([`BindError::GroupKey`] otherwise) whose lane is stored in
+    /// non-decreasing order ([`Agg::CountDistinctOrderedU32`]; the executor
+    /// refuses a lane that is not).
+    pub fn count_distinct(self, field: &str) -> Self {
+        self.fold(Fold::CountDistinct, field)
+    }
+    /// Return `SUM(field)` of an integer field; `0` over no value.
+    pub fn sum(self, field: &str) -> Self {
+        self.fold(Fold::Sum, field)
+    }
+    /// Return `MIN(field)` of an integer field.
+    pub fn min(self, field: &str) -> Self {
+        self.fold(Fold::Min, field)
+    }
+    /// Return `MAX(field)` of an integer field.
+    pub fn max(self, field: &str) -> Self {
+        self.fold(Fold::Max, field)
+    }
+    fn fold(mut self, fold: Fold, field: &str) -> Self {
+        self.want = Want::Fold(fold, field.to_string());
         self
     }
     /// Return the matching rows (the default).
@@ -567,37 +643,7 @@ impl Draft {
         let mut parts = vec![Filter::plane(b.live(t))];
         let mut nullable = Vec::new();
         for p in &self.preds {
-            self.own(&p.table)?;
-            let f = self.field(b, t, &p.field)?;
-            nullable.extend(f.validity.map(|valid| (f.col, valid)));
-            parts.push(match &p.test {
-                Test::Value(op, value) => {
-                    let leaf = self.bind_value(b, t, &p.field, f, *op, value)?;
-                    if f.kind == FieldKind::Code {
-                        on_code(t, f.col, &p.field);
-                    }
-                    leaf
-                }
-                Test::Field { op, table, other } => {
-                    self.own(table)?;
-                    let g = self.field(b, t, other)?;
-                    nullable.extend(g.validity.map(|valid| (g.col, valid)));
-                    bind_fields(f, *op, g).ok_or_else(|| BindError::FieldCompare {
-                        field: p.field.clone(),
-                        other: other.clone(),
-                    })?
-                }
-                // Known on every row: a plane leaf, which `sql_where` leaves
-                // alone. Without a validity plane every live row has a value.
-                Test::Null(null) => {
-                    let valid = f.validity.unwrap_or_else(|| b.live(t));
-                    if *null {
-                        Filter::is_null(valid)
-                    } else {
-                        Filter::is_not_null(valid)
-                    }
-                }
-            });
+            parts.push(self.bind_predicate(b, t, p, &mut nullable, on_code)?);
         }
         let agg = match &self.want {
             Want::Count => Agg::Count,
@@ -617,10 +663,76 @@ impl Draft {
                     agg: GroupAgg::Count,
                 }
             }
+            Want::Fold(fold, name) => {
+                let f = self.field(b, t, name)?;
+                // a missing value is not folded; the gate stands beside `live`
+                parts.splice(1..1, f.validity.map(Filter::is_not_null));
+                bind_fold(*fold, f, name)?
+            }
         };
         Ok(Query {
             filter: Filter::and(parts).sql_where(&nullable),
             agg,
+        })
+    }
+
+    /// One condition, not yet three-valued: every nullable field it reads is
+    /// added to `nullable`, for [`Filter::sql_where`] over the whole.
+    fn bind_predicate(
+        &self,
+        b: &dyn Binder,
+        t: TableId,
+        p: &Predicate,
+        nullable: &mut Vec<(Col, Mask)>,
+        on_code: &mut dyn FnMut(TableId, Col, &str),
+    ) -> Result<Filter, BindError> {
+        let (table, name, test) = match &p.0 {
+            Node::Test { table, field, test } => (table, field, test),
+            Node::Not(inner) => {
+                let inner = self.bind_predicate(b, t, inner, nullable, on_code)?;
+                return Ok(Filter::negate(inner));
+            }
+            Node::All(parts) | Node::Any(parts) => {
+                let bound = parts
+                    .iter()
+                    .map(|p| self.bind_predicate(b, t, p, nullable, on_code))
+                    .collect::<Result<Vec<_>, _>>()?;
+                return Ok(match &p.0 {
+                    Node::All(_) => Filter::and(bound),
+                    _ => Filter::or(bound),
+                });
+            }
+        };
+        self.own(table)?;
+        let f = self.field(b, t, name)?;
+        nullable.extend(f.validity.map(|valid| (f.col, valid)));
+        Ok(match test {
+            Test::Value(op, value) => {
+                let leaf = self.bind_value(b, t, name, f, *op, value)?;
+                if f.kind == FieldKind::Code {
+                    on_code(t, f.col, name);
+                }
+                leaf
+            }
+            Test::Field { op, table, other } => {
+                self.own(table)?;
+                let g = self.field(b, t, other)?;
+                nullable.extend(g.validity.map(|valid| (g.col, valid)));
+                bind_fields(f, *op, g).ok_or_else(|| BindError::FieldCompare {
+                    field: name.clone(),
+                    other: other.clone(),
+                })?
+            }
+            // Known on every row: a plane leaf, which `sql_where` leaves
+            // alone. Without a validity plane every live row has a value.
+            Test::Null(null) => {
+                let valid = f.validity.unwrap_or_else(|| b.live(t));
+                if *null {
+                    Filter::is_null(valid)
+                } else {
+                    Filter::is_not_null(valid)
+                }
+            }
         })
     }
 
@@ -674,9 +786,14 @@ impl Draft {
                     .codes_matching(t, f.col, &pattern)
                     .ok_or_else(|| BindError::PatternUnsupported { field: field() })?;
                 // `x IN ()` has no lowering; a pattern that covers no value
-                // keeps no row of the table.
+                // keeps no row of the table. On a nullable field it must still
+                // read the lane, or `NOT` would keep the rows without a value.
+                let no_value = [Cmp::EqU32(0), Cmp::NeU32(0)].map(|c| Filter::cmp(f.col, c));
                 return Ok(if codes.is_empty() {
-                    Filter::negate(Filter::plane(b.live(t)))
+                    match f.validity {
+                        Some(_) => Filter::and(no_value),
+                        None => Filter::negate(Filter::plane(b.live(t))),
+                    }
                 } else {
                     Filter::in_u32(f.col, codes)
                 });
@@ -723,6 +840,22 @@ fn bind_fields(f: BoundField, op: Op, g: BoundField) -> Option<Filter> {
         Op::Gt => Filter::gt_lanes(a, b),
         Op::Ge => Filter::ge_lanes(a, b),
         Op::Like => return None,
+    })
+}
+
+/// `fold` of the field `name`, resolved to `f`.
+fn bind_fold(fold: Fold, f: BoundField, name: &str) -> Result<Agg, BindError> {
+    let field = || name.to_string();
+    Ok(match (fold, f.kind) {
+        (Fold::Count, _) => Agg::Count,
+        (Fold::CountDistinct, FieldKind::Code) if f.validity.is_none() => {
+            Agg::CountDistinctOrderedU32 { key: f.col }
+        }
+        (Fold::CountDistinct, _) => return Err(BindError::GroupKey { field: field() }),
+        (Fold::Sum, FieldKind::I32) => Agg::SumI32(f.col),
+        (Fold::Min, FieldKind::I32) => Agg::MinI32(f.col),
+        (Fold::Max, FieldKind::I32) => Agg::MaxI32(f.col),
+        _ => return Err(BindError::KindMismatch { field: field() }),
     })
 }
 
@@ -928,6 +1061,11 @@ mod tests {
                     col: Col(1),
                     kind: FieldKind::I32,
                     validity: None,
+                }),
+                "nsmtp" => Some(BoundField {
+                    col: Col(0),
+                    kind: FieldKind::Code,
+                    validity: Some(Mask(1)),
                 }),
                 // The same lane, declared nullable: plane 1 is its validity.
                 "nage" => Some(BoundField {
@@ -1354,6 +1492,119 @@ mod tests {
                 field: "nope".into()
             })
         );
+    }
+
+    /// FAILS IF: `OR` / `NOT` bind to another connective, or a comparison
+    /// with a missing value is anything but UNKNOWN below them.
+    #[test]
+    fn conditions_combine_three_valued() {
+        let users = Users::new();
+        let nage = |op, v: i32| Predicate::cmp("nage", op, v);
+        let coded = |v: &str| Predicate::cmp("smtp", Op::Eq, v);
+        let null = |i: usize| i.is_multiple_of(7);
+        type Keep = fn(i32, usize) -> bool; // of a row with a value
+        type Case = (Predicate, Keep, bool); // and: is a NULL row kept
+        let cases: [Case; 7] = [
+            (
+                nage(Op::Lt, 30).or(nage(Op::Gt, 60)),
+                |a, _| !(30..=60).contains(&a),
+                false,
+            ),
+            (
+                nage(Op::Ge, 30).and(nage(Op::Lt, 40)),
+                |a, _| (30..40).contains(&a),
+                false,
+            ),
+            (nage(Op::Ge, 30).negate(), |a, _| a < 30, false),
+            (
+                nage(Op::Lt, 30).or(nage(Op::Gt, 60)).negate(),
+                |a, _| (30..=60).contains(&a),
+                false,
+            ),
+            (
+                nage(Op::Gt, 60).or(Predicate::is_null("nage")),
+                |a, _| a > 60,
+                true,
+            ),
+            (Predicate::is_not_null("nage").negate(), |_, _| false, true),
+            // NOT (age < 30 AND smtp = 'alice'), two different fields
+            (
+                nage(Op::Lt, 30)
+                    .and(nage(Op::Ne, 25))
+                    .or(coded("bob@x.de"))
+                    .negate(),
+                |a, i| (a >= 30 || a == 25) && i % 3 != 1,
+                false,
+            ),
+        ];
+        for (p, keep, keeps_null) in cases {
+            let q = table("users")
+                .where_(p.clone())
+                .rows()
+                .bind(&users)
+                .unwrap();
+            let want = oracle(|i| if null(i) { keeps_null } else { keep(age(i), i) });
+            assert!(!want.is_empty() && want.len() < 190, "{p:?}");
+            assert_eq!(run(&q).1, want, "{p:?}");
+        }
+        // A pattern that covers no value: false where there is one, UNKNOWN
+        // where there is none, so its negation keeps exactly the present rows.
+        let none = |field| Predicate::cmp(field, Op::Like, "dave%");
+        let rows = |p| run(&table("users").where_(p).rows().bind(&users).unwrap()).1;
+        assert!(rows(none("nsmtp")).is_empty());
+        assert_eq!(rows(none("nsmtp").negate()), oracle(|i| !null(i)));
+        assert_eq!(rows(none("smtp").negate()), oracle(|_| true));
+        // An unknown name below a connective is still an error.
+        let bad = coded("bob@x.de").or(Predicate::is_null("nope").negate());
+        let r = table("users").where_(bad).bind(&users);
+        assert!(matches!(r, Err(BindError::UnknownField { .. })), "{r:?}");
+    }
+
+    /// FAILS IF: a fold reads a missing value's payload, ignores the filter,
+    /// or accepts a field it cannot fold.
+    #[test]
+    fn folds_of_one_field() {
+        let users = Users::new();
+        let some = || table("users").where_cmp("age", Op::Lt, 40);
+        let fold = |d: Draft| run(&d.bind(&users).unwrap()).0;
+        let ages = |keep: &dyn Fn(usize) -> bool| -> Vec<i32> {
+            oracle(|i| age(i) < 40 && keep(i))
+                .into_iter()
+                .map(age)
+                .collect()
+        };
+        for (name, a) in [
+            ("age", ages(&|_| true)),
+            ("nage", ages(&|i| !i.is_multiple_of(7))),
+        ] {
+            let sum = a.iter().map(|&a| i64::from(a)).sum();
+            assert_eq!(fold(some().count_of(name)), Value::Count(a.len()), "{name}");
+            assert_eq!(fold(some().sum(name)), Value::SumI64(sum), "{name}");
+            assert_eq!(
+                fold(some().min(name)),
+                Value::OptI32(a.iter().copied().min())
+            );
+            assert_eq!(
+                fold(some().max(name)),
+                Value::OptI32(a.iter().copied().max())
+            );
+        }
+        // row 0 is the youngest and has no `nage`: min must not see it
+        let youngest = || table("users").where_cmp("age", Op::Le, 20);
+        assert_eq!(fold(youngest().count_of("nage")), Value::Count(3));
+        let q = table("users").count_distinct("smtp").bind(&users).unwrap();
+        assert_eq!(q.agg, Agg::CountDistinctOrderedU32 { key: Col(0) });
+        for field in ["age", "nsmtp"] {
+            let r = table("users").count_distinct(field).bind(&users);
+            assert!(
+                matches!(r, Err(BindError::GroupKey { .. })),
+                "{field}: {r:?}"
+            );
+        }
+        for d in [some().sum("smtp"), some().min("smtp"), some().max("smtp")] {
+            let r = d.bind(&users);
+            assert!(matches!(r, Err(BindError::KindMismatch { .. })), "{r:?}");
+        }
     }
 
     /// FAILS IF: an operator binds to another relation, the second field's
