@@ -6,7 +6,7 @@
 
 ## 1. The goal in one paragraph
 
-Facts live once, in the cube. A question states what it needs: one bit, a number up to `k`, a full count, or the reasons. Only that is computed, by folds over the lanes. A change recomputes only what it can reach. Any answer can say why it holds and how strong its evidence is, and a change can be tried before it is made. Consumers read these answers; none of them owns a copy.
+Facts live once, in the cube. A question states what it needs: one bit, a number up to `k`, a full count, or the reasons. Only that is computed: a shader bound once to the lanes, drawing into planes it was given (`xlog-cpu-endgame-v1.md` §3.1). Nothing is looked up in a table. A change recomputes only what it can reach. Any answer can say why it holds and how strong its evidence is, and a change can be tried before it is made. Consumers read these answers; none of them owns a copy.
 
 | Question | Served by | From |
 |---|---|---|
@@ -98,6 +98,7 @@ Read from its source at `9747a7f`; not built or run.
 
 - A new struct holds rows that the cube already holds.
 - A type is called `Engine`, `Scheduler`, `Bus`, `Store` or `Registry`.
+- A key is looked up in a map instead of read at its address.
 - An answer is assembled by looping over rows outside a `materialize_*` function.
 - A test compares two calls of the same function.
 - A plan grows a second plan. Correct this file instead.
