@@ -42,7 +42,8 @@ mod lend;
 mod nary;
 mod prepared;
 pub use body::{
-    Atom, BodyAnswer, BodyRefusal, BodyScratch, PairAnswer, PresenceAtom, Restrict, MAX_BODY_VARS,
+    Atom, BodyAnswer, BodyRefusal, BodyScratch, OperandPlane, PairAnswer, PresenceAtom, Restrict,
+    MAX_BODY_VARS,
 };
 pub use lend::CubeLanes;
 pub use nary::{CartesianLaw, NaryGroups, NaryId};
@@ -488,8 +489,9 @@ pub struct CubeStats {
     /// n-ary relations added by [`Cube::add_nary_relation`] and
     /// [`Cube::add_nary_relation_on`].
     pub nary_relations_added: u64,
-    /// Presence operands prepared for a body walk ([`PresenceAtom`]): each
-    /// is re-strided and transposed once per call.
+    /// Presence operands copied for a body walk
+    /// ([`OperandPlane::Answer`]): each is re-strided and transposed once per
+    /// call. A lent plane is read in place and not counted.
     pub operands_prepared: u64,
     /// Words written preparing those operands (forward plus transposed).
     pub operand_words: u64,

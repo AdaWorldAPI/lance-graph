@@ -130,10 +130,12 @@ three leaves is one immediate, hence one pass. §3.3 is built on exactly that.
 ### §1.4 — Three findings that change what this plan has to be
 
 **(1) The planner's `cypher_parse` strategy does not parse Cypher.**
-`crates/lance-graph-planner/src/strategy/cypher_parse.rs:35-52` is
+(⊘ Closed 2026-12-26 by D-CDF-2A: it reads the features from the shared parser's
+syntax tree, `strategy/cypher_features.rs`. What follows was true until then.)
+`CypherParse::plan` in `crates/lance-graph-planner/src/strategy/cypher_parse.rs` is
 `let q = input.context.query.to_uppercase()` feeding `has_graph_pattern = q.contains("MATCH")`
 and its sibling `contains`/`matches` calls; its own
-comment at `:67-68` says *"Real implementation: call lance-graph's
+closing comment says *"Real implementation: call lance-graph's
 parser::parse_cypher_query() to produce a full AST. For now, feature detection is
 the output."* `arena_ir.rs:40` says the same (*"Real implementation receives AST
 from CypherParse strategy"*), and `collapse_gate.rs:34-45` / `sigma_scan.rs` are

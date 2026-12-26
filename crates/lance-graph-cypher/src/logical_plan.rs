@@ -306,23 +306,11 @@ impl<'a> LogicalPlanner<'a> {
         for pattern in &match_clause.patterns {
             match pattern {
                 GraphPattern::Node(node) => {
-                    let already_bound = node
-                        .variable
-                        .as_deref()
-                        .is_some_and(|v| self.variables.contains_key(v));
-
-                    match (already_bound, plan.as_ref()) {
-                        (true, _) => { /* no-op */ }
-                        (false, None) => plan = Some(self.plan_node_scan(node)?),
-                        (false, Some(_)) => {
-                            let right = self.plan_node_scan(node)?;
-                            plan = Some(LogicalOperator::Join {
-                                left: Box::new(plan.unwrap()),
-                                right: Box::new(right),
-                                join_type: JoinType::Cross, // TODO: infer better join type based on shared vars
-                            });
-                        }
-                    }
+                    plan = Some(match plan {
+                        Some(p) if self.is_bound(node) => self.constrain_bound(p, node)?,
+                        Some(p) => cross(p, self.plan_node_scan(node)?),
+                        None => self.plan_node_scan(node)?,
+                    });
                 }
                 GraphPattern::Path(path) => plan = Some(self.plan_path(plan, path)?),
             }
@@ -382,32 +370,119 @@ impl<'a> LogicalPlanner<'a> {
         Ok(())
     }
 
-    /// Plan a full path pattern, respecting the starting variable if provided
+    /// Whether an earlier pattern already binds this node's variable.
+    fn is_bound(&self, node: &NodePattern) -> bool {
+        node.variable
+            .as_ref()
+            .is_some_and(|v| self.variables.contains_key(v))
+    }
+
+    /// What naming an already-bound node again adds: its label must agree,
+    /// and its property map filters `plan`.
+    fn constrain_bound(
+        &self,
+        plan: LogicalOperator,
+        node: &NodePattern,
+    ) -> Result<LogicalOperator> {
+        let Some(variable) = &node.variable else {
+            return Ok(plan);
+        };
+        self.validate_variable_label(variable, &node.labels)?;
+        let mut properties: Vec<_> = node.properties.iter().collect();
+        properties.sort_by_key(|(name, _)| *name);
+        let predicate = properties
+            .into_iter()
+            .map(|(name, value)| BooleanExpression::Comparison {
+                left: ValueExpression::Property(PropertyRef {
+                    variable: variable.clone(),
+                    property: name.clone(),
+                }),
+                operator: ComparisonOperator::Equal,
+                right: match value {
+                    PropertyValue::Parameter(p) => ValueExpression::Parameter(p.clone()),
+                    PropertyValue::Property(p) => ValueExpression::Property(p.clone()),
+                    literal => ValueExpression::Literal(literal.clone()),
+                },
+            })
+            .reduce(|a, b| BooleanExpression::And(Box::new(a), Box::new(b)));
+        Ok(match predicate {
+            Some(predicate) => LogicalOperator::Filter {
+                input: Box::new(plan),
+                predicate,
+            },
+            None => plan,
+        })
+    }
+
+    /// Plan a full path pattern.
+    ///
+    /// An `Expand` starts at a node its input binds. So a path added to an
+    /// existing plan starts at its first already-bound node and grows from
+    /// there in both directions; with no bound node it is planned on its own
+    /// and cross-joined.
     fn plan_path(
         &mut self,
         base: Option<LogicalOperator>,
         path: &PathPattern,
     ) -> Result<LogicalOperator> {
-        // Establish a base plan
-        let mut plan = if let Some(p) = base {
-            p
-        } else {
-            self.plan_node_scan(&path.start_node)?
+        let Some(mut plan) = base else {
+            let mut start = path.start_node.clone();
+            let name = start
+                .variable
+                .get_or_insert_with(|| format!("_node_{}", self.variables.len()))
+                .clone();
+            let scan = self.plan_node_scan(&start)?;
+            return self.plan_segments(scan, name, &path.segments);
         };
 
-        // Determine the current source variable for the first hop
-        let mut current_src = match &path.start_node.variable {
-            Some(var) => var.clone(),
-            None => self.extract_variable_from_plan(&plan)?,
+        let nodes =
+            || std::iter::once(&path.start_node).chain(path.segments.iter().map(|s| &s.end_node));
+        let Some(anchor) = nodes().position(|n| self.is_bound(n)) else {
+            return Ok(cross(plan, self.plan_path(None, path)?));
         };
-
-        // Validate start node label consistency if variable already exists
-        if let Some(start_var) = &path.start_node.variable {
-            self.validate_variable_label(start_var, &path.start_node.labels)?;
+        for node in nodes().filter(|n| self.is_bound(n)) {
+            plan = self.constrain_bound(plan, node)?;
         }
+        // Those maps are filters now; the expands must not repeat them.
+        let node = |i: usize| {
+            let mut n = nodes().nth(i).expect("a node of this path").clone();
+            if self.is_bound(&n) {
+                n.properties.clear();
+            }
+            n
+        };
+        let step = |i: usize, end: usize, reverse: bool| {
+            let mut relationship = path.segments[i].relationship.clone();
+            if reverse {
+                relationship.direction = match relationship.direction {
+                    RelationshipDirection::Outgoing => RelationshipDirection::Incoming,
+                    RelationshipDirection::Incoming => RelationshipDirection::Outgoing,
+                    RelationshipDirection::Undirected => RelationshipDirection::Undirected,
+                };
+            }
+            PathSegment {
+                relationship,
+                end_node: node(end),
+            }
+        };
+        let before: Vec<_> = (0..anchor).rev().map(|i| step(i, i, true)).collect();
+        let after: Vec<_> = (anchor..path.segments.len())
+            .map(|i| step(i, i + 1, false))
+            .collect();
+        let start = node(anchor).variable.expect("a bound node is named");
+        let plan = self.plan_segments(plan, start.clone(), &before)?;
+        self.plan_segments(plan, start, &after)
+    }
 
+    /// Add one expand per segment, the first from `current_src`.
+    fn plan_segments(
+        &mut self,
+        mut plan: LogicalOperator,
+        mut current_src: String,
+        segments: &[PathSegment],
+    ) -> Result<LogicalOperator> {
         // For each segment, add an expand
-        for segment in &path.segments {
+        for segment in segments {
             // Determine / register target variable
             let target_variable = segment
                 .end_node
@@ -475,32 +550,6 @@ impl<'a> LogicalPlanner<'a> {
         }
 
         Ok(plan)
-    }
-
-    /// Extract the main variable from a logical plan (for chaining)
-    #[allow(clippy::only_used_in_recursion)]
-    fn extract_variable_from_plan(&self, plan: &LogicalOperator) -> Result<String> {
-        match plan {
-            LogicalOperator::ScanByLabel { variable, .. } => Ok(variable.clone()),
-            LogicalOperator::Unwind { alias, .. } => Ok(alias.clone()),
-            LogicalOperator::Expand {
-                target_variable, ..
-            } => Ok(target_variable.clone()),
-            LogicalOperator::VariableLengthExpand {
-                target_variable, ..
-            } => Ok(target_variable.clone()),
-            LogicalOperator::Filter { input, .. } => self.extract_variable_from_plan(input),
-            LogicalOperator::Project { input, .. } => self.extract_variable_from_plan(input),
-            LogicalOperator::Distinct { input } => self.extract_variable_from_plan(input),
-            LogicalOperator::Sort { input, .. } => self.extract_variable_from_plan(input),
-            LogicalOperator::Offset { input, .. } => self.extract_variable_from_plan(input),
-            LogicalOperator::Limit { input, .. } => self.extract_variable_from_plan(input),
-            LogicalOperator::Join { left, right, .. } => {
-                // Prefer the right branch's tail variable, else fall back to left
-                self.extract_variable_from_plan(right)
-                    .or_else(|_| self.extract_variable_from_plan(left))
-            }
-        }
     }
 
     /// Plan RETURN clause (Project)
@@ -622,6 +671,14 @@ impl<'a> LogicalPlanner<'a> {
         }
 
         Ok(plan)
+    }
+}
+
+fn cross(left: LogicalOperator, right: LogicalOperator) -> LogicalOperator {
+    LogicalOperator::Join {
+        left: Box::new(left),
+        right: Box::new(right),
+        join_type: JoinType::Cross,
     }
 }
 
@@ -1260,6 +1317,71 @@ mod tests {
             },
             _ => panic!("Expected Project at top level"),
         }
+    }
+
+    /// `(source, target, direction)` of every expand, innermost first, and the
+    /// joins and filters around them, as one line.
+    fn outline(op: &LogicalOperator) -> String {
+        match op {
+            LogicalOperator::ScanByLabel { variable, .. } => variable.clone(),
+            LogicalOperator::Expand {
+                input,
+                source_variable,
+                target_variable,
+                direction,
+                target_properties,
+                ..
+            } => {
+                assert!(target_properties.is_empty());
+                let arrow = match direction {
+                    RelationshipDirection::Outgoing => "->",
+                    RelationshipDirection::Incoming => "<-",
+                    RelationshipDirection::Undirected => "--",
+                };
+                format!(
+                    "{} | {source_variable}{arrow}{target_variable}",
+                    outline(input)
+                )
+            }
+            LogicalOperator::Join {
+                left,
+                right,
+                join_type: JoinType::Cross,
+            } => format!("({}) x ({})", outline(left), outline(right)),
+            LogicalOperator::Filter { input, .. } => format!("{} | filter", outline(input)),
+            LogicalOperator::Project { input, .. } => outline(input),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_later_path_starts_at_a_node_already_bound() {
+        for (patterns, want) in [
+            // it starts there anyway, or ends there, or passes through
+            ("(a:P)-[:R]->(b:P), (b)-[:R]->(c:P)", "a | a->b | b->c"),
+            ("(a:P)-[:R]->(b:P), (c:P)-[:R]->(b)", "a | a->b | b<-c"),
+            ("(a:P), (:P)<-[:R]-(a)", "a | a->_node_1"),
+            (
+                "(b:P), (a:P)-[:R]->(m:P)-[:R]->(b)-[:R]-(c:P)",
+                "b | b<-m | m<-a | b--c",
+            ),
+            // nothing shared
+            ("(a:P), (c:P)-[:R]->(b:P)", "(a) x (c | c->b)"),
+            ("(a:P), (:P)-[:R]->(b:P)", "(a) x (_node_1 | _node_1->b)"),
+            // a property map on a bound node is a filter, wherever it stands
+            ("(a:P), (a {k: 1})", "a | filter"),
+            ("(a:P), (a {k: 1})-[:R]->(b:P)", "a | filter | a->b"),
+            ("(a:P), (b:P)-[:R]->(a {k: 1})", "a | filter | a<-b"),
+        ] {
+            let ast = parse_cypher_query(&format!("MATCH {patterns} RETURN count(*)")).unwrap();
+            let config = GraphConfig::default();
+            let plan = LogicalPlanner::new(&config).plan(&ast).unwrap();
+            assert_eq!(outline(&plan), want, "{patterns}");
+        }
+        // a repeated node may not change its label, with or without a path
+        let ast = parse_cypher_query("MATCH (a:P) MATCH (a:Q) RETURN count(*)").unwrap();
+        let config = GraphConfig::default();
+        assert!(LogicalPlanner::new(&config).plan(&ast).is_err());
     }
 
     #[test]

@@ -8,8 +8,9 @@
 
 use std::collections::BTreeSet;
 
-use lance_graph_dt64::dr::{LocalMap, MapTable, TileId, Width};
-use lance_graph_xlog::cube::{Atom, BodyRefusal, Cube, PairAnswer, PresenceAtom};
+use lance_graph_dt64::dr::{Axis, LocalMap, MapTable, PairPlane, TileId, Width};
+use lance_graph_dt64::relation::{RelNo, RelationSource};
+use lance_graph_xlog::cube::{Atom, BodyRefusal, Cube, OperandPlane, PairAnswer, PresenceAtom};
 
 const TILE: TileId = 3;
 
@@ -85,7 +86,7 @@ fn a_presence_operand_answers_as_the_relation_it_was_taken_from() {
             let plane = plane_of(&cube, &t, atoms[at].rel);
             let rest: Vec<Atom> = (0..3).filter(|&i| i != at).map(|i| atoms[i]).collect();
             let p = [PresenceAtom {
-                plane: &plane,
+                plane: (&plane).into(),
                 vars: atoms[at].vars,
             }];
             for demand in [[0u8, 1], [0, 2], [1, 2], [2, 0]] {
@@ -140,7 +141,7 @@ fn a_different_plane_changes_the_answer() {
             &t,
             &rest,
             &[PresenceAtom {
-                plane: pl,
+                plane: pl.into(),
                 vars: [0, 1],
             }],
             3,
@@ -171,7 +172,7 @@ fn a_foreign_plane_is_refused() {
     let other = Cube::new(&t_other, &t_other.seal(), TILE, &[&e]).unwrap();
     let foreign = plane_of(&other, &t_other, 0);
     let p = [PresenceAtom {
-        plane: &foreign,
+        plane: (&foreign).into(),
         vars: [0, 1],
     }];
     assert_eq!(
@@ -184,7 +185,7 @@ fn a_foreign_plane_is_refused() {
     let wider = Cube::new(&t2, &t2.seal(), TILE, &[&e]).unwrap();
     let w = plane_of(&wider, &t2, 0);
     let p = [PresenceAtom {
-        plane: &w,
+        plane: (&w).into(),
         vars: [0, 1],
     }];
     assert_eq!(
@@ -195,7 +196,7 @@ fn a_foreign_plane_is_refused() {
     // The cube's own plane is read.
     let own = plane_of(&cube, &t, 0);
     let p = [PresenceAtom {
-        plane: &own,
+        plane: (&own).into(),
         vars: [0, 1],
     }];
     assert!(cube
@@ -287,7 +288,7 @@ fn a_semi_naive_fixpoint_over_presence_equals_the_naive_one() {
         while !delta.is_empty() {
             rounds += 1;
             let p = [PresenceAtom {
-                plane: &delta,
+                plane: (&delta).into(),
                 vars: [0, 1],
             }];
             let mut next = cube
@@ -407,7 +408,7 @@ fn a_plane_from_another_tile_of_the_same_frame_is_refused() {
 
     // Same tile and frame: admitted.
     let p = [PresenceAtom {
-        plane: &own,
+        plane: (&own).into(),
         vars: [0, 1],
     }];
     let ans = ca
@@ -421,7 +422,7 @@ fn a_plane_from_another_tile_of_the_same_frame_is_refused() {
     // Another tile: refused as an operand and at egress.
     let before = ca.stats().operands_prepared;
     let p = [PresenceAtom {
-        plane: &foreign,
+        plane: (&foreign).into(),
         vars: [0, 1],
     }];
     assert_eq!(
@@ -480,7 +481,7 @@ fn foreign_and_stale_frames_are_refused_and_leave_the_destination_unchanged() {
     let fresh = t.seal();
     ca.rebase(&t, &fresh).unwrap();
     let p = [PresenceAtom {
-        plane: &own,
+        plane: (&own).into(),
         vars: [0, 1],
     }];
     assert_eq!(
@@ -495,10 +496,115 @@ fn foreign_and_stale_frames_are_refused_and_leave_the_destination_unchanged() {
     assert_eq!((dst.rows(), dst.pairs()), (current.rows(), current.pairs()));
     // The current plane is read.
     let p = [PresenceAtom {
-        plane: &current,
+        plane: (&current).into(),
         vars: [0, 1],
     }];
     assert!(ca
         .body_pair_over(&t, &rest, &p, 3, &[], &[], [0, 2])
         .is_ok());
+}
+
+/// The plane `cube` keeps for `rel`, lent.
+fn lent(cube: &Cube, rel: u32) -> OperandPlane<'_> {
+    let plane = cube.borrow_relation(RelNo::from(rel)).unwrap();
+    OperandPlane::Lent { plane, tile: TILE }
+}
+
+/// `e0(0, 1), e1(1, 2), e2(0, 2)`, each atom either the relation, its answer
+/// copied, or its plane lent, in every combination.
+/// FAILS IF: a lent plane is read transposed, a copied operand after a lent one
+/// takes the wrong copy, or a lent plane is copied.
+#[test]
+fn a_lent_plane_answers_as_the_relation_and_is_not_copied() {
+    let atoms = [(0, [0, 1]), (1, [1, 2]), (2, [0, 2])].map(|(rel, vars)| Atom { rel, vars });
+    let (mut nonempty, mut asymmetric) = (0, 0);
+    for seed in 0..20 {
+        let mut g = Lcg(seed);
+        let n = 4 + g.next(60);
+        let e = [0; 3].map(|_| pairs(&mut g, n, 3 * n));
+        let t = table(n);
+        let cube = Cube::new(&t, &t.seal(), TILE, &[&e[0], &e[1], &e[2]]).unwrap();
+        let answers = [0, 1, 2].map(|rel| plane_of(&cube, &t, rel));
+        for form in 0..27u32 {
+            let (mut rest, mut over, mut copied) = (Vec::new(), Vec::new(), 0);
+            for (i, a) in atoms.iter().enumerate() {
+                let plane = match form / 3u32.pow(i as u32) % 3 {
+                    0 => {
+                        rest.push(*a);
+                        continue;
+                    }
+                    1 => {
+                        copied += 1;
+                        (&answers[i]).into()
+                    }
+                    _ => lent(&cube, a.rel),
+                };
+                over.push(PresenceAtom {
+                    plane,
+                    vars: a.vars,
+                });
+            }
+            let want = cube.body_pair(&t, &atoms, 3, &[], [2, 0]).unwrap();
+            let before = cube.stats().operands_prepared;
+            let got = cube
+                .body_pair_over(&t, &rest, &over, 3, &[], &[], [2, 0])
+                .unwrap();
+            assert_eq!(got.rows(), want.rows(), "seed {seed} form {form}");
+            assert_eq!(cube.stats().operands_prepared - before, copied);
+            nonempty += usize::from(!want.is_empty());
+        }
+        let back = cube.body_pair(&t, &[atoms[0]], 2, &[], [1, 0]).unwrap();
+        asymmetric += usize::from(back.rows() != answers[0].rows());
+    }
+    assert!(nonempty > 200 && asymmetric > 15, "{nonempty} {asymmetric}");
+}
+
+/// FAILS IF: a lent plane's pair past the cube's positions counts, or a plane
+/// of another tile, frame issue or axis is read as this cube's.
+#[test]
+fn a_lent_plane_is_read_only_within_the_cubes_domain() {
+    let t = table(10);
+    let e: Vec<(u32, u32)> = (0..9).map(|x| (id(x), id(x + 1))).collect();
+    let cube = Cube::new(&t, &t.seal(), TILE, &[&e]).unwrap();
+    let hop = Atom {
+        rel: 0,
+        vars: [0, 1],
+    };
+    // `e(0, 1)` then the lent plane, by its two ends.
+    let two = |plane: &PairPlane, tile| {
+        let p = [PresenceAtom {
+            plane: OperandPlane::Lent { plane, tile },
+            vars: [1, 2],
+        }];
+        cube.body_pair_over(&t, &[hop], &p, 3, &[], &[], [0, 2])
+    };
+    let axis = Axis::new(Width::W256, 1);
+    let built = |frame, src, dst| {
+        let mut plane = PairPlane::new(frame, src, dst);
+        for x in 0..9 {
+            plane.insert(x, x + 1).unwrap();
+        }
+        plane
+    };
+    let mut plane = built(cube.frame(), axis, axis);
+    let want = two(&plane, TILE).unwrap();
+    assert_eq!(want.pairs(), 8);
+    for (x, y) in [(3, 200), (200, 3), (200, 201), (9, 10), (10, 9)] {
+        plane.insert(x, y).unwrap();
+    }
+    assert_eq!(two(&plane, TILE).unwrap().rows(), want.rows());
+
+    let foreign = Err(BodyRefusal::ForeignAnswer);
+    assert_eq!(two(&plane, TILE + 1).map(|a| a.pairs()), foreign);
+    let wide = Axis::new(Width::W256, 2);
+    let narrow = Axis::new(Width::W64, 4);
+    for (src, dst) in [(wide, axis), (axis, wide), (narrow, axis)] {
+        let other = built(cube.frame(), src, dst);
+        assert_eq!(two(&other, TILE).map(|a| a.pairs()), foreign);
+    }
+    // The same map, issued by another table.
+    let elsewhere = table(10);
+    let there = Cube::new(&elsewhere, &elsewhere.seal(), TILE, &[&e]).unwrap();
+    let theirs = there.borrow_relation(RelNo::from(0u32)).unwrap();
+    assert_eq!(two(theirs, TILE).map(|a| a.pairs()), foreign);
 }

@@ -12,7 +12,8 @@
 use std::collections::HashMap;
 
 use lance_graph_cypher_quack::{
-    compile, Answer, Binding, Demand, EdgeTable, Kind, NodeTable, Refusal, TableLanes,
+    compile, Answer, Binding, Compiled, Demand, EdgeTable, Kind, NodeTable, On, Refusal, RunError,
+    TableLanes,
 };
 use lance_graph_mask_risc::LaneRef;
 use lance_graph_quack::Col;
@@ -111,35 +112,46 @@ pub fn binding() -> Binding {
 /// The Cypher → Quack answer.
 pub fn quack(g: &Graph, q: &str) -> Result<(Answer, Demand), Refusal> {
     let mut b = binding();
+    if g.nullable() {
+        b.nodes[0].nullable = vec![Col(0)];
+    }
+    let c = compile(q, &HashMap::new(), &b)?;
+    let a = with_tables(g, |person, knows| run(&c, person, knows, knows)).expect("executes");
+    Ok((a, c.demand))
+}
+
+/// Execute a one-row query with the method its plan names.
+pub fn run(
+    c: &Compiled,
+    person: TableLanes<'_>,
+    first: TableLanes<'_>,
+    second: TableLanes<'_>,
+) -> Result<Answer, RunError> {
+    match c.on {
+        On::Nodes(_) => c.execute(person, None),
+        On::Edges { .. } => c.execute(first, Some(person)),
+        On::TwoHops { .. } => c.execute_two_hops(first, second, person),
+    }
+}
+
+/// `g` as [`binding`] names it: the node table, then the edge table.
+pub fn with_tables<T>(g: &Graph, f: impl FnOnce(TableLanes<'_>, TableLanes<'_>) -> T) -> T {
     let mut present = vec![0u64; g.n().div_ceil(64)];
     for r in (0..g.n()).filter(|&r| !g.missing[r]) {
         present[r / 64] |= 1 << (r % 64);
     }
-    let planes: &[&[u64]] = if g.nullable() {
-        b.nodes[0].nullable = vec![Col(0)];
-        &[&present]
-    } else {
-        &[]
-    };
-    let c = compile(q, &HashMap::new(), &b)?;
-    let person = [LaneRef::I32(&g.age), LaneRef::U32(&g.pid)];
-    let edges = [LaneRef::U32(&g.src), LaneRef::U32(&g.dst)];
-    let p = TableLanes {
+    let planes: &[&[u64]] = if g.nullable() { &[&present] } else { &[] };
+    let person = TableLanes {
         n_rows: g.n(),
-        lanes: &person,
+        lanes: &[LaneRef::I32(&g.age), LaneRef::U32(&g.pid)],
         validity: planes,
     };
-    let e = TableLanes {
+    let knows = TableLanes {
         n_rows: g.src.len(),
-        lanes: &edges,
+        lanes: &[LaneRef::U32(&g.src), LaneRef::U32(&g.dst)],
         validity: &[],
     };
-    let a = match c.on {
-        lance_graph_cypher_quack::On::Nodes(_) => c.execute(p, None),
-        lance_graph_cypher_quack::On::Edges { .. } => c.execute(e, Some(p)),
-    }
-    .expect("executes");
-    Ok((a, c.demand))
+    f(person, knows)
 }
 
 pub fn int(a: Answer) -> Option<i64> {
@@ -158,14 +170,16 @@ pub fn distinct_dst(g: &Graph) -> i64 {
     s.dedup();
     s.len() as i64
 }
-pub fn walks2(g: &Graph) -> i64 {
-    let mut o = vec![0i64; g.n()];
-    let mut i = vec![0i64; g.n()];
-    for (&s, &t) in g.src.iter().zip(&g.dst) {
-        o[s as usize] += 1;
-        i[t as usize] += 1;
-    }
-    (0..g.n()).map(|b| i[b] * o[b]).sum()
+/// Two-hop walks by their definition: every pair of edges that meet. The
+/// code under test multiplies degrees; this must not.
+pub fn walks2(g: &Graph) -> Option<i64> {
+    pairs(g.src.len(), g.src.len(), |i, j| g.dst[i] == g.src[j])
+}
+/// The two-hop walks whose person `end(first edge, second edge)` has an age.
+fn walks2_with_age(g: &Graph, end: impl Fn(usize, usize) -> u32) -> Option<i64> {
+    pairs(g.src.len(), g.src.len(), |i, j| {
+        g.dst[i] == g.src[j] && g.age_of(end(i, j) as usize).is_some()
+    })
 }
 pub fn ages(g: &Graph, f: impl Fn(i32) -> bool) -> Vec<i32> {
     g.age.iter().copied().filter(|&a| f(a)).collect()
@@ -353,6 +367,35 @@ pub fn missing_graphs() -> Vec<(&'static str, Graph)> {
 pub const TWO_HOPS: &str =
     "MATCH (a:Person)-[:KNOWS]->(b:Person)-[:KNOWS]->(c:Person) RETURN count(*)";
 
+/// Two hops: the four arrow pairs, and a count of each node's age.
+pub const TWO_HOP_CASES: &[(&str, Oracle)] = &[
+    (TWO_HOPS, walks2),
+    (
+        "MATCH (a:Person)<-[:KNOWS]-(b:Person)<-[:KNOWS]-(c:Person) RETURN count(*)",
+        walks2,
+    ),
+    (
+        "MATCH (a:Person)-[:KNOWS]->(b:Person)<-[:KNOWS]-(c:Person) RETURN count(*)",
+        |g| pairs(g.src.len(), g.src.len(), |i, j| g.dst[i] == g.dst[j]),
+    ),
+    (
+        "MATCH (a:Person)<-[:KNOWS]-(b:Person)-[:KNOWS]->(c:Person) RETURN count(*)",
+        |g| pairs(g.src.len(), g.src.len(), |i, j| g.src[i] == g.src[j]),
+    ),
+    (
+        "MATCH (a:Person)-[:KNOWS]->(b:Person)-[:KNOWS]->(c:Person) RETURN count(a.age)",
+        |g| walks2_with_age(g, |i, _| g.src[i]),
+    ),
+    (
+        "MATCH (a:Person)-[:KNOWS]->(b:Person)-[:KNOWS]->(c:Person) RETURN count(b.age)",
+        |g| walks2_with_age(g, |i, _| g.dst[i]),
+    ),
+    (
+        "MATCH (a:Person)-[:KNOWS]->(b:Person)-[:KNOWS]->(c:Person) RETURN count(c.age)",
+        |g| walks2_with_age(g, |_, j| g.dst[j]),
+    ),
+];
+
 /// `(query, the column DataFusion wrongly reads, answer)`.
 pub type NodeVariableCase = (&'static str, &'static str, fn(&Graph) -> i64);
 
@@ -367,3 +410,70 @@ pub const NODE_VARIABLE_CASES: &[NodeVariableCase] = &[
         g.n() as i64
     }),
 ];
+
+/// Every pair of an edge and a person, or of two edges, that `keep` admits.
+pub fn pairs(n: usize, m: usize, keep: impl Fn(usize, usize) -> bool) -> Option<i64> {
+    let row = |i: usize| (0..m).filter(|&j| keep(i, j)).count() as i64;
+    Some((0..n).map(row).sum())
+}
+
+/// Later patterns that share, or do not share, a node with what came before.
+/// The planner must join each on the node it shares, and on nothing else.
+/// `false`: this crate refuses the shape, so only DataFusion answers it.
+pub const SHARED_NODE_CASES: &[(&str, Oracle, bool)] = &[
+    // the repeated node carries a property map
+    (
+        "MATCH (a:Person) MATCH (a:Person {age: 50}) RETURN count(*)",
+        |g| Some(ages(g, |a| a == 50).len() as i64),
+        true,
+    ),
+    (
+        "MATCH (a:Person) MATCH (a {age: 50})-[:KNOWS]->(b:Person) RETURN count(*)",
+        |g| Some(ages_at(g, &g.src, 50)),
+        false,
+    ),
+    (
+        "MATCH (b:Person) MATCH (a:Person)-[:KNOWS]->(b {age: 50}) RETURN count(*)",
+        |g| Some(ages_at(g, &g.dst, 50)),
+        false,
+    ),
+    // nothing shared: a cross product
+    (
+        "MATCH (a:Person) MATCH (:Person)-[:KNOWS]->(b:Person) RETURN count(*)",
+        |g| Some(g.n() as i64 * walks1(g)),
+        false,
+    ),
+    (
+        "MATCH (a:Person) MATCH (c:Person)-[:KNOWS]->(b:Person) RETURN count(*)",
+        |g| Some(g.n() as i64 * walks1(g)),
+        false,
+    ),
+    // the shared node ends the path
+    (
+        "MATCH (a:Person) MATCH (:Person)-[:KNOWS]->(a) RETURN count(*)",
+        |g| Some(walks1(g)),
+        true,
+    ),
+    (
+        "MATCH (a:Person) MATCH (c:Person)-[:KNOWS]->(a) RETURN count(*)",
+        |g| Some(walks1(g)),
+        true,
+    ),
+    (
+        "MATCH (a:Person)-[:KNOWS]->(b:Person), (c:Person)-[:KNOWS]->(b) RETURN count(*)",
+        |g| pairs(g.src.len(), g.src.len(), |i, j| g.dst[i] == g.dst[j]),
+        true,
+    ),
+    // the shared node is inside the path
+    (
+        "MATCH (b:Person) MATCH (a:Person)-[:KNOWS]->(b)-[:KNOWS]->(c:Person) RETURN count(*)",
+        |g| pairs(g.src.len(), g.src.len(), |i, j| g.dst[i] == g.src[j]),
+        false,
+    ),
+];
+
+/// The endpoints in `of` whose age is `age`.
+fn ages_at(g: &Graph, of: &[u32], age: i32) -> i64 {
+    let hit = of.iter().filter(|&&r| g.age_of(r as usize) == Some(age));
+    hit.count() as i64
+}

@@ -19,6 +19,7 @@ on:
       # The map log is written through the cycle writer over LanceCycleWriter.
       - crates/lance-graph-supervisor/**
       - crates/lance-graph-planner/**
+      - crates/lance-graph-cypher/**
       - crates/lance-graph/Cargo.toml
       - crates/lance-graph/src/graph/cycle_sink.rs
       - .github/workflows/dt64-map-table-lance.yml

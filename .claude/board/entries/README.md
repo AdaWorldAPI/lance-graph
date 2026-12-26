@@ -25,7 +25,7 @@ index row, (3) no duplicate entry id. Checks 1 and 2 are deliberately
 opposite directions; the stranding this convention prevents shows up in
 exactly one of them, never both.
 
-839 entries, 2026-08-06 .. 2026-12-26.
+840 entries, 2026-08-06 .. 2026-12-26.
 
 | date | entry id | finding | file |
 |---|---|---|---|
@@ -35,6 +35,7 @@ exactly one of them, never both.
 | 2026-12-26 | `onnx-row-folds-and-exact-matmul` |  | [2026-12-26-onnx-row-folds-and-exact-matmul.md](2026-12-26-onnx-row-folds-and-exact-matmul.md) |
 | 2026-12-26 | `onnx-gemm-keeps-every-product-bit` |  | [2026-12-26-onnx-gemm-keeps-every-product-bit.md](2026-12-26-onnx-gemm-keeps-every-product-bit.md) |
 | 2026-12-26 | `onnx-einsum` |  | [2026-12-26-onnx-einsum.md](2026-12-26-onnx-einsum.md) |
+| 2026-12-26 | `D-CDF-2D` |  | [2026-12-26-later-patterns-joined-wrong.md](2026-12-26-later-patterns-joined-wrong.md) |
 | 2026-12-26 | `kaf1-census-rerun-invariant-column` |  | [2026-12-26-kaf1-census-rerun-invariant-column.md](2026-12-26-kaf1-census-rerun-invariant-column.md) |
 | 2026-12-26 | `D-PEARL-LIFECYCLE-2` |  | [2026-12-26-evidence-names-its-relation.md](2026-12-26-evidence-names-its-relation.md) |
 | 2026-12-25 | `D-VCOMP-0` |  | [2026-12-25-virtual-composition-is-the-body-recipe.md](2026-12-25-virtual-composition-is-the-body-recipe.md) |

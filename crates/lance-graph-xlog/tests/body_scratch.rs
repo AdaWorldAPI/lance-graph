@@ -87,7 +87,7 @@ fn same(
     assert_eq!(support, want.support.concat(), "{atoms:?}");
 
     let over = [PresenceAtom {
-        plane: operand,
+        plane: operand.into(),
         vars: [0, 1],
     }];
     let demand = [(*k - 1) as u8, 0];
@@ -237,7 +237,7 @@ fn a_buffer_that_does_not_fit_is_refused_by_name() {
     let mut out = c.pair_buffer().unwrap();
     let operand = out.clone();
     let over = [PresenceAtom {
-        plane: &operand,
+        plane: (&operand).into(),
         vars: [0, 1],
     }];
     let refused = c.body_pair_into(

@@ -44,6 +44,9 @@ impl PlanStrategy for GremlinParse {
     }
 
     fn affinity(&self, context: &PlanContext) -> f32 {
+        if super::cypher_features::is_cypher(&context.query) {
+            return 0.0; // its keywords may appear in a Cypher string
+        }
         let q = &context.query;
         // Gremlin always starts with g. or contains TinkerPop method chains
         if q.trim_start().starts_with("g.") {

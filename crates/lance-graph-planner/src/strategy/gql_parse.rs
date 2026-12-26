@@ -27,6 +27,7 @@
 //! | `ORDER BY .. LIMIT`               | OrderBy + Limit                          |
 //! | `INSERT (n:Person {name: "Jan"})` | CreateNode                               |
 
+use super::cypher_features::{detect, is_cypher};
 use crate::ir::{Arena, LogicalOp};
 use crate::traits::*;
 use crate::PlanError;
@@ -43,6 +44,9 @@ impl PlanStrategy for GqlParse {
     }
 
     fn affinity(&self, context: &PlanContext) -> f32 {
+        if is_cypher(&context.query) {
+            return 0.0;
+        }
         let q = context.query.to_uppercase();
         // GQL-specific keywords that distinguish from plain Cypher
         let gql_signals = [
@@ -68,9 +72,8 @@ impl PlanStrategy for GqlParse {
         if gql_score > 0.0 {
             (0.7 + gql_score).min(0.98)
         } else if q.contains("MATCH") && q.contains("RETURN") {
-            // Could be Cypher or GQL — we score slightly below CypherParse
-            // so Cypher wins for plain queries. If GQL-specific syntax is
-            // present above, we score higher.
+            // Not Cypher the shared parser reads, and no GQL-specific
+            // syntax: a second opinion on the keywords.
             0.4
         } else {
             0.0
@@ -82,6 +85,10 @@ impl PlanStrategy for GqlParse {
         mut input: PlanInput,
         _arena: &mut Arena<LogicalOp>,
     ) -> Result<PlanInput, PlanError> {
+        if is_cypher(&input.context.query) {
+            input.context.features = detect(&input.context.query);
+            return Ok(input);
+        }
         let q = input.context.query.to_uppercase();
 
         // ── Core pattern detection (shared with Cypher) ──

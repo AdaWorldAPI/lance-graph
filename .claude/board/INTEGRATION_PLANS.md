@@ -1,3 +1,8 @@
+## 2026-12-26 — Cypher planning without DataFusion, step 2: the real parser, two-hop counts, rows → `.claude/plans/cypher-df-free-planning-step2-v1.md`
+
+**Status:** IMPLEMENTED (D-CDF-2A..2D) after `/5plus3`. The planner reads query features from the shared parser's syntax tree; `lance-graph-cypher-quack` answers two-hop counts and rows of one population; later patterns join on the node they share. Steps 3 (filters on joined tables, top-k) and 4 (64-bit integers, dates) are separate PRs.
+**Confidence:** against nested-loop oracles and DataFusion on every fixture; 30 of 30 disable runs red; no timing claimed.
+
 ## 2026-12-26 — XLOG from GPU to CPU for every crate, then its place in the shared loop → `.claude/plans/xlog-cpu-endgame-v1.md`, `.claude/plans/xlog-cpu-endgame-cards-v1.md`, `.claude/plans/xlog-holy-grail-stage-v1.md`
 
 **Status:** PLAN / DOCS ONLY (D-XCPU-0A..14C, D-XHG-0..7). Extends `xlog-register-shape-v1.md` W4–W6. Master plan: definition of done, laws, the unattended loop with what an agent decides alone and where it stops, tolerances, oracles, order, phase gates. Cards: one per slice with today / steps / oracle / gate / disable runs. Third file: what XLOG adds to EXO-584..587, and which Nucleoid ideas are taken. Open for the owner: merge authority, the `ENGINEERING.md` wording, and whether trained models run on CPU.

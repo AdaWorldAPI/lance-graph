@@ -1,3 +1,18 @@
+## D-CDF: Cypher planning without DataFusion (2026-12-26)
+
+Plan: `.claude/plans/cypher-df-free-planning-step2-v1.md`. Step 1 (the front end is `lance-graph-cypher`) merged as #2497.
+
+| D-id | Deliverable | Status |
+|---|---|---|
+| D-CDF-2A | Planner query features from the syntax tree; one parser per Cypher text | In PR |
+| D-CDF-2B | Two-hop `count` as `Σ_b in(b)·out(b)` over two edge tables | In PR |
+| D-CDF-2C | Rows of one population: a kept mask and where the columns live | In PR |
+| D-CDF-2D | A later pattern joins on the node it shares (wrong answers on DataFusion too) | In PR |
+| D-CDF-3 | Filters on joined tables, then top-k | Queued |
+| D-CDF-4 | 64-bit integers, dates | Queued |
+
+OPEN: the largest node table for which two count sinks are the right carrier (capstone point 8); `WITH b MATCH (b)…` does not plan.
+
 ## D-XCPU / D-XHG: XLOG from GPU to CPU, then the shared loop (2026-12-26)
 
 Plans: `.claude/plans/xlog-cpu-endgame-v1.md` (rules, order), `xlog-cpu-endgame-cards-v1.md` (cards), `xlog-holy-grail-stage-v1.md`. Linear: EXO-377, EXO-584..587.
@@ -20,7 +35,7 @@ Plans: `.claude/plans/xlog-cpu-endgame-v1.md` (rules, order), `xlog-cpu-endgame-
 | D-XCPU-1B | A body's count grouped by one variable: `Cube::body_group_counts_into`, 0 allocations. The loop is shared with `body_pair`; variables the group has no part in are counted once, not once per position (an edge beside an unconnected triangle: 4.2 ms to 29 µs) | Merged |
 | D-XCPU-1D | A guard beside a set on the free column is answered; `PreparedRefusal::GuardWithFreeRestrict` is gone. A guard depends only on a row's pair, so it is one mask over the free positions per join position, ANDed with the set into the count planes: no gather, no row mask, and a changed relation keeps its lanes unfolded | Merged |
 | D-XCPU-1C | A body's count grouped by two variables, a group and a value: `Cube::body_group_pair_counts` hands each pair and its count to the caller, 0 allocations. `sum`, `min` and `max` are the caller's fold, since the cube holds positions, not values. A part joined through one variable is counted as bit planes there, so its bindings are never visited. One tile of 256, 8,000 pairs: a chain of 4 variables in 0.84 ms, about 13 ns per pair of positions; the other shapes are below 0.43 ms | In PR |
-| D-XCPU-1F | Cube terminals: a lent plane as operand | Queued |
+| D-XCPU-1F | A body operand may be a lent pair plane, read in place: `OperandPlane::Lent`. A plane records its frame but not its tile, so the lender names it. Answers are still copied, since they hold one direction. `PresenceAtom.plane` is now an enum; `xlog-cube` converts with `.into()` | In PR |
 | D-XCPU-2A..2I | Admission in `xlog-cube`: small arities, wide atoms, negation, aggregates, typed filters, `is`; recursion without row sets | Queued |
 | D-XCPU-3A..3C | Typed host intake, CPU `run`, example parity | Queued |
 | D-XCPU-4A..4D | More than 256 ids: bodies, recursion, packed egress, wide recursion | Queued |

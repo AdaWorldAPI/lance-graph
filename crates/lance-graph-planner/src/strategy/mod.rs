@@ -23,6 +23,7 @@
 pub mod arena_ir;
 pub mod chat_bundle;
 pub mod collapse_gate;
+pub mod cypher_features;
 pub mod cypher_parse;
 pub mod dp_join;
 pub mod extension;
@@ -46,7 +47,7 @@ use crate::traits::PlanStrategy;
 /// Parse strategies are all registered — the affinity system ensures only
 /// the correct parser fires for each query language. For example:
 /// - `g.V().hasLabel(...)` → GremlinParse scores 0.95, others score 0.0
-/// - `MATCH (n) RETURN n` → CypherParse scores 0.95, GqlParse scores 0.4
+/// - `MATCH (n) RETURN n` → CypherParse scores 0.95, others score 0.0
 /// - `SELECT ?s WHERE { ... }` → SparqlParse scores 0.95, others score 0.0
 /// - `MATCH ANY SHORTEST ...` → GqlParse scores 0.9, CypherParse scores 0.95 (both run)
 pub fn default_strategies() -> Vec<Box<dyn PlanStrategy>> {

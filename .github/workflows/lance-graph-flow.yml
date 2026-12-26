@@ -20,6 +20,7 @@ on:
       - crates/lance-graph-mask-risc/**
       - crates/lance-graph-relalg/**
       - crates/lance-graph-planner/**
+      - crates/lance-graph-cypher/**
       - crates/lance-graph-supervisor/**
       - crates/lance-graph-flow/**
       - .github/workflows/lance-graph-flow.yml
