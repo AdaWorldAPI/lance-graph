@@ -78,7 +78,8 @@ lance-namespace = "15.*"
 # (two majors), axum-core x2, matchit x2, tower-http, serde_path_to_error,
 # httpdate.
 lancedb = { workspace = true, optional = true, features = ["remote"] }
-nom = "7.1"
+# Cypher parser, semantic analysis and logical plan, shared with the Quack path.
+lance-graph-cypher = { path = "../lance-graph-cypher" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Boot config ONLY (`soa_config`): the `.config/<repo>/config.yaml` a deployment

@@ -8,7 +8,7 @@
 //!
 //! Logical plans describe WHAT operations to perform, not HOW to perform them.
 
-use crate::error::{GraphError, Result};
+use crate::error::{CypherError as GraphError, Result};
 use crate::{ast::*, GraphConfig};
 use serde::{Deserialize, Serialize};
 use snafu::Location;

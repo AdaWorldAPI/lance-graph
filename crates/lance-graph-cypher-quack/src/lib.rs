@@ -3,12 +3,12 @@
 //!
 //! ```text
 //! Cypher text
-//!   │ lance_graph::parser::parse_cypher_query           (upstream, read-only)
-//!   │ lance_graph::semantic::SemanticAnalyzer::analyze  ($params substituted)
-//!   │ lance_graph::logical_plan::LogicalPlanner::plan   → bound LogicalOperator
-//!   │ demand::classify                                  → which carrier
-//!   │ lower_plan                    (this crate)        → quack::Query   (names → Col here, once)
-//!   │ lance_graph_quack::lower                          → mask_risc::Program
+//!   │ lance_graph_cypher::parser::parse_cypher_query
+//!   │ lance_graph_cypher::semantic::SemanticAnalyzer::analyze  ($params substituted)
+//!   │ lance_graph_cypher::logical_plan::LogicalPlanner::plan   → bound LogicalOperator
+//!   │ demand::classify                                         → which carrier
+//!   │ lower_plan                    (this crate)               → quack::Query   (names → Col here, once)
+//!   │ lance_graph_quack::lower                                 → mask_risc::Program
 //!   ▼
 //! Compiled::execute  (mask_risc::execute_into over borrowed lanes)  → Answer
 //! ```
@@ -19,9 +19,10 @@
 //! - `SemanticAnalyzer` already validates variables and substitutes
 //!   parameters, and `LogicalPlanner` already normalises patterns into
 //!   `ScanByLabel` / `Filter` / `Expand` / `Project`. Lowering from the AST
-//!   would repeat that binding; this crate binds only what the upstream
-//!   stages do not: names to lanes ([`Binding`]).
-//! - It edits no upstream-owned file (`cypher-mask-lowering-v2` §2).
+//!   would repeat that binding; this crate binds only what those stages do
+//!   not: names to lanes ([`Binding`]).
+//! - Those stages are `lance-graph-cypher`, which builds no engine, so
+//!   neither does this crate (`tests/no_engine.rs`).
 //!
 //! # What lowers today (every other shape is a typed [`Refusal`])
 //!
@@ -59,14 +60,14 @@ pub mod demand;
 
 use std::collections::HashMap;
 
-use lance_graph::ast::{
+use lance_graph_cypher::ast::{
     BooleanExpression, ComparisonOperator, PropertyRef, PropertyValue, RelationshipDirection,
     ValueExpression,
 };
-use lance_graph::config::GraphConfig;
-use lance_graph::logical_plan::{LogicalOperator, LogicalPlanner, ProjectionItem};
-use lance_graph::parser::parse_cypher_query;
-use lance_graph::semantic::SemanticAnalyzer;
+use lance_graph_cypher::config::GraphConfig;
+use lance_graph_cypher::logical_plan::{LogicalOperator, LogicalPlanner, ProjectionItem};
+use lance_graph_cypher::parser::parse_cypher_query;
+use lance_graph_cypher::semantic::SemanticAnalyzer;
 use lance_graph_mask_risc::{
     execute_into, words_for, ExecError, Foreign, ForeignPlane, LaneRef, Out, Planes, Program,
     Scratch, Value,
