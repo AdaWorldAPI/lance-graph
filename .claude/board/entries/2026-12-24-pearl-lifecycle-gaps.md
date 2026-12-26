@@ -23,3 +23,4 @@ Eight deliberate breaks of `pearl.rs`, each red in the expected tests. The alter
 - Who lowers topology, and from which signal. The signal exists; no writer uses it.
   - ⊘ 2026-12-26: answered by `pearl::dehydrate`, from the sealed chain (`2026-12-26-pearl-dehydrate.md`).
 - Whether evidence should carry its relation, or the caller proves the match.
+  - ⊘ 2026-12-26: evidence can carry it, `CertificationModel::about`; it is not mandatory yet (`2026-12-26-evidence-names-its-relation.md`).

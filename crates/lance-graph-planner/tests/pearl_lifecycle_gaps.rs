@@ -316,17 +316,50 @@ fn a_certificate_falls_with_its_own_evidence() {
     assert_eq!(retried(&unrelated), (C::Causes, C::Causes));
 }
 
-/// OPEN GAP: evidence carries no relation. The trial of `A -> Y` certifies any
-/// edge it is offered to, here `B -> A`. `Reading` checks the class and the
-/// rail, which these two share. `AuditedRelation` has an identity for a
-/// relation and its receipts; `CertificationModel` has none.
+/// The trial of `A -> Y` says what it is about. Offered to `B -> A` it neither
+/// certifies it nor takes away a certificate that edge already has.
 ///
-/// FAILS IF: evidence is bound to its relation (then the gap is closed), or a
-/// class without a declared reading is certified.
+/// FAILS IF: evidence moves a relation it is not about, or no longer moves its
+/// own.
 #[test]
-fn open_gap_a_trial_certifies_a_relation_it_never_tested() {
+fn a_trial_speaks_only_for_the_relation_it_tested() {
+    let d = declarations();
+    let mut model = evidence(&[]);
+    let own = edge(A, Y, CausalMask::PO, T::Direct, C::Open);
+    model.about = Some(reading(&d).relation(own));
+    let measured =
+        |model: &CertificationModel, e| reason(e, &Evidence { model, chain: None }, Edit::None);
+    let raise = |e| state(revise(&measured(&model, e), reading(&d)).unwrap()).1;
+    assert_eq!(raise(own), C::Causes);
+    assert_eq!(
+        raise(edge(B, A, CausalMask::PO, T::Direct, C::Open)),
+        C::Open
+    );
+
+    let mut refuted = model.clone();
+    refuted.assigned = refuted.trial & !refuted.assigned;
+    let lower = |e| state(retract(&measured(&refuted, e), reading(&d)).unwrap()).1;
+    assert_eq!(
+        lower(edge(A, Y, CausalMask::PO, T::Direct, C::Causes)),
+        C::Open
+    );
+    assert_eq!(
+        lower(edge(B, A, CausalMask::PO, T::Direct, C::Causes)),
+        C::Causes
+    );
+}
+
+/// OPEN GAP, smaller than it was: evidence that does not say what it is about
+/// still certifies any edge it is offered to, here `B -> A`. It stays accepted
+/// because callers outside this repository build evidence without a relation.
+///
+/// FAILS IF: evidence without a relation is refused (then the gap is closed),
+/// or a class without a declared reading is certified.
+#[test]
+fn open_gap_evidence_without_a_relation_certifies_any() {
     let d = declarations();
     let model = evidence(&[]);
+    assert_eq!(model.about, None);
     let ev = Evidence {
         model: &model,
         chain: None,
