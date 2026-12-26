@@ -35,13 +35,13 @@ def build(variant="base"):
     X: int32[N] (symbolic N), F: float[2,3]; T, Z, axes, B are initializers.
     B broadcasts [3] against [2,3]: the shape constraint the admission checks."""
     t_val, z_val, b = 0, 0, np.array([0.5, -2.0, 4.0], np.float32)
-    abs_op, domain, opset = "Abs", "", OPSET
+    abs_op, attrs, domain, opset = "Abs", {}, "", OPSET
     if variant == "neg_shape":
         b = np.array([0.5, -2.0, 4.0, 1.0], np.float32)  # [4] vs [2,3]: not broadcastable
     if variant == "neg_where_nonzero":
         z_val = 1  # ReduceSum(Where(c, X, 1)) is not a masked sum of X
     if variant == "neg_unsupported":
-        abs_op = "Acosh"  # no admitted native method
+        abs_op, attrs = "MeanVarianceNormalization", {"axes": [0, 1]}  # no admitted native method
     if variant == "erf":
         abs_op = "Erf"  # admitted: ndarray::hpc::vml::vserf (Bounded)
     if variant == "neg_domain":
@@ -62,7 +62,7 @@ def build(variant="base"):
         h.make_node("ReduceSum", ["W", "axes"], ["S"], name="n_reducesum", keepdims=0),
         h.make_node("Add", ["F", "B"], ["G"], name="n_add"),
         h.make_node("Mul", ["G", "F"], ["H"], name="n_mul"),
-        h.make_node(abs_op, ["H"], ["A"], name="n_abs", domain=domain if abs_op == "Abs" else ""),
+        h.make_node(abs_op, ["H"], ["A"], name="n_abs", domain=domain if abs_op == "Abs" else "", **attrs),
         h.make_node("Sqrt", ["A"], ["Y"], name="n_sqrt"),
         h.make_node("Div", ["Y", "B"], ["Q"], name="n_div"),
     ]
