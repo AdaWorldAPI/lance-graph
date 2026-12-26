@@ -174,3 +174,57 @@ fn a_body_over_lent_buffers_allocates_nothing() {
         }
     }
 }
+
+/// FAILS IF: a join terminal, a semijoin on either column of a side, a column
+/// count or a closure over lent buffers allocates on a second call.
+#[test]
+fn joins_and_semijoins_over_lent_buffers_allocate_nothing() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let n = 60u32;
+    let ids: Vec<u64> = (0..u64::from(n)).collect();
+    let mut t = MapTable::new(1, 1);
+    t.advance(
+        1,
+        1,
+        vec![(0, Some(LocalMap::prepare(Width::W256, &ids).unwrap()))],
+    );
+    // Every pair twice, so a count differs from a presence.
+    let e1: Vec<(u32, u32)> = (0..2 * n).map(|x| (x % n, (x + 1) % n)).collect();
+    let mut cube = Cube::new(&t, &t.seal(), 0, &[&e1, &e1]).unwrap();
+    let low = cube.add_set(&t, &(0..20).collect::<Vec<_>>()).unwrap();
+    let (a, b) = (cube.scan(0).unwrap(), cube.scan(1).unwrap());
+    let plain = cube.join(a, 1, b, 0).unwrap();
+    // Left: semijoin on the free column; right: on the join column; and a
+    // bound side restricted on the column it is bound at.
+    let free = cube.restrict(a, 0, low).unwrap();
+    let on_join = cube.restrict(b, 0, low).unwrap();
+    let semi = cube.join(free, 1, on_join, 0).unwrap();
+    let bound = cube.bind(&t, a, 0, 3).unwrap();
+    let bound = cube.restrict(bound, 0, low).unwrap();
+    let one = cube.join(bound, 1, b, 0).unwrap();
+
+    let mut scratch = cube.join_scratch();
+    let (mut mask, mut counts, mut rows) = ([0u64; 1], [0i64; 60], [0u64; 60]);
+    let mut per_call = [u64::MAX; 2];
+    for calls in &mut per_call {
+        let before = ALLOCS.load(Relaxed);
+        for (join, positions, total) in [(plain, 60, 240), (semi, 19, 76), (one, 1, 4)] {
+            cube.support_into(&t, join, &mut scratch, &mut mask)
+                .unwrap();
+            assert_eq!(mask[0].count_ones(), positions);
+            cube.bag_count_into(&t, join, &mut scratch, &mut counts)
+                .unwrap();
+            assert_eq!(counts.iter().sum::<i64>(), total);
+            assert_eq!(
+                cube.join_size_with(&t, join, &mut scratch),
+                Ok(i128::from(total))
+            );
+        }
+        cube.column_counts_into(&t, free, 1, &mut counts).unwrap();
+        assert_eq!(counts.iter().sum::<i64>(), 40);
+        cube.closure_into(&t, 0, &mut rows).unwrap();
+        assert!(rows.iter().all(|&r| r == (1 << 60) - 1), "one cycle");
+        *calls = ALLOCS.load(Relaxed) - before;
+    }
+    assert_eq!(per_call[1], 0);
+}

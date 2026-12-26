@@ -352,6 +352,13 @@ pub enum CubeRefusal {
     /// spans several; use [`Cube::closure_wide`] or read the lanes by
     /// coordinate.
     Tiled,
+    /// A buffer the caller lent does not fit: `part` holds `have` elements
+    /// and `need` are required. Nothing is grown.
+    BufferSize {
+        part: &'static str,
+        need: usize,
+        have: usize,
+    },
     /// A count total ([`Cube::join_size`], [`Cube::self_join_size`]) does
     /// not fit in `i128`.
     SumOverflow,
@@ -483,6 +490,52 @@ pub struct CubeStats {
     pub operands_prepared: u64,
     /// Words written preparing those operands (forward plus transposed).
     pub operand_words: u64,
+}
+
+/// What a join terminal writes besides its answer: one lane per side.
+/// Reserved once by [`Cube::join_scratch`] and lent to any number of calls;
+/// a call overwrites what it reads.
+pub struct JoinScratch {
+    /// One count per position and side.
+    counts: Vec<i64>,
+    /// One bit per position and side.
+    masks: Vec<u64>,
+}
+
+impl JoinScratch {
+    /// Bytes a call may write here.
+    pub fn bytes(&self) -> usize {
+        std::mem::size_of_val(self.counts.as_slice()) + std::mem::size_of_val(self.masks.as_slice())
+    }
+
+    /// Both sides' lanes for `n` positions.
+    fn sides<'a, T>(
+        buf: &'a mut [T],
+        part: &'static str,
+        n: usize,
+    ) -> Result<[&'a mut [T]; 2], CubeRefusal> {
+        let have = buf.len();
+        let both = buf.get_mut(..2 * n).ok_or(CubeRefusal::BufferSize {
+            part,
+            need: 2 * n,
+            have,
+        })?;
+        let (a, b) = both.split_at_mut(n);
+        Ok([a, b])
+    }
+}
+
+/// Refuses an answer buffer that is not exactly `need` long.
+fn check_out<T>(out: &[T], need: usize) -> Result<(), CubeRefusal> {
+    if out.len() == need {
+        Ok(())
+    } else {
+        Err(CubeRefusal::BufferSize {
+            part: "out",
+            need,
+            have: out.len(),
+        })
+    }
 }
 
 /// `edge⁺` as one row mask per local position: bit `y` of row `x` is set
@@ -1253,29 +1306,59 @@ impl Cube {
         }
     }
 
-    /// The join coordinates a side reaches. Unrestricted: one `ScatterOrU32`
-    /// program. Restricted: the coordinates whose restricted count is not 0.
-    fn reached(&self, side: Side, join_col: u8) -> Result<Vec<u64>, CubeRefusal> {
-        if side.only == [None, None] {
-            return self.program_reached(side, join_col);
+    /// The join coordinates a side reaches, into `out`, one bit per position.
+    ///
+    /// Unrestricted on its free column: one `ScatterOrU32` program, masked by
+    /// the join column's set. Restricted there it is a semijoin of the pair
+    /// plane with the set: the OR of the rows at the free positions in the
+    /// set. Only presence is asked, so no multiplicity is counted, and the
+    /// set is read at the loop's own coordinate.
+    fn reached_into(&self, side: Side, join_col: u8, out: &mut [u64]) -> Result<(), CubeRefusal> {
+        let free = 1 - usize::from(join_col);
+        let masks = self.only_masks(side)?;
+        if let Some(s_free) = masks[free] {
+            out.fill(0);
+            let plane = self.plane(side.rel)?;
+            let dir = if free == 0 {
+                PairDir::Forward
+            } else {
+                PairDir::Backward
+            };
+            let rows = plane
+                .rows(&self.frame, dir)
+                .map_err(|_| CubeRefusal::ForeignView)?;
+            let (w, words) = (plane.words_per_row(dir), out.len());
+            let mut take = |f: usize| mask_or_assign(out, &rows[f * w..f * w + words]);
+            match side.bound {
+                Some((_, None)) => {}
+                Some((_, Some(v))) => {
+                    if has_bit(s_free, v as usize) {
+                        take(v as usize);
+                    }
+                }
+                None => {
+                    for (wi, &word) in s_free.iter().enumerate() {
+                        let mut bits = word;
+                        while bits != 0 {
+                            take(wi * 64 + bits.trailing_zeros() as usize);
+                            bits &= bits - 1;
+                        }
+                    }
+                }
+            }
+        } else {
+            self.program_reached_into(side, join_col, out)?;
         }
-        let counts = self.degrees(side, join_col)?;
-        let mut words = vec![0u64; self.n.div_ceil(64)];
-        for (p, &c) in counts.iter().enumerate() {
-            if c != 0 {
-                words[p / 64] |= 1 << (p % 64);
+        if let Some(m) = masks[usize::from(join_col)] {
+            // A set stored before the map grew is shorter: the rest is empty.
+            for (i, o) in out.iter_mut().enumerate() {
+                *o &= m.get(i).copied().unwrap_or(0);
             }
         }
-        Ok(words)
+        Ok(())
     }
 
-    fn program_reached(&self, side: Side, join_col: u8) -> Result<Vec<u64>, CubeRefusal> {
-        let mut words = vec![0u64; self.n.div_ceil(64)];
-        self.program_reached_into(side, join_col, &mut words)?;
-        Ok(words)
-    }
-
-    /// [`Cube::program_reached`] over `out`, one bit per position.
+    /// The join coordinates of a side's own rows: one `ScatterOrU32` program.
     fn program_reached_into(
         &self,
         side: Side,
@@ -1310,36 +1393,40 @@ impl Cube {
     /// - free column: `c(p) = [p ∈ S_join] · Σ_f M(p, f) · [f ∈ S_free]`
     ///   over the relation's multiplicities `M` at the law address, so a
     ///   pair held twice counts twice.
-    fn degrees(&self, side: Side, join_col: u8) -> Result<Vec<i64>, CubeRefusal> {
+    fn degrees_into(&self, side: Side, join_col: u8, out: &mut [i64]) -> Result<(), CubeRefusal> {
         let free = 1 - join_col as usize;
         let masks = self.only_masks(side)?;
         let s_join = masks[join_col as usize];
         if masks[free].is_none() {
-            let mut counts = self.program_degrees(side, join_col)?;
+            self.program_degrees_into(side, join_col, None, out)?;
             if let Some(m) = s_join {
-                for (p, c) in counts.iter_mut().enumerate() {
-                    if !has_bit(m, p) {
-                        *c = 0;
-                    }
-                }
+                keep_at(m, out);
             }
-            return Ok(counts);
+            return Ok(());
         }
-        self.restricted_degrees(side, join_col, s_join, masks[free])
+        self.restricted_degrees_into(side, join_col, s_join, masks[free], out)
     }
 
-    /// The free-column form of [`Cube::degrees`].
-    fn restricted_degrees(
+    /// [`Cube::degrees_into`] in a lane of its own.
+    fn degrees(&self, side: Side, join_col: u8) -> Result<Vec<i64>, CubeRefusal> {
+        let mut out = vec![0i64; self.n];
+        self.degrees_into(side, join_col, &mut out)?;
+        Ok(out)
+    }
+
+    /// The free-column form of [`Cube::degrees_into`].
+    fn restricted_degrees_into(
         &self,
         side: Side,
         join_col: u8,
         s_join: Option<&[u64]>,
         s_free: Option<&[u64]>,
-    ) -> Result<Vec<i64>, CubeRefusal> {
+        out: &mut [i64],
+    ) -> Result<(), CubeRefusal> {
         let n = self.n;
-        let mut counts = vec![0i64; n];
+        out.fill(0);
         let free_values: std::ops::Range<usize> = match side.bound {
-            Some((_, None)) => return Ok(counts),
+            Some((_, None)) => return Ok(()),
             Some((_, Some(v))) => v as usize..v as usize + 1,
             None => 0..n,
         };
@@ -1352,7 +1439,7 @@ impl Cube {
             }
         };
         let admitted = |mask: Option<&[u64]>, x: usize| mask.is_none_or(|m| has_bit(m, x));
-        for (p, c) in counts.iter_mut().enumerate() {
+        for (p, c) in out.iter_mut().enumerate() {
             if !admitted(s_join, p) {
                 continue;
             }
@@ -1362,7 +1449,7 @@ impl Cube {
                 .map(|f| m[at(p, f)])
                 .sum();
         }
-        Ok(counts)
+        Ok(())
     }
 
     /// Relation `rel`'s multiplicities at the law address `x · n + y`; see
@@ -1391,23 +1478,21 @@ impl Cube {
         }))
     }
 
-    fn program_degrees(&self, side: Side, join_col: u8) -> Result<Vec<i64>, CubeRefusal> {
-        self.program_degrees_under(side, join_col, None)
-    }
-
-    /// [`Cube::program_degrees`] with an optional row guard conjoined into
-    /// the same program: the guard removes whole rows before they are
-    /// counted, so a surviving duplicate row still counts once per row.
-    fn program_degrees_under(
+    /// Rows per join coordinate of a side's own rows: one `GroupReduce
+    /// Count` program, with an optional row guard conjoined into it. The
+    /// guard removes whole rows before they are counted, so a surviving
+    /// duplicate row still counts once per row.
+    fn program_degrees_into(
         &self,
         side: Side,
         join_col: u8,
         guard: Option<&Filter>,
-    ) -> Result<Vec<i64>, CubeRefusal> {
-        let mut counts = vec![0i64; self.n];
+        out: &mut [i64],
+    ) -> Result<(), CubeRefusal> {
+        out.fill(0);
         // An empty domain has nothing to count; mask-risc refuses an empty sink.
         if self.n == 0 {
-            return Ok(counts);
+            return Ok(());
         }
         if let Some(own) = Self::filter(side) {
             let filter = match guard {
@@ -1421,34 +1506,82 @@ impl Cube {
                     agg: GroupAgg::Count,
                 },
             };
-            self.run(side, &q, Out::I64(&mut counts))?;
+            self.run(side, &q, Out::I64(out))?;
         }
-        Ok(counts)
+        Ok(())
     }
 
     /// The join values with a partner on both sides: one bit per local
     /// position of the shared map.
     pub fn support(&self, table: &MapTable, join: View) -> Result<Vec<u64>, CubeRefusal> {
+        let mut out = vec![0u64; self.n.div_ceil(64)];
+        self.support_into(table, join, &mut self.join_scratch(), &mut out)?;
+        Ok(out)
+    }
+
+    /// The buffers the join terminals write over this cube.
+    pub fn join_scratch(&self) -> JoinScratch {
+        JoinScratch {
+            counts: vec![0; 2 * self.n],
+            masks: vec![0; 2 * self.n.div_ceil(64)],
+        }
+    }
+
+    /// [`Cube::support`] into `out`, one bit per position. Allocates nothing
+    /// once the lanes and planes it reads exist.
+    ///
+    /// # Errors
+    ///
+    /// As [`Cube::support`]; [`CubeRefusal::BufferSize`] when `scratch` is of
+    /// a smaller cube or `out` is not exactly this cube's length.
+    pub fn support_into(
+        &self,
+        table: &MapTable,
+        join: View,
+        scratch: &mut JoinScratch,
+        out: &mut [u64],
+    ) -> Result<(), CubeRefusal> {
         let ((l, lc), (r, rc)) = self.sides(join)?;
         self.check_frame(table)?;
-        let a = self.reached(l, lc)?;
-        let b = self.reached(r, rc)?;
-        let mut out = vec![0u64; a.len()];
-        mask_and(&a, &b, &mut out);
-        Ok(out)
+        let words = self.n.div_ceil(64);
+        check_out(out, words)?;
+        let [a, b] = JoinScratch::sides(&mut scratch.masks, "masks", words)?;
+        self.reached_into(l, lc, a)?;
+        self.reached_into(r, rc, b)?;
+        mask_and(a, b, out);
+        Ok(())
     }
 
     /// Derivations per join value: one per pair of matching rows, as XLOG's
     /// `count` counts body bindings. A count past `i64` is refused.
     pub fn bag_count(&self, table: &MapTable, join: View) -> Result<Vec<i64>, CubeRefusal> {
+        let mut out = vec![0i64; self.n];
+        self.bag_count_into(table, join, &mut self.join_scratch(), &mut out)?;
+        Ok(out)
+    }
+
+    /// [`Cube::bag_count`] into `out`, one count per position. Allocates
+    /// nothing once the lanes it reads exist.
+    ///
+    /// # Errors
+    ///
+    /// As [`Cube::bag_count`]; [`CubeRefusal::BufferSize`] as
+    /// [`Cube::support_into`].
+    pub fn bag_count_into(
+        &self,
+        table: &MapTable,
+        join: View,
+        scratch: &mut JoinScratch,
+        out: &mut [i64],
+    ) -> Result<(), CubeRefusal> {
         let ((l, lc), (r, rc)) = self.sides(join)?;
         self.check_frame(table)?;
-        let a = self.degrees(l, lc)?;
-        let b = self.degrees(r, rc)?;
-        let mut out = vec![0i64; self.n];
-        checked_binary_i64(I64Op::Mul, &a, &b, &mut out)
-            .map_err(|e| CubeRefusal::Native(NativeRefusal::Count(e)))?;
-        Ok(out)
+        check_out(out, self.n)?;
+        let [a, b] = JoinScratch::sides(&mut scratch.counts, "counts", self.n)?;
+        self.degrees_into(l, lc, a)?;
+        self.degrees_into(r, rc, b)?;
+        checked_binary_i64(I64Op::Mul, a, b, out)
+            .map_err(|e| CubeRefusal::Native(NativeRefusal::Count(e)))
     }
 
     /// Rows per coordinate of column `col` of one side: how often each
@@ -1466,10 +1599,30 @@ impl Cube {
         side: View,
         col: u8,
     ) -> Result<Vec<i64>, CubeRefusal> {
+        let mut out = vec![0i64; self.n];
+        self.column_counts_into(table, side, col, &mut out)?;
+        Ok(out)
+    }
+
+    /// [`Cube::column_counts`] into `out`, one count per position. Allocates
+    /// nothing once the lanes it reads exist.
+    ///
+    /// # Errors
+    ///
+    /// As [`Cube::column_counts`]; [`CubeRefusal::BufferSize`] when `out` is
+    /// not exactly one count per position.
+    pub fn column_counts_into(
+        &self,
+        table: &MapTable,
+        side: View,
+        col: u8,
+        out: &mut [i64],
+    ) -> Result<(), CubeRefusal> {
         check_col(col)?;
         let side = self.side(side, col)?;
         self.check_frame(table)?;
-        self.degrees(side, col)
+        check_out(out, self.n)?;
+        self.degrees_into(side, col, out)
     }
 
     /// Total derivations of a join: the sum of [`Cube::bag_count`] over every
@@ -1481,11 +1634,28 @@ impl Cube {
     /// whose product passes `i64` (which [`Cube::bag_count`] refuses) is still
     /// answered. A total past `i128` is [`CubeRefusal::SumOverflow`].
     pub fn join_size(&self, table: &MapTable, join: View) -> Result<i128, CubeRefusal> {
+        self.join_size_with(table, join, &mut self.join_scratch())
+    }
+
+    /// [`Cube::join_size`] over the caller's buffers. Allocates nothing once
+    /// the lanes it reads exist.
+    ///
+    /// # Errors
+    ///
+    /// As [`Cube::join_size`]; [`CubeRefusal::BufferSize`] when `scratch` is
+    /// of a smaller cube.
+    pub fn join_size_with(
+        &self,
+        table: &MapTable,
+        join: View,
+        scratch: &mut JoinScratch,
+    ) -> Result<i128, CubeRefusal> {
         let ((l, lc), (r, rc)) = self.sides(join)?;
         self.check_frame(table)?;
-        let a = self.degrees(l, lc)?;
-        let b = self.degrees(r, rc)?;
-        dot_counts(&a, &b).ok_or(CubeRefusal::SumOverflow)
+        let [a, b] = JoinScratch::sides(&mut scratch.counts, "counts", self.n)?;
+        self.degrees_into(l, lc, a)?;
+        self.degrees_into(r, rc, b)?;
+        dot_counts(a, b).ok_or(CubeRefusal::SumOverflow)
     }
 
     /// Relation `rel`'s row-order space, the same formula
@@ -1657,21 +1827,44 @@ impl Cube {
         table: &MapTable,
         rel: RelId,
     ) -> Result<(Closure, ClosureStats), CubeRefusal> {
+        let mut rows = vec![0u64; self.n.min(64)];
+        let stats = self.closure_into(table, rel, &mut rows)?;
+        Ok((Closure { rows }, stats))
+    }
+
+    /// [`Cube::closure`] into `full`, one row word per position. Allocates
+    /// nothing once the lanes it reads exist: at most 64 positions, so the
+    /// loop's three planes are on the stack. A refused call leaves `full`
+    /// unread and unwritten, except [`CubeRefusal::FixpointBound`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Cube::closure`]; [`CubeRefusal::BufferSize`] when `full` is not
+    /// exactly one word per position.
+    pub fn closure_into(
+        &self,
+        table: &MapTable,
+        rel: RelId,
+        full: &mut [u64],
+    ) -> Result<ClosureStats, CubeRefusal> {
         let r = self.lanes(rel)?;
         self.check_frame(table)?;
         if self.n > 64 {
             return Err(CubeRefusal::ClosureWidth(self.n));
         }
-        let mut edge = vec![0u64; self.n];
+        check_out(full, self.n)?;
+        let (mut edge, mut delta, mut next) = ([0u64; 64], [0u64; 64], [0u64; 64]);
+        let edge = &mut edge[..self.n];
+        let delta = &mut delta[..self.n];
+        let next = &mut next[..self.n];
         for (&a, &b) in r.cols[0].iter().zip(&r.cols[1]) {
             edge[a as usize] |= 1 << b;
         }
-        let mut full = edge.clone();
-        let mut delta = edge.clone();
-        let mut next = vec![0u64; self.n];
+        full.copy_from_slice(edge);
+        delta.copy_from_slice(edge);
         let mut stats = ClosureStats::default();
         // A path visits each position once, so the delta is empty by round n+1.
-        while mask_any(&delta) {
+        while mask_any(delta) {
             if stats.rounds as usize > self.n {
                 return Err(CubeRefusal::FixpointBound);
             }
@@ -1686,10 +1879,10 @@ impl Cube {
                 }
                 next[x] = acc;
             }
-            mask_andnot(&next, &full, &mut delta);
-            mask_or_assign(&mut full, &delta);
+            mask_andnot(next, full, delta);
+            mask_or_assign(full, delta);
         }
-        Ok((Closure { rows: full }, stats))
+        Ok(stats)
     }
 
     /// `edge⁺` of relation `rel` over wide coordinates, with no limit on the
@@ -2332,6 +2525,15 @@ fn side_positions<'a>(
 }
 
 /// Bit `x` of a mask; a position past its words reads as 0.
+/// Zero every count whose position is not in `m`.
+fn keep_at(m: &[u64], counts: &mut [i64]) {
+    for (p, c) in counts.iter_mut().enumerate() {
+        if !has_bit(m, p) {
+            *c = 0;
+        }
+    }
+}
+
 fn has_bit(m: &[u64], x: usize) -> bool {
     m.get(x / 64).is_some_and(|w| w >> (x % 64) & 1 == 1)
 }

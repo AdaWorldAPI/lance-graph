@@ -43,7 +43,7 @@ use lance_graph_r2il::binding::Prepared;
 use lance_graph_r2il::{INT_MULT, POP_COUNT};
 use ndarray::simd::{checked_binary_i64, I64Op};
 
-use super::{has_bit, Cube, CubeLanes, CubeRefusal, RelId, Side, View, ViewFoldRefusal};
+use super::{keep_at, Cube, CubeLanes, CubeRefusal, RelId, Side, View, ViewFoldRefusal};
 use crate::NativeRefusal;
 
 /// Why [`Cube::bag_count_view_prepared`] did not evaluate: the plan, the
@@ -417,13 +417,10 @@ impl Cube {
             return self.degrees(side, join_col);
         };
         let masks = self.only_masks(side)?;
-        let mut counts = self.program_degrees_under(side, join_col, Some(g))?;
+        let mut counts = vec![0i64; self.n];
+        self.program_degrees_into(side, join_col, Some(g), &mut counts)?;
         if let Some(m) = masks[usize::from(join_col)] {
-            for (p, c) in counts.iter_mut().enumerate() {
-                if !has_bit(m, p) {
-                    *c = 0;
-                }
-            }
+            keep_at(m, &mut counts);
         }
         Ok(counts)
     }
