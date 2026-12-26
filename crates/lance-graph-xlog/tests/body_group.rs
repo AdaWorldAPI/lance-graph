@@ -349,3 +349,69 @@ fn the_last_position_of_an_odd_extent_is_counted() {
     ];
     assert_eq!(got, want);
 }
+
+/// A chain over 200 positions, where the counts of a middle part take several
+/// bit planes and lie in every word of a row.
+/// FAILS IF: a count above 1, or one past the first word, is lost or misread.
+#[test]
+fn long_chains_count_as_products_of_their_matrices() {
+    let n = 200usize;
+    let mut s = 0x5EED_u64;
+    let mut below = |n: u64| {
+        s ^= s << 13;
+        s ^= s >> 7;
+        s ^= s << 17;
+        (s % n) as u32
+    };
+    let rels: Vec<Pairs> = (0..2)
+        .map(|_| {
+            let mut e: Pairs = (0..5000).map(|_| (below(200), below(200))).collect();
+            e.sort_unstable();
+            e.dedup();
+            e
+        })
+        .collect();
+    let (t, c) = cube(n as u32, &rels);
+    let mut scratch = c.body_scratch(5, 4, 0, &[]);
+    for k in [3usize, 4, 5] {
+        let hops: Vec<(u32, u8, u8)> = (1..k as u8).map(|v| (u32::from(v % 2), v - 1, v)).collect();
+        // paths[g][v]: the bindings from g to v, one relation at a time.
+        let mut paths = vec![0u64; n * n];
+        (0..n).for_each(|x| paths[x * n + x] = 1);
+        for &(r, _, _) in &hops {
+            let mut next = vec![0u64; n * n];
+            for &(x, y) in &rels[r as usize] {
+                for g in 0..n {
+                    next[g * n + y as usize] += paths[g * n + x as usize];
+                }
+            }
+            paths = next;
+        }
+        let last = k as u8 - 1;
+        for ends in [[0, last], [last, 0]] {
+            let mut got = vec![0u64; n * n];
+            let mut calls = 0;
+            c.body_group_pair_counts(
+                &t,
+                &atoms(&hops),
+                &[],
+                k,
+                &[],
+                &[],
+                ends,
+                &mut scratch,
+                |g, v, count| {
+                    let (a, b) = if ends[0] == 0 { (g, v) } else { (v, g) };
+                    got[a * n + b] = count;
+                    calls += 1;
+                },
+            )
+            .unwrap();
+            assert!(got == paths, "chain of {k}, {ends:?}");
+            assert_eq!(calls, paths.iter().filter(|&&x| x > 0).count());
+        }
+        if k == 5 {
+            assert!(paths[(n - 1) * n + 150..].iter().any(|&x| x > 1000));
+        }
+    }
+}

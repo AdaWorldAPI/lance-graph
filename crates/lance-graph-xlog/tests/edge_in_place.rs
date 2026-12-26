@@ -4,7 +4,7 @@
 
 use lance_graph_dt64::dr::{LocalMap, MapTable, PairDir, Width};
 use lance_graph_dt64::{relation_rows, RelNo};
-use lance_graph_xlog::cube::{Atom, Cube, EdgeOp, Restrict, SetExpr};
+use lance_graph_xlog::cube::{Atom, Cube, CubeRefusal, EdgeOp, Restrict, SetExpr};
 
 const N: u32 = 60;
 
@@ -226,9 +226,9 @@ fn a_presence_read_follows_changes_without_counts() {
     }
 }
 
-/// A batch of retires is not a scan of the rows per retire. FAILS IF: the
-/// answer after a batch without a read in between differs from a cube built
-/// from the rows, on one tile or two; a repeated pair in the batch counts.
+/// A batch of retires is not a scan of the rows per retire. FAILS IF: a batch
+/// takes more than one pair scan on two tiles, or any on one; the answer after
+/// a batch without a read in between differs from a cube built from the rows.
 #[test]
 fn a_batch_of_retires_equals_a_cube_built_from_the_rows() {
     for tiles in [1u32, 2] {
@@ -257,6 +257,7 @@ fn a_batch_of_retires_equals_a_cube_built_from_the_rows() {
         for batch in [1usize, 2, 90, 1, 200] {
             // Presence only: no count is built by the read.
             assert_eq!(read(&c), read(&build(&rows)), "before {batch}");
+            let scans = c.stats().pair_scans;
             for i in 0..batch {
                 let e = rows[(i * 7) % rows.len()];
                 c.retire_edge(&t, 0, e.0, e.1).unwrap();
@@ -267,8 +268,89 @@ fn a_batch_of_retires_equals_a_cube_built_from_the_rows() {
                     apply(&mut rows, EdgeOp::Add, e);
                 }
             }
+            assert_eq!(c.stats().pair_scans - scans, u64::from(tiles) - 1);
         }
         assert_eq!(read(&c), read(&build(&rows)));
         assert!(rows.len() > 500);
     }
+}
+
+/// Edges `(1, 2)` twice, then id 3 joins the map and `(3, 2)` is added.
+/// FAILS IF: counts built before the map grew are still read after it, by a
+/// commit or by a rebase.
+#[test]
+fn counts_do_not_outlive_the_map_they_were_built_under() {
+    for by_commit in [true, false] {
+        let grown = LocalMap::prepare(Width::W256, &[1, 2, 3]).unwrap();
+        let mut t = MapTable::new(1, 1);
+        let first = LocalMap::prepare(Width::W256, &[1, 2]).unwrap();
+        t.advance(1, 1, vec![(0, Some(first))]);
+        let mut c = Cube::new(&t, &t.seal(), 0, &[&[(1, 2), (1, 2)]]).unwrap();
+        let set = c.add_set(&t, &[1, 2]).unwrap();
+        let from = |c: &mut Cube, set| {
+            let all = c.scan(0).unwrap();
+            c.restrict(all, 0, set).unwrap()
+        };
+        let old = from(&mut c, set);
+        assert_eq!(c.column_counts(&t, old, 1).unwrap(), [0, 2]);
+        let staged = c
+            .stage(&t, Some((0, &grown)), &[(0, EdgeOp::Add, 3, 2)])
+            .unwrap();
+        t.advance(1, 1, vec![(0, Some(grown))]);
+        let f = t.seal();
+        if by_commit {
+            c.commit(&t, &f, staged).unwrap();
+        } else {
+            c.rebase(&t, &f).unwrap();
+            c.add_edge(&t, 0, 3, 2).unwrap();
+        }
+        let all = c.add_set(&t, &[1, 2, 3]).unwrap();
+        let now = from(&mut c, all);
+        assert_eq!(c.column_counts(&t, now, 1).unwrap(), [0, 3, 0]);
+    }
+}
+
+/// FAILS IF: a value no tile holds, bound on a changed relation or beside a
+/// set, counts or reaches a row.
+#[test]
+fn an_unmapped_bind_on_a_changed_relation_reaches_nothing() {
+    let mut t = MapTable::new(1, 1);
+    let map = LocalMap::prepare(Width::W256, &[1, 2, 3]).unwrap();
+    t.advance(1, 1, vec![(0, Some(map))]);
+    let mut c = Cube::new(&t, &t.seal(), 0, &[&[(1, 2)]]).unwrap();
+    let set = c.add_set(&t, &[1, 2]).unwrap();
+    for changed in [false, true] {
+        if changed {
+            c.add_edge(&t, 0, 2, 1).unwrap();
+        }
+        let all = c.scan(0).unwrap();
+        for (id, rows) in [(4242, 0), (1, 1)] {
+            let bound = c.bind(&t, all, 0, id).unwrap();
+            // Its rows by column 1, and beside a set on that column.
+            for v in [bound, c.restrict(bound, 1, set).unwrap()] {
+                let counts = c.column_counts(&t, v, 1).unwrap();
+                assert_eq!(counts.iter().sum::<i64>(), rows, "{id} {changed}");
+                let join = c.join(v, 1, all, 1).unwrap();
+                let reached = c.support(&t, join).unwrap();
+                assert_eq!(reached[0].count_ones(), rows as u32, "{id} {changed}");
+            }
+        }
+    }
+}
+
+/// FAILS IF: a tiled cube, which refuses counts over a set on the free column,
+/// has written into the caller's buffer by then.
+#[test]
+fn a_refused_count_leaves_the_buffer_as_it_was() {
+    let mut t = MapTable::new(1, 1);
+    let map = |i: u32, ids: &[u64]| (i, Some(LocalMap::prepare(Width::W256, ids).unwrap()));
+    t.advance(1, 1, vec![map(0, &[1, 2]), map(1, &[101])]);
+    let mut c = Cube::new_tiled(&t, &t.seal(), &[0, 1], &[&[(1, 101)]]).unwrap();
+    let set = c.add_set(&t, &[101]).unwrap();
+    let all = c.scan(0).unwrap();
+    let v = c.restrict(all, 1, set).unwrap();
+    let mut out = vec![7i64; 2 * 256];
+    let refused = c.column_counts_into(&t, v, 0, &mut out);
+    assert_eq!(refused, Err(CubeRefusal::Tiled));
+    assert!(out.iter().all(|&x| x == 7));
 }

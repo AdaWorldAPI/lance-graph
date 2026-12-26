@@ -167,7 +167,7 @@ fn a_bind_to_an_unmapped_id_is_placed_by_an_extending_rebase() {
 }
 
 /// The same through `Cube::stage` + `Cube::commit` (the refresh path). Red if
-/// `commit` does not apply the staged rebinds (disable: drop the
+/// `commit` does not place the binds the grown map holds (disable: drop the
 /// `apply_rebind` call in `Cube::commit`).
 #[test]
 fn a_bind_to_an_unmapped_id_is_placed_by_a_committed_batch() {
@@ -221,4 +221,21 @@ fn staging_changes_nothing() {
     ));
     // An id outside the staged layout is refused at staging too.
     assert!(cube.stage(&table, None, &[(0, EdgeOp::Add, 9, 1)]).is_err());
+}
+
+/// A view bound between `stage` and `commit` is placed like one bound before
+/// `stage`. FAILS IF: `commit` places only the binds that existed when the
+/// batch was staged.
+#[test]
+fn a_bind_made_after_staging_is_placed_by_the_commit() {
+    let (mut table, mut cube, _) = bound_to_unmapped();
+    let grown = LocalMap::prepare(Width::W64, &[1, 2, 3]).unwrap();
+    let staged = cube
+        .stage(&table, Some((0, &grown)), &[(0, EdgeOp::Add, 3, 2)])
+        .unwrap();
+    let scan = cube.scan(0).unwrap();
+    let late = cube.bind(&table, scan, 0, 3).unwrap();
+    let f2 = extend_to_3(&mut table);
+    cube.commit(&table, &f2, staged).unwrap();
+    assert_eq!(cube.materialize_view(&table, late).unwrap(), [(3, 2)]);
 }

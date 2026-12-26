@@ -211,7 +211,6 @@ pub struct StagedEdges {
     grown: Option<StagedMap>,
     n: usize,
     ops: Vec<(RelId, EdgeOp, u32, u32)>,
-    rebind: Vec<(usize, u32)>,
 }
 
 /// The map a batch was staged under for its grown tile.
@@ -495,6 +494,9 @@ pub struct CubeStats {
     pub operands_prepared: u64,
     /// Words written preparing those operands (forward plus transposed).
     pub operand_words: u64,
+    /// Relations read row by row to count one pair for a retired edge; see
+    /// [`Cube::retire_edge`].
+    pub pair_scans: u64,
 }
 
 /// What a join terminal writes besides its answer: one lane per side.
@@ -1482,12 +1484,14 @@ impl Cube {
         s_free: &[u64],
         out: &mut [i64],
     ) -> Result<(), CubeRefusal> {
-        out.fill(0);
         if matches!(side.bound, Some((_, None))) {
+            out.fill(0);
             return Ok(());
         }
+        // Refuses a tiled cube before `out` is touched.
         let counts = self.counts(side.rel)?;
         let plane = self.plane(side.rel)?;
+        out.fill(0);
         let rows = |dir| {
             plane
                 .rows(&self.frame, dir)
@@ -2106,6 +2110,9 @@ impl Cube {
     /// per row; nothing is folded or allocated.
     fn occurrences(&self, rel: RelId, x: u32, y: u32) -> u64 {
         let i = rel as usize;
+        let mut s = self.stats.get();
+        s.pair_scans += 1;
+        self.stats.set(s);
         let base = self.rels.get(i).map_or(0, |r| {
             let rows = r.cols[0].iter().zip(&r.cols[1]);
             rows.map(|(&a, &b)| u64::from((a == x) & (b == y))).sum()
@@ -2322,11 +2329,6 @@ impl Cube {
                 self.coord_in(&views, dst)?,
             ));
         }
-        let rebind = if grown.is_some() {
-            self.rebind(&views)?
-        } else {
-            Vec::new()
-        };
         Ok(StagedEdges {
             cube: self.id,
             staged_under: self.frame.clone(),
@@ -2340,7 +2342,6 @@ impl Cube {
             }),
             n,
             ops: placed,
-            rebind,
         })
     }
 
@@ -2442,8 +2443,9 @@ impl Cube {
     /// - when nothing grew, `frame` reads the cube's current map for every
     ///   tile (the cube keeps its own frame).
     ///
-    /// Then the operations are logged in the order given, the size and any
-    /// newly placeable binds adopted, and the affected cached folds dropped.
+    /// Then the operations are logged in the order given, the size adopted,
+    /// every bind the frame can now place is placed, whether made before or
+    /// after the batch was staged, and the affected cached folds dropped.
     pub fn commit(
         &mut self,
         table: &MapTable,
@@ -2472,10 +2474,18 @@ impl Cube {
         // stays below 2³². The same preflight [`Cube::check_commit`] runs,
         // so a batch that pre-checked `Ok` cannot be refused here.
         self.check_log_capacity(&batch_growth(&staged))?;
+        // Not collected by `stage`, which a view may be bound after. An
+        // unmapped id is in no tile and one tile grew, so at most one holds
+        // it now: `check_commit`'s answer stands.
+        let rebind = if staged.grown.is_some() {
+            self.rebind(&offered)?
+        } else {
+            Vec::new()
+        };
         // ---- no refusal below ----
         if staged.grown.is_some() {
             self.n = staged.n;
-            self.apply_rebind(&staged.rebind);
+            self.apply_rebind(&rebind);
             self.frame = frame.clone();
             for c in &mut self.effective {
                 c.take();

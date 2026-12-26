@@ -80,7 +80,23 @@ fn main() {
                 })
                 .collect();
             two.sort_unstable();
+            // A position is at most 255; read so the fold cannot be dropped.
             assert!(folded.iter().zip(&out).all(|(&s, &c)| s <= 255 * c));
+            // The pairs' counts add up to each group's count.
+            let mut left = out;
+            c.body_group_pair_counts(
+                &t,
+                &atoms,
+                &[],
+                k,
+                &[],
+                &[],
+                [0, last],
+                &mut scratch,
+                |g, _, count| left[g] -= count,
+            )
+            .unwrap();
+            assert!(left.iter().all(|&x| x == 0));
             let two = two[two.len() / 2] as f64 / 1e3;
             let us = ns[ns.len() / 2] as f64 / 1e3;
             println!("{pairs:<6} {name:<17} {us:<19.1} {two:<15.1} {sum}");
