@@ -171,7 +171,7 @@ fn rmsnorm_slice_through_the_graph_against_ort() {
             cid("Cast_1"),
             cid("Mul_1")
         ],
-        [3, 11, 12, 5, 10, 8, 7, 3, 7]
+        [3, 80, 12, 5, 10, 8, 7, 3, 7]
     );
     let bounded: Vec<&str> = p
         .steps
@@ -335,7 +335,7 @@ fn pow_exponent_other_than_two_is_when_false() {
         }) => {
             assert_eq!(
                 (node.trim_start_matches(P), key.ordinal, truth),
-                ("Pow", 11, K3::False)
+                ("Pow", 80, K3::False)
             )
         }
         other => panic!("{:?}", other.map(|_| ())),

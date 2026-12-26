@@ -10,10 +10,16 @@
 //!
 //! Folding changes where values live, not what is computed: every node keeps
 //! its own f32 operation, so the outputs are bit-identical to running the
-//! nodes one by one (`tests/row_fold.rs`).
+//! nodes one by one (`tests/row_fold.rs`), except which payload survives when
+//! both operands are NaN.
 //!
 //! Admitted: f32 `Add`, `Sub`, `Mul`, `Div`, `Sqrt`, `Erf`, `Pow` with
 //! exponent 2, and `ReduceMean` over the last axis, on fully known shapes.
+//! The operation is chosen by the ONNX op type, so a registry that binds one of
+//! these names to a different f32 function must not be run with folds.
+//!
+//! An operand is read in place if it is in standard layout; otherwise each fold
+//! that reads it copies it once.
 
 use std::borrow::Cow;
 
@@ -115,14 +121,13 @@ fn shape_of(g: &OnnxGraph, p: usize) -> Option<Vec<usize>> {
     }
 }
 
-/// Does `from` broadcast to exactly `to`?
-fn broadcasts(from: &[usize], to: &[usize]) -> bool {
-    from.len() <= to.len()
-        && from
-            .iter()
-            .rev()
-            .zip(to.iter().rev())
-            .all(|(f, t)| f == t || *f == 1)
+/// Do these shapes broadcast to exactly `to`?
+fn broadcast_to(shapes: &[Vec<usize>], to: &[usize]) -> bool {
+    shapes.iter().map(Vec::len).max() == Some(to.len())
+        && to.iter().rev().enumerate().all(|(i, &t)| {
+            let mut dims = shapes.iter().filter_map(|s| s.iter().rev().nth(i));
+            dims.clone().all(|&d| d == t || d == 1) && (t == 1 || dims.any(|&d| d == t))
+        })
 }
 
 fn candidate(g: &OnnxGraph, n: usize, node: &SourceNode, reg: &Registration) -> Option<Candidate> {
@@ -154,25 +159,22 @@ fn candidate(g: &OnnxGraph, n: usize, node: &SourceNode, reg: &Registration) -> 
     let args = args.get(..arity)?.to_vec();
     if op == RowOp::Mean {
         let (last, lead) = input.split_last()?;
-        let axis = match node.attr("axes") {
-            Some(crate::source::Attr::Ints(a)) => a.clone(),
-            _ => g.args[n]
-                .get(1)
-                .copied()
-                .flatten()
-                .and_then(|p| g.consts[p].as_ref())?
-                .i64s()?,
-        };
-        let last_axis = matches!(axis[..], [a] if a == -1 || a == lead.len() as i64);
+        // Only the last axis has size 1 afterwards, so that is the one reduced
+        // (a further axis of size 1 changes nothing).
         let kept = [lead, &[1]].concat();
-        if !last_axis || *last == 0 || shape != kept {
+        if *last == 0 || shape != kept {
             return None;
         }
     } else {
-        for &a in &args {
-            if !broadcasts(&shape_of(g, a)?, &shape) {
-                return None;
-            }
+        // All inputs count here, the exponent of a `Pow` too: its shape can
+        // raise the output's rank.
+        let shapes: Vec<_> = g.args[n]
+            .iter()
+            .flatten()
+            .map(|&a| shape_of(g, a))
+            .collect::<Option<_>>()?;
+        if !broadcast_to(&shapes, &shape) {
+            return None;
         }
     }
     (!shape.is_empty() && shape.iter().all(|&d| d > 0)).then_some(Candidate {
@@ -504,5 +506,26 @@ fn binary(a: &[f32], b: &[f32], o: &mut [f32], f: impl Fn(f32, f32) -> f32) {
             .zip(a)
             .zip(b)
             .for_each(|((o, &a), &b)| *o = f(a, b)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A node is folded only if its declared shape is its operands' broadcast.
+    #[test]
+    fn a_shape_is_the_broadcast_of_its_operands() {
+        let fits = |shapes: &[&[usize]], to: &[usize]| {
+            broadcast_to(&shapes.iter().map(|s| s.to_vec()).collect::<Vec<_>>(), to)
+        };
+        assert!(fits(&[&[3, 5], &[5]], &[3, 5]));
+        assert!(fits(&[&[3, 1], &[1, 5]], &[3, 5]));
+        assert!(fits(&[&[3, 5], &[1, 1, 1]], &[1, 3, 5]));
+        assert!(fits(&[&[]], &[]));
+        // Wider than any operand, in size or in rank; or not their broadcast.
+        assert!(!fits(&[&[1, 1], &[1, 1]], &[3, 1]));
+        assert!(!fits(&[&[3, 5]], &[1, 3, 5]));
+        assert!(!fits(&[&[3, 5], &[3, 4]], &[3, 5]));
     }
 }

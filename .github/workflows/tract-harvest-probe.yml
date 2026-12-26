@@ -1,0 +1,85 @@
+name: tract harvest probe
+# Own [workspace], so the root test jobs never reach it. The `#[ignore]` tests need
+# fetched model files and stay local.
+on:
+  pull_request:
+    paths:
+      - 'crates/tract-harvest-probe/**'
+      - 'crates/lance-graph-onnx/**'
+      - 'crates/dr-math-binding-probe/**'
+      - 'crates/lance-graph-contract/**'
+      - 'crates/lance-graph-dt64/**'
+      - 'crates/lance-graph-act-r/**'
+      - 'crates/lance-graph-quack/**'
+      - 'crates/lance-graph-mask-risc/**'
+      - '.github/workflows/tract-harvest-probe.yml'
+      - 'rust-toolchain.toml'
+  push:
+    branches: [main]
+    paths:
+      - 'crates/tract-harvest-probe/**'
+      - 'crates/lance-graph-onnx/**'
+      - 'crates/dr-math-binding-probe/**'
+      - 'crates/lance-graph-contract/**'
+      - 'crates/lance-graph-dt64/**'
+      - 'crates/lance-graph-act-r/**'
+      - 'crates/lance-graph-quack/**'
+      - 'crates/lance-graph-mask-risc/**'
+      - '.github/workflows/tract-harvest-probe.yml'
+      - 'rust-toolchain.toml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  RUST_BACKTRACE: "1"
+jobs:
+  probe:
+    name: excluded-crate fmt, clippy and tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: lance-graph
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          path: lance-graph
+          persist-credentials: false
+      - name: Checkout AdaWorldAPI/ndarray (sibling path patch)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: AdaWorldAPI/ndarray
+          path: ndarray
+          persist-credentials: false
+      - name: Checkout AdaWorldAPI/OGAR (sibling of lance-graph-onnx's dev-dependencies)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: AdaWorldAPI/OGAR
+          path: OGAR
+          persist-credentials: false
+      - name: Rust toolchain
+        run: rustup show
+      - name: Resolve target-cpu=native for this runner
+        id: cpu
+        run: |
+          flags=$(.github/scripts/resolve-native-rustflags.sh)
+          echo "RUSTFLAGS=$flags" >> "$GITHUB_ENV"
+          hash=$(printf %s "$flags" | sha256sum | cut -c1-16)
+          echo "flags=$hash" >> "$GITHUB_OUTPUT"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: cpu-${{ steps.cpu.outputs.flags }}
+          workspaces: lance-graph/crates/tract-harvest-probe
+      - name: fmt
+        run: cargo fmt --manifest-path crates/tract-harvest-probe/Cargo.toml --check
+      - name: clippy
+        run: cargo clippy --manifest-path crates/tract-harvest-probe/Cargo.toml --all-targets -- -D warnings
+      - name: tests
+        run: cargo test --release --manifest-path crates/tract-harvest-probe/Cargo.toml

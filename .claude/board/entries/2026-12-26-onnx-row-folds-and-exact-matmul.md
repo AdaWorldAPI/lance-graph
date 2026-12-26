@@ -1,11 +1,14 @@
 ## 2026-12-26 — LayerNorm and GELU fold row by row, and `MatMul` keeps every product bit
 
-**Status:** MEASURED. **Scope:** `tract-harvest-probe`, `lance-graph-onnx`, ndarray #469 and #472.
+**Status:** MEASURED where a test or run is named. **Scope:** `tract-harvest-probe`, `lance-graph-onnx`, ndarray #469 and #472.
 
-- `row_fold` groups f32 `Add`/`Sub`/`Mul`/`Div`/`Sqrt`/`Erf`, `Pow` by 2 and last-axis `ReduceMean` and runs the group one row (or one 512-element tile) at a time. Only a value read outside the group becomes an array. Every node keeps its own f32 operation, so the result is bit-identical to running the nodes one by one (`tests/row_fold.rs`).
-- MiniLM folds into 6 GELUs of 6 nodes and 13 LayerNorms of 11. Values are dropped after their last reader, weights are read in place, and a run returns the graph outputs only.
-- `MatMul` moved from `matmul_f32_batched` (f32, rounds at every step) to `matmul_f32_batched_wide` (exact f64 products, `add_mul` sum, one narrowing). On the tiny fixture it equals the correctly rounded result on every output; ONNX Runtime is up to 36 and 58 ULP away on the two products. The old test pinned the distance to ONNX Runtime, which measured the wrong thing: both rounded alike.
-- Cost on MiniLM, one core, four interleaved rounds, against `main` before the change: 1x16 about half the time, 1x128 about a quarter less, 8x64 between 1 % and 32 % less. The exact product itself is not free: with the same folding, the f32 product is still about a third faster on the 8x64 batch.
+- `row_fold` groups f32 `Add`/`Sub`/`Mul`/`Div`/`Sqrt`/`Erf`, `Pow` by 2 and last-axis `ReduceMean` and runs the group one row (or one 512-element tile) at a time. Only a value read outside the group becomes an array. Every node keeps its own f32 operation, so the result has the same bits as running the nodes one by one, NaN payloads aside (`tests/row_fold.rs`, with a sweep over 400 random graphs).
+- MiniLM-L6 (`model.onnx` sha256 `6fd5d72fe458`) folds into 6 GELUs of 6 nodes and 13 LayerNorms of 11 (local run, not a test). Values are dropped after their last reader, weights are read in place, and a run returns the graph outputs only.
+- `MatMul` has a new field on `matmul_f32_batched_wide` (exact f64 products, `add_mul` sum, one narrowing). On the tiny fixture every output is the correctly rounded one; ONNX Runtime is up to 36 and 58 ULP away on the two products. The exactness is that of the products: where large terms cancel, the f64 sum can still lose a small one.
+- Registry version 9 follows D-DT64-6 D5. A changed behaviour is a new field at the end; the field it replaces stays as it was and is hidden (`RETIRED`). That holds for `MatMul` and for `Pow`, whose old field kept the rank of `x` where a longer exponent shape raises it.
+- Cost on MiniLM, one core of a shared AVX-512 Xeon, against `3d55c284a`, two sessions of four interleaved rounds. 1x16 takes less than half the time and 1x128 about a quarter less, in both sessions. For the 8x64 batch the sessions disagree (one 0.68 to 0.99 of the time before, one 0.78 to 1.57), so no difference is claimed. With the same folds the f32 product was faster on that batch in all eight rounds, by a factor of 1.1 to 2.1.
 - No work stealing and no per-thread copies: one core, folds and views only.
 
-**OPEN:** f32 lanes hold half as many f64, so an exact product cannot reach f32 speed on one core. `Cast` f32 to bool is unregistered, so MiniLM needs its mask baked in. `Einsum` is next.
+**Review:** a 5+3 council read the first version. It found the `Pow` rank error, checks no test reached, an error bound that was wrong under cancellation, and the edit in place of `MatMul`. Each is fixed here with a test that was red without the fix, or is stated as a limit in the module it concerns.
+
+**OPEN:** a register holds half as many f64 as f32, so the exact product costs more on one core; how close it can get is not measured. `Cast` f32 to bool is unregistered, so MiniLM needs its mask baked in. `Einsum` is next.

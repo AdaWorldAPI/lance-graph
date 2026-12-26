@@ -137,10 +137,9 @@ fn base_through_the_graph_is_bit_exact_against_ort() {
     );
 }
 
-/// A run reads the weights where the graph holds them. A weight in the result
-/// would mean the run copied it (on MiniLM: about 90 MB per call).
+/// The result holds the graph's outputs, not its weights.
 #[test]
-fn a_run_does_not_copy_the_weights() {
+fn a_run_does_not_return_the_weights() {
     let reg = registry();
     let (fx, p) = plan("base", &reg);
     let p = p.unwrap();
@@ -152,7 +151,7 @@ fn a_run_does_not_copy_the_weights() {
         .collect();
     assert!(!weights.is_empty());
     for w in weights {
-        assert!(!out.contains_key(w), "{w} was copied into the result");
+        assert!(!out.contains_key(w), "{w} is in the result");
     }
 }
 
@@ -1040,7 +1039,7 @@ fn rotary_chain_folds_and_matches_ort() {
         p.steps.iter().map(|b| &b.name).collect::<Vec<_>>()
     );
     let folded: Vec<u16> = p.folded.iter().map(|b| b.key.ordinal).collect();
-    for c in [28, 29, 30, 31, 33, 34, 35, 18] {
+    for c in [28, 29, 79, 31, 33, 34, 35, 18] {
         assert!(folded.contains(&c), "item {c} did not fold");
     }
     let ids = Value::I64(ArrayD::from_shape_vec(IxDyn(&[1, 10]), (0..10).collect()).unwrap());
@@ -1065,30 +1064,33 @@ fn rotary_chain_folds_and_matches_ort() {
     assert!(worst <= 1, "{worst} ULP");
 }
 
-/// Rows of `a` times columns of `b` (row-major, `k` inner), each f32 product
-/// exact in f64 and summed with its rounding error carried along, so the f32
-/// it narrows to is the correctly rounded one for these sizes.
-fn exact_matmul(a: &[f32], b: &[f32], k: usize, n: usize) -> Vec<f32> {
+/// Rows of `a` times columns of `b` (row-major, `k` inner), twice: each f32
+/// product exact in f64 and summed with its rounding error carried along, so
+/// the f32 it narrows to is the correctly rounded one for these sizes; and
+/// summed in f32.
+fn exact_and_f32_matmul(a: &[f32], b: &[f32], k: usize, n: usize) -> Vec<(f32, f32)> {
     let mut out = vec![];
     for row in a.chunks(k) {
         for j in 0..n {
-            let (mut sum, mut err) = (0f64, 0f64);
+            let (mut sum, mut err, mut short) = (0f64, 0f64, 0f32);
             for (p, &x) in row.iter().enumerate() {
-                let v = f64::from(x) * f64::from(b[p * n + j]);
+                let y = b[p * n + j];
+                let v = f64::from(x) * f64::from(y);
                 let t = sum + v;
                 let bb = t - sum;
                 err += (sum - (t - bb)) + (v - bb);
                 sum = t;
+                short += x * y;
             }
-            out.push((sum + err) as f32);
+            out.push(((sum + err) as f32, short));
         }
     }
     out
 }
 
 /// f32 MatMul with K > 1, against a weight and attention-shaped. ORT rounds
-/// at every f32 step, so it is not the reference: this product is the
-/// correctly rounded one, and ORT is up to 58 ULP away where a sum cancels.
+/// at every f32 step, so it is not the reference: on these inputs this product
+/// is the correctly rounded one, and ORT is up to 58 ULP away.
 #[test]
 fn matmul_f32_against_ort() {
     let o = ort();
@@ -1110,7 +1112,7 @@ fn matmul_f32_against_ort() {
         .iter()
         .map(|b| (b.name.as_str(), b.key.ordinal))
         .collect();
-    assert_eq!(steps, [("n_mm_weight", 30), ("n_mm_attn", 30)]);
+    assert_eq!(steps, [("n_mm_weight", 79), ("n_mm_attn", 79)]);
     let out = p
         .run(&fx.store, &[input("A"), input("Q"), input("K")])
         .unwrap();
@@ -1125,32 +1127,31 @@ fn matmul_f32_against_ort() {
     };
     let w: Vec<f32> = w.iter().copied().collect();
     let (q, k) = (bits("Q"), bits("K"));
-    let attn: Vec<f32> = q
+    let attn: Vec<(f32, f32)> = q
         .chunks(64)
         .zip(k.chunks(64))
-        .flat_map(|(q, k)| exact_matmul(q, k, 16, 4))
+        .flat_map(|(q, k)| exact_and_f32_matmul(q, k, 16, 4))
         .collect();
-    for (name, exact) in [("Y1", exact_matmul(&bits("A"), &w, 64, 8)), ("Y2", attn)] {
+    for (name, want) in [
+        ("Y1", exact_and_f32_matmul(&bits("A"), &w, 64, 8)),
+        ("Y2", attn),
+    ] {
         let (shape, got) = f32_bits(&out, name);
         let (want_shape, ort) = ort_f32("matmul", name);
         assert_eq!(shape, want_shape, "{name}");
-        assert_eq!(got.len(), exact.len());
-        let far = |v: &[u32]| {
-            v.iter()
-                .zip(&exact)
-                .map(|(&v, &e)| ulp(f32::from_bits(v), e))
-                .max()
-                .unwrap()
+        assert_eq!(got.len(), want.len());
+        let far = |v: Vec<f32>| {
+            let from_exact = v.iter().zip(&want).map(|(&v, &(e, _))| ulp(v, e));
+            from_exact.max().unwrap()
         };
-        eprintln!(
-            "matmul {name}: ULP from exact {} (ORT {})",
-            far(&got),
-            far(&ort)
-        );
-        assert_eq!(far(&got), 0, "{name}");
+        let floats = |v: Vec<u32>| v.into_iter().map(f32::from_bits).collect();
+        let (got, ort) = (far(floats(got)), far(floats(ort)));
+        eprintln!("matmul {name}: ULP from exact {got} (ORT {ort})");
+        assert_eq!(got, 0, "{name}");
+        let in_f32 = far(want.iter().map(|w| w.1).collect());
         assert!(
-            far(&ort) > 0,
-            "{name}: ORT rounds too, the case is too easy"
+            in_f32 > 0,
+            "{name}: an f32 sum is exact too, the case is too easy"
         );
     }
 }
@@ -1308,7 +1309,7 @@ fn one_lens_many_items() {
     let reg = registry();
     assert_eq!(reg.lens, ONNX_LENS);
     assert!(reg.regs.len() > 1);
-    for (i, r) in reg.regs.iter().enumerate() {
+    for (i, r) in reg.regs.iter().enumerate().filter(|(i, _)| reg.exposes(*i)) {
         let key = reg.key_of(r);
         assert_eq!(
             key,
@@ -1428,10 +1429,10 @@ fn bind_store_names_the_failed_link_and_versions_routes() {
 #[test]
 fn fields_label_shared_algebra_addresses() {
     let reg = registry();
-    // 73 hand-written fields (59, plus 13 for the PaddleOCR line
-    // recognizer and `Gemm`) and the generated ones (plan §0.10).
-    assert_eq!(reg.regs.len(), 79);
-    assert_eq!(tract_harvest_probe::registry::hand_written().regs.len(), 73);
+    // 75 hand-written fields (59, 13 for the PaddleOCR line recognizer, and
+    // `Gemm`, `MatMul`, `Pow` of version 9) and the generated ones (plan §0.10).
+    assert_eq!(reg.regs.len(), 81);
+    assert_eq!(tract_harvest_probe::registry::hand_written().regs.len(), 75);
     assert!(reg.methods.len() < reg.regs.len(), "{}", reg.methods.len());
     for r in &reg.regs {
         assert!(usize::from(r.method) < reg.methods.len());

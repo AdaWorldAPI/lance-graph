@@ -14,7 +14,7 @@
 | facts | `dr3::tract_facts` | Tract, cold: dtype and shape per labelled value (no declutter) |
 | graph | `dr3::OnnxGraph` | nodes = **Identity**, values = **Property** on one 64x64 tile; `on`, `do_` as `Rows`; `dep = do_ ∘ read_by` by `dr_math_binding_probe::relcomp::compose`; ordered args beside the relations |
 | registry | `registry.rs` | `Registration { op signature (domain, op_type, dtype, attribute rules, opsets), WHEN: K3 guard, DO: polyfill, Numeric }`, versioned; one ONNX lens classid `ONNX_LENS` (0x0F00); each op signature is a field under it (§0.7, §0.8) |
-| plan | `plan.rs` | resolve once: signature lookup (unregistered = UNKNOWN, refused), opset, WHEN must be TRUE, schedule from `dep`; sealed in a `FrameStore` frame (source digest, registry version, coordinates); `run` checks the frame, then routes each node to its DO |
+| plan | `plan.rs` | resolve once: signature lookup (unregistered = UNKNOWN, refused), opset, WHEN must be TRUE, schedule from `dep`; sealed in a `FrameStore` frame (source digest, registry version, coordinates); `run` checks the frame, then routes each node to its DO *(since 2026-12-26 a chain of element-wise nodes may run as one row fold instead, §0.11)* |
 
 ON × WHEN × DO per node: ON = its input Property positions; WHEN = a three-valued guard over the facts and constant operands (multidirectional broadcast, `Pow` exponent exactly 2.0, single reduction axis, scalar threshold, `Where` operand shapes); DO = an existing function, never a new kernel (`lance_graph_onnx::{add,sub,mul,div,abs_f32,sqrt_f32,greater_i32,where_i32,ReduceSum}`, `ndarray` `mean_axis`). Classids are **lab ordinals**, not OGAR-minted concepts; production would mint them in OGAR and activate through `lance-graph-contract::hotplug`.
 
@@ -62,7 +62,7 @@ ON × WHEN × DO per node: ON = its input Property positions; WHEN = a three-val
 - More than 64 nodes or values needs several DR64 tiles; the full graph is only censused, not tiled.
 - ~~Facts for the 5,074 values Tract's typed stage leaves unlabelled~~ CLOSED 2026-10-30, see §0.1.
 - ~~Registry entries for the shape-plumbing ops~~ registered 2026-10-30, see §0.2. Still open: the admitted f32 `MatMul`, and int64 shape arithmetic (§0.2).
-- The plan clones constants per run; hot allocation is not yet minimal.
+- ~~The plan clones constants per run~~ CLOSED 2026-12-26 (§0.11); hot allocation is not yet minimal.
 - Classids are lab-local; minting through OGAR is a separate decision.
 
 ### 0.1 Facts from Tract's inference stage (2026-10-30)
@@ -191,7 +191,7 @@ Registry v5 registers what §0.4 listed as the remaining shape-only blockers, ea
 |---|---|---|
 | Cast int64 → f32 | `v as f32` (round to nearest, as ONNX) | exact |
 | Cast bool → bool | identity | exact |
-| MatMul f32 | `matmul_plan` + `ndarray::simd::matmul_f32_batched` | bounded (sgemm accumulation order; exact when K = 1) |
+| MatMul f32 | `matmul_plan` + `ndarray::simd::matmul_f32_batched` *(replaced in version 9, §0.11)* | bounded (sgemm accumulation order; exact when K = 1) |
 | Transpose f32 / int64 | `permuted_axes` + `as_standard_layout` | exact |
 | Cos / Sin | `ndarray::hpc::vml::vscos` / `vssin` | bounded |
 | And (bool) | `mask_and` after broadcasting the bit words | exact |
@@ -210,7 +210,7 @@ MatMul admits a rank-2 right operand (the left's leading dims flatten into rows)
 
 **Findings for the ndarray owner (reported, not changed here).** `ndarray::simd`'s documentation says `matmul_f32` uses "BF16 compute on AMX hosts", but `matmul_f32_batched` measured as exact f32 sgemm (0 ULP against ORT). `hpc::amx_matmul` is compiled on x86_64 only.
 
-**Cost (cold, reported, not gated).** `examples/cost.rs`: `i64_arith` cold 20.6 + 350.2 + 30.2 µs, hot plan 2,150 ns against Tract's 712 ns (the run still clones the 7 folded outputs); Jina RMSNorm slice plan 14.5 µs against Tract 113.6 µs. No rotary cost row was taken.
+**Cost (cold, reported, not gated).** `examples/cost.rs`: `i64_arith` cold 20.6 + 350.2 + 30.2 µs, hot plan 2,150 ns against Tract's 712 ns (the run still cloned the 7 folded outputs; since 2026-12-26 it borrows them); Jina RMSNorm slice plan 14.5 µs against Tract 113.6 µs. No rotary cost row was taken.
 
 Disable runs (each red): Transpose `perm` ignored; Cos computed with sin; compare broadcast removed; And broadcast ignored; manifest digest check removed; MatMul weight-row flattening dropped. The last one stayed green until the weight case was given two batches (with one batch the flattening is a no-op). 70 tests green (23 lib, 35 tiny, 9 Jina; the Jina tests need the fetch scripts).
 
@@ -332,6 +332,15 @@ It refuses an op whose Tract parser reads attributes or branches on the opset. I
 **Limits.**
 - Registered by name is not full support: attributes, dtypes and opset ranges are not compared.
 - burn is counted at onnx-ir (parse and IR). The burn-onnx code generator is per IR node and is not cross-checked per op.
+
+### 0.11 Row folds, `Gemm`, the exact `MatMul` (2026-12-26)
+
+- **Registry version 9:** 75 hand-written and 6 generated fields. `Gemm` (78), `MatMul` on exact f64 products (79) and `Pow` by 2 at the rank of the broadcast (80) come after the generated fields, so no earlier ordinal moves. The replaced `MatMul` (30) and `Pow` (11) are unchanged and hidden.
+- **Row folds:** `row_fold.rs` groups element-wise nodes and last-axis means; `Plan::run` runs a group row by row, `Plan::run_node_by_node` does not. Same bits, NaN payloads aside.
+- **Lifetimes:** a run borrows constants and inputs, drops a value after its last use, and returns the graph outputs only.
+- **Oracle:** `fixtures/ops` (LayerNorm at opset 13 and 18, GELU, two `Gemm`) against ONNX Runtime 1.32, `tests/ort_ops.rs`.
+- **CI:** `.github/workflows/tract-harvest-probe.yml` runs the tests that need no download.
+- Results: `.claude/board/entries/2026-12-26-onnx-gemm-keeps-every-product-bit.md` and `2026-12-26-onnx-row-folds-and-exact-matmul.md`.
 
 ## 1. The acceptance chain, demonstrated
 

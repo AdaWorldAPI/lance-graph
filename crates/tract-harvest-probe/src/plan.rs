@@ -1,8 +1,9 @@
 //! Resolve once, then route: every Identity position of the DR#3 graph is
 //! bound to the registration of its op signature, its WHEN is evaluated over
 //! the cold facts, and the result is a schedule of `(node, method key, DO)` read
-//! off the `dep` relation. Execution routes each node to its DO and nothing
-//! else; it never consults Tract.
+//! off the `dep` relation. Execution routes each node to its DO, or runs a
+//! chain of them as one [`RowFold`] with the same result; it never consults
+//! Tract.
 //!
 //! The plan is sealed in a [`Frame`] whose revisions are (source digest,
 //! registry version, coordinate assignment). A plan whose frame is not the
@@ -58,6 +59,12 @@ enum Act {
     Step(usize),
     /// Position in [`Plan::row_folds`].
     Fold(usize),
+}
+
+/// The graph's constants, read where the graph holds them.
+fn constants(g: &OnnxGraph) -> Vec<Option<Cow<'_, Value>>> {
+    let borrow = |c| Option::map(c, Cow::Borrowed);
+    g.consts.iter().map(|c| borrow(c.as_ref())).collect()
 }
 
 /// Pair each act with the Property positions it is the last to read or write,
@@ -274,11 +281,7 @@ impl Plan<'_> {
     ) -> Result<HashMap<String, Value>, Refusal> {
         store.check(&self.frame).map_err(Refusal::Frame)?;
         let g = &self.graph;
-        let mut vals: Vec<Option<Cow<'_, Value>>> = g
-            .consts
-            .iter()
-            .map(|c| c.as_ref().map(Cow::Borrowed))
-            .collect();
+        let mut vals = constants(g);
         for (name, v) in inputs {
             let p = g
                 .props
@@ -334,7 +337,8 @@ impl Plan<'_> {
             .collect())
     }
 
-    /// `(method key, method)` per scheduled node, for receipts.
+    /// `(method key, method)` per scheduled node, for receipts. A node in one
+    /// of [`Plan::row_folds`] is listed with the method its fold stands for.
     pub fn census(&self) -> Vec<(MethodKey, &'static str)> {
         self.steps.iter().map(|s| (s.key, s.method)).collect()
     }
@@ -426,4 +430,73 @@ fn check_against_fact(name: &str, v: &Value, f: &crate::registry::Fact) -> Resul
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dr3::tract_facts;
+    use crate::registry::registry;
+
+    /// The tiny `base` graph, which has a fold and weights.
+    fn with_base(f: impl Fn(&Plan<'_>)) {
+        let bytes = include_bytes!("../fixtures/tiny/base.onnx");
+        let src = SourceInventory::from_bytes(bytes).unwrap();
+        let g = OnnxGraph::build(&src, &tract_facts(bytes, &[]).unwrap()).unwrap();
+        let reg = registry();
+        let store = FrameStore::new(revisions(&src, &reg, &g));
+        f(&resolve(&src, g, &reg, &store).unwrap());
+    }
+
+    /// Binding the constants borrows each of them. (A single DO, `Identity` for
+    /// one, may still copy its operand.)
+    #[test]
+    fn constants_are_bound_where_the_graph_holds_them() {
+        with_base(|p| {
+            let bound = constants(&p.graph);
+            assert!(bound.iter().flatten().count() > 0);
+            for (v, c) in bound.iter().zip(&p.graph.consts) {
+                match (v, c) {
+                    (Some(Cow::Borrowed(v)), Some(c)) => assert!(std::ptr::eq(*v, c)),
+                    (None, None) => {}
+                    other => panic!("{other:?}"),
+                }
+            }
+        });
+    }
+
+    /// Every value an act reads or writes is dropped once, after the last act
+    /// that touches it; graph outputs never are.
+    #[test]
+    fn a_value_is_dropped_once_after_its_last_use() {
+        with_base(|p| {
+            assert!(!p.row_folds.is_empty());
+            let g = &p.graph;
+            for run in [&p.folded_run, &p.node_run] {
+                let touched: Vec<Vec<usize>> = run
+                    .iter()
+                    .map(|(act, _)| {
+                        let nodes: Vec<usize> = match *act {
+                            Act::Step(s) => vec![p.steps[s].node],
+                            Act::Fold(f) => p.row_folds[f].nodes().collect(),
+                        };
+                        nodes
+                            .iter()
+                            .flat_map(|&n| g.args[n].iter().flatten().chain(&g.outs[n]).copied())
+                            .collect()
+                    })
+                    .collect();
+                for v in 0..g.props.len() {
+                    let last = touched.iter().rposition(|t| t.contains(&v));
+                    let dropped: Vec<usize> =
+                        (0..run.len()).filter(|&i| run[i].1.contains(&v)).collect();
+                    let want: Vec<usize> = last
+                        .filter(|_| !g.outputs.contains(&v))
+                        .into_iter()
+                        .collect();
+                    assert_eq!(dropped, want, "{}", g.props[v]);
+                }
+            }
+        });
+    }
 }
