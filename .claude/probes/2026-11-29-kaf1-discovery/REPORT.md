@@ -260,7 +260,8 @@ generated code exits 1.
 The second move of `after` rests on canonical deltas, not on the XOR law. The KAF-1 writer census
 (`2026-12-02-kaf1-diff-equivalence`) established that every writer of `Table.deltas` stores
 canonical deltas, and its verdicts sit on the codegraph store as certificates. `Codegraph::licence`
-reads every lane-0 certificate the store holds and licenses a rewrite that rests on their
+reads every lane-0 certificate the store holds (⊘ superseded by F13: only certificates of the
+asked invariant and revision are counted) and licenses a rewrite that rests on their
 invariant only if each entails the required rung; a store with no certificate of its own revision
 never licenses, and the store refuses code of any revision but its own. `codegen.py --licence
 STORE CENSUS NAME RUNG` computes the revision of the code in its input LLBC the way the census does
@@ -289,6 +290,20 @@ required rung turns `a_base_writer_that_does_not_hold_refuses_the_licence` and
 Still not `after`: `restrict` allocates a `Vec` per delta, where `after` compares slot masks and
 words in place. That last step is not a law or an invariant but a representation choice, and the
 generator does not attempt it.
+
+### F13. Licensed on main, for one named invariant. (TEST_OBSERVED)
+
+The census re-run on `main` at `3d55c284a` (diff-equivalence probe, `rerun.sh`) places B0's six
+writers on a store of that revision, and the generator licenses the canonical-delta rewrite for
+an LLBC of `main`: `LICENSED writers=6 weakest=Causes lemma=true`, and `--check` matches
+`reads.rs`. Certificates now name their invariant (census format 3, `kaf1.canonical_delta`), and
+`Codegraph::licence` counts only certificates about the invariant it is asked for: a store whose
+only census certifies something else is refused (`certificates_of_another_invariant_never_license`;
+removing the filter turns that test and
+`a_failing_certificate_of_another_invariant_does_not_block_this_one` red). Writers are counted only
+from certificates of the asked revision, while a failing certificate of the invariant from any crate
+still refuses (`another_crates_certificates_never_count_for_this_code`,
+`a_failing_certificate_of_another_crate_still_refuses`, each red under its own disable).
 
 ### F6. Verus proves the law and why canonical deltas are needed.
 
@@ -399,9 +414,9 @@ cargo run --release --manifest-path "$PROBE/egglog/Cargo.toml" -- "$PROBE/X.cand
 python3 -I "$PROBE/lift.py" --self-test
 python3 -I "$PROBE/codegen.py" "$PROBE/X.llbc" --check crates/lance-graph-thought-git/src/spaces/reads.rs
 D=crates/lance-graph-codegraph/tests/data
-# X.llbc of commit 82f62b216, the store fixture's revision; any other revision is refused
-python3 -I "$PROBE/codegen.py" "$PROBE/X.llbc" --licence "$PWD/$D/certificate_store/main" "$PWD/$D/certificate" \
-  kaf1_main Causes --check crates/lance-graph-thought-git/src/spaces/reads.rs
+# X.llbc of the store's revision (3d55c284a for kaf1_3d55c28, 82f62b216 for main); others are refused
+python3 -I "$PROBE/codegen.py" "$PROBE/X.llbc" --licence "$PWD/$D/certificate_store/kaf1_3d55c28" "$PWD/$D/certificate" \
+  kaf1_3d55c28 Causes --check crates/lance-graph-thought-git/src/spaces/reads.rs
 cargo test --release --manifest-path "$PROBE/egglog/Cargo.toml"
 VERUS_Z3_PATH="$VERUS/source/z3" "$VERUS/source/target-verus/release/verus" \
   --triggers-mode silent "$PROBE/verus/kaf1.rs"

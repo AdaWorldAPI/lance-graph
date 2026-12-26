@@ -168,7 +168,8 @@ impl Codegraph {
     }
 
     /// The positions holding a certificate in `lane` whose certification, read through the
-    /// declarations, entails `required`; as a mask of [`Codegraph::words`] words.
+    /// declarations, entails `required`; as a mask of [`Codegraph::words`] words. It counts
+    /// certificates of every invariant on the store; [`Codegraph::licence`] filters by one.
     pub fn certified(
         &self,
         declarations: &Epi5Declarations,
@@ -193,13 +194,17 @@ impl Codegraph {
     /// `revision` is the digest of the code to be rewritten (computed the way the census
     /// computes it); it must be the store's, or the certificates say nothing about that code.
     ///
-    /// The certificates carry no invariant column: the store is assumed to hold the
-    /// certificates of one invariant (today the KAF-1 canonical-delta census).
+    /// Only certificates about `invariant` count: a store may hold several censuses, and a
+    /// certificate about one invariant is no evidence for another. Of those, only the ones of
+    /// `revision` are counted as writers: in a store of several crates, another crate's
+    /// certificates are not evidence about this code. Any lane-0 certificate of the invariant
+    /// below `required` still refuses, whatever its crate: the licence fails closed.
     pub fn licence(
         &self,
         declarations: &Epi5Declarations,
         class: ClassId,
         rail: RailAxis,
+        invariant: &str,
         required: Certification3,
         revision: u64,
     ) -> Result<Licence, LicenceRefusal> {
@@ -211,7 +216,11 @@ impl Codegraph {
         let mut writers = 0usize;
         let mut weakest: Option<Certification3> = None;
         let mut rests_on_lemma = false;
-        for (_, c) in &self.certificates {
+        for (_, c) in self
+            .certificates
+            .iter()
+            .filter(|(_, c)| c.invariant == invariant)
+        {
             let (lane, state) =
                 read(declarations, class, rail, c.edge).map_err(LicenceRefusal::Read)?;
             if lane != 0 {
@@ -224,6 +233,9 @@ impl Codegraph {
                     site: c.site.clone(),
                     certification: got,
                 });
+            }
+            if c.revision != revision {
+                continue;
             }
             writers += 1;
             rests_on_lemma |= !matches!(
@@ -266,7 +278,8 @@ pub enum LicenceRefusal {
         /// The revision asked about.
         asked: u64,
     },
-    /// No lane-0 certificate is placed: no census of the store's revision was attached.
+    /// No lane-0 certificate about the invariant is placed: no census of it for the store's
+    /// revision was attached.
     NoCertificates,
     /// A lane-0 certificate is below the required rung.
     Below {

@@ -35,10 +35,13 @@
 //! # }
 //! ```
 
-pub mod ast;
+/// The Cypher front end lives in `lance-graph-cypher`, which has no engine
+/// dependency. Re-exported here under the paths it always had.
+pub use lance_graph_cypher::{
+    ast, case_insensitive, config, logical_plan, parameter_substitution, parser, semantic,
+};
+
 pub mod cam_pq;
-pub mod case_insensitive;
-pub mod config;
 pub mod csr_index;
 pub mod datafusion_planner;
 pub mod dev_s3_env;
@@ -50,17 +53,13 @@ pub mod fold;
 pub mod graph;
 pub mod lance_native_planner;
 pub mod lance_vector_search;
-pub mod logical_plan;
 pub mod nsm;
-pub mod parameter_substitution;
-pub mod parser;
 pub mod query;
 /// The curated consumer reasoning seam (NARS deduction, differential,
 /// counterfactual, guard rules) — concept-blind. See the module docs before
 /// adding anything: no domain vocabulary belongs here.
 #[cfg(feature = "planner")]
 pub mod reasoning;
-pub mod semantic;
 pub mod soa_config;
 pub mod spark_dialect;
 pub mod sql_catalog;
