@@ -540,6 +540,9 @@ fn rows(
                 kind,
                 validity,
             } = lanes.field(&p.property)?;
+            if kind == FieldKind::Bool {
+                return Err(Refusal::Gap(BOOLEAN.into()));
+            }
             Ok(Column {
                 name: item
                     .alias
@@ -854,7 +857,7 @@ fn filter(e: &BooleanExpression, var: &str, t: &Vectors<'_>) -> Result<Filter, R
                         _ => return Err(Refusal::Gap(ORDERED_U32.into())),
                     }
                 }
-                FieldKind::Bool => return Err(Refusal::Gap("a boolean property".into())),
+                FieldKind::Bool => return Err(Refusal::Gap(BOOLEAN.into())),
             }
         }
         other => return Err(Refusal::Shape(format!("predicate {other:?}"))),
@@ -862,6 +865,7 @@ fn filter(e: &BooleanExpression, var: &str, t: &Vectors<'_>) -> Result<Filter, R
 }
 
 const ORDERED_U32: &str = "ordered compare on a u32 lane";
+const BOOLEAN: &str = "a boolean property";
 
 /// `property OP literal`, or `literal OP property` with the operator turned.
 fn comparison(

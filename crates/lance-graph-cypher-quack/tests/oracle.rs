@@ -459,6 +459,24 @@ fn a_carried_property_that_disagrees_with_the_node_is_refused() {
     }));
 }
 
+/// A boolean property is refused when compiled, returned or compared.
+#[test]
+fn a_boolean_property_is_refused() {
+    let mut b = binding();
+    let flag = ("flag".into(), Col(2), FieldKind::Bool);
+    b.nodes[0].properties.push(flag);
+    for q in [
+        "MATCH (n:Person) RETURN n.flag",
+        "MATCH (n:Person) WHERE n.flag = 1 RETURN count(*)",
+    ] {
+        let r = compile(q, &HashMap::new(), &b);
+        assert!(
+            matches!(&r, Err(Refusal::Gap(w)) if w.contains("boolean")),
+            "{q}: {r:?}"
+        );
+    }
+}
+
 /// A property map on a node is a condition on it, wherever the node stands.
 #[test]
 fn a_property_map_is_a_condition() {
