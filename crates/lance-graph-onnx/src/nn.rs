@@ -537,6 +537,13 @@ pub fn reduce_mean_f32(
     reduce_f32(x, shape, axes, keep_dims, true)
 }
 
+/// The mean of one row, as [`reduce_mean_f32`] computes it: the f64 sum in
+/// input order, divided in f64, narrowed once. `NaN` for an empty row.
+pub fn mean_f32(row: &[f32]) -> f32 {
+    let sum = row.iter().fold(0f64, |s, &v| s + f64::from(v));
+    (sum / row.len() as f64) as f32
+}
+
 // ── PRelu ──────────────────────────────────────────────────────────────────
 
 /// `PRelu` / `PRELU`: `x >= 0 ? x : x * slope`, `slope` broadcast

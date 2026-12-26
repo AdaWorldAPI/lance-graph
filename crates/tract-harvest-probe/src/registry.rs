@@ -1536,7 +1536,7 @@ fn do_matmul_f32(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
         .into_shape_with_order((rb, k, nn))
         .map_err(|e| bad(e.to_string()))?;
     let mut out = ndarray::Array3::<f32>::zeros((b, m, nn));
-    ndarray::simd::matmul_f32_batched(xv, yv, out.view_mut()).map_err(|e| bad(format!("{e:?}")))?;
+    ndarray::simd::matmul_f32_batched_wide(xv, yv, out.view_mut());
     Ok(vec![Value::F32(
         out.into_shape_with_order(IxDyn(&out_shape))
             .map_err(|e| bad(e.to_string()))?,
@@ -2624,7 +2624,13 @@ fn has_input(n: &SourceNode, i: usize) -> bool {
 /// `Gemm`: rank-2 `A` and `B` whose inner dimensions agree, and a `C`, if
 /// given, that broadcasts to the output.
 fn guard_gemm(v: &NodeView) -> K3 {
-    if !(2..=3).contains(&v.node.inputs.len()) {
+    let typed = ["alpha", "beta"]
+        .iter()
+        .all(|a| matches!(v.node.attr(a), None | Some(Attr::Float(_))))
+        && ["transA", "transB"]
+            .iter()
+            .all(|a| matches!(v.node.attr(a), None | Some(Attr::Int(_))));
+    if !typed || !(2..=3).contains(&v.node.inputs.len()) {
         return K3::False;
     }
     let shape = |i: usize| known(&arg_shape(v, i).cloned());
@@ -3176,14 +3182,14 @@ pub fn registry() -> Registry {
                 Exact
             ),
             reg!(
-                "simd::matmul_f32_batched (f32 sgemm, never AMX)",
+                "simd::matmul_f32_batched_wide: exact f64 products, add_mul sum, one narrowing",
                 "MatMul",
                 Some(0),
                 F32,
                 NO_ATTRS,
                 guard_matmul,
                 do_matmul_f32,
-                Bounded("sgemm accumulation order; exact when K = 1")
+                Bounded("f64 add_mul accumulation, about k*2^-53 relative before the single f32 narrowing")
             ),
             reg!(
                 "ndarray permuted_axes, standard layout",
@@ -3391,7 +3397,7 @@ pub fn registry() -> Registry {
             Bounded("f64 add_mul accumulation, about k*2^-53 relative before the single f32 narrowing")),
     ];
     drafts.extend(crate::generated::drafts());
-    Registry::build(ONNX_LENS, 8, drafts)
+    Registry::build(ONNX_LENS, 9, drafts)
 }
 
 /// The hand-written fields alone, without `generated`. The generator triages
@@ -4330,6 +4336,16 @@ mod tests {
     }
 
     /// A layer as exporters write it: transposed weights and a rank-1 bias.
+    /// `1e8 + 1 - 1e8`: an f32 sum loses the 1 and returns 0.
+    #[test]
+    fn matmul_f32_keeps_every_product_bit() {
+        let x = pv(&[2, 1, 3], vec![1e8, 1.0, -1e8, 1e8, 3.0, -1e8]);
+        let y = pv(&[3, 1], vec![1.0; 3]);
+        let out = do_matmul_f32(&[&x, &y], &node("MatMul", 2, vec![])).unwrap();
+        assert_eq!(out[0].shape(), [2, 1, 1]);
+        assert_eq!(fvals(&out[0]), [1.0, 3.0]);
+    }
+
     #[test]
     fn gemm_reads_its_attributes_and_optional_bias() {
         let attrs = vec![
@@ -4358,6 +4374,10 @@ mod tests {
         assert_eq!(g(&n, &[&[1, 2], &[3, 2], &[3]]), K3::True);
         assert_eq!(g(&no_bias, &[&[1, 2], &[3, 2]]), K3::True);
         assert_eq!(g(&n, &[&[1, 2], &[3, 2], &[2]]), K3::False, "bias width");
+        for (name, wrong) in [("alpha", Attr::Int(2)), ("transB", Attr::Float(1.0))] {
+            let n = node("Gemm", 2, vec![(name.into(), wrong)]);
+            assert_eq!(g(&n, &[&[2, 2], &[2, 2]]), K3::False, "{name}");
+        }
         assert_eq!(g(&n, &[&[1, 3], &[3, 2], &[3]]), K3::False, "inner size");
         assert_eq!(g(&n, &[&[1, 1, 2], &[3, 2], &[3]]), K3::False, "rank");
     }

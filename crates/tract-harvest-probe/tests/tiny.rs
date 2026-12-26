@@ -1065,9 +1065,30 @@ fn rotary_chain_folds_and_matches_ort() {
     assert!(worst <= 1, "{worst} ULP");
 }
 
-/// f32 MatMul with K > 1, against a weight and attention-shaped: sgemm's
-/// accumulation order differs from ORT's, so the distance is measured and
-/// pinned, not assumed zero.
+/// Rows of `a` times columns of `b` (row-major, `k` inner), each f32 product
+/// exact in f64 and summed with its rounding error carried along, so the f32
+/// it narrows to is the correctly rounded one for these sizes.
+fn exact_matmul(a: &[f32], b: &[f32], k: usize, n: usize) -> Vec<f32> {
+    let mut out = vec![];
+    for row in a.chunks(k) {
+        for j in 0..n {
+            let (mut sum, mut err) = (0f64, 0f64);
+            for (p, &x) in row.iter().enumerate() {
+                let v = f64::from(x) * f64::from(b[p * n + j]);
+                let t = sum + v;
+                let bb = t - sum;
+                err += (sum - (t - bb)) + (v - bb);
+                sum = t;
+            }
+            out.push((sum + err) as f32);
+        }
+    }
+    out
+}
+
+/// f32 MatMul with K > 1, against a weight and attention-shaped. ORT rounds
+/// at every f32 step, so it is not the reference: this product is the
+/// correctly rounded one, and ORT is up to 58 ULP away where a sum cancels.
 #[test]
 fn matmul_f32_against_ort() {
     let o = ort();
@@ -1093,22 +1114,45 @@ fn matmul_f32_against_ort() {
     let out = p
         .run(&fx.store, &[input("A"), input("Q"), input("K")])
         .unwrap();
-    let mut worst = 0;
-    for k in ["Y1", "Y2"] {
-        let (shape, got) = f32_bits(&out, k);
-        let (want_shape, want) = ort_f32("matmul", k);
-        assert_eq!(shape, want_shape, "{k}");
-        let d = got
+    let bits = |k: &str| -> Vec<f32> {
+        u32s(&ins[k]["bits"])
             .iter()
-            .zip(&want)
-            .map(|(&g, &w)| ulp(f32::from_bits(g), f32::from_bits(w)))
-            .max()
-            .unwrap();
-        eprintln!("matmul {k}: max ULP vs ORT {d}");
-        worst = worst.max(d);
+            .map(|&b| f32::from_bits(b))
+            .collect()
+    };
+    let Some(Value::F32(w)) = &fx.src.initializer("W").unwrap().value else {
+        panic!("W is not an f32 initializer")
+    };
+    let w: Vec<f32> = w.iter().copied().collect();
+    let (q, k) = (bits("Q"), bits("K"));
+    let attn: Vec<f32> = q
+        .chunks(64)
+        .zip(k.chunks(64))
+        .flat_map(|(q, k)| exact_matmul(q, k, 16, 4))
+        .collect();
+    for (name, exact) in [("Y1", exact_matmul(&bits("A"), &w, 64, 8)), ("Y2", attn)] {
+        let (shape, got) = f32_bits(&out, name);
+        let (want_shape, ort) = ort_f32("matmul", name);
+        assert_eq!(shape, want_shape, "{name}");
+        assert_eq!(got.len(), exact.len());
+        let far = |v: &[u32]| {
+            v.iter()
+                .zip(&exact)
+                .map(|(&v, &e)| ulp(f32::from_bits(v), e))
+                .max()
+                .unwrap()
+        };
+        eprintln!(
+            "matmul {name}: ULP from exact {} (ORT {})",
+            far(&got),
+            far(&ort)
+        );
+        assert_eq!(far(&got), 0, "{name}");
+        assert!(
+            far(&ort) > 0,
+            "{name}: ORT rounds too, the case is too easy"
+        );
     }
-    // Measured 0 ULP on this host; sgemm may pick another kernel elsewhere.
-    assert!(worst <= 2, "{worst} ULP");
 }
 
 /// Cos and Sin (`vscos` / `vssin`) over rotary angles (position x inv_freq up
