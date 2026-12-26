@@ -7,7 +7,8 @@
 //!   │ lance_graph_cypher::semantic::SemanticAnalyzer::analyze  ($params substituted)
 //!   │ lance_graph_cypher::logical_plan::LogicalPlanner::plan   → bound LogicalOperator
 //!   │ demand::classify                                         → which carrier
-//!   │ lower_plan                    (this crate)               → quack::Query   (names → Col here, once)
+//!   │ lower_plan                    (this crate)               → quack::bind::Draft  (still names)
+//!   │ Draft::bind                                              → quack::Query   (names → Col here, once)
 //!   │ lance_graph_quack::lower                                 → mask_risc::Program
 //!   ▼
 //! Compiled::execute  (mask_risc::execute_into over borrowed lanes)  → Answer
@@ -29,31 +30,54 @@
 //! | shape | demand | carrier |
 //! |---|---|---|
 //! | `MATCH (n:L) [WHERE p] RETURN count(*) / count(n) / sum / min / max` | `TerminalSet` | one program over the node table |
-//! | `MATCH (a:L)-[:R]->(b:L) RETURN count(*)` | `TerminalCount` | count over the edge rows, both endpoints semijoined |
+//! | `MATCH (a:L)-[:R]->(b:L) RETURN count(*)` | `TerminalCount` | count over the edge rows that join two nodes |
+//! | `… RETURN count(b.p) / sum / min / max` of either node | by the node | the same fold over the edge rows |
 //! | `… RETURN count(DISTINCT b)` / `count(DISTINCT b.<id>)` | `TerminalSet` | `CountDistinctOrderedU32` over `dst`, only if the edge table is stored in `dst` order |
-//! | `(a:L)-[:R1]->(b:L)-[:R2]->(c:L) RETURN count(*)` | `TerminalCount` | `Σ_b in(b)·out(b)`: one grouped count per edge table, keyed by `b` ([`Compiled::execute_two_hops`]) |
+//! | `(a:L)-[:R1]->(b:L)-[:R2]->(c:L) RETURN count(*)` | `TerminalCount` | one masked sum over one edge table of the number of edges its walks go on by ([`Degree`]) |
 //! | `MATCH (n:L) [WHERE p] RETURN n.p1, n.p2, …` | `TerminalSet` | the kept mask over the node table, and where each column lives ([`Compiled::execute_rows`]) |
 //!
 //! Semantics are WALK, as in DataFusion: one hop counts edge rows, so
 //! parallel edges and self-loops each count, and one edge may serve both of
-//! two hops. A hop with a `WHERE`, a third hop, variable length and every
-//! other shape refuse with the named reason (the gaps are listed on
-//! [`Refusal`]).
+//! two hops. A third hop, variable length and every other shape refuse with
+//! the named reason (the gaps are listed on [`Refusal`]).
+//!
+//! A `WHERE`, or a property map on a node (`(a {age: 50})`), filters any of
+//! them. After a hop an `AND` term may be about either node of that hop or
+//! about both (`a.age < b.age`), and it is read from the edge's own row.
+//!
+//! # Presence bit × selection vector
+//!
+//! A condition is a vector compare over a lane, ANDed with that lane's
+//! presence plane. The result is the selection, one bit per row; the
+//! aggregate folds under it. It is never a list of positions.
+//!
+//! A hop is no different. What a query asks of an edge's two nodes lies at
+//! the edge's own row:
+//! - [`TableLanes::live`]: which edge rows join two nodes;
+//! - [`EdgeTable::src_properties`] / [`EdgeTable::dst_properties`]: the lanes
+//!   that hold a node's property at each edge, and
+//!   [`EdgeTable::nullable`] their presence.
+//!
+//! No value is ever used as a read position, so no program here gathers, and
+//! [`Compiled::execute`] takes one table. Keeping those lanes in step with
+//! the node table is their owner's work, outside this crate; a property an
+//! edge table does not carry is refused.
 //!
 //! # Missing properties
 //!
 //! Cypher's `null` is a cleared bit in a column's validity plane, never a
 //! value in the lane. [`NodeTable::nullable`] names the columns that have one
 //! and [`TableLanes::validity`] supplies the planes. `WHERE` is then
-//! three-valued ([`Filter::sql_where`]: `null` is neither `=` nor `<>`),
+//! three-valued (Quack's `Filter::sql_where`: `null` is neither `=` nor `<>`),
 //! `IS NULL` / `IS NOT NULL` read the plane, and `count(n.p)`, `sum`, `min`
-//! and `max` skip the rows where `p` is missing. After a hop `count(b.p)`
-//! semijoins the edge's endpoint with `p`'s resident validity plane.
+//! and `max` skip the rows where `p` is missing. The same holds of a node's
+//! property carried by an edge table ([`EdgeTable::nullable`]).
 //!
 //! # What this is not
 //!
-//! Not a second evaluator: it builds a `quack::Query` and calls
-//! `lance_graph_quack::lower`; execution is mask-risc's. Not a fallback
+//! Not a second evaluator, binder or filter language: a query becomes a
+//! [`Draft`] over one table, the crate is only that table's [`Binder`], and
+//! execution is mask-risc's. Not a fallback
 //! router: nothing here calls DataFusion, and a refusal is never retried
 //! elsewhere.
 
@@ -72,25 +96,17 @@ use lance_graph_cypher::logical_plan::{LogicalOperator, LogicalPlanner, Projecti
 use lance_graph_cypher::parser::parse_cypher_query;
 use lance_graph_cypher::semantic::SemanticAnalyzer;
 use lance_graph_mask_risc::{
-    execute_into, words_for, ExecError, Foreign, ForeignPlane, LaneRef, Out, Planes, Program,
-    Scratch, Value,
+    execute_into, words_for, ExecError, Foreign, LaneRef, Out, Planes, Program, Scratch, Value,
 };
-use lance_graph_quack::{
-    lower, Agg, Cmp, Col, Filter, ForeignPlane as FP, GroupAddr, GroupAgg, Mask, Query,
+pub use lance_graph_quack::bind::FieldKind;
+use lance_graph_quack::bind::{
+    table, BindError, Binder, BoundField, Draft, Literal, Op, Predicate, TableId,
 };
+use lance_graph_quack::{lower, Col, Mask};
 
 pub use demand::{classify, Demand};
 
 // ---------------------------------------------------------------- binding
-
-/// What a property lane holds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
-    /// A signed `i32` lane: every comparison and `sum`/`min`/`max`.
-    I32,
-    /// A `u32` lane: `=` and `<>` only (an ordered `u32` compare is a gap).
-    U32,
-}
 
 /// One node label's table: its row space, its properties' lanes.
 ///
@@ -103,8 +119,10 @@ pub struct NodeTable {
     /// The property the label is keyed by (`GraphConfig`'s id field).
     pub id_property: String,
     /// `(property, lane, kind)`; the lane index is the position in the
-    /// `lanes` slice handed to [`Compiled::execute`].
-    pub properties: Vec<(String, Col, Kind)>,
+    /// `lanes` slice handed to [`Compiled::execute`]. The kinds are Quack's:
+    /// `I32` takes every comparison and `sum`/`min`/`max`, `Code` (a `u32`
+    /// identity) and `Bool` (a `u32`, `1` or `0`) take `=` and `<>`.
+    pub properties: Vec<(String, Col, FieldKind)>,
     /// The columns whose value may be missing. Entry `i` is the column whose
     /// validity plane is [`TableLanes::validity`]`[i]`. A column not named
     /// here has a value on every row. The id property may not be named.
@@ -126,6 +144,35 @@ pub struct EdgeTable {
     /// physical precondition of an exact `count(DISTINCT dst)`. The executor
     /// checks it again and refuses a lane out of order.
     pub dst_ordered: bool,
+    /// The properties of an edge's source node that this table carries: at
+    /// row `e`, `lanes[col]` is that property of the node `src[e]`. The id
+    /// property needs no entry; it is `src` itself.
+    pub src_properties: Vec<(String, Col, FieldKind)>,
+    /// The same for the target node, `dst[e]`.
+    pub dst_properties: Vec<(String, Col, FieldKind)>,
+    /// The carried columns whose value may be missing, as in
+    /// [`NodeTable::nullable`]. A column is listed exactly when the node
+    /// table lists the property it carries.
+    pub nullable: Vec<Col>,
+    /// How many edges a walk can go on by from this table's rows.
+    pub degrees: Vec<Degree>,
+}
+
+/// An `i32` lane of an edge table: at row `e`, how many live edges of the
+/// table `rel_type` have the node `lane[at]` of row `e` at their end `by`.
+///
+/// It is what makes a two-hop count one masked sum: a walk is an edge, times
+/// the edges it can go on by.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Degree {
+    /// This table's endpoint column ([`EdgeTable::src`] or `dst`).
+    pub at: Col,
+    /// The relationship type whose edges are counted.
+    pub rel_type: String,
+    /// That table's endpoint column.
+    pub by: Col,
+    /// The lane that holds the count.
+    pub lane: Col,
 }
 
 /// The consumer's resolution of names to lanes. Passed beside the query,
@@ -160,6 +207,11 @@ impl Binding {
             .find(|n| n.label.eq_ignore_ascii_case(label))
     }
 
+    fn labelled(&self, label: &str) -> Result<&NodeTable, Refusal> {
+        self.node(label)
+            .ok_or_else(|| Refusal::Unbound(format!("label {label}")))
+    }
+
     fn edge(&self, rel: &str) -> Option<&EdgeTable> {
         self.edges
             .iter()
@@ -168,29 +220,158 @@ impl Binding {
 }
 
 impl NodeTable {
-    /// The position of `col` in [`Self::nullable`]: which validity plane.
-    fn validity(&self, col: Col) -> Option<u16> {
-        let i = self.nullable.iter().position(|&c| c == col)?;
-        u16::try_from(i).ok()
+    /// This table's lanes, as a query over `(var:Label)` names them.
+    fn scope(&self, var: &str) -> Scope {
+        let mut t = Scope::new(&self.label);
+        t.add(var, self.properties.iter().cloned(), &self.nullable);
+        t
     }
 
-    /// The mask that holds where `col` has a value: its validity plane, or
-    /// the live plane for a column that always has one.
-    fn present(&self, col: Col) -> Mask {
-        self.validity(col).map_or(LIVE, |i| Mask(LIVE.0 + 1 + i))
-    }
-
-    /// The same, for this table read as the foreign side of a hop.
-    fn present_foreign(&self, col: Col) -> FP {
-        self.validity(col).map_or(NODES, |i| FP(NODES.0 + 1 + i))
-    }
-
-    fn property(&self, name: &str) -> Option<(Col, Kind)> {
+    fn property(&self, name: &str) -> Option<(Col, FieldKind)> {
         self.properties
             .iter()
             .find(|(p, _, _)| p.eq_ignore_ascii_case(name))
             .map(|&(_, c, k)| (c, k))
     }
+}
+
+impl EdgeTable {
+    /// This table's lanes, as a query over one hop names them: at each edge's
+    /// row, what its two nodes hold. A node's id is the endpoint column itself.
+    fn scope(&self, node: &NodeTable, ends: [(&str, Col); 2]) -> Scope {
+        let mut t = Scope::new(&self.rel_type);
+        for (var, at) in ends {
+            let carried = if at == self.src {
+                &self.src_properties
+            } else {
+                &self.dst_properties
+            };
+            let id = (node.id_property.clone(), at, FieldKind::Code);
+            let lanes = carried.iter().cloned().chain([id]);
+            t.add(var, lanes, &self.nullable);
+        }
+        t
+    }
+
+    /// Each carried property is the node table's, of the same kind, and may
+    /// be missing exactly where the node table says so.
+    fn check(&self, node: &NodeTable) -> Result<(), Refusal> {
+        for (p, col, kind) in self.src_properties.iter().chain(&self.dst_properties) {
+            let same = node.property(p).is_some_and(|(c, k)| {
+                k == *kind && node.nullable.contains(&c) == self.nullable.contains(col)
+            });
+            if !same || p.eq_ignore_ascii_case(&node.id_property) {
+                return Err(Refusal::InvalidBinding(format!(
+                    "{} carries {p} otherwise than {} has it",
+                    self.rel_type, node.label
+                )));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// One table, as Quack's binder sees it for one query: the pattern's variables
+/// are read from its rows, and `v.p` is a field of it.
+///
+/// This is all a Cypher query adds to Quack. Conditions, their three-valued
+/// logic and the folds are [`Draft`]'s.
+struct Scope {
+    table: String,
+    /// `(variable, property, lane)`
+    fields: Vec<(String, String, BoundField)>,
+}
+
+/// Plane 0 of every program: the live rows.
+const LIVE: Mask = Mask(0);
+
+impl Scope {
+    fn new(table: &str) -> Self {
+        let (table, fields) = (table.to_string(), Vec::new());
+        Scope { table, fields }
+    }
+
+    /// `var`'s properties. Entry `i` of `nullable` is the lane whose presence
+    /// is plane `1 + i`.
+    fn add(
+        &mut self,
+        var: &str,
+        lanes: impl Iterator<Item = (String, Col, FieldKind)>,
+        nullable: &[Col],
+    ) {
+        for (property, col, kind) in lanes {
+            let i = nullable.iter().position(|&c| c == col);
+            let validity = i
+                .and_then(|i| u16::try_from(i).ok())
+                .map(|i| Mask(LIVE.0 + 1 + i));
+            let lane = BoundField {
+                col,
+                kind,
+                validity,
+            };
+            self.fields.push((var.to_string(), property, lane));
+        }
+    }
+
+    /// The field `v.p`, or [`Refusal::Unbound`].
+    fn get(&self, name: &str) -> Result<BoundField, Refusal> {
+        self.field(TableId(0), name).ok_or_else(|| {
+            self.refuse(BindError::UnknownField {
+                table: self.table.clone(),
+                field: name.to_string(),
+            })
+        })
+    }
+
+    /// Quack's reason, in this crate's vocabulary.
+    fn refuse(&self, e: BindError) -> Refusal {
+        match e {
+            BindError::UnknownField { table, field } => {
+                Refusal::Unbound(format!("{field} on a {table} row"))
+            }
+            BindError::Unordered { field } => Refusal::Gap(format!(
+                "ordered compare of {field}, a u32 identity or a boolean"
+            )),
+            BindError::FieldCompare { field, other } => {
+                Refusal::Gap(format!("{field} compared with {other}: not two i32 lanes"))
+            }
+            BindError::KindMismatch { field } => {
+                Refusal::Value(format!("{field} holds another kind of value"))
+            }
+            BindError::OutOfRange { field } => {
+                Refusal::Value(format!("a number out of {field}'s i32 range"))
+            }
+            BindError::UnknownValue { field, value } => {
+                Refusal::Value(format!("{value} is no u32, as {field} is"))
+            }
+            other => Refusal::Shape(format!("quack binding: {other:?}")),
+        }
+    }
+}
+
+impl Binder for Scope {
+    fn table(&self, name: &str) -> Option<TableId> {
+        (name == self.table).then_some(TableId(0))
+    }
+    fn live(&self, _: TableId) -> Mask {
+        LIVE
+    }
+    /// `v.p`: a variable is spelled exactly, a property in any case.
+    fn field(&self, _: TableId, name: &str) -> Option<BoundField> {
+        let (var, property) = name.split_once('.')?;
+        let named =
+            |f: &&(String, String, BoundField)| f.0 == var && f.1.eq_ignore_ascii_case(property);
+        self.fields.iter().find(named).map(|f| f.2)
+    }
+    /// A `u32` property's domain is the numbers themselves.
+    fn code(&self, _: TableId, _: Col, literal: &str) -> Option<u32> {
+        literal.parse().ok()
+    }
+}
+
+/// How `v.p` is named to [`Scope`].
+fn name(p: &PropertyRef) -> String {
+    format!("{}.{}", p.variable, p.property)
 }
 
 // ---------------------------------------------------------------- refusals
@@ -201,7 +382,8 @@ impl NodeTable {
 #[non_exhaustive]
 pub enum Refusal {
     /// The [`Binding`] cannot form a valid `GraphConfig` (e.g. an empty id
-    /// property), or names a node table's id property as nullable.
+    /// property), names a node table's id property as nullable, or carries a
+    /// node property on an edge table otherwise than the node table has it.
     InvalidBinding(String),
     /// The upstream parser rejected the text.
     Unparsed(String),
@@ -214,10 +396,10 @@ pub enum Refusal {
     /// A shape this lowering does not (yet) recognise.
     Shape(String),
     /// A known gap. The current ones:
-    /// - `WHERE` with a hop: ordered compare through an fk (only
-    ///   `EqU32Via` exists), and a node-table `Keep` mask fed to the edge
-    ///   table's `Semijoin` is the forbidden two-program shape;
-    /// - three or more hops: the walk count needs a foreign-value sum;
+    /// - an ordered compare on a `u32` property, and one of two properties
+    ///   that are not both `i32`;
+    /// - three or more hops, and two with a condition on both far ends: how many
+    ///   edges a walk goes on by is then not one lane at the edge's row;
     /// - rows after a hop: only a node table's rows are answered;
     /// - variable length: a hop chain over a computed frontier.
     Gap(String),
@@ -251,7 +433,7 @@ pub struct Column {
     /// The lane in [`TableLanes::lanes`].
     pub col: Col,
     /// What the lane holds.
-    pub kind: Kind,
+    pub kind: FieldKind,
     /// The plane in [`TableLanes::validity`] whose clear bits are `null`;
     /// `None` for a column with a value on every row.
     pub validity: Option<usize>,
@@ -263,16 +445,8 @@ pub enum On {
     /// The node table of this label.
     Nodes(String),
     /// The edge table of this relationship type, whose endpoints index the
-    /// node table of `label` (supplied as foreign plane 0).
+    /// node table of `label`.
     Edges { rel_type: String, label: String },
-    /// Two hops: [`Compiled::program`] runs over the edge table of `first`,
-    /// [`Compiled::second`] over that of `second`; both index the node table
-    /// of `label`.
-    TwoHops {
-        first: String,
-        second: String,
-        label: String,
-    },
 }
 
 /// Lowered once; executed any number of times.
@@ -280,8 +454,6 @@ pub enum On {
 pub struct Compiled {
     /// The mask-risc program.
     pub program: Program,
-    /// The second edge table's program ([`On::TwoHops`] only).
-    pub second: Option<Program>,
     /// What [`ResultShape::Rows`] returns, in `RETURN` order; else empty.
     pub columns: Vec<Column>,
     /// Which table it runs over.
@@ -325,12 +497,17 @@ pub fn compile(
 pub fn lower_plan(plan: &LogicalOperator, bind: &Binding) -> Result<Compiled, Refusal> {
     for n in &bind.nodes {
         if n.property(&n.id_property)
-            .is_some_and(|(c, _)| n.validity(c).is_some())
+            .is_some_and(|(c, _)| n.nullable.contains(&c))
         {
             return Err(Refusal::InvalidBinding(format!(
                 "id property {}.{} is nullable",
                 n.label, n.id_property
             )));
+        }
+    }
+    for e in &bind.edges {
+        if let Some(n) = bind.node(&e.label) {
+            e.check(n)?;
         }
     }
     let demand = classify(plan);
@@ -356,42 +533,50 @@ pub fn lower_plan(plan: &LogicalOperator, bind: &Binding) -> Result<Compiled, Re
         )));
     };
     let agg = aggregate(item)?;
-
-    match input {
-        LogicalOperator::ScanByLabel { .. } | LogicalOperator::Filter { .. } => {
-            let (var, label, pred) = single_population(input)?;
-            let table = bind
-                .node(label)
-                .ok_or_else(|| Refusal::Unbound(format!("label {label}")))?;
-            let (agg, result, over) = node_agg(&agg, var, table)?;
-            finish(
-                Query {
-                    filter: node_filter(pred, over, var, table)?,
-                    agg,
-                },
-                On::Nodes(table.label.clone()),
-                result,
-                demand,
-            )
-        }
-        LogicalOperator::Expand { .. } => hops(input, &agg, bind, demand),
-        LogicalOperator::VariableLengthExpand { .. } => Err(Refusal::Gap(
-            "variable length: a hop chain over a computed frontier".into(),
-        )),
-        other => Err(Refusal::Shape(format!("{} under RETURN", op_name(other)))),
+    let pattern = Pattern::of(input, bind)?;
+    if let [first, second] = pattern.hops.as_slice() {
+        return two_hops([first, second], &pattern, &agg, demand);
     }
+    let (scope, on) = pattern.one_table(bind)?;
+    let query = conditions(&scope, &pattern.predicates)?;
+    // One row is one node, or one walk over one edge: a fold of the rows is a
+    // fold of the bindings.
+    let (query, result) = match agg {
+        AggItem::Count(None) => (query.count(), ResultShape::Int),
+        AggItem::Count(Some(p)) => (query.count_of(&name(p)), ResultShape::Int),
+        AggItem::CountDistinctNode(v, p) => {
+            (pattern.count_distinct(query, v, p, bind)?, ResultShape::Int)
+        }
+        AggItem::Sum(p) => (query.sum(&name(p)), ResultShape::Int),
+        AggItem::Min(p) => (query.min(&name(p)), ResultShape::OptInt),
+        AggItem::Max(p) => (query.max(&name(p)), ResultShape::OptInt),
+    };
+    finish(query, &scope, on, result, demand)
 }
 
-const WHERE_WITH_HOP: &str =
-    "WHERE with a hop: ordered compare through an fk / Keep→Semijoin is forbidden";
-const LIVE: Mask = Mask(0);
-const NODES: FP = FP(0);
+/// The rows of `scope` for which every one of `all` is TRUE.
+fn conditions<'e>(
+    scope: &Scope,
+    all: impl IntoIterator<Item = &'e BooleanExpression>,
+) -> Result<Draft, Refusal> {
+    all.into_iter()
+        .flat_map(demand::terms)
+        .try_fold(table(&scope.table), |query, e| {
+            Ok(query.where_(condition(e, scope)?))
+        })
+}
 
-fn finish(query: Query, on: On, result: ResultShape, demand: Demand) -> Result<Compiled, Refusal> {
+fn finish(
+    query: Draft,
+    scope: &Scope,
+    on: On,
+    result: ResultShape,
+    demand: Demand,
+) -> Result<Compiled, Refusal> {
+    let query = query.bind(scope).map_err(|e| scope.refuse(e))?;
     let program = lower(&query).map_err(|e| Refusal::Shape(format!("quack lowering: {e}")))?;
     Ok(Compiled {
         program,
-        second: None,
         columns: Vec::new(),
         on,
         result,
@@ -406,65 +591,36 @@ fn rows(
     bind: &Binding,
     demand: Demand,
 ) -> Result<Compiled, Refusal> {
-    if matches!(input, LogicalOperator::Expand { .. }) {
+    let pattern = Pattern::of(input, bind)?;
+    if !pattern.hops.is_empty() {
         return Err(Refusal::Gap("rows after a hop".into()));
     }
-    let (var, label, pred) = single_population(input)?;
-    let table = bind
-        .node(label)
-        .ok_or_else(|| Refusal::Unbound(format!("label {label}")))?;
+    let (scope, on) = pattern.one_table(bind)?;
     let columns = items
         .iter()
         .map(|item| {
             let ValueExpression::Property(p) = &item.expression else {
                 unreachable!("rows is called on properties")
             };
-            if p.variable != var {
-                return Err(Refusal::Shape(format!(
-                    "RETURN {}, pattern binds {var}",
-                    p.variable
-                )));
-            }
-            let (col, kind) = bound(table, &p.property)?;
-            Ok(Column {
-                name: item
-                    .alias
-                    .clone()
-                    .unwrap_or_else(|| format!("{}.{}", p.variable, p.property)),
+            let BoundField {
                 col,
                 kind,
-                validity: table.validity(col).map(usize::from),
+                validity,
+            } = scope.get(&name(p))?;
+            Ok(Column {
+                name: item.alias.clone().unwrap_or_else(|| name(p)),
+                col,
+                kind,
+                // plane 0 is the live plane
+                validity: validity.map(|v| usize::from(v.0 - 1)),
             })
         })
         .collect::<Result<_, _>>()?;
-    let query = Query {
-        filter: node_filter(pred, None, var, table)?,
-        agg: Agg::Rows,
-    };
-    let on = On::Nodes(table.label.clone());
+    let query = conditions(&scope, &pattern.predicates)?.rows();
     Ok(Compiled {
         columns,
-        ..finish(query, on, ResultShape::Rows, demand)?
+        ..finish(query, &scope, on, ResultShape::Rows, demand)?
     })
-}
-
-/// The live rows `pred` admits that have a value in `over`, if one is read.
-fn node_filter(
-    pred: Option<&BooleanExpression>,
-    over: Option<Col>,
-    var: &str,
-    t: &NodeTable,
-) -> Result<Filter, Refusal> {
-    let mut parts = vec![Filter::plane(LIVE)];
-    parts.extend(
-        over.filter(|&c| t.validity(c).is_some())
-            .map(|c| Filter::is_not_null(t.present(c))),
-    );
-    if let Some(p) = pred {
-        let nullable: Vec<(Col, Mask)> = t.nullable.iter().map(|&c| (c, t.present(c))).collect();
-        parts.push(filter(p, var, t)?.sql_where(&nullable));
-    }
-    Ok(Filter::and(parts))
 }
 
 /// Strip `Distinct` / `Sort` / `Limit ≥ 1` above a one-row aggregate (no-ops
@@ -487,18 +643,18 @@ fn peel(plan: &LogicalOperator) -> Result<(&LogicalOperator, &[ProjectionItem]),
 
 /// A RETURN aggregate, as this crate understands it.
 enum AggItem<'a> {
-    /// `count(*)`, `count(n)` (`None`), `count(n.p)` (`Some((n, p))`): one per
+    /// `count(*)`, `count(n)` (`None`), `count(n.p)` (`Some(n.p)`): one per
     /// binding, or one per binding whose `p` is not null. An unbound `p` is
     /// refused (it would otherwise answer the row count for a column that
     /// does not exist).
-    Count(Option<(&'a str, &'a str)>),
+    Count(Option<&'a PropertyRef>),
     /// `count(DISTINCT n)` (`None`) or `count(DISTINCT n.p)` (`Some(p)`).
     /// It counts distinct NODES only when `p` is the label's id property;
-    /// [`distinct_node`] refuses any other `p` as a value-`DISTINCT`.
+    /// any other `p` is refused as a value-`DISTINCT`.
     CountDistinctNode(&'a str, Option<&'a str>),
-    Sum(&'a str, &'a str),
-    Min(&'a str, &'a str),
-    Max(&'a str, &'a str),
+    Sum(&'a PropertyRef),
+    Min(&'a PropertyRef),
+    Max(&'a PropertyRef),
 }
 
 fn aggregate(item: &ProjectionItem) -> Result<AggItem<'_>, Refusal> {
@@ -516,13 +672,13 @@ fn aggregate(item: &ProjectionItem) -> Result<AggItem<'_>, Refusal> {
     use ValueExpression::{Property as P, Variable as V};
     match (name.as_str(), args.as_slice(), *distinct) {
         ("count", [V(_)], false) => Ok(AggItem::Count(None)),
-        ("count", [P(p)], false) => Ok(AggItem::Count(Some((&p.variable, &p.property)))),
+        ("count", [P(p)], false) => Ok(AggItem::Count(Some(p))),
         ("count", [V(v)], true) if v != "*" => Ok(AggItem::CountDistinctNode(v, None)),
         ("count", [P(p)], true) => Ok(AggItem::CountDistinctNode(&p.variable, Some(&p.property))),
-        ("sum", [P(p)], false) => Ok(AggItem::Sum(&p.variable, &p.property)),
+        ("sum", [P(p)], false) => Ok(AggItem::Sum(p)),
         // min/max see only the support, so DISTINCT changes nothing
-        ("min", [P(p)], _) => Ok(AggItem::Min(&p.variable, &p.property)),
-        ("max", [P(p)], _) => Ok(AggItem::Max(&p.variable, &p.property)),
+        ("min", [P(p)], _) => Ok(AggItem::Min(p)),
+        ("max", [P(p)], _) => Ok(AggItem::Max(p)),
         _ => Err(Refusal::Value(format!(
             "aggregate {name}{} not lowered",
             if *distinct { " DISTINCT" } else { "" }
@@ -530,186 +686,179 @@ fn aggregate(item: &ProjectionItem) -> Result<AggItem<'_>, Refusal> {
     }
 }
 
-/// `ScanByLabel` with at most one `Filter` above it.
-fn single_population(
-    op: &LogicalOperator,
-) -> Result<(&str, &str, Option<&BooleanExpression>), Refusal> {
-    match op {
-        LogicalOperator::ScanByLabel {
-            variable,
-            label,
-            properties,
-        } => {
-            if !properties.is_empty() {
-                return Err(Refusal::Shape("inline pattern properties".into()));
-            }
-            Ok((variable, label, None))
-        }
-        // The planner puts a WHERE above the hops it filters.
-        LogicalOperator::Filter { input, .. }
-            if matches!(
-                input.as_ref(),
-                LogicalOperator::Expand { .. } | LogicalOperator::VariableLengthExpand { .. }
-            ) =>
-        {
-            Err(Refusal::Gap(WHERE_WITH_HOP.into()))
-        }
-        LogicalOperator::Filter { input, predicate } => match single_population(input)? {
-            (v, l, None) => Ok((v, l, Some(predicate))),
-            _ => Err(Refusal::Shape("stacked filters".into())),
-        },
-        other => Err(Refusal::Shape(format!(
-            "{} in a single population",
-            op_name(other)
-        ))),
-    }
+/// What a plan matches: a start node, the hops from it, and what must hold.
+struct Pattern<'a> {
+    start: &'a str,
+    label: &'a str,
+    hops: Vec<Hop<'a>>,
+    /// Every `WHERE`, and every property map on a node; all must hold.
+    predicates: Vec<BooleanExpression>,
 }
 
-/// The aggregate, what it returns, and the column whose missing values it
-/// skips, if it reads one.
-fn node_agg(
-    agg: &AggItem<'_>,
-    var: &str,
-    t: &NodeTable,
-) -> Result<(Agg, ResultShape, Option<Col>), Refusal> {
-    let col = |v: &str, p: &str| -> Result<Col, Refusal> {
-        if v != var {
-            return Err(Refusal::Shape(format!(
-                "aggregate over {v}, pattern binds {var}"
-            )));
+impl<'a> Pattern<'a> {
+    /// Read the operators under a `RETURN`, last hop first.
+    fn of(mut op: &'a LogicalOperator, bind: &'a Binding) -> Result<Self, Refusal> {
+        let mut hops = Vec::new();
+        let mut predicates = Vec::new();
+        loop {
+            op = match op {
+                LogicalOperator::Filter { input, predicate } => {
+                    predicates.push(predicate.clone());
+                    input
+                }
+                LogicalOperator::Expand {
+                    input,
+                    target_variable,
+                    target_properties,
+                    ..
+                } => {
+                    hops.push(hop(op, bind)?);
+                    predicates.extend(node_map(target_variable, target_properties));
+                    input
+                }
+                LogicalOperator::ScanByLabel {
+                    variable,
+                    label,
+                    properties,
+                } => {
+                    predicates.extend(node_map(variable, properties));
+                    hops.reverse();
+                    return Ok(Pattern {
+                        start: variable,
+                        label,
+                        hops,
+                        predicates,
+                    });
+                }
+                LogicalOperator::VariableLengthExpand { .. } => {
+                    return Err(Refusal::Gap(
+                        "variable length: a hop chain over a computed frontier".into(),
+                    ))
+                }
+                other => {
+                    return Err(Refusal::Shape(format!("{} in a pattern", op_name(other))));
+                }
+            };
         }
-        match bound(t, p)? {
-            (c, Kind::I32) => Ok(c),
-            (_, Kind::U32) => Err(Refusal::Value(format!("{p} is u32; sum/min/max need i32"))),
-        }
-    };
-    Ok(match *agg {
-        AggItem::Count(None) => (Agg::Count, ResultShape::Int, None),
-        AggItem::Count(Some((v, p))) => {
-            if v != var {
-                return Err(Refusal::Shape(format!(
-                    "aggregate over {v}, pattern binds {var}"
-                )));
+    }
+
+    /// The one table a pattern without a second hop is read from: the label's,
+    /// or the edge table of its hop.
+    fn one_table(&self, bind: &Binding) -> Result<(Scope, On), Refusal> {
+        match self.hops.as_slice() {
+            [] => {
+                let node = bind.labelled(self.label)?;
+                Ok((node.scope(self.start), On::Nodes(node.label.clone())))
             }
-            (Agg::Count, ResultShape::Int, Some(bound(t, p)?.0))
+            [hop] => {
+                indexes(hop.edge, self.label)?;
+                Ok((hop.scope(self.start), hop.on()))
+            }
+            _ => Err(Refusal::Gap(
+                "three or more hops: how many walks go on is not a lane".into(),
+            )),
+        }
+    }
+
+    /// `count(DISTINCT v)` or `count(DISTINCT v.<id>)`.
+    fn count_distinct(
+        &self,
+        query: Draft,
+        v: &str,
+        property: Option<&str>,
+        bind: &Binding,
+    ) -> Result<Draft, Refusal> {
+        let id = &bind.labelled(self.label)?.id_property;
+        if let Some(p) = property.filter(|p| !p.eq_ignore_ascii_case(id)) {
+            return Err(Refusal::Value(format!(
+                "count(DISTINCT {v}.{p}) is a value DISTINCT"
+            )));
         }
         // one row per node: a distinct-node count is the row count
-        AggItem::CountDistinctNode(v, p) => {
-            distinct_node(v, p, var, t)?;
-            (Agg::Count, ResultShape::Int, None)
-        }
-        AggItem::Sum(v, p) => {
-            let c = col(v, p)?;
-            (Agg::SumI32(c), ResultShape::Int, Some(c))
-        }
-        AggItem::Min(v, p) => {
-            let c = col(v, p)?;
-            (Agg::MinI32(c), ResultShape::OptInt, Some(c))
-        }
-        AggItem::Max(v, p) => {
-            let c = col(v, p)?;
-            (Agg::MaxI32(c), ResultShape::OptInt, Some(c))
-        }
-    })
-}
-
-/// A property's lane, or [`Refusal::Unbound`].
-fn bound(t: &NodeTable, p: &str) -> Result<(Col, Kind), Refusal> {
-    t.property(p)
-        .ok_or_else(|| Refusal::Unbound(format!("property {}.{p}", t.label)))
-}
-
-/// `count(DISTINCT v[.p])` counts distinct nodes of `t` bound to `want`:
-/// `v` must be that variable, and `p`, if given, its id property.
-fn distinct_node(v: &str, p: Option<&str>, want: &str, t: &NodeTable) -> Result<(), Refusal> {
-    if v != want {
-        return Err(Refusal::Shape(format!(
-            "count(DISTINCT {v}) where the carrier is over {want}"
-        )));
-    }
-    match p {
-        Some(p) if !p.eq_ignore_ascii_case(&t.id_property) => Err(Refusal::Value(format!(
-            "count(DISTINCT {v}.{p}) is a value DISTINCT"
-        ))),
-        _ => Ok(()),
-    }
-}
-
-/// `WHERE` over one variable's integer properties, not yet three-valued: the
-/// caller applies [`Filter::sql_where`] to the whole.
-fn filter(e: &BooleanExpression, var: &str, t: &NodeTable) -> Result<Filter, Refusal> {
-    let property = |p: &PropertyRef| -> Result<(Col, Kind), Refusal> {
-        if p.variable != var {
-            return Err(Refusal::Shape(format!(
-                "predicate on {}, pattern binds {var}",
-                p.variable
+        let Some(hop) = self.hops.first() else {
+            return Ok(query.count());
+        };
+        let (column, e) = (if v == hop.to_var { hop.to } else { hop.from }, hop.edge);
+        if column != e.dst || !e.dst_ordered {
+            return Err(Refusal::Layout(format!(
+                "count(DISTINCT {v}) needs {} stored in the order of {v}'s column",
+                e.rel_type
             )));
         }
-        bound(t, &p.property)
+        Ok(query.count_distinct(&format!("{v}.{id}")))
+    }
+}
+
+/// `(v {k: 1, l: 2})` is `v.k = 1 AND v.l = 2`.
+fn node_map<'a>(
+    variable: &'a str,
+    properties: &'a HashMap<String, PropertyValue>,
+) -> impl Iterator<Item = BooleanExpression> + 'a {
+    properties
+        .iter()
+        .map(move |(property, value)| BooleanExpression::Comparison {
+            left: ValueExpression::Property(PropertyRef {
+                variable: variable.into(),
+                property: property.clone(),
+            }),
+            operator: ComparisonOperator::Equal,
+            right: ValueExpression::Literal(value.clone()),
+        })
+}
+
+/// A `WHERE`, as Quack's: the rows of `t` where it is TRUE, three-valued.
+fn condition(e: &BooleanExpression, t: &Scope) -> Result<Predicate, Refusal> {
+    use BooleanExpression as B;
+    use ValueExpression::{Literal as L, Property as P};
+    let compare = |p: &PropertyRef, o: &ComparisonOperator, l: &PropertyValue| {
+        Ok(Predicate::cmp(&name(p), op(o), literal(p, l, t)?))
     };
     Ok(match e {
-        BooleanExpression::IsNull(ValueExpression::Property(p)) => {
-            Filter::is_null(t.present(property(p)?.0))
-        }
-        BooleanExpression::IsNotNull(ValueExpression::Property(p)) => {
-            Filter::is_not_null(t.present(property(p)?.0))
-        }
-        BooleanExpression::And(a, b) => Filter::and([filter(a, var, t)?, filter(b, var, t)?]),
-        BooleanExpression::Or(a, b) => Filter::or([filter(a, var, t)?, filter(b, var, t)?]),
-        BooleanExpression::Not(a) => Filter::negate(filter(a, var, t)?),
-        BooleanExpression::Comparison {
+        B::And(a, b) => condition(a, t)?.and(condition(b, t)?),
+        B::Or(a, b) => condition(a, t)?.or(condition(b, t)?),
+        B::Not(a) => condition(a, t)?.negate(),
+        B::IsNull(P(p)) => Predicate::is_null(&name(p)),
+        B::IsNotNull(P(p)) => Predicate::is_not_null(&name(p)),
+        B::Comparison {
             left,
             operator,
             right,
-        } => {
-            // property OP literal, or literal OP property (operator mirrored)
-            let (p, op, lit) = match (left, right) {
-                (ValueExpression::Property(p), ValueExpression::Literal(l)) => {
-                    (p, operator.clone(), l)
-                }
-                (ValueExpression::Literal(l), ValueExpression::Property(p)) => {
-                    (p, mirror(operator.clone()), l)
-                }
-                _ => {
-                    return Err(Refusal::Shape(
-                        "a comparison that is not property-vs-literal".into(),
-                    ))
-                }
-            };
-            let (col, kind) = property(p)?;
-            let PropertyValue::Integer(v) = lit else {
-                return Err(Refusal::Value(format!("literal {lit:?}")));
-            };
-            use ComparisonOperator as C;
-            match kind {
-                Kind::I32 => {
-                    let v =
-                        i32::try_from(*v).map_err(|_| Refusal::Value(format!("{v} out of i32")))?;
-                    Filter::cmp(
-                        col,
-                        match op {
-                            C::Equal => Cmp::EqI32(v),
-                            C::NotEqual => Cmp::NeI32(v),
-                            C::LessThan => Cmp::LtI32(v),
-                            C::LessThanOrEqual => Cmp::LeI32(v),
-                            C::GreaterThan => Cmp::GtI32(v),
-                            C::GreaterThanOrEqual => Cmp::GeI32(v),
-                        },
-                    )
-                }
-                Kind::U32 => {
-                    let v =
-                        u32::try_from(*v).map_err(|_| Refusal::Value(format!("{v} out of u32")))?;
-                    match op {
-                        C::Equal => Filter::cmp(col, Cmp::EqU32(v)),
-                        C::NotEqual => Filter::cmp(col, Cmp::NeU32(v)),
-                        _ => return Err(Refusal::Gap("ordered compare on a u32 lane".into())),
-                    }
-                }
+        } => match (left, right) {
+            (P(p), L(l)) => return compare(p, operator, l),
+            (L(l), P(p)) => return compare(p, &mirror(operator.clone()), l),
+            (P(p), P(q)) => Predicate::cmp_field(&name(p), op(operator), &name(q)),
+            _ => {
+                return Err(Refusal::Shape(
+                    "a comparison that reads no property, or computes one".into(),
+                ))
             }
-        }
+        },
         other => return Err(Refusal::Shape(format!("predicate {other:?}"))),
     })
+}
+
+/// A literal, as Quack compares the property `p` with it.
+fn literal(p: &PropertyRef, value: &PropertyValue, t: &Scope) -> Result<Literal, Refusal> {
+    let kind = t.get(&name(p))?.kind;
+    Ok(match value {
+        // a `u32` identity is named, and `Scope::code` resolves the name
+        PropertyValue::Integer(v) if kind == FieldKind::Code => v.to_string().into(),
+        PropertyValue::Integer(v) => (*v).into(),
+        PropertyValue::Boolean(b) => (*b).into(),
+        other => return Err(Refusal::Value(format!("literal {other:?}"))),
+    })
+}
+
+fn op(o: &ComparisonOperator) -> Op {
+    use ComparisonOperator as C;
+    match o {
+        C::Equal => Op::Eq,
+        C::NotEqual => Op::Ne,
+        C::LessThan => Op::Lt,
+        C::LessThanOrEqual => Op::Le,
+        C::GreaterThan => Op::Gt,
+        C::GreaterThanOrEqual => Op::Ge,
+    }
 }
 
 fn mirror(op: ComparisonOperator) -> ComparisonOperator {
@@ -727,33 +876,45 @@ fn mirror(op: ComparisonOperator) -> ComparisonOperator {
 /// row ordinal of the node the hop comes from and of the node it reaches.
 struct Hop<'a> {
     edge: &'a EdgeTable,
+    node: &'a NodeTable,
     rel_var: Option<&'a str>,
     from: Col,
     to: Col,
     to_var: &'a str,
 }
 
-/// The outermost hop of `op`, and the plan it starts from.
-fn hop<'a>(
-    op: &'a LogicalOperator,
-    bind: &'a Binding,
-) -> Result<(Hop<'a>, &'a LogicalOperator), Refusal> {
+impl Hop<'_> {
+    /// The edge table, as a walk from `from_var` names it.
+    fn scope(&self, from_var: &str) -> Scope {
+        let ends = [(from_var, self.from), (self.to_var, self.to)];
+        self.edge.scope(self.node, ends)
+    }
+    fn on(&self) -> On {
+        On::Edges {
+            rel_type: self.edge.rel_type.clone(),
+            label: self.edge.label.clone(),
+        }
+    }
+}
+
+/// The hop an `Expand` adds.
+fn hop<'a>(op: &'a LogicalOperator, bind: &'a Binding) -> Result<Hop<'a>, Refusal> {
     let LogicalOperator::Expand {
-        input,
-        source_variable: _,
         target_variable,
         target_label,
         relationship_types,
         direction,
         relationship_variable,
         properties,
-        target_properties,
+        ..
     } = op
     else {
         unreachable!("hop is called on an Expand")
     };
-    if !properties.is_empty() || !target_properties.is_empty() {
-        return Err(Refusal::Shape("inline pattern properties".into()));
+    if !properties.is_empty() {
+        return Err(Refusal::Shape(
+            "a property map on a relationship: an edge table has no properties".into(),
+        ));
     }
     let [rel] = relationship_types.as_slice() else {
         return Err(Refusal::Shape(
@@ -773,14 +934,14 @@ fn hop<'a>(
             ))
         }
     };
-    let hop = Hop {
+    Ok(Hop {
         edge,
+        node: bind.labelled(&edge.label)?,
         rel_var: relationship_variable.as_deref(),
         from,
         to,
         to_var: target_variable,
-    };
-    Ok((hop, input))
+    })
 }
 
 /// Both endpoints of an edge table index one label; the pattern must name it.
@@ -794,183 +955,72 @@ fn indexes(e: &EdgeTable, label: &str) -> Result<(), Refusal> {
     )))
 }
 
-/// One hop or two with no filter, re-anchored on the edge tables.
-fn hops(
-    op: &LogicalOperator,
-    agg: &AggItem<'_>,
-    bind: &Binding,
-    demand: Demand,
-) -> Result<Compiled, Refusal> {
-    let (last, input) = hop(op, bind)?;
-    let (first, input) = match input {
-        LogicalOperator::Expand { .. } => {
-            let (first, input) = hop(input, bind)?;
-            (Some(first), input)
-        }
-        _ => (None, input),
-    };
-    let (start, label) = match input {
-        LogicalOperator::ScanByLabel {
-            variable,
-            label,
-            properties,
-        } if properties.is_empty() => (variable.as_str(), label.as_str()),
-        LogicalOperator::ScanByLabel { .. } => {
-            return Err(Refusal::Shape("inline pattern properties".into()))
-        }
-        LogicalOperator::Expand { .. } => {
-            return Err(Refusal::Gap(
-                "three or more hops: the walk count needs a foreign-value sum".into(),
-            ))
-        }
-        LogicalOperator::VariableLengthExpand { .. } => {
-            return Err(Refusal::Gap(
-                "variable length: a hop chain over a computed frontier".into(),
-            ))
-        }
-        LogicalOperator::Filter { .. } => return Err(Refusal::Gap(WHERE_WITH_HOP.into())),
-        other => return Err(Refusal::Shape(format!("{} under a hop", op_name(other)))),
-    };
-    indexes(first.as_ref().unwrap_or(&last).edge, label)?;
-    let nodes = bind
-        .node(&last.edge.label)
-        .ok_or_else(|| Refusal::Unbound(format!("label {}", last.edge.label)))?;
-    match first {
-        None => one_hop(start, &last, nodes, agg, demand),
-        Some(first) => two_hops(start, &first, &last, nodes, agg, demand),
-    }
-}
+/// The number of edges a walk goes on by, as [`two_hops`] names it to Quack: a
+/// property of no variable, so no query can name it.
+const GOES_ON_BY: &str = ".goes_on_by";
 
-/// `count` over `(a)-[:R1]->(b)-[:R2]->(c)`: `Σ_b in(b)·out(b)`, where
-/// `in(b)` counts `R1`'s edges at `b` and `out(b)` counts `R2`'s.
+/// `count` over `(a)-[:R1]->(b)-[:R2]->(c)`: each edge of one hop, times the
+/// number of edges the walk goes on by at `b`. One masked sum over one edge
+/// table, whose rows hold that number ([`Degree`]).
 ///
-/// Each side is one grouped count over its own edge table, and neither reads
-/// the other. An edge whose far end is no node, or lacks the counted
-/// property, is filtered out; one whose `b` end is no node has no group.
+/// The hop at the other end is only counted, so nothing may be asked of the
+/// node there. A condition on `a` sums over `R1`'s rows, one on `c` over
+/// `R2`'s, and one on both is refused.
 fn two_hops(
-    a: &str,
-    first: &Hop<'_>,
-    second: &Hop<'_>,
-    nodes: &NodeTable,
+    [first, second]: [&Hop<'_>; 2],
+    pattern: &Pattern<'_>,
     agg: &AggItem<'_>,
     demand: Demand,
 ) -> Result<Compiled, Refusal> {
+    indexes(first.edge, pattern.label)?;
     indexes(second.edge, &first.edge.label)?;
     if first.rel_var.is_some() && first.rel_var == second.rel_var {
         return Err(Refusal::Shape(
             "one relationship variable on two hops".into(),
         ));
     }
-    let (b, c) = (first.to_var, second.to_var);
-    let AggItem::Count(counted) = agg else {
+    let AggItem::Count(counted) = *agg else {
         return Err(Refusal::Gap(
             "two hops answer count only, and not count(DISTINCT)".into(),
         ));
     };
-    // The nodes an end may be: those with `p`, at the end that carries it.
-    let mut ends = [NODES; 3];
-    if let Some((v, p)) = *counted {
-        let at = [a, b, c]
-            .iter()
-            .position(|&x| x == v)
-            .ok_or_else(|| Refusal::Shape(format!("count over {v}, not a pattern variable")))?;
-        ends[at] = nodes.present_foreign(bound(nodes, p)?.0);
+    let (a, b, c) = (pattern.start, first.to_var, second.to_var);
+    let (from_a, from_b) = (first.scope(a), second.scope(b));
+    let predicates = pattern.predicates.iter();
+    let mut terms: Vec<_> = predicates.flat_map(demand::terms).cloned().collect();
+    if let Some(p) = counted {
+        let field = from_a.get(&name(p)).or_else(|_| from_b.get(&name(p)))?;
+        if field.validity.is_some() {
+            let value = ValueExpression::Property(p.clone());
+            terms.push(BooleanExpression::IsNotNull(value));
+        }
     }
-    let side = |b_end: Col, far: Col, far_nodes: FP, b_nodes: FP| {
-        let mut parts = vec![Filter::plane(LIVE), Filter::semijoin(far, far_nodes)];
-        if b_nodes != NODES {
-            parts.push(Filter::semijoin(b_end, b_nodes));
-        }
-        lower(&Query {
-            filter: Filter::and(parts),
-            agg: Agg::GroupReduce {
-                key: GroupAddr::Local(b_end),
-                agg: GroupAgg::Count,
-            },
-        })
-        .map_err(|e| Refusal::Shape(format!("quack lowering: {e}")))
+    let over = |hop: &Hop<'_>, mut scope: Scope, at: Col, other: &Hop<'_>, by: Col| {
+        let degree = hop.edge.degrees.iter().find(|d| {
+            d.at == at && d.by == by && d.rel_type.eq_ignore_ascii_case(&other.edge.rel_type)
+        });
+        let degree = degree.ok_or_else(|| {
+            Refusal::Unbound(format!(
+                "how many {} edges go on from a {} row",
+                other.edge.rel_type, hop.edge.rel_type
+            ))
+        })?;
+        let lane = (GOES_ON_BY[1..].to_string(), degree.lane, FieldKind::I32);
+        scope.add("", std::iter::once(lane), &[]);
+        let query = conditions(&scope, &terms)?.sum(GOES_ON_BY);
+        finish(query, &scope, hop.on(), ResultShape::Int, demand)
     };
-    Ok(Compiled {
-        program: side(first.to, first.from, ends[0], NODES)?,
-        second: Some(side(second.from, second.to, ends[2], ends[1])?),
-        columns: Vec::new(),
-        on: On::TwoHops {
-            first: first.edge.rel_type.clone(),
-            second: second.edge.rel_type.clone(),
-            label: nodes.label.clone(),
-        },
-        result: ResultShape::Int,
-        demand,
-    })
-}
-
-/// `(a:L)-[:R]->(b:L)`, re-anchored on the edge table.
-fn one_hop(
-    src_var: &str,
-    hop: &Hop<'_>,
-    nodes: &NodeTable,
-    agg: &AggItem<'_>,
-    demand: Demand,
-) -> Result<Compiled, Refusal> {
-    let (e, src_col, dst_col, target) = (hop.edge, hop.from, hop.to, hop.to_var);
-    let mut parts = vec![
-        Filter::plane(LIVE),
-        Filter::semijoin(src_col, NODES),
-        Filter::semijoin(dst_col, NODES),
-    ];
-    let agg = match (demand, agg) {
-        // one edge row is one walk: the bag count is exact (#1311)
-        (Demand::TerminalCount | Demand::EarlierCount, AggItem::Count(prop)) => {
-            if let Some((v, p)) = prop {
-                if *v != src_var && *v != target {
-                    return Err(Refusal::Shape(format!(
-                        "count over {v}, not a pattern variable"
-                    )));
-                }
-                // `p`'s validity plane is resident node state, so reading it
-                // through the endpoint is a semijoin, not a second program.
-                let (col, _) = bound(nodes, p)?;
-                if nodes.validity(col).is_some() {
-                    let end = if *v == src_var { src_col } else { dst_col };
-                    parts.push(Filter::semijoin(end, nodes.present_foreign(col)));
-                }
-            }
-            Agg::Count
-        }
-        (Demand::TerminalSet, AggItem::CountDistinctNode(v, p)) if *v == target => {
-            distinct_node(v, *p, target, nodes)?;
-            if dst_col != e.dst || !e.dst_ordered {
-                return Err(Refusal::Layout(format!(
-                    "count(DISTINCT {v}) needs {} stored in target-column order",
-                    e.rel_type
-                )));
-            }
-            Agg::CountDistinctOrderedU32 { key: dst_col }
-        }
-        (Demand::EarlierSet, AggItem::CountDistinctNode(v, _)) if *v == src_var => {
-            return Err(Refusal::Layout(format!(
-                "count(DISTINCT {v}) needs {} stored in source-column order",
-                e.rel_type
-            )))
-        }
-        _ => {
-            return Err(Refusal::Shape(format!(
-                "after a hop, demand {demand:?} with this aggregate is not lowered"
-            )))
-        }
-    };
-    finish(
-        Query {
-            filter: Filter::and(parts),
-            agg,
-        },
-        On::Edges {
-            rel_type: e.rel_type.clone(),
-            label: nodes.label.clone(),
-        },
-        ResultShape::Int,
-        demand,
-    )
+    // The far node of the hop that is only counted must be free.
+    let free = |v: &str| !terms.iter().any(|t| demand::variables(t).contains(&v));
+    match (free(c), free(a)) {
+        (true, true) => over(first, from_a, first.to, second, second.from)
+            .or_else(|why| over(second, from_b, second.from, first, first.to).map_err(|_| why)),
+        (true, false) => over(first, from_a, first.to, second, second.from),
+        (false, true) => over(second, from_b, second.from, first, first.to),
+        (false, false) => Err(Refusal::Gap(
+            "two hops with a condition on both ends".into(),
+        )),
+    }
 }
 
 fn op_name(op: &LogicalOperator) -> &'static str {
@@ -992,15 +1042,20 @@ fn op_name(op: &LogicalOperator) -> &'static str {
 // ---------------------------------------------------------------- execute
 
 /// The borrowed lanes of one table, in [`Col`] order, and its row count.
-/// Every row is live (the live plane is all-ones over `n_rows`).
 #[derive(Clone, Copy)]
 pub struct TableLanes<'a> {
     /// Row count.
     pub n_rows: usize,
+    /// Which rows count, one bit each; `None` for every row.
+    ///
+    /// For an edge table this must be stated: bit `e` is set where `src[e]`
+    /// and `dst[e]` both name a node. `None` is refused there, because an
+    /// edge that ends nowhere would be counted.
+    pub live: Option<&'a [u64]>,
     /// Lanes, indexed by `Col`.
     pub lanes: &'a [LaneRef<'a>],
     /// The validity planes of the table's nullable columns, in
-    /// [`NodeTable::nullable`] order: bit `r` is set where row `r` has a
+    /// [`NodeTable::nullable`] (or [`EdgeTable::nullable`]) order: bit `r` is set where row `r` has a
     /// value, bits past `n_rows` are clear. Empty for a table without one.
     pub validity: &'a [&'a [u64]],
 }
@@ -1013,8 +1068,6 @@ pub enum RunError {
     Exec(ExecError),
     /// The tables do not fit the query, or this is not its execute method.
     Tables(&'static str),
-    /// The count does not fit an `i64`.
-    Overflow,
 }
 
 impl From<ExecError> for RunError {
@@ -1028,7 +1081,6 @@ impl std::fmt::Display for RunError {
         match self {
             RunError::Exec(e) => write!(f, "{e:?}"),
             RunError::Tables(why) => f.write_str(why),
-            RunError::Overflow => f.write_str("the count does not fit an i64"),
         }
     }
 }
@@ -1036,72 +1088,35 @@ impl std::fmt::Display for RunError {
 impl std::error::Error for RunError {}
 
 impl TableLanes<'_> {
-    /// Every validity plane of this node table covers exactly its rows.
-    /// mask-risc checks that for the table a program runs over, but accepts
-    /// a foreign plane that is too long, which would be another table's.
-    fn check_foreign(&self) -> Result<(), RunError> {
-        let live = ones(self.n_rows);
-        let fits = |p: &&[u64]| {
-            p.len() == live.len() && p.last().is_none_or(|w| w & !live[live.len() - 1] == 0)
-        };
-        if self.validity.iter().all(fits) {
-            Ok(())
-        } else {
-            Err(RunError::Tables("a validity plane of another row count"))
+    /// Every plane covers exactly the rows and names none past them.
+    fn check(&self) -> Result<(), RunError> {
+        let past = !last_word(self.n_rows);
+        let fits =
+            |p: &[u64]| p.len() == words_for(self.n_rows) && p.last().is_none_or(|w| w & past == 0);
+        if self
+            .live
+            .into_iter()
+            .chain(self.validity.iter().copied())
+            .all(fits)
+        {
+            return Ok(());
         }
+        Err(RunError::Tables("a plane of another row count"))
     }
 }
 
 impl Compiled {
-    /// Execute a one-row query over `on`'s lanes. For an edge program,
-    /// `nodes` is the node table its endpoints index (its row count bounds
-    /// the semijoins).
-    pub fn execute(
-        &self,
-        on: TableLanes<'_>,
-        nodes: Option<TableLanes<'_>>,
-    ) -> Result<Answer, RunError> {
-        if self.second.is_some() {
-            return Err(RunError::Tables("two hops: call execute_two_hops"));
-        }
+    /// Execute a one-row query over the lanes of the table [`Self::on`] names.
+    pub fn execute(&self, on: TableLanes<'_>) -> Result<Answer, RunError> {
         if self.result == ResultShape::Rows {
             return Err(RunError::Tables("rows: call execute_rows"));
         }
-        Ok(
-            match (self.result, run(&self.program, on, nodes, Out::None)?) {
-                (ResultShape::Int, Value::Count(c)) => Answer::Int(c as i64),
-                (ResultShape::Int, Value::SumI64(s)) => Answer::Int(s),
-                (ResultShape::OptInt, Value::OptI32(m)) => Answer::OptInt(m.map(i64::from)),
-                (shape, v) => unreachable!("{shape:?} program returned {v:?}"),
-            },
-        )
-    }
-
-    /// Execute an [`On::TwoHops`] count over its two edge tables (the same
-    /// table twice when both hops share a relationship type) and the node
-    /// table they index.
-    ///
-    /// It allocates two `i64` per node row, 16 bytes, for the two grouped
-    /// counts. With no node rows the answer is 0, no program runs, and the
-    /// edge tables are not checked.
-    pub fn execute_two_hops(
-        &self,
-        first: TableLanes<'_>,
-        second: TableLanes<'_>,
-        nodes: TableLanes<'_>,
-    ) -> Result<Answer, RunError> {
-        let Some(out) = &self.second else {
-            return Err(RunError::Tables("not a two-hop query"));
-        };
-        nodes.check_foreign()?;
-        if nodes.n_rows == 0 {
-            return Ok(Answer::Int(0));
-        }
-        let mut arriving = vec![0i64; nodes.n_rows];
-        let mut leaving = vec![0i64; nodes.n_rows];
-        run(&self.program, first, Some(nodes), Out::I64(&mut arriving))?;
-        run(out, second, Some(nodes), Out::I64(&mut leaving))?;
-        dot(&arriving, &leaving).map(Answer::Int)
+        Ok(match (self.result, self.run(on, Out::None)?) {
+            (ResultShape::Int, Value::Count(c)) => Answer::Int(c as i64),
+            (ResultShape::Int, Value::SumI64(s)) => Answer::Int(s),
+            (ResultShape::OptInt, Value::OptI32(m)) => Answer::OptInt(m.map(i64::from)),
+            (shape, v) => unreachable!("{shape:?} program returned {v:?}"),
+        })
     }
 
     /// Execute a [`ResultShape::Rows`] query: `out` receives the kept mask,
@@ -1120,7 +1135,8 @@ impl Compiled {
             let lane = on.lanes.get(usize::from(c.col.0));
             if !matches!(
                 (c.kind, lane),
-                (Kind::I32, Some(LaneRef::I32(_))) | (Kind::U32, Some(LaneRef::U32(_)))
+                (FieldKind::I32, Some(LaneRef::I32(_)))
+                    | (FieldKind::Code | FieldKind::Bool, Some(LaneRef::U32(_)))
             ) {
                 return Err(RunError::Tables("a returned column has no such lane"));
             }
@@ -1128,80 +1144,59 @@ impl Compiled {
                 return Err(RunError::Tables("a returned column's validity is absent"));
             }
         }
-        run(&self.program, on, None, Out::Mask(out))?;
+        self.run(on, Out::Mask(out))?;
         Ok(out.iter().map(|w| w.count_ones() as usize).sum())
     }
-}
 
-/// `Σ in(b)·out(b)`. The sum is at most the product of the two edge counts,
-/// which an `i128` holds.
-fn dot(arriving: &[i64], leaving: &[i64]) -> Result<i64, RunError> {
-    let walks: i128 = arriving
-        .iter()
-        .zip(leaving)
-        .map(|(&i, &o)| i128::from(i) * i128::from(o))
-        .sum();
-    i64::try_from(walks).map_err(|_| RunError::Overflow)
-}
-
-/// Plane 0 is the live plane, plane `1 + i` validity plane `i`; the foreign
-/// planes of a hop follow the same rule.
-fn run(
-    program: &Program,
-    on: TableLanes<'_>,
-    nodes: Option<TableLanes<'_>>,
-    out: Out<'_>,
-) -> Result<Value, RunError> {
-    if let Some(n) = nodes {
-        n.check_foreign()?;
-    }
-    let live = ones(on.n_rows);
-    let node_live = nodes.map(|n| ones(n.n_rows)).unwrap_or_default();
-    let masks: Vec<&[u64]> = [&live[..]]
-        .into_iter()
-        .chain(on.validity.iter().copied())
-        .collect();
-    let planes = Planes {
-        n_rows: on.n_rows,
-        masks: &masks,
-        lanes: on.lanes,
-    };
-    let fplanes: Vec<ForeignPlane<'_>> = nodes.map_or_else(Vec::new, |n| {
-        [&node_live[..]]
+    /// Plane 0 is the live plane, plane `1 + i` validity plane `i`. There is
+    /// no foreign side: a program reads its own table's rows only.
+    fn run(&self, on: TableLanes<'_>, out: Out<'_>) -> Result<Value, RunError> {
+        on.check()?;
+        let every;
+        let live = match (on.live, &self.on) {
+            (Some(live), _) => live,
+            (None, On::Nodes(_)) => {
+                every = ones(on.n_rows);
+                &every[..]
+            }
+            (None, _) => return Err(RunError::Tables("an edge table without its live plane")),
+        };
+        let masks: Vec<&[u64]> = [live]
             .into_iter()
-            .chain(n.validity.iter().copied())
-            .map(|words| ForeignPlane {
-                words,
-                rows: n.n_rows,
-            })
-            .collect()
-    });
-    let foreign = Foreign {
-        planes: &fplanes,
-        lanes: &[],
-    };
-    let mut scratch = Scratch::for_program(program, on.n_rows)?;
-    Ok(execute_into(program, &planes, &foreign, &mut scratch, out)?)
+            .chain(on.validity.iter().copied())
+            .collect();
+        let planes = Planes {
+            n_rows: on.n_rows,
+            masks: &masks,
+            lanes: on.lanes,
+        };
+        let foreign = Foreign {
+            planes: &[],
+            lanes: &[],
+        };
+        let mut scratch = Scratch::for_program(&self.program, on.n_rows)?;
+        Ok(execute_into(
+            &self.program,
+            &planes,
+            &foreign,
+            &mut scratch,
+            out,
+        )?)
+    }
 }
 
 fn ones(n: usize) -> Vec<u64> {
     let mut w = vec![u64::MAX; words_for(n)];
-    if !n.is_multiple_of(64) {
-        if let Some(last) = w.last_mut() {
-            *last = (1u64 << (n % 64)) - 1;
-        }
+    if let Some(last) = w.last_mut() {
+        *last = last_word(n);
     }
     w
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_walk_count_past_i64_is_an_overflow() {
-        let big = 1i64 << 32;
-        assert_eq!(dot(&[big, 3], &[big >> 2, 5]), Ok((1 << 62) + 15));
-        assert_eq!(dot(&[big], &[big]), Err(RunError::Overflow));
+/// The bits of `n` rows' last word that name a row.
+fn last_word(n: usize) -> u64 {
+    match n % 64 {
+        0 => u64::MAX,
+        rest => (1 << rest) - 1,
     }
 }

@@ -48,7 +48,7 @@ use futures::TryStreamExt;
 use lance::dataset::{Dataset, WriteMode, WriteParams};
 use lance_graph::{CypherQuery, GraphConfig};
 use lance_graph_cypher_quack::{
-    compile, Answer, Binding, Compiled, EdgeTable, Kind, NodeTable, On, Refusal, TableLanes,
+    compile, Answer, Binding, Compiled, Degree, EdgeTable, FieldKind, NodeTable, On, TableLanes,
 };
 use lance_graph_mask_risc::LaneRef;
 use lance_graph_quack::Col;
@@ -79,6 +79,12 @@ struct Input {
     pid: UInt32Array,
     src: UInt32Array,
     dst: UInt32Array,
+    /// What the edge table holds beside each edge: which rows join two
+    /// people, and the source's age. Built once, untimed.
+    live: Vec<u64>,
+    src_age: Vec<i32>,
+    /// How many edges leave each edge's target.
+    goes_on: Vec<i32>,
 }
 
 fn people_batch(n: usize) -> RecordBatch {
@@ -194,14 +200,34 @@ impl Input {
             .downcast_ref::<Int32Array>()
             .unwrap()
             .clone();
+        let src = as_u32(col(&qf, "person1_id"));
+        let dst = as_u32(col(&qf, "person2_id"));
+        let mut live = vec![0u64; src.len().div_ceil(64)];
+        let edges = src.values().iter().zip(dst.values());
+        for (e, _) in edges
+            .enumerate()
+            .filter(|(_, (&s, &t))| (s.max(t) as usize) < n)
+        {
+            live[e / 64] |= 1 << (e % 64);
+        }
+        let ages = age.values();
+        let src_age = src.values().iter().map(|&s| ages[s as usize]).collect();
+        let mut leaving = vec![0i32; n];
+        for &s in src.values() {
+            leaving[s as usize] += 1;
+        }
+        let goes_on = dst.values().iter().map(|&t| leaving[t as usize]).collect();
         Input {
             n,
+            live,
+            src_age,
+            goes_on,
             person,
             friends,
             age,
             pid: as_u32(col(&qp, "person_id")),
-            src: as_u32(col(&qf, "person1_id")),
-            dst: as_u32(col(&qf, "person2_id")),
+            src,
+            dst,
             _dir: dir,
         }
     }
@@ -242,8 +268,8 @@ fn binding() -> Binding {
             label: "Person".into(),
             id_property: "person_id".into(),
             properties: vec![
-                ("age".into(), Col(0), Kind::I32),
-                ("person_id".into(), Col(1), Kind::U32),
+                ("age".into(), Col(0), FieldKind::I32),
+                ("person_id".into(), Col(1), FieldKind::Code),
             ],
             nullable: vec![],
         }],
@@ -254,6 +280,15 @@ fn binding() -> Binding {
             dst: Col(1),
             // The ring's last edge points back to row 0.
             dst_ordered: false,
+            src_properties: vec![("age".into(), Col(2), FieldKind::I32)],
+            dst_properties: vec![],
+            nullable: vec![],
+            degrees: vec![Degree {
+                at: Col(1),
+                rel_type: "FRIEND_OF".into(),
+                by: Col(0),
+                lane: Col(3),
+            }],
         }],
     }
 }
@@ -289,21 +324,24 @@ fn quack_execute(c: &Compiled, input: &Input) -> i64 {
     let edges = [
         LaneRef::U32(input.src.values()),
         LaneRef::U32(input.dst.values()),
+        LaneRef::I32(&input.src_age),
+        LaneRef::I32(&input.goes_on),
     ];
     let p = TableLanes {
         n_rows: input.n,
+        live: None,
         lanes: &person,
         validity: &[],
     };
     let e = TableLanes {
         n_rows: input.src.len(),
+        live: Some(&input.live),
         lanes: &edges,
         validity: &[],
     };
     let a = match c.on {
-        On::Nodes(_) => c.execute(p, None),
-        On::Edges { .. } => c.execute(e, Some(p)),
-        On::TwoHops { .. } => c.execute_two_hops(e, e, p),
+        On::Nodes(_) => c.execute(p),
+        On::Edges { .. } => c.execute(e),
     }
     .expect("quack executes");
     match a {
@@ -486,9 +524,8 @@ fn scan_allowed(
 /// - `order_index`: rows in age order beside the table; `age > 50` is a
 ///   position range, counted as the visibility plane's popcount over it. No
 ///   selection mask is written.
-/// - `hop_src_filter`: `WHERE a.age > 50` on a hop. The Cypher -> Quack
-///   lowering refuses it (asserted). The order-index arm answers it as one
-///   edge range, the edges ordered by their source's position in the age
+/// - `hop_src_filter`: `WHERE a.age > 50` on a hop. Quack reads the source's
+///   age from the edge's row. The order-index arm answers it as one edge range, the edges ordered by their source's position in the age
 ///   index (the virtual-CSR mental model; no adjacency structure is built).
 /// - `prepare/*`: the once-per-frame costs, reported, not gates.
 /// - `intake/*`: the storage side of the same selection: the column
@@ -515,10 +552,7 @@ fn angles(c: &mut Criterion) {
     let df_hop_filter = CypherQuery::new(HOP_SRC_FILTER)
         .unwrap()
         .with_config(df_config());
-    match compile(HOP_SRC_FILTER, &HashMap::new(), &bind) {
-        Err(Refusal::Gap(_)) => {}
-        other => panic!("hop with a WHERE: expected a Gap refusal, got {other:?}"),
-    }
+    let q_hop_filter = quack_compile(HOP_SRC_FILTER, &bind);
     let df_filter = CypherQuery::new(FILTER).unwrap().with_config(df_config());
 
     for n in [100usize, 10_000, 1_000_000] {
@@ -590,6 +624,7 @@ fn angles(c: &mut Criterion) {
             datafusion(&rt, &df_hop_filter, &input, true) as u64,
             hop_filter_want
         );
+        assert_eq!(quack_execute(&q_hop_filter, &input) as u64, hop_filter_want);
         assert_eq!(
             p_csr
                 .count(&world, &edges, &csr, hop_range(by_age.gt(50)))
@@ -620,6 +655,9 @@ fn angles(c: &mut Criterion) {
         });
         g.bench_function(BenchmarkId::new("hop_src_filter/datafusion", n), |b| {
             b.iter(|| black_box(datafusion(&rt, &df_hop_filter, &input, true)))
+        });
+        g.bench_function(BenchmarkId::new("hop_src_filter/quack_execute", n), |b| {
+            b.iter(|| black_box(quack_execute(&q_hop_filter, &input)))
         });
         g.bench_function(BenchmarkId::new("hop_src_filter/order_index", n), |b| {
             b.iter(|| {

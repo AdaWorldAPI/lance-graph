@@ -1,4 +1,16 @@
-## 2026-12-26 — Cypher without DataFusion: two-hop counts, rows, planner features from the parser (in PR)
+## 2026-12-26 — Cypher without DataFusion: conditions on the nodes of a hop (in PR)
+
+### Current Contract Inventory — net delta
+
+- `lance_graph_cypher_quack`: a `WHERE` or node property map after a hop is answered from the edge table's own lanes and planes; no program gathers.
+  - `EdgeTable` gains `src_properties`, `dst_properties`, `nullable`; `TableLanes` gains `live` (required for an edge table).
+  - `EdgeTable::degrees` / `Degree` (new): how many edges go on from a row, which makes a two-hop count one `Agg::SumI32`.
+  - `Compiled::execute(table)` runs every one-row query. Removed: `execute_two_hops`, `Compiled::second`, `On::TwoHops`, `RunError::Overflow`.
+  - `Kind` is replaced by Quack's `bind::FieldKind` (`Code` for a `u32` lane, `Bool` for `true` / `false`).
+  - A term may be about both nodes of a hop (`a.age < b.age`); `sum` / `min` / `max` answer after one hop.
+- `lance_graph_quack::bind` (Cypher now lowers through it; the crate's own filter language is gone): `Predicate::{cmp, cmp_field, is_null, is_not_null, and, or, negate}`, `Draft::{count_of, count_distinct, sum, min, max}`.
+
+## 2026-12-26 — Cypher without DataFusion: two-hop counts, rows, planner features from the parser (merged #2509)
 
 ### Current Contract Inventory — net delta
 
