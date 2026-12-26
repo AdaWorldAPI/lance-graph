@@ -15,7 +15,7 @@ REVISIT WHEN: D-XCPU-11A shows a model workload that CPU cannot serve at a usabl
 1. `xlog run`, `prob`, `solve`, `explain`, `watch`, `repl` and `import pyxlog` work on a machine without an NVIDIA driver, and no crate in the build depends on `cudarc`.
 2. Every row of the parity ledger (D-XCPU-0C) is `cpu-agrees`, or `removed` with a named decision. No row is `refused` or `unknown`.
 3. The agreement was judged by an oracle that does not share the code under test.
-4. No tree and no hash map is left (L10, gate G-R).
+4. No tree and no hash map is left (L10, gate G-R2).
 5. `xlog-cuda`, its kernels and `xlog-cuda-tests` are gone, and no fallback path to them exists.
 6. The CI convergence arms (D-XCPU-14) agree.
 
@@ -209,7 +209,8 @@ Independent lanes that can run at the same time without touching the same files:
 - **G-B** (after P3): the 48 `examples/xlog` and 21 `examples/language-completeness` programs are each `cpu-agrees` or typed-refused with a card id.
 - **G-C** (after P4–P6): a program with more than 256 ids, recursion and deletes agrees with the naive oracle.
 - **G-D** (after P7–P10): no ledger row outside P11/P12 is refused.
-- **G-R** (before P13B): the R0 census is 0 for trees and for hash maps in both repositories.
+- **G-R1** (before P13B): the R0 census is 0 for trees and hash maps in both repositories, not counting the files 13B deletes. 13B's own file list is the exclusion list; a file on it that survives 13B fails G-R2.
+- **G-R2** (after P13B): the census is 0 with no exclusion.
 - **G-E** (before P13B): the owner has seen the ledger and said so in writing.
 
 ## 7. Texts to copy
