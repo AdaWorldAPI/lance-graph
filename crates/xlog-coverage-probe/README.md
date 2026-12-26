@@ -151,9 +151,9 @@ true on some seeds and false on others. Against `census-2bcb918.tsv` (below, now
 five refused rules now agree with the oracle, and Datafrog agrees on all five: `has_internet` (2)
 and `no_internet`, non-empty on all 8 seeds, and `dry` (2), true on 4 seeds and false on 4.
 Totals: 243 rules, 176 oracle-agrees, 67 refused, 0 oracle-disagrees. One rule that stays refused
-(`__xlog_constraint_0`) changed only its reason. The 7 rows of
-`test_wcoj_clique_dispatch.rs` are carried over from the previous census, not re-run: the naive
-oracle takes minutes on that file, every other file about a second when run on its own.
+(`__xlog_constraint_0`) changed only its reason. Run one
+process per file: the naive oracle takes minutes on `test_wcoj_clique_dispatch.rs`, and about a
+second on every other file.
 
 The previous census, `census-2bcb918.tsv` (2026-12-13). It was taken at XLOG
 `2bcb918` (xlog#20: `xlog-cube` holds heads wider than two as cube n-ary relations,
