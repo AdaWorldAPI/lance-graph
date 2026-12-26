@@ -25,12 +25,13 @@ index row, (3) no duplicate entry id. Checks 1 and 2 are deliberately
 opposite directions; the stranding this convention prevents shows up in
 exactly one of them, never both.
 
-833 entries, 2026-08-06 .. 2026-12-26.
+834 entries, 2026-08-06 .. 2026-12-26.
 
 | date | entry id | finding | file |
 |---|---|---|---|
 | 2026-12-26 | `D-CAUSE-3` |  | [2026-12-26-where-to-start-looking-for-a-mistake.md](2026-12-26-where-to-start-looking-for-a-mistake.md) |
 | 2026-12-26 | `D-PEARL-LIFECYCLE-1` |  | [2026-12-26-pearl-dehydrate.md](2026-12-26-pearl-dehydrate.md) |
+| 2026-12-26 | `D-PEARL-LIFECYCLE-2` |  | [2026-12-26-evidence-names-its-relation.md](2026-12-26-evidence-names-its-relation.md) |
 | 2026-12-25 | `D-VCOMP-0` |  | [2026-12-25-virtual-composition-is-the-body-recipe.md](2026-12-25-virtual-composition-is-the-body-recipe.md) |
 | 2026-12-25 | `D-VCOMP-1` |  | [2026-12-25-virtual-before-the-first-join.md](2026-12-25-virtual-before-the-first-join.md) |
 | 2026-12-25 | `D-TIE-RULE-0` |  | [2026-12-25-tie-rule-as-code.md](2026-12-25-tie-rule-as-code.md) |
