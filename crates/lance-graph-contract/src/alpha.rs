@@ -540,7 +540,46 @@ pub struct AlphaAllocation<'a> {
     distinct: usize,
 }
 
+/// The address index of an [`AlphaAllocation`] without its rows. It depends on
+/// the keys alone, so it serves every version of a base whose keys stay where
+/// they are; building it is the expensive part of
+/// [`over`](AlphaAllocation::over).
+pub struct AlphaIndex {
+    by_key: Box<[u32]>,
+    distinct: usize,
+    len: usize,
+}
+
 impl<'a> AlphaAllocation<'a> {
+    /// Let go of the rows and keep the index.
+    #[must_use]
+    pub fn into_index(self) -> AlphaIndex {
+        AlphaIndex {
+            by_key: self.by_key,
+            distinct: self.distinct,
+            len: self.base.len(),
+        }
+    }
+
+    /// [`over`](Self::over) with an index that is already built.
+    ///
+    /// `base` must have the same keys at the same positions as the base the
+    /// index was taken from. Only the number of rows is checked: a different
+    /// one is indexed anew. With other keys an address may not be found, but it
+    /// never resolves to the row of another key, because
+    /// [`ordinal`](Self::ordinal) compares the key it lands on.
+    #[must_use]
+    pub fn with_index(base: &'a [NodeRow], index: AlphaIndex) -> Self {
+        if index.len != base.len() {
+            return Self::over(base);
+        }
+        Self {
+            base,
+            by_key: index.by_key,
+            distinct: index.distinct,
+        }
+    }
+
     /// Allocate over an already-baked spine — e.g.
     /// `medcare_cohorts::obo_store::store().node_rows()`.
     #[must_use]
@@ -993,6 +1032,43 @@ mod tests {
             assert!(ov.get(rows[0].key).is_none());
             let m = ov.attended_mask();
             assert_eq!(m.materialize_ordinals(), vec![1, 3]);
+        }
+    }
+
+    /// FAILS IF: an index taken from one version does not serve the next one, a
+    /// base of another length is read through it, or other keys make an
+    /// address resolve to a foreign row.
+    #[test]
+    fn an_index_serves_every_version_with_the_same_keys() {
+        let sorted = tiny_base();
+        let mut shuffled = sorted.clone();
+        shuffled.swap(0, 4);
+        shuffled[2] = shuffled[1]; // one key twice
+        for rows in [sorted, shuffled] {
+            let mut newer = rows.clone();
+            newer[3].value[7] = 9;
+            let alloc = AlphaAllocation::over(&rows);
+            let want: Vec<_> = rows.iter().map(|r| alloc.ordinal(r.key)).collect();
+            let (len, table) = (alloc.len(), alloc.by_key.as_ptr());
+            let moved = AlphaAllocation::with_index(&newer, alloc.into_index());
+            assert_eq!(moved.by_key.as_ptr(), table, "not built again");
+            let got: Vec<_> = newer.iter().map(|r| moved.ordinal(r.key)).collect();
+            assert_eq!((got, moved.len()), (want, len));
+            assert_eq!(moved.base()[3].value[7], 9, "the newer rows");
+
+            let fewer = &newer[..3];
+            let cut = AlphaAllocation::with_index(fewer, moved.into_index());
+            assert_eq!(cut.ordinal(newer[4].key), None);
+            assert_eq!(cut.ordinal(newer[0].key), Some(0));
+
+            let mut turned = newer.clone();
+            turned.reverse();
+            let index = AlphaAllocation::over(&newer).into_index();
+            let wrong = AlphaAllocation::with_index(&turned, index);
+            for r in &turned {
+                let at = wrong.ordinal(r.key);
+                assert!(at.is_none_or(|o| turned[o as usize].key == r.key));
+            }
         }
     }
 
