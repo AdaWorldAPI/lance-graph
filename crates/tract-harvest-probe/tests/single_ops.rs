@@ -1,8 +1,6 @@
 //! Every field of `cheap_ops` through `resolve` and `run`, one node at a time,
 //! against ONNX Runtime (`tools/gen_single_ops.py`).
 
-use std::collections::BTreeSet;
-
 use dr_math_binding_probe::FrameStore;
 use ndarray::{ArrayD, IxDyn};
 use serde_json::Value as Json;
@@ -108,7 +106,7 @@ fn ulps(a: f32, b: f32) -> u32 {
 #[test]
 fn every_operator_matches_onnx_runtime() {
     let mut bad = vec![];
-    let mut seen = BTreeSet::new();
+    let mut seen = vec![false; registry().regs.len()];
     for case in manifest().iter().filter(|c| c["oracle"] != "refused") {
         let name = case["name"].as_str().unwrap();
         let ran = match run(&model(case), &case["inputs"]) {
@@ -118,7 +116,7 @@ fn every_operator_matches_onnx_runtime() {
                 continue;
             }
         };
-        seen.insert(ran.field);
+        seen[usize::from(ran.field)] = true;
         // Here ONNX Runtime is up to 1.5e-6 from the exact value.
         let coarse = name == "Gelu tanh" || name.starts_with("Swish");
         let off = if coarse { 1.5e-6 } else { 1.2e-7 };
@@ -146,7 +144,7 @@ fn every_operator_matches_onnx_runtime() {
     }
     // Every field of version 12 took part.
     let fields = FIRST..registry().regs.len() as u16;
-    let unseen: Vec<_> = fields.filter(|f| !seen.contains(f)).collect();
+    let unseen: Vec<_> = fields.filter(|f| !seen[usize::from(*f)]).collect();
     for f in unseen {
         let r = &registry().regs[usize::from(f)];
         bad.push(format!("field {f}, {} {:?}: no case", r.op_type, r.dtype));
