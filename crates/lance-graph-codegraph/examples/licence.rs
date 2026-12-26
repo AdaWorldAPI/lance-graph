@@ -23,6 +23,8 @@ use lance_graph_contract::rail_geometry::RailAxis;
 /// A class for this lab tool only; minting one is OGAR's job.
 const CLASS: u16 = 0x0F0F;
 const RAIL: RailAxis = RailAxis::Taxonomy;
+/// The invariant the canonical-delta rewrite rests on, as the KAF-1 census names it.
+const INVARIANT: &str = "kaf1.canonical_delta";
 
 fn rung(s: &str) -> Option<Certification3> {
     Certification3::ALL
@@ -61,7 +63,7 @@ fn main() -> ExitCode {
     }
     let mut decls = Epi5Declarations::new();
     decls.declare(CLASS, RAIL, Epi5Reading::default());
-    match g.licence(&decls, CLASS, RAIL, required, revision) {
+    match g.licence(&decls, CLASS, RAIL, INVARIANT, required, revision) {
         Ok(l) => {
             println!(
                 "LICENSED writers={} weakest={:?} lemma={}",

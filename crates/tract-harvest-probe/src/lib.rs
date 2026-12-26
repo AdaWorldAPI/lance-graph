@@ -26,6 +26,7 @@ mod generated;
 pub mod plan;
 pub mod provenance;
 pub mod registry;
+pub mod row_fold;
 pub mod source;
 pub mod tract_index;
 pub mod triage;

@@ -74,6 +74,30 @@ pub enum GraphError {
     },
 }
 
+/// The front end's error, variant by variant, keeping its message and the
+/// location it was raised at.
+impl From<lance_graph_cypher::CypherError> for GraphError {
+    fn from(e: lance_graph_cypher::CypherError) -> Self {
+        use lance_graph_cypher::CypherError as E;
+        match e {
+            E::ParseError {
+                message,
+                position,
+                location,
+            } => Self::ParseError {
+                message,
+                position,
+                location,
+            },
+            E::ConfigError { message, location } => Self::ConfigError { message, location },
+            E::PlanError { message, location } => Self::PlanError { message, location },
+            E::UnsupportedFeature { feature, location } => {
+                Self::UnsupportedFeature { feature, location }
+            }
+        }
+    }
+}
+
 impl From<datafusion_common::DataFusionError> for GraphError {
     fn from(source: datafusion_common::DataFusionError) -> Self {
         Self::DataFusion {

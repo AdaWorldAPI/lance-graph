@@ -225,7 +225,7 @@ impl MetadataStore {
                 builder.with_relationship(edge_type, "source".to_string(), "target".to_string());
         }
 
-        builder.build()
+        Ok(builder.build()?)
     }
 
     /// Build a RecordBatch for nodes of a given label.
