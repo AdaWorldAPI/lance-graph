@@ -32,6 +32,9 @@
 //!   and neither is a step of another relation between the same nodes.
 //! - **Only bits 59..63 move.** The projection, mantissa, frequency and
 //!   confidence of the edge are inputs, never outputs.
+//! - **Evidence speaks for its own relation.** A model that names the relation
+//!   it is about ([`CertificationModel::about`]) neither raises nor lowers an
+//!   edge of another one. A model that names none is not checked.
 //! - **A pass cannot be asserted.** [`Measured`] has private fields; only
 //!   [`reason`] produces one, by running the operator.
 //!
@@ -47,7 +50,7 @@
 use causal_edge::{CausalEdge64, CausalMask};
 use lance_graph_contract::band_reading::EdgeProvenance;
 use lance_graph_contract::certification::{
-    compare, CertificationModel, NotGrounded, PopulationMask,
+    compare, CertificationModel, CertifiedRelation, NotGrounded, PopulationMask,
 };
 use lance_graph_contract::class_view::ClassId;
 use lance_graph_contract::epistemic_state5::{
@@ -105,6 +108,8 @@ pub enum Ungrounded {
     NoDirection,
     /// The projection selects no operator.
     NoOperator,
+    /// The model's evidence is about another relation. It was not read.
+    OtherRelation,
 }
 
 /// What one route cut did to the chain's answer, with both frequencies.
@@ -206,6 +211,8 @@ pub struct Chain<'a> {
 pub struct Measured {
     edge: CausalEdge64,
     operation: Operation,
+    /// The relation the evidence is about, when it says.
+    about: Option<CertifiedRelation>,
     earned: Option<Certification3>,
     ungrounded: Option<Ungrounded>,
     reaction: Option<Reaction>,
@@ -220,6 +227,7 @@ impl Measured {
         Measured {
             edge,
             operation,
+            about: None,
             earned: None,
             ungrounded: None,
             reaction: None,
@@ -240,7 +248,14 @@ impl Measured {
     pub fn operation(&self) -> Operation {
         self.operation
     }
-    /// The certification the operator computed, if any.
+    /// Whether the evidence may move this edge under `reading`. The terms are
+    /// checked by [`reason`]; the class is known only here.
+    fn applies(&self, reading: &Reading<'_>) -> bool {
+        self.ungrounded != Some(Ungrounded::OtherRelation)
+            && self.about.is_none_or(|r| r.class == reading.class)
+    }
+    /// The certification the operator computed, if any. It holds for the class
+    /// the evidence is about; [`revise`] checks that class.
     #[must_use]
     pub fn earned(&self) -> Option<Certification3> {
         self.earned
@@ -298,11 +313,27 @@ impl Measured {
 /// Run the operator the edge's projection selects. Reads bits 40..42 and
 /// nothing else of the edge: the epistemic state, mantissa and truth are not
 /// inputs to the choice.
+///
+/// When the model says which relation it is about, its terms must be the
+/// edge's; otherwise the operators that read the model report
+/// [`Ungrounded::OtherRelation`]. The counterfactual reads the chain and not
+/// the model.
 #[must_use]
 pub fn reason<M: PopulationMask>(edge: CausalEdge64, ev: &Evidence<'_, M>, edit: Edit) -> Measured {
     let op = Operation::of(edge.causal_mask());
     let mut out = Measured::new(edge, op);
     let m = ev.model;
+    out.about = m.about;
+    let own_terms =
+        |r: CertifiedRelation| (r.s, r.p, r.o) == (edge.s_idx(), edge.p_idx(), edge.o_idx());
+    let reads_model = matches!(
+        op,
+        Operation::Association | Operation::Intervention | Operation::ConfounderCheck
+    );
+    if reads_model && !m.about.is_none_or(own_terms) {
+        out.ungrounded = Some(Ungrounded::OtherRelation);
+        return out;
+    }
     match op {
         Operation::Association => match m.sourced() {
             Err(e) => out.ungrounded = Some(Ungrounded::Model(e)),
@@ -406,6 +437,17 @@ pub struct Reading<'a> {
 }
 
 impl Reading<'_> {
+    /// The relation `edge` states, for evidence that is gathered about it.
+    #[must_use]
+    pub fn relation(&self, edge: CausalEdge64) -> CertifiedRelation {
+        CertifiedRelation {
+            class: self.class,
+            s: edge.s_idx(),
+            p: edge.p_idx(),
+            o: edge.o_idx(),
+        }
+    }
+
     fn project(&self, edge: CausalEdge64) -> Result<EpistemicState5, Epi5ReadError> {
         self.declarations.project_state5(
             self.class,
@@ -423,7 +465,8 @@ fn stamp(edge: CausalEdge64, state: EpistemicState5) -> CausalEdge64 {
 
 /// Write a measurement back to the edge it measured. Certification rises to
 /// what the operator earned when that is strictly stronger; nothing else
-/// moves, and nothing is ever lowered.
+/// moves, and nothing is ever lowered. Evidence about another relation moves
+/// nothing.
 ///
 /// Takes no edge: the write goes to [`Measured::edge`], so one measurement
 /// cannot promote a different edge.
@@ -436,7 +479,7 @@ pub fn revise(m: &Measured, reading: Reading<'_>) -> Result<CausalEdge64, Epi5Re
     let state = reading.project(edge)?;
     let current = state.certification();
     let next = match m.earned {
-        Some(c) if c != current && c.entails(current) => c,
+        Some(c) if m.applies(&reading) && c != current && c.entails(current) => c,
         _ => current,
     };
     Ok(stamp(edge, state.with_certification(next)))
@@ -453,6 +496,9 @@ pub fn revise(m: &Measured, reading: Reading<'_>) -> Result<CausalEdge64, Epi5Re
 /// returned unchanged. The measurement must come from the edge's own
 /// operator; `reason` guarantees that, since it reads the edge's projection.
 ///
+/// Evidence about another relation says nothing about this certificate, so it
+/// takes nothing away either.
+///
 /// # Errors
 ///
 /// The edge's bits 59..63 do not project under `reading`.
@@ -460,6 +506,9 @@ pub fn retract(m: &Measured, reading: Reading<'_>) -> Result<CausalEdge64, Epi5R
     let edge = m.edge;
     let state = reading.project(edge)?;
     let current = state.certification();
+    if !m.applies(&reading) {
+        return Ok(edge);
+    }
     let still = match m.operation {
         Operation::Association | Operation::Intervention => {
             m.earned.unwrap_or(Certification3::Open)
@@ -1632,6 +1681,100 @@ mod tests {
             }
         }
         assert!(lowered > 100 && kept > 10, "{lowered} {kept}");
+    }
+
+    /// Evidence that names its relation, against the same evidence unnamed.
+    ///
+    /// FAILS IF: for its own relation the name changes any measurement or any
+    /// write; or for a relation that differs in one term or in the class it
+    /// raises or lowers an edge, in any certification state, for any question.
+    #[test]
+    fn named_evidence_moves_its_own_relation_and_no_other() {
+        let d = declarations();
+        let rd = reading(&d);
+        let own = query(CausalMask::SO, Certification3::Open, Topology2::Direct);
+        let own = rd.relation(own);
+        let others = [
+            CertifiedRelation { s: Y, ..own },
+            CertifiedRelation { p: 0x92, ..own },
+            CertifiedRelation { o: A, ..own },
+            // The reverse direction is another relation.
+            CertifiedRelation { s: Y, o: A, ..own },
+            CertifiedRelation {
+                class: CLASS + 1,
+                ..own
+            },
+        ];
+        // Earns `Causes`; earns nothing and refutes; decides nothing.
+        let mut refuted = with_trial(robust_association());
+        refuted.assigned = refuted.trial & !refuted.assigned;
+        let models = [
+            with_trial(robust_association()),
+            refuted,
+            ModelBuilder::new().build(),
+        ];
+        let (mut raised, mut lowered) = (0, 0);
+        for model in &models {
+            for bits in 0..8 {
+                for c in Certification3::ALL {
+                    let e = query(CausalMask::from_bits(bits), c, Topology2::IndirectKnown);
+                    let run = |about| {
+                        let model = CertificationModel {
+                            about,
+                            ..model.clone()
+                        };
+                        let ev = Evidence {
+                            model: &model,
+                            chain: None,
+                        };
+                        let m = reason(e, &ev, Edit::None);
+                        let writes = [revise(&m, rd).unwrap(), retract(&m, rd).unwrap()];
+                        (m, writes)
+                    };
+                    let (plain, writes) = run(None);
+                    let (named, same) = run(Some(own));
+                    assert_eq!(same, writes);
+                    assert_eq!(
+                        (named.earned(), named.ungrounded(), named.confounded()),
+                        (plain.earned(), plain.ungrounded(), plain.confounded())
+                    );
+                    raised += u32::from(writes[0] != e);
+                    lowered += u32::from(writes[1] != e);
+                    for other in others {
+                        assert_eq!(run(Some(other)).1, [e, e], "{other:?}, {bits}, {c:?}");
+                    }
+                }
+            }
+        }
+        assert!(raised > 5 && lowered > 5, "{raised} {lowered}");
+    }
+
+    /// The operators that read the model say why they did not; a counterfactual
+    /// reads the chain and reports its own reason.
+    #[test]
+    fn a_refused_model_is_named_as_the_reason() {
+        let d = declarations();
+        let mut b = robust_association();
+        let e = query(CausalMask::SO, Certification3::Open, Topology2::Direct);
+        b.about(CertifiedRelation {
+            s: Y,
+            ..reading(&d).relation(e)
+        });
+        let model = b.build();
+        let ev = Evidence {
+            model: &model,
+            chain: None,
+        };
+        for (mask, why) in [
+            (CausalMask::SO, Ungrounded::OtherRelation),
+            (CausalMask::PO, Ungrounded::OtherRelation),
+            (CausalMask::SP, Ungrounded::OtherRelation),
+            (CausalMask::SPO, Ungrounded::NoChain),
+            (CausalMask::P, Ungrounded::NoOperator),
+        ] {
+            let m = reason(with_mask(e, mask), &ev, Edit::None);
+            assert_eq!((m.ungrounded(), m.earned()), (Some(why), None));
+        }
     }
 
     #[test]
