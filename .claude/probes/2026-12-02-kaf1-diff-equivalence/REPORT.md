@@ -144,10 +144,31 @@ holds nothing non-canonical. A0–M4 keep their verdicts.
 - The census is a probe script over one crate's LLBC (no Codegraph row kind); it is not incremental:
   each edit costs a full re-extraction of the crate.
 
+## Re-run on main at 3d55c284a (2026-12-26)
+
+`rerun.sh <commit> <name>` repeats the B arms on any commit and writes the certificates and the
+codegraph store into `lance-graph-codegraph`'s test data. The runs file is derived from the
+measurements, no longer written by hand; only preregistration is declared. On `main` at
+`3d55c284a` every result of the table above replicates:
+
+| arm | census | execution oracle |
+|---|---|---|
+| B0 | PROVED, 6 writers SAFE | no divergence |
+| B2 | UNKNOWN | `injected_delta_with_zero_word` diverges |
+| B4 | UNKNOWN | `restricted_delta_with_zero_word` diverges |
+| B5 | UNKNOWN | `diff_equals_row_comparison_under_random_writes` diverges |
+| B6 | UNKNOWN | `diff_equals_row_comparison_under_random_writes` diverges |
+
+Disable: `container-summary` on B5 turns UNKNOWN into PROVED while execution still diverges. The
+derived runs file equals the hand-written `kaf1_main.runs.tsv` byte for byte. The census now
+writes format 3, naming the invariant every row certifies (`kaf1.canonical_delta`).
+
 ## Reproduce
 
 ```sh
 P=.claude/probes/2026-12-02-kaf1-diff-equivalence; CRATE=<worktree>/crates/lance-graph-thought-git
+# all arms on one commit, certificates + store into lance-graph-codegraph's test data:
+# CHARON=<charon c69e231> RUFF_CHARON=<ruff_charon> $P/rerun.sh <commit> <name>
 python3 -I $P/arms.py $CRATE M1          # A0..M4 on 18cdd8c70, B0/B2/B4/B5 on 0126938d3; git checkout between arms
 (cd $CRATE && <charon c69e231>/charon/target/release/charon cargo --no-dedup-serialized-ast \
    --hide-marker-traits --dest-file /tmp/M1.llbc -- --lib)   # the flag is required on 0126938d3

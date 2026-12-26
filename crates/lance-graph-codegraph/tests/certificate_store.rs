@@ -458,3 +458,65 @@ fn certificates_of_another_invariant_never_license() {
     assert_eq!(a.placed, 6, "the other invariant's certificates are placed");
     assert_eq!(licence(&g, C::Open), Err(LicenceRefusal::NoCertificates));
 }
+
+// --- the census re-run on main at 3d55c284a (`rerun.sh 3d55c284a kaf1_3d55c28`) ---
+
+fn rerun_revision() -> u64 {
+    Revision::read(
+        &data("certificate_store/kaf1_3d55c28"),
+        "lance_graph_thought_git",
+    )
+    .expect("read")
+    .expect("files.tsv")
+    .digest
+}
+
+#[test]
+fn the_rerun_on_main_places_b0_and_licenses_main() {
+    let g = attached(
+        &data("certificate_store/kaf1_3d55c28"),
+        &data("certificate"),
+        "kaf1_3d55c28",
+    );
+    assert_eq!(
+        g.licence(
+            &decls(),
+            CLASS,
+            RAIL,
+            INVARIANT,
+            C::Causes,
+            rerun_revision()
+        ),
+        Ok(Licence {
+            writers: 6,
+            weakest: C::Causes,
+            rests_on_lemma: true,
+        })
+    );
+    // The store fixed at 82f62b216 is another revision: certificates of one never cover the other.
+    assert_ne!(rerun_revision(), main_revision());
+    assert_eq!(
+        g.licence(&decls(), CLASS, RAIL, INVARIANT, C::Causes, main_revision()),
+        Err(LicenceRefusal::OtherRevision {
+            asked: main_revision()
+        })
+    );
+    let old = attached(
+        &data("certificate_store/main"),
+        &data("certificate"),
+        "kaf1_3d55c28",
+    );
+    assert_eq!(licence(&old, C::Open), Err(LicenceRefusal::NoCertificates));
+}
+
+#[test]
+fn the_rerun_runs_file_matches_the_hand_written_one() {
+    // rerun.sh derives the runs file from measurements; the earlier one was written by hand
+    // from the probe report. Same arms, lanes and evidence.
+    let read =
+        |name: &str| fs::read_to_string(data("certificate").join(format!("{name}.runs.tsv")));
+    assert_eq!(
+        read("kaf1_3d55c28").expect("rerun"),
+        read("kaf1_main").expect("main")
+    );
+}
