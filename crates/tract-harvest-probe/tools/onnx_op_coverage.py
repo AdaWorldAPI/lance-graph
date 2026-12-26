@@ -13,7 +13,7 @@ Every column is read from the runtime's own registry or source, never typed:
           per IR node and not cross-checked per op here.
 - candle: the top-level `match node.op_type.as_str()` arms of candle-onnx eval.rs
 - probe:  op types registered in this crate's registry (src/registry.rs reg! rows
-          and src/generated.rs draft rows)
+          src/generated.rs draft rows, and the names drafts() of src/cheap_ops.rs quotes)
 
 usage:
     python3 tools/onnx_op_coverage.py <tract onnx/src dir> <onnx-ir src dir> <candle-onnx eval.rs>
@@ -74,6 +74,9 @@ def candle_ops(eval_rs):
 def probe_ops():
     ops = set(re.findall(r'reg!\(\s*"[^"]*",\s*"([A-Za-z0-9_]+)"', read(os.path.join(HERE, "src", "registry.rs"))))
     ops |= set(re.findall(r'draft\(\s*"[^"]*",\s*"([A-Za-z0-9_]+)"', read(os.path.join(HERE, "src", "generated.rs"))))
+    # The caller keeps only the ONNX names among these.
+    cheap = read(os.path.join(HERE, "src", "cheap_ops.rs"))
+    ops |= set(re.findall(r'"([A-Z][A-Za-z0-9]+)"', cheap[cheap.index("fn drafts()"):]))
     return ops
 
 

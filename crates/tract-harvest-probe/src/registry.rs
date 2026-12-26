@@ -432,7 +432,7 @@ pub(crate) fn guard_true(_: &NodeView) -> K3 {
     K3::True
 }
 
-fn guard_broadcast(v: &NodeView) -> K3 {
+pub(crate) fn guard_broadcast(v: &NodeView) -> K3 {
     match (
         v.args.first().copied().flatten(),
         v.args.get(1).copied().flatten(),
@@ -578,7 +578,7 @@ fn guard_where(v: &NodeView) -> K3 {
     }
 }
 
-fn int_attr(n: &SourceNode, name: &str, default: i64) -> i64 {
+pub(crate) fn int_attr(n: &SourceNode, name: &str, default: i64) -> i64 {
     match n.attr(name) {
         Some(Attr::Int(v)) => *v,
         _ => default,
@@ -586,12 +586,12 @@ fn int_attr(n: &SourceNode, name: &str, default: i64) -> i64 {
 }
 
 /// `axis` normalised against `rank`, ONNX range `[-rank, rank)`.
-fn norm_axis(axis: i64, rank: usize) -> Option<usize> {
+pub(crate) fn norm_axis(axis: i64, rank: usize) -> Option<usize> {
     let r = rank as i64;
     (-r..r).contains(&axis).then(|| axis.rem_euclid(r) as usize)
 }
 
-fn arg_shape<'a>(v: &'a NodeView, i: usize) -> Option<&'a Vec<Dim>> {
+pub(crate) fn arg_shape<'a>(v: &'a NodeView, i: usize) -> Option<&'a Vec<Dim>> {
     v.args
         .get(i)
         .copied()
@@ -1225,7 +1225,7 @@ fn do_where_i32(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
     )])
 }
 
-fn i64_arg<'a>(
+pub(crate) fn i64_arg<'a>(
     args: &[&'a Value],
     i: usize,
     node: &SourceNode,
@@ -1239,7 +1239,7 @@ fn i64_arg<'a>(
     }
 }
 
-fn runtime(n: &SourceNode, what: impl Into<String>) -> Refusal {
+pub(crate) fn runtime(n: &SourceNode, what: impl Into<String>) -> Refusal {
     Refusal::Runtime {
         node: n.name.clone(),
         what: what.into(),
@@ -1274,7 +1274,7 @@ fn do_shape(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
 
 /// The same elements in a new shape: an `ndarray` reshape of the standard
 /// layout, or the packed mask with its logical shape replaced.
-fn reshape_value(v: &Value, shape: &[usize], n: &SourceNode) -> Result<Value, Refusal> {
+pub(crate) fn reshape_value(v: &Value, shape: &[usize], n: &SourceNode) -> Result<Value, Refusal> {
     fn re<T: Clone>(a: &ArrayD<T>, s: &[usize]) -> Option<ArrayD<T>> {
         a.as_standard_layout()
             .into_owned()
@@ -1623,6 +1623,15 @@ fn do_sin(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
 }
 
 fn do_and_bool(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
+    logic_bool(a, n, lance_graph_onnx::and)
+}
+
+/// Two bool tensors, broadcast, through a mask kernel.
+pub(crate) fn logic_bool(
+    a: &[&Value],
+    n: &SourceNode,
+    kernel: fn(&[u64], &[u64], &mut [u64]),
+) -> Result<Vec<Value>, Refusal> {
     let (
         Some(Value::Bool {
             shape: sa,
@@ -1634,7 +1643,7 @@ fn do_and_bool(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
         }),
     ) = (a.first(), a.get(1))
     else {
-        return Err(runtime(n, "And needs two bool tensors"));
+        return Err(runtime(n, format!("{} needs two bool tensors", n.op_type)));
     };
     let shape = broadcast_shapes(sa, sb)
         .ok_or_else(|| runtime(n, format!("{sa:?} and {sb:?} do not broadcast")))?;
@@ -1649,7 +1658,7 @@ fn do_and_bool(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
         return Err(runtime(n, "broadcast failed"));
     };
     let mut words = vec![0u64; xa.len()];
-    ndarray::simd::mask_and(&xa, &xb, &mut words);
+    kernel(&xa, &xb, &mut words);
     Ok(vec![Value::Bool { shape, words }])
 }
 
@@ -1778,7 +1787,7 @@ pub(crate) fn do_expand(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refu
 
 /// A packed bool tensor as an `ArrayD<bool>` (for the view ops, which move
 /// whole elements).
-fn unpack_bools(v: &Value) -> Option<ArrayD<bool>> {
+pub(crate) fn unpack_bools(v: &Value) -> Option<ArrayD<bool>> {
     let Value::Bool { shape, words } = v else {
         return None;
     };
@@ -1790,7 +1799,7 @@ fn unpack_bools(v: &Value) -> Option<ArrayD<bool>> {
 }
 
 /// An `ArrayD<bool>` packed, valid bits only.
-fn pack_bools(a: &ArrayD<bool>) -> Value {
+pub(crate) fn pack_bools(a: &ArrayD<bool>) -> Value {
     let mut words = vec![0u64; lance_graph_onnx::mask_words(a.len())];
     for (i, &b) in a.iter().enumerate() {
         if b {
@@ -2662,7 +2671,7 @@ fn gemm_spec(n: &SourceNode) -> lance_graph_onnx::nn::Gemm {
     }
 }
 
-fn has_input(n: &SourceNode, i: usize) -> bool {
+pub(crate) fn has_input(n: &SourceNode, i: usize) -> bool {
     n.inputs.get(i).is_some_and(|s| !s.is_empty())
 }
 
@@ -3491,7 +3500,7 @@ fn first_drafts() -> Vec<(Method, Registration)> {
 }
 
 /// The fields added after [`crate::generated`], so that no earlier ordinal
-/// moves.
+/// moves. Version 12 is [`crate::cheap_ops`], after these.
 #[rustfmt::skip]
 fn later_drafts() -> Vec<(Method, Registration)> {
     use DType::F32;
@@ -3524,7 +3533,8 @@ pub fn registry() -> Registry {
     let mut drafts = first_drafts();
     drafts.extend(crate::generated::drafts());
     drafts.extend(later_drafts());
-    let mut r = Registry::build(ONNX_LENS, 11, drafts);
+    drafts.extend(crate::cheap_ops::drafts());
+    let mut r = Registry::build(ONNX_LENS, 12, drafts);
     for &(ordinal, op) in RETIRED {
         assert_eq!(r.regs[ordinal].op_type, op, "field {ordinal}");
         r.expose(ordinal, false);
@@ -3539,7 +3549,8 @@ pub fn registry() -> Registry {
 pub fn hand_written() -> Registry {
     let mut drafts = first_drafts();
     drafts.extend(later_drafts());
-    let mut r = Registry::build(ONNX_LENS, 11, drafts);
+    drafts.extend(crate::cheap_ops::drafts());
+    let mut r = Registry::build(ONNX_LENS, 12, drafts);
     for &(ordinal, _) in RETIRED {
         r.expose(ordinal, false);
     }

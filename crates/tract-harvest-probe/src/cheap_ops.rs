@@ -1,0 +1,1619 @@
+//! Version 12: the element-wise, reduction and shape operators. The algebra is
+//! `ndarray::simd` through `lance_graph_onnx::elementwise`; here are the ONNX
+//! attributes, the operand checks and the packing of `tensor(bool)`.
+
+use std::ops::RangeInclusive;
+
+use lance_graph_onnx::elementwise::{self as el, ReduceFn, UnaryFn};
+use lance_graph_onnx::nn;
+use ndarray::{ArrayD, Axis, IxDyn, Slice};
+
+use crate::registry::*;
+use crate::source::{Attr, SourceNode};
+use crate::value::{DType, Value};
+
+type Out = Result<Vec<Value>, Refusal>;
+
+/// Input `i` of the node. `a` holds only the inputs that are given.
+fn arg<'a>(a: &[&'a Value], i: usize, n: &SourceNode) -> Result<&'a Value, Refusal> {
+    let before = (0..i).filter(|&j| has_input(n, j)).count();
+    a.get(before)
+        .copied()
+        .filter(|_| has_input(n, i))
+        .ok_or_else(|| runtime(n, format!("no argument {i}")))
+}
+
+fn float(n: &SourceNode, name: &str) -> Option<f32> {
+    match n.attr(name) {
+        Some(Attr::Float(v)) => Some(*v),
+        _ => None,
+    }
+}
+
+fn text<'a>(n: &'a SourceNode, name: &str, default: &'a str) -> &'a str {
+    match n.attr(name) {
+        Some(Attr::Str(v)) => v,
+        _ => default,
+    }
+}
+
+fn fits<T>(n: &SourceNode, r: Result<T, el::TensorOpError>) -> Result<T, Refusal> {
+    r.map_err(|e| runtime(n, format!("{e:?}")))
+}
+
+fn axis(n: &SourceNode, a: i64, rank: usize) -> Result<usize, Refusal> {
+    norm_axis(a, rank).ok_or_else(|| runtime(n, format!("axis {a} of rank {rank}")))
+}
+
+/// The integers of argument `i`, if the node has one.
+fn ints(a: &[&Value], i: usize, n: &SourceNode) -> Result<Option<Vec<i64>>, Refusal> {
+    if !has_input(n, i) {
+        return Ok(None);
+    }
+    let v = arg(a, i, n)?.i64s();
+    v.map(Some)
+        .ok_or_else(|| runtime(n, format!("argument {i} is not an integer tensor")))
+}
+
+/// A value of any dtype, with `$x` its array; bools are unpacked and packed.
+macro_rules! any_type {
+    ($n:expr, $v:expr, $x:ident => $body:expr) => {
+        match $v {
+            Value::F32($x) => Value::F32(fits($n, $body)?),
+            Value::I32($x) => Value::I32(fits($n, $body)?),
+            Value::I64($x) => Value::I64(fits($n, $body)?),
+            v @ Value::Bool { .. } => {
+                let $x = &unpack_bools(v).ok_or_else(|| runtime($n, "bad bool tensor"))?;
+                pack_bools(&fits($n, $body)?)
+            }
+        }
+    };
+}
+
+/// The same for two values of one dtype.
+macro_rules! any_pair {
+    ($n:expr, $v:expr, $w:expr, $x:ident, $y:ident => $body:expr) => {
+        match ($v, $w) {
+            (Value::F32($x), Value::F32($y)) => Value::F32(fits($n, $body)?),
+            (Value::I32($x), Value::I32($y)) => Value::I32(fits($n, $body)?),
+            (Value::I64($x), Value::I64($y)) => Value::I64(fits($n, $body)?),
+            (v @ Value::Bool { .. }, w @ Value::Bool { .. }) => {
+                let bad = || runtime($n, "bad bool tensor");
+                let ($x, $y) = (
+                    &unpack_bools(v).ok_or_else(bad)?,
+                    &unpack_bools(w).ok_or_else(bad)?,
+                );
+                pack_bools(&fits($n, $body)?)
+            }
+            _ => return Err(runtime($n, "two dtypes")),
+        }
+    };
+}
+
+// ── one input ───────────────────────────────────────────────────────────────
+
+fn unary_fn(n: &SourceNode) -> Option<UnaryFn> {
+    let tanh = match text(n, "approximate", "none") {
+        "none" => false,
+        "tanh" => true,
+        _ => return None,
+    };
+    el::unary(&n.op_type, |name| float(n, name), tanh)
+}
+
+fn guard_unary(v: &NodeView) -> K3 {
+    unary_fn(v.node).map_or(K3::False, |_| K3::True)
+}
+
+fn do_unary(a: &[&Value], n: &SourceNode) -> Out {
+    let f = unary_fn(n).ok_or_else(|| runtime(n, "no such function"))?;
+    let x = f32_arg(a, 0, n)?;
+    let mut y = ArrayD::zeros(x.raw_dim());
+    f.apply(x.view(), y.view_mut());
+    Ok(vec![Value::F32(y)])
+}
+
+/// `Exp`, `Tanh`, `Ceil`, `Floor`: kernels ndarray had before.
+fn do_vml(a: &[&Value], n: &SourceNode) -> Out {
+    use ndarray::simd::{vsceil, vsexp, vsfloor, vstanh};
+    let x = f32_arg(a, 0, n)?;
+    let mut y = ArrayD::zeros(x.raw_dim());
+    match n.op_type.as_str() {
+        "Exp" => vsexp(x.view(), y.view_mut()),
+        "Tanh" => vstanh(x.view(), y.view_mut()),
+        "Ceil" => vsceil(x.view(), y.view_mut()),
+        "Floor" => vsfloor(x.view(), y.view_mut()),
+        _ => return Err(runtime(n, "no such function")),
+    }
+    Ok(vec![Value::F32(y)])
+}
+
+fn do_clip_f32(a: &[&Value], n: &SourceNode) -> Out {
+    // The bounds left out are the type's finite ones, so an infinity is clipped.
+    let bound = |i: usize, absent: f32| match has_input(n, i) {
+        true => f32_arg(&[arg(a, i, n)?], 0, n)?
+            .first()
+            .copied()
+            .ok_or_else(|| runtime(n, "an empty bound")),
+        false => Ok(absent),
+    };
+    let (min, max) = (bound(1, f32::MIN)?, bound(2, f32::MAX)?);
+    let x = f32_arg(a, 0, n)?;
+    let mut y = ArrayD::zeros(x.raw_dim());
+    UnaryFn::Clip { min, max }.apply(x.view(), y.view_mut());
+    Ok(vec![Value::F32(y)])
+}
+
+fn do_clip_i64(a: &[&Value], n: &SourceNode) -> Out {
+    let bound = |i: usize, absent: i64| match ints(a, i, n)? {
+        Some(v) => v
+            .first()
+            .copied()
+            .ok_or_else(|| runtime(n, "an empty bound")),
+        None => Ok(absent),
+    };
+    let (min, max) = (bound(1, i64::MIN)?, bound(2, i64::MAX)?);
+    let x = i64_arg(a, 0, n)?;
+    Ok(vec![Value::I64(x.mapv(|v| v.max(min).min(max)))])
+}
+
+fn do_is_inf(a: &[&Value], n: &SourceNode) -> Out {
+    let up = int_attr(n, "detect_positive", 1) != 0;
+    let down = int_attr(n, "detect_negative", 1) != 0;
+    let is = |v: f32| up && v == f32::INFINITY || down && v == f32::NEG_INFINITY;
+    Ok(vec![pack_bools(&f32_arg(a, 0, n)?.mapv(is))])
+}
+
+fn do_not(a: &[&Value], n: &SourceNode) -> Out {
+    let Value::Bool { shape, words } = arg(a, 0, n)? else {
+        return Err(runtime(n, "Not needs a bool tensor"));
+    };
+    let mut out = vec![0; words.len()];
+    lance_graph_onnx::not(words, shape.iter().product(), &mut out);
+    Ok(vec![Value::Bool {
+        shape: shape.clone(),
+        words: out,
+    }])
+}
+
+fn do_bitwise_not(a: &[&Value], n: &SourceNode) -> Out {
+    Ok(vec![Value::I64(i64_arg(a, 0, n)?.mapv(|v| !v))])
+}
+
+/// To an integer: ONNX leaves a value outside its range open, so it is refused.
+fn cast(v: &Value, to: DType, n: &SourceNode) -> Result<Value, Refusal> {
+    let outside = || runtime(n, "a value outside the integer type");
+    let whole = |x: &ArrayD<f32>, below: f32| {
+        // -below is a value of the type, below is not.
+        let ok = x.iter().all(|&v| v.trunc() >= -below && v.trunc() < below);
+        ok.then_some(()).ok_or_else(outside)
+    };
+    Ok(match (v, to) {
+        (v, t) if v.dtype() == t => v.clone(),
+        (Value::F32(x), DType::Bool) => pack_bools(&x.mapv(|v| v != 0.0)),
+        (Value::F32(x), DType::I64) => {
+            whole(x, 9_223_372_036_854_775_808.0)?;
+            Value::I64(x.mapv(|v| v as i64))
+        }
+        (Value::F32(x), DType::I32) => {
+            whole(x, 2_147_483_648.0)?;
+            Value::I32(x.mapv(|v| v as i32))
+        }
+        (Value::I64(x), DType::F32) => Value::F32(x.mapv(|v| v as f32)),
+        (Value::I64(x), DType::Bool) => pack_bools(&x.mapv(|v| v != 0)),
+        (Value::I64(x), DType::I32) => {
+            let y = x
+                .iter()
+                .map(|&v| i32::try_from(v).ok())
+                .collect::<Option<_>>();
+            let y = ArrayD::from_shape_vec(x.raw_dim(), y.ok_or_else(outside)?);
+            Value::I32(y.expect("as many elements"))
+        }
+        (Value::I32(x), DType::F32) => Value::F32(x.mapv(|v| v as f32)),
+        (Value::I32(x), DType::I64) => Value::I64(x.mapv(i64::from)),
+        (Value::I32(x), DType::Bool) => pack_bools(&x.mapv(|v| v != 0)),
+        (v @ Value::Bool { .. }, t) => {
+            let x = unpack_bools(v).ok_or_else(|| runtime(n, "bad bool tensor"))?;
+            match t {
+                DType::F32 => Value::F32(x.mapv(|v| f32::from(u8::from(v)))),
+                DType::I64 => Value::I64(x.mapv(i64::from)),
+                DType::I32 => Value::I32(x.mapv(i32::from)),
+                _ => return Err(runtime(n, format!("no cast to {t:?}"))),
+            }
+        }
+        (_, t) => return Err(runtime(n, format!("no cast to {t:?}"))),
+    })
+}
+
+fn do_cast(a: &[&Value], n: &SourceNode) -> Out {
+    let to = DType::from_onnx(int_attr(n, "to", 0) as i32);
+    Ok(vec![cast(arg(a, 0, n)?, to, n)?])
+}
+
+fn guard_cast_like(v: &NodeView) -> K3 {
+    let to = v.args.get(1).copied().flatten().and_then(|f| f.dtype);
+    match to {
+        Some(DType::F32 | DType::I32 | DType::I64 | DType::Bool) => K3::True,
+        Some(_) => K3::False,
+        None => K3::Unknown,
+    }
+}
+
+fn do_cast_like(a: &[&Value], n: &SourceNode) -> Out {
+    Ok(vec![cast(arg(a, 0, n)?, arg(a, 1, n)?.dtype(), n)?])
+}
+
+fn do_dropout(a: &[&Value], n: &SourceNode) -> Out {
+    let x = arg(a, 0, n)?;
+    let all = ArrayD::from_elem(IxDyn(&x.shape()), true);
+    Ok(vec![x.clone(), pack_bools(&all)])
+}
+
+/// Inference only: a `training_mode` input has to be the constant false.
+fn guard_dropout(v: &NodeView) -> K3 {
+    if !has_input(v.node, 2) {
+        return K3::True;
+    }
+    match v.consts.get(2).copied().flatten() {
+        Some(Value::Bool { words, .. }) if words.iter().all(|&w| w == 0) => K3::True,
+        Some(_) => K3::False,
+        None => K3::Unknown,
+    }
+}
+
+// ── several inputs ──────────────────────────────────────────────────────────
+
+/// Every input of the dtype that keys the signature.
+fn guard_one_dtype(v: &NodeView) -> K3 {
+    let mut dtypes = v.args.iter().map(|f| f.and_then(|f| f.dtype));
+    match dtypes.next().flatten() {
+        Some(t) => dtypes.fold(K3::True, |k, d| match d {
+            Some(d) if d == t => k,
+            Some(_) => K3::False,
+            None if k == K3::True => K3::Unknown,
+            None => k,
+        }),
+        None => K3::Unknown,
+    }
+}
+
+fn do_across_f32(a: &[&Value], n: &SourceNode) -> Out {
+    let f = el::reduction(&n.op_type).ok_or_else(|| runtime(n, "no such fold"))?;
+    let xs = (0..a.len())
+        .map(|i| Ok(f32_arg(a, i, n)?.view()))
+        .collect::<Result<Vec<_>, Refusal>>()?;
+    let y = f
+        .across(&xs)
+        .ok_or_else(|| runtime(n, "the inputs do not broadcast"))?;
+    Ok(vec![Value::F32(y)])
+}
+
+fn do_across_i64(a: &[&Value], n: &SourceNode) -> Out {
+    let f = if n.op_type == "Max" {
+        i64::max
+    } else {
+        i64::min
+    };
+    let mut y = i64_arg(a, 0, n)?.clone();
+    for i in 1..a.len() {
+        y = fits(n, el::zip_broadcast(y.view(), i64_arg(a, i, n)?.view(), f))?;
+    }
+    Ok(vec![Value::I64(y)])
+}
+
+fn do_mod_f32(a: &[&Value], n: &SourceNode) -> Out {
+    let (x, y) = (f32_arg(a, 0, n)?, f32_arg(a, 1, n)?);
+    let r = el::zip_broadcast(x.view(), y.view(), |x, y| x % y);
+    Ok(vec![Value::F32(fits(n, r)?)])
+}
+
+/// `fmod = 0`: the sign of the divisor. `fmod = 1`: the sign of the dividend.
+fn do_mod_i64(a: &[&Value], n: &SourceNode) -> Out {
+    let (x, y) = (i64_arg(a, 0, n)?, i64_arg(a, 1, n)?);
+    if y.iter().any(|&y| y == 0) {
+        return Err(runtime(n, "a remainder by 0"));
+    }
+    let c = int_attr(n, "fmod", 0) != 0;
+    let r = el::zip_broadcast(x.view(), y.view(), |x, y| {
+        let r = x.wrapping_rem(y);
+        if !c && r != 0 && (r < 0) != (y < 0) {
+            r + y
+        } else {
+            r
+        }
+    });
+    Ok(vec![Value::I64(fits(n, r)?)])
+}
+
+fn do_bitwise(a: &[&Value], n: &SourceNode) -> Out {
+    let f = match n.op_type.as_str() {
+        "BitwiseAnd" => |x, y| x & y,
+        "BitwiseOr" => |x, y| x | y,
+        "BitwiseXor" => |x: i64, y: i64| x ^ y,
+        _ => return Err(runtime(n, "no such operation")),
+    };
+    let (x, y) = (i64_arg(a, 0, n)?, i64_arg(a, 1, n)?);
+    Ok(vec![Value::I64(fits(
+        n,
+        el::zip_broadcast(x.view(), y.view(), f),
+    )?)])
+}
+
+fn do_logic(a: &[&Value], n: &SourceNode) -> Out {
+    let kernel = match n.op_type.as_str() {
+        "Or" => lance_graph_onnx::or,
+        "Xor" => lance_graph_onnx::xor,
+        _ => return Err(runtime(n, "no such operation")),
+    };
+    logic_bool(a, n, kernel)
+}
+
+/// `Equal`, `Greater`, `GreaterOrEqual`, `Less`, `LessOrEqual`: the pair kernel
+/// over two contiguous operands of one shape, the scalar kernel against one
+/// element, else element by element over the broadcast views.
+fn do_compare(a: &[&Value], n: &SourceNode) -> Out {
+    use ndarray::simd as s;
+    macro_rules! compare {
+        ($x:expr, $y:expr, $pair:ident, $scalar:ident, $op:tt) => {{
+            let (x, y) = ($x, $y);
+            let mut words = vec![0; lance_graph_onnx::mask_words(x.len())];
+            let done = match (x.as_slice(), y.as_slice()) {
+                (Some(xs), Some(ys)) if x.shape() == y.shape() => {
+                    s::$pair(xs, ys, &mut words);
+                    true
+                }
+                (Some(xs), Some(&[t])) if y.ndim() <= x.ndim() => {
+                    s::$scalar(xs, t, &mut words);
+                    true
+                }
+                _ => false,
+            };
+            if done {
+                let shape = x.shape().to_vec();
+                Value::Bool { shape, words }
+            } else {
+                pack_bools(&fits(n, el::zip_broadcast(x.view(), y.view(), |x, y| x $op y))?)
+            }
+        }};
+    }
+    macro_rules! by_name {
+        ($x:expr, $y:expr, $eq:ident $eq1:ident $gt:ident $gt1:ident $ge:ident $ge1:ident $lt:ident $lt1:ident $le:ident $le1:ident) => {
+            match n.op_type.as_str() {
+                "Equal" => compare!($x, $y, $eq, $eq1, ==),
+                "Greater" => compare!($x, $y, $gt, $gt1, >),
+                "GreaterOrEqual" => compare!($x, $y, $ge, $ge1, >=),
+                "Less" => compare!($x, $y, $lt, $lt1, <),
+                "LessOrEqual" => compare!($x, $y, $le, $le1, <=),
+                _ => return Err(runtime(n, "no such comparison")),
+            }
+        };
+    }
+    Ok(vec![match (arg(a, 0, n)?, arg(a, 1, n)?) {
+        (Value::F32(x), Value::F32(y)) => {
+            by_name!(x, y, eq_f32_pair_to_mask eq_f32_to_mask gt_f32_pair_to_mask gt_f32_to_mask
+                ge_f32_pair_to_mask ge_f32_to_mask lt_f32_pair_to_mask lt_f32_to_mask
+                le_f32_pair_to_mask le_f32_to_mask)
+        }
+        (Value::I64(x), Value::I64(y)) => {
+            by_name!(x, y, eq_i64_pair_to_mask eq_i64_to_mask gt_i64_pair_to_mask gt_i64_to_mask
+                ge_i64_pair_to_mask ge_i64_to_mask lt_i64_pair_to_mask lt_i64_to_mask
+                le_i64_pair_to_mask le_i64_to_mask)
+        }
+        _ => return Err(runtime(n, "two dtypes")),
+    }])
+}
+
+fn do_prelu(a: &[&Value], n: &SourceNode) -> Out {
+    let (x, slope) = (f32_arg(a, 0, n)?, f32_arg(a, 1, n)?);
+    let (xs, slopes): (Vec<f32>, Vec<f32>) =
+        (x.iter().copied().collect(), slope.iter().copied().collect());
+    let y = nn::prelu(&xs, x.shape(), nn::Floats::F32(&slopes), slope.shape())?;
+    Ok(vec![Value::F32(nn::to_array(y))])
+}
+
+// ── reductions ──────────────────────────────────────────────────────────────
+
+/// `axes` as an attribute (before opset 18) or an input; absent or empty, all
+/// axes, or none with `noop_with_empty_axes`.
+fn reduce_axes(a: &[&Value], n: &SourceNode, rank: usize) -> Result<Vec<usize>, Refusal> {
+    let axes = match n.attr("axes") {
+        Some(Attr::Ints(v)) => v.clone(),
+        _ => ints(a, 1, n)?.unwrap_or_default(),
+    };
+    if axes.is_empty() {
+        let none = int_attr(n, "noop_with_empty_axes", 0) != 0;
+        return Ok(if none { vec![] } else { (0..rank).collect() });
+    }
+    axes.iter().map(|&a| axis(n, a, rank)).collect()
+}
+
+fn dropped<T>(n: &SourceNode, mut y: ArrayD<T>, axes: &[usize]) -> ArrayD<T> {
+    if int_attr(n, "keepdims", 1) == 0 {
+        for d in (0..y.ndim()).rev().filter(|d| axes.contains(d)) {
+            y = y.index_axis_move(Axis(d), 0);
+        }
+    }
+    y
+}
+
+fn do_reduce_f32(a: &[&Value], n: &SourceNode) -> Out {
+    let f = el::reduction(&n.op_type).ok_or_else(|| runtime(n, "no such fold"))?;
+    let x = f32_arg(a, 0, n)?;
+    let axes = reduce_axes(a, n, x.ndim())?;
+    Ok(vec![Value::F32(dropped(
+        n,
+        f.apply(&[], x.view(), &axes),
+        &axes,
+    ))])
+}
+
+fn do_reduce_extreme_i64(a: &[&Value], n: &SourceNode) -> Out {
+    let (f, start): (fn(i64, i64) -> i64, i64) = match n.op_type.as_str() {
+        "ReduceMax" => (i64::max, i64::MIN),
+        _ => (i64::min, i64::MAX),
+    };
+    let x = i64_arg(a, 0, n)?;
+    let axes = reduce_axes(a, n, x.ndim())?;
+    let mut y = x.clone();
+    for &d in &axes {
+        y = y
+            .fold_axis(Axis(d), start, |&s, &v| f(s, v))
+            .insert_axis(Axis(d));
+    }
+    Ok(vec![Value::I64(dropped(n, y, &axes))])
+}
+
+/// The spatial axes, after batch and channel.
+fn do_global_pool(a: &[&Value], n: &SourceNode) -> Out {
+    let x = f32_arg(a, 0, n)?;
+    let f = match (n.op_type.as_str(), int_attr(n, "p", 2)) {
+        ("GlobalMaxPool", _) => ReduceFn::Max,
+        ("GlobalLpPool", 1) => ReduceFn::L1,
+        ("GlobalLpPool", 2) => ReduceFn::L2,
+        _ => return Err(runtime(n, "no such fold")),
+    };
+    let axes: Vec<usize> = (2..x.ndim()).collect();
+    Ok(vec![Value::F32(f.apply(&[], x.view(), &axes))])
+}
+
+fn guard_p_1_or_2(v: &NodeView) -> K3 {
+    match int_attr(v.node, "p", 2) {
+        1 | 2 => K3::True,
+        _ => K3::False,
+    }
+}
+
+fn do_lp_normalization(a: &[&Value], n: &SourceNode) -> Out {
+    let x = f32_arg(a, 0, n)?;
+    let f = match int_attr(n, "p", 2) {
+        1 => ReduceFn::L1,
+        2 => ReduceFn::L2,
+        _ => return Err(runtime(n, "no such norm")),
+    };
+    let d = axis(n, int_attr(n, "axis", -1), x.ndim())?;
+    let norm = f.apply(&[], x.view(), &[d]);
+    let y = el::zip_broadcast(
+        x.view(),
+        norm.view(),
+        |x, s| if s == 0.0 { 0.0 } else { x / s },
+    );
+    Ok(vec![Value::F32(fits(n, y)?)])
+}
+
+fn do_arg(a: &[&Value], n: &SourceNode) -> Out {
+    let (max, last) = (
+        n.op_type == "ArgMax",
+        int_attr(n, "select_last_index", 0) != 0,
+    );
+    let v = arg(a, 0, n)?;
+    let d = axis(n, int_attr(n, "axis", 0), v.shape().len())?;
+    let y = match v {
+        Value::F32(x) => el::arg_extreme(x.view(), d, max, last),
+        Value::I64(x) => el::arg_extreme(x.view(), d, max, last),
+        _ => return Err(runtime(n, "no order on this dtype")),
+    };
+    Ok(vec![Value::I64(dropped(n, fits(n, y)?, &[d]))])
+}
+
+fn do_cum_sum(a: &[&Value], n: &SourceNode) -> Out {
+    let v = arg(a, 0, n)?;
+    let d = ints(a, 1, n)?
+        .filter(|v| v.len() == 1)
+        .ok_or_else(|| runtime(n, "axis is not one integer"))?;
+    let d = axis(n, d[0], v.shape().len())?;
+    let (e, r) = (
+        int_attr(n, "exclusive", 0) != 0,
+        int_attr(n, "reverse", 0) != 0,
+    );
+    Ok(vec![match v {
+        Value::F32(x) => {
+            let y = el::running_sum(x.view(), d, e, r, f64::from, |v| v as f32);
+            Value::F32(fits(n, y)?)
+        }
+        Value::I64(x) => {
+            // Summed in i128; a sum that leaves i64 is refused.
+            let left = std::cell::Cell::new(false);
+            let y = el::running_sum(x.view(), d, e, r, i128::from, |v| {
+                left.set(left.get() || i64::try_from(v).is_err());
+                v as i64
+            });
+            if left.get() {
+                return Err(runtime(n, "a sum outside i64"));
+            }
+            Value::I64(fits(n, y)?)
+        }
+        _ => return Err(runtime(n, "no sum on this dtype")),
+    }])
+}
+
+fn do_hardmax(a: &[&Value], n: &SourceNode) -> Out {
+    let x = f32_arg(a, 0, n)?;
+    let d = axis(n, int_attr(n, "axis", -1), x.ndim())?;
+    let at = fits(n, el::arg_extreme(x.view(), d, true, false))?;
+    let at = at.index_axis_move(Axis(d), 0);
+    let y = el::one_hot(at.view(), x.shape()[d], d, 1.0, 0.0);
+    Ok(vec![Value::F32(fits(n, y)?)])
+}
+
+fn do_log_softmax(a: &[&Value], n: &SourceNode) -> Out {
+    let x = f32_arg(a, 0, n)?;
+    let d = axis(n, int_attr(n, "axis", -1), x.ndim())?;
+    let mut y = ArrayD::zeros(x.raw_dim());
+    for (x, y) in x.lanes(Axis(d)).into_iter().zip(y.lanes_mut(Axis(d))) {
+        ndarray::simd::log_softmax_f32(x, y);
+    }
+    Ok(vec![Value::F32(y)])
+}
+
+// ── shape ───────────────────────────────────────────────────────────────────
+
+fn do_size(a: &[&Value], n: &SourceNode) -> Out {
+    let len: usize = arg(a, 0, n)?.shape().iter().product();
+    Ok(vec![Value::I64(ArrayD::from_elem(IxDyn(&[]), len as i64))])
+}
+
+fn do_split(a: &[&Value], n: &SourceNode) -> Out {
+    let v = arg(a, 0, n)?;
+    let shape = v.shape();
+    let d = axis(n, int_attr(n, "axis", 0), shape.len())?;
+    let parts = match ints(a, 1, n)? {
+        Some(p) => p,
+        None => {
+            // Equal parts, the last one smaller if need be.
+            let k = n.outputs.len().max(1);
+            let each = shape[d].div_ceil(k);
+            (0..k)
+                .map(|i| each.min(shape[d].saturating_sub(i * each)) as i64)
+                .collect()
+        }
+    };
+    let total: Option<i64> = parts
+        .iter()
+        .try_fold(0, |s: i64, &p| (p >= 0).then(|| s.checked_add(p))?);
+    if parts.len() != n.outputs.len() || total != Some(shape[d] as i64) {
+        return Err(runtime(n, format!("{parts:?} does not split {}", shape[d])));
+    }
+    let mut at = 0isize;
+    parts
+        .iter()
+        .map(|&p| {
+            let part = Slice::from(at..at + p as isize);
+            at += p as isize;
+            Ok(any_type!(n, v, x => Ok(x.slice_axis(Axis(d), part).to_owned())))
+        })
+        .collect()
+}
+
+fn do_tile(a: &[&Value], n: &SourceNode) -> Out {
+    let reps = ints(a, 1, n)?.unwrap_or_default();
+    let reps: Option<Vec<usize>> = reps.iter().map(|&r| r.try_into().ok()).collect();
+    let reps = reps.ok_or_else(|| runtime(n, "a negative repeat"))?;
+    Ok(vec![
+        any_type!(n, arg(a, 0, n)?, x => el::tile(x.view(), &reps)),
+    ])
+}
+
+fn do_trilu(a: &[&Value], n: &SourceNode) -> Out {
+    let k = ints(a, 1, n)?.map_or(Some(0), |v| v.first().copied());
+    let k = k.ok_or_else(|| runtime(n, "an empty k"))?;
+    let upper = int_attr(n, "upper", 1) != 0;
+    Ok(vec![
+        any_type!(n, arg(a, 0, n)?, x => el::triangle(x.view(), k, upper, Default::default())),
+    ])
+}
+
+fn block(n: &SourceNode) -> usize {
+    usize::try_from(int_attr(n, "blocksize", 0)).unwrap_or(0)
+}
+
+fn guard_depth_to_space(v: &NodeView) -> K3 {
+    match text(v.node, "mode", "DCR") {
+        "DCR" | "CRD" => K3::True,
+        _ => K3::False,
+    }
+}
+
+fn do_depth_to_space(a: &[&Value], n: &SourceNode) -> Out {
+    let dcr = text(n, "mode", "DCR") == "DCR";
+    Ok(vec![
+        any_type!(n, arg(a, 0, n)?, x => el::depth_to_space(x.view(), block(n), dcr)),
+    ])
+}
+
+fn do_space_to_depth(a: &[&Value], n: &SourceNode) -> Out {
+    Ok(vec![
+        any_type!(n, arg(a, 0, n)?, x => el::space_to_depth(x.view(), block(n))),
+    ])
+}
+
+fn guard_pad(v: &NodeView) -> K3 {
+    match text(v.node, "mode", "constant") {
+        "constant" => K3::True,
+        _ => K3::False,
+    }
+}
+
+fn do_pad(a: &[&Value], n: &SourceNode) -> Out {
+    let v = arg(a, 0, n)?;
+    let shape = v.shape();
+    let axes: Vec<usize> = match ints(a, 3, n)? {
+        Some(v) => v
+            .iter()
+            .map(|&a| axis(n, a, shape.len()))
+            .collect::<Result<_, _>>()?,
+        None => (0..shape.len()).collect(),
+    };
+    let p = ints(a, 1, n)?.unwrap_or_default();
+    if p.len() != 2 * axes.len() {
+        return Err(runtime(n, format!("{} pads for {axes:?}", p.len())));
+    }
+    let mut pads = vec![[0usize; 2]; shape.len()];
+    for (i, &d) in axes.iter().enumerate() {
+        for (side, &p) in [p[i], p[i + axes.len()]].iter().enumerate() {
+            pads[d][side] = usize::try_from(p).map_err(|_| runtime(n, "a negative pad"))?;
+        }
+    }
+    let fill = has_input(n, 2).then(|| arg(a, 2, n)).transpose()?;
+    macro_rules! pad {
+        ($x:expr, $variant:ident) => {{
+            let value = match fill {
+                Some(Value::$variant(f)) if f.len() == 1 => f.iter().next().copied(),
+                Some(_) => None,
+                None => Some(Default::default()),
+            };
+            let value = value.ok_or_else(|| runtime(n, "a fill value of another kind"))?;
+            let xs: Vec<_> = $x.iter().copied().collect();
+            Value::$variant(nn::to_array(nn::pad(&xs, &shape, &pads, value)?))
+        }};
+    }
+    Ok(vec![match v {
+        Value::F32(x) => pad!(x, F32),
+        Value::I32(x) => pad!(x, I32),
+        Value::I64(x) => pad!(x, I64),
+        Value::Bool { .. } => return Err(runtime(n, "no bool Pad")),
+    }])
+}
+
+fn do_eye_like(a: &[&Value], n: &SourceNode) -> Out {
+    let v = arg(a, 0, n)?;
+    let &[rows, cols] = v.shape().as_slice() else {
+        return Err(runtime(n, "not a matrix"));
+    };
+    let k = int_attr(n, "k", 0);
+    let y = ndarray::Array2::from_shape_fn((rows, cols), |(i, j)| {
+        j as i64 == (i as i64).saturating_add(k)
+    });
+    let to = match n.attr("dtype") {
+        Some(Attr::Int(t)) => DType::from_onnx(*t as i32),
+        _ => v.dtype(),
+    };
+    Ok(vec![cast(&pack_bools(&y.into_dyn()), to, n)?])
+}
+
+fn do_one_hot(a: &[&Value], n: &SourceNode) -> Out {
+    let at = i64_arg(a, 0, n)?;
+    let depth = match arg(a, 1, n)? {
+        Value::F32(d) => d.iter().next().map(|&v| v as i64),
+        d => d.i64s().and_then(|d| d.first().copied()),
+    };
+    let depth = depth
+        .and_then(|d| usize::try_from(d).ok())
+        .ok_or_else(|| runtime(n, "a bad depth"))?;
+    let d = axis(n, int_attr(n, "axis", -1), at.ndim() + 1)?;
+    Ok(vec![
+        any_type!(n, arg(a, 2, n)?, v => match v.iter().copied().collect::<Vec<_>>()[..] {
+            [off, on] => el::one_hot(at.view(), depth, d, on, off),
+            _ => Err(el::TensorOpError::Length),
+        }),
+    ])
+}
+
+fn do_gather_nd(a: &[&Value], n: &SourceNode) -> Out {
+    let at = i64_arg(a, 1, n)?;
+    let batch = usize::try_from(int_attr(n, "batch_dims", 0)).unwrap_or(usize::MAX);
+    if batch > at.ndim() {
+        return Err(runtime(n, "a bad batch_dims"));
+    }
+    Ok(vec![
+        any_type!(n, arg(a, 0, n)?, x => el::gather_nd(x.view(), at.view(), batch)),
+    ])
+}
+
+/// How a scatter combines the old and the new element.
+#[derive(Clone, Copy)]
+enum Combine {
+    New,
+    Add,
+    Mul,
+    Max,
+    Min,
+}
+
+fn combine_of(n: &SourceNode) -> Option<Combine> {
+    Some(match text(n, "reduction", "none") {
+        "none" => Combine::New,
+        "add" => Combine::Add,
+        "mul" => Combine::Mul,
+        "max" => Combine::Max,
+        "min" => Combine::Min,
+        _ => return None,
+    })
+}
+
+fn guard_scatter(v: &NodeView) -> K3 {
+    combine_of(v.node).map_or(K3::False, |_| K3::True)
+}
+
+trait Combined: Copy {
+    fn combine(how: Combine, old: Self, new: Self) -> Self;
+}
+
+macro_rules! combined {
+    ($($t:ty: $add:expr, $mul:expr, $max:expr, $min:expr;)*) => {$(
+        impl Combined for $t {
+            fn combine(how: Combine, old: Self, new: Self) -> Self {
+                match how {
+                    Combine::New => new,
+                    Combine::Add => $add(old, new),
+                    Combine::Mul => $mul(old, new),
+                    Combine::Max => $max(old, new),
+                    Combine::Min => $min(old, new),
+                }
+            }
+        }
+    )*};
+}
+combined! {
+    f32: |a: f32, b| a + b, |a: f32, b| a * b, |a: f32, b: f32| if b > a || b.is_nan() { b } else { a },
+        |a: f32, b: f32| if b < a || b.is_nan() { b } else { a };
+    i32: i32::wrapping_add, i32::wrapping_mul, i32::max, i32::min;
+    i64: i64::wrapping_add, i64::wrapping_mul, i64::max, i64::min;
+    bool: |a: bool, b| a | b, |a: bool, b| a & b, |a: bool, b| a | b, |a: bool, b| a & b;
+}
+
+fn do_scatter_elements(a: &[&Value], n: &SourceNode) -> Out {
+    let how = combine_of(n).ok_or_else(|| runtime(n, "no such reduction"))?;
+    let (x, at) = (arg(a, 0, n)?, i64_arg(a, 1, n)?);
+    let d = axis(n, int_attr(n, "axis", 0), x.shape().len())?;
+    Ok(vec![any_pair!(n, x, arg(a, 2, n)?, x, u =>
+        el::scatter_elements(x.view(), at.view(), u.view(), d, |o, w| Combined::combine(how, o, w)))])
+}
+
+fn do_scatter_nd(a: &[&Value], n: &SourceNode) -> Out {
+    let how = combine_of(n).ok_or_else(|| runtime(n, "no such reduction"))?;
+    let at = i64_arg(a, 1, n)?;
+    Ok(vec![any_pair!(n, arg(a, 0, n)?, arg(a, 2, n)?, x, u =>
+        el::scatter_nd(x.view(), at.view(), u.view(), |o, w| Combined::combine(how, o, w)))])
+}
+
+fn do_nonzero(a: &[&Value], n: &SourceNode) -> Out {
+    let y = match arg(a, 0, n)? {
+        Value::F32(x) => el::nonzero(x.view(), |&v| v != 0.0),
+        Value::I32(x) => el::nonzero(x.view(), |&v| v != 0),
+        Value::I64(x) => el::nonzero(x.view(), |&v| v != 0),
+        v => {
+            let x = unpack_bools(v).ok_or_else(|| runtime(n, "bad bool tensor"))?;
+            el::nonzero(x.view(), |&v| v)
+        }
+    };
+    Ok(vec![Value::I64(y.into_dyn())])
+}
+
+fn do_compress(a: &[&Value], n: &SourceNode) -> Out {
+    let keep = unpack_bools(arg(a, 1, n)?)
+        .and_then(|k| k.into_dimensionality::<ndarray::Ix1>().ok())
+        .ok_or_else(|| runtime(n, "condition is not a bool vector"))?;
+    let v = arg(a, 0, n)?;
+    let (v, d) = match n.attr("axis") {
+        Some(Attr::Int(d)) => (v.clone(), axis(n, *d, v.shape().len())?),
+        _ => (reshape_value(v, &[v.shape().iter().product()], n)?, 0),
+    };
+    Ok(vec![
+        any_type!(n, &v, x => el::compress(x.view(), keep.view(), d)),
+    ])
+}
+
+/// 2-D, symmetric or explicit pads, no dilation, one output.
+fn guard_max_pool(v: &NodeView) -> K3 {
+    let n = v.node;
+    let ones = |name: &str| match n.attr(name) {
+        Some(Attr::Ints(v)) => v.iter().all(|&d| d == 1),
+        _ => true,
+    };
+    let two = |name: &str, len: usize, least: i64| match n.attr(name) {
+        Some(Attr::Ints(v)) => v.len() == len && v.iter().all(|&d| d >= least),
+        _ => name != "kernel_shape",
+    };
+    let shape = match arg_shape(v, 0) {
+        Some(s) => s.len() == 4,
+        None => return K3::Unknown,
+    };
+    let one_output = n.outputs.iter().skip(1).all(String::is_empty);
+    let ok = shape
+        && one_output
+        && ones("dilations")
+        && two("kernel_shape", 2, 1)
+        && two("strides", 2, 1)
+        && two("pads", 4, 0)
+        && text(n, "auto_pad", "NOTSET") == "NOTSET";
+    if ok {
+        K3::True
+    } else {
+        K3::False
+    }
+}
+
+fn do_max_pool(a: &[&Value], n: &SourceNode) -> Out {
+    let get = |name: &str, default: Vec<usize>| match n.attr(name) {
+        Some(Attr::Ints(v)) => v.iter().map(|&v| v as usize).collect(),
+        _ => default,
+    };
+    let x = f32_arg(a, 0, n)?;
+    let (Ok(dims), Ok(window), Ok(stride), Ok(pads)) = (
+        <[usize; 4]>::try_from(x.shape()),
+        <[usize; 2]>::try_from(get("kernel_shape", vec![])),
+        <[usize; 2]>::try_from(get("strides", vec![1; 2])),
+        <[usize; 4]>::try_from(get("pads", vec![0; 4])),
+    ) else {
+        return Err(runtime(n, "not a 2-D pool"));
+    };
+    let spec = nn::MaxPool2d {
+        layout: nn::Layout::Nchw,
+        window,
+        stride,
+        pads,
+        nan: nn::PoolNan::Ignore,
+        activation: nn::Activation::None,
+    };
+    let xs: Vec<f32> = x.iter().copied().collect();
+    let y = nn::max_pool2d(&spec, &xs, dims)?;
+    Ok(vec![Value::F32(nn::to_array(y))])
+}
+
+// ── the fields ──────────────────────────────────────────────────────────────
+
+/// Any value, absent allowed: the DO reads it.
+const fn free(name: &'static str) -> AttrRule {
+    AttrRule {
+        name,
+        value: None,
+        default: Some(0),
+    }
+}
+
+const fn must(name: &'static str) -> AttrRule {
+    AttrRule {
+        name,
+        value: None,
+        default: None,
+    }
+}
+
+const fn only(name: &'static str, value: i64, default: i64) -> AttrRule {
+    AttrRule {
+        name,
+        value: Some(value),
+        default: Some(default),
+    }
+}
+
+const TO_BOOL: &[AttrRule] = &[only("to", 9, -1)];
+const TO_F32: &[AttrRule] = &[only("to", 1, -1)];
+const TO_I32: &[AttrRule] = &[only("to", 6, -1)];
+const TO_I64: &[AttrRule] = &[only("to", 7, -1)];
+const REDUCE: &[AttrRule] = &[free("axes"), free("keepdims"), free("noop_with_empty_axes")];
+const ARG: &[AttrRule] = &[free("axis"), free("keepdims"), free("select_last_index")];
+const ALPHA: &[AttrRule] = &[free("alpha")];
+const AXIS: &[AttrRule] = &[free("axis")];
+const LP: &[AttrRule] = &[free("axis"), free("p")];
+const SCATTER: &[AttrRule] = &[free("axis"), free("reduction")];
+const POOL: &[AttrRule] = &[
+    must("kernel_shape"),
+    free("strides"),
+    free("pads"),
+    free("dilations"),
+    free("auto_pad"),
+    only("ceil_mode", 0, 0),
+    only("storage_order", 0, 0),
+];
+
+const UNARY: Numeric =
+    Numeric::Bounded("one f32 rounding of an f32 kernel: at most 6 ULP from the exact function");
+const SUMS: Numeric =
+    Numeric::Bounded("f64 sums, then one f32 narrowing (two where a root or a quotient follows)");
+
+pub(crate) fn drafts() -> Vec<(Method, Registration)> {
+    use DType::*;
+    use Numeric::{Bounded, Exact};
+    type F = (Method, Registration);
+    let mut all: Vec<F> = Vec::new();
+    let mut add = |name: &'static str,
+                   op_type: &'static str,
+                   dtype_arg: usize,
+                   dtypes: &[DType],
+                   attrs: &'static [AttrRule],
+                   opsets: RangeInclusive<i64>,
+                   (when, guard): (Guard, &'static str),
+                   do_: Polyfill,
+                   numeric: Numeric| {
+        for &dtype in dtypes {
+            all.push((
+                Method { name, do_, numeric },
+                Registration {
+                    domain: "ai.onnx",
+                    op_type,
+                    dtype_arg: Some(dtype_arg),
+                    dtype,
+                    attrs,
+                    opsets: opsets.clone(),
+                    when,
+                    guard,
+                    method: 0,
+                },
+            ));
+        }
+    };
+    macro_rules! g {
+        ($f:ident) => {
+            ($f as Guard, stringify!($f))
+        };
+    }
+    let any = &[F32, I32, I64, Bool][..];
+    let numbers = &[F32, I32, I64][..];
+
+    for (op, name, attrs) in [
+        ("Acos", "simd::UnaryFn::Acos", NO_ATTRS),
+        ("Acosh", "simd::UnaryFn::Acosh", NO_ATTRS),
+        ("Asin", "simd::UnaryFn::Asin", NO_ATTRS),
+        ("Asinh", "simd::UnaryFn::Asinh", NO_ATTRS),
+        ("Atan", "simd::UnaryFn::Atan", NO_ATTRS),
+        ("Atanh", "simd::UnaryFn::Atanh", NO_ATTRS),
+        ("Celu", "simd::UnaryFn::Celu", ALPHA),
+        ("Cosh", "simd::UnaryFn::Cosh", NO_ATTRS),
+        ("Elu", "simd::UnaryFn::Elu", ALPHA),
+        ("HardSwish", "simd::UnaryFn::HardSwish", NO_ATTRS),
+        ("LeakyRelu", "simd::UnaryFn::LeakyRelu", ALPHA),
+        ("Log", "simd::UnaryFn::Log", NO_ATTRS),
+        ("Mish", "simd::UnaryFn::Mish", NO_ATTRS),
+        ("Reciprocal", "simd::UnaryFn::Reciprocal", NO_ATTRS),
+        (
+            "Selu",
+            "simd::UnaryFn::Selu",
+            const { &[free("alpha"), free("gamma")] },
+        ),
+        (
+            "Shrink",
+            "simd::UnaryFn::Shrink",
+            const { &[free("lambd"), free("bias")] },
+        ),
+        ("Sinh", "simd::UnaryFn::Sinh", NO_ATTRS),
+        ("Softplus", "simd::UnaryFn::Softplus", NO_ATTRS),
+        ("Softsign", "simd::UnaryFn::Softsign", NO_ATTRS),
+        ("Tan", "simd::UnaryFn::Tan", NO_ATTRS),
+        ("ThresholdedRelu", "simd::UnaryFn::ThresholdedRelu", ALPHA),
+    ] {
+        add(
+            name,
+            op,
+            0,
+            &[F32],
+            attrs,
+            OPSETS,
+            g!(guard_unary),
+            do_unary,
+            UNARY,
+        );
+    }
+    add(
+        "simd::UnaryFn::Gelu",
+        "Gelu",
+        0,
+        &[F32],
+        const { &[free("approximate")] },
+        20..=24,
+        g!(guard_unary),
+        do_unary,
+        UNARY,
+    );
+    add(
+        "simd::UnaryFn::Swish",
+        "Swish",
+        0,
+        &[F32],
+        ALPHA,
+        24..=24,
+        g!(guard_unary),
+        do_unary,
+        UNARY,
+    );
+    add(
+        "simd::UnaryFn::RoundTiesEven",
+        "Round",
+        0,
+        &[F32],
+        NO_ATTRS,
+        OPSETS,
+        g!(guard_unary),
+        do_unary,
+        Exact,
+    );
+    add(
+        "simd::UnaryFn::Sign",
+        "Sign",
+        0,
+        &[F32],
+        NO_ATTRS,
+        OPSETS,
+        g!(guard_unary),
+        do_unary,
+        Exact,
+    );
+    add(
+        "simd::vsexp",
+        "Exp",
+        0,
+        &[F32],
+        NO_ATTRS,
+        OPSETS,
+        g!(guard_true),
+        do_vml,
+        Bounded("1 ULP, measured in ndarray"),
+    );
+    add(
+        "simd::vstanh",
+        "Tanh",
+        0,
+        &[F32],
+        NO_ATTRS,
+        OPSETS,
+        g!(guard_true),
+        do_vml,
+        Bounded("1 ULP, measured in ndarray"),
+    );
+    add(
+        "simd::vsceil",
+        "Ceil",
+        0,
+        &[F32],
+        NO_ATTRS,
+        OPSETS,
+        g!(guard_true),
+        do_vml,
+        Exact,
+    );
+    add(
+        "simd::vsfloor",
+        "Floor",
+        0,
+        &[F32],
+        NO_ATTRS,
+        OPSETS,
+        g!(guard_true),
+        do_vml,
+        Exact,
+    );
+    add(
+        "simd::UnaryFn::Clip",
+        "Clip",
+        0,
+        &[F32],
+        NO_ATTRS,
+        OPSETS,
+        g!(guard_true),
+        do_clip_f32,
+        Exact,
+    );
+    add(
+        "max then min, i64",
+        "Clip",
+        0,
+        &[I64],
+        NO_ATTRS,
+        OPSETS,
+        g!(guard_true),
+        do_clip_i64,
+        Exact,
+    );
+    add(
+        "compare with the infinities",
+        "IsInf",
+        0,
+        &[F32],
+        const { &[free("detect_positive"), free("detect_negative")] },
+        OPSETS,
+        g!(guard_true),
+        do_is_inf,
+        Exact,
+    );
+    add(
+        "simd::mask_not",
+        "Not",
+        0,
+        &[Bool],
+        NO_ATTRS,
+        OPSETS,
+        g!(guard_true),
+        do_not,
+        Exact,
+    );
+    add(
+        "complement, i64",
+        "BitwiseNot",
+        0,
+        &[I64],
+        NO_ATTRS,
+        18..=18,
+        g!(guard_true),
+        do_bitwise_not,
+        Exact,
+    );
+    let casts: [(&[DType], &'static [AttrRule]); 4] = [
+        (&[F32, I32], TO_BOOL),
+        (&[I32, Bool], TO_F32),
+        (&[F32, I32, I64, Bool], TO_I32),
+        (&[F32, I32, Bool], TO_I64),
+    ];
+    for (from, to) in casts {
+        add(
+            "element cast, out of range refused",
+            "Cast",
+            0,
+            from,
+            to,
+            OPSETS,
+            g!(guard_true),
+            do_cast,
+            Exact,
+        );
+    }
+    add(
+        "element cast to the dtype of argument 1",
+        "CastLike",
+        0,
+        any,
+        NO_ATTRS,
+        15..=18,
+        g!(guard_cast_like),
+        do_cast_like,
+        Exact,
+    );
+    add(
+        "identity and an all-true mask",
+        "Dropout",
+        0,
+        &[F32],
+        const { &[free("seed")] },
+        OPSETS,
+        g!(guard_dropout),
+        do_dropout,
+        Exact,
+    );
+
+    for op in ["Max", "Min"] {
+        add(
+            "simd::ReduceFn::across, max and min",
+            op,
+            0,
+            &[F32],
+            NO_ATTRS,
+            OPSETS,
+            g!(guard_one_dtype),
+            do_across_f32,
+            Exact,
+        );
+        add(
+            "simd::zip_broadcast, max and min, i64",
+            op,
+            0,
+            &[I64],
+            NO_ATTRS,
+            OPSETS,
+            g!(guard_one_dtype),
+            do_across_i64,
+            Exact,
+        );
+    }
+    for op in ["Sum", "Mean"] {
+        add(
+            "simd::ReduceFn::across, sums",
+            op,
+            0,
+            &[F32],
+            NO_ATTRS,
+            OPSETS,
+            g!(guard_one_dtype),
+            do_across_f32,
+            SUMS,
+        );
+    }
+    add(
+        "simd::zip_broadcast, IEEE remainder of truncation",
+        "Mod",
+        0,
+        &[F32],
+        const { &[only("fmod", 1, 0)] },
+        OPSETS,
+        g!(guard_broadcast),
+        do_mod_f32,
+        Exact,
+    );
+    add(
+        "simd::zip_broadcast, i64 remainder",
+        "Mod",
+        0,
+        &[I64],
+        const { &[free("fmod")] },
+        OPSETS,
+        g!(guard_broadcast),
+        do_mod_i64,
+        Exact,
+    );
+    for op in ["BitwiseAnd", "BitwiseOr", "BitwiseXor"] {
+        add(
+            "simd::zip_broadcast, i64 bits",
+            op,
+            0,
+            &[I64],
+            NO_ATTRS,
+            18..=18,
+            g!(guard_broadcast),
+            do_bitwise,
+            Exact,
+        );
+    }
+    for op in ["Or", "Xor"] {
+        add(
+            "simd::mask_or, mask_xor",
+            op,
+            0,
+            &[Bool],
+            NO_ATTRS,
+            OPSETS,
+            g!(guard_broadcast),
+            do_logic,
+            Exact,
+        );
+    }
+    for (op, dtypes) in [
+        ("Equal", &[F32][..]),
+        ("Greater", &[F32, I64]),
+        ("GreaterOrEqual", &[F32, I64]),
+        ("Less", &[F32, I64]),
+        ("LessOrEqual", &[F32]),
+    ] {
+        add(
+            "simd compare to mask, pair, scalar or broadcast",
+            op,
+            0,
+            dtypes,
+            NO_ATTRS,
+            OPSETS,
+            g!(guard_broadcast),
+            do_compare,
+            Exact,
+        );
+    }
+    add(
+        "nn::prelu",
+        "PRelu",
+        0,
+        &[F32],
+        NO_ATTRS,
+        OPSETS,
+        g!(guard_true),
+        do_prelu,
+        Exact,
+    );
+
+    for op in [
+        "ReduceL1",
+        "ReduceL2",
+        "ReduceLogSum",
+        "ReduceLogSumExp",
+        "ReduceProd",
+        "ReduceSumSquare",
+        "ReduceSum",
+    ] {
+        add(
+            "simd::ReduceFn",
+            op,
+            0,
+            &[F32],
+            REDUCE,
+            OPSETS,
+            g!(guard_true),
+            do_reduce_f32,
+            SUMS,
+        );
+    }
+    for op in ["ReduceMax", "ReduceMin"] {
+        add(
+            "simd::ReduceFn, max and min",
+            op,
+            0,
+            &[F32],
+            REDUCE,
+            OPSETS,
+            g!(guard_true),
+            do_reduce_f32,
+            Exact,
+        );
+        add(
+            "fold per axis, max and min, i64",
+            op,
+            0,
+            &[I64],
+            REDUCE,
+            OPSETS,
+            g!(guard_true),
+            do_reduce_extreme_i64,
+            Exact,
+        );
+    }
+    add(
+        "simd::ReduceFn over the spatial axes, max",
+        "GlobalMaxPool",
+        0,
+        &[F32],
+        NO_ATTRS,
+        OPSETS,
+        g!(guard_true),
+        do_global_pool,
+        Exact,
+    );
+    add(
+        "simd::ReduceFn over the spatial axes, norm",
+        "GlobalLpPool",
+        0,
+        &[F32],
+        const { &[free("p")] },
+        OPSETS,
+        g!(guard_p_1_or_2),
+        do_global_pool,
+        SUMS,
+    );
+    add(
+        "simd::ReduceFn, then a quotient",
+        "LpNormalization",
+        0,
+        &[F32],
+        LP,
+        OPSETS,
+        g!(guard_p_1_or_2),
+        do_lp_normalization,
+        SUMS,
+    );
+    for op in ["ArgMax", "ArgMin"] {
+        add(
+            "simd::arg_extreme",
+            op,
+            0,
+            &[F32, I64],
+            ARG,
+            OPSETS,
+            g!(guard_true),
+            do_arg,
+            Exact,
+        );
+    }
+    add(
+        "simd::running_sum",
+        "CumSum",
+        0,
+        &[F32, I64],
+        const { &[free("exclusive"), free("reverse")] },
+        OPSETS,
+        g!(guard_true),
+        do_cum_sum,
+        SUMS,
+    );
+    add(
+        "simd::arg_extreme, then one_hot",
+        "Hardmax",
+        0,
+        &[F32],
+        AXIS,
+        OPSETS,
+        g!(guard_true),
+        do_hardmax,
+        Exact,
+    );
+    add(
+        "simd::log_softmax_f32 per lane",
+        "LogSoftmax",
+        0,
+        &[F32],
+        AXIS,
+        OPSETS,
+        g!(guard_true),
+        do_log_softmax,
+        Bounded("f32 kernel, measured against ONNX Runtime"),
+    );
+
+    add(
+        "the number of elements",
+        "Size",
+        0,
+        any,
+        NO_ATTRS,
+        OPSETS,
+        g!(guard_true),
+        do_size,
+        Exact,
+    );
+    add(
+        "ndarray slices along an axis",
+        "Split",
+        0,
+        any,
+        const { &[free("axis"), free("num_outputs")] },
+        OPSETS,
+        g!(guard_true),
+        do_split,
+        Exact,
+    );
+    add(
+        "simd::tile",
+        "Tile",
+        0,
+        any,
+        NO_ATTRS,
+        OPSETS,
+        g!(guard_true),
+        do_tile,
+        Exact,
+    );
+    add(
+        "simd::triangle",
+        "Trilu",
+        0,
+        any,
+        const { &[free("upper")] },
+        14..=18,
+        g!(guard_true),
+        do_trilu,
+        Exact,
+    );
+    add(
+        "simd::depth_to_space",
+        "DepthToSpace",
+        0,
+        numbers,
+        const { &[must("blocksize"), free("mode")] },
+        OPSETS,
+        g!(guard_depth_to_space),
+        do_depth_to_space,
+        Exact,
+    );
+    add(
+        "simd::space_to_depth",
+        "SpaceToDepth",
+        0,
+        numbers,
+        const { &[must("blocksize")] },
+        OPSETS,
+        g!(guard_true),
+        do_space_to_depth,
+        Exact,
+    );
+    add(
+        "nn::pad, constant",
+        "Pad",
+        0,
+        numbers,
+        const { &[free("mode")] },
+        OPSETS,
+        g!(guard_pad),
+        do_pad,
+        Exact,
+    );
+    add(
+        "ones on a diagonal",
+        "EyeLike",
+        0,
+        numbers,
+        const { &[free("dtype"), free("k")] },
+        OPSETS,
+        g!(guard_true),
+        do_eye_like,
+        Exact,
+    );
+    add(
+        "simd::one_hot",
+        "OneHot",
+        2,
+        any,
+        AXIS,
+        OPSETS,
+        g!(guard_true),
+        do_one_hot,
+        Exact,
+    );
+    add(
+        "simd::gather_nd",
+        "GatherND",
+        0,
+        any,
+        const { &[free("batch_dims")] },
+        OPSETS,
+        g!(guard_true),
+        do_gather_nd,
+        Exact,
+    );
+    add(
+        "simd::scatter_elements",
+        "ScatterElements",
+        0,
+        any,
+        SCATTER,
+        OPSETS,
+        g!(guard_scatter),
+        do_scatter_elements,
+        Exact,
+    );
+    add(
+        "simd::scatter_nd",
+        "ScatterND",
+        0,
+        any,
+        const { &[free("reduction")] },
+        OPSETS,
+        g!(guard_scatter),
+        do_scatter_nd,
+        Exact,
+    );
+    add(
+        "simd::nonzero",
+        "NonZero",
+        0,
+        any,
+        NO_ATTRS,
+        OPSETS,
+        g!(guard_true),
+        do_nonzero,
+        Exact,
+    );
+    add(
+        "simd::compress",
+        "Compress",
+        0,
+        any,
+        AXIS,
+        OPSETS,
+        g!(guard_true),
+        do_compress,
+        Exact,
+    );
+    add(
+        "nn::max_pool2d",
+        "MaxPool",
+        0,
+        &[F32],
+        POOL,
+        OPSETS,
+        g!(guard_max_pool),
+        do_max_pool,
+        Exact,
+    );
+    all
+}

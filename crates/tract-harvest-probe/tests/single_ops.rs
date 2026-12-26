@@ -1,0 +1,168 @@
+//! Every field of `cheap_ops` through `resolve` and `run`, one node at a time,
+//! against ONNX Runtime (`tools/gen_single_ops.py`).
+
+use dr_math_binding_probe::FrameStore;
+use ndarray::{ArrayD, IxDyn};
+use serde_json::Value as Json;
+use tract_harvest_probe::dr3::{tract_facts, OnnxGraph};
+use tract_harvest_probe::plan::{resolve, revisions};
+use tract_harvest_probe::registry::{registry, Numeric, Refusal};
+use tract_harvest_probe::source::SourceInventory;
+use tract_harvest_probe::value::Value;
+
+/// The first field of registry version 12.
+const FIRST: u16 = 82;
+
+fn manifest() -> Vec<Json> {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/ops/single.json");
+    let v: Json = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    v["cases"].as_array().unwrap().clone()
+}
+
+fn value(v: &Json) -> Value {
+    let ints = |k: &str| -> Vec<i64> {
+        let v = v[k].as_array().unwrap();
+        v.iter().map(|x| x.as_i64().unwrap()).collect()
+    };
+    let shape: Vec<usize> = ints("shape").iter().map(|&d| d as usize).collect();
+    let x = ArrayD::from_shape_vec(IxDyn(&shape), ints("data")).unwrap();
+    match v["type"].as_str().unwrap() {
+        "f32" => Value::F32(x.mapv(|v| f32::from_bits(v as u32))),
+        "i64" => Value::I64(x),
+        "i32" => Value::I32(x.mapv(|v| v as i32)),
+        "bool" => {
+            let mut words = vec![0; x.len().div_ceil(64)];
+            for (i, &v) in x.iter().enumerate() {
+                words[i / 64] |= (v as u64) << (i % 64);
+            }
+            Value::Bool { shape, words }
+        }
+        t => panic!("type {t}"),
+    }
+}
+
+fn model(case: &Json) -> Vec<u8> {
+    let hex = case["model"].as_str().unwrap();
+    (0..hex.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+        .collect()
+}
+
+/// What one field gave: its ordinal, its numeric class and the outputs.
+struct Ran {
+    field: u16,
+    numeric: Numeric,
+    out: Vec<(String, Value)>,
+}
+
+fn run(bytes: &[u8], inputs: &Json) -> Result<Ran, Refusal> {
+    let src = SourceInventory::from_bytes(bytes).unwrap();
+    let facts = tract_facts(bytes, &[]).map_err(|e| Refusal::Frontend(format!("{e:?}")))?;
+    let g = OnnxGraph::build(&src, &facts)?;
+    let reg = registry();
+    let store = FrameStore::new(revisions(&src, &reg, &g));
+    let p = resolve(&src, g, &reg, &store)?;
+    let inputs: Vec<(&str, Value)> = inputs
+        .as_object()
+        .unwrap()
+        .iter()
+        .map(|(k, v)| (k.as_str(), value(v)))
+        .collect();
+    let out = p.run(&store, &inputs)?;
+    let step = p.steps.last().unwrap();
+    Ok(Ran {
+        field: step.key.ordinal,
+        numeric: step.numeric,
+        out: out
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.clone()))
+            .collect(),
+    })
+}
+
+/// Units in the last place between two f32; NaN equals NaN.
+fn ulps(a: f32, b: f32) -> u32 {
+    let line = |v: f32| {
+        let b = v.to_bits() as i32;
+        if b < 0 {
+            i32::MIN.wrapping_sub(b)
+        } else {
+            b
+        }
+    };
+    if a.is_nan() && b.is_nan() {
+        0
+    } else if a.is_nan() != b.is_nan() {
+        u32::MAX
+    } else {
+        line(a).abs_diff(line(b))
+    }
+}
+
+/// An `Exact` field gives ONNX Runtime's bits. A `Bounded` one is within 4 ULP
+/// or 1.2e-7: near 0 ONNX Runtime returns 0 for results such as
+/// `Elu(-1e-20)` or `Swish(-20)`, and `LogSoftmax` cancels.
+#[test]
+fn every_operator_matches_onnx_runtime() {
+    let mut bad = vec![];
+    let mut seen = vec![false; registry().regs.len()];
+    for case in manifest().iter().filter(|c| c["oracle"] != "refused") {
+        let name = case["name"].as_str().unwrap();
+        let ran = match run(&model(case), &case["inputs"]) {
+            Ok(r) => r,
+            Err(e) => {
+                bad.push(format!("{name}: {e:?}"));
+                continue;
+            }
+        };
+        seen[usize::from(ran.field)] = true;
+        // Here ONNX Runtime is up to 1.5e-6 from the exact value.
+        let coarse = name == "Gelu tanh" || name.starts_with("Swish");
+        let off = if coarse { 1.5e-6 } else { 1.2e-7 };
+        let close = |g: f32, w: f32| match ran.numeric {
+            Numeric::Exact => ulps(g, w) == 0,
+            Numeric::Bounded(_) => ulps(g, w) <= 4 || (g - w).abs() <= off,
+        };
+        for (k, want) in case["outputs"].as_object().unwrap() {
+            let want = value(want);
+            let got = &ran.out.iter().find(|(n, _)| n == k).unwrap().1;
+            match (got, &want) {
+                (Value::F32(g), Value::F32(w)) if g.shape() == w.shape() => {
+                    let off = g.iter().zip(w).find(|(&g, &w)| !close(g, w));
+                    bad.extend(off.map(|(g, w)| format!("{name}: {g:e} for {w:e}")));
+                }
+                (g, w) if g == w => {}
+                _ => bad.push(
+                    format!("{name}: {got:?} for {want:?}")
+                        .chars()
+                        .take(300)
+                        .collect(),
+                ),
+            }
+        }
+    }
+    // Every field of version 12 took part.
+    let fields = FIRST..registry().regs.len() as u16;
+    let unseen: Vec<_> = fields.filter(|f| !seen[usize::from(*f)]).collect();
+    for f in unseen {
+        let r = &registry().regs[usize::from(f)];
+        bad.push(format!("field {f}, {} {:?}: no case", r.op_type, r.dtype));
+    }
+    assert!(bad.is_empty(), "\n{}", bad.join("\n"));
+}
+
+/// Valid ONNX the fields do not cover, by attribute, dtype, constant or value.
+#[test]
+fn what_is_not_covered_is_refused() {
+    let all = manifest();
+    let cases: Vec<_> = all.iter().filter(|c| c["oracle"] == "refused").collect();
+    assert_eq!(cases.len(), 20);
+    for case in cases {
+        let name = case["name"].as_str().unwrap();
+        match run(&model(case), &case["inputs"]) {
+            Ok(r) => panic!("{name}: field {} ran", r.field),
+            Err(e) => eprintln!("{name}: {e:?}"),
+        }
+    }
+}
