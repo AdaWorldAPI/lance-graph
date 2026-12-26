@@ -283,6 +283,9 @@ fn reading_the_store_goes_through_a_declaration() {
 
 // --- licence: may a rewrite that rests on the certified invariant be emitted? ---
 
+/// The invariant the KAF-1 census certifies.
+const INVARIANT: &str = "kaf1.canonical_delta";
+
 /// The store's own revision, read the way the store reads it.
 fn main_revision() -> u64 {
     Revision::read(&data("certificate_store/main"), "lance_graph_thought_git")
@@ -292,7 +295,7 @@ fn main_revision() -> u64 {
 }
 
 fn licence(g: &Codegraph, required: C) -> Result<Licence, LicenceRefusal> {
-    g.licence(&decls(), CLASS, RAIL, required, main_revision())
+    g.licence(&decls(), CLASS, RAIL, INVARIANT, required, main_revision())
 }
 
 fn attached(store: &Path, census: &Path, name: &str) -> Codegraph {
@@ -404,7 +407,272 @@ fn code_of_another_revision_is_never_licensed() {
     // B2 arm is such code: its unchecked writer breaks the invariant the B0 rows certify.
     let other = main_revision() ^ 1;
     assert_eq!(
-        g.licence(&decls(), CLASS, RAIL, C::Causes, other),
+        g.licence(&decls(), CLASS, RAIL, INVARIANT, C::Causes, other),
         Err(LicenceRefusal::OtherRevision { asked: other })
+    );
+}
+
+#[test]
+fn certificates_of_another_invariant_never_license() {
+    let g = attached(
+        &data("certificate_store/main"),
+        &data("certificate"),
+        "kaf1_main",
+    );
+    assert!(licence(&g, C::Causes).is_ok());
+    assert_eq!(
+        g.licence(
+            &decls(),
+            CLASS,
+            RAIL,
+            "other.invariant",
+            C::Open,
+            main_revision()
+        ),
+        Err(LicenceRefusal::NoCertificates)
+    );
+    // A store holding another invariant's census only: placed, readable, and still no licence
+    // for the canonical-delta rewrite.
+    let dir = std::env::temp_dir().join(format!("cg-cstore-{}-lic-other-inv", std::process::id()));
+    copy_dir(&data("certificate"), &dir);
+    let target = dir.join("kaf1_main.census.tsv");
+    let text = fs::read_to_string(&target).expect("read");
+    let rows = text
+        .lines()
+        .filter(|l| !l.starts_with('#') && !l.is_empty())
+        .count();
+    assert_eq!(
+        text.matches("\tkaf1.canonical_delta\t").count(),
+        rows,
+        "anchor moved"
+    );
+    fs::write(
+        &target,
+        text.replace("\tkaf1.canonical_delta\t", "\tother.invariant\t"),
+    )
+    .expect("write");
+    let mut g = Codegraph::open(&data("certificate_store/main")).expect("store");
+    let a = g
+        .attach_certificates(certs(&dir, "kaf1_main"))
+        .expect("attach");
+    assert_eq!(a.placed, 6, "the other invariant's certificates are placed");
+    assert_eq!(licence(&g, C::Open), Err(LicenceRefusal::NoCertificates));
+}
+
+// --- the census re-run on main at 3d55c284a (`rerun.sh 3d55c284a kaf1_3d55c28`) ---
+
+fn rerun_revision() -> u64 {
+    Revision::read(
+        &data("certificate_store/kaf1_3d55c28"),
+        "lance_graph_thought_git",
+    )
+    .expect("read")
+    .expect("files.tsv")
+    .digest
+}
+
+#[test]
+fn the_3d55c28_store_licenses_its_own_revision_only() {
+    let g = attached(
+        &data("certificate_store/kaf1_3d55c28"),
+        &data("certificate"),
+        "kaf1_3d55c28",
+    );
+    assert_eq!(
+        g.licence(
+            &decls(),
+            CLASS,
+            RAIL,
+            INVARIANT,
+            C::Causes,
+            rerun_revision()
+        ),
+        Ok(Licence {
+            writers: 6,
+            weakest: C::Causes,
+            rests_on_lemma: true,
+        })
+    );
+    // The store fixed at 82f62b216 is another revision: certificates of one never cover the other.
+    assert_ne!(rerun_revision(), main_revision());
+    assert_eq!(
+        g.licence(&decls(), CLASS, RAIL, INVARIANT, C::Causes, main_revision()),
+        Err(LicenceRefusal::OtherRevision {
+            asked: main_revision()
+        })
+    );
+    let old = attached(
+        &data("certificate_store/main"),
+        &data("certificate"),
+        "kaf1_3d55c28",
+    );
+    assert_eq!(licence(&old, C::Open), Err(LicenceRefusal::NoCertificates));
+}
+
+#[test]
+fn the_rerun_runs_file_matches_the_hand_written_one() {
+    // A fixture pin only: the re-run's runs file (derived by derive_runs.py) equals the earlier
+    // hand-written one. It runs no derivation code; the derivation's own tests are
+    // `the_runs_file_derivation_passes_its_self_test`.
+    let read =
+        |name: &str| fs::read_to_string(data("certificate").join(format!("{name}.runs.tsv")));
+    assert_eq!(
+        read("kaf1_3d55c28").expect("rerun"),
+        read("kaf1_main").expect("main")
+    );
+}
+
+// --- a store of two crates: certificates of another crate are not evidence about this code ---
+
+/// A temporary store: the 3d55c28 crate plus one synthetic crate `side` with a single
+/// definition, and a census of `side` (one writer, `holds` as given) in `dir/census`.
+fn two_crate_store(name: &str, side_holds: bool) -> (Codegraph, u64) {
+    let dir = std::env::temp_dir().join(format!("cg-cstore-{}-{name}", std::process::id()));
+    copy_dir(&data("certificate_store/kaf1_3d55c28"), &dir);
+    fs::write(
+        dir.join("side.rows.tsv"),
+        "#version 2\n#schema predicate\tsubject\tobject\tgrade\tfile\tstart\tend\n\
+         CRATE\tside\tCOMPLETE\tCOMPILER\t-\t-\t-\n\
+         DEFINES\tside::put\tside::put\tCOMPILER\tside/src/lib.rs\t10\t90\n",
+    )
+    .expect("rows");
+    fs::write(
+        dir.join("side.files.tsv"),
+        "#version 1\n#schema path\tfnv64\nside/src/lib.rs\t00000000000000aa\n",
+    )
+    .expect("files");
+    let side = Revision::read(&dir, "side")
+        .expect("read")
+        .expect("side files")
+        .digest;
+    let census = dir.join("census");
+    fs::create_dir_all(&census).expect("census dir");
+    fs::write(
+        census.join("side.census.tsv"),
+        format!(
+            "#version 3\n#schema arm\tinvariant\twriter\tcallee\tsite\tholds\troute\trevision\tfile\tstart\tend\n\
+             S0\t{INVARIANT}\tside::put\tinsert\tside/src/lib.rs:2\t{side_holds}\tDIRECT\t{side:016x}\tside/src/lib.rs\t10\t90\n"
+        ),
+    )
+    .expect("census");
+    fs::write(
+        census.join("side.runs.tsv"),
+        "#version 1\n#schema arm\tkind\tlane\tpreregistered\toracle_agrees\tintervention\n\
+         S0\tbase\t0\ttrue\ttrue\ttrue\n",
+    )
+    .expect("runs");
+    let mut g = Codegraph::open(&dir).expect("store");
+    let a = g
+        .attach_certificates(certs(&data("certificate"), "kaf1_3d55c28"))
+        .expect("attach main");
+    assert_eq!(a.placed, 6);
+    let a = g
+        .attach_certificates(certs(&census, "side"))
+        .expect("attach side");
+    assert_eq!(a.placed, 1, "the side crate's certificate is placed: {a:?}");
+    (g, side)
+}
+
+#[test]
+fn another_crates_certificates_never_count_for_this_code() {
+    let (g, side) = two_crate_store("two-crates", true);
+    let lic = |rev| {
+        g.licence(&decls(), CLASS, RAIL, INVARIANT, C::Causes, rev)
+            .map(|l| l.writers)
+    };
+    assert_eq!(
+        lic(rerun_revision()),
+        Ok(6),
+        "main's licence counts main's writers only"
+    );
+    assert_eq!(
+        lic(side),
+        Ok(1),
+        "the side crate's licence counts its own writer only"
+    );
+}
+
+#[test]
+fn a_failing_certificate_of_another_crate_still_refuses() {
+    // Fail closed: a lane-0 certificate of the invariant below the rung refuses the licence
+    // whatever crate it belongs to.
+    let (g, _) = two_crate_store("two-crates-below", false);
+    match g.licence(
+        &decls(),
+        CLASS,
+        RAIL,
+        INVARIANT,
+        C::Supports,
+        rerun_revision(),
+    ) {
+        Err(LicenceRefusal::Below { writer, .. }) => assert_eq!(writer, "side::put"),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_failing_certificate_of_another_invariant_does_not_block_this_one() {
+    // The same store holds the KAF-1 census and a second census of another invariant whose
+    // writers do not hold. The KAF-1 licence is unaffected; the other invariant's is refused.
+    let dir = std::env::temp_dir().join(format!("cg-cstore-{}-two-inv", std::process::id()));
+    copy_dir(&data("certificate"), &dir);
+    let text = fs::read_to_string(dir.join("kaf1_3d55c28.census.tsv")).expect("read");
+    let rows = text
+        .lines()
+        .filter(|l| !l.starts_with('#') && !l.is_empty())
+        .count();
+    assert_eq!(
+        text.matches("\tkaf1.canonical_delta\t").count(),
+        rows,
+        "anchor moved"
+    );
+    let other = text
+        .replace("\tkaf1.canonical_delta\t", "\tother.invariant\t")
+        .replace("\ttrue\tLEMMA\t", "\tfalse\tUNKNOWN\t");
+    fs::write(dir.join("other.census.tsv"), other).expect("write");
+    fs::copy(
+        dir.join("kaf1_3d55c28.runs.tsv"),
+        dir.join("other.runs.tsv"),
+    )
+    .expect("runs");
+    let mut g = Codegraph::open(&data("certificate_store/kaf1_3d55c28")).expect("store");
+    assert_eq!(
+        g.attach_certificates(certs(&dir, "kaf1_3d55c28"))
+            .expect("kaf1")
+            .placed,
+        6
+    );
+    assert_eq!(
+        g.attach_certificates(certs(&dir, "other"))
+            .expect("other")
+            .placed,
+        6
+    );
+    let lic = |inv| g.licence(&decls(), CLASS, RAIL, inv, C::Supports, rerun_revision());
+    assert_eq!(lic(INVARIANT).map(|l| l.writers), Ok(6));
+    assert!(matches!(
+        lic("other.invariant"),
+        Err(LicenceRefusal::Below { .. })
+    ));
+}
+
+#[test]
+fn the_runs_file_derivation_passes_its_self_test() {
+    // `rerun.sh` derives a runs file with `derive_runs.py`; its rules (what counts as a
+    // divergence, when an intervention was observed, when a re-run departs from the expected
+    // outcome) are tested there. Running it here puts those tests in this crate's CI.
+    let script = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../.claude/probes/2026-12-02-kaf1-diff-equivalence/derive_runs.py");
+    let out = std::process::Command::new("python3")
+        .arg("-I")
+        .arg(&script)
+        .arg("--self-test")
+        .output()
+        .expect("python3 runs");
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success() && text.contains("passed"),
+        "{text}{}",
+        String::from_utf8_lossy(&out.stderr)
     );
 }

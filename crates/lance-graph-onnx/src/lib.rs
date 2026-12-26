@@ -38,7 +38,7 @@
 //!   `Log`, `Sigmoid` and palette operations have no measured bound yet and
 //!   are not exported.
 //!
-//! - **Float network kernels** ([`nn`]): convolution, reductions, `Relu`,
+//! - **Float network kernels** ([`nn`]): convolution, `Gemm`, reductions, `Relu`,
 //!   `PRelu`, `Pad`, `MaxPool` and the f64-evaluated unary operators are the
 //!   one native method set shared by the ONNX and TFLite frontends. They are
 //!   slices plus an explicit layout, not graph nodes, and are written here
@@ -95,6 +95,7 @@ pub mod bounded {
 }
 
 pub mod compare;
+mod gemm;
 pub mod nn;
 mod nn_bounded;
 
@@ -173,6 +174,9 @@ pub enum Refusal {
         padded: usize,
         what: &'static str,
     },
+    /// The columns of a matrix product's left operand are not the rows of its
+    /// right one.
+    InnerDimension { lhs: usize, rhs: usize },
     /// An axis outside `-rank..rank`.
     AxisOutOfRange { axis: i64, rank: usize },
     /// A mean over zero elements.
