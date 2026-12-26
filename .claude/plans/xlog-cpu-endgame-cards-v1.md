@@ -46,8 +46,52 @@
 
 ## P1 Cube terminals (lance-graph)
 
+Order inside P1: 1G, 1A, 1H, 1I, then the rest. L9 applies to every card here.
+
+### D-XCPU-1G Buffers belong to the caller
+- **Today (MEASURED, debug build, one tile of 256, 1,024 rows per relation, planes already built; counts do not depend on the profile):**
+
+  | Call | Allocations | Bytes |
+  |---|---|---|
+  | `body_answer`, triangle | 20 | 5,456 |
+  | `body_pair`, triangle | 17 | 13,480 |
+  | `body_pair_over`, one presence operand | 23 | 29,984 |
+  | `body_answer`, chain of 8 variables | 35 | 2,116,448 |
+  | `bag_count`, two relations | 3 | 6,144 |
+  | `bag_count`, free column restricted, first read | 4 | 530,432 |
+  | `body_pair` after one added duplicate edge | 211 | 89,760 |
+  | `refresh_closure` after the same edge | 371 | 92,640 |
+
+- **Blind spot:** `tests/fold_allocations.rs` asserts that the count is the same at 64 and 256 positions. It passes at 17 as well as at 0.
+- **Steps:** (1) `BodyScratch::for_body(k, n, operands)` holds what `Plan`, `Walk`, `prepare` and the terminals allocate now: projections, checks and adjacency as fixed arrays bounded by `MAX_BODY_VARS` and the operand count, planner steps, support, split arena, operand planes. (2) `*_into(.., scratch, out)` for `body_answer`, `body_pair_over`, `support`, `bag_count`, `column_counts`, `closure` and set evaluation. (3) The allocating forms become one-line wrappers, then go once their callers have moved. (4) A scratch that is too small is refused by name.
+- **Gate:** the allocation test asserts **0** for every `_into` terminal on the second call with one scratch, and the answers equal the old forms bit for bit over the existing body corpus. A scratch left dirty by another body of the same size gives the same answers.
+- **Disable runs:** put one `Vec` back into the walk → the count is 1 → red. Skip the clear → the dirty-scratch test turns red.
+- **Not here:** a shared arena type, or any change of result.
+
+### D-XCPU-1H Multiplicity as count planes
+- **Today:** `mults` is a table of `n²` `i64` counters (512 KiB at 256). It is right in meaning and wrong in form: it is built by counting rows into cells, and one logged edge throws the whole table away.
+- **Form:** bit-sliced. Plane `i` holds bit `i` of each pair's multiplicity at the same `(x, y)` address as the presence plane, 8 KiB per plane. Then `degree(x under mask) = Σ_i 2^i · popcount(plane_i[x] AND mask)`: only AND and popcount. The meaning of `mults` is unchanged.
+- **HYPOTHESIS:** 8 to 16 planes suffice for real relations and are no slower than the table. Probe first on the census relations and the Codegraph `CALLS` shape: largest multiplicity, and ns per restricted degree for both forms.
+- **Steps after the probe:** (1) planes reserved at intake, count fixed; exceeding it is a refusal that names the pair. (2) Both directions, as presence has. (3) `restricted_degrees` reads the planes. (4) Remove the table.
+- **Gate:** equality with a scalar bag count, with and without restriction, on duplicated rows; a multiplicity at the limit works and one above it is refused.
+- **Disable run:** drop plane 1 → every pair held twice or three times is wrong.
+- **If the probe fails:** keep the table, but allocate it once per relation and update it in place (1I). Record the numbers.
+
+### D-XCPU-1I An edge change writes its own cell
+- **Needs:** 1H, or its fallback.
+- **Today:** `add_edge` and `retire_edge` append to a log and drop lanes, planes and counts; the next read rebuilds all of them (211 allocations above).
+- **Steps:** (1) an add is a ripple carry over the count planes at one address, a retire a ripple borrow; the presence bit is set when the count leaves zero and cleared when it returns to zero, in both directions. (2) The log stays the record for staging, versions and egress; it is no longer the way a read finds the state. (3) Generations move on every logged edge as today; a second number moves only when a presence bit flips, and closures key on that one. This does what 1E asks for.
+- **Gate:** random add/retire sequences equal a cube built from scratch after each step, including retiring an absent edge; 0 allocations per change apart from the log's own reserved growth, and 0 in the read after it.
+- **Disable run:** skip the borrow → red on the first retire of a doubled pair.
+
+### D-XCPU-1J Wide relations change without trees
+- **Today:** `fold_counts`, `fold_keys`, `refold` and `refresh` in `wide.rs` fold the edge log through `BTreeMap<u64, u32>` and `BTreeSet<u64>` over **all** base edges, on every refresh. This is the one place in the cube where a tree sits on the execution path.
+- **Steps:** (1) one tile: 1I has the answer already; `retired` and `added` are two and-nots against the base plane. (2) Several tiles: only `(x, block)` rows the log names can change; bring those blocks, reserve them, and compare words. (3) Order comes from position, so nothing is sorted.
+- **Gate:** `tests/wide_closure.rs`, `reach_tiled.rs` unchanged; a refresh whose log flips no bit does 0 recomputed rows and 0 allocations (today 371).
+- **Disable run:** treat a count going from 2 to 1 as retired → red.
+
 ### D-XCPU-1A The body planner allocates `2^k` states
-- **Today:** `Plan` allocates `1 << (2 * k)` steps and costs (`LG/cube/body.rs`, `let states = 1usize << (2 * k)`), 65,536 entries each at `k = 8`.
+- **Today:** `Plan` allocates `1 << (2 * k)` steps and costs (`LG/cube/body.rs`, `let states = 1usize << (2 * k)`), 65,536 entries each at `k = 8`: almost all of the 2.1 MB in 1G's table.
 - **Claim:** a reached state is always `rem` plus the already bound variables that touch it, so `rem` alone names it once `bound` is fixed as the complement. HYPOTHESIS for split components: there `bound` is a subset of the complement.
 - **Steps:** (1) a test that records every `(rem, bound)` pair `optimize` reaches over the existing body corpus and asserts one `bound` per `rem`, modulo variables without an edge into `rem`. (2) If it holds, index by `rem`. If not, stop, record the counterexample and keep the table.
 - **Gate:** the same `Step` for every state and the same answers across `tests/body.rs`, `body_pair.rs`, `presence_operand.rs`; allocation test in `tests/fold_allocations.rs` shows the smaller table.
@@ -58,7 +102,7 @@
 - **Today:** `Walk::count` returns the number of full bindings, multiplying independent components. `body_pair_over` calls it once per value of `u` and only tests `> 0`; the number is thrown away.
 - **Goal:** `count` grouped by one body variable, without visiting bindings that a product already covers. This is XLOG's `free_join_count_by_root_u32_recorded` on CPU.
 - **Files:** `LG/cube/body.rs`, `tests/body_group.rs` (new).
-- **Steps:** (1) `Cube::body_group_counts(table, atoms, presence, k, distinct, restrict, group: u8, out: &mut [u64])`: caller-owned output, one slot per position of the tile, zero where no binding exists. (2) Share the per-`u` loop with `body_pair_over`; do not copy it. (3) `CountOverflow` stays a refusal. (4) A `Restrict` on `group` limits the outer loop, which is the bound-group case P5 needs.
+- **Steps:** (1) `Cube::body_group_counts(table, atoms, presence, k, distinct, restrict, group: u8, scratch, out: &mut [u64])`: caller-owned scratch and output. With two variables a group's count **is** the popcount of its row; independent variables multiply popcounts; `out` has one slot per position of the tile, zero where no binding exists. (2) Share the per-`u` loop with `body_pair_over`; do not copy it. (3) `CountOverflow` stays a refusal. (4) A `Restrict` on `group` limits the outer loop, which is the bound-group case P5 needs.
 - **Oracle:** nested loops in the test over deduplicated pairs, `k` up to 4; plus `body_answer(..).count` equals the sum of the slots.
 - **Gate:** agreement over seeded random bodies including a star with three leaves, a chain, a triangle, an empty group, a distinctness pair and a presence operand; no heap allocation proportional to the answer; time reported in µs.
 - **Disable runs:** return 1 per non-empty group → red. Replace the component product by a sum → the star is red.
@@ -78,9 +122,11 @@
 - **Basis for the choice:** measured in `quack-02-silver-golden-resident-selection-v1.md` §6: 0.56–29.5 µs against 35.5–62.9 µs.
 - **Gate:** equality with a scalar bag count on duplicated rows.
 - **Disable run:** omit the free mask → red.
-- **Not here:** deleting `mults`. It is the only bag form we have.
+- **After 1H:** the free mask is ANDed into the count planes and this card shrinks to removing the refusal.
+- **Not here:** losing bag counts. Their meaning stays; 1H changes only their form.
 
 ### D-XCPU-1E An edge change that flips no presence bit keeps the plane
+- **Only if 1I is not done.** 1I makes this automatic; then close this card.
 - **Today:** `invalidate(rel)` drops effective lanes, plane and `mults` on every `add_edge` and `retire_edge`.
 - **Idea:** from Nucleoid's split between structure and value dependencies: presence readers and count readers are different readers.
 - **Steps:** (1) after an add, if the pair was already present, keep `planes`, drop `effective` and `mults`. (2) After a retire, keep `planes` only if the multiplicity stays above zero; read it from the kept `mults` if it is built, otherwise drop as today. Never build `mults` just to decide. (3) The closure cache keys on the plane's generation, not the edge log's, only if (1) and (2) hold; otherwise leave it.
@@ -150,6 +196,13 @@ Every P2 card: read `lib.rs` around the named refusal, `sets.rs`, and the plan s
 - **Gate:** the 3 aggregate census rows, plus one fixture per operator where a value repeats under two bindings.
 - **Disable run:** sum over distinct values → red.
 
+### D-XCPU-2I Recursion without row sets
+- **Today:** `continuation.rs` keeps one binary member as planes. Every other recursive component (mutual recursion, two binary members, rows put by the host) takes `recursive_scc`: `BTreeMap<Label, BTreeSet<Vec<u32>>>` for `delta` and `full`, a membership test per row, and each round **adds both the new and the whole relation to the cube again**, so the cube grows with the number of rounds.
+- **Steps:** (1) one `full`, `delta`, `next` plane per binary member, reserved before round one. (2) The depth test of L9 per member; the component stops when every `next` is empty. (3) `delta` and `next` swap; `delta.clone(); andnot_assign(&delta)`, which copies a plane to obtain an empty one, goes. (4) Host rows for a member seed its plane. (5) Members with one column are masks of `n` bits. (6) Remove `recursive_scc` once wide members have 4D; until then it serves only those.
+- **Gate:** mutual, nonlinear and seeded recursion equal the naive arm; the number of cube relations is the same before and after; rounds after the first allocate nothing.
+- **Disable run:** forget the depth test → a cycle does not end within the round limit → red.
+- **Also here:** maps keyed by `Label` become arrays of 256, because a label is one byte.
+
 ---
 
 ## P3 Product
@@ -158,9 +211,9 @@ Every P2 card: read `lib.rs` around the named refusal, `sets.rs`, and the plan s
 - **Today:** `CubeExecutor` takes `u32` pairs and returns `Vec<Vec<u32>>`; `LogicQueryResult.buffer` is a `CudaBuffer`; `LogicScalarValue` is already a host type.
 - **Goal:** programs with symbols, strings, 64-bit integers, floats and booleans enter and leave without a GPU type.
 - **Files:** new crate `XC/xlog-cpu` (standalone like `xlog-cube`, depends on it), later the only executor crate.
-- **Steps:** (1) a per-program dictionary per scalar type: value → id, order-preserving within a type so range filters stay sets. (2) `HostRelation { schema, columns }`: one typed lane per column, not rows. (3) `HostQueryResult { relation_name, columns, sort_labels, relation }`, mirroring `LogicQueryResult` minus the buffer. (4) `LogicScalarValue` moves to `xlog-core` and `xlog-gpu` re-exports it: one type, two users.
+- **Steps:** (1) one sorted value lane per scalar type; an id is a value's rank in it, so range filters stay sets and decoding is an index. The lane is built once at intake by sorting; no hash map holds it, and nothing looks a value up during a run. (2) `HostRelation { schema, columns }`: one typed lane per column, not rows. (3) `HostQueryResult { relation_name, columns, sort_labels, relation }`, mirroring `LogicQueryResult` minus the buffer. (4) `LogicScalarValue` moves to `xlog-core` and `xlog-gpu` re-exports it: one type, two users.
 - **Gate:** round trip for every `ScalarType`, including empty strings, `i64::MIN`, NaN payloads and `-0.0`.
-- **Disable run:** share one dictionary across types → `1u32` equals `1i64` and a test turns red.
+- **Disable run:** share one value lane across types → `1u32` equals `1i64` and a test turns red.
 
 ### D-XCPU-3B `xlog run` on CPU
 - **Needs:** 3A, 2A–2D; 0B before merge.
@@ -285,7 +338,7 @@ Every P2 card: read `lib.rs` around the named refusal, `sets.rs`, and the plan s
 
 ### D-XCPU-8A Exact inference with a CPU circuit compiler
 - **Today:** provenance → PIR → CNF (`cnf.rs::encode_cnf`) and evaluation (`ddnnf.rs::eval_log_wmc`) run on CPU. The compiler from CNF to decision-DNNF is `compilation/gpu_d4` only.
-- **Steps:** (1) `kc/compile.rs`: decide a variable by `decision_order.rs`, propagate units, split into components that share no variable, cache components by their residual clauses, emit `DecisionDnnf` and `Xgcf` through `xgcf.rs::from_ddnnf`. Decomposable and deterministic by construction; smooth in the evaluator as today. (2) A budget on decisions and nodes: exceeding it is a typed refusal, not a partial circuit. (3) `ExactDdnnfProgram` gets a CPU constructor. (4) Validate small circuits by enumerating assignments; large ones by the equivalence check of 9B.
+- **Steps:** (1) `kc/compile.rs`: decide a variable by `decision_order.rs`, propagate units, split into components that share no variable, cache components in a table of fixed size (slot chosen from the masks of open variables and live clauses, the full key compared, an older entry overwritten), emit `DecisionDnnf` and `Xgcf` through `xgcf.rs::from_ddnnf`. Decomposable and deterministic by construction; smooth in the evaluator as today. (2) A budget on decisions and nodes: exceeding it is a typed refusal, not a partial circuit. (3) `ExactDdnnfProgram` gets a CPU constructor. (4) Validate small circuits by enumerating assignments; large ones by the equivalence check of 9B.
 - **Oracle:** enumeration up to 20 variables; the numbers asserted in `xlog-prob/tests` and `examples/prob`.
 - **Gate:** all example programs; evidence with probability zero is an error, not NaN.
 - **Disable runs:** drop unit propagation's implied literals from the circuit → wrong weight. Cache a component without its variables → wrong weight on a fixture with a free variable.
@@ -311,7 +364,7 @@ Every P2 card: read `lib.rs` around the named refusal, `sets.rs`, and the plan s
 
 ### D-XCPU-9A A CPU solver behind the existing trait
 - **Today:** `trait AssumptionSatOracle { fn solve_assumptions(..) -> Result<GpuCdclAssumptionOutcome> }` in `maxsat.rs`; GPU implementation, and `TestAssumptionDpllOracle` in tests. `solver.rs` is a local-search solver and cannot prove UNSAT.
-- **Steps:** (1) a CDCL solver: two watched literals, first-UIP learning, restarts, assumptions with a final conflict core, clause database reuse across calls. Written here, no external crate (stop rule 3). (2) Rename the outcome type to drop `Gpu` once both callers use it. (3) `max_conflicts` reached is UNKNOWN, never UNSAT.
+- **Steps:** (1) a CDCL solver: two watched literals, first-UIP learning, restarts, assumptions with a final conflict core, clause database reuse across calls. Clauses, watches and trail live in storage reserved from the instance size; learning past the reserve triggers clause deletion, not growth. Written here, no external crate (stop rule 3). (2) Rename the outcome type to drop `Gpu` once both callers use it. (3) `max_conflicts` reached is UNKNOWN, never UNSAT.
 - **Oracle:** the test DPLL, on random 3-SAT near the threshold and on pigeonhole.
 - **Gate:** every model satisfies the clauses; every core is itself unsatisfiable under the DPLL.
 - **Disable runs:** drop one learned clause's asserting literal → red. Return the assumptions instead of the core → the "core is smaller" fixture turns red.

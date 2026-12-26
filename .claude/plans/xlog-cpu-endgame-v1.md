@@ -44,6 +44,14 @@ REVISIT WHEN: D-XCPU-11A shows a model workload that CPU cannot serve at a usabl
 - **L5 Refuse, never fall back.** An unsupported shape returns a typed refusal that names it. No silent switch to another engine, in either direction.
 - **L6 SIMD only through `ndarray::simd`.**
 - **L7 One implementation per behaviour.** A CPU version replaces the GPU one at its caller in the same change that flips that caller. The two live side by side only as oracle and subject, until D-XCPU-13.
+- **L9 A fold draws into a buffer it was given.** The model is a frame buffer with a depth buffer:
+  - *Buffer:* every plane, count lane and scratch block has its size fixed by `(k, n, operands)` before the run and is owned by the caller. A run clears and overwrites it. After the first use of a size: **0 heap allocations**, not "the same number each time".
+  - *Address:* a coordinate **is** the position. No hash, no tree, no search by value during a run. `LocalMap::local` searches once per id at intake and nowhere else.
+  - *Depth test:* `full` is the depth buffer. A round is `next = next AND NOT full; full = full OR next`, then `delta` and `next` swap. No clone, no set of rows.
+  - *Count:* popcount of a masked row. With several independent variables it is a product or sum of popcounts. Never a table of counters keyed by a value.
+  - *Growth:* a value that does not fit the reserved planes is a typed refusal, never a silent reallocation.
+  - Precedent for the shape: `Scratch::for_program` in mask-risc ("execute never allocates") and the planned memory of `lance-graph-tflite` (0 allocations in a run, D-TFLP-MEM-1). Reuse that contract; no new arena type with a name of its own per crate.
+  - Outside a run (parsing, planning, registering, intake, egress) maps are allowed where the count is bounded by the program, not by the data.
 - **L8 No constant weakened to make a test pass.** No test skipped, deleted, loosened or re-pinned without a `DECISION:` issue.
 
 ## 4. Working without supervision
@@ -99,6 +107,7 @@ A stop is one `BLOCKED: …` issue in `P-EXO-10` with: card, the exact conflict,
 - Edit `.cu` kernels, tune GPU code, or add a CUDA feature.
 - Port sorted tries, hash-join caches, GPU publication or device allocators. They solve a GPU problem.
 - Add a second relation store, scheduler, event bus, writer or registry.
+- Use `HashMap`, `HashSet`, `BTreeMap`, `BTreeSet`, `entry(..)`, or a growing `Vec` between the first fold and the last (L9).
 - Build an "interpreter" that decodes rows to answer a query, except inside an oracle crate or test.
 - Report a green run without the number of tests or rows it judged.
 - Call a row agreeing when both answers are empty. That is `empty-only` and does not count.
@@ -129,8 +138,8 @@ Size: S = one sitting, M = one PR with several commits, L = must be split before
 | Phase | Cards | Repo | Needs | Size |
 |---|---|---|---|---|
 | **P0 ground** | 0A cube crate in CI · 0B standards text · 0C parity ledger · 0D census oracle for arithmetic | xlog, xlog, xlog, lance-graph | none | S S M M |
-| **P1 cube terminals** | 1A body plan `2^k` · 1B grouped count · 1C grouped value folds · 1D bound guard with free restriction · 1E keep planes when no bit flips · 1F lent plane as operand | lance-graph | 0C for 1B on | S M M M S M |
-| **P2 admission** | 2A one-column and zero-column reads · 2B three-column atoms · 2C negation in bodies · 2D grouped count · 2E projected wide heads · 2F typed filters · 2G `is` expressions · 2H sum/min/max/logsumexp | xlog | matching P1 card | S M M S S M M M |
+| **P1 cube terminals** | **1G caller-owned buffers first** · 1A body plan `2^k` · 1H count planes · 1I edge changes in place · 1B grouped count · 1C grouped value folds · 1D bound guard with free restriction · 1E keep planes when no bit flips · 1F lent plane as operand · 1J wide change without trees | lance-graph | 1G before the rest | M S M M M M M S M M |
+| **P2 admission** | 2A one-column and zero-column reads · 2B three-column atoms · 2C negation in bodies · 2D grouped count · 2E projected wide heads · 2F typed filters · 2G `is` expressions · 2H sum/min/max/logsumexp · 2I recursion without row sets | xlog | matching P1 card | S M M S S M M M L |
 | **P3 product** | 3A typed host intake and result · 3B CPU `run` · 3C example parity | xlog | 2A–2D | M M M |
 | **P4 scale** | 4A bodies across tiles · 4B recursion across tiles · 4C packed egress · 4D recursion over wide heads | both | 1A, 1B | L L M L |
 | **P5 demand** | 5A bound non-recursive aggregate · 5B reach from both ends · 5C counting limit | both | 1B, 2D | M S M |
