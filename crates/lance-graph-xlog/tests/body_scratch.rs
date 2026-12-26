@@ -279,18 +279,17 @@ fn a_buffer_that_does_not_fit_is_refused_by_name() {
     assert_eq!(n, Ok(c.body_answer(&t, &chain(3), 3).unwrap().count));
 }
 
-/// The write budget of a run is 32 KiB per tile. FAILS IF: a three-variable
-/// projection over one presence operand stops fitting it at 256 positions.
-/// Four variables with an operand do not fit yet: the planner holds `4^k`
-/// states of 32 bytes.
+/// The write budget of a run is 32 KiB per tile. FAILS IF: planning, the
+/// walk, one presence operand and the projection stop fitting it at 256
+/// positions, up to a chain of eight variables.
 #[test]
-fn a_triangle_projection_with_an_operand_fits_the_write_budget() {
+fn a_projection_with_an_operand_fits_the_write_budget() {
     let (_, c, _) = cube(256, 700, 1);
     let plane = std::mem::size_of_val(c.pair_buffer().unwrap().rows());
-    let total = |k| c.body_scratch(k, 3, 1, &[]).bytes() + plane;
-    assert!(total(3) <= 32 * 1024, "{} bytes", total(3));
-    for k in [3, 4, 5, 8] {
-        println!("k = {k}: {} bytes written at most", total(k));
+    for k in 2..=MAX_BODY_VARS {
+        let total = c.body_scratch(k, k - 1, 1, &[]).bytes() + plane;
+        println!("k = {k}: {total} bytes written at most");
+        assert!(total <= 32 * 1024, "k = {k}: {total} bytes");
     }
 }
 
