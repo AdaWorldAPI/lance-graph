@@ -5,21 +5,28 @@
 //! count every other test in a shared binary.
 
 use std::alloc::{GlobalAlloc, Layout, System};
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
-use std::sync::Mutex;
+use std::cell::Cell;
 
 use lance_graph_dt64::dr::{LocalMap, MapTable, Width};
 use lance_graph_xlog::cube::{Atom, Cube, PresenceAtom, Restrict, SetExpr};
 
 struct Counting;
-static ALLOCS: AtomicU64 = AtomicU64::new(0);
-/// The counter is global, so only one test may measure at a time.
-static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+thread_local! {
+    /// Allocations of this thread. A process-wide count would also see the
+    /// test harness reporting and starting tests on its own thread.
+    static ALLOCS: Cell<u64> = const { Cell::new(0) };
+}
+
+/// Allocations this thread has made so far.
+fn allocs() -> u64 {
+    ALLOCS.with(Cell::get)
+}
 
 // SAFETY: forwards every call to `System` unchanged; only counts.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
-        ALLOCS.fetch_add(1, Relaxed);
+        // Fails only while the thread is being torn down.
+        let _ = ALLOCS.try_with(|n| n.set(n.get() + 1));
         // SAFETY: the caller's contract is passed through to `System`.
         unsafe { System.alloc(l) }
     }
@@ -62,9 +69,9 @@ fn fold_allocations(n: u32) -> u64 {
     // Builds the lazily cached pair planes, so they are not counted below.
     let warm = cube.body_pair(&t, &body, 3, &[], [0, 2]).unwrap();
     assert!(!warm.is_empty(), "every x has a triangle (x, x+1, x+3)");
-    let before = ALLOCS.load(Relaxed);
+    let before = allocs();
     let ans = cube.body_pair(&t, &body, 3, &[], [0, 2]).unwrap();
-    let after = ALLOCS.load(Relaxed);
+    let after = allocs();
     assert_eq!(ans.pairs(), u64::from(n), "one (x, x+3) per x");
     after - before
 }
@@ -73,7 +80,6 @@ fn fold_allocations(n: u32) -> u64 {
 /// fold grow with the number of positions it binds.
 #[test]
 fn a_fold_allocates_the_same_at_64_and_256_positions() {
-    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let small = fold_allocations(64);
     let large = fold_allocations(256);
     assert_eq!(
@@ -92,7 +98,6 @@ fn atom(rel: u32, a: u8, b: u8) -> Atom {
 /// projection with a presence operand.
 #[test]
 fn a_body_over_lent_buffers_allocates_nothing() {
-    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let n = 256u32;
     let edges = |k: u32| -> Vec<(u32, u32)> { (0..n).map(|x| (x, (x + k) % n)).collect() };
     let (e1, e2, e3) = (edges(1), edges(2), edges(3));
@@ -133,15 +138,15 @@ fn a_body_over_lent_buffers_allocates_nothing() {
     .unwrap();
     let (mut sup3, mut sup8) = ([0u64; 3 * 4], [0u64; 8 * 4]);
     for call in 0..2 {
-        let before = ALLOCS.load(Relaxed);
+        let before = allocs();
         let tri = cube
             .body_answer_into(&t, &triangle, 3, &restrict, &mut scratch, &mut sup3)
             .unwrap();
-        let after_tri = ALLOCS.load(Relaxed);
+        let after_tri = allocs();
         let long = cube
             .body_answer_into(&t, &chain, 8, &[], &mut scratch, &mut sup8)
             .unwrap();
-        let after_long = ALLOCS.load(Relaxed);
+        let after_long = allocs();
         let over = [PresenceAtom {
             plane: &operand,
             vars: [0, 1],
@@ -158,7 +163,7 @@ fn a_body_over_lent_buffers_allocates_nothing() {
             &mut out,
         )
         .unwrap();
-        let after_pair = ALLOCS.load(Relaxed);
+        let after_pair = allocs();
         assert_eq!((tri, long, out.pairs()), (100, 256, 256));
         assert!(out.contains(0, 4), "3 by the triangle, then 1");
         if call == 1 {
@@ -179,7 +184,6 @@ fn a_body_over_lent_buffers_allocates_nothing() {
 /// count or a closure over lent buffers allocates on a second call.
 #[test]
 fn joins_and_semijoins_over_lent_buffers_allocate_nothing() {
-    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let n = 60u32;
     let ids: Vec<u64> = (0..u64::from(n)).collect();
     let mut t = MapTable::new(1, 1);
@@ -207,7 +211,7 @@ fn joins_and_semijoins_over_lent_buffers_allocate_nothing() {
     let (mut mask, mut counts, mut rows) = ([0u64; 1], [0i64; 60], [0u64; 60]);
     let mut per_call = [u64::MAX; 2];
     for calls in &mut per_call {
-        let before = ALLOCS.load(Relaxed);
+        let before = allocs();
         for (join, positions, total) in [(plain, 60, 240), (semi, 19, 76), (one, 1, 4)] {
             cube.support_into(&t, join, &mut scratch, &mut mask)
                 .unwrap();
@@ -224,7 +228,7 @@ fn joins_and_semijoins_over_lent_buffers_allocate_nothing() {
         assert_eq!(counts.iter().sum::<i64>(), 40);
         cube.closure_into(&t, 0, &mut rows).unwrap();
         assert!(rows.iter().all(|&r| r == (1 << 60) - 1), "one cycle");
-        *calls = ALLOCS.load(Relaxed) - before;
+        *calls = allocs() - before;
     }
     assert_eq!(per_call[1], 0);
 }
