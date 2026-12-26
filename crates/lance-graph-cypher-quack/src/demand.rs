@@ -28,8 +28,8 @@
 //!
 //! It says what the consumer NEEDS, never that the query lowers.
 
-use lance_graph::ast::{BooleanExpression, ValueExpression};
-use lance_graph::logical_plan::LogicalOperator;
+use lance_graph_cypher::ast::{BooleanExpression, ValueExpression};
+use lance_graph_cypher::logical_plan::LogicalOperator;
 
 /// Which carrier a query's consumer needs from the frontier the pattern
 /// produces — the multiplicity contract of
@@ -301,9 +301,9 @@ fn aggregate_flags(v: &ValueExpression, has: &mut bool, sensitive: &mut bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lance_graph::config::GraphConfig;
-    use lance_graph::logical_plan::LogicalPlanner;
-    use lance_graph::parser::parse_cypher_query;
+    use lance_graph_cypher::config::GraphConfig;
+    use lance_graph_cypher::logical_plan::LogicalPlanner;
+    use lance_graph_cypher::parser::parse_cypher_query;
     use serde::Serialize;
 
     // --- #1305's tests, unchanged except for the call site ---

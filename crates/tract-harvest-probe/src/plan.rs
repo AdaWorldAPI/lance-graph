@@ -8,6 +8,7 @@
 //! registry version, coordinate assignment). A plan whose frame is not the
 //! store's current seal refuses to run (stale generation, D-DT64-6 D8).
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use dr_math_binding_probe::{Frame, FrameRevisions, FrameStore};
@@ -17,6 +18,7 @@ use crate::dr3::OnnxGraph;
 use crate::registry::{
     render_signature, signature_dtype, MethodKey, NodeView, Numeric, Refusal, Registry, K3,
 };
+use crate::row_fold::RowFold;
 use crate::source::SourceInventory;
 use crate::value::Value;
 
@@ -39,9 +41,61 @@ pub struct Plan<'r> {
     /// Nodes executed once at resolution (see [`crate::fold`]): their outputs
     /// are constants of the plan and they are not steps of a run.
     pub folded: Vec<Bound>,
+    /// The row folds [`Plan::run`] executes in place of their nodes.
+    pub row_folds: Vec<RowFold>,
+    /// What a run executes, with the values nothing reads afterwards.
+    folded_run: Vec<(Act, Vec<usize>)>,
+    node_run: Vec<(Act, Vec<usize>)>,
     registry: &'r Registry,
     nodes: Vec<crate::source::SourceNode>,
     frame: Frame,
+}
+
+/// One thing a run executes.
+#[derive(Debug, Clone, Copy)]
+enum Act {
+    /// Position in [`Plan::steps`].
+    Step(usize),
+    /// Position in [`Plan::row_folds`].
+    Fold(usize),
+}
+
+/// Pair each act with the Property positions it is the last to read or write,
+/// graph outputs excepted.
+fn with_drops(
+    g: &OnnxGraph,
+    steps: &[Bound],
+    folds: &[RowFold],
+    acts: Vec<Act>,
+) -> Vec<(Act, Vec<usize>)> {
+    let mut last = vec![None; g.props.len()];
+    for (i, act) in acts.iter().enumerate() {
+        let mut touch = |p: usize| last[p] = Some(i);
+        match *act {
+            Act::Step(s) => {
+                let n = steps[s].node;
+                g.args[n]
+                    .iter()
+                    .flatten()
+                    .chain(&g.outs[n])
+                    .for_each(|&p| touch(p));
+            }
+            Act::Fold(f) => {
+                folds[f].read_props().for_each(&mut touch);
+                folds[f]
+                    .nodes()
+                    .flat_map(|n| &g.outs[n])
+                    .for_each(|&p| touch(p));
+            }
+        }
+    }
+    let mut out: Vec<_> = acts.into_iter().map(|a| (a, Vec::new())).collect();
+    for (p, i) in last.into_iter().enumerate() {
+        if let Some(i) = i.filter(|_| !g.outputs.contains(&p)) {
+            out[i].1.push(p);
+        }
+    }
+    out
 }
 
 pub(crate) fn digest64(parts: &[&[u8]]) -> u64 {
@@ -150,10 +204,37 @@ pub fn resolve<'r>(
             dr_math_binding_probe::Refusal::SourceChanged,
         ));
     }
+    let scheduled: Vec<_> = steps
+        .iter()
+        .map(|s| (s.node, &registry.regs[s.reg]))
+        .collect();
+    let (at, row_folds): (Vec<_>, Vec<_>) = crate::row_fold::plan(&graph, &src.nodes, &scheduled)
+        .into_iter()
+        .unzip();
+    let mut acts: Vec<Option<Act>> = (0..steps.len()).map(|s| Some(Act::Step(s))).collect();
+    for (f, at) in at.iter().enumerate() {
+        at.iter().for_each(|&s| acts[s] = None);
+        acts[at[at.len() - 1]] = Some(Act::Fold(f));
+    }
+    let folded_run = with_drops(
+        &graph,
+        &steps,
+        &row_folds,
+        acts.into_iter().flatten().collect(),
+    );
+    let node_run = with_drops(
+        &graph,
+        &steps,
+        &row_folds,
+        (0..steps.len()).map(Act::Step).collect(),
+    );
     Ok(Plan {
         graph,
         steps,
         folded,
+        row_folds,
+        folded_run,
+        node_run,
         registry,
         nodes: src.nodes.clone(),
         frame: store.seal(),
@@ -161,16 +242,43 @@ pub fn resolve<'r>(
 }
 
 impl Plan<'_> {
-    /// Run the plan: bind the caller's inputs by name, route each step to its
-    /// DO, return every value by name. Refuses first if the frame is stale.
+    /// Run the plan: bind the caller's inputs by name, execute the schedule
+    /// with its row folds, return the graph outputs by name. Refuses first if
+    /// the frame is stale.
+    ///
+    /// Inputs and weights are read where they are; a computed value is freed
+    /// after its last reader.
     pub fn run(
         &self,
         store: &FrameStore,
         inputs: &[(&str, Value)],
     ) -> Result<HashMap<String, Value>, Refusal> {
+        self.execute(store, inputs, &self.folded_run)
+    }
+
+    /// [`Plan::run`] with every node executed on its own. The outputs are the
+    /// same bits; it exists to check the folds against.
+    pub fn run_node_by_node(
+        &self,
+        store: &FrameStore,
+        inputs: &[(&str, Value)],
+    ) -> Result<HashMap<String, Value>, Refusal> {
+        self.execute(store, inputs, &self.node_run)
+    }
+
+    fn execute(
+        &self,
+        store: &FrameStore,
+        inputs: &[(&str, Value)],
+        acts: &[(Act, Vec<usize>)],
+    ) -> Result<HashMap<String, Value>, Refusal> {
         store.check(&self.frame).map_err(Refusal::Frame)?;
         let g = &self.graph;
-        let mut vals: Vec<Option<Value>> = g.consts.clone();
+        let mut vals: Vec<Option<Cow<'_, Value>>> = g
+            .consts
+            .iter()
+            .map(|c| c.as_ref().map(Cow::Borrowed))
+            .collect();
         for (name, v) in inputs {
             let p = g
                 .props
@@ -187,30 +295,42 @@ impl Plan<'_> {
                 });
             }
             check_against_fact(name, v, &g.facts[p])?;
-            vals[p] = Some(v.clone());
+            vals[p] = Some(Cow::Borrowed(v));
         }
-        for s in &self.steps {
-            let node = &self.nodes[s.node];
-            let args: Vec<&Value> = g.args[s.node]
-                .iter()
-                .flatten()
-                .map(|&p| {
-                    vals[p].as_ref().ok_or_else(|| Refusal::Runtime {
-                        node: node.name.clone(),
-                        what: format!("value {} unbound", g.props[p]),
-                    })
-                })
-                .collect::<Result<_, _>>()?;
-            let out = (self.registry.method(&self.registry.regs[s.reg]).do_)(&args, node)?;
-            for (&p, v) in g.outs[s.node].iter().zip(out) {
-                vals[p] = Some(v);
+        for (act, drops) in acts {
+            match *act {
+                Act::Fold(f) => {
+                    for (p, v) in self.row_folds[f].run(&vals, &self.nodes)? {
+                        vals[p] = Some(Cow::Owned(v));
+                    }
+                }
+                Act::Step(s) => {
+                    let s = &self.steps[s];
+                    let node = &self.nodes[s.node];
+                    let args: Vec<&Value> = g.args[s.node]
+                        .iter()
+                        .flatten()
+                        .map(|&p| {
+                            vals[p].as_deref().ok_or_else(|| Refusal::Runtime {
+                                node: node.name.clone(),
+                                what: format!("value {} unbound", g.props[p]),
+                            })
+                        })
+                        .collect::<Result<_, _>>()?;
+                    let do_ = self.registry.method(&self.registry.regs[s.reg]).do_;
+                    let out = do_(&args, node)?;
+                    for (&p, v) in g.outs[s.node].iter().zip(out) {
+                        vals[p] = Some(Cow::Owned(v));
+                    }
+                }
+            }
+            for &p in drops {
+                vals[p] = None;
             }
         }
-        Ok(g.props
+        Ok(g.outputs
             .iter()
-            .cloned()
-            .zip(vals)
-            .filter_map(|(n, v)| v.map(|v| (n, v)))
+            .filter_map(|&p| Some((g.props[p].clone(), vals[p].take()?.into_owned())))
             .collect())
     }
 

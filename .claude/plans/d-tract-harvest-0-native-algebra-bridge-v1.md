@@ -203,7 +203,7 @@ MatMul admits a rank-2 right operand (the left's leading dims flatten into rows)
 **Acceptance.**
 - `rotary_chain_folds_and_matches_ort` (tiny `rope` variant, synthetic inv_freq): the chain folds with no run-time step through the v5 fields; the causal mask matches ORT exactly (55 set bits); cos and sin are within 1 ULP.
 - `trig_sweep_against_f64_and_ort` (41,579 points: the rotary angles, a grid over ±4π, special values): `vscos`/`vssin` are ≤ 1 ULP from f64 and ≤ 2 ULP from ORT, which is itself 2 ULP from f64 at points.
-- `matmul_f32_against_ort` (a [1,4,64] × [64,8] weight and a [1,2,4,16] × [1,2,16,4] attention shape): 0 ULP measured, pinned ≤ 2.
+- `matmul_f32_against_ort` (a [1,4,64] × [64,8] weight and a [1,2,4,16] × [1,2,16,4] attention shape): 0 ULP measured, pinned ≤ 2. *(2026-12-26: `MatMul` now runs on `matmul_f32_batched_wide`; the test pins 0 ULP from the exact result instead, ORT is up to 58 away.)*
 - `jina_rotary_fold_matches_ort` (real Jina, inv_freq inlined): both folded rotary outputs match ORT within 1 ULP over 1,280 values each.
 
 **Jina census (`[1,10]`, inv_freq inlined).** WHEN-true / not-true / unregistered **7,274 / 0 / 346** (v4 6,871 / 1 / 748); typed-facts coverage 4,238 / 256 / 3,126. Cold-folded nodes 5,159 (v4 5,139); retained folded values 1,440 (~38 KB). **Shape-only blocked nodes: 0** (v4: 20). The 346 unregistered nodes are run-time ops (Slice, Neg, IsNaN, Sigmoid, Softmax, GatherElements, f16 casts and similar); the 252 run-time MatMuls are now admitted (196 rank-3 × weight, 56 rank-4 attention). Not folded: 2,461 run-time nodes, unchanged. No full Jina runtime was started.
