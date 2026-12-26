@@ -6,7 +6,7 @@
 //! #1305's two witnesses are among the graphs:
 //! - DAG KNOWS = {1→2, 1→3, 2→3, 3→4, 4→5}: 2-hop `count(*)` = 4 paths,
 //!   3 distinct end nodes. A lowering that answers a path count with node
-//!   support says 3; this crate must REFUSE the 2-hop count instead.
+//!   support says 3.
 //! - cycle {1→2, 2→1, 2→2}: 2-hop walks = 5, trails = 4. Quack is WALK.
 //!
 //! Plus a parallel-edge + self-loop graph where one-hop `count(*)` (walks)
@@ -18,7 +18,9 @@ mod common;
 use std::collections::HashMap;
 
 use common::*;
-use lance_graph_cypher_quack::{compile, Answer, Refusal, TableLanes};
+use lance_graph_cypher_quack::{
+    compile, Answer, Column, Compiled, EdgeTable, Kind, On, Refusal, RunError, TableLanes,
+};
 use lance_graph_mask_risc::LaneRef;
 use lance_graph_quack::Col;
 
@@ -77,15 +79,226 @@ fn a_node_variable_is_counted() {
     }
 }
 
-/// A 2-hop count is refused, never answered with support.
+/// A 2-hop count is the number of walks, never of the nodes they reach.
 #[test]
-fn two_hop_counts_are_refused_never_answered_with_support() {
-    assert_eq!(walks2(&dag()), 4); // 1→2→3, 1→3→4, 2→3→4, 3→4→5
-    assert_eq!(walks2(&cycle()), 5);
+fn two_hop_counts_are_walks_not_support() {
+    let g = dag();
+    let mut reached: Vec<u32> = (0..g.src.len())
+        .filter(|&j| g.dst.contains(&g.src[j]))
+        .map(|j| g.dst[j])
+        .collect();
+    reached.dedup(); // edges are stored in `dst` order
+    assert_eq!((walks2(&g), reached.len()), (Some(4), 3));
+    assert_eq!(quack(&g, TWO_HOPS).unwrap().0, Answer::Int(4));
+    assert_eq!(quack(&cycle(), TWO_HOPS).unwrap().0, Answer::Int(5));
+
+    let mut unlike_all = [0; 3];
+    for (name, g) in fixtures().into_iter().chain(missing_graphs()) {
+        for (k, &(q, oracle)) in TWO_HOP_CASES.iter().enumerate() {
+            let (got, _) = quack(&g, q).unwrap_or_else(|r| panic!("{name}: {q} refused: {r:?}"));
+            assert_eq!(int(got), oracle(&g), "{name}: {q}");
+            if k >= 4 {
+                unlike_all[k - 4] += usize::from(oracle(&g) != walks2(&g));
+            }
+        }
+        for v in ["a", "b", "c"] {
+            let q = TWO_HOPS.replace("(*)", &format!("({v})"));
+            assert_eq!(int(quack(&g, &q).unwrap().0), walks2(&g), "{name}: {q}");
+        }
+    }
+    // each counted age changes the answer somewhere
+    assert!(unlike_all.iter().all(|&k| k >= 2), "{unlike_all:?}");
+}
+
+/// Two relationship types: each hop reads its own table, in its own arrow.
+#[test]
+fn two_hops_over_two_relationship_types() {
+    let mut b = binding();
+    b.edges.push(EdgeTable {
+        rel_type: "LIKES".into(),
+        src: Col(1), // stored the other way round
+        dst: Col(0),
+        ..b.edges[0].clone()
+    });
+    let (g, h) = (dag(), cycle());
+    let q = "MATCH (a:Person)-[:KNOWS]->(b:Person)-[:LIKES]->(c:Person) RETURN count(*)";
+    let c = compile(q, &HashMap::new(), &b).unwrap();
+    let got = with_tables(&g, |person, knows| {
+        with_tables(&h, |_, likes| run(&c, person, knows, likes))
+    });
+    // KNOWS reaches a node LIKES leaves: LIKES reads `h` backwards
+    let want = pairs(g.src.len(), h.src.len(), |i, j| g.dst[i] == h.dst[j]);
+    assert_eq!(int(got.unwrap()), want);
+    let swapped = pairs(h.src.len(), g.src.len(), |i, j| h.src[i] == g.src[j]);
+    assert_ne!(want, swapped);
+}
+
+/// An edge to a row past the node table reaches no person.
+#[test]
+fn an_edge_that_ends_nowhere_is_no_walk() {
+    // 0→1→2 is the only walk; every other edge has an end past row 2
+    let mut g = Graph::new(vec![30, 40, 50], vec![(0, 1), (1, 2)]);
+    for (s, t) in [(9, 1), (1, 9), (0, 9), (9, 2)] {
+        g.src.push(s);
+        g.dst.push(t);
+    }
+    assert_eq!(quack(&g, TWO_HOPS).unwrap().0, Answer::Int(1));
+    assert_eq!(walks2(&g), Some(8), "with row 9 as a person");
+}
+
+/// The rows a query keeps, read in place through its columns.
+#[test]
+fn rows_are_a_mask_and_where_the_columns_live() {
+    let mut selective = 0;
+    for (name, g) in fixtures().into_iter().chain(missing_graphs()) {
+        let mut b = binding();
+        if g.nullable() {
+            b.nodes[0].nullable = vec![Col(0)];
+        }
+        let validity = g.nullable().then_some(0);
+        let age = |name: &str| Column {
+            name: name.into(),
+            col: Col(0),
+            kind: Kind::I32,
+            validity,
+        };
+        let id = |name: &str| Column {
+            name: name.into(),
+            col: Col(1),
+            kind: Kind::U32,
+            validity: None,
+        };
+        type Keep = fn(&Graph, usize) -> bool;
+        let cases: [(&str, Vec<Column>, Keep); 4] = [
+            (
+                "MATCH (n:Person) RETURN n.age",
+                vec![age("n.age")],
+                |_, _| true,
+            ),
+            (
+                "MATCH (n:Person) WHERE n.age > 60 RETURN n.person_id AS who, n.age",
+                vec![id("who"), age("n.age")],
+                |g, r| g.age_of(r).is_some_and(|a| a > 60),
+            ),
+            (
+                "MATCH (n:Person) WHERE n.age IS NULL RETURN n.age",
+                vec![age("n.age")],
+                |g, r| g.missing[r],
+            ),
+            // a whole node is its id property
+            (
+                "MATCH (n:Person) RETURN n",
+                vec![id("n.person_id")],
+                |_, _| true,
+            ),
+        ];
+        for (q, columns, keep) in cases {
+            let c = compile(q, &HashMap::new(), &b).unwrap_or_else(|r| panic!("{q}: {r:?}"));
+            assert_eq!(c.columns, columns, "{q}");
+            let mut out = vec![u64::MAX; g.n().div_ceil(64)];
+            with_tables(&g, |person, _| {
+                let kept = c.execute_rows(person, &mut out).unwrap();
+                let bit = |w: &[u64], r: usize| w[r / 64] >> (r % 64) & 1 == 1;
+                let want = (0..g.n()).filter(|&r| keep(&g, r)).count();
+                assert_eq!(kept, want, "{name}: {q}");
+                selective += usize::from(kept > 0 && kept * 3 < g.n());
+                for r in 0..g.n() {
+                    assert_eq!(bit(&out, r), keep(&g, r), "{name}: {q} row {r}");
+                    for k in c.columns.iter().filter(|_| keep(&g, r)) {
+                        let null = k.validity.is_some_and(|i| !bit(person.validity[i], r));
+                        match person.lanes[usize::from(k.col.0)] {
+                            LaneRef::I32(l) => {
+                                assert_eq!((!null).then(|| l[r]), g.age_of(r), "{name}: {q}")
+                            }
+                            LaneRef::U32(l) => assert_eq!((null, l[r]), (false, r as u32)),
+                            _ => panic!("{q}: lane kind"),
+                        }
+                    }
+                }
+            });
+        }
+    }
+    assert!(selective >= 3, "{selective} cases keep under a third");
+}
+
+/// Each execute method answers its own plans, and tables that do not fit
+/// are refused before anything is answered.
+#[test]
+fn a_wrong_method_or_table_is_an_error() {
+    let g = dag().without_ages(|r| r == 1);
+    let mut b = binding();
+    b.nodes[0].nullable = vec![Col(0)];
+    let plan = |q: &str| -> Compiled { compile(q, &HashMap::new(), &b).unwrap() };
+    let count = plan("MATCH (n:Person) RETURN count(*)");
+    let rows = plan("MATCH (n:Person) RETURN n.age");
+    let walks = plan(&TWO_HOPS.replace("(*)", "(c.age)"));
+    assert!(matches!(walks.on, On::TwoHops { .. }));
+    let tables = |r: Result<Answer, RunError>| matches!(r, Err(RunError::Tables(_)));
+    let mut out = [0u64; 1];
+    with_tables(&g, |person, knows| {
+        assert!(tables(rows.execute(person, None)));
+        assert!(tables(walks.execute(knows, Some(person))));
+        assert!(tables(count.execute_two_hops(knows, knows, person)));
+        for c in [&count, &walks] {
+            let r = c.execute_rows(person, &mut out);
+            assert!(matches!(r, Err(RunError::Tables(_))), "{r:?}");
+        }
+
+        // a returned column the filter never reads
+        let bare = TableLanes {
+            validity: &[],
+            ..person
+        };
+        let no_lanes = TableLanes {
+            lanes: &[],
+            ..person
+        };
+        let other_kind = TableLanes {
+            lanes: &[person.lanes[1]],
+            ..person
+        };
+        for t in [bare, no_lanes, other_kind] {
+            let r = rows.execute_rows(t, &mut out);
+            assert!(matches!(r, Err(RunError::Tables(_))), "{r:?}");
+        }
+        for wrong in [0, 2] {
+            let r = rows.execute_rows(person, &mut vec![0; wrong]);
+            assert!(matches!(r, Err(RunError::Exec(_))), "{wrong}: {r:?}");
+        }
+
+        // a node table's plane of another length, or with bits past its rows
+        for plane in [&[][..], &[0b11101, 0], &[1 << 5]] {
+            let nodes = TableLanes {
+                validity: &[plane],
+                ..person
+            };
+            assert!(tables(walks.execute_two_hops(knows, knows, nodes)));
+            let one = plan("MATCH (a:Person)-[:KNOWS]->(b:Person) RETURN count(b.age)");
+            assert!(tables(one.execute(knows, Some(nodes))));
+        }
+
+        // no people, no walks
+        let nobody = TableLanes {
+            n_rows: 0,
+            lanes: &[LaneRef::I32(&[]), LaneRef::U32(&[])],
+            validity: &[&[]],
+        };
+        let r = walks.execute_two_hops(knows, knows, nobody);
+        assert_eq!(r, Ok(Answer::Int(0)));
+    });
+}
+
+/// A later pattern is joined on the node it shares, and on nothing else; a
+/// shape this crate cannot join is refused.
+#[test]
+fn a_shared_node_joins_and_nothing_else_does() {
     for (name, g) in fixtures() {
-        match quack(&g, TWO_HOPS) {
-            Err(Refusal::Gap(why)) => assert!(why.contains("two or more hops"), "{name}: {why}"),
-            other => panic!("{name}: a 2-hop count must be refused, got {other:?}"),
+        for &(q, oracle, answered) in SHARED_NODE_CASES {
+            match quack(&g, q) {
+                Ok((got, _)) if answered => assert_eq!(int(got), oracle(&g), "{name}: {q}"),
+                Err(_) if !answered => {}
+                other => panic!("{name}: {q}: {other:?}"),
+            }
         }
     }
 }
@@ -163,9 +376,86 @@ fn every_other_shape_is_a_typed_refusal() {
             "MATCH (n:Person) WHERE n.person_id > 1 RETURN count(*)",
             |r| matches!(r, Refusal::Gap(w) if w.contains("u32")),
         ),
-        ("MATCH (n:Person) RETURN n.age", |r| {
+        // over rows, each of these is part of the answer
+        (
+            "MATCH (n:Person) RETURN DISTINCT n.age",
+            |r| matches!(r, Refusal::Shape(w) if w.contains("Distinct over rows")),
+        ),
+        (
+            "MATCH (n:Person) RETURN n.age ORDER BY n.age",
+            |r| matches!(r, Refusal::Shape(w) if w.contains("Sort over rows")),
+        ),
+        (
+            "MATCH (n:Person) RETURN n.age LIMIT 3",
+            |r| matches!(r, Refusal::Shape(w) if w.contains("Limit over rows")),
+        ),
+        ("MATCH (n:Person) RETURN n.age SKIP 1", |r| {
             matches!(r, Refusal::Shape(_))
         }),
+        ("MATCH (n:Person) RETURN n.age, count(*)", |r| {
+            matches!(r, Refusal::Shape(_))
+        }),
+        ("MATCH (n:Person) RETURN toUpper(n.age)", |r| {
+            matches!(r, Refusal::Shape(_))
+        }),
+        ("MATCH (n:Person) RETURN n.height", |r| {
+            matches!(r, Refusal::Unbound(_))
+        }),
+        (
+            "MATCH (a:Person)-[:KNOWS]->(b:Person) RETURN b.age",
+            |r| matches!(r, Refusal::Gap(w) if w.contains("rows after a hop")),
+        ),
+        // two hops: every part of the pattern is read or refused
+        (
+            "MATCH (a:Person {age: 50})-[:KNOWS]->(b:Person)-[:KNOWS]->(c:Person) RETURN count(*)",
+            |r| matches!(r, Refusal::Shape(w) if w.contains("inline")),
+        ),
+        (
+            "MATCH (a:Person)-[:KNOWS]->(b:Person {age: 50})-[:KNOWS]->(c:Person) RETURN count(*)",
+            |r| matches!(r, Refusal::Shape(w) if w.contains("inline")),
+        ),
+        (
+            "MATCH (a:Person)-[:KNOWS {since: 1}]->(b:Person)-[:KNOWS]->(c:Person) RETURN count(*)",
+            |r| matches!(r, Refusal::Shape(w) if w.contains("inline")),
+        ),
+        (
+            "MATCH (a:Person)-[:KNOWS]->(b:Person)-[:KNOWS]->(c:Person {age: 50}) RETURN count(*)",
+            |r| matches!(r, Refusal::Shape(w) if w.contains("inline")),
+        ),
+        (
+            "MATCH (a:Person)-[:KNOWS]->(b:Person)-[:KNOWS]->(c:Person) WHERE b.age > 1 \
+             RETURN count(*)",
+            |r| matches!(r, Refusal::Gap(w) if w.contains("WHERE with a hop")),
+        ),
+        (
+            "MATCH (a:Person)-[r:KNOWS]->(b:Person)-[r:KNOWS]->(c:Person) RETURN count(*)",
+            |r| matches!(r, Refusal::Shape(w) if w.contains("one relationship variable")),
+        ),
+        (
+            "MATCH (a:Person)-[:KNOWS]-(b:Person)-[:KNOWS]->(c:Person) RETURN count(*)",
+            |r| matches!(r, Refusal::Shape(w) if w.contains("undirected")),
+        ),
+        (
+            "MATCH (a:Person)-[]->(b:Person)-[:KNOWS]->(c:Person) RETURN count(*)",
+            |r| matches!(r, Refusal::Shape(w) if w.contains("zero or several")),
+        ),
+        (
+            "MATCH (a:Person)-[:KNOWS]->(b:Person)-[:KNOWS]->(c:Person) RETURN count(DISTINCT c)",
+            |r| matches!(r, Refusal::Gap(w) if w.contains("two hops")),
+        ),
+        (
+            "MATCH (a:Person)-[:KNOWS]->(b:Person)-[:KNOWS]->(c:Person) RETURN count(b.height)",
+            |r| matches!(r, Refusal::Unbound(_)),
+        ),
+        (
+            "MATCH (a:Person)-[:KNOWS*1..2]->(b:Person)-[:KNOWS]->(c:Person) RETURN count(*)",
+            |r| matches!(r, Refusal::Gap(w) if w.contains("variable length")),
+        ),
+        (
+            "MATCH (a:Person)-[:KNOWS]->(b:Person)-[:KNOWS]->(c:Person)-[:KNOWS]->(d:Person) \
+             RETURN count(*)",
+            |r| matches!(r, Refusal::Gap(w) if w.contains("three or more hops")),
+        ),
         ("MATCH (n:Person) RETURN count(*) SKIP 1", |r| {
             matches!(r, Refusal::Shape(_))
         }),

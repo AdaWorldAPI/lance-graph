@@ -1,3 +1,18 @@
+## D-CDF: Cypher planning without DataFusion (2026-12-26)
+
+Plan: `.claude/plans/cypher-df-free-planning-step2-v1.md`. Step 1 (the front end is `lance-graph-cypher`) merged as #2497.
+
+| D-id | Deliverable | Status |
+|---|---|---|
+| D-CDF-2A | Planner query features from the syntax tree; one parser per Cypher text | In PR |
+| D-CDF-2B | Two-hop `count` as `Σ_b in(b)·out(b)` over two edge tables | In PR |
+| D-CDF-2C | Rows of one population: a kept mask and where the columns live | In PR |
+| D-CDF-2D | A later pattern joins on the node it shares (wrong answers on DataFusion too) | In PR |
+| D-CDF-3 | Filters on joined tables, then top-k | Queued |
+| D-CDF-4 | 64-bit integers, dates | Queued |
+
+OPEN: the largest node table for which two count sinks are the right carrier (capstone point 8); `WITH b MATCH (b)…` does not plan.
+
 ## D-XCPU / D-XHG: XLOG from GPU to CPU, then the shared loop (2026-12-26)
 
 Plans: `.claude/plans/xlog-cpu-endgame-v1.md` (rules, order), `xlog-cpu-endgame-cards-v1.md` (cards), `xlog-holy-grail-stage-v1.md`. Linear: EXO-377, EXO-584..587.

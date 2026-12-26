@@ -40,6 +40,10 @@ bgz17 = { path = "../bgz17" }
 # thinking/nars/plan types). Zero-dep. Implemented in orchestration_impl.rs.
 lance-graph-contract = { path = "../lance-graph-contract" }
 
+# The shared Cypher parser: query features are read from its syntax tree. No
+# engine in its build.
+lance-graph-cypher = { path = "../lance-graph-cypher" }
+
 # HTTP server (optional, behind "serve" feature)
 axum = { version = "0.8", optional = true }
 

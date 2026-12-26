@@ -134,11 +134,19 @@ fn count_of_a_node_variable_is_an_inherited_datafusion_defect() {
 fn two_hop_counts_are_walks() {
     assert_eq!(datafusion(&dag(), TWO_HOPS).unwrap(), Some(4));
     assert_eq!(datafusion(&cycle(), TWO_HOPS).unwrap(), Some(5));
+    for (name, g) in fixtures().into_iter().chain(missing_graphs()) {
+        for &(q, oracle) in TWO_HOP_CASES {
+            assert_eq!(datafusion(&g, q).unwrap(), oracle(&g), "{name}: {q}");
+        }
+    }
+}
+
+/// A later pattern is joined on the node it shares, and on nothing else.
+#[test]
+fn a_shared_node_joins_and_nothing_else_does() {
     for (name, g) in fixtures() {
-        assert_eq!(
-            datafusion(&g, TWO_HOPS).unwrap(),
-            Some(walks2(&g)),
-            "{name}"
-        );
+        for &(q, oracle, _) in SHARED_NODE_CASES {
+            assert_eq!(datafusion(&g, q).unwrap(), oracle(&g), "{name}: {q}");
+        }
     }
 }

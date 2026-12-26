@@ -12,18 +12,13 @@
 //! - `quack_execute`: `Compiled::execute` only, the program compiled once
 //!   before the timer.
 //!
-//! The queries are the count forms of `graph_execution`'s three, because the
-//! Quack lowering answers terminals only (it has no row-returning carrier):
+//! The queries are the count forms of `graph_execution`'s three:
 //!
 //! | case | Cypher |
 //! |---|---|
 //! | `filter_count` | `MATCH (n:Person) WHERE n.age > 50 RETURN count(*)` |
 //! | `one_hop_count` | `MATCH (a:Person)-[:FRIEND_OF]->(b:Person) RETURN count(*)` |
 //! | `two_hop_count` | `MATCH (a:Person)-[:FRIEND_OF]->(b:Person)-[:FRIEND_OF]->(c:Person) RETURN count(*)` |
-//!
-//! `two_hop_count` has no Quack arm: the lowering refuses two hops with a
-//! typed `Refusal::Gap` (the walk count needs a foreign-value sum). The
-//! pre-flight asserts that refusal, so the arm appears here the day it lowers.
 //!
 //! Pre-flight, untimed: every arm's answer equals a row-at-a-time oracle at
 //! every size, so a fast wrong answer cannot be reported.
@@ -308,6 +303,7 @@ fn quack_execute(c: &Compiled, input: &Input) -> i64 {
     let a = match c.on {
         On::Nodes(_) => c.execute(p, None),
         On::Edges { .. } => c.execute(e, Some(p)),
+        On::TwoHops { .. } => c.execute_two_hops(e, e, p),
     }
     .expect("quack executes");
     match a {
@@ -334,13 +330,9 @@ fn bench(c: &mut Criterion) {
     let df_two = df(TWO_HOP);
     let q_filter = quack_compile(FILTER, &bind);
     let q_one = quack_compile(ONE_HOP, &bind);
+    let q_two = quack_compile(TWO_HOP, &bind);
 
     // Pre-flight, untimed.
-    match compile(TWO_HOP, &HashMap::new(), &bind) {
-        Err(Refusal::Gap(_)) => {}
-        Err(other) => panic!("two-hop refused for an unexpected reason: {other:?}"),
-        Ok(_) => panic!("two-hop now lowers: add its Quack arm"),
-    }
     for i in &inputs {
         let n = i.n;
         assert_eq!(
@@ -367,6 +359,11 @@ fn bench(c: &mut Criterion) {
             datafusion(&rt, &df_two, i, true),
             i.oracle_two_hop(),
             "df two-hop n={n}"
+        );
+        assert_eq!(
+            quack_execute(&q_two, i),
+            i.oracle_two_hop(),
+            "quack two-hop n={n}"
         );
     }
 
@@ -409,6 +406,16 @@ fn bench(c: &mut Criterion) {
             BenchmarkId::new("two_hop_count/datafusion", n),
             i,
             |b, i| b.iter(|| black_box(datafusion(&rt, &df_two, i, true))),
+        );
+        g.bench_with_input(
+            BenchmarkId::new("two_hop_count/quack_compiled", n),
+            i,
+            |b, i| b.iter(|| black_box(quack_execute(&quack_compile(TWO_HOP, &bind), i))),
+        );
+        g.bench_with_input(
+            BenchmarkId::new("two_hop_count/quack_execute", n),
+            i,
+            |b, i| b.iter(|| black_box(quack_execute(&q_two, i))),
         );
     }
     g.finish();

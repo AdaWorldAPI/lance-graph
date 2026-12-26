@@ -326,33 +326,18 @@ impl PlannerAwareness {
     /// Plan a query in Auto mode (no MUL, no thinking orchestration).
     /// Two-pass: first CypherParse detects features, then strategies score affinity.
     pub fn plan_auto(&self, query: &str) -> Result<PlanResult, PlanError> {
-        // Pass 1: detect features via CypherParse
-        let mut context = PlanContext {
+        // Pass 1: the features CypherParse will detect again, with a simpler
+        // complexity for selection.
+        let mut features = strategy::cypher_features::detect(query);
+        features.estimated_complexity = (features.num_match_clauses as f64 * 0.2).min(1.0);
+        let context = PlanContext {
             query: query.to_string(),
-            features: QueryFeatures::default(),
+            features,
             free_will_modifier: 1.0,
             thinking_style: None,
             nars_hint: None,
             witness: None,
         };
-
-        // Run feature detection from query text (same logic as CypherParse)
-        let q = query.to_uppercase();
-        context.features.has_graph_pattern = q.contains("MATCH");
-        context.features.has_fingerprint_scan =
-            q.contains("HAMMING") || q.contains("FINGERPRINT") || q.contains("RESONATE");
-        context.features.has_variable_length_path =
-            q.contains("*..") || q.contains("*1..") || q.contains("*2..");
-        context.features.has_aggregation =
-            q.contains("COUNT") || q.contains("SUM") || q.contains("AVG");
-        context.features.has_mutation =
-            q.contains("CREATE") || q.contains("SET") || q.contains("DELETE");
-        context.features.has_resonance = q.contains("RESONATE");
-        context.features.has_truth_values = q.contains("TRUTH") || q.contains("CONFIDENCE");
-        context.features.has_workflow = q.contains("WORKFLOW") || q.contains("TASK");
-        context.features.num_match_clauses = q.matches("MATCH").count();
-        context.features.estimated_complexity =
-            (context.features.num_match_clauses as f64 * 0.2).min(1.0);
 
         // Pass 2: select strategies with detected features
         let selected = selector::select_strategies(
@@ -407,6 +392,7 @@ pub enum PlanError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::traits::{PlanCapability, PlanInput};
 
     #[test]
     fn auto_selects_dp_join_for_multi_hop_pattern() {
@@ -417,6 +403,82 @@ mod tests {
 
         // Should include arena_ir for logical plan + dp_join for join ordering
         assert!(result.strategies_used.iter().any(|s| s == "arena_ir"));
+    }
+
+    /// Reports the features the strategies after the parse phase are given.
+    #[derive(Debug)]
+    struct Spy(std::sync::Arc<std::sync::Mutex<Option<QueryFeatures>>>);
+    impl PlanStrategy for Spy {
+        fn name(&self) -> &str {
+            "spy"
+        }
+        fn capability(&self) -> PlanCapability {
+            PlanCapability::Extension
+        }
+        fn affinity(&self, _: &PlanContext) -> f32 {
+            1.0
+        }
+        fn plan(
+            &self,
+            input: PlanInput,
+            _: &mut ir::Arena<ir::LogicalOp>,
+        ) -> Result<PlanInput, PlanError> {
+            *self.0.lock().unwrap() = Some(input.context.features.clone());
+            Ok(input)
+        }
+    }
+
+    fn auto(query: &str) -> (Vec<String>, QueryFeatures) {
+        let seen = std::sync::Arc::default();
+        let mut planner = PlannerAwareness::new();
+        planner.register_strategy(Box::new(Spy(std::sync::Arc::clone(&seen))));
+        let used = planner.plan_auto(query).unwrap().strategies_used;
+        let f = seen.lock().unwrap().take().expect("the spy ran");
+        (used, f)
+    }
+
+    #[test]
+    fn later_strategies_get_the_syntax_tree_s_features() {
+        // words of all four languages, in strings
+        for word in ["COUNT", "SET", "WALK", "ASK ", "x.hasLabel("] {
+            let q = format!("MATCH (n:Person) WHERE n.name = '{word}' RETURN n.dataset");
+            let (used, f) = auto(&q);
+            let parsers = used.iter().filter(|s| s.ends_with("_parse"));
+            assert_eq!(parsers.collect::<Vec<_>>(), ["cypher_parse"], "{q}");
+            assert!(f.has_graph_pattern, "{q}");
+            assert!(!f.has_aggregation && !f.has_mutation, "{q}");
+            assert!(!f.has_variable_length_path, "{q}");
+        }
+        assert!(auto("MATCH (n:Person) RETURN count(n)").1.has_aggregation);
+        assert!(
+            auto("MATCH (n:Person) SET n.age = 1 RETURN n")
+                .1
+                .has_mutation
+        );
+        let (used, _) = auto("MATCH ANY SHORTEST (a)-[:R]->(b) RETURN a");
+        assert!(used.iter().any(|s| s == "gql_parse"), "{used:?}");
+    }
+
+    /// Named explicitly, GqlParse reads Cypher as CypherParse does.
+    #[test]
+    fn gql_parse_alone_reads_cypher() {
+        let q = "MATCH (n:Person) WHERE n.name = 'COUNT' RETURN n.name";
+        let input = |features| PlanInput {
+            plan: None,
+            context: PlanContext {
+                query: q.into(),
+                features,
+                free_will_modifier: 1.0,
+                thinking_style: None,
+                nars_hint: None,
+                witness: None,
+            },
+            outcome: None,
+        };
+        let mut arena = ir::Arena::new();
+        let out = strategy::gql_parse::GqlParse.plan(input(QueryFeatures::default()), &mut arena);
+        let f = out.unwrap().context.features;
+        assert!(f.has_graph_pattern && !f.has_aggregation);
     }
 
     #[test]
