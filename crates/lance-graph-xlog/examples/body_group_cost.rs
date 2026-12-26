@@ -1,5 +1,6 @@
 //! Cost of a body's count grouped by one variable
-//! (`Cube::body_group_counts_into`) on one tile of 256 positions.
+//! (`Cube::body_group_counts_into`) and by two
+//! (`Cube::body_group_pair_counts`) on one tile of 256 positions.
 //! `cargo run --release -p lance-graph-xlog --example body_group_cost`.
 //! Every answer's sum is checked against the ungrouped count.
 
@@ -27,7 +28,7 @@ fn main() {
         ("triangle", 3, &[[0, 1], [1, 2], [0, 2]]),
         ("triangle apart", 5, &[[0, 1], [2, 3], [3, 4], [2, 4]]),
     ];
-    println!("pairs  body              us (median of 101)  bindings");
+    println!("pairs  body              us (median of 101)  by two, summed  bindings");
     for pairs in [500, 2000, 8000] {
         let rows: Vec<(u32, u32)> = (0..pairs).map(|_| (id(), id())).collect();
         let c = Cube::new(&t, &t.seal(), 0, &[&rows]).unwrap();
@@ -56,8 +57,33 @@ fn main() {
             ns.sort_unstable();
             let sum: u64 = out.iter().sum();
             assert_eq!(sum, c.body_answer(&t, &atoms, k).unwrap().count);
+            // The second one's value is its position.
+            let last = k as u8 - 1;
+            let mut folded = [0u64; 256];
+            let mut two: Vec<u128> = (0..101)
+                .map(|_| {
+                    folded.fill(0);
+                    let at = Instant::now();
+                    c.body_group_pair_counts(
+                        &t,
+                        &atoms,
+                        &[],
+                        k,
+                        &[],
+                        &[],
+                        [0, last],
+                        &mut scratch,
+                        |g, v, count| folded[g] += v as u64 * count,
+                    )
+                    .unwrap();
+                    at.elapsed().as_nanos()
+                })
+                .collect();
+            two.sort_unstable();
+            assert!(folded.iter().zip(&out).all(|(&s, &c)| s <= 255 * c));
+            let two = two[two.len() / 2] as f64 / 1e3;
             let us = ns[ns.len() / 2] as f64 / 1e3;
-            println!("{pairs:<6} {name:<17} {us:<19.1} {sum}");
+            println!("{pairs:<6} {name:<17} {us:<19.1} {two:<15.1} {sum}");
         }
     }
 }
