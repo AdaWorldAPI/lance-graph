@@ -410,8 +410,8 @@ fn steps(t: &Edges) -> Vec<ChainStep> {
 /// The conclusions that fall with a repair, said before anything is withdrawn,
 /// are the ones `pearl::dehydrate` lowers after it was withdrawn from a copy.
 ///
-/// FAILS IF: the two differ on any step of any repair, or `dehydrate` moves a
-/// certification.
+/// FAILS IF: the two differ on any step of any repair, a step is said to fall
+/// that never stood, or `dehydrate` moves a certification.
 #[test]
 fn what_falls_with_a_suspect_is_what_dehydrate_lowers() {
     const STAGES: usize = 8;
@@ -436,6 +436,7 @@ fn what_falls_with_a_suspect_is_what_dehydrate_lowers() {
         let wrong = draw(&mut r, &mut held, 1);
         for gone in board.repairs(&wrong, &[], 2) {
             let said = board.falls(gone);
+            assert!(said.iter().all(|&k| board.holds((k, k + 1), 0)), "stood");
             let mut copy = table(&rows);
             bits(gone).for_each(|x| copy.set_origin(x, false));
             let sealed = steps(&copy);
