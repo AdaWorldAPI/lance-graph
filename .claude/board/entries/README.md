@@ -25,12 +25,13 @@ index row, (3) no duplicate entry id. Checks 1 and 2 are deliberately
 opposite directions; the stranding this convention prevents shows up in
 exactly one of them, never both.
 
-824 entries, 2026-08-06 .. 2026-12-25.
+828 entries, 2026-08-06 .. 2026-12-25.
 
 | date | entry id | finding | file |
 |---|---|---|---|
 | 2026-12-25 | `D-VCOMP-0` |  | [2026-12-25-virtual-composition-is-the-body-recipe.md](2026-12-25-virtual-composition-is-the-body-recipe.md) |
 | 2026-12-25 | `D-VCOMP-1` |  | [2026-12-25-virtual-before-the-first-join.md](2026-12-25-virtual-before-the-first-join.md) |
+| 2026-12-25 | `D-TIE-RULE-0` |  | [2026-12-25-tie-rule-as-code.md](2026-12-25-tie-rule-as-code.md) |
 | 2026-12-25 | `D-CAUSE-0` |  | [2026-12-25-store-the-causes-rebuild-the-consequences.md](2026-12-25-store-the-causes-rebuild-the-consequences.md) |
 | 2026-12-25 | `D-SQUASH-LANES-0` |  | [2026-12-25-squash-between-lanes.md](2026-12-25-squash-between-lanes.md) |
 | 2026-12-25 | `dir-sim-lab-role-origins` |  | [2026-12-25-dir-sim-lab-role-origins.md](2026-12-25-dir-sim-lab-role-origins.md) |

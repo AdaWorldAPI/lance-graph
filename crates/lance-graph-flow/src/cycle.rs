@@ -10,16 +10,22 @@
 //! | the mailbox entered | what runs |
 //! |---|---|
 //! | `CognitiveWork` | every alternative is an [`Overlay`] thought, replayed over W0 by `ThoughtTables::rebase` |
-//! | `Evaluation` | refuted thoughts are discarded, `resolve::decide` picks among the rest, [`run`] routes the phase (DT64 `route_on_revision`) |
+//! | `Evaluation` | refuted thoughts are discarded, `resolve::decide_with` picks among the rest, [`run`] routes the phase (DT64 `route_on_revision`) |
 //! | `Plan`, `Planning` | the contract's `advance()`; the thoughts stay live |
 //! | `Commit`, `Prune` | the thoughts are discarded |
 //!
 //! **Predictive branching.** Up to 63 alternatives are worked out side by side
 //! before anything is known to be right. W0 is borrowed and never written.
-//! [`Thinking::observe`] then compares each one with what happened. A tie is
-//! not broken: it reaches the router as `Suspend`, and the mailbox stays in
-//! `Evaluation` until the next step
-//! asks again.
+//! [`Thinking::observe`] then compares each one with what happened.
+//!
+//! **Ties.** When the beliefs leave several thoughts equally strong, a
+//! [`TieRule`] decides. The rule is code the caller passes in
+//! ([`ThoughtCycle::with_tie_rule`], [`Board::set_tie_rule`]); without one it
+//! is [`lowest_lane`]. It breaks a tie and nothing else: it is not asked when
+//! one thought is ahead or when nobody believes the leaders, and the thought
+//! it picks still needs a verdict that may land. A rule that answers `None`
+//! ([`keep_open`]) sends the tie to the router as `Suspend`, and the mailbox
+//! stays in `Evaluation` until the next step asks again.
 //!
 //! **Landing.** The winner's rows and its `Evaluation -> Commit` move are cast
 //! together, the move on the first row, so one seal carries both. The thoughts
@@ -48,7 +54,9 @@ use lance_graph_planner::persist_sink::{CommitOutcome, CycleFrame, CycleId, Swee
 use lance_graph_supervisor::cycle_driver::{
     apply_sealed_transitions, collect_casts, seal_cycle, CycleError, MailboxFleet, SealRecovery,
 };
-use lance_graph_thought_git::resolve::{certification_rank, decide, expectation_key, Decision};
+use lance_graph_thought_git::resolve::{
+    certification_rank, decide_with, expectation_key, Decision,
+};
 use lance_graph_thought_git::slots::{Eviction, Slot, Stale, LIVE_SLOTS};
 use lance_graph_thought_git::spaces::reads::{Checkout, Head};
 use lance_graph_thought_git::spaces::{Placement, Refusal, TableId, ThoughtTables};
@@ -78,6 +86,27 @@ pub trait Thinking {
         method: &MethodRef,
         predicted: &Checkout<'_, '_>,
     ) -> Option<(CausalEdge64, RevisionVerdict)>;
+}
+
+/// What decides between thoughts whose beliefs are equally strong: given each
+/// of them with its belief, in no promised order, the slot of the one that
+/// wins. `None`, or a slot that was not offered, leaves the tie open.
+///
+/// The beliefs tie on certification and expectation only. They can still
+/// differ in what they are about or in their topology, and a rule may use that.
+pub type TieRule = fn(&[(Slot, CausalEdge64)]) -> Option<Slot>;
+
+/// The default [`TieRule`]: the lowest lane wins. A choice, not evidence.
+#[must_use]
+pub fn lowest_lane(tied: &[(Slot, CausalEdge64)]) -> Option<Slot> {
+    tied.iter().map(|t| t.0).min_by_key(|s| s.index)
+}
+
+/// The [`TieRule`] that breaks no tie: the mailbox rests until something new
+/// is observed.
+#[must_use]
+pub fn keep_open(_: &[(Slot, CausalEdge64)]) -> Option<Slot> {
+    None
 }
 
 /// Why a triggered step did not run.
@@ -122,6 +151,9 @@ pub struct ThoughtCycle<'a> {
     at: KanbanMove,
     /// The W0 row of each cast staged and not yet collected, in cast order.
     rows: VecDeque<u64>,
+    tie: TieRule,
+    /// The slot the tie rule picked in the last evaluation.
+    picked: Option<Slot>,
 }
 
 impl<'a> ThoughtCycle<'a> {
@@ -163,7 +195,24 @@ impl<'a> ThoughtCycle<'a> {
                 exec: ExecTarget::Native,
             },
             rows: VecDeque::new(),
+            tie: lowest_lane,
+            picked: None,
         })
+    }
+
+    /// Decide ties by `rule` instead of [`lowest_lane`].
+    #[must_use]
+    pub fn with_tie_rule(mut self, rule: TieRule) -> Self {
+        self.tie = rule;
+        self
+    }
+
+    /// The thought the last evaluation chose by the [`TieRule`] and not by its
+    /// belief. `None`: there was no tie, or it stayed open. This is kept in
+    /// memory only; the landed rows do not say it.
+    #[must_use]
+    pub fn picked_by_rule(&self) -> Option<Slot> {
+        self.picked
     }
 
     /// The live thoughts.
@@ -258,6 +307,7 @@ impl<'a> ThoughtCycle<'a> {
         writer: &mut BatchWriter<Vec<u8>>,
     ) -> Result<Option<KanbanColumn>, CycleRefusal> {
         let phase = KanbanColumn::Evaluation;
+        self.picked = None;
         let mut standing: Vec<(Slot, CausalEdge64, RevisionVerdict)> = Vec::new();
         for t in std::mem::take(&mut self.live) {
             let predicted = self.tables.checkout(Head::Thought(t.slot))?;
@@ -288,10 +338,27 @@ impl<'a> ThoughtCycle<'a> {
             }
             offers.push((value, value, Some(belief)));
         }
-        let winner = match decide(offers.iter().copied()) {
+        let rank = |b: CausalEdge64| (certification_rank(b), expectation_key(b));
+        let (rule, mut picked) = (self.tie, None);
+        let decision = decide_with(offers.iter().copied(), |values| {
+            let offered = || {
+                let all = offers.iter().zip(&standing);
+                all.filter(|(o, _)| values.contains(&o.0))
+                    .map(|(o, &(slot, belief, _))| (o.0, slot, belief))
+            };
+            let top = offered().map(|(.., b)| rank(b)).max()?;
+            let tied: Vec<(Slot, CausalEdge64)> = offered()
+                .filter(|&(.., b)| rank(b) == top)
+                .map(|(_, slot, b)| (slot, b))
+                .collect();
+            picked = rule(&tied).filter(|p| tied.iter().any(|t| t.0 == *p));
+            offered().find(|o| Some(o.1) == picked).map(|o| o.0)
+        });
+        let winner = match decision {
             Decision::Lands { value, .. } => Some(value),
             Decision::Open => None,
         };
+        self.picked = picked;
         // The verdict belongs to the belief that won, not to the first thought
         // that reads the same. Equal beliefs that judge differently stay open.
         let mut best: Option<((u8, i64), RevisionVerdict)> = None;
@@ -299,7 +366,7 @@ impl<'a> ThoughtCycle<'a> {
             if Some(offer.0) != winner {
                 continue;
             }
-            let rank = (certification_rank(belief), expectation_key(belief));
+            let rank = rank(belief);
             best = match best {
                 Some((top, _)) if rank < top => best,
                 Some((top, held)) if rank == top && held != verdict => Some((top, OPEN)),
@@ -348,6 +415,8 @@ impl<'a> ThoughtCycle<'a> {
             live: self.live,
             at: self.at,
             rows: VecDeque::new(),
+            tie: self.tie,
+            picked: self.picked,
         })
     }
 
@@ -503,6 +572,14 @@ impl<'a, S: WalSink, F: MailboxFleet, T: Thinking> Board<'a, S, F, T> {
     /// The caller's thinking for `mailbox`, to hand it new evidence.
     pub fn thinking_mut(&mut self, mailbox: MailboxId) -> Option<&mut T> {
         self.minds.get_mut(&mailbox).map(|m| &mut m.1)
+    }
+
+    /// Decide the ties of `mailbox` by `rule` from its next evaluation on. A
+    /// mailbox that rests on a tie is evaluated again by the next step.
+    /// `false`: the board does not think for that mailbox.
+    pub fn set_tie_rule(&mut self, mailbox: MailboxId, rule: TieRule) -> bool {
+        let mind = self.minds.get_mut(&mailbox);
+        mind.map(|m| m.0.tie = rule).is_some()
     }
 
     /// The fleet, for reading.
