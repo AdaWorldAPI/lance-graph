@@ -1,0 +1,106 @@
+# XLOG as the reasoning organ of the shared loop: stage plan v1 (D-XHG)
+
+**Status:** PLAN / DOCS ONLY. Starts per card once the named D-XCPU cards are merged; it does not wait for CUDA removal.
+**Which "Holy Grail":** the programme in EXO-584 (ahead-firing `BatchWriter`), EXO-585 and EXO-586 (done), EXO-587 (thin consumer projections). This plan adds what XLOG contributes to it. `normalized-entity-holy-grail-v1` and the English-story work are different things and are not touched.
+**Laws, loop, stop rules, tolerances:** `xlog-cpu-endgame-v1.md` §3–§5 and §7.
+
+## 1. The goal in one paragraph
+
+Facts live once, in the cube. A question states what it needs: one bit, a number up to `k`, a full count, or the reasons. Only that is computed, by folds over the lanes. A change recomputes only what it can reach. Any answer can say why it holds and how strong its evidence is, and a change can be tried before it is made. Consumers read these answers; none of them owns a copy.
+
+| Question | Served by | From |
+|---|---|---|
+| Is it so? | presence | XLOG, Quack |
+| How many, or at least `k`? | grouped count with a limit | D-XCPU-1B, 5C |
+| Only for this customer? | bound group, magic seed | D-XCPU-5A |
+| What changes if I do this? | staged change, two and-nots | D-XCPU-6D, Nucleoid's `suppose`/`diff` |
+| Why? | the body restricted to one answer | D-XHG-1, Nucleoid's `why` |
+| How sure? | evidence stamps over the reasons | D-XHG-2 |
+| What must be redone now? | reach over the rule graph, then touched groups | D-XCPU-6A, 6C |
+
+## 2. Constraints taken over from EXO-584..587
+
+- One Lance write path: `MailboxSoA::cast_on_behalf` → `BatchWriter` (EXO-574). XLOG never writes.
+- No new scheduler, event bus, writer, executor or registry. `MailboxFleet` stays quarantined.
+- No invented class ids. Behaviour is registered at `0xFFFF :: 0xF###`; the `BindStore` is the registry.
+- R2IL checks parity; it does not execute (EXO-325).
+- Evidence as `repo@SHA:path:line`. No merge without the owner's approval.
+
+## 3. What Nucleoid gives us, and what it does not
+
+Read from its source at `9747a7f`; not built or run.
+
+| Its idea | Here | Card | Take it because |
+|---|---|---|---|
+| Structure and value dependencies are separate; stop when nothing changed | presence readers and count readers | D-XCPU-1E | saves a rebuild without a second graph |
+| exists, at least, exactly, all as separate quantifiers | counting limit | D-XCPU-5C | the walk can stop early |
+| Path search from both ends | meet in the middle | D-XCPU-5B | both directions are already lent |
+| `suppose`, then `diff` | staged change and two and-nots | D-XCPU-6D | staging exists |
+| `why` | witnesses for one answer on demand | D-XHG-1 | nothing is stored for it |
+
+**Not taken:** its graph of nodes addressed by strings, one node per object, its own scheduler, and re-walking parents to find dependents. Each would be a second population or a second scheduler (L1, §2). It has no magic sets and no multiplicities, so it settles nothing about either.
+
+## 4. Cards
+
+### D-XHG-0 Contract of an answer
+- **Goal:** one small type a consumer can ask with. `Need { Exists, AtLeast(k), Count, Values(op), Why(limit) }` plus a bound group. Pure data in the crate that owns the executor, no engine type in it.
+- **Gate:** each variant maps to exactly one existing terminal; a table in the doc names it. If a variant needs a new terminal, it is a missing D-XCPU card, not a new engine.
+- **Needs:** D-XCPU-1B, 5C, 6D merged. Do not define the type before its terminals exist.
+
+### D-XHG-1 Why
+- **Steps:** restrict every head variable to the asked answer and emit at most `n` witnesses in the body's order; for a recursive head, one shortest derivation by rounds: keep the round in which a pair first appeared, recomputed for the asked pair, not stored for all.
+- **Oracle:** replay each witness atom against the base relations; each derivation step must be one rule application.
+- **Gate:** a true answer always has a witness; a false one never; a cycle never explains itself by itself.
+- **Disable run:** drop the round order → a self-supporting derivation appears.
+- **Compare with:** `LogicProgram::proof_traces` for the wording users already see.
+
+### D-XHG-2 How sure
+- **Today:** causal folds carry origin stamps; `Origins::any` is the stamp an NAL revision needs, `Origins::every` is not (#2485). The causal session owns that code.
+- **Steps:** (1) reasons from D-XHG-1 that share an origin count once. (2) Truth values combine only over disjoint stamps, by the existing NARS functions. (3) An evidence number never changes whether an XLOG answer is true; it stands beside it.
+- **Gate:** duplicating a source does not raise confidence.
+- **Disable run:** combine without the disjointness test → confidence rises on a duplicated source.
+- **Needs:** agreement with the `ccr-884ab054` session on who adds the call; ask on `P-EXO-10` first.
+
+### D-XHG-3 Weighted mode, named and separate
+- **Goal:** `mults` as an answer a caller asks for: bindings weighted by how often each base row occurs. XLOG's own `count` never uses it (L4).
+- **Steps:** a separate terminal beside 1B that multiplies the per-atom multiplicity at each bound pair; refuse it where a presence plane is an operand, because presence has forgotten the number.
+- **Gate:** equals a scalar bag join; differs from 1B on a fixture with duplicates and equals it without.
+- **Not before a consumer asks.** Codegraph's repeated `CALLS` edges are the likely first; that is EXO-50's call.
+
+### D-XHG-4 Rules as registered behaviour
+- **Today:** the lens `0xF100` declares XLOG words; `xlog-cube` refuses them (`Refusal::Behaviour`). Composition of registered methods works but cost about 140 µs and 2,151 allocations for 128 rows, because no word group is executable (MEASURED, #2477–#2485).
+- **Steps:** (1) an executable word group for one admitted body: bind once, run many. (2) Registration through `BindStore::register`; a second registration of one address is refused.
+- **Gate:** the same 128 rows with no per-row allocation, time in µs; the answer equals the direct body call.
+- **Stop if:** it needs a second registry or a decoder of its own.
+
+### D-XHG-5 One relation, lent
+- **Needs:** D-XCPU-1F.
+- **Goal:** XLOG rules run over a relation another owner lends (`RelationSource`), first over the test source in dt64, then over Codegraph when EXO-50 says its lender is ready.
+- **Gate:** no copy of rows (allocation test); retiring an edge in the owner is seen at the next generation, and a stale view is refused.
+
+### D-XHG-6 A change triggers exactly what it reaches
+- **Goal:** EXO-584's ahead-firing writer learns from XLOG **which** heads a published version can affect. XLOG answers a question; the flow decides and writes.
+- **Steps:** a function `(plan, changed relations, changed groups) → affected heads and groups`, from D-XCPU-6A and 6C. No subscription, no loop, no state.
+- **Gate:** against full recomputation: no affected head is missed; the number of falsely named ones is printed.
+- **Disable run:** ignore reads through negation → a missed head turns the test red.
+
+### D-XHG-7 First whole loop
+- **Goal:** one real question, end to end, over published data: read a version, ask, preview a change, let the flow write it, see only the reached part recomputed, ask why.
+- **Consumer:** chosen by the owner from EXO-587's list. Public repositories only; nothing about a private consumer enters this one.
+- **Gate:** the answer after the write equals the preview; the answer after a restart from Lance equals the answer before; every number in the report comes from the run.
+- **Done with this stage means this card is done.** Before it, nobody calls it the Holy Grail.
+
+## 5. Order
+
+`0 → 1 → 2`, `4`, `5` and `6` are independent of each other. `7` needs 0, 1, 6 and EXO-584. `3` waits for a caller.
+
+## 6. Signs that an agent has strayed
+
+- A new struct holds rows that the cube already holds.
+- A type is called `Engine`, `Scheduler`, `Bus`, `Store` or `Registry`.
+- An answer is assembled by looping over rows outside a `materialize_*` function.
+- A test compares two calls of the same function.
+- A plan grows a second plan. Correct this file instead.
+- Work continues on a card whose "today" line is no longer true.
+
+Any of these: stop, revert to the last card boundary, and post what happened on `P-EXO-10`.
