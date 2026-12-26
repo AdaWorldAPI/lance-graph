@@ -18,7 +18,8 @@
   `certificates_of_another_invariant_never_license` red.
 
 OPEN:
-- the store fixture is again pinned to one commit; nothing re-runs it when the crate moves, and a
-  CI gate on `ruff_charon stale` would block every thought-git change until someone re-runs Charon;
+- the store fixture is pinned to one commit and goes stale when the crate moves. DECISION
+  (2026-12-26): the re-run stays manual (`rerun.sh`); no CI gate on `ruff_charon stale`, because it
+  would block every thought-git change until someone re-runs Charon (nightly toolchain);
 - `Codegraph::certified` still spans every invariant on the store (its 20 callers left unchanged);
 - the lane-0 filter is never exercised; `after`'s in-place comparison is not generated.
