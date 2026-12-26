@@ -11,9 +11,9 @@ use lance_graph_dt64::dr::PairDir;
 use ndarray::simd::U64x4;
 
 /// Words per row: one tile, as the bodies read it.
-const ROW_WORDS: usize = 4;
+pub(super) const ROW_WORDS: usize = 4;
 /// Rows per direction.
-const ROWS: usize = ROW_WORDS * 64;
+pub(super) const ROWS: usize = ROW_WORDS * 64;
 /// Words of one direction of one plane.
 const SIDE: usize = ROWS * ROW_WORDS;
 
@@ -154,18 +154,26 @@ impl CountPlanes {
 }
 
 /// `m` at the row width; a set stored before the map grew is shorter.
-fn row_of(m: &[u64]) -> U64x4 {
+pub(super) fn row_of(m: &[u64]) -> U64x4 {
     let mut a = [0u64; ROW_WORDS];
     a[..m.len()].copy_from_slice(m);
     U64x4::from_array(a)
 }
 
-/// Add to `out[p]` the rows at `p` whose other end is in `mask`, for one
-/// plane of weight `2^bit`.
-pub(super) fn add_masked(out: &mut [i64], rows: &[u64], bit: usize, mask: &[u64]) {
-    let mask = row_of(mask);
-    for (c, row) in out.iter_mut().zip(rows.as_chunks::<ROW_WORDS>().0) {
-        let hits = (U64x4::from_array(*row) & mask).popcnt().reduce_sum();
+/// Add to `out[p]` the rows at `p` whose other end is in `mask_at(p)`, for
+/// one plane of weight `2^bit`.
+pub(super) fn add_masked(
+    out: &mut [i64],
+    rows: &[u64],
+    bit: usize,
+    mask_at: impl Fn(usize) -> U64x4,
+) {
+    for (p, (c, row)) in out
+        .iter_mut()
+        .zip(rows.as_chunks::<ROW_WORDS>().0)
+        .enumerate()
+    {
+        let hits = (U64x4::from_array(*row) & mask_at(p)).popcnt().reduce_sum();
         *c += (hits << bit) as i64;
     }
 }

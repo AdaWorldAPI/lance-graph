@@ -63,7 +63,7 @@ use lance_graph_mask_risc::{LaneRef, Out};
 use lance_graph_quack::{Agg, Cmp, Col, Filter, GroupAddr, GroupAgg, Mask, Query};
 use ndarray::simd::{checked_binary_i64, mask_and, mask_andnot, mask_any, mask_or_assign, I64Op};
 
-use counts::{add_masked, add_row, CountPlanes};
+use counts::{add_masked, add_row, row_of, CountPlanes};
 
 use crate::wide::{self, DeltaLog, WideRefusal, WideRows, WideStats, BLOCK_POSITIONS};
 use crate::{all_live, check_bag_count_shape, run_lanes, BoundRefusal, NativeRefusal, Word};
@@ -650,6 +650,9 @@ pub struct Cube {
     /// restricted read, then changed and dropped with `planes`. One tile
     /// only.
     counts: Vec<OnceCell<CountPlanes>>,
+    /// Per relation, whether a retire read the rows since its plane was last
+    /// read; see [`Cube::change`].
+    rows_read: Vec<Cell<bool>>,
     nodes: Vec<Node>,
     /// One-column sets ([`Cube::add_set`]): one bit per local position of
     /// the shared map, placed under the cube's frame like a relation's lanes.
@@ -688,6 +691,7 @@ impl Cube {
             effective: empty_effective(rels.len()),
             planes: empty_planes(rels.len()),
             counts: empty_counts(rels.len()),
+            rows_read: vec![Cell::new(false); rels.len()],
             rels,
             nodes: Vec::new(),
             sets: Vec::new(),
@@ -741,6 +745,7 @@ impl Cube {
             effective: empty_effective(rels.len()),
             planes: empty_planes(rels.len()),
             counts: empty_counts(rels.len()),
+            rows_read: vec![Cell::new(false); rels.len()],
             rels,
             nodes: Vec::new(),
             sets: Vec::new(),
@@ -768,6 +773,7 @@ impl Cube {
         self.base_gen.push(0);
         self.effective.push(OnceCell::new());
         self.planes.push(OnceCell::new());
+        self.rows_read.push(Cell::new(false));
         self.counts.push(OnceCell::new());
         let mut s = self.stats.get();
         s.relations_added += 1;
@@ -1262,6 +1268,9 @@ impl Cube {
             .planes
             .get(rel as usize)
             .ok_or(CubeRefusal::UnknownRel(rel))?;
+        if let Some(read) = self.rows_read.get(rel as usize) {
+            read.set(false);
+        }
         // A changed relation keeps its plane current in place, so its lanes
         // are not folded to read one that exists.
         if let Some(plane) = cell.get() {
@@ -1440,14 +1449,8 @@ impl Cube {
     ///   over the relation's multiplicities `M`, kept as bit planes: an AND
     ///   and a popcount per plane, so a pair held twice counts twice.
     fn degrees_into(&self, side: Side, join_col: u8, out: &mut [i64]) -> Result<(), CubeRefusal> {
-        let free = 1 - join_col as usize;
-        let masks = self.only_masks(side)?;
-        let s_join = masks[join_col as usize];
-        // A changed relation has no lanes until they are folded again; its
-        // planes are current. A tiled cube holds no counts.
-        let planes = !self.tiled && !self.log(side.rel)?.is_empty();
-        let s_free = masks[free].or(planes.then_some(&EVERY[..]));
-        let Some(s_free) = s_free else {
+        let s_join = self.only_masks(side)?[join_col as usize];
+        let Some(s_free) = self.free_mask(side, join_col)? else {
             self.program_degrees_into(side, join_col, None, out)?;
             if let Some(m) = s_join {
                 keep_at(m, out);
@@ -1455,6 +1458,17 @@ impl Cube {
             return Ok(());
         };
         self.restricted_degrees_into(side, join_col, s_join, s_free, out)
+    }
+
+    /// The free positions a side's counts are taken over, when they are read
+    /// off the count planes: its set on the free column, or every position of
+    /// a changed relation, which has no lanes until they are folded again
+    /// while its planes are current. `None` leaves the count to the rows'
+    /// program, as on a tiled cube, which holds no counts.
+    fn free_mask(&self, side: Side, join_col: u8) -> Result<Option<&[u64]>, CubeRefusal> {
+        let set = self.only_masks(side)?[1 - usize::from(join_col)];
+        let changed = !self.tiled && !self.log(side.rel)?.is_empty();
+        Ok(set.or(changed.then_some(&EVERY[..])))
     }
 
     /// The free-column form of [`Cube::degrees_into`].
@@ -1488,8 +1502,9 @@ impl Cube {
                 }
             }
             _ => {
+                let s_free = row_of(s_free);
                 for (i, p) in counts.planes(rows(at_join)?, at_join).enumerate() {
-                    add_masked(out, p, i, s_free);
+                    add_masked(out, p, i, |_| s_free);
                 }
             }
         }
@@ -2010,26 +2025,40 @@ impl Cube {
     /// built of the relation up to date with it: the pair's own bit in the
     /// presence plane and its own count, at its own address. The effective
     /// lanes are dropped, being ordered rows. What is not built stays
-    /// unbuilt.
+    /// unbuilt, except that retiring a present pair needs its count: the
+    /// counts are then built, once, so a batch of retires reads the rows one
+    /// time. A tiled cube holds no counts: a first retire reads the pair's
+    /// rows, and a second one before the plane is read again drops the plane,
+    /// which that read then builds, so a batch costs one build here too.
     fn change(&mut self, rel: RelId, op: EdgeOp, x: u32, y: u32) {
         let i = rel as usize;
         // How often the pair occurs now; asked only if the plane is built,
-        // and read off the log before this operation joins it.
-        let before = match self.planes.get(i).and_then(OnceCell::get) {
-            None => None,
-            Some(plane) => {
+        // and before this operation joins the log.
+        let before = self
+            .planes
+            .get(i)
+            .and_then(OnceCell::get)
+            .and_then(|plane| {
                 let there = plane
                     .contains(&self.frame, x as usize, y as usize)
                     .unwrap_or(false);
-                Some(match self.counts.get(i).and_then(OnceCell::get) {
-                    _ if !there => 0,
-                    Some(counts) => counts.at(x, y),
+                if !there {
+                    return Some(0);
+                }
+                let counted = self.counts.get(i).and_then(OnceCell::get);
+                match (counted, op) {
+                    (Some(counts), _) => Some(counts.at(x, y)),
                     // An add needs to know only that the pair is there.
-                    None if op == EdgeOp::Add => 1,
-                    None => self.occurrences(rel, x, y),
-                })
-            }
-        };
+                    (None, EdgeOp::Add) => Some(1),
+                    (None, EdgeOp::Retire) if !self.tiled => {
+                        self.counts(rel).ok().map(|c| c.at(x, y))
+                    }
+                    (None, EdgeOp::Retire) => {
+                        let again = self.rows_read.get(i).is_none_or(|r| r.replace(true));
+                        (!again).then(|| self.occurrences(rel, x, y))
+                    }
+                }
+            });
         if let Some(l) = self.logs.get_mut(i) {
             match op {
                 EdgeOp::Add => l.add(x, y),
@@ -2040,6 +2069,10 @@ impl Cube {
             c.take();
         }
         let Some(before) = before else {
+            // Not built, or not to be kept up without a count.
+            if let Some(plane) = self.planes.get_mut(i) {
+                plane.take();
+            }
             return;
         };
         let counts = self.counts.get_mut(i).and_then(OnceCell::get_mut);
@@ -2637,7 +2670,6 @@ fn side_positions<'a>(
         .filter(move |&i| bound.is_none_or(|v| v == Some(f[i])))
 }
 
-/// Bit `x` of a mask; a position past its words reads as 0.
 /// Every position of one tile.
 const EVERY: [u64; BLOCK_POSITIONS / 64] = [u64::MAX; BLOCK_POSITIONS / 64];
 
@@ -2660,6 +2692,7 @@ fn keep_at(m: &[u64], counts: &mut [i64]) {
     }
 }
 
+/// Bit `x` of a mask; a position past its words reads as 0.
 fn has_bit(m: &[u64], x: usize) -> bool {
     m.get(x / 64).is_some_and(|w| w >> (x % 64) & 1 == 1)
 }

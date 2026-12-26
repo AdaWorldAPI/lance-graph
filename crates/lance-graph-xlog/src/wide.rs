@@ -480,7 +480,12 @@ impl DeltaLog {
 /// edges in index order. The coordinates are placed digit by digit, eight
 /// bits at a time, over as many digits as the largest one has; no two are
 /// compared.
+///
+/// # Panics
+///
+/// At `2^32` rows or more, which an order of `u32` cannot name.
 fn by_position(len: usize, at: impl Fn(u32) -> (u32, u32)) -> Vec<u32> {
+    assert!(u32::try_from(len).is_ok(), "{len} rows in one relation");
     let mut order: Vec<u32> = (0..len as u32).collect();
     let mut placed = vec![0u32; len];
     let (src, dst) = order.iter().fold((0, 0), |m, &i| {
