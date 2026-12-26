@@ -232,26 +232,30 @@ fn p2_negative_control_without_the_second_round() {
 }
 
 #[test]
-fn p2_census_classification_is_unchanged() {
+fn p2_is_refused_by_the_variable_limit() {
+    // `support_2` binds eleven variables: seven named ones and four rows. It is
+    // refused once there are rows to join, and its readers with it.
     let rec = reconcile(P2, &DEFAULT_SEEDS);
-    let mut got: Vec<(String, Rung, String)> = rec
+    let mut got: Vec<(&str, Rung)> = rec
         .rules
         .iter()
-        .map(|r| (r.head.clone(), r.rung, r.reason.clone()))
+        .map(|r| (r.head.as_str(), r.rung))
         .collect();
     got.sort();
-    let mut want: Vec<(String, Rung, String)> = [
-        ("support_2", "join key outside its input"),
-        ("usable", "join key outside its input"),
-        ("usable", "join key outside its input"),
-        ("__xlog_query_0", "reads refused relation `support_2`"),
-        ("__xlog_query_1", "reads refused relation `usable`"),
-    ]
-    .iter()
-    .map(|(h, w)| (h.to_string(), Rung::Refused, w.to_string()))
-    .collect();
-    want.sort();
-    assert_eq!(got, want);
+    assert_eq!(
+        got,
+        [
+            "__xlog_query_0",
+            "__xlog_query_1",
+            "support_2",
+            "usable",
+            "usable"
+        ]
+        .map(|h| (h, Rung::RefusedOnData))
+    );
+    for r in rec.rules.iter().filter(|r| !r.head.starts_with("__")) {
+        assert!(r.reason.ends_with("variable limit"), "{r:?}");
+    }
 }
 
 // ---- 3. xlog@656def9 crates/xlog-integration/tests/test_sort_labels.rs, literal 0

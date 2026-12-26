@@ -19,13 +19,13 @@ description = "Reconciles XLOG's compiled rules on lance-graph's cube against XL
 [workspace]
 
 # Pinned by rev: the committed census is named after the xlog tree it was
-# taken over (`9fa7649` = xlog#26, one-column and zero-column heads). A
+# taken over (`01ccb42` = xlog#27, joins over wide relations). A
 # branch dependency would let the input move under a fixed file name.
 [dependencies]
-xlog-cube = { git = "https://github.com/AdaWorldAPI/xlog", rev = "9fa7649c3ee100fedc65ec50bbead3d06fcc03fd" }
-xlog-logic = { git = "https://github.com/AdaWorldAPI/xlog", rev = "9fa7649c3ee100fedc65ec50bbead3d06fcc03fd" }
-xlog-ir = { git = "https://github.com/AdaWorldAPI/xlog", rev = "9fa7649c3ee100fedc65ec50bbead3d06fcc03fd" }
-xlog-core = { git = "https://github.com/AdaWorldAPI/xlog", rev = "9fa7649c3ee100fedc65ec50bbead3d06fcc03fd" }
+xlog-cube = { git = "https://github.com/AdaWorldAPI/xlog", rev = "01ccb420417b1dcace263d9640570898ba298431" }
+xlog-logic = { git = "https://github.com/AdaWorldAPI/xlog", rev = "01ccb420417b1dcace263d9640570898ba298431" }
+xlog-ir = { git = "https://github.com/AdaWorldAPI/xlog", rev = "01ccb420417b1dcace263d9640570898ba298431" }
+xlog-core = { git = "https://github.com/AdaWorldAPI/xlog", rev = "01ccb420417b1dcace263d9640570898ba298431" }
 # Independent Datalog comparator (D-XLOG-KNOWLEDGE-G1), test-side only; the AdaWorldAPI fork, per the fork-first rule.
 datafrog = { git = "https://github.com/AdaWorldAPI/datafrog", rev = "edd7cfc0f5ad3b93ce5bbe6a17848db9376b13c0" }
 

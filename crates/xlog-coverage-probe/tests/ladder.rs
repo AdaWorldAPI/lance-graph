@@ -122,17 +122,33 @@ fn a_literal_that_does_not_compile_is_observed() {
     assert!(!rec.program_reason.contains('\n'), "first line only");
 }
 
+/// A ternary base is handed to the cube, so a rule joining it is judged over
+/// non-empty rows.
 #[test]
-fn a_ternary_base_relation_reaches_no_agreement() {
+fn a_ternary_base_relation_is_judged_over_rows() {
     let rec = reconcile("q(X,Z) :- t(X,Y,Z), r(Z,W).", &DEFAULT_SEEDS);
-    assert!(
-        rec.rules.iter().all(|r| r.rung != Rung::OracleAgrees),
-        "{rec:?}"
-    );
-    assert!(
-        rec.rules.iter().any(|r| !r.reason.is_empty()),
-        "a rule with a reason is expected: {rec:?}"
-    );
+    assert_eq!(rec.rules.len(), 1, "{rec:?}");
+    assert_eq!(rec.rules[0].rung, Rung::OracleAgrees, "{rec:?}");
+    assert!(rec.rules[0].nonempty_seeds > 2, "{rec:?}");
+}
+
+/// A fact the cube has no id for (a negative number) never reaches it, so its
+/// empty answer is not judged: neither an agreement nor a disagreement, at
+/// any width, for a base or a derived relation.
+#[test]
+fn a_fact_the_cube_cannot_hold_leaves_its_readers_unverified() {
+    for src in [
+        "q(X,Z) :- t(X,Y,Z). t(-1, 2, 3).",
+        "q(X) :- u(X). u(-1).",
+        "q(X,Y) :- e(X,Y). e(-1, 2).",
+        "pred e(i64, i64). pred d(i64, i64). pred q(i64, i64). \
+         q(X,Y) :- d(X,Y). d(X,Y) :- e(X,Y). d(-1, 2).",
+    ] {
+        let rec = reconcile(src, &DEFAULT_SEEDS);
+        let q = rec.rules.iter().find(|r| r.head == "q").expect("q");
+        assert_eq!(q.rung, Rung::LoweredUnverified, "{src}: {q:?}");
+        assert!(q.reason.contains("no id for a fact"), "{q:?}");
+    }
 }
 
 #[test]
@@ -239,12 +255,11 @@ fn a_ternary_recursive_scc_is_judged_over_data() {
     }
 }
 
-/// A ternary base relation makes only the rules that read it unjudgeable;
-/// a rule of the same program over binary bases gets a verdict (shape of
-/// real_world_tests.rs `role_perm`, where `has_role` never reads it).
+/// A base the cube cannot hold makes only the rules that read it
+/// unjudgeable; a rule of the same program over other bases gets a verdict.
 #[test]
-fn a_rule_that_does_not_read_a_ternary_base_is_judged() {
-    let src = "t(1, 2, 3). e(1, 2). e(2, 3). p(X,Z) :- e(X,Y), e(Y,Z). q(X,Z) :- t(X,Y,Z).";
+fn a_rule_that_does_not_read_an_unheld_base_is_judged() {
+    let src = "t(-1, 2, 3). e(1, 2). e(2, 3). p(X,Z) :- e(X,Y), e(Y,Z). q(X,Z) :- t(X,Y,Z).";
     let rec = reconcile(src, &DEFAULT_SEEDS);
     let p = rec.rules.iter().find(|r| r.head == "p").expect("p");
     assert_eq!(p.rung, Rung::OracleAgrees, "{rec:?}");
@@ -349,12 +364,15 @@ fn a_rule_outside_both_evaluators_has_no_reference_agreement() {
     assert!(!q.reference_reason.is_empty(), "{q:?}");
 }
 
-/// A base relation with no stated facts and no generated rows gives both
-/// evaluators an empty input: they agree, and the count of non-empty seeds
+/// Stated facts that never join give both evaluators an empty answer: they
+/// agree, and the count of non-empty seeds
 /// says so (0), so the census can report it as an empty agreement.
 #[test]
 fn an_empty_reference_agreement_is_counted_as_empty() {
-    let rec = reconcile("q(X,Z) :- t(X,Y,Z), r(Z,W).", &DEFAULT_SEEDS);
+    let rec = reconcile(
+        "r(1, 2). s(5, 6). q(X,Z) :- r(X,Y), s(Y,Z).",
+        &DEFAULT_SEEDS,
+    );
     let q = rec.rules.iter().find(|r| r.head == "q").expect("head q");
     assert_eq!(q.reference, "agree", "{q:?}");
     assert_eq!(q.reference_nonempty, 0, "{q:?}");
