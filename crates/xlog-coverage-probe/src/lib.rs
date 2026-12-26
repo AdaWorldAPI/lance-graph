@@ -247,6 +247,10 @@ enum BaseRows {
     /// No column: a truth, handed to the cube with `put_truth`. True when
     /// the program states it, otherwise `None` (either truth, per seed).
     Nullary(Option<bool>),
+    /// More than two columns, `u32`: handed to the cube with `put_rows`. Its
+    /// width, and the program's facts when it states any, otherwise `None`
+    /// (random rows per seed).
+    Wide(usize, Option<Vec<Vec<u32>>>),
     /// Any other arity or type: the cube cannot hold it, so it never gets
     /// rows and refuses every rule that reads it. The naive oracle gets the
     /// stated integer facts (none stated is the empty relation), or the
@@ -275,6 +279,10 @@ type SuppliedSets = Vec<(String, Vec<u32>)>;
 
 /// The zero-column relations handed to the cube as truths.
 type SuppliedTruths = Vec<(String, bool)>;
+
+/// The relations of more than two columns handed to the cube, with their
+/// width.
+type SuppliedWide = Vec<(String, usize, Vec<Vec<u32>>)>;
 
 fn first_line(s: &str) -> String {
     s.lines().next().unwrap_or("").to_string()
@@ -557,8 +565,26 @@ fn oracle_stage(
         Ok(p) => p,
         Err(e) => return all(format!("ast parse failed: {}", first_line(&e.to_string()))),
     };
-    let base = base_relations(&program);
-    let op = oracle_program(&program);
+    let mut base = base_relations(&program);
+    let mut op = oracle_program(&program);
+    // The cube is never given these facts, so its answer over their relation
+    // is no answer: the heads reading it are unavailable, not disagreements.
+    let unheld = |name: &str| Err(format!("the cube holds no id for a fact of {name}"));
+    for (name, rows) in &mut base {
+        if let BaseRows::Other(facts) = rows {
+            if facts.as_ref().is_ok_and(|f| !f.is_empty()) {
+                *facts = unheld(name);
+            }
+        }
+    }
+    for (name, facts) in &mut op.derived_facts {
+        if facts
+            .as_ref()
+            .is_ok_and(|f| f.iter().any(|row| ids_of(row).is_none()))
+        {
+            *facts = unheld(name);
+        }
+    }
 
     let pool = value_pool(&program);
     let mut merged: BTreeMap<String, Verdicts> = BTreeMap::new();
@@ -699,7 +725,7 @@ fn first_three(rows: &[Vec<i128>]) -> &[Vec<i128>] {
 /// whose every use and stated fact has arity 2, with ground facts that fit
 /// `u32`, is [`BaseRows::Binary`]; a one-column one under the same
 /// conditions is [`BaseRows::Unary`], one with no column
-/// [`BaseRows::Nullary`]; any other is [`BaseRows::Other`] and affects only
+/// [`BaseRows::Nullary`], a wider one [`BaseRows::Wide`]; any other is [`BaseRows::Other`] and affects only
 /// the rules that read it.
 fn base_relations(program: &Program) -> Vec<BaseSpec> {
     let derived: BTreeSet<&str> = program
@@ -764,6 +790,19 @@ fn base_relations(program: &Program) -> Vec<BaseSpec> {
             let truth = stated.map(|_| true);
             out.push(((*name).to_string(), BaseRows::Nullary(truth)));
             continue;
+        }
+        if let (1, Some(&k @ 3..)) = (used.len(), used.first()) {
+            let facts = stated.map(|atoms| {
+                integer_rows(atoms)?
+                    .iter()
+                    .map(|row| ids_of(row).filter(|r| r.len() == k))
+                    .collect::<Option<Vec<_>>>()
+            });
+            // `None`: some stated fact is no row of `k` ids.
+            if facts != Some(None) {
+                out.push(((*name).to_string(), BaseRows::Wide(k, facts.flatten())));
+                continue;
+            }
         }
         let rows = match (binary_rows(), unary_rows()) {
             (Some(rows), _) => BaseRows::Binary(rows),
@@ -987,6 +1026,54 @@ fn rows_unary(name: &str, facts: &Option<Vec<u32>>, seed: u64, pool: &[u32]) -> 
     rows
 }
 
+/// A row as ids, when every value is one.
+fn ids_of(row: &[i128]) -> Option<Vec<u32>> {
+    row.iter().map(|&v| u32::try_from(v).ok()).collect()
+}
+
+/// The rows of one wide base predicate for one seed, drawn as [`rows_for`]
+/// draws pairs: the program's facts when it states any, every row over `0..3`
+/// for [`DENSE_SEED`] and over `0..2` for [`DENSE_SMALL_SEED`], otherwise
+/// 1..=12 rows from `pool`. Sorted, deduplicated.
+fn rows_wide(
+    name: &str,
+    k: usize,
+    facts: &Option<Vec<Vec<u32>>>,
+    seed: u64,
+    pool: &[u32],
+) -> Vec<Vec<u32>> {
+    let every = |n: u32| {
+        (0..n.pow(k as u32))
+            .map(|i| (0..k as u32).map(|c| i / n.pow(c) % n).collect())
+            .collect()
+    };
+    let mut rows: Vec<Vec<u32>> = match facts {
+        Some(f) => f.clone(),
+        None if seed == DENSE_SEED => every(3),
+        None if seed == DENSE_SMALL_SEED => every(2),
+        None => {
+            let mut s = (seed ^ fnv1a64(name)).max(1);
+            let mut next = move || {
+                s ^= s << 13;
+                s ^= s >> 7;
+                s ^= s << 17;
+                s
+            };
+            let len = 1 + (next() % 12) as usize;
+            (0..len)
+                .map(|_| {
+                    (0..k)
+                        .map(|_| pool[(next() % pool.len() as u64) as usize])
+                        .collect()
+                })
+                .collect()
+        }
+    };
+    rows.sort_unstable();
+    rows.dedup();
+    rows
+}
+
 /// The truth of one zero-column base predicate for one seed: what the program
 /// states, true for [`DENSE_SEED`], false for [`DENSE_SMALL_SEED`] (so both
 /// truths are always tried), otherwise one bit of the seeded name.
@@ -1005,13 +1092,15 @@ fn truth_for(name: &str, stated: Option<bool>, seed: u64) -> bool {
 /// predicates; `supplied` is what the cube gets: the binary bases and the
 /// binary `u32` facts of derived predicates, as a host would put them;
 /// `sets` is the same for one-column `u32` relations (`put_set`), `truths`
-/// for zero-column ones (`put_truth`).
+/// for zero-column ones (`put_truth`), `wide` for those of more than two
+/// columns (`put_rows`).
 struct Seeded {
     store: RefRelationStore,
     naive: BTreeMap<String, naive::Relation>,
     supplied: Supplied,
     sets: SuppliedSets,
     truths: SuppliedTruths,
+    wide: SuppliedWide,
 }
 
 fn seed_relations(base: &[BaseSpec], op: &OracleProgram, seed: u64, pool: &[u32]) -> Seeded {
@@ -1020,6 +1109,7 @@ fn seed_relations(base: &[BaseSpec], op: &OracleProgram, seed: u64, pool: &[u32]
     let mut supplied = Vec::with_capacity(base.len());
     let mut sets: SuppliedSets = Vec::new();
     let mut truths: SuppliedTruths = Vec::new();
+    let mut wide: SuppliedWide = Vec::new();
     for (name, rows) in base {
         match rows {
             BaseRows::Binary(facts) => {
@@ -1055,6 +1145,16 @@ fn seed_relations(base: &[BaseSpec], op: &OracleProgram, seed: u64, pool: &[u32]
                 naive.insert(name.clone(), holds.then(Vec::new).into_iter().collect());
                 truths.push((name.clone(), holds));
             }
+            BaseRows::Wide(k, facts) => {
+                let rows = rows_wide(name, *k, facts, seed, pool);
+                naive.insert(
+                    name.clone(),
+                    rows.iter()
+                        .map(|r| r.iter().map(|&x| i128::from(x)).collect())
+                        .collect(),
+                );
+                wide.push((name.clone(), *k, rows));
+            }
             BaseRows::Other(Ok(rows)) => {
                 naive.insert(name.clone(), rows.iter().cloned().collect());
             }
@@ -1087,6 +1187,12 @@ fn seed_relations(base: &[BaseSpec], op: &OracleProgram, seed: u64, pool: &[u32]
         if !rows.is_empty() && rows.iter().all(Vec::is_empty) {
             truths.push((name.clone(), true));
         }
+        let k = rows.first().map_or(0, Vec::len);
+        if k > 2 {
+            if let Some(rows) = rows.iter().map(|r| ids_of(r)).collect::<Option<Vec<_>>>() {
+                wide.push((name.clone(), k, rows));
+            }
+        }
     }
     Seeded {
         store,
@@ -1094,6 +1200,7 @@ fn seed_relations(base: &[BaseSpec], op: &OracleProgram, seed: u64, pool: &[u32]
         supplied,
         sets,
         truths,
+        wide,
     }
 }
 
@@ -1115,6 +1222,10 @@ fn run_cube(
     }
     for (name, holds) in &seeded.truths {
         ex.put_truth(name, *holds);
+    }
+    for (name, k, rows) in &seeded.wide {
+        let rows: Vec<&[u32]> = rows.iter().map(Vec::as_slice).collect();
+        ex.put_rows(name, *k, &rows);
     }
     let report = ex.execute_plan(plan).map_err(|e| format!("{e:?}"))?;
     Ok((ex, report))
@@ -1617,8 +1728,8 @@ mod tests {
         let ternary = parse_program("q(X,Z) :- t(X,Y,Z), r(Z,W).").unwrap();
         let base = base_relations(&ternary);
         assert!(
-            matches!(&base[..], [(r, BaseRows::Binary(None)), (t, BaseRows::Other(Ok(rows)))]
-                if r == "r" && t == "t" && rows.is_empty()),
+            matches!(&base[..], [(r, BaseRows::Binary(None)), (t, BaseRows::Wide(3, None))]
+                if r == "r" && t == "t"),
             "{base:?}"
         );
         let words = parse_program("q(X,Z) :- r(X,Y), s(Y,Z). r(\"a\", 1).").unwrap();
@@ -1637,9 +1748,20 @@ mod tests {
         let n_ary = parse_program("q(X) :- t(X,1,2). t(5, 1, 2).").unwrap();
         let base = base_relations(&n_ary);
         assert!(
-            matches!(&base[..], [(t, BaseRows::Other(Ok(rows)))] if t == "t" && rows == &vec![vec![5, 1, 2]]),
+            matches!(&base[..], [(t, BaseRows::Wide(3, Some(rows)))] if t == "t" && rows == &vec![vec![5, 1, 2]]),
             "{base:?}"
         );
+        // Silence: a value that is no id, and one name used at two widths.
+        for src in [
+            "q(X) :- t(X,1,2). t(-5, 1, 2).",
+            "q(X) :- t(X,1,2), t(X,1,2,3).",
+        ] {
+            let base = base_relations(&parse_program(src).unwrap());
+            assert!(
+                matches!(&base[..], [(t, BaseRows::Other(Ok(_)))] if t == "t"),
+                "{base:?}"
+            );
+        }
     }
 
     /// A zero-column base is a truth, and an unstated one takes both truths

@@ -144,7 +144,21 @@ no rule (empty head; rung `observed` or `compiled`). Columns: file, literal
 index, head, rung, host_loop, oracle, xlog_ref, nonempty_seeds, reason,
 datafrog, datafrog_reason, reference, reference_nonempty, reference_reason,
 route (empty, `set` or `reach`).
-The census is committed as `census-9fa7649.tsv` (2026-12-26). It was taken at XLOG
+The census is committed as `census-01ccb42.tsv` (2026-12-26). It was taken at XLOG
+`01ccb42` (xlog#27: a body may join and filter relations of more than two columns). The probe now
+hands such a base to the cube with `put_rows`: the program's facts, or random rows per seed.
+Against `census-9fa7649.tsv` (below, now in git history) four refused rules now agree with the
+oracle and with Datafrog, non-empty on all 8 seeds: `local_order`, and in `test_sort_labels.rs`
+`usable`, `support_1` and `__xlog_query_0`. Totals: 243 rules, 180 oracle-agrees, 57 refused, 5
+refused-on-data, 1 lowered-unverified, 0 oracle-disagrees.
+- The five refused-on-data rules (`test_recursive_setop_profile.rs`) were refused before; they now
+  get rows, and `support_2` then needs eleven body variables, past the cube's eight.
+- `__xlog_query_0` of `test_ground_term_encoding.rs` reads facts no `u32` id holds. The cube is not
+  given them, so its answer is not judged.
+- A fact the cube has no id for now leaves its readers unverified at every width. It used to count
+  the cube's empty answer as a disagreement; no corpus program had one.
+
+The previous census, `census-9fa7649.tsv` (2026-12-26). It was taken at XLOG
 `9fa7649` (xlog#26: a one-column head may have any admitted body, and a zero-column relation is
 one truth). A zero-column base is now handed to the cube with `put_truth`, and an unstated one is
 true on some seeds and false on others. Against `census-2bcb918.tsv` (below, now in git history)

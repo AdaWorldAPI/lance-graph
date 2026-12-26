@@ -25,10 +25,11 @@ index row, (3) no duplicate entry id. Checks 1 and 2 are deliberately
 opposite directions; the stranding this convention prevents shows up in
 exactly one of them, never both.
 
-842 entries, 2026-08-06 .. 2026-12-26.
+844 entries, 2026-08-06 .. 2026-12-26.
 
 | date | entry id | finding | file |
 |---|---|---|---|
+| 2026-12-26 | `xlog-wide-atoms` |  | [2026-12-26-xlog-wide-atoms.md](2026-12-26-xlog-wide-atoms.md) |
 | 2026-12-26 | `xlog-one-and-zero-column-heads` |  | [2026-12-26-xlog-one-and-zero-column-heads.md](2026-12-26-xlog-one-and-zero-column-heads.md) |
 | 2026-12-26 | `xlog-cube-late-bind-lost-on-commit` |  | [2026-12-26-xlog-cube-late-bind-lost-on-commit.md](2026-12-26-xlog-cube-late-bind-lost-on-commit.md) |
 | 2026-12-26 | `D-CAUSE-3` |  | [2026-12-26-where-to-start-looking-for-a-mistake.md](2026-12-26-where-to-start-looking-for-a-mistake.md) |
