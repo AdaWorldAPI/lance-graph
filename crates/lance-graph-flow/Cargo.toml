@@ -23,6 +23,9 @@ lance-graph-thought-git = { path = "../lance-graph-thought-git", default-feature
 lance-graph-planner = { path = "../lance-graph-planner", optional = true }
 lance-graph-supervisor = { path = "../lance-graph-supervisor", optional = true, features = ["cycle-driver"] }
 causal-edge = { path = "../causal-edge", optional = true }
+# `lance` only: the Lance store the landings go to, read back at start and after
+# a landing that is not the board's own.
+lance-graph = { path = "../lance-graph", optional = true, default-features = false, features = ["planner", "ndarray-hpc"] }
 # The AdaWorldAPI fork, as rs-graph-llm uses it (package `rig-core`, lib
 # `rig_core`, imported as `rig`). Cold transport only: nothing it returns
 # crosses the boundary except the text `parse_candidate` reads.
@@ -37,6 +40,7 @@ schemars = { version = "1", optional = true }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt"] }
+tempfile = "3"
 # P3 only: a real bag. The lab's 64-store network owns its lanes and lends
 # them positionally through DT64's borrow_all (the #2160 read); its CanCook
 # methods are registered DT64 methods whose WHEN guard relalg lowers once into
@@ -57,10 +61,19 @@ cycle = [
     "dep:causal-edge",
     "lance-graph-thought-git/land",
 ]
+lance = ["cycle", "dep:lance-graph"]
 rig = ["dep:rig", "dep:tokio", "dep:serde", "dep:serde_json", "dep:schemars"]
 
 [[test]]
 name = "cycle"
+required-features = ["cycle"]
+
+[[test]]
+name = "resident"
+required-features = ["cycle"]
+
+[[example]]
+name = "replay_cost"
 required-features = ["cycle"]
 
 [[example]]

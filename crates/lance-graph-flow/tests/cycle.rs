@@ -27,6 +27,7 @@ use lance_graph_flow::cycle::{
     keep_open, lowest_lane, Board, ParkedBoard, Replay, Rows, RunConfig, RunError, StepError,
     Thinking, ThoughtCycle, TieRule, W0Source,
 };
+use lance_graph_flow::resident::{ResidentW0, W0Log};
 use lance_graph_planner::persist_sink::{
     CommitError, CommitOutcome, CycleId, DetachedCycleBatch, FrameMeta, LandedSlot, WalSink,
     WriteFailed,
@@ -1089,6 +1090,201 @@ fn a_refusal_at_the_same_version_reaches_the_caller() {
     .unwrap();
     assert_eq!(b.fleet()[&7].phase(), K::Evaluation);
     assert_eq!(*store.loads.borrow(), [0]);
+}
+
+/// The store as a log. Its reads are counted as loads.
+impl W0Log for Store {
+    type Error = &'static str;
+
+    async fn landed(
+        &mut self,
+        after: DatasetVersion,
+        at: DatasetVersion,
+        each: &mut dyn FnMut(u64, &[u8]),
+    ) -> Result<(), &'static str> {
+        self.loads.borrow_mut().push(at.0);
+        for image in &self.wal.borrow().images[after.0 as usize..at.0 as usize] {
+            for (&row, bytes) in image {
+                each(row, bytes);
+            }
+        }
+        Ok(())
+    }
+}
+
+type Sealing<'s, S> = ParkedBoard<'s, S, HashMap<MailboxId, Owner>, Mind>;
+
+/// Run a board over `sink` to its rest, with W0 from `source`.
+fn settle<'s, S: WalSink, L: W0Log<Error: std::fmt::Debug>>(
+    b: Sealing<'s, S>,
+    source: &mut ResidentW0<L>,
+    mut at_rest: impl FnMut(&mut Mind) -> ControlFlow<()>,
+) -> (Sealing<'s, S>, Vec<[u8; 512]>) {
+    let mut steps = 0;
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(async {
+            let run = b.run(source, RunConfig::default(), |b, done| {
+                steps += 1;
+                assert!(steps < 50, "the loop does not end: {done:?}");
+                match until_rest(&done) {
+                    ControlFlow::Break(()) => at_rest(b.thinking_mut(7).unwrap()),
+                    go_on => go_on,
+                }
+            });
+            let b = run.await.unwrap();
+            let w0 = source.rows(b.head()).await.unwrap();
+            (b, w0.iter().map(row_bytes).collect())
+        })
+}
+
+/// 7, 8 and 9 land in this order: 7 and 8 on one row, 9 on another.
+fn three(w: &World) -> Vec<(MailboxId, Mind)> {
+    vec![
+        (7, mind(w, &[50, 60], Some(60))),
+        (8, at(mind(w, &[70, 80], Some(80)), ROW, BYTE + 1)),
+        (9, at(mind(w, &[50, 60], Some(50)), ROW + 1, BYTE)),
+    ]
+}
+
+fn three_landed() -> Vec<[u8; 512]> {
+    let mut want: Vec<_> = rows().iter().map(row_bytes).collect();
+    (want[ROW][BYTE], want[ROW][BYTE + 1]) = (60, 80);
+    want[ROW + 1][BYTE] = 50;
+    want
+}
+
+/// FAILS IF: the board does not hand over what it published, so that its own
+/// landings are read back, or the W0 it replays over is not the one that landed.
+#[test]
+fn a_board_replays_its_own_landings_without_a_read() {
+    let (w, store) = (world(), Store::default());
+    let mut source = ResidentW0::new(rows(), DatasetVersion(0), store.clone());
+    let b = parked(&w, &store, three(&w));
+    let (b, w0) = settle(b, &mut source, |_| ControlFlow::Break(()));
+    assert_eq!([7, 8, 9].map(|id| b.fleet()[&id].phase()), [K::Commit; 3]);
+    assert_eq!(b.head(), DatasetVersion(2));
+    assert_eq!(w0, three_landed());
+    assert!(store.loads.borrow().is_empty());
+}
+
+/// FAILS IF: a landing of somebody else, or one whose acknowledgement was lost,
+/// is missing from the W0 that the next thoughts are worked out over.
+#[test]
+fn a_board_reads_only_what_it_did_not_publish() {
+    for lost in [false, true] {
+        let (w, store) = (world(), Store::default());
+        let mut source = ResidentW0::new(rows(), DatasetVersion(0), store.clone());
+        let mut minds = three(&w);
+        minds[0].1.seen = None;
+        if lost {
+            store.wal.borrow_mut().lost = Some(Lost::Reply);
+        }
+        let mut rested = false;
+        let (b, w0) = settle(parked(&w, &store, minds), &mut source, |seven| {
+            if std::mem::replace(&mut rested, true) {
+                return ControlFlow::Break(());
+            }
+            let mut wal = store.wal.borrow_mut();
+            if !lost {
+                let mut row = row_bytes(&rows()[ROW + 2]);
+                row[BYTE] = 0xEE;
+                let image = BTreeMap::from([(ROW as u64 + 2, row.to_vec())]);
+                wal.images.push(image);
+                wal.head += 1;
+            }
+            seven.seen = Some(60);
+            ControlFlow::Continue(())
+        });
+        assert_eq!(b.fleet()[&7].phase(), K::Commit, "lost: {lost}");
+        let mut want = three_landed();
+        if !lost {
+            want[ROW + 2][BYTE] = 0xEE;
+        }
+        assert_eq!(w0, want, "lost: {lost}");
+        assert_eq!(*store.loads.borrow(), [if lost { 1 } else { 2 }]);
+    }
+}
+
+/// A store whose rows change places at the first landing. `KEEPS` is what it
+/// says about that, and only `false` is true.
+struct Turning<const KEEPS: bool>(Store);
+
+impl<const KEEPS: bool> W0Source for Turning<KEEPS> {
+    type Rows = Vec<NodeRow>;
+    type Error = &'static str;
+    const KEEPS_KEYS: bool = KEEPS;
+
+    async fn rows(&mut self, at: DatasetVersion) -> Result<Vec<NodeRow>, &'static str> {
+        let mut rows = self.0.rows(at).await?;
+        if at.0 > 0 {
+            rows.swap(0, 4);
+        }
+        Ok(rows)
+    }
+}
+
+/// FAILS IF: the board keeps the address index of a source that does not
+/// promise its keys, so that a thought is lost; or builds it anew for one that
+/// does (the false promise here then does no harm).
+#[test]
+fn the_address_index_is_kept_only_for_a_source_that_keeps_its_keys() {
+    fn end<const KEEPS: bool>() -> K {
+        let (w, store) = (world(), Store::default());
+        let minds = vec![
+            (7, mind(&w, &[50, 60], Some(60))),
+            (8, at(mind(&w, &[70, 80], None), ROW + 1, BYTE)),
+        ];
+        let b = parked(&w, &store, minds);
+        let mut source = Turning::<KEEPS>(store);
+        let run = b.run(&mut source, RunConfig::default(), |_, d| until_rest(&d));
+        let rt = tokio::runtime::Builder::new_current_thread().build();
+        let b = rt.unwrap().block_on(run).unwrap();
+        b.fleet()[&8].phase()
+    }
+    assert_eq!(end::<false>(), K::Evaluation, "both thoughts still stand");
+    assert_eq!(end::<true>(), K::Prune, "neither finds its row");
+}
+
+/// The same board over a real Lance store.
+///
+/// FAILS IF: it reads its own landings back from Lance, or a process that
+/// starts anew from the unlanded W0 and the store does not get, byte for byte,
+/// the W0 the first one held in memory.
+#[cfg(feature = "lance")]
+#[test]
+fn a_restart_gets_from_lance_the_w0_the_board_held() {
+    use lance_graph::graph::cycle_sink::{LanceCycleWriter, LandedImages};
+    let w = world();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("w0.lance");
+    let path = path.to_str().unwrap();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let sink = rt.block_on(LanceCycleWriter::open(path)).unwrap();
+    let base = rows();
+    let w0 = AlphaAllocation::over(&base);
+    let minds = three(&w);
+    let phases = minds.iter().map(|m| (m.0, Owner(m.0, K::Planning)));
+    let mut b = Board::new(sink, phases.collect(), DatasetVersion(0), CycleId(0), 0);
+    for (id, m) in minds {
+        let methods = m.guess.iter().map(|(r, _)| r.clone()).collect();
+        b = b.with(ThoughtCycle::new(&w.store, &w0, id, methods).unwrap(), m);
+    }
+    let mut source = ResidentW0::new(rows(), DatasetVersion(0), LandedImages::new(path));
+    let (b, held) = settle(b.park(), &mut source, |_| ControlFlow::Break(()));
+    assert_eq!([7, 8, 9].map(|id| b.fleet()[&id].phase()), [K::Commit; 3]);
+    assert_eq!(held, three_landed());
+    assert_eq!(source.log().reads(), 0);
+
+    let mut again = ResidentW0::new(rows(), DatasetVersion(0), LandedImages::new(path));
+    let restored = rt.block_on(again.rows(b.head())).unwrap();
+    let restored: Vec<_> = restored.iter().map(row_bytes).collect();
+    assert_eq!((restored, again.log().reads()), (held, 1));
 }
 
 /// OPEN GAP, pinned as it is today: after `Commit`, evidence against the
