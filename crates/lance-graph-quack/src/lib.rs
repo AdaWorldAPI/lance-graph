@@ -87,7 +87,7 @@
 //! | [`Filter::prefix_u32`] / [`Filter::prefix_u64`] | R5 | ADAPT — *"the closest DuckDB comes to the V3 address"* |
 //! | [`Query`] → [`Program`] | E1 | ADAPT — a state tree with per-node scratch becomes straight-line code over numbered slots |
 //! | [`Agg`] as one terminal | E2 | ADAPT — Select-vs-Execute's two carriers collapse to one mask + one terminal tag |
-//! | the six `i32` comparisons + two `u32` | E4 | ADAPT — DuckDB's 14-way physical-type switch narrows to what the lanes actually hold |
+//! | the six `i32` comparisons + two `u32`, and [`Filter::Lanes`] over two `i32` columns | E4 | ADAPT — DuckDB's 14-way physical-type switch narrows to what the lanes actually hold |
 //! | `And` / `Or` | E5, E6 | ADAPT / **V3 BETTER** — DuckDB must SORT after OR to restore row order (`execute_conjunction.cpp:139`); a mask never lost it |
 //! | [`Agg::BlendI32`] | E7 | ADAPT — CASE's narrowing false-set becomes a blend |
 //! | [`Agg::Any`] / [`Agg::All`] | C7 | V3 BETTER — `HasNull`/`HasNotNull` are literally `mask_any`/`mask_all` |
@@ -144,8 +144,8 @@
 //!
 //! # Status
 //!
-//! Filter (`=`/`<>`/`<`/`<=`/`>`/`>=`/ternary match/`IN`, `AND`/`OR`/`NOT`,
-//! resident planes), the aggregates `COUNT`/`EXISTS`/`ALL`/`SUM`/`MIN`/`MAX`,
+//! Filter (`=`/`<>`/`<`/`<=`/`>`/`>=` against a constant or a second `i32`
+//! column, ternary match, `IN`, `AND`/`OR`/`NOT`, resident planes), the aggregates `COUNT`/`EXISTS`/`ALL`/`SUM`/`MIN`/`MAX`,
 //! projection ([`Agg::Rows`] keeps the mask, [`Agg::BlendI32`] is the `CASE`
 //! shape), a two-phase `GROUP BY` over a categorical key, and TWO fk join
 //! shapes: [`Filter::EqU32Via`] reads the foreign predicate THROUGH the fk
@@ -301,6 +301,19 @@ pub enum Cmp {
     },
 }
 
+/// How [`Filter::Lanes`] relates its two columns. Three relations are enough:
+/// `<` and `<=` swap the columns ([`Filter::lt_lanes`], [`Filter::le_lanes`])
+/// and `<>` negates `=` ([`Filter::ne_lanes`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LaneCmp {
+    /// `a > b`.
+    GtI32,
+    /// `a >= b`.
+    GeI32,
+    /// `a = b`.
+    EqI32,
+}
+
 /// How [`Filter::prefix_facet`] lowered a facet prefix — reported beside the
 /// filter so a caller (and a probe) can see WHICH fold it got and why.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -392,6 +405,22 @@ pub enum Filter {
         /// Which foreign table's RESIDENT kept plane the fk resolves into.
         foreign: ForeignPlane,
     },
+    /// `a <cmp> b` over two signed `i32` columns of THIS table, row by row
+    /// ([`Pred::GtI32Lanes`] and its siblings). A leaf like [`Filter::Cmp`],
+    /// and a variant of its own rather than a [`Cmp`] because it reads two
+    /// columns: a NULL in either makes it UNKNOWN, so [`Filter::sql_where`]
+    /// gates it on both validity planes.
+    ///
+    /// Unlike a comparison with a constant it reads both lanes at every row;
+    /// a gate masks the result and skips nothing.
+    Lanes {
+        /// The left column.
+        a: Col,
+        /// The relation.
+        cmp: LaneCmp,
+        /// The right column.
+        b: Col,
+    },
     /// Every child must hold.
     And(Vec<Filter>),
     /// Some child must hold.
@@ -404,6 +433,39 @@ impl Filter {
     /// `col <cmp>` — the leaf builder, so call sites read as the query does.
     pub fn cmp(col: Col, cmp: Cmp) -> Self {
         Filter::Cmp(col, cmp)
+    }
+
+    /// `a > b` over two `i32` columns; see [`Filter::Lanes`].
+    pub fn gt_lanes(a: Col, b: Col) -> Self {
+        let cmp = LaneCmp::GtI32;
+        Filter::Lanes { a, cmp, b }
+    }
+
+    /// `a >= b` over two `i32` columns.
+    pub fn ge_lanes(a: Col, b: Col) -> Self {
+        let cmp = LaneCmp::GeI32;
+        Filter::Lanes { a, cmp, b }
+    }
+
+    /// `a < b` over two `i32` columns.
+    pub fn lt_lanes(a: Col, b: Col) -> Self {
+        Filter::gt_lanes(b, a)
+    }
+
+    /// `a <= b` over two `i32` columns.
+    pub fn le_lanes(a: Col, b: Col) -> Self {
+        Filter::ge_lanes(b, a)
+    }
+
+    /// `a = b` over two `i32` columns.
+    pub fn eq_lanes(a: Col, b: Col) -> Self {
+        let cmp = LaneCmp::EqI32;
+        Filter::Lanes { a, cmp, b }
+    }
+
+    /// `a <> b` over two `i32` columns.
+    pub fn ne_lanes(a: Col, b: Col) -> Self {
+        Filter::negate(Filter::eq_lanes(a, b))
     }
 
     /// A resident plane as a predicate.
@@ -552,6 +614,8 @@ impl Filter {
     ///   range stands for a comparison on its provenance lane, so a NULL in
     ///   that lane is UNKNOWN there too and the range is gated on its
     ///   validity.
+    /// - [`Filter::Lanes`]: nullable when EITHER column is listed, and gated on
+    ///   the validity plane of each one that is.
     /// - [`Filter::EqU32Via`]: nullable when its `fk` is listed. It is the
     ///   comparison `f.v = c` through the fk, and a NULL fk reaches no foreign
     ///   row, so the comparison is UNKNOWN there: `T = valid(fk) ∧ leaf`,
@@ -607,17 +671,20 @@ impl Filter {
                 })
             }
             leaf => {
-                let valid = leaf.leaf_validity(nullable)?;
+                let valid = leaf.leaf_validity(nullable);
+                if valid.is_empty() {
+                    return None;
+                }
+                let gate = |leaf: Filter| {
+                    let planes = valid.iter().map(|&m| Filter::Plane(m));
+                    Filter::And(planes.chain([leaf]).collect())
+                };
                 // `EXISTS` over a NULL fk is FALSE, not UNKNOWN: gate the
                 // leaf, then complement the gated leaf for `F`.
-                if let Filter::Semijoin { .. } = leaf {
-                    let gated = Filter::And(vec![Filter::Plane(valid), leaf.clone()]);
-                    return Some(gated.polar(want_true));
-                }
-                Some(Filter::And(vec![
-                    Filter::Plane(valid),
-                    leaf.polar(want_true),
-                ]))
+                Some(match leaf {
+                    Filter::Semijoin { .. } => gate(leaf.clone()).polar(want_true),
+                    _ => gate(leaf.polar(want_true)),
+                })
             }
         }
     }
@@ -631,15 +698,23 @@ impl Filter {
         }
     }
 
-    /// The validity plane of the nullable column this LEAF reads, if any.
-    fn leaf_validity(&self, nullable: &[(Col, Mask)]) -> Option<Mask> {
-        let col = match *self {
-            Filter::Plane(_) => return None,
-            Filter::Cmp(col, _) => col,
-            Filter::EqU32Via { fk, .. } | Filter::Semijoin { fk, .. } => fk,
-            Filter::And(_) | Filter::Or(_) | Filter::Not(_) => return None,
+    /// The validity planes of the nullable columns this LEAF reads, each once.
+    fn leaf_validity(&self, nullable: &[(Col, Mask)]) -> Vec<Mask> {
+        let (first, second) = match *self {
+            Filter::Cmp(col, _) => (col, None),
+            Filter::Lanes { a, b, .. } => (a, Some(b)),
+            Filter::EqU32Via { fk, .. } | Filter::Semijoin { fk, .. } => (fk, None),
+            Filter::Plane(_) | Filter::And(_) | Filter::Or(_) | Filter::Not(_) => return vec![],
         };
-        nullable.iter().find(|(c, _)| *c == col).map(|&(_, m)| m)
+        let mut valid = Vec::new();
+        for col in [Some(first), second].into_iter().flatten() {
+            if let Some(&(_, m)) = nullable.iter().find(|(c, _)| *c == col) {
+                if !valid.contains(&m) {
+                    valid.push(m);
+                }
+            }
+        }
+        valid
     }
 
     /// An `AND` whose children are ordered by how much of the gate each one
@@ -2022,9 +2097,14 @@ pub fn lower_group_by_auto(g: &GroupBy, filter_plane: u16) -> Result<GroupLoweri
 ///   lane it was bound against, and `col` is the only order identity a
 ///   [`Filter`] carries, so only ranges on the same `col` merge. Ranges on
 ///   different columns are left as they are.
-/// - **Scope**: siblings of one `AND` only. A range under an `OR` or a `NOT`
-///   is never merged with one outside it, and nested `AND`s are not
-///   flattened.
+/// - **Scope**: the conjuncts of one `AND`. A range under an `OR` or a `NOT`
+///   is never merged with one outside it.
+/// - **Nested `AND`s**: one that holds a range directly is spliced into its
+///   parent first. [`Filter::sql_where`] gates each leaf on a nullable column
+///   as `valid ∧ leaf`, so without this two ranges on one nullable column
+///   would never be siblings. A plane already among the parent's conjuncts is
+///   not repeated. An `AND` without a range stays nested, so every filter that
+///   holds no range lowers exactly as written.
 /// - **Refusals**: a range with `lo > hi` is not merged, so mask-risc still
 ///   refuses it. A bound past `n_rows` cannot be checked here (the filter
 ///   carries no row count); if it is on the side the intersection drops, the
@@ -2034,24 +2114,17 @@ fn fold_ranges(f: &Filter) -> Filter {
     match f {
         Filter::And(parts) => {
             let mut out: Vec<Filter> = Vec::with_capacity(parts.len());
-            let mut first: Vec<(Col, usize)> = Vec::new();
             for p in parts {
-                let p = fold_ranges(p);
-                if let Filter::Cmp(col, Cmp::Range { lo, hi }) = p {
-                    if lo <= hi {
-                        let seen = first.iter().find(|(c, _)| *c == col).map(|&(_, i)| i);
-                        if let Some(i) = seen {
-                            if let Filter::Cmp(_, Cmp::Range { lo: l0, hi: h0 }) = &mut out[i] {
-                                let l = (*l0).max(lo);
-                                *h0 = (*h0).min(hi).max(l);
-                                *l0 = l;
+                match fold_ranges(p) {
+                    Filter::And(inner) if inner.iter().any(|q| range_of(q).is_some()) => {
+                        for q in inner {
+                            if !(matches!(q, Filter::Plane(_)) && out.contains(&q)) {
+                                push_conjunct(&mut out, q);
                             }
-                            continue;
                         }
-                        first.push((col, out.len()));
                     }
+                    p => push_conjunct(&mut out, p),
                 }
-                out.push(p);
             }
             Filter::And(out)
         }
@@ -2059,6 +2132,32 @@ fn fold_ranges(f: &Filter) -> Filter {
         Filter::Not(inner) => Filter::Not(Box::new(fold_ranges(inner))),
         leaf => leaf.clone(),
     }
+}
+
+/// The column and bounds of a range that [`fold_ranges`] may merge.
+fn range_of(f: &Filter) -> Option<(Col, u32, u32)> {
+    match *f {
+        Filter::Cmp(col, Cmp::Range { lo, hi }) if lo <= hi => Some((col, lo, hi)),
+        _ => None,
+    }
+}
+
+/// Append `p` to the conjuncts `out`, or intersect it into the range already
+/// there on the same column.
+fn push_conjunct(out: &mut Vec<Filter>, p: Filter) {
+    if let Some((col, lo, hi)) = range_of(&p) {
+        for q in out.iter_mut() {
+            if let Some((c, l0, h0)) = range_of(q) {
+                if c == col {
+                    let l = l0.max(lo);
+                    let h = h0.min(hi).max(l);
+                    *q = Filter::Cmp(col, Cmp::Range { lo: l, hi: h });
+                    return;
+                }
+            }
+        }
+    }
+    out.push(p);
 }
 
 /// The shared front half of every lowering: gate the tree, emit it, read the
@@ -2147,6 +2246,15 @@ fn gate_walk(f: &Filter, gate: Option<Mask>) -> Result<(Node, bool), LowerError>
             },
             gate.is_some(),
         ),
+        Filter::Lanes { a, cmp, b } => {
+            let (a, b) = (a.0, b.0);
+            let pred = match cmp {
+                LaneCmp::GtI32 => Pred::GtI32Lanes { a, b },
+                LaneCmp::GeI32 => Pred::GeI32Lanes { a, b },
+                LaneCmp::EqI32 => Pred::EqI32Lanes { a, b },
+            };
+            (Node::Pred { pred, under: gate }, gate.is_some())
+        }
         Filter::Plane(m) => (Node::Plane(*m), gate == Some(*m)),
         // Exactly the `Cmp` arm above: `Pred::EqU32Via` carries its own
         // `under`, so this is a single `Node::Pred`, not a second `Node`
@@ -3053,6 +3161,14 @@ mod tests {
                         panic!("this fixture has no strided lane (see strided_leaf_tests)")
                     }
                 },
+                Filter::Lanes { a, cmp, b } => {
+                    let (a, b) = (self.i32_at(*a, row), self.i32_at(*b, row));
+                    match cmp {
+                        LaneCmp::GtI32 => a > b,
+                        LaneCmp::GeI32 => a >= b,
+                        LaneCmp::EqI32 => a == b,
+                    }
+                }
                 Filter::Plane(m) => self.bit(*m, row),
                 Filter::EqU32Via { fk, key, v } => {
                     let idx = self.u32_at(*fk, row) as usize;
@@ -5446,6 +5562,58 @@ mod range_fold_tests {
         assert_eq!(fx.count(&p), 0);
     }
 
+    /// FAILS IF: the validity gate `sql_where` puts around each range keeps
+    /// two ranges on one NULLABLE column apart, or the shared plane is read
+    /// more than once.
+    #[test]
+    fn two_ranges_on_a_nullable_column_lower_to_one_gated_range() {
+        let fx = Fx::new();
+        let valid = Mask(0);
+        let f = Filter::and([range(V, 10, 500), range(V, 300, 900)]).sql_where(&[(V, valid)]);
+        // The plane drops every third row of the 200 in `[300, 500)`.
+        let want = (300..500).filter(|r| r % 3 != 0).count();
+        assert_eq!(fx.want(&f), want);
+        assert!(want < 200);
+        for fused in [false, true] {
+            let p = lowered(&f, fused);
+            assert_eq!(
+                p.ops,
+                vec![MaskOp::Pred {
+                    pred: Pred::Range { lo: 300, hi: 500 },
+                    under: Some(Operand::Plane(valid.0)),
+                    dst: 0,
+                }],
+                "fused = {fused}"
+            );
+            assert_eq!(fx.count(&p), want, "fused = {fused}");
+        }
+    }
+
+    /// FAILS IF: a nested `AND` is flattened through a `NOT` or an `OR`, or
+    /// without a range to merge (any other filter must lower as before), or
+    /// an empty nested `AND` stops being refused.
+    #[test]
+    fn a_nested_and_is_spliced_only_for_its_ranges() {
+        let fx = Fx::new();
+        let gated = |lo, hi| Filter::and([Filter::plane(Mask(0)), range(V, lo, hi)]);
+        for f in [
+            Filter::and([gated(10, 500), Filter::negate(gated(300, 900))]),
+            Filter::and([gated(10, 500), Filter::or([gated(300, 900)])]),
+        ] {
+            let p = lowered(&f, false);
+            assert_eq!(ranges_in(&p).len(), 2, "{f:?} -> {:?}", p.ops);
+            assert_eq!(fx.count(&p), fx.want(&f), "{f:?}");
+        }
+        let lt = |t| Filter::cmp(V, Cmp::LtI32(t));
+        let no_range = Filter::and([lt(5), Filter::and([Filter::plane(Mask(0)), lt(9)])]);
+        assert_eq!(fold_ranges(&no_range), no_range);
+        let empty = Query {
+            filter: Filter::and([gated(10, 500), Filter::And(vec![])]),
+            agg: Agg::Count,
+        };
+        assert_eq!(lower(&empty), Err(LowerError::EmptyJunction));
+    }
+
     /// FAILS IF: ranges on DIFFERENT columns, ranges split by an `OR`, or a
     /// lone range start being rewritten. Each lowers to the ops it lowered
     /// to before the rewrite.
@@ -5493,7 +5661,13 @@ mod range_fold_tests {
                 let a = next(N as u64 + 1) as u32;
                 let b = next(N as u64 + 1) as u32;
                 let col = if next(4) == 0 { W } else { V };
-                parts.push(range(col, a.min(b), a.max(b)));
+                let r = range(col, a.min(b), a.max(b));
+                // Every third one arrives as `sql_where` hands it over.
+                parts.push(if next(3) == 0 {
+                    Filter::and([Filter::plane(Mask(0)), r])
+                } else {
+                    r
+                });
             }
             match next(3) {
                 0 => parts.push(Filter::Plane(Mask(0))),

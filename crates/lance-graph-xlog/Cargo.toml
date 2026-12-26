@@ -23,6 +23,11 @@ lance-graph-r2il = { path = "../lance-graph-r2il" }
 ndarray = { git = "https://github.com/AdaWorldAPI/ndarray", branch = "master", default-features = false, features = ["std"] }
 
 [dev-dependencies]
+# D-CAUSE-1 (tests/causal_edges.rs) only: the edge register, and the shipped
+# Pearl gate and derivation ledger as references. The planner has a dev-only
+# edge back to this crate; neither depends on the other in a build.
+causal-edge = { path = "../causal-edge" }
+lance-graph-planner = { path = "../lance-graph-planner" }
 # Gate N5: the shared alias is the same symbol in both facades.
 lance-graph-onnx = { path = "../lance-graph-onnx" }
 # examples/cube_pg_bijection.rs only: PostgreSQL as the oracle (prints SKIP
