@@ -76,6 +76,7 @@
 //! ARTIFACT payloads only — intent-only casts never reach this writer, so the
 //! `restage_held` empty-payload shape can never trip the gate.
 
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
@@ -1232,6 +1233,132 @@ impl LanceCycleWriter {
             }
         }
         Ok(out)
+    }
+}
+
+/// Reads the row images a store holds between two versions, on a handle of its
+/// own: it is not a second writer, and the writer does not see it. For the
+/// start of a process and for landings somebody else published; a process that
+/// published them itself has the rows already.
+#[derive(Debug)]
+pub struct LandedImages {
+    dataset_path: String,
+    session: Arc<Session>,
+    /// The version read last.
+    ds: Option<Dataset>,
+    reads: u64,
+}
+
+/// The fragments of `now` that a reader which has seen `seen` has to read.
+/// `None`: all of them, because a rewrite (compaction) merged seen fragments,
+/// and a merged one may hold an older image than one that stayed.
+fn unread(seen: &HashSet<u64>, now: &HashSet<u64>) -> Option<HashSet<u64>> {
+    seen.is_subset(now)
+        .then(|| now.difference(seen).copied().collect())
+}
+
+fn fragment_ids(ds: &Dataset) -> HashSet<u64> {
+    ds.fragments().iter().map(|f| f.id).collect()
+}
+
+impl LandedImages {
+    /// A reader of the store at `path`. Opens nothing yet.
+    pub fn new(path: impl Into<String>) -> Self {
+        Self {
+            dataset_path: path.into(),
+            session: Arc::new(Session::new(
+                0,
+                SESSION_METADATA_CACHE_BYTES,
+                Arc::new(Default::default()),
+            )),
+            ds: None,
+            reads: 0,
+        }
+    }
+
+    /// How often the store was scanned.
+    #[must_use]
+    pub fn reads(&self) -> u64 {
+        self.reads
+    }
+
+    /// The handle at `version`, which is not 0.
+    async fn at(&self, version: DatasetVersion) -> Result<Dataset, WriteFailed> {
+        let failed = |e| {
+            WriteFailed(format!(
+                "open {} at version {}: {e}",
+                self.dataset_path, version.0
+            ))
+        };
+        let held = match &self.ds {
+            Some(ds) if ds.version().version == version.0 => return Ok(ds.clone()),
+            Some(ds) => ds.clone(),
+            None => {
+                let ds = open_with(&self.dataset_path, &self.session)
+                    .await
+                    .map_err(failed)?;
+                LanceCycleWriter::guard_schema(&self.dataset_path, &ds)?;
+                ds
+            }
+        };
+        held.checkout_version(version.0).await.map_err(failed)
+    }
+
+    /// Give `each` the row images (`row`, 512 bytes) published after version
+    /// `after` up to and including `at`, in the order they were published.
+    /// After a compaction, or when version `after` is no longer kept, all
+    /// images up to `at` are given; the last one of a row is the same.
+    pub async fn read(
+        &mut self,
+        after: DatasetVersion,
+        at: DatasetVersion,
+        each: &mut dyn FnMut(u64, &[u8]),
+    ) -> Result<(), WriteFailed> {
+        if at <= after {
+            return Ok(());
+        }
+        let now = self.at(at).await?;
+        let new = match after.0 {
+            0 => None,
+            _ => match self.at(after).await {
+                Ok(seen) => unread(&fragment_ids(&seen), &fragment_ids(&now)),
+                Err(_) => None,
+            },
+        };
+        self.ds = Some(now.clone());
+        let mut scan = now.scan();
+        scan.scan_in_order(true);
+        if let Some(new) = new {
+            if new.is_empty() {
+                return Ok(());
+            }
+            let all = now.fragments().iter();
+            scan.with_fragments(all.filter(|f| new.contains(&f.id)).cloned().collect());
+        }
+        scan.filter(&format!("kind = {KIND_IMAGE}"))
+            .map_err(|e| WriteFailed(format!("filter: {e}")))?;
+        scan.project(&["row", "payload"])
+            .map_err(|e| WriteFailed(format!("project: {e}")))?;
+        self.reads += 1;
+        let failed = |e| WriteFailed(format!("scan: {e}"));
+        let mut stream = scan.try_into_stream().await.map_err(failed)?;
+        while let Some(b) = stream.try_next().await.map_err(failed)? {
+            let row: &UInt64Array = b
+                .column_by_name("row")
+                .and_then(|c| c.as_any().downcast_ref())
+                .ok_or_else(|| WriteFailed("missing column row".into()))?;
+            let payload: &FixedSizeBinaryArray = b
+                .column_by_name("payload")
+                .and_then(|c| c.as_any().downcast_ref())
+                .ok_or_else(|| WriteFailed("missing column payload".into()))?;
+            for i in 0..b.num_rows() {
+                if payload.is_null(i) {
+                    return Err(WriteFailed(format!("image row {} is null", row.value(i))));
+                }
+                each(row.value(i), payload.value(i));
+            }
+        }
+        Ok(())
     }
 }
 
@@ -2514,5 +2641,127 @@ mod tests {
             clock.rows_through(head),
             Some(rows_in_storage(path, head).await)
         );
+    }
+
+    /// What a [`LandedImages`] read gives, in order: `(row, tag)`.
+    async fn read(r: &mut LandedImages, after: u64, at: u64) -> Vec<(u64, u8)> {
+        let mut out = Vec::new();
+        let mut each = |row, b: &[u8]| {
+            assert!(b.len() == EPISODIC_WITNESS_BYTES && b.iter().all(|x| *x == b[0]));
+            out.push((row, b[0]));
+        };
+        let done = r.read(DatasetVersion(after), DatasetVersion(at), &mut each);
+        done.await.unwrap();
+        out
+    }
+
+    /// One version per entry: the rows of a cycle and the tag they carry.
+    async fn landed_store(path: &str, cycles: &[(&[u64], u64)]) -> LanceCycleWriter {
+        let mut w = LanceCycleWriter::open(path).await.unwrap();
+        land(&mut w, cycles).await;
+        w
+    }
+
+    async fn land(w: &mut LanceCycleWriter, cycles: &[(&[u64], u64)]) {
+        for &(rows, tag) in cycles {
+            let casts = rows.iter().map(|&row| artifact(tag, tag, 42, row));
+            let frame = CycleFrame::new(CycleId(tag), w.head());
+            persist_cycle(w, frame, casts.collect()).await.unwrap();
+        }
+    }
+
+    /// FAILS IF: a read gives a frame or landing row, an image of a version it
+    /// was not asked for, or images out of order; reads although nothing is
+    /// new; or a held handle hides a version published after it was opened.
+    #[tokio::test]
+    async fn landed_images_are_the_ones_between_two_versions() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cycles.lance");
+        let path = path.to_str().unwrap();
+        let mut w = landed_store(path, &[(&[5, 9], 1), (&[5], 2), (&[7], 3)]).await;
+        let mut r = LandedImages::new(path);
+        assert_eq!(read(&mut r, 0, 3).await, [(5, 1), (9, 1), (5, 2), (7, 3)]);
+        assert_eq!(read(&mut r, 1, 3).await, [(5, 2), (7, 3)]);
+        assert_eq!(read(&mut r, 1, 2).await, [(5, 2)], "not the head");
+        assert_eq!(read(&mut r, 0, 1).await, [(5, 1), (9, 1)]);
+        assert_eq!(r.reads(), 4);
+        assert!(read(&mut r, 3, 3).await.is_empty());
+        assert!(read(&mut r, 0, 0).await.is_empty());
+        assert_eq!(r.reads(), 4, "nothing to read");
+        land(&mut w, &[(&[9], 4)]).await;
+        assert_eq!(read(&mut r, 3, 4).await, [(9, 4)]);
+        assert_eq!(w.opens(), 0, "the reader is not the writer");
+    }
+
+    /// FAILS IF: after a compaction the images that were merged with older ones
+    /// are missed, or the last image of a row is not the newest one.
+    #[tokio::test]
+    async fn landed_images_survive_a_compaction() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cycles.lance");
+        let path = path.to_str().unwrap();
+        let cycles: &[(&[u64], u64)] = &[(&[5, 9], 1), (&[5], 2), (&[7, 9], 3)];
+        drop(landed_store(path, cycles).await);
+        let mut ds = Dataset::open(path).await.unwrap();
+        let options = lance::dataset::optimize::CompactionOptions::default();
+        lance::dataset::optimize::compact_files(&mut ds, options, None)
+            .await
+            .unwrap();
+        assert_eq!(ds.fragments().len(), 1, "they were merged");
+        let head = ds.version().version;
+        let mut r = LandedImages::new(path);
+        for after in [0, 1, 3] {
+            let last: std::collections::BTreeMap<u64, u8> =
+                read(&mut r, after, head).await.into_iter().collect();
+            let want = [(5, 2), (7, 3), (9, 3)];
+            assert_eq!(last, want.into(), "after {after}");
+        }
+        // From the merged version on, a landing is a fragment of its own again.
+        let mut w = LanceCycleWriter::open(path).await.unwrap();
+        land(&mut w, &[(&[5], 4)]).await;
+        assert_eq!(read(&mut r, head, w.head().0).await, [(5, 4)]);
+    }
+
+    /// FAILS IF: only the new fragments are read although a seen one was
+    /// merged: `M` may hold an older image of a row than the kept fragment 3.
+    #[test]
+    fn a_merged_fragment_makes_the_reader_read_all() {
+        let set = |ids: &[u64]| ids.iter().copied().collect::<HashSet<_>>();
+        assert_eq!(unread(&set(&[1, 2, 3]), &set(&[3, 9, 10])), None);
+        assert_eq!(unread(&set(&[1, 2]), &set(&[1, 2, 3])), Some(set(&[3])));
+        assert_eq!(unread(&set(&[1]), &set(&[1])), Some(set(&[])));
+    }
+
+    /// FAILS IF: a store that is missing, has another layout, or does not have
+    /// the version reads as one without landings.
+    #[tokio::test]
+    async fn landed_images_that_cannot_be_read_are_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cycles.lance");
+        let path = path.to_str().unwrap();
+        let mut none = |_: u64, _: &[u8]| panic!("there is nothing to give");
+        let (v0, v1, v9) = (DatasetVersion(0), DatasetVersion(1), DatasetVersion(9));
+        assert!(LandedImages::new(path)
+            .read(v0, v1, &mut none)
+            .await
+            .is_err());
+        drop(landed_store(path, &[(&[5], 1)]).await);
+        let mut r = LandedImages::new(path);
+        assert!(r.read(v0, v9, &mut none).await.is_err());
+        assert_eq!(read(&mut r, 0, 1).await, [(5, 1)], "and still works");
+
+        let other = dir.path().join("other.lance");
+        let other = other.to_str().unwrap();
+        let schema = Arc::new(Schema::new(vec![Field::new(
+            "row",
+            DataType::UInt64,
+            false,
+        )]));
+        let batch =
+            RecordBatch::try_new(schema.clone(), vec![Arc::new(UInt64Array::from(vec![5]))]);
+        let batches = RecordBatchIterator::new([batch], schema);
+        Dataset::write(batches, other, None).await.unwrap();
+        let e = LandedImages::new(other).read(v0, v1, &mut none).await;
+        assert!(e.unwrap_err().0.contains("missing column"));
     }
 }

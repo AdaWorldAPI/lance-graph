@@ -22,6 +22,8 @@ on:
       - crates/lance-graph-planner/**
       - crates/lance-graph-supervisor/**
       - crates/lance-graph-flow/**
+      - crates/lance-graph/src/graph/cycle_sink.rs
+      - .github/scripts/install-protoc.sh
       - .github/workflows/lance-graph-flow.yml
   workflow_dispatch:
 
@@ -43,7 +45,7 @@ jobs:
   flow:
     name: teacher boundary
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -87,3 +89,14 @@ jobs:
         run: cargo clippy --manifest-path crates/lance-graph-flow/Cargo.toml --all-targets --features cycle -- -D warnings
       - name: test (cycle)
         run: cargo test --manifest-path crates/lance-graph-flow/Cargo.toml --features cycle
+      # The kanban loop over a real Lance store. Last: it builds lance.
+      - name: Install protoc (lance)
+        run: .github/scripts/install-protoc.sh
+      - name: clippy (lance)
+        run: cargo clippy --manifest-path crates/lance-graph-flow/Cargo.toml --all-targets --features lance -- -D warnings
+      - name: test (lance)
+        run: cargo test --manifest-path crates/lance-graph-flow/Cargo.toml --features lance --test cycle --test resident
+      # Numbers to read, not a gate, and a release build of lance: only by hand.
+      - name: replay cost (reported)
+        if: github.event_name == 'workflow_dispatch'
+        run: cargo run --release --manifest-path crates/lance-graph-flow/Cargo.toml --features lance --example replay_cost

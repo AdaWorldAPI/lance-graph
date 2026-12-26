@@ -25,11 +25,12 @@ index row, (3) no duplicate entry id. Checks 1 and 2 are deliberately
 opposite directions; the stranding this convention prevents shows up in
 exactly one of them, never both.
 
-834 entries, 2026-08-06 .. 2026-12-26.
+836 entries, 2026-08-06 .. 2026-12-26.
 
 | date | entry id | finding | file |
 |---|---|---|---|
 | 2026-12-26 | `D-CAUSE-3` |  | [2026-12-26-where-to-start-looking-for-a-mistake.md](2026-12-26-where-to-start-looking-for-a-mistake.md) |
+| 2026-12-26 | `D-W0-RESIDENT-0` |  | [2026-12-26-w0-stays-resident.md](2026-12-26-w0-stays-resident.md) |
 | 2026-12-26 | `D-AUTO-REPLAY-0` |  | [2026-12-26-the-board-replays-by-itself.md](2026-12-26-the-board-replays-by-itself.md) |
 | 2026-12-26 | `D-PEARL-LIFECYCLE-1` |  | [2026-12-26-pearl-dehydrate.md](2026-12-26-pearl-dehydrate.md) |
 | 2026-12-26 | `D-PEARL-LIFECYCLE-2` |  | [2026-12-26-evidence-names-its-relation.md](2026-12-26-evidence-names-its-relation.md) |

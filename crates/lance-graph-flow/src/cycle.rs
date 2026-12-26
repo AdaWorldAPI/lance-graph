@@ -617,7 +617,8 @@ pub struct RunConfig {
     pub replay: Replay,
 }
 
-/// Where a running board gets W0 from. The rows are borrowed for as long as the
+/// Where a running board gets W0 from; [`ResidentW0`](crate::resident::ResidentW0)
+/// is the one that keeps it in memory. The rows are borrowed for as long as the
 /// board thinks over them and dropped before the next ones are used.
 #[allow(async_fn_in_trait)]
 pub trait W0Source {
@@ -625,8 +626,25 @@ pub trait W0Source {
     type Rows: Deref<Target = [NodeRow]>;
     type Error;
 
+    /// Every version has the same keys in the same rows. Then the address index
+    /// over W0 is built once and kept, instead of for every replay.
+    const KEEPS_KEYS: bool = false;
+
     /// The rows as of version `at`.
     async fn rows(&mut self, at: DatasetVersion) -> Result<Self::Rows, Self::Error>;
+
+    /// The board just published `landing`. A source that keeps W0 in memory can
+    /// take the rows from here instead of reading them back.
+    fn landed(&mut self, _landing: Landing) {}
+}
+
+/// What one seal of the board published: everything that `version` changed
+/// compared with the version before it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Landing {
+    pub version: DatasetVersion,
+    /// `(row of W0, its new 512-byte image)`, each row once.
+    pub rows: Vec<(u64, Vec<u8>)>,
 }
 
 /// Why [`ParkedBoard::run`] stopped without being told to.
@@ -668,6 +686,8 @@ pub struct Board<'s, 'a, S, F, T> {
     /// Nothing else is staged until it is settled.
     unsettled: Option<(CycleFrame, Vec<SweepSlot>)>,
     watermarks: HashMap<MailboxId, Option<u64>>,
+    /// What the last step published.
+    landed: Option<Landing>,
 }
 
 impl<'s, 'a, S: WalSink, F: MailboxFleet, T: Thinking> Board<'s, 'a, S, F, T> {
@@ -693,6 +713,7 @@ impl<'s, 'a, S: WalSink, F: MailboxFleet, T: Thinking> Board<'s, 'a, S, F, T> {
             position_base,
             unsettled: None,
             watermarks: HashMap::new(),
+            landed: None,
         }
     }
 
@@ -734,6 +755,12 @@ impl<'s, 'a, S: WalSink, F: MailboxFleet, T: Thinking> Board<'s, 'a, S, F, T> {
         self.head
     }
 
+    /// What the last [`step`](Self::step) published, once. `None` also when it
+    /// settled an attempt that an earlier step had already published.
+    pub fn take_landed(&mut self) -> Option<Landing> {
+        self.landed.take()
+    }
+
     /// Cast records the writer holds.
     #[must_use]
     pub fn staged(&self) -> usize {
@@ -761,6 +788,7 @@ impl<'s, 'a, S: WalSink, F: MailboxFleet, T: Thinking> Board<'s, 'a, S, F, T> {
     /// See [`StepError`]. A mailbox whose move was not applied keeps its phase
     /// and its thoughts, and the next step stages the move again.
     pub async fn step(&mut self) -> Result<Vec<KanbanMove>, StepError> {
+        self.landed = None;
         let (frame, casts) = match self.unsettled.take() {
             Some(attempt) => attempt,
             None => match self.collect()? {
@@ -768,6 +796,8 @@ impl<'s, 'a, S: WalSink, F: MailboxFleet, T: Thinking> Board<'s, 'a, S, F, T> {
                 None => return Ok(Vec::new()),
             },
         };
+        let rows = casts.iter().filter(|s| !s.payload.is_empty());
+        let rows: Vec<_> = rows.map(|s| (s.row, s.payload.clone())).collect();
         let sealed = match seal_cycle(&mut self.sink, frame, casts).await {
             Ok(sealed) => sealed,
             Err(f) => {
@@ -782,7 +812,10 @@ impl<'s, 'a, S: WalSink, F: MailboxFleet, T: Thinking> Board<'s, 'a, S, F, T> {
         };
         match sealed.outcome {
             CommitOutcome::NoChange { .. } => {}
-            CommitOutcome::Committed { version, .. } => self.head = version,
+            CommitOutcome::Committed { version, .. } => {
+                self.head = version;
+                self.landed = Some(Landing { version, rows });
+            }
             CommitOutcome::Reconciled { current_head, .. } => self.head = current_head,
         }
         let done = apply_sealed_transitions(&mut self.fleet, &sealed, &mut self.watermarks);
@@ -951,6 +984,7 @@ impl<'s, S: WalSink, F: MailboxFleet, T: Thinking> ParkedBoard<'s, S, F, T> {
             position_base: self.position_base,
             unsettled: self.unsettled,
             watermarks: self.watermarks,
+            landed: None,
         })
     }
 
@@ -978,15 +1012,22 @@ impl<'s, S: WalSink, F: MailboxFleet, T: Thinking> ParkedBoard<'s, S, F, T> {
         ) -> ControlFlow<()>,
     ) -> Result<Self, RunError<'s, S, F, T, W::Error>> {
         let mut parked = self;
+        let mut index = None;
         loop {
             let rows = match source.rows(parked.head).await {
                 Ok(rows) => rows,
                 Err(cause) => return Err(RunError::Source(Box::new(parked), cause)),
             };
-            let w0 = AlphaAllocation::over(&rows);
+            let w0 = match index.take() {
+                Some(index) => AlphaAllocation::with_index(&rows, index),
+                None => AlphaAllocation::over(&rows),
+            };
             let mut board = parked.over(&w0).map_err(RunError::Replay)?;
             loop {
                 let done = board.step().await;
+                if let Some(landing) = board.take_landed() {
+                    source.landed(landing);
+                }
                 let fence = done.as_ref().err().and_then(StepError::fenced_by);
                 if let Some(head) = fence.filter(|&head| head != board.over) {
                     if config.replay != Replay::Never {
@@ -1005,6 +1046,7 @@ impl<'s, S: WalSink, F: MailboxFleet, T: Thinking> ParkedBoard<'s, S, F, T> {
                 }
             }
             parked = board.park();
+            index = W::KEEPS_KEYS.then(|| w0.into_index());
         }
     }
 }
