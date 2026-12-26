@@ -9,7 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use lance_graph_codegraph::certificate::{self, Certificate, Route};
-use lance_graph_codegraph::certificate_store::{AttachRefusal, Licence, LicenceRefusal};
+use lance_graph_codegraph::certificate_store::{AttachRefusal, Licence, LicenceRefusal, Revision};
 use lance_graph_codegraph::Codegraph;
 use lance_graph_contract::epistemic_state5::{
     Certification3 as C, Epi5Declarations, Epi5ReadError, Epi5Reading,
@@ -283,8 +283,16 @@ fn reading_the_store_goes_through_a_declaration() {
 
 // --- licence: may a rewrite that rests on the certified invariant be emitted? ---
 
+/// The store's own revision, read the way the store reads it.
+fn main_revision() -> u64 {
+    Revision::read(&data("certificate_store/main"), "lance_graph_thought_git")
+        .expect("read")
+        .expect("files.tsv")
+        .digest
+}
+
 fn licence(g: &Codegraph, required: C) -> Result<Licence, LicenceRefusal> {
-    g.licence(&decls(), CLASS, RAIL, required)
+    g.licence(&decls(), CLASS, RAIL, required, main_revision())
 }
 
 fn attached(store: &Path, census: &Path, name: &str) -> Codegraph {
@@ -382,4 +390,21 @@ fn only_proved_routes_clear_rests_on_lemma() {
     fs::write(&target, text.replace("\ttrue\tLEMMA\t", "\ttrue\tDIRECT\t")).expect("write");
     let g = attached(&data("certificate_store/main"), &dir, "kaf1_main");
     assert_eq!(licence(&g, C::Causes).map(|l| l.rests_on_lemma), Ok(false));
+}
+
+#[test]
+fn code_of_another_revision_is_never_licensed() {
+    let g = attached(
+        &data("certificate_store/main"),
+        &data("certificate"),
+        "kaf1_main",
+    );
+    assert!(licence(&g, C::Causes).is_ok());
+    // Same store, same placed certificates; only the code asked about differs. The census's
+    // B2 arm is such code: its unchecked writer breaks the invariant the B0 rows certify.
+    let other = main_revision() ^ 1;
+    assert_eq!(
+        g.licence(&decls(), CLASS, RAIL, C::Causes, other),
+        Err(LicenceRefusal::OtherRevision { asked: other })
+    );
 }

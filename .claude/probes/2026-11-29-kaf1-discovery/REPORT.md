@@ -262,21 +262,29 @@ The second move of `after` rests on canonical deltas, not on the XOR law. The KA
 canonical deltas, and its verdicts sit on the codegraph store as certificates. `Codegraph::licence`
 reads every lane-0 certificate the store holds and licenses a rewrite that rests on their
 invariant only if each entails the required rung; a store with no certificate of its own revision
-never licenses. `codegen.py --licence STORE CENSUS NAME RUNG` asks it (the `licence` example of
+never licenses, and the store refuses code of any revision but its own. `codegen.py --licence
+STORE CENSUS NAME RUNG` computes the revision of the code in its input LLBC the way the census does
+and asks the store (the `licence` example of
 `lance-graph-codegraph`) and, on LICENSED, emits a second rewrite: `read_ordinal_canonical` returns
 the restricted delta itself, and `diff_licensed` compares those. On canonical deltas
 `d -> apply(d, 0)` is injective, so comparing deltas equals comparing the rows they build.
 
-| store, census | licence at Causes | emitted |
+| LLBC, store, census | licence at Causes | emitted |
 |---|---|---|
-| `main`, `kaf1_main` | LICENSED: 6 writers, weakest Causes, rests on a lemma | both rewrites |
-| `main`, `kaf1_18cdd8c` (other revision) | REFUSED: no certificate placed | first rewrite only |
+| `82f62b216` (rev `9bd8328e…`), `main`, `kaf1_main` | LICENSED: 6 writers, weakest Causes, rests on a lemma | both rewrites |
+| older `before.llbc` (rev `54d592cc…`), `main`, `kaf1_main` | REFUSED: OtherRevision | first rewrite only |
+| any, `main`, `kaf1_18cdd8c` (census of another revision) | REFUSED: no certificate placed | first rewrite only |
+
+The revision check was added after review: without it the generator licensed the rewrite of the
+older fixture LLBC, code the certificates say nothing about. A sibling arm such as B2, whose
+unchecked writer stores non-canonical deltas, would have been licensed the same way.
 
 `the_licensed_rewrite_needs_its_licence` shows the licensed form equals the row comparison for
 every pair of heads, and that it reports a difference the rows do not have on an injected
 non-canonical delta, the state no checked writer produces. Disable: making the licence ignore the
 required rung turns `a_base_writer_that_does_not_hold_refuses_the_licence` and
 `the_licence_follows_the_rung_it_is_asked_for` red; the other 12 stay green.
+`code_of_another_revision_is_never_licensed` pins the revision check.
 
 Still not `after`: `restrict` allocates a `Vec` per delta, where `after` compares slot masks and
 words in place. That last step is not a law or an invariant but a representation choice, and the
@@ -391,6 +399,7 @@ cargo run --release --manifest-path "$PROBE/egglog/Cargo.toml" -- "$PROBE/X.cand
 python3 -I "$PROBE/lift.py" --self-test
 python3 -I "$PROBE/codegen.py" "$PROBE/X.llbc" --check crates/lance-graph-thought-git/src/spaces/reads.rs
 D=crates/lance-graph-codegraph/tests/data
+# X.llbc of commit 82f62b216, the store fixture's revision; any other revision is refused
 python3 -I "$PROBE/codegen.py" "$PROBE/X.llbc" --licence "$PWD/$D/certificate_store/main" "$PWD/$D/certificate" \
   kaf1_main Causes --check crates/lance-graph-thought-git/src/spaces/reads.rs
 cargo test --release --manifest-path "$PROBE/egglog/Cargo.toml"

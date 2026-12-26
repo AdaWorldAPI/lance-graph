@@ -190,6 +190,8 @@ impl Codegraph {
     /// Whether the invariant the placed certificates are about licenses a rewrite that rests
     /// on it: every lane-0 certificate on the store must entail `required`, and at least one
     /// must be placed. A census of another revision places nothing, so it never licenses.
+    /// `revision` is the digest of the code to be rewritten (computed the way the census
+    /// computes it); it must be the store's, or the certificates say nothing about that code.
     ///
     /// The certificates carry no invariant column: the store is assumed to hold the
     /// certificates of one invariant (today the KAF-1 canonical-delta census).
@@ -199,7 +201,13 @@ impl Codegraph {
         class: ClassId,
         rail: RailAxis,
         required: Certification3,
+        revision: u64,
     ) -> Result<Licence, LicenceRefusal> {
+        // The certificates speak for the store's revision only; code of any other revision,
+        // even a sibling arm with the same writers, may break the invariant they certify.
+        if !self.revisions.values().any(|r| r.digest == revision) {
+            return Err(LicenceRefusal::OtherRevision { asked: revision });
+        }
         let mut writers = 0usize;
         let mut weakest: Option<Certification3> = None;
         let mut rests_on_lemma = false;
@@ -253,6 +261,11 @@ pub struct Licence {
 /// Why [`Codegraph::licence`] refused.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LicenceRefusal {
+    /// The code to be rewritten is not of the store's revision.
+    OtherRevision {
+        /// The revision asked about.
+        asked: u64,
+    },
     /// No lane-0 certificate is placed: no census of the store's revision was attached.
     NoCertificates,
     /// A lane-0 certificate is below the required rung.

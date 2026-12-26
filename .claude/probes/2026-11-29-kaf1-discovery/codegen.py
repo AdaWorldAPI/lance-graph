@@ -23,7 +23,9 @@ A second rewrite is not licensed by the law at all. When every stored delta is
 canonical (no all-zero slot word), `d -> apply(d, 0)` is injective, so the
 comparison may compare the deltas themselves instead of the rows they build.
 That rests on a fact about every writer of the store, which the KAF-1 writer
-census establishes and the codegraph store holds as certificates. With
+census establishes and the codegraph store holds as certificates. Those certificates
+speak for one revision of the crate, so the generator computes the revision of the code in
+the LLBC (as the census does) and the store refuses any other. With
 `--licence`, the generator asks the store (the `licence` example of
 the excluded `lance-graph-codegraph` crate) and emits `<fn>_canonical` and `<cmp>_licensed` only
 when it answers LICENSED; a refusal emits nothing beyond the first rewrite.
@@ -79,19 +81,42 @@ def identity_of(ty):
     return None
 
 
-def licence(store, census, name, rung):
-    """Ask the codegraph store whether its certificates license the rewrite."""
+def fnv64(data):
+    h = 0xCBF29CE484222325
+    for b in data:
+        h = ((h ^ b) * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
+    return h
+
+
+def revision(llbc):
+    """The revision of the code the LLBC holds, computed as the KAF-1 writer census
+    computes it: FNV-1a 64 over the sorted `path\\tfnv64\\n` lines of every file whose
+    contents Charon kept."""
+    t = llbc["translated"]
+    lines = sorted(
+        f"{f['name'].get('Local') if isinstance(f['name'], dict) else f['name']}"
+        f"\t{fnv64(f['contents'].encode()):016x}\n"
+        for f in t["files"] if f.get("contents") is not None
+    )
+    return f"{fnv64(''.join(lines).encode()):016x}"
+
+
+def licence(store, census, name, rung, rev):
+    """Ask the codegraph store whether its certificates license rewriting the code of
+    revision `rev`; they speak for the store's revision only."""
     root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
     r = subprocess.run(
         ["cargo", "run", "-q", "--manifest-path", "crates/lance-graph-codegraph/Cargo.toml",
          "--example", "licence", "--",
-         store, census, name, rung],
+         store, census, name, rung, rev],
         cwd=root, capture_output=True, text=True,
     )
     line = r.stdout.strip().splitlines()[-1] if r.stdout.strip() else r.stderr.strip()
     if r.returncode == 0 and line.startswith("LICENSED "):
-        return line
-    return None if line.startswith("REFUSED ") else sys.exit(f"licence: {line}")
+        return line, line
+    if line.startswith("REFUSED "):
+        return None, line
+    sys.exit(f"licence: {line}")
 
 
 def return_type(src):
@@ -188,12 +213,13 @@ def normalise(s):
 
 if __name__ == "__main__":
     argv = sys.argv[1:]
+    llbc = json.load(open(argv[0]))
     lic = None
     if "--licence" in argv:
         k = argv.index("--licence")
-        lic = licence(*argv[k + 1 : k + 5])
-        print(f"licence: {lic or 'REFUSED'}", file=sys.stderr)
-    gen = generate(json.load(open(argv[0])), lic)
+        lic, said = licence(*argv[k + 1 : k + 5], revision(llbc))
+        print(f"licence: {said}", file=sys.stderr)
+    gen = generate(llbc, lic)
     if "--check" in argv:
         target = open(argv[argv.index("--check") + 1]).read()
         # every generated block must appear in the target, ignoring indentation;
