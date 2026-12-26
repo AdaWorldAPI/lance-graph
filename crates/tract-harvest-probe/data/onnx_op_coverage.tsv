@@ -54,7 +54,7 @@ Det	0	1	1	0	0
 Div	1	1	1	1	1
 Dropout	1	1	1	1	0
 DynamicQuantizeLinear	1	1	0	0	0
-Einsum	1	1	1	0	0
+Einsum	1	1	1	0	1
 Elu	1	1	1	0	0
 Equal	1	1	1	1	1
 Erf	1	1	1	1	1
@@ -213,4 +213,4 @@ Unsqueeze	1	1	1	1	1
 Upsample	0	1	1	0	0
 Where	1	1	1	1	1
 Xor	1	1	1	1	0
-# totals	163	188	163	80	45
+# totals	163	188	163	80	46

@@ -69,6 +69,10 @@ fn layers_match_onnx_runtime() {
         ("gelu", vec![5], 1.6e-7),
         ("gemm", vec![], 1.7e-7),
         ("gemm_all", vec![], 4e-8),
+        ("einsum_attention", vec![], 2.1e-7),
+        ("einsum_ellipsis", vec![], 1.4e-7),
+        ("einsum_diagonal", vec![], 1e-7),
+        ("einsum_three", vec![], 1.1e-7),
     ] {
         let (got, off) = run(name);
         assert_eq!(got, folds, "{name}");
