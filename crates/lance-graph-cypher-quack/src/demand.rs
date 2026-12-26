@@ -6,7 +6,10 @@
 //! including its final review fix `a37b63b`: hops that do not chain, and a
 //! variable bound twice, fail closed). #1305 put it inside the upstream-owned
 //! `logical_plan.rs`; here it is a free function over the public
-//! `LogicalOperator`, so no upstream file changes. The logic is unchanged.
+//! `LogicalOperator`, so no upstream file changes. One change since: #1305
+//! needed the bindings for every `WHERE` that names two variables. Here only
+//! an `AND` term over two nodes that no single hop joins does: the two nodes
+//! of one hop lie at one edge row, so a term about both filters that row.
 //!
 //! **Why it is revived.** `cypher-mask-lowering-v2` §12 harvested only
 //! #1305's measurements, because v2 refuses every path count after a hop.
@@ -130,6 +133,7 @@ struct PatternShape {
     hops: usize,
     terminal: String,
     relationship_vars: Vec<String>,
+    /// An `AND` term over variables that no one hop joins.
     cross_variable_filter: bool,
 }
 
@@ -150,17 +154,14 @@ impl PatternShape {
         // The source the next inner hop (or the scan) must produce.
         let mut expect: Option<&str> = None;
         let mut bound: Vec<&str> = Vec::new();
+        let mut related: Vec<Vec<&str>> = Vec::new();
+        let mut joined: Vec<[&str; 2]> = Vec::new();
         let mut op = op;
         loop {
             match op {
                 LogicalOperator::Filter { input, predicate } => {
-                    let mut vars = Vec::new();
-                    collect_bool_vars(predicate, &mut vars);
-                    vars.sort_unstable();
-                    vars.dedup();
-                    if vars.len() >= 2 {
-                        shape.cross_variable_filter = true;
-                    }
+                    let vars = terms(predicate).into_iter().map(variables);
+                    related.extend(vars.filter(|v| v.len() >= 2));
                     op = input;
                 }
                 LogicalOperator::Expand {
@@ -183,6 +184,7 @@ impl PatternShape {
                         return None;
                     }
                     bound.push(target_variable);
+                    joined.push([source_variable, target_variable]);
                     expect = Some(source_variable);
                     // The outermost hop is the last one: its target is terminal.
                     if shape.hops == 0 {
@@ -201,12 +203,32 @@ impl PatternShape {
                     if shape.hops == 0 {
                         shape.terminal = variable.clone();
                     }
+                    shape.cross_variable_filter = !related
+                        .iter()
+                        .all(|vars| joined.iter().any(|j| vars.iter().all(|v| j.contains(v))));
                     return Some(shape);
                 }
                 _ => return None,
             }
         }
     }
+}
+
+/// The `AND` terms of a predicate, each of which must hold.
+pub(crate) fn terms(e: &BooleanExpression) -> Vec<&BooleanExpression> {
+    match e {
+        BooleanExpression::And(l, r) => [terms(l), terms(r)].concat(),
+        term => vec![term],
+    }
+}
+
+/// The variables a predicate reads, each once.
+pub(crate) fn variables(e: &BooleanExpression) -> Vec<&str> {
+    let mut vars = Vec::new();
+    collect_bool_vars(e, &mut vars);
+    vars.sort_unstable();
+    vars.dedup();
+    vars
 }
 
 fn collect_value_vars<'a>(v: &'a ValueExpression, out: &mut Vec<&'a str>) {
@@ -379,6 +401,22 @@ mod tests {
         assert_eq!(
             semantics("MATCH (n:Person) RETURN n.name"),
             Demand::TerminalSet
+        );
+        // Nor is one term per variable, nor one over the two nodes of a hop;
+        // one over two nodes that no hop joins is.
+        assert_eq!(
+            two_hop("WHERE a.age > 30 AND c.age < 9 RETURN count(DISTINCT c) AS n"),
+            Demand::TerminalSet
+        );
+        for joined in ["a.age < b.age", "b.age < 9 OR c.age > b.age"] {
+            assert_eq!(
+                two_hop(&format!("WHERE {joined} RETURN count(DISTINCT c) AS n")),
+                Demand::TerminalSet
+            );
+        }
+        assert_eq!(
+            two_hop("WHERE a.age > 30 OR c.age < 9 RETURN count(DISTINCT c) AS n"),
+            Demand::Bindings
         );
         // A single-variable WHERE after a hop is not a cross-variable filter.
         assert_eq!(

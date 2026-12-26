@@ -14,13 +14,19 @@
 Lower from the **bound `LogicalOperator`**, never from the raw AST. The
 upstream parser + `SemanticAnalyzer` + `LogicalPlanner` already bind names
 against `GraphConfig` and substitute `$params`; lowering from the AST would
-bind a second time. Quack's `bind::Draft` is too narrow to be the seam
-(eq/ne, count/rows, one table).
+bind a second time.
 
 ```
 text → parse → semantic → LogicalOperator → demand::classify → lower_plan(Binding)
-     → quack::Query → quack::lower → mask-risc Program → execute over borrowed lanes
+     → quack::bind::Draft → Draft::bind → quack::Query → quack::lower
+     → mask-risc Program → execute over borrowed lanes
 ```
+
+The target is Quack's own front door, `bind::Draft`. The Cypher crate is only a
+`Binder` for one table (`Scope`: the pattern's variables are read from its rows,
+`v.p` is a field). It has no comparison, null logic or fold of its own. A missing
+capability is added to `Draft`, not here (2026-12-26: `AND`/`OR`/`NOT` over
+`Predicate`s, `count_of`, `count_distinct`, `sum`, `min`, `max`).
 
 The first three stages are `lance-graph-cypher`, which has no engine
 dependency. `lance-graph` re-exports them. (Until 2026-12-26 they lived in
@@ -35,10 +41,11 @@ any op is emitted:
 - one-hop `count(*)` → edge-table row count (one edge row is one walk);
 - one-hop `count(DISTINCT target)` → `CountDistinctOrderedU32` over a
   dst-ordered edge table;
-- two-hop `count` → `Σ_b in(b)·out(b)`: one `GroupReduce Count` per edge
-  table keyed by the shared node, then one checked fold over the two count
-  lanes. The lanes are multiplicities, not masks, and neither program reads
-  the other's output;
+- one-hop `count(v.p)` / `sum` / `min` / `max` of either node → the same fold
+  over the edge rows;
+- two-hop `count` → one masked sum over one edge table: the selection mask
+  picks the edges, `SumI32` adds how many edges each walk goes on by, a lane
+  at the edge's own row (`EdgeTable::degrees`). No counter per node;
 - a population's rows → `Agg::Rows`: the kept mask plus the address of each
   returned column. No row is built;
 - `Bindings` → refuse (needs tuples, not a scalar).
@@ -54,19 +61,33 @@ A mask is support. Never answer a walk count with a mask.
 ## 3. Refuse, never fall back
 
 Every unlowered shape returns a typed `Refusal` carrying the construct. A
-refusal is the answer. There is no silent fallback to DataFusion inside the
-seam; a caller that wants one must make that routing decision explicitly and
-visibly.
+refusal is the answer. There is no fallback to DataFusion, silent or stated
+(DECISION, 2026-12-26, below); a refused shape is a gap to close in Quack.
 
 Current gaps (each is a primitive gap, not a seam bug):
-- **three or more hops** — needs a foreign-value sum (the two-hop factorized
-  rule is legal for count/sum, illegal for count-distinct across factors);
+- **three or more hops, and two hops with a condition on both far ends** —
+  how many edges go on depends on what is asked further on, so no lane
+  prepared once holds it;
 - **rows after a hop**, and `DISTINCT` / `ORDER BY` / `SKIP` / `LIMIT` over
   rows;
-- **WHERE with a hop** — ordered compare through an fk (only `EqU32Via`
-  exists); a node-table `Keep` fed to the edge `Semijoin` is the forbidden
-  two-program shape;
+- **a term about two nodes that no single hop joins** (`a.age < c.age` over
+  two hops) — demand is `Bindings`. The two nodes of one hop lie at one edge
+  row, so `a.age < b.age` and `a.x > 1 OR b.y > 1` do lower;
+- **an ordered compare on a `u32` property**, and a compare of two properties
+  that are not both `i32`;
 - **variable length** — hop chain over a computed frontier.
+
+### A hop is presence bit × selection vector
+
+**DECISION (operator, 2026-12-26):** Cypher and Gremlin run on Quack / mask-risc, never
+on DataFusion; vectors only, never a gather.
+
+What a query asks of an edge's two nodes is read at the edge's own row: the live plane
+says which rows join two nodes, `EdgeTable::{src,dst}_properties` are lanes, `nullable`
+their presence planes. A condition is a vector compare ANDed with the lane's presence,
+as in Quack's SQL layer (`bind::BoundField`, `Filter::sql_where`). No program here
+contains `Gather` or `EqU32Via` (`a_hop_reads_the_edge_row_only`). A property the edge
+table does not carry is refused, never fetched from the node table.
 
 ### One path, one bound node
 
@@ -93,8 +114,8 @@ the planes in the same order.
 
 - `WHERE` goes through `Filter::sql_where`; `IS [NOT] NULL` reads the plane.
 - `count(n.p)`, `sum`, `min`, `max` conjoin `p`'s plane.
-- After a hop, `count(b.p)` semijoins the endpoint with `p`'s plane. The plane
-  is resident node state, so this is not the forbidden `Keep` → `Semijoin`.
+- After a hop, `count(b.p)` reads the presence plane the edge table carries for
+  `p`. It must be nullable exactly where the node table's is.
 - A nullable id property is an `InvalidBinding`: rows are addressed by it.
 
 ## 5. Inherited DataFusion divergences (pinned, not ours to hide)

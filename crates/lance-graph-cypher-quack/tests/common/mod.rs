@@ -12,8 +12,8 @@
 use std::collections::HashMap;
 
 use lance_graph_cypher_quack::{
-    compile, Answer, Binding, Compiled, Demand, EdgeTable, Kind, NodeTable, On, Refusal, RunError,
-    TableLanes,
+    compile, Answer, Binding, Compiled, Degree, Demand, EdgeTable, FieldKind, NodeTable, On,
+    Refusal, RunError, TableLanes,
 };
 use lance_graph_mask_risc::LaneRef;
 use lance_graph_quack::Col;
@@ -94,8 +94,8 @@ pub fn binding() -> Binding {
             label: "Person".into(),
             id_property: "person_id".into(),
             properties: vec![
-                ("age".into(), Col(0), Kind::I32),
-                ("person_id".into(), Col(1), Kind::U32),
+                ("age".into(), Col(0), FieldKind::I32),
+                ("person_id".into(), Col(1), FieldKind::Code),
             ],
             nullable: vec![],
         }],
@@ -105,51 +105,120 @@ pub fn binding() -> Binding {
             src: Col(0),
             dst: Col(1),
             dst_ordered: true,
+            src_properties: vec![("age".into(), Col(2), FieldKind::I32)],
+            dst_properties: vec![("age".into(), Col(3), FieldKind::I32)],
+            nullable: vec![],
+            // on by the edges that leave, or arrive at, the row's node
+            degrees: [(1, 0, 4), (0, 1, 5), (1, 1, 6), (0, 0, 7)]
+                .map(|(at, by, lane)| Degree {
+                    at: Col(at),
+                    rel_type: "KNOWS".into(),
+                    by: Col(by),
+                    lane: Col(lane),
+                })
+                .into(),
         }],
     }
 }
 
-/// The Cypher → Quack answer.
-pub fn quack(g: &Graph, q: &str) -> Result<(Answer, Demand), Refusal> {
+/// [`binding`], with the age nullable where `g` misses one.
+pub fn binding_of(g: &Graph) -> Binding {
     let mut b = binding();
     if g.nullable() {
         b.nodes[0].nullable = vec![Col(0)];
+        b.edges[0].nullable = vec![Col(2), Col(3)];
     }
-    let c = compile(q, &HashMap::new(), &b)?;
-    let a = with_tables(g, |person, knows| run(&c, person, knows, knows)).expect("executes");
+    b
+}
+
+/// The Cypher → Quack answer.
+pub fn quack(g: &Graph, q: &str) -> Result<(Answer, Demand), Refusal> {
+    let c = compile(q, &HashMap::new(), &binding_of(g))?;
+    let a = with_tables(g, |person, knows| run(&c, person, knows)).expect("executes");
     Ok((a, c.demand))
 }
 
-/// Execute a one-row query with the method its plan names.
+/// Execute a one-row query over the table its plan names.
 pub fn run(
     c: &Compiled,
     person: TableLanes<'_>,
-    first: TableLanes<'_>,
-    second: TableLanes<'_>,
+    knows: TableLanes<'_>,
 ) -> Result<Answer, RunError> {
-    match c.on {
-        On::Nodes(_) => c.execute(person, None),
-        On::Edges { .. } => c.execute(first, Some(person)),
-        On::TwoHops { .. } => c.execute_two_hops(first, second, person),
-    }
+    c.execute(match c.on {
+        On::Nodes(_) => person,
+        On::Edges { .. } => knows,
+    })
 }
 
-/// `g` as [`binding`] names it: the node table, then the edge table.
-pub fn with_tables<T>(g: &Graph, f: impl FnOnce(TableLanes<'_>, TableLanes<'_>) -> T) -> T {
-    let mut present = vec![0u64; g.n().div_ceil(64)];
-    for r in (0..g.n()).filter(|&r| !g.missing[r]) {
-        present[r / 64] |= 1 << (r % 64);
+/// At each edge, how many edges of `h` that join two of its people have the
+/// person `at[edge]` at their end `by`.
+pub fn degree(at: &[u32], h: &Graph, by: &[u32]) -> Vec<i32> {
+    let joins = |e: &usize| h.src[*e].max(h.dst[*e]) < h.n() as u32;
+    let mut count = HashMap::new();
+    for e in (0..by.len()).filter(joins) {
+        *count.entry(by[e]).or_insert(0) += 1;
     }
-    let planes: &[&[u64]] = if g.nullable() { &[&present] } else { &[] };
+    at.iter()
+        .map(|r| count.get(r).copied().unwrap_or(0))
+        .collect()
+}
+
+/// One bit per row, set where `on`.
+pub fn plane(rows: usize, on: impl Fn(usize) -> bool) -> Vec<u64> {
+    let mut words = vec![0u64; rows.div_ceil(64)];
+    for r in (0..rows).filter(|&r| on(r)) {
+        words[r / 64] |= 1 << (r % 64);
+    }
+    words
+}
+
+/// `g` as [`binding`] names it: the node table, then the edge table with its
+/// nodes' ages beside each edge. An end that is no node carries age 50, which
+/// most conditions admit, so only the live plane keeps it out.
+pub fn with_tables<T>(g: &Graph, f: impl FnOnce(TableLanes<'_>, TableLanes<'_>) -> T) -> T {
+    let has_age = |r: u32| g.missing.get(r as usize).is_none_or(|m| !m);
+    let ages = |of: &[u32]| -> Vec<i32> {
+        let age = |&r: &u32| g.age.get(r as usize).copied().unwrap_or(50);
+        of.iter().map(age).collect()
+    };
+    let edges = g.src.len();
+    let (src_age, dst_age) = (ages(&g.src), ages(&g.dst));
+    let node = |r: u32| (r as usize) < g.n();
+    let degrees = [
+        degree(&g.dst, g, &g.src),
+        degree(&g.src, g, &g.dst),
+        degree(&g.dst, g, &g.dst),
+        degree(&g.src, g, &g.src),
+    ];
+    let live = plane(edges, |e| node(g.src[e]) && node(g.dst[e]));
+    let present = plane(g.n(), |r| !g.missing[r]);
+    let src_present = plane(edges, |e| has_age(g.src[e]));
+    let dst_present = plane(edges, |e| has_age(g.dst[e]));
+    let (nodes, ends): (&[&[u64]], &[&[u64]]) = if g.nullable() {
+        (&[&present], &[&src_present, &dst_present])
+    } else {
+        (&[], &[])
+    };
     let person = TableLanes {
         n_rows: g.n(),
+        live: None,
         lanes: &[LaneRef::I32(&g.age), LaneRef::U32(&g.pid)],
-        validity: planes,
+        validity: nodes,
     };
     let knows = TableLanes {
-        n_rows: g.src.len(),
-        lanes: &[LaneRef::U32(&g.src), LaneRef::U32(&g.dst)],
-        validity: &[],
+        n_rows: edges,
+        live: Some(&live),
+        lanes: &[
+            LaneRef::U32(&g.src),
+            LaneRef::U32(&g.dst),
+            LaneRef::I32(&src_age),
+            LaneRef::I32(&dst_age),
+            LaneRef::I32(&degrees[0]),
+            LaneRef::I32(&degrees[1]),
+            LaneRef::I32(&degrees[2]),
+            LaneRef::I32(&degrees[3]),
+        ],
+        validity: ends,
     };
     f(person, knows)
 }
@@ -430,12 +499,12 @@ pub const SHARED_NODE_CASES: &[(&str, Oracle, bool)] = &[
     (
         "MATCH (a:Person) MATCH (a {age: 50})-[:KNOWS]->(b:Person) RETURN count(*)",
         |g| Some(ages_at(g, &g.src, 50)),
-        false,
+        true,
     ),
     (
         "MATCH (b:Person) MATCH (a:Person)-[:KNOWS]->(b {age: 50}) RETURN count(*)",
         |g| Some(ages_at(g, &g.dst, 50)),
-        false,
+        true,
     ),
     // nothing shared: a cross product
     (
@@ -476,4 +545,110 @@ pub const SHARED_NODE_CASES: &[(&str, Oracle, bool)] = &[
 fn ages_at(g: &Graph, of: &[u32], age: i32) -> i64 {
     let hit = of.iter().filter(|&&r| g.age_of(r as usize) == Some(age));
     hit.count() as i64
+}
+
+/// A condition on one node (`$`), and whether it is TRUE for a node with this
+/// age and id. `None` is a missing age: a comparison with it is unknown, and
+/// so is its `NOT`.
+pub type NodePredicate = (&'static str, fn(Option<i32>, u32) -> bool);
+
+pub const NODE_PREDICATES: &[NodePredicate] = &[
+    ("$.age > 50", |a, _| a.is_some_and(|a| a > 50)),
+    ("$.age >= 50", |a, _| a.is_some_and(|a| a >= 50)),
+    ("$.age < 50", |a, _| a.is_some_and(|a| a < 50)),
+    ("$.age <= 50", |a, _| a.is_some_and(|a| a <= 50)),
+    ("$.age = 50", |a, _| a == Some(50)),
+    ("$.age <> 50", |a, _| a.is_some_and(|a| a != 50)),
+    ("50 < $.age", |a, _| a.is_some_and(|a| a > 50)),
+    ("NOT $.age > 50", |a, _| a.is_some_and(|a| a <= 50)),
+    ("NOT $.age = 50", |a, _| a.is_some_and(|a| a != 50)),
+    ("$.age IS NULL", |a, _| a.is_none()),
+    ("NOT $.age IS NULL", |a, _| a.is_some()),
+    ("$.age IS NOT NULL", |a, _| a.is_some()),
+    ("NOT ($.age > 30 AND $.age <= 60)", |a, _| {
+        a.is_some_and(|a| a <= 30 || a > 60)
+    }),
+    ("($.age < 40 OR $.age > 60)", |a, _| {
+        a.is_some_and(|a| !(40..=60).contains(&a))
+    }),
+    ("NOT ($.age = 50 OR $.age IS NULL)", |a, _| {
+        a.is_some_and(|a| a != 50)
+    }),
+    // no value is past the end of the lane
+    ("$.age > 2147483647", |_, _| false),
+    ("$.age <> 2147483647", |a, _| a.is_some()),
+    ("$.person_id = 1", |_, id| id == 1),
+    ("$.person_id <> 1", |_, id| id != 1),
+    ("NOT $.person_id = 1", |_, id| id != 1),
+    ("($.person_id = 1 OR $.age > 50)", |a, id| {
+        id == 1 || a.is_some_and(|a| a > 50)
+    }),
+];
+
+/// Whether node `r` of `g` passes `p`; a row past the node table is no node.
+fn passes(g: &Graph, p: NodePredicate, r: u32) -> bool {
+    (r as usize) < g.n() && p.1(g.age_of(r as usize), r)
+}
+
+/// `(query, answer)` for conditions on the nodes of one hop and of two: on
+/// each node alone, and a different one on every node at once.
+pub fn filtered_hops(g: &Graph) -> Vec<(String, i64)> {
+    const ANY: NodePredicate = ("", |_, _| true);
+    let all = NODE_PREDICATES;
+    let mut out = Vec::new();
+    for (i, &p) in all.iter().enumerate() {
+        let (q, r) = (all[(i + 5) % all.len()], all[(i + 11) % all.len()]);
+        let one = "MATCH (a:Person)-[:KNOWS]->(b:Person) WHERE";
+        let cases = [(p, ANY), (ANY, p), (p, q)];
+        for (pa, pb) in cases {
+            let terms = [(pa, "a"), (pb, "b")];
+            let n = (0..g.src.len())
+                .filter(|&e| passes(g, pa, g.src[e]) && passes(g, pb, g.dst[e]))
+                .count();
+            out.push((
+                format!("{one} {} RETURN count(*)", conjunction(&terms)),
+                n as i64,
+            ));
+        }
+        let two = "MATCH (a:Person)-[:KNOWS]->(b:Person)-[:KNOWS]->(c:Person) WHERE";
+        let cases = [
+            (p, ANY, ANY),
+            (ANY, p, ANY),
+            (ANY, ANY, p),
+            (p, q, ANY),
+            (ANY, q, r),
+            (p, q, r),
+        ];
+        for (pa, pb, pc) in cases {
+            let terms = [(pa, "a"), (pb, "b"), (pc, "c")];
+            let n = pairs(g.src.len(), g.src.len(), |i, j| {
+                g.dst[i] == g.src[j]
+                    && passes(g, pa, g.src[i])
+                    && passes(g, pb, g.dst[i])
+                    && passes(g, pc, g.dst[j])
+            });
+            let q = format!("{two} {} RETURN count(*)", conjunction(&terms));
+            out.push((q, n.unwrap()));
+        }
+    }
+    return out;
+
+    fn conjunction(terms: &[(NodePredicate, &str)]) -> String {
+        let stated = terms.iter().filter(|(p, _)| !p.0.is_empty());
+        let texts: Vec<String> = stated.map(|(p, v)| p.0.replace('$', v)).collect();
+        texts.join(" AND ")
+    }
+}
+
+/// Graphs small enough for [`filtered_hops`]' loops.
+pub fn small_graphs() -> Vec<(&'static str, Graph)> {
+    vec![
+        ("dag", dag()),
+        ("parallel", parallel()),
+        (
+            "dag, ages missing",
+            dag().without_ages(|r| r == 0 || r == 2),
+        ),
+        ("hashed", hashed(150).without_ages(|r| r % 7 < 2)),
+    ]
 }

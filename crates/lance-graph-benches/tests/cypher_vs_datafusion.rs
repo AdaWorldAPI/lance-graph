@@ -141,6 +141,16 @@ fn two_hop_counts_are_walks() {
     }
 }
 
+/// Conditions on the nodes of one hop and two, missing ages included.
+#[test]
+fn a_condition_on_any_node_of_a_hop_filters_the_walks() {
+    for (name, g) in small_graphs() {
+        for (q, want) in filtered_hops(&g) {
+            assert_eq!(datafusion(&g, &q).unwrap(), Some(want), "{name}: {q}");
+        }
+    }
+}
+
 /// A later pattern is joined on the node it shares, and on nothing else.
 #[test]
 fn a_shared_node_joins_and_nothing_else_does() {
