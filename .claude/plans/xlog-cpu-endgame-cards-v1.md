@@ -56,8 +56,9 @@
 On the CPU path of XLOG itself: `lance-graph-xlog` 5, `lance-graph-dt64` 17, `xlog-cube` 77 lines. Quack and mask-risc have none.
 
 ### D-XCPU-R0 Census and ratchet
-- **Steps:** (1) `.claude/tools/map_retirement.py` with a baseline per file: counts trees and hash maps in all Rust source, tests included, by token and not by line, skipping comments and strings. (2) CI fails when a file's number rises or a file not in the baseline uses one. The baseline may only shrink; the tool rewrites it downwards. (3) The same check in xlog. (4) `clippy.toml` `disallowed-types` for a crate as soon as it reaches zero, so the compiler keeps it there.
-- **Gate:** adding one `BTreeMap` to any file turns CI red; the word in a comment does not.
+- **Steps:** (1) `.claude/tools/map_retirement.py` with a baseline per file: counts trees and hash maps in all Rust source, tests included, by token and not by line, skipping comments and strings. An alias counts as the type it names: names introduced by `use .. as X` or `type X = ..` for one of the four types join the list, in their file, or everywhere if they are exported. The baseline is taken after this step. (2) CI fails when a file's number rises or a file not in the baseline uses one. The baseline may only shrink; the tool rewrites it downwards. Counts alone would let a removed use pay for a new one, so CI also compares with the merge base: a use whose statement does not occur in the base version of the repository fails, even when the file's number falls. Moved and reformatted code passes, because statements are compared without whitespace. (3) The same check in xlog. (4) `clippy.toml` `disallowed-types` for a crate as soon as it reaches zero, so the compiler keeps it there.
+- **Gate:** each of these turns CI red: one more `BTreeMap` in a file; one removed and a different one added in the same file; `Tally::new()` where `type Tally = BTreeMap<..>`; the same through `use .. as M`. Each of these stays green: the word in a comment or a string; a function with a map moved to another file; a use removed.
+- **Disable runs:** drop the alias step → the `Tally` case passes → red. Drop the merge-base comparison → the swap passes → red.
 - **Note:** this affects every open pull request in both repositories. Announce it on `P-EXO-10` before it lands.
 
 ### D-XCPU-R1 The cube
