@@ -239,20 +239,23 @@ struct Plan<'p> {
     /// bound at `p`, bit `p` is cleared from this variable's candidates.
     /// Nothing is stored for it.
     distinct: [u8; MAX_BODY_VARS],
-    /// The count's step for each `(unbound, bound)` state, indexed
-    /// `rem | bound << k`, chosen once by [`Plan::optimize`].
+    /// The count's step for each set of unbound variables, chosen once by
+    /// [`Plan::optimize`]. That set alone names a state: a variable outside
+    /// it is either bound or in another component, and one in another
+    /// component touches none of it, so the bound variables that matter are
+    /// the same whichever way the walk got there.
     steps: &'p mut [Step],
     /// The estimated cost of each state; negative means not yet planned.
     cost: &'p mut [f64],
 }
 
-/// What the factorized count does in one `(unbound, bound)` state.
+/// What the factorized count does with one set of unbound variables.
 #[derive(Clone, Copy)]
 enum Step {
     /// The unbound variables fall into independent components.
-    Split([u8; MAX_BODY_VARS], usize),
+    Split([u8; MAX_BODY_VARS], u8),
     /// Bind this variable next.
-    Bind(usize),
+    Bind(u8),
 }
 
 /// The variables `0..k` as a set.
@@ -262,6 +265,15 @@ fn all_vars(k: usize) -> u8 {
     } else {
         (1u8 << k) - 1
     }
+}
+
+/// The positions whose row holds a bit.
+fn live_rows(rows: &[u64]) -> Row {
+    let mut live = [0u64; ROW_WORDS];
+    for (x, row) in rows.as_chunks::<ROW_WORDS>().0.iter().enumerate() {
+        live[x / 64] |= u64::from(row.iter().any(|&w| w != 0)) << (x % 64);
+    }
+    live
 }
 
 /// `block`'s mean nonzero row popcount over its `n` rows.
@@ -371,7 +383,7 @@ impl<'p> Plan<'p> {
                 return Err(BodyRefusal::ScratchTooSmall { part, need, have });
             }
         }
-        let states = 1usize << (2 * k);
+        let states = 1usize << k;
         let steps = fit(bufs.steps, "steps", states)?;
         let cost = fit(bufs.cost, "cost", states)?;
         let (atoms, presence) = (body.atoms, body.presence);
@@ -388,7 +400,6 @@ impl<'p> Plan<'p> {
         }
         let mut proj = [full; MAX_BODY_VARS];
         for a in atoms {
-            let rel = cube.lanes(a.rel)?;
             // The relation's own plane, lent under the cube's frame: no row
             // is built here.
             let plane = cube.plane(a.rel)?;
@@ -400,33 +411,23 @@ impl<'p> Plan<'p> {
                         .map_err(|_| CubeRefusal::ForeignView)?,
                 );
             }
-            for (cv, &v) in rel.cols.iter().zip(&a.vars) {
-                let mut col = [0u64; ROW_WORDS];
-                for &x in cv {
-                    col[x as usize / 64] |= 1 << (x % 64);
-                }
-                and_into(&mut proj[usize::from(v)], &col);
+            // Column 0 holds the rows with a bit read forward, column 1
+            // those read backward.
+            for (rows, &v) in blocks[blocks.len() - 2..].iter().zip(&a.vars) {
+                and_into(
+                    &mut proj[usize::from(v)],
+                    &live_rows(&rows[..n * ROW_WORDS]),
+                );
             }
         }
-        // The presence operands: their rows are the operand's pairs, so the
-        // column projections are read off the forward rows (column 0: the
-        // rows with a bit; column 1: the OR of the rows).
+        // The presence operands, read the same way.
         let size = n * ROW_WORDS;
         for (j, op) in presence.iter().enumerate() {
-            let fwd = &operands[2 * j * size..(2 * j + 1) * size];
-            blocks.push(fwd);
-            blocks.push(&operands[(2 * j + 1) * size..(2 * j + 2) * size]);
-            let (mut c0, mut c1) = ([0u64; ROW_WORDS], [0u64; ROW_WORDS]);
-            for (x, row) in fwd.as_chunks::<ROW_WORDS>().0.iter().enumerate() {
-                if row.iter().any(|&w| w != 0) {
-                    c0[x / 64] |= 1 << (x % 64);
-                }
-                for (d, &w) in c1.iter_mut().zip(row) {
-                    *d |= w;
-                }
+            for (dir, &v) in op.vars.iter().enumerate() {
+                let rows = &operands[(2 * j + dir) * size..(2 * j + dir + 1) * size];
+                blocks.push(rows);
+                and_into(&mut proj[usize::from(v)], &live_rows(rows));
             }
-            and_into(&mut proj[usize::from(op.vars[0])], &c0);
-            and_into(&mut proj[usize::from(op.vars[1])], &c1);
         }
         // The links, grouped by variable and in atom order within one.
         let mut start = [0usize; MAX_BODY_VARS + 1];
@@ -486,26 +487,27 @@ impl<'p> Plan<'p> {
         Ok(plan)
     }
 
-    fn state(&self, rem: u8, bound: u8) -> usize {
-        usize::from(rem) | usize::from(bound) << self.k
-    }
-
-    /// Plan the state `(rem, bound)` and every state it reaches: independent
+    /// Plan the unbound set `rem` and every set it reaches: independent
     /// components split (their costs add, their counts multiply); otherwise
     /// bind the variable minimising `candidates × (1 + cost of the rest)`,
     /// with candidates estimated as `|proj| × Π selectivity` over the atoms
     /// to bound variables. The last variable costs one popcount.
     fn optimize(&mut self, rem: u8, bound: u8) -> f64 {
-        let at = self.state(rem, bound);
+        let at = usize::from(rem);
+        debug_assert_eq!(
+            self.touching(rem) & !bound,
+            0,
+            "a neighbour of {rem:#b} is neither in it nor bound"
+        );
         if self.cost[at] >= 0.0 {
             return self.cost[at];
         }
         let (comps, n) = self.components(rem);
         let (step, cost) = if rem.count_ones() == 1 {
-            (Step::Bind(rem.trailing_zeros() as usize), 1.0)
+            (Step::Bind(rem.trailing_zeros() as u8), 1.0)
         } else if n > 1 {
             let c = comps[..n].iter().map(|&c| self.optimize(c, bound)).sum();
-            (Step::Split(comps, n), c)
+            (Step::Split(comps, n as u8), c)
         } else {
             let mut best = (usize::MAX, f64::INFINITY);
             for v in (0..self.k).filter(|&v| rem >> v & 1 == 1) {
@@ -521,11 +523,20 @@ impl<'p> Plan<'p> {
                     best = (v, c);
                 }
             }
-            (Step::Bind(best.0), best.1)
+            (Step::Bind(best.0 as u8), best.1)
         };
         self.steps[at] = step;
         self.cost[at] = cost;
         cost
+    }
+
+    /// The variables outside `rem` that share an atom or a distinctness pair
+    /// with one inside it.
+    fn touching(&self, rem: u8) -> u8 {
+        (0..self.k)
+            .filter(|&v| rem >> v & 1 == 1)
+            .fold(0, |t, v| t | self.nbr[v])
+            & !rem
     }
 
     /// The connected components of `rem` over atoms inside it.
@@ -606,9 +617,10 @@ impl Walk<'_, '_> {
         }
         let plan = self.plan;
         let (w, k) = (ROW_WORDS, plan.k);
-        let step = plan.steps[plan.state(rem, bound)];
+        let step = plan.steps[usize::from(rem)];
         match step {
             Step::Split(comps, n) => {
+                let n = usize::from(n);
                 // One support block per component from the arena; the rest of
                 // the arena goes to the components' own splits.
                 let (parts, rest) = scratch.split_at_mut(n * k * w);
@@ -627,6 +639,7 @@ impl Walk<'_, '_> {
                 Ok(total)
             }
             Step::Bind(v) => {
+                let v = usize::from(v);
                 let cand = plan.candidates(v, bound, &self.bound);
                 let bit = 1u8 << v;
                 if rem == bit {
@@ -641,7 +654,8 @@ impl Walk<'_, '_> {
                 if rest.count_ones() == 1 {
                     return self.bind_leaves(v, &cand, &[rest], bound, support);
                 }
-                if let Step::Split(comps, n) = plan.steps[plan.state(rest, bound | bit)] {
+                if let Step::Split(comps, n) = plan.steps[usize::from(rest)] {
+                    let n = usize::from(n);
                     if comps[..n].iter().all(|c| c.count_ones() == 1) {
                         return self.bind_leaves(v, &cand, &comps[..n], bound, support);
                     }
@@ -819,7 +833,7 @@ impl Cube {
     ) -> BodyScratch {
         let (k, n) = (k.min(MAX_BODY_VARS), self.n);
         let ends = 2 * (atoms + operands);
-        let states = 1usize << (2 * k);
+        let states = 1usize << k;
         let (set, hop) = restrict
             .iter()
             .map(|r| self.set_need(&r.set))
@@ -1370,8 +1384,8 @@ impl Plan<'_> {
         }
         let (k, w, words) = (self.k, ROW_WORDS, out.words);
         let (all, ubit) = (all_vars(k), 1u8 << u);
-        // The planner reached only the states below `(all, 0)`; the walk here
-        // starts from `(all - u, {u})`.
+        // The planner reached only the sets below `all`; the walk here
+        // starts from `all - u` with `u` bound.
         self.optimize(all & !ubit, ubit);
         let cand = self.proj[u];
         let mut support = [0u64; MAX_BODY_VARS * ROW_WORDS];
@@ -1490,5 +1504,126 @@ mod tests {
         });
         assert_eq!(a, b);
         assert_eq!(a[3], !(1u64 << 63));
+    }
+
+    /// Every state a walk can reach, by the walk's own moves and by nothing
+    /// the planner recorded: split into components, or bind any variable of
+    /// a connected set. Calls `at` with each `(rem, bound)`.
+    fn reach_states(plan: &Plan<'_>, rem: u8, bound: u8, at: &mut impl FnMut(u8, u8)) {
+        if rem == 0 {
+            return;
+        }
+        at(rem, bound);
+        let (comps, n) = plan.components(rem);
+        if n > 1 {
+            for &c in &comps[..n] {
+                reach_states(plan, c, bound, at);
+            }
+            return;
+        }
+        for v in (0..plan.k).filter(|&v| rem >> v & 1 == 1) {
+            reach_states(plan, rem & !(1 << v), bound | 1 << v, at);
+        }
+    }
+
+    /// The planner's rule for one state, evaluated from its text without a
+    /// table: the variable to bind (`None`: the state splits) and the cost.
+    fn by_rule(plan: &Plan<'_>, rem: u8, bound: u8) -> (Option<u8>, f64) {
+        let (comps, n) = plan.components(rem);
+        if rem.count_ones() == 1 {
+            return (Some(rem.trailing_zeros() as u8), 1.0);
+        }
+        if n > 1 {
+            let cost = comps[..n].iter().map(|&c| by_rule(plan, c, bound).1).sum();
+            return (None, cost);
+        }
+        let mut best = (None, f64::INFINITY);
+        for v in (0..plan.k).filter(|&v| rem >> v & 1 == 1) {
+            let mut cand = f64::from(plan.proj[v].iter().map(|x| x.count_ones()).sum::<u32>());
+            for l in plan
+                .links_of(v)
+                .iter()
+                .filter(|l| bound >> l.other & 1 == 1)
+            {
+                cand *= l.sel;
+            }
+            let c = cand * (1.0 + by_rule(plan, rem & !(1 << v), bound | 1 << v).1);
+            if c < best.1 {
+                best = (Some(v as u8), c);
+            }
+        }
+        best
+    }
+
+    /// FAILS IF: two ways to one unbound set leave different bound
+    /// neighbours, so the set alone would not name the state; or the planned
+    /// step or cost of a reached state differs from the rule applied to that
+    /// very `(rem, bound)`. Bodies: chain, star, cycle, two components, a
+    /// clique, a component held together by a distinctness pair only.
+    #[test]
+    fn an_unbound_set_names_its_state() {
+        let ids: Vec<u64> = (0..256).collect();
+        let mut t = MapTable::new(1, 1);
+        t.advance(
+            1,
+            1,
+            vec![(0, Some(LocalMap::prepare(Width::W256, &ids).unwrap()))],
+        );
+        // Relations of different density, so the costs differ.
+        let rels = [3u32, 17, 90].map(|m| -> Vec<(u32, u32)> {
+            (0..256)
+                .flat_map(|i| (0..m).map(move |j| (i * j % 256, (i + 5 * j) % 256)))
+                .collect()
+        });
+        let cube = Cube::new(&t, &t.seal(), 0, &[&rels[0], &rels[1], &rels[2]]).unwrap();
+        let of = |edges: &[(u8, u8)]| -> Vec<Atom> {
+            edges
+                .iter()
+                .enumerate()
+                .map(|(i, &(a, b))| Atom {
+                    rel: i as u32 % 3,
+                    vars: [a, b],
+                })
+                .collect()
+        };
+        let clique: Vec<(u8, u8)> = (0..5)
+            .flat_map(|a| (a + 1..5).map(move |b| (a, b)))
+            .collect();
+        type Case<'a> = (&'a [(u8, u8)], usize, &'a [[u8; 2]]);
+        let cases: [Case<'_>; 6] = [
+            (&[(0, 1), (1, 2), (2, 3), (3, 4), (4, 5)], 6, &[]),
+            (&[(0, 1), (2, 0), (0, 3), (4, 0), (0, 5)], 6, &[]),
+            (&[(0, 1), (1, 2), (2, 3), (3, 4), (4, 0)], 5, &[]),
+            (&[(0, 1), (1, 2), (3, 4), (4, 5)], 6, &[]),
+            (&clique, 5, &[]),
+            (&[(0, 1), (2, 3), (3, 4)], 5, &[[1, 2]]),
+        ];
+        let mut met_again = 0;
+        for (edges, k, distinct) in cases {
+            planned(&cube, &of(edges), k, distinct, |plan| {
+                let mut seen = [None::<u8>; 1 << MAX_BODY_VARS];
+                let mut visit = |rem: u8, bound: u8| {
+                    let near = bound & plan.touching(rem);
+                    match seen[usize::from(rem)] {
+                        None => {
+                            seen[usize::from(rem)] = Some(near);
+                            let (bind, cost) = by_rule(plan, rem, bound);
+                            assert_eq!(plan.cost[usize::from(rem)], cost, "{rem:#b}");
+                            match (plan.steps[usize::from(rem)], bind) {
+                                (Step::Bind(a), Some(b)) => assert_eq!(a, b, "{rem:#b}"),
+                                (Step::Split(..), None) => {}
+                                _ => panic!("bind or split at {rem:#b}"),
+                            }
+                        }
+                        Some(first) => {
+                            assert_eq!(near, first, "bound neighbours of {rem:#b}");
+                            met_again += 1;
+                        }
+                    }
+                };
+                reach_states(plan, all_vars(k), 0, &mut visit);
+            });
+        }
+        assert!(met_again > 100, "states met more than once: {met_again}");
     }
 }

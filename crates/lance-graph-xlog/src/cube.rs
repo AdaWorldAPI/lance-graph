@@ -37,6 +37,7 @@
 //! inside the cube; nothing is added to the cube and no tuple is built.
 
 mod body;
+mod counts;
 mod lend;
 mod nary;
 mod prepared;
@@ -61,6 +62,8 @@ use lance_graph_dt64::{
 use lance_graph_mask_risc::{LaneRef, Out};
 use lance_graph_quack::{Agg, Cmp, Col, Filter, GroupAddr, GroupAgg, Mask, Query};
 use ndarray::simd::{checked_binary_i64, mask_and, mask_andnot, mask_any, mask_or_assign, I64Op};
+
+use counts::{add_masked, add_row, CountPlanes};
 
 use crate::wide::{self, DeltaLog, WideRefusal, WideRows, WideStats, BLOCK_POSITIONS};
 use crate::{all_live, check_bag_count_shape, run_lanes, BoundRefusal, NativeRefusal, Word};
@@ -352,6 +355,13 @@ pub enum CubeRefusal {
     /// spans several; use [`Cube::closure_wide`] or read the lanes by
     /// coordinate.
     Tiled,
+    /// A buffer the caller lent does not fit: `part` holds `have` elements
+    /// and `need` are required. Nothing is grown.
+    BufferSize {
+        part: &'static str,
+        need: usize,
+        have: usize,
+    },
     /// A count total ([`Cube::join_size`], [`Cube::self_join_size`]) does
     /// not fit in `i128`.
     SumOverflow,
@@ -485,6 +495,52 @@ pub struct CubeStats {
     pub operand_words: u64,
 }
 
+/// What a join terminal writes besides its answer: one lane per side.
+/// Reserved once by [`Cube::join_scratch`] and lent to any number of calls;
+/// a call overwrites what it reads.
+pub struct JoinScratch {
+    /// One count per position and side.
+    counts: Vec<i64>,
+    /// One bit per position and side.
+    masks: Vec<u64>,
+}
+
+impl JoinScratch {
+    /// Bytes a call may write here.
+    pub fn bytes(&self) -> usize {
+        std::mem::size_of_val(self.counts.as_slice()) + std::mem::size_of_val(self.masks.as_slice())
+    }
+
+    /// Both sides' lanes for `n` positions.
+    fn sides<'a, T>(
+        buf: &'a mut [T],
+        part: &'static str,
+        n: usize,
+    ) -> Result<[&'a mut [T]; 2], CubeRefusal> {
+        let have = buf.len();
+        let both = buf.get_mut(..2 * n).ok_or(CubeRefusal::BufferSize {
+            part,
+            need: 2 * n,
+            have,
+        })?;
+        let (a, b) = both.split_at_mut(n);
+        Ok([a, b])
+    }
+}
+
+/// Refuses an answer buffer that is not exactly `need` long.
+fn check_out<T>(out: &[T], need: usize) -> Result<(), CubeRefusal> {
+    if out.len() == need {
+        Ok(())
+    } else {
+        Err(CubeRefusal::BufferSize {
+            part: "out",
+            need,
+            have: out.len(),
+        })
+    }
+}
+
 /// `edge⁺` as one row mask per local position: bit `y` of row `x` is set
 /// when `y` is reachable from `x` in one or more steps.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -568,17 +624,16 @@ pub struct Cube {
     effective: Vec<OnceCell<Rel>>,
     /// Per relation, the presence of its effective pairs over the cube's
     /// coordinates, in both directions: the cross-reference, never rows. Built
-    /// from [`Cube::lanes`] on first read under the cube's frame and dropped
-    /// with `effective` (an edge logged, a refold, a commit that grew the
-    /// map, a rebase), so it is never read past the state it was built from.
-    /// Lent through [`RelationSource`]. Parallel to `rels`.
+    /// from [`Cube::lanes`] on first read under the cube's frame; an edge
+    /// change writes its own bit ([`Cube::change`]), and a commit that grew
+    /// the map or a rebase drops it with the frame it was built under. Lent through [`RelationSource`]. Parallel to `rels`.
     planes: Vec<OnceCell<PairPlane>>,
-    /// Per relation, how often each effective pair occurs, at the law
-    /// address `x · n + y` (the bag beside the presence plane: a pair held
-    /// twice counts 2 here and 1 bit in `planes`). Built from
-    /// [`Cube::lanes`] on the first restricted read and dropped with
-    /// `planes`. `n²` counts, so only a single-tile cube builds one.
-    mults: Vec<OnceCell<Vec<i64>>>,
+    /// Per relation, how often each effective pair occurs, as bit planes at
+    /// the presence plane's addresses (a pair held twice counts 2 here and
+    /// 1 bit in `planes`). Built from [`Cube::lanes`] on the first counted
+    /// restricted read, then changed and dropped with `planes`. One tile
+    /// only.
+    counts: Vec<OnceCell<CountPlanes>>,
     nodes: Vec<Node>,
     /// One-column sets ([`Cube::add_set`]): one bit per local position of
     /// the shared map, placed under the cube's frame like a relation's lanes.
@@ -616,7 +671,7 @@ impl Cube {
             base_gen: vec![0; rels.len()],
             effective: empty_effective(rels.len()),
             planes: empty_planes(rels.len()),
-            mults: empty_mults(rels.len()),
+            counts: empty_counts(rels.len()),
             rels,
             nodes: Vec::new(),
             sets: Vec::new(),
@@ -669,7 +724,7 @@ impl Cube {
             base_gen: vec![0; rels.len()],
             effective: empty_effective(rels.len()),
             planes: empty_planes(rels.len()),
-            mults: empty_mults(rels.len()),
+            counts: empty_counts(rels.len()),
             rels,
             nodes: Vec::new(),
             sets: Vec::new(),
@@ -697,7 +752,7 @@ impl Cube {
         self.base_gen.push(0);
         self.effective.push(OnceCell::new());
         self.planes.push(OnceCell::new());
-        self.mults.push(OnceCell::new());
+        self.counts.push(OnceCell::new());
         let mut s = self.stats.get();
         s.relations_added += 1;
         self.stats.set(s);
@@ -848,7 +903,7 @@ impl Cube {
         seed: &SetExpr,
         target: &SetExpr,
     ) -> Result<(Vec<u64>, ClosureStats), CubeRefusal> {
-        self.lanes(rel)?;
+        self.log(rel)?;
         self.check_frame(table)?;
         // The plane spans every reserved position, so the cube's masks are
         // widened to it and the answer narrowed back.
@@ -970,7 +1025,7 @@ impl Cube {
     /// relation's resident multiplicities at the law address `x · n + y`
     /// against the set at the loop's own coordinate:
     /// `c(p) = [p ∈ S_join] · Σ_f M(p, f) · [f ∈ S_free]`. A free-column
-    /// restriction therefore needs a single-tile cube (`n²` counts) and is
+    /// restriction therefore needs a single-tile cube and is
     /// [`CubeRefusal::Tiled`] on a tiled one. Only a stored set may restrict,
     /// never a set expression. [`Cube::materialize_rows`] over a free-column
     /// restriction is [`CubeRefusal::RestrictedMaterialize`]: building those
@@ -1183,28 +1238,20 @@ impl Cube {
         }))
     }
 
-    /// Drops relation `rel`'s cached effective lanes.
-    fn invalidate(&mut self, rel: RelId) {
-        if let Some(c) = self.effective.get_mut(rel as usize) {
-            c.take();
-        }
-        if let Some(c) = self.planes.get_mut(rel as usize) {
-            c.take();
-        }
-        if let Some(c) = self.mults.get_mut(rel as usize) {
-            c.take();
-        }
-    }
-
     /// Relation `rel`'s pair plane: one bit per effective pair, both
     /// directions, over `256 * tiles` coordinates per axis. Built once per
     /// state of the relation; see the `planes` field.
     pub(crate) fn plane(&self, rel: RelId) -> Result<&PairPlane, CubeRefusal> {
-        let lanes = self.lanes(rel)?;
         let cell = self
             .planes
             .get(rel as usize)
             .ok_or(CubeRefusal::UnknownRel(rel))?;
+        // A changed relation keeps its plane current in place, so its lanes
+        // are not folded to read one that exists.
+        if let Some(plane) = cell.get() {
+            return Ok(plane);
+        }
+        let lanes = self.lanes(rel)?;
         Ok(cell.get_or_init(|| {
             let axis = Axis::new(Width::W256, self.tiles.len() as u32);
             let mut plane = PairPlane::new(&self.frame, axis, axis);
@@ -1253,29 +1300,59 @@ impl Cube {
         }
     }
 
-    /// The join coordinates a side reaches. Unrestricted: one `ScatterOrU32`
-    /// program. Restricted: the coordinates whose restricted count is not 0.
-    fn reached(&self, side: Side, join_col: u8) -> Result<Vec<u64>, CubeRefusal> {
-        if side.only == [None, None] {
-            return self.program_reached(side, join_col);
+    /// The join coordinates a side reaches, into `out`, one bit per position.
+    ///
+    /// Unrestricted on its free column: one `ScatterOrU32` program, masked by
+    /// the join column's set. Restricted there it is a semijoin of the pair
+    /// plane with the set: the OR of the rows at the free positions in the
+    /// set. Only presence is asked, so no multiplicity is counted, and the
+    /// set is read at the loop's own coordinate.
+    fn reached_into(&self, side: Side, join_col: u8, out: &mut [u64]) -> Result<(), CubeRefusal> {
+        let free = 1 - usize::from(join_col);
+        let masks = self.only_masks(side)?;
+        if let Some(s_free) = masks[free] {
+            out.fill(0);
+            let plane = self.plane(side.rel)?;
+            let dir = if free == 0 {
+                PairDir::Forward
+            } else {
+                PairDir::Backward
+            };
+            let rows = plane
+                .rows(&self.frame, dir)
+                .map_err(|_| CubeRefusal::ForeignView)?;
+            let (w, words) = (plane.words_per_row(dir), out.len());
+            let mut take = |f: usize| mask_or_assign(out, &rows[f * w..f * w + words]);
+            match side.bound {
+                Some((_, None)) => {}
+                Some((_, Some(v))) => {
+                    if has_bit(s_free, v as usize) {
+                        take(v as usize);
+                    }
+                }
+                None => {
+                    for (wi, &word) in s_free.iter().enumerate() {
+                        let mut bits = word;
+                        while bits != 0 {
+                            take(wi * 64 + bits.trailing_zeros() as usize);
+                            bits &= bits - 1;
+                        }
+                    }
+                }
+            }
+        } else {
+            self.program_reached_into(side, join_col, out)?;
         }
-        let counts = self.degrees(side, join_col)?;
-        let mut words = vec![0u64; self.n.div_ceil(64)];
-        for (p, &c) in counts.iter().enumerate() {
-            if c != 0 {
-                words[p / 64] |= 1 << (p % 64);
+        if let Some(m) = masks[usize::from(join_col)] {
+            // A set stored before the map grew is shorter: the rest is empty.
+            for (i, o) in out.iter_mut().enumerate() {
+                *o &= m.get(i).copied().unwrap_or(0);
             }
         }
-        Ok(words)
+        Ok(())
     }
 
-    fn program_reached(&self, side: Side, join_col: u8) -> Result<Vec<u64>, CubeRefusal> {
-        let mut words = vec![0u64; self.n.div_ceil(64)];
-        self.program_reached_into(side, join_col, &mut words)?;
-        Ok(words)
-    }
-
-    /// [`Cube::program_reached`] over `out`, one bit per position.
+    /// The join coordinates of a side's own rows: one `ScatterOrU32` program.
     fn program_reached_into(
         &self,
         side: Side,
@@ -1308,106 +1385,117 @@ impl Cube {
     /// - join column only: the program's counts, masked at their own
     ///   coordinate `p`;
     /// - free column: `c(p) = [p ∈ S_join] · Σ_f M(p, f) · [f ∈ S_free]`
-    ///   over the relation's multiplicities `M` at the law address, so a
-    ///   pair held twice counts twice.
-    fn degrees(&self, side: Side, join_col: u8) -> Result<Vec<i64>, CubeRefusal> {
+    ///   over the relation's multiplicities `M`, kept as bit planes: an AND
+    ///   and a popcount per plane, so a pair held twice counts twice.
+    fn degrees_into(&self, side: Side, join_col: u8, out: &mut [i64]) -> Result<(), CubeRefusal> {
         let free = 1 - join_col as usize;
         let masks = self.only_masks(side)?;
         let s_join = masks[join_col as usize];
-        if masks[free].is_none() {
-            let mut counts = self.program_degrees(side, join_col)?;
+        let Some(s_free) = masks[free] else {
+            self.program_degrees_into(side, join_col, None, out)?;
             if let Some(m) = s_join {
-                for (p, c) in counts.iter_mut().enumerate() {
-                    if !has_bit(m, p) {
-                        *c = 0;
-                    }
-                }
+                keep_at(m, out);
             }
-            return Ok(counts);
-        }
-        self.restricted_degrees(side, join_col, s_join, masks[free])
+            return Ok(());
+        };
+        self.restricted_degrees_into(side, join_col, s_join, s_free, out)
     }
 
-    /// The free-column form of [`Cube::degrees`].
-    fn restricted_degrees(
+    /// [`Cube::degrees_into`] in a lane of its own.
+    fn degrees(&self, side: Side, join_col: u8) -> Result<Vec<i64>, CubeRefusal> {
+        let mut out = vec![0i64; self.n];
+        self.degrees_into(side, join_col, &mut out)?;
+        Ok(out)
+    }
+
+    /// The free-column form of [`Cube::degrees_into`].
+    fn restricted_degrees_into(
         &self,
         side: Side,
         join_col: u8,
         s_join: Option<&[u64]>,
-        s_free: Option<&[u64]>,
-    ) -> Result<Vec<i64>, CubeRefusal> {
-        let n = self.n;
-        let mut counts = vec![0i64; n];
-        let free_values: std::ops::Range<usize> = match side.bound {
-            Some((_, None)) => return Ok(counts),
-            Some((_, Some(v))) => v as usize..v as usize + 1,
-            None => 0..n,
-        };
-        let m = self.mults(side.rel)?;
-        let at = |p: usize, f: usize| {
-            if join_col == 0 {
-                p * n + f
-            } else {
-                f * n + p
-            }
-        };
-        let admitted = |mask: Option<&[u64]>, x: usize| mask.is_none_or(|m| has_bit(m, x));
-        for (p, c) in counts.iter_mut().enumerate() {
-            if !admitted(s_join, p) {
-                continue;
-            }
-            *c = free_values
-                .clone()
-                .filter(|&f| admitted(s_free, f))
-                .map(|f| m[at(p, f)])
-                .sum();
+        s_free: &[u64],
+        out: &mut [i64],
+    ) -> Result<(), CubeRefusal> {
+        out.fill(0);
+        if matches!(side.bound, Some((_, None))) {
+            return Ok(());
         }
-        Ok(counts)
+        let counts = self.counts(side.rel)?;
+        let plane = self.plane(side.rel)?;
+        let rows = |dir| {
+            plane
+                .rows(&self.frame, dir)
+                .map_err(|_| CubeRefusal::ForeignView)
+        };
+        // Rows at the join coordinate hold the free ends, and the other way
+        // round for a bound free value.
+        let (at_join, at_free) = if join_col == 0 {
+            (PairDir::Forward, PairDir::Backward)
+        } else {
+            (PairDir::Backward, PairDir::Forward)
+        };
+        match side.bound {
+            Some((_, Some(v))) => {
+                let v = v as usize;
+                if has_bit(s_free, v) {
+                    for (i, p) in counts.planes(rows(at_free)?, at_free).enumerate() {
+                        add_row(out, p, i, v);
+                    }
+                }
+            }
+            _ => {
+                for (i, p) in counts.planes(rows(at_join)?, at_join).enumerate() {
+                    add_masked(out, p, i, s_free);
+                }
+            }
+        }
+        if let Some(m) = s_join {
+            keep_at(m, out);
+        }
+        Ok(())
     }
 
-    /// Relation `rel`'s multiplicities at the law address `x · n + y`; see
-    /// the `mults` field. One counting pass over the effective lanes, where
-    /// the address is the row's own two coordinates (a write, as
-    /// `GroupReduce` keys by its column), never a read through one.
-    fn mults(&self, rel: RelId) -> Result<&[i64], CubeRefusal> {
+    /// Relation `rel`'s multiplicities; see the `counts` field.
+    fn counts(&self, rel: RelId) -> Result<&CountPlanes, CubeRefusal> {
         if self.tiled {
             return Err(CubeRefusal::Tiled);
         }
-        let lanes = self.lanes(rel)?;
         let cell = self
-            .mults
+            .counts
             .get(rel as usize)
             .ok_or(CubeRefusal::UnknownRel(rel))?;
-        let n = self.n;
+        if let Some(counts) = cell.get() {
+            return Ok(counts);
+        }
+        let lanes = self.lanes(rel)?;
+        let plane = self.plane(rel)?;
+        let distinct = plane
+            .rows(&self.frame, PairDir::Forward)
+            .map_err(|_| CubeRefusal::ForeignView)?;
         Ok(cell.get_or_init(|| {
-            let mut m = vec![0i64; n * n];
-            for i in 0..lanes.n {
-                if has_bit(&lanes.live, i) {
-                    let (x, y) = (lanes.cols[0][i] as usize, lanes.cols[1][i] as usize);
-                    m[x * n + y] += 1;
-                }
-            }
-            m
+            let distinct = distinct.iter().map(|w| u64::from(w.count_ones())).sum();
+            let [xs, ys] = &lanes.cols;
+            let pairs = xs.iter().copied().zip(ys.iter().copied());
+            CountPlanes::count(pairs, distinct)
         }))
     }
 
-    fn program_degrees(&self, side: Side, join_col: u8) -> Result<Vec<i64>, CubeRefusal> {
-        self.program_degrees_under(side, join_col, None)
-    }
-
-    /// [`Cube::program_degrees`] with an optional row guard conjoined into
-    /// the same program: the guard removes whole rows before they are
-    /// counted, so a surviving duplicate row still counts once per row.
-    fn program_degrees_under(
+    /// Rows per join coordinate of a side's own rows: one `GroupReduce
+    /// Count` program, with an optional row guard conjoined into it. The
+    /// guard removes whole rows before they are counted, so a surviving
+    /// duplicate row still counts once per row.
+    fn program_degrees_into(
         &self,
         side: Side,
         join_col: u8,
         guard: Option<&Filter>,
-    ) -> Result<Vec<i64>, CubeRefusal> {
-        let mut counts = vec![0i64; self.n];
+        out: &mut [i64],
+    ) -> Result<(), CubeRefusal> {
+        out.fill(0);
         // An empty domain has nothing to count; mask-risc refuses an empty sink.
         if self.n == 0 {
-            return Ok(counts);
+            return Ok(());
         }
         if let Some(own) = Self::filter(side) {
             let filter = match guard {
@@ -1421,34 +1509,82 @@ impl Cube {
                     agg: GroupAgg::Count,
                 },
             };
-            self.run(side, &q, Out::I64(&mut counts))?;
+            self.run(side, &q, Out::I64(out))?;
         }
-        Ok(counts)
+        Ok(())
     }
 
     /// The join values with a partner on both sides: one bit per local
     /// position of the shared map.
     pub fn support(&self, table: &MapTable, join: View) -> Result<Vec<u64>, CubeRefusal> {
+        let mut out = vec![0u64; self.n.div_ceil(64)];
+        self.support_into(table, join, &mut self.join_scratch(), &mut out)?;
+        Ok(out)
+    }
+
+    /// The buffers the join terminals write over this cube.
+    pub fn join_scratch(&self) -> JoinScratch {
+        JoinScratch {
+            counts: vec![0; 2 * self.n],
+            masks: vec![0; 2 * self.n.div_ceil(64)],
+        }
+    }
+
+    /// [`Cube::support`] into `out`, one bit per position. Allocates nothing
+    /// once the lanes and planes it reads exist.
+    ///
+    /// # Errors
+    ///
+    /// As [`Cube::support`]; [`CubeRefusal::BufferSize`] when `scratch` is of
+    /// a smaller cube or `out` is not exactly this cube's length.
+    pub fn support_into(
+        &self,
+        table: &MapTable,
+        join: View,
+        scratch: &mut JoinScratch,
+        out: &mut [u64],
+    ) -> Result<(), CubeRefusal> {
         let ((l, lc), (r, rc)) = self.sides(join)?;
         self.check_frame(table)?;
-        let a = self.reached(l, lc)?;
-        let b = self.reached(r, rc)?;
-        let mut out = vec![0u64; a.len()];
-        mask_and(&a, &b, &mut out);
-        Ok(out)
+        let words = self.n.div_ceil(64);
+        check_out(out, words)?;
+        let [a, b] = JoinScratch::sides(&mut scratch.masks, "masks", words)?;
+        self.reached_into(l, lc, a)?;
+        self.reached_into(r, rc, b)?;
+        mask_and(a, b, out);
+        Ok(())
     }
 
     /// Derivations per join value: one per pair of matching rows, as XLOG's
     /// `count` counts body bindings. A count past `i64` is refused.
     pub fn bag_count(&self, table: &MapTable, join: View) -> Result<Vec<i64>, CubeRefusal> {
+        let mut out = vec![0i64; self.n];
+        self.bag_count_into(table, join, &mut self.join_scratch(), &mut out)?;
+        Ok(out)
+    }
+
+    /// [`Cube::bag_count`] into `out`, one count per position. Allocates
+    /// nothing once the lanes it reads exist.
+    ///
+    /// # Errors
+    ///
+    /// As [`Cube::bag_count`]; [`CubeRefusal::BufferSize`] as
+    /// [`Cube::support_into`].
+    pub fn bag_count_into(
+        &self,
+        table: &MapTable,
+        join: View,
+        scratch: &mut JoinScratch,
+        out: &mut [i64],
+    ) -> Result<(), CubeRefusal> {
         let ((l, lc), (r, rc)) = self.sides(join)?;
         self.check_frame(table)?;
-        let a = self.degrees(l, lc)?;
-        let b = self.degrees(r, rc)?;
-        let mut out = vec![0i64; self.n];
-        checked_binary_i64(I64Op::Mul, &a, &b, &mut out)
-            .map_err(|e| CubeRefusal::Native(NativeRefusal::Count(e)))?;
-        Ok(out)
+        check_out(out, self.n)?;
+        let [a, b] = JoinScratch::sides(&mut scratch.counts, "counts", self.n)?;
+        self.degrees_into(l, lc, a)?;
+        self.degrees_into(r, rc, b)?;
+        checked_binary_i64(I64Op::Mul, a, b, out)
+            .map_err(|e| CubeRefusal::Native(NativeRefusal::Count(e)))
     }
 
     /// Rows per coordinate of column `col` of one side: how often each
@@ -1466,10 +1602,30 @@ impl Cube {
         side: View,
         col: u8,
     ) -> Result<Vec<i64>, CubeRefusal> {
+        let mut out = vec![0i64; self.n];
+        self.column_counts_into(table, side, col, &mut out)?;
+        Ok(out)
+    }
+
+    /// [`Cube::column_counts`] into `out`, one count per position. Allocates
+    /// nothing once the lanes it reads exist.
+    ///
+    /// # Errors
+    ///
+    /// As [`Cube::column_counts`]; [`CubeRefusal::BufferSize`] when `out` is
+    /// not exactly one count per position.
+    pub fn column_counts_into(
+        &self,
+        table: &MapTable,
+        side: View,
+        col: u8,
+        out: &mut [i64],
+    ) -> Result<(), CubeRefusal> {
         check_col(col)?;
         let side = self.side(side, col)?;
         self.check_frame(table)?;
-        self.degrees(side, col)
+        check_out(out, self.n)?;
+        self.degrees_into(side, col, out)
     }
 
     /// Total derivations of a join: the sum of [`Cube::bag_count`] over every
@@ -1481,11 +1637,28 @@ impl Cube {
     /// whose product passes `i64` (which [`Cube::bag_count`] refuses) is still
     /// answered. A total past `i128` is [`CubeRefusal::SumOverflow`].
     pub fn join_size(&self, table: &MapTable, join: View) -> Result<i128, CubeRefusal> {
+        self.join_size_with(table, join, &mut self.join_scratch())
+    }
+
+    /// [`Cube::join_size`] over the caller's buffers. Allocates nothing once
+    /// the lanes it reads exist.
+    ///
+    /// # Errors
+    ///
+    /// As [`Cube::join_size`]; [`CubeRefusal::BufferSize`] when `scratch` is
+    /// of a smaller cube.
+    pub fn join_size_with(
+        &self,
+        table: &MapTable,
+        join: View,
+        scratch: &mut JoinScratch,
+    ) -> Result<i128, CubeRefusal> {
         let ((l, lc), (r, rc)) = self.sides(join)?;
         self.check_frame(table)?;
-        let a = self.degrees(l, lc)?;
-        let b = self.degrees(r, rc)?;
-        dot_counts(&a, &b).ok_or(CubeRefusal::SumOverflow)
+        let [a, b] = JoinScratch::sides(&mut scratch.counts, "counts", self.n)?;
+        self.degrees_into(l, lc, a)?;
+        self.degrees_into(r, rc, b)?;
+        dot_counts(a, b).ok_or(CubeRefusal::SumOverflow)
     }
 
     /// Relation `rel`'s row-order space, the same formula
@@ -1657,21 +1830,49 @@ impl Cube {
         table: &MapTable,
         rel: RelId,
     ) -> Result<(Closure, ClosureStats), CubeRefusal> {
-        let r = self.lanes(rel)?;
+        let mut rows = vec![0u64; self.n.min(64)];
+        let stats = self.closure_into(table, rel, &mut rows)?;
+        Ok((Closure { rows }, stats))
+    }
+
+    /// [`Cube::closure`] into `full`, one row word per position. Allocates
+    /// nothing once the lanes it reads exist: at most 64 positions, so the
+    /// loop's three planes are on the stack. A refused call leaves `full`
+    /// unread and unwritten, except [`CubeRefusal::FixpointBound`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Cube::closure`]; [`CubeRefusal::BufferSize`] when `full` is not
+    /// exactly one word per position.
+    pub fn closure_into(
+        &self,
+        table: &MapTable,
+        rel: RelId,
+        full: &mut [u64],
+    ) -> Result<ClosureStats, CubeRefusal> {
+        self.log(rel)?;
         self.check_frame(table)?;
         if self.n > 64 {
             return Err(CubeRefusal::ClosureWidth(self.n));
         }
-        let mut edge = vec![0u64; self.n];
-        for (&a, &b) in r.cols[0].iter().zip(&r.cols[1]) {
-            edge[a as usize] |= 1 << b;
+        check_out(full, self.n)?;
+        let (mut edge, mut delta, mut next) = ([0u64; 64], [0u64; 64], [0u64; 64]);
+        let edge = &mut edge[..self.n];
+        let delta = &mut delta[..self.n];
+        let next = &mut next[..self.n];
+        let plane = self.plane(rel)?;
+        let rows = plane
+            .rows(&self.frame, PairDir::Forward)
+            .map_err(|_| CubeRefusal::ForeignView)?;
+        let w = plane.words_per_row(PairDir::Forward);
+        for (e, row) in edge.iter_mut().zip(rows.chunks_exact(w)) {
+            *e = row[0];
         }
-        let mut full = edge.clone();
-        let mut delta = edge.clone();
-        let mut next = vec![0u64; self.n];
+        full.copy_from_slice(edge);
+        delta.copy_from_slice(edge);
         let mut stats = ClosureStats::default();
         // A path visits each position once, so the delta is empty by round n+1.
-        while mask_any(&delta) {
+        while mask_any(delta) {
             if stats.rounds as usize > self.n {
                 return Err(CubeRefusal::FixpointBound);
             }
@@ -1686,10 +1887,10 @@ impl Cube {
                 }
                 next[x] = acc;
             }
-            mask_andnot(&next, &full, &mut delta);
-            mask_or_assign(&mut full, &delta);
+            mask_andnot(next, full, delta);
+            mask_or_assign(full, delta);
         }
-        Ok((Closure { rows: full }, stats))
+        Ok(stats)
     }
 
     /// `edge⁺` of relation `rel` over wide coordinates, with no limit on the
@@ -1723,8 +1924,9 @@ impl Cube {
     /// ids are placed exactly as at build, so an id outside the cube's map is
     /// refused: a new symbol is a rebase to a new frame ([`Cube::rebase`]),
     /// never an in-place resize, because positions must not renumber under
-    /// edges already stored. The resident lanes are not touched; the log is
-    /// merged on read.
+    /// edges already stored. The base lanes are not touched. A pair plane and
+    /// counts that are built are changed at the pair's own address; the lanes
+    /// are merged with the log on read.
     pub fn add_edge(
         &mut self,
         table: &MapTable,
@@ -1733,13 +1935,10 @@ impl Cube {
         dst: u32,
     ) -> Result<(), CubeRefusal> {
         let (s, d) = self.log_coords(table, rel, src, dst)?;
-        if let Some(l) = self.logs.get_mut(rel as usize) {
-            if !log_has_room(l.len(), 1) {
-                return Err(CubeRefusal::SpaceExhausted { rel });
-            }
-            l.add(s, d);
+        if !log_has_room(self.log(rel)?.len(), 1) {
+            return Err(CubeRefusal::SpaceExhausted { rel });
         }
-        self.invalidate(rel);
+        self.change(rel, EdgeOp::Add, s, d);
         Ok(())
     }
 
@@ -1757,14 +1956,84 @@ impl Cube {
         dst: u32,
     ) -> Result<(), CubeRefusal> {
         let (s, d) = self.log_coords(table, rel, src, dst)?;
-        if let Some(l) = self.logs.get_mut(rel as usize) {
-            if !log_has_room(l.len(), 1) {
-                return Err(CubeRefusal::SpaceExhausted { rel });
-            }
-            l.retire(s, d);
+        if !log_has_room(self.log(rel)?.len(), 1) {
+            return Err(CubeRefusal::SpaceExhausted { rel });
         }
-        self.invalidate(rel);
+        self.change(rel, EdgeOp::Retire, s, d);
         Ok(())
+    }
+
+    /// Append `op` on `(x, y)` to relation `rel`'s log and bring what is
+    /// built of the relation up to date with it: the pair's own bit in the
+    /// presence plane and its own count, at its own address. The effective
+    /// lanes are dropped, being ordered rows. What is not built stays
+    /// unbuilt.
+    fn change(&mut self, rel: RelId, op: EdgeOp, x: u32, y: u32) {
+        let i = rel as usize;
+        // How often the pair occurs now; asked only if the plane is built,
+        // and read off the log before this operation joins it.
+        let before = match self.planes.get(i).and_then(OnceCell::get) {
+            None => None,
+            Some(plane) => {
+                let there = plane
+                    .contains(&self.frame, x as usize, y as usize)
+                    .unwrap_or(false);
+                Some(match self.counts.get(i).and_then(OnceCell::get) {
+                    _ if !there => 0,
+                    Some(counts) => counts.at(x, y),
+                    // An add needs to know only that the pair is there.
+                    None if op == EdgeOp::Add => 1,
+                    None => self.occurrences(rel, x, y),
+                })
+            }
+        };
+        if let Some(l) = self.logs.get_mut(i) {
+            match op {
+                EdgeOp::Add => l.add(x, y),
+                EdgeOp::Retire => l.retire(x, y),
+            }
+        }
+        if let Some(c) = self.effective.get_mut(i) {
+            c.take();
+        }
+        let Some(before) = before else {
+            return;
+        };
+        let counts = self.counts.get_mut(i).and_then(OnceCell::get_mut);
+        let plane = self.planes.get_mut(i).and_then(OnceCell::get_mut);
+        let (Some(plane), at) = (plane, (x as usize, y as usize)) else {
+            return;
+        };
+        // The counts read the presence plane as it was before the change.
+        if let Some(counts) = counts {
+            let was = [PairDir::Forward, PairDir::Backward]
+                .map(|d| plane.rows(&self.frame, d).unwrap_or_default());
+            match op {
+                EdgeOp::Add if before > 0 => counts.add_repeat(x, y, was),
+                EdgeOp::Add => counts.add_new(x, y),
+                EdgeOp::Retire if before > 0 => counts.retire(x, y),
+                EdgeOp::Retire => {}
+            }
+        }
+        let placed = match (op, before) {
+            (EdgeOp::Add, 0) => plane.insert(at.0, at.1),
+            (EdgeOp::Retire, 1) => plane.remove(at.0, at.1),
+            _ => Ok(false),
+        };
+        debug_assert!(placed.is_ok(), "a logged coordinate past the cube's axis");
+    }
+
+    /// How often `(x, y)` occurs in relation `rel`: the base rows that are
+    /// that pair, then the log's operations on it in order. Two comparisons
+    /// per row; nothing is folded or allocated.
+    fn occurrences(&self, rel: RelId, x: u32, y: u32) -> u64 {
+        let i = rel as usize;
+        let base = self.rels.get(i).map_or(0, |r| {
+            let rows = r.cols[0].iter().zip(&r.cols[1]);
+            rows.map(|(&a, &b)| u64::from((a == x) & (b == y))).sum()
+        });
+        let log = self.logs.get(i);
+        log.map_or(base, |l| l.occurrences(base, x, y))
     }
 
     fn log_coords(
@@ -1928,7 +2197,7 @@ impl Cube {
         if let Some(g) = self.base_gen.get_mut(rel as usize) {
             *g += 1;
         }
-        self.invalidate(rel);
+        // The effective edges are the same bag, so the planes stay.
         Ok(())
     }
 
@@ -2136,18 +2405,12 @@ impl Cube {
             for c in &mut self.planes {
                 c.take();
             }
-            for c in &mut self.mults {
+            for c in &mut self.counts {
                 c.take();
             }
         }
         for &(rel, op, s, d) in &staged.ops {
-            if let Some(l) = self.logs.get_mut(rel as usize) {
-                match op {
-                    EdgeOp::Add => l.add(s, d),
-                    EdgeOp::Retire => l.retire(s, d),
-                }
-            }
-            self.invalidate(rel);
+            self.change(rel, op, s, d);
         }
         Ok(())
     }
@@ -2188,7 +2451,7 @@ impl Cube {
         for c in &mut self.planes {
             c.take();
         }
-        for c in &mut self.mults {
+        for c in &mut self.counts {
             c.take();
         }
         Ok(())
@@ -2332,11 +2595,20 @@ fn side_positions<'a>(
 }
 
 /// Bit `x` of a mask; a position past its words reads as 0.
+/// Zero every count whose position is not in `m`.
+fn keep_at(m: &[u64], counts: &mut [i64]) {
+    for (p, c) in counts.iter_mut().enumerate() {
+        if !has_bit(m, p) {
+            *c = 0;
+        }
+    }
+}
+
 fn has_bit(m: &[u64], x: usize) -> bool {
     m.get(x / 64).is_some_and(|w| w >> (x % 64) & 1 == 1)
 }
 
-fn empty_mults(n: usize) -> Vec<OnceCell<Vec<i64>>> {
+fn empty_counts(n: usize) -> Vec<OnceCell<CountPlanes>> {
     (0..n).map(|_| OnceCell::new()).collect()
 }
 

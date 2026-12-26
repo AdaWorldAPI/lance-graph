@@ -201,9 +201,10 @@ fn what_is_built_before_the_first_answer() {
     let resident_c = c[0].kept + c[1].kept;
     assert!(prior > 10 * resident_c, "{prior} against {resident_c}");
 
-    // Almost all of A's warm reading is the planner's 4^k table, whatever
-    // the relation holds: 65,536 states of a step and a cost.
+    // A's warm reading is the body's buffers, reserved per call. It does not
+    // follow the relation, and it holds no table of the planner's 4^k states
+    // (65,536 here), only its 2^k sets.
     let warm = a[2];
-    assert!(warm.total - 65_536 * 32 < 20_000, "{warm:?}");
+    assert!(warm.total < 20_000, "{warm:?}");
     assert_eq!(warm.total, seen[0].0[2].total);
 }
