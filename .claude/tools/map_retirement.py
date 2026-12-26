@@ -86,15 +86,17 @@ def tokens(src):
 
 
 def statements(src):
-    """Token lists between `;`, `{` and `}`. An import is one statement."""
-    out, cur = [], []
+    """Token lists between `;`, `{` and `}`. An import is one statement, and the
+    `;` in `[u32; 4]` ends none."""
+    out, cur, square = [], [], 0
     for t in tokens(src):
         importing = "use" in cur[:5] and "fn" not in cur
-        if t == ";" or (t in "{}" and not importing):
+        if (t == ";" and not square) or (t in "{}" and not importing):
             if cur:
                 out.append(tuple(cur))
-            cur = []
+            cur, square = [], 0
         else:
+            square += (t == "[") - (t == "]")
             cur.append(t)
     if cur:
         out.append(tuple(cur))
@@ -287,7 +289,7 @@ def self_test():
         "a removed set does not pay for a map": with_(
             a, "HashSet<String> = HashSet::new()", "HashMap<String> = HashMap::new()"
         ),
-        "through `type X = ..`": with_(b, "fn h() {}", "fn h() { let t = Tally::new(); }").copy(),
+        "through `type X = ..`": with_(b, "fn h() {}", "fn h() { let t = Tally::new(); }"),
         "through `use .. as X`": with_(
             b, "fn h() {}", "use std::collections::BTreeMap as M; fn h() { let t = M::new(); }"
         ),
@@ -327,6 +329,9 @@ def self_test():
         ),
         "renamed": with_(a, "let mut seen:", "let mut visited:"),
         "only an import": with_(b, "fn h() {}", "use std::collections::{HashMap, VecDeque};"),
+        "an array type edited beside one": with_(
+            a, "fn f(m: &BTreeMap<u32, u8>)", "fn f(m: &BTreeMap<u32, u8>, n: [u8; 4])"
+        ),
         "the same name for something else": with_(
             "crates/c/src/lib.rs", "fn e(x: Event) {}", "fn e(x: Event, y: Event) {}"
         ),
