@@ -200,3 +200,16 @@ Several reports state one conclusion, each from its own resident causes. `lance-
 - **Repair.** NAL says that evidence is shared, not which. The intersection of two `any` sets names it. After withdrawing it from both, the pair pools whenever both reports still stand (34 of 1,253 refused pairs), and is refused for missing provenance otherwise.
 
 **Limits.** The truth values are given, not derived from the causes. `Origins` holds 64 sources, a NAL stamp takes any `u64` root. A stamp says what is shared; it certifies nothing. No production code derives a stamp yet.
+
+## 11. Where to start looking for a mistake (D-CAUSE-3)
+
+Some conclusions are known to be wrong, others are trusted. A repair is a set of sources without which every wrong conclusion falls and every trusted one stands. Evidence: `crates/lance-graph-xlog/tests/causal_diagnosis.rs`, 6 tests.
+
+- **One read is enough.** The fold gives the sources of each link once. Suspects are tried on those sets; no edge and no presence bit changes.
+- **A single culprit needs no trial.** It is in `every` (§5) of all wrong conclusions and in `every` of no trusted one. A conclusion with 2^32 derivations accuses 32 sources alone and one source beside two trusted parts of the chain.
+- **Several culprits need a search.** The fold returns one derivation that still stands, and the search branches on its sources. It finds exactly the smallest repairs that trying all subsets finds, on 2,000 random tables.
+- **The consequences are known beforehand.** The steps that fall with a repair are the ones `pearl::dehydrate` lowers after it.
+
+**What helps is trust, not damage.** With one wrong conclusion reported, a pick among the repairs with the fewest sources is right in 50% of random cases; with three trusted ones added, in 73%. Preferring the repair that breaks least is no reliable improvement: it falls to 69% there.
+
+**Limits.** A repair explains the mistake and does not prove it. Blame falls on whole sources, so a source that is right and wrong at once is not named. A conclusion that is missing is another question. The search is exponential in the size of the repair and needs a maximum.
