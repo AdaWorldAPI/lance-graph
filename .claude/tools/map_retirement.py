@@ -296,7 +296,7 @@ def self_test():
         "fn g() { let mut seen: HashSet<String> = HashSet::new(); seen.clear(); }\n",
         b: "fn h() {}\n",
         "crates/a/src/s.rs": "fn s() { S { a: HashMap::new(), b: HashMap::new(), "
-        "c: HashMap::new(), d: HashSet::new(), kept: HashSet::new(), e: HashMap::new() } }",
+        "c: HashMap::new(), d: go(9)?.into_iter().collect::<HashSet<Vec<u8>>>(), kept: HashSet::new(), e: HashMap::new() } }",
         "crates/pub/src/lib.rs": "pub type Event = std::collections::BTreeMap<String, i64>;",
         "crates/c/src/lib.rs": "struct Event; fn e(x: Event) {}",
     }
