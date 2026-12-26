@@ -32,6 +32,9 @@
 //! [`Cube::materialize_witnesses`] is the one named place this module builds
 //! rows, for a caller that downloads the answer (the edge).
 //!
+//! [`Cube::body_group_counts_into`] is the same count per position of one
+//! variable: the aggregate `count` of a rule grouped by that variable.
+//!
 //! Scope: one tile, at most [`MAX_BODY_VARS`] variables, no repeated variable
 //! inside one atom.
 //!
@@ -1368,6 +1371,67 @@ impl Cube {
     }
 }
 
+impl Cube {
+    /// The witnesses of a body grouped by variable `group`: `out[x]` is how
+    /// many bindings of all `k` variables have `group` at position `x`, zero
+    /// where none has. The slots add up to [`BodyAnswer::count`]. Independent
+    /// variables multiply; no binding a product covers is visited. A group
+    /// holds at most `256^7` bindings, so a body whose whole count overflows
+    /// is still answered by group. A [`Restrict`] on `group` limits which
+    /// groups are looked at.
+    ///
+    /// Allocates nothing once the relations' planes exist.
+    ///
+    /// # Errors
+    ///
+    /// As [`Cube::body_pair_over`], with `group` for the demand;
+    /// [`BodyRefusal::ScratchTooSmall`] when `scratch` was reserved for a
+    /// smaller body or `out` is not one slot per position. A refused body
+    /// leaves `out` as it was.
+    #[allow(clippy::too_many_arguments)]
+    pub fn body_group_counts_into(
+        &self,
+        table: &MapTable,
+        atoms: &[Atom],
+        presence: &[PresenceAtom<'_>],
+        k: usize,
+        distinct: &[[u8; 2]],
+        restrict: &[Restrict],
+        group: u8,
+        scratch: &mut BodyScratch,
+        out: &mut [u64],
+    ) -> Result<(), BodyRefusal> {
+        if self.tiled {
+            return Err(CubeRefusal::Tiled.into());
+        }
+        self.check_frame(table)?;
+        let body = Body {
+            atoms,
+            presence,
+            k,
+            distinct,
+            restrict,
+        };
+        self.with_plan(body, scratch, |plan, at_v, arena| {
+            if usize::from(group) >= k {
+                return Err(BodyRefusal::VarOutOfRange {
+                    atom: atoms.len() + presence.len(),
+                    var: group,
+                });
+            }
+            if out.len() != plan.n {
+                return Err(BodyRefusal::ScratchTooSmall {
+                    part: "out",
+                    need: plan.n,
+                    have: out.len(),
+                });
+            }
+            out.fill(0);
+            plan.each_group(usize::from(group), at_v, arena, |x, c, _| out[x] = c)
+        })
+    }
+}
+
 impl Plan<'_> {
     /// Row `x` of the emptied `out`, for each candidate `x` of `u`: the
     /// support of `v` with `u` bound at `x`.
@@ -1379,32 +1443,61 @@ impl Plan<'_> {
         arena: &mut [u64],
         out: &mut PairAnswer,
     ) -> Result<(), BodyRefusal> {
+        let words = out.words;
+        self.each_group(u, at_v, arena, |x, _, support| {
+            let row = &support[v * ROW_WORDS..v * ROW_WORDS + words];
+            out.pairs += row.iter().map(|b| u64::from(b.count_ones())).sum::<u64>();
+            out.rows[x * words..(x + 1) * words].copy_from_slice(row);
+        })
+    }
+
+    /// For each position `x` that `u` holds in a witness, in order: `f(x,
+    /// witnesses with u at x, their support by variable)`. The variables `x`
+    /// has no part in are counted once, not once per `x`.
+    fn each_group(
+        &mut self,
+        u: usize,
+        at_v: &mut [usize],
+        arena: &mut [u64],
+        mut f: impl FnMut(usize, u64, &[u64]),
+    ) -> Result<(), BodyRefusal> {
         if self.n == 0 {
             return Ok(());
         }
-        let (k, w, words) = (self.k, ROW_WORDS, out.words);
-        let (all, ubit) = (all_vars(k), 1u8 << u);
-        // The planner reached only the sets below `all`; the walk here
-        // starts from `all - u` with `u` bound.
-        self.optimize(all & !ubit, ubit);
+        let (k, ubit) = (self.k, 1u8 << u);
+        let rest = all_vars(k) & !ubit;
+        let (comps, n) = self.components(rest);
+        let apart = comps[..n]
+            .iter()
+            .filter(|&&c| self.touching(c) & ubit == 0)
+            .fold(0, |a, c| a | c);
+        let joined = rest & !apart;
+        // The planner reached only the sets below `all_vars`; the walks here
+        // start with `u` bound.
+        self.optimize(apart, ubit);
+        self.optimize(joined, ubit);
         let cand = self.proj[u];
-        let mut support = [0u64; MAX_BODY_VARS * ROW_WORDS];
         let mut walk = Walk {
             plan: self,
             bound: [0; MAX_BODY_VARS],
             at_v,
         };
+        let mut always = [0u64; MAX_BODY_VARS * ROW_WORDS];
+        let times = walk.count(apart, ubit, &mut always[..k * ROW_WORDS], arena)?;
+        if times == 0 {
+            return Ok(());
+        }
         for (wi, &word) in cand.iter().enumerate() {
             let mut bits = word;
             while bits != 0 {
                 let x = wi * 64 + bits.trailing_zeros() as usize;
                 bits &= bits - 1;
                 walk.bound[u] = x;
-                support.fill(0);
-                if walk.count(all & !ubit, ubit, &mut support[..k * w], arena)? > 0 {
-                    let row = &support[v * w..v * w + words];
-                    out.pairs += row.iter().map(|b| u64::from(b.count_ones())).sum::<u64>();
-                    out.rows[x * words..(x + 1) * words].copy_from_slice(row);
+                let mut support = always;
+                let c = walk.count(joined, ubit, &mut support[..k * ROW_WORDS], arena)?;
+                if c > 0 {
+                    let c = c.checked_mul(times).ok_or(BodyRefusal::CountOverflow)?;
+                    f(x, c, &support[..k * ROW_WORDS]);
                 }
             }
         }
