@@ -286,6 +286,11 @@ def self_test():
             "let mut seen: HashSet<String> = HashSet::new(); seen.clear();",
             "for (k, v) in rows.iter().collect::<BTreeMap<_, _>>() { use_it(k, v); }",
         ),
+        "one removed, another of the same types added": with_(
+            a,
+            "let mut seen: HashSet<String> = HashSet::new(); seen.clear();",
+            "walk(root, depth + 1, HashSet::from([1, 2]), |n| other(HashSet::with_capacity(n)));",
+        ),
         "a removed set does not pay for a map": with_(
             a, "HashSet<String> = HashSet::new()", "HashMap<String> = HashMap::new()"
         ),
@@ -311,7 +316,7 @@ def self_test():
         "a word in a comment or a string": with_(
             b,
             "fn h() {}",
-            "// BTreeMap\n/* a /* HashMap */ b */ fn h() { "
+            "// BTreeMap\n/* a /* b */ HashMap::new() */ fn h() { "
             "p(\"HashSet\"); p(r#\"a \" BTreeSet\"#); p(b\"HashMap\"); }",
         ),
         "moved to another file": {
@@ -338,6 +343,9 @@ def self_test():
     }
     wrong = [f"stays silent: {n}" for n, h in fires.items() if not new_uses(base, h)]
     wrong += [f"fires: {n}: {new_uses(base, h)}" for n, h in silent.items() if new_uses(base, h)]
+    whole = uses({a: "fn a() { let x: BTreeSet<[u32; 4]> = BTreeSet::new(); }"})
+    if [hit for *_, hit in whole] != [("BTreeSet", "BTreeSet")]:
+        wrong.append(f"splits a statement at an array length: {whole}")
     for w in wrong:
         print(f"self-test FAILED, {w}")
     if not wrong:
