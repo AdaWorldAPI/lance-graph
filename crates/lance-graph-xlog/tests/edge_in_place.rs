@@ -225,3 +225,50 @@ fn a_presence_read_follows_changes_without_counts() {
         );
     }
 }
+
+/// A batch of retires is not a scan of the rows per retire. FAILS IF: the
+/// answer after a batch without a read in between differs from a cube built
+/// from the rows, on one tile or two; a repeated pair in the batch counts.
+#[test]
+fn a_batch_of_retires_equals_a_cube_built_from_the_rows() {
+    for tiles in [1u32, 2] {
+        let mut t = MapTable::new(1, 1);
+        let map = |i: u32| {
+            let ids: Vec<u64> = (u64::from(i) * 100..).take(100).collect();
+            (i, Some(LocalMap::prepare(Width::W256, &ids).unwrap()))
+        };
+        t.advance(1, 1, (0..tiles).map(map).collect());
+        let own: Vec<u32> = (0..tiles).collect();
+        let build = |rows: &[(u32, u32)]| match tiles {
+            1 => Cube::new(&t, &t.seal(), 0, &[rows]).unwrap(),
+            _ => Cube::new_tiled(&t, &t.seal(), &own, &[rows]).unwrap(),
+        };
+        let mut next = rng(0xBA7C + u64::from(tiles));
+        let mut id = || (next() % u64::from(100 * tiles)) as u32;
+        let mut rows: Vec<(u32, u32)> = (0..600).map(|_| (id(), id())).collect();
+        rows.extend_from_within(..300);
+        let read = |c: &Cube| {
+            [PairDir::Forward, PairDir::Backward].map(|dir| {
+                let rows = relation_rows(c, RelNo::from(0u32), c.frame(), dir).unwrap();
+                rows.as_words().to_vec()
+            })
+        };
+        let mut c = build(&rows);
+        for batch in [1usize, 2, 90, 1, 200] {
+            // Presence only: no count is built by the read.
+            assert_eq!(read(&c), read(&build(&rows)), "before {batch}");
+            for i in 0..batch {
+                let e = rows[(i * 7) % rows.len()];
+                c.retire_edge(&t, 0, e.0, e.1).unwrap();
+                apply(&mut rows, EdgeOp::Retire, e);
+                if i % 5 == 0 {
+                    let e = (id(), id());
+                    c.add_edge(&t, 0, e.0, e.1).unwrap();
+                    apply(&mut rows, EdgeOp::Add, e);
+                }
+            }
+        }
+        assert_eq!(read(&c), read(&build(&rows)));
+        assert!(rows.len() > 500);
+    }
+}

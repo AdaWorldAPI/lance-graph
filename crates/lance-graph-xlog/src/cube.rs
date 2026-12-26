@@ -650,6 +650,9 @@ pub struct Cube {
     /// restricted read, then changed and dropped with `planes`. One tile
     /// only.
     counts: Vec<OnceCell<CountPlanes>>,
+    /// Per relation, whether a retire read the rows since its plane was last
+    /// read; see [`Cube::change`].
+    rows_read: Vec<Cell<bool>>,
     nodes: Vec<Node>,
     /// One-column sets ([`Cube::add_set`]): one bit per local position of
     /// the shared map, placed under the cube's frame like a relation's lanes.
@@ -688,6 +691,7 @@ impl Cube {
             effective: empty_effective(rels.len()),
             planes: empty_planes(rels.len()),
             counts: empty_counts(rels.len()),
+            rows_read: vec![Cell::new(false); rels.len()],
             rels,
             nodes: Vec::new(),
             sets: Vec::new(),
@@ -741,6 +745,7 @@ impl Cube {
             effective: empty_effective(rels.len()),
             planes: empty_planes(rels.len()),
             counts: empty_counts(rels.len()),
+            rows_read: vec![Cell::new(false); rels.len()],
             rels,
             nodes: Vec::new(),
             sets: Vec::new(),
@@ -768,6 +773,7 @@ impl Cube {
         self.base_gen.push(0);
         self.effective.push(OnceCell::new());
         self.planes.push(OnceCell::new());
+        self.rows_read.push(Cell::new(false));
         self.counts.push(OnceCell::new());
         let mut s = self.stats.get();
         s.relations_added += 1;
@@ -1262,6 +1268,9 @@ impl Cube {
             .planes
             .get(rel as usize)
             .ok_or(CubeRefusal::UnknownRel(rel))?;
+        if let Some(read) = self.rows_read.get(rel as usize) {
+            read.set(false);
+        }
         // A changed relation keeps its plane current in place, so its lanes
         // are not folded to read one that exists.
         if let Some(plane) = cell.get() {
@@ -2016,26 +2025,40 @@ impl Cube {
     /// built of the relation up to date with it: the pair's own bit in the
     /// presence plane and its own count, at its own address. The effective
     /// lanes are dropped, being ordered rows. What is not built stays
-    /// unbuilt.
+    /// unbuilt, except that retiring a present pair needs its count: the
+    /// counts are then built, once, so a batch of retires reads the rows one
+    /// time. A tiled cube holds no counts: a first retire reads the pair's
+    /// rows, and a second one before the plane is read again drops the plane,
+    /// which that read then builds, so a batch costs one build here too.
     fn change(&mut self, rel: RelId, op: EdgeOp, x: u32, y: u32) {
         let i = rel as usize;
         // How often the pair occurs now; asked only if the plane is built,
-        // and read off the log before this operation joins it.
-        let before = match self.planes.get(i).and_then(OnceCell::get) {
-            None => None,
-            Some(plane) => {
+        // and before this operation joins the log.
+        let before = self
+            .planes
+            .get(i)
+            .and_then(OnceCell::get)
+            .and_then(|plane| {
                 let there = plane
                     .contains(&self.frame, x as usize, y as usize)
                     .unwrap_or(false);
-                Some(match self.counts.get(i).and_then(OnceCell::get) {
-                    _ if !there => 0,
-                    Some(counts) => counts.at(x, y),
+                if !there {
+                    return Some(0);
+                }
+                let counted = self.counts.get(i).and_then(OnceCell::get);
+                match (counted, op) {
+                    (Some(counts), _) => Some(counts.at(x, y)),
                     // An add needs to know only that the pair is there.
-                    None if op == EdgeOp::Add => 1,
-                    None => self.occurrences(rel, x, y),
-                })
-            }
-        };
+                    (None, EdgeOp::Add) => Some(1),
+                    (None, EdgeOp::Retire) if !self.tiled => {
+                        self.counts(rel).ok().map(|c| c.at(x, y))
+                    }
+                    (None, EdgeOp::Retire) => {
+                        let again = self.rows_read.get(i).is_none_or(|r| r.replace(true));
+                        (!again).then(|| self.occurrences(rel, x, y))
+                    }
+                }
+            });
         if let Some(l) = self.logs.get_mut(i) {
             match op {
                 EdgeOp::Add => l.add(x, y),
@@ -2046,6 +2069,10 @@ impl Cube {
             c.take();
         }
         let Some(before) = before else {
+            // Not built, or not to be kept up without a count.
+            if let Some(plane) = self.planes.get_mut(i) {
+                plane.take();
+            }
             return;
         };
         let counts = self.counts.get_mut(i).and_then(OnceCell::get_mut);

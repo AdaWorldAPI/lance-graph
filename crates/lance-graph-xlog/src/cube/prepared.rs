@@ -477,12 +477,16 @@ impl Cube {
         out: &mut [i64],
     ) -> Result<(), CubeRefusal> {
         out.fill(0);
+        if matches!(side.bound, Some((_, None))) {
+            return Ok(());
+        }
+        // Refuses a tiled cube, whose sets are longer than one tile's row.
+        let counts = self.counts(side.rel)?;
         let free = match side.bound {
             None => row_of(free),
             Some((_, None)) => return Ok(()),
             Some((_, Some(v))) => row_of(free) & one(v),
         };
-        let counts = self.counts(side.rel)?;
         let (at_join, _) = directions(join_col);
         let rows = self
             .plane(side.rel)?
@@ -647,5 +651,44 @@ mod tests {
         }
         assert!(seen.iter().all(|&s| s > 60), "answered cases: {seen:?}");
         assert!(guarded > 200, "the guard dropped rows in {guarded} cases");
+    }
+
+    /// FAILS IF: a tiled cube, which holds no counts, answers or panics for a
+    /// guard beside a set on the free column instead of refusing it by name.
+    #[test]
+    fn a_tiled_guard_beside_a_free_set_is_refused() {
+        let mut t = MapTable::new(1, 1);
+        let map = |at: u64| {
+            let ids: Vec<u64> = (at..at + 10).collect();
+            Some(LocalMap::prepare(Width::W256, &ids).unwrap())
+        };
+        t.advance(1, 1, vec![(0, map(0)), (1, map(100))]);
+        let edges = [(1u32, 101u32), (2, 102)];
+        let mut c = Cube::new_tiled(&t, &t.seal(), &[0, 1], &[&edges]).unwrap();
+        let set = c.add_set(&t, &[1, 102]).unwrap();
+        let set_guard = SetExpr::ne_u32(0, 5);
+        let SetLowered::Filter(f) = lower_set(&set_guard, Logic::TwoValued).unwrap() else {
+            panic!("not a constant");
+        };
+        let leaf = LeafGuard {
+            filter: f.two_valued(&[0, 1]).unwrap(),
+            set: set_guard,
+        };
+        let mut run = |bound: Option<u32>| {
+            let mut v = c.scan(0).unwrap();
+            if let Some(b) = bound {
+                v = c.bind(&t, v, 0, b).unwrap();
+            }
+            let v = c.restrict(v, 0, set).unwrap();
+            let j = c.join(v, 1, v, 1).unwrap();
+            let ((side, _), _) = c.sides(j).unwrap();
+            let mut out = vec![7i64; c.n];
+            c.guarded_degrees_into(side, 1, Some(&leaf), &mut out)
+                .map(|()| out)
+        };
+        assert_eq!(run(None), Err(CubeRefusal::Tiled));
+        assert_eq!(run(Some(1)), Err(CubeRefusal::Tiled));
+        // A value no tile holds has no row, tiled or not.
+        assert!(run(Some(55)).unwrap().iter().all(|&x| x == 0));
     }
 }
