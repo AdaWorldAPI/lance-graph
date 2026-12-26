@@ -472,7 +472,7 @@ fn rerun_revision() -> u64 {
 }
 
 #[test]
-fn the_rerun_on_main_places_b0_and_licenses_main() {
+fn the_3d55c28_store_licenses_its_own_revision_only() {
     let g = attached(
         &data("certificate_store/kaf1_3d55c28"),
         &data("certificate"),
@@ -511,8 +511,9 @@ fn the_rerun_on_main_places_b0_and_licenses_main() {
 
 #[test]
 fn the_rerun_runs_file_matches_the_hand_written_one() {
-    // rerun.sh derives the runs file from measurements; the earlier one was written by hand
-    // from the probe report. Same arms, lanes and evidence.
+    // A fixture pin only: the re-run's runs file (derived by derive_runs.py) equals the earlier
+    // hand-written one. It runs no derivation code; the derivation's own tests are
+    // `the_runs_file_derivation_passes_its_self_test`.
     let read =
         |name: &str| fs::read_to_string(data("certificate").join(format!("{name}.runs.tsv")));
     assert_eq!(
@@ -653,4 +654,25 @@ fn a_failing_certificate_of_another_invariant_does_not_block_this_one() {
         lic("other.invariant"),
         Err(LicenceRefusal::Below { .. })
     ));
+}
+
+#[test]
+fn the_runs_file_derivation_passes_its_self_test() {
+    // `rerun.sh` derives a runs file with `derive_runs.py`; its rules (what counts as a
+    // divergence, when an intervention was observed, when a re-run departs from the expected
+    // outcome) are tested there. Running it here puts those tests in this crate's CI.
+    let script = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../.claude/probes/2026-12-02-kaf1-diff-equivalence/derive_runs.py");
+    let out = std::process::Command::new("python3")
+        .arg("-I")
+        .arg(&script)
+        .arg("--self-test")
+        .output()
+        .expect("python3 runs");
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success() && text.contains("passed"),
+        "{text}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }

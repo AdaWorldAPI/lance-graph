@@ -260,7 +260,8 @@ generated code exits 1.
 The second move of `after` rests on canonical deltas, not on the XOR law. The KAF-1 writer census
 (`2026-12-02-kaf1-diff-equivalence`) established that every writer of `Table.deltas` stores
 canonical deltas, and its verdicts sit on the codegraph store as certificates. `Codegraph::licence`
-reads every lane-0 certificate the store holds and licenses a rewrite that rests on their
+reads every lane-0 certificate the store holds (⊘ superseded by F13: only certificates of the
+asked invariant and revision are counted) and licenses a rewrite that rests on their
 invariant only if each entails the required rung; a store with no certificate of its own revision
 never licenses, and the store refuses code of any revision but its own. `codegen.py --licence
 STORE CENSUS NAME RUNG` computes the revision of the code in its input LLBC the way the census does
@@ -298,7 +299,11 @@ an LLBC of `main`: `LICENSED writers=6 weakest=Causes lemma=true`, and `--check`
 `reads.rs`. Certificates now name their invariant (census format 3, `kaf1.canonical_delta`), and
 `Codegraph::licence` counts only certificates about the invariant it is asked for: a store whose
 only census certifies something else is refused (`certificates_of_another_invariant_never_license`;
-removing the filter turns exactly that test red).
+removing the filter turns that test and
+`a_failing_certificate_of_another_invariant_does_not_block_this_one` red). Writers are counted only
+from certificates of the asked revision, while a failing certificate of the invariant from any crate
+still refuses (`another_crates_certificates_never_count_for_this_code`,
+`a_failing_certificate_of_another_crate_still_refuses`, each red under its own disable).
 
 ### F6. Verus proves the law and why canonical deltas are needed.
 

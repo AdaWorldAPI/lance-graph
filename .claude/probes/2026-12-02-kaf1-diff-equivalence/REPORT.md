@@ -148,7 +148,12 @@ holds nothing non-canonical. A0–M4 keep their verdicts.
 
 `rerun.sh <commit> <name>` repeats the B arms on any commit and writes the certificates and the
 codegraph store into `lance-graph-codegraph`'s test data. The runs file is derived from the
-measurements, no longer written by hand; only preregistration is declared. On `main` at
+measurements by `derive_runs.py`, no longer written by hand; only preregistration is declared.
+"Preregistered" on a re-run means the arm is in PREREGISTRATION.md, whose addendum is scoped to
+`main` after #2268 and pins no commit; it is a replication with outcomes already known, not a
+blind prediction. A re-run whose arm departs from its expected outcome (B6's is recorded post
+hoc), or whose oracle fails on anything but its two divergence assertions, writes nothing and
+keeps its logs. On `main` at
 `3d55c284a` every result of the table above replicates:
 
 | arm | census | execution oracle |

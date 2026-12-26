@@ -164,9 +164,10 @@ def self_test():
         open(old, "w").write("#version 2\n#schema arm\twriter\n")
         try:
             census.check_certificate_out(old)
-            check(False, "a version-2 file is refused for appending")
+            refused = False
         except SystemExit:
-            ok += 1
+            refused = True
+        check(refused, "a version-2 file is refused for appending")
         new = f"{d}/new.tsv"
         open(new, "w").write("#version 3\n" + census.CERT_SCHEMA + "\n")
         census.check_certificate_out(new)

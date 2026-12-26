@@ -65,7 +65,10 @@ for arm in B0 B2 B4 B5 B6; do
   # A relative --dest-file: Charon records the path in the LLBC, and the store keeps it.
   (cd "$CRATE" && "$CHARON/charon/target/release/charon" cargo --no-dedup-serialized-ast \
      --hide-marker-traits --dest-file "$arm.llbc" -- --lib >"$TMP/$arm.charon.log" 2>&1)
-  mv "$CRATE/$arm.llbc" "$TMP/$arm.llbc"
+  # Charon resolves the relative path against the workspace root, not the crate.
+  if [ -f "$WT/$arm.llbc" ]; then mv "$WT/$arm.llbc" "$TMP/$arm.llbc"
+  elif [ -f "$CRATE/$arm.llbc" ]; then mv "$CRATE/$arm.llbc" "$TMP/$arm.llbc"
+  else echo "Charon wrote no $arm.llbc in $WT or $CRATE" >&2; exit 1; fi
   python3 -I "$P/census.py" "$TMP/$arm.llbc" --certificate-out "$TMP/census.tsv" --arm "$arm" \
     >"$TMP/$arm.census.out"
   verdict=$(awk -F'\t' '$1=="VERDICT"{print $2}' "$TMP/$arm.census.out")

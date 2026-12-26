@@ -12,8 +12,9 @@
 //!   census's crate revision, FNV-1a 64 over the sorted
 //!   `path\tfnv64\n` lines of the crate's files, and `file start end` the byte span of the
 //!   writer function's definition, as `ruff_charon` writes it on that function's `DEFINES` row);
-//! - a runs file, `<name>.runs.tsv`, written by hand from the probe's report, one row per arm
-//!   (version 1, columns `arm kind lane preregistered oracle_agrees intervention`);
+//! - a runs file, `<name>.runs.tsv`, one row per arm (version 1, columns `arm kind lane
+//!   preregistered oracle_agrees intervention`): written by `rerun.sh` from what it measured
+//!   (`derive_runs.py`), or, for the two oldest fixtures, by hand from the probe's report;
 //!
 //! and a Verus row from [`crate::proofs`] maps the same way.
 //!
