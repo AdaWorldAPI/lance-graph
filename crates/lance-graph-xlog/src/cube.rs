@@ -40,7 +40,9 @@ mod body;
 mod lend;
 mod nary;
 mod prepared;
-pub use body::{Atom, BodyAnswer, BodyRefusal, PairAnswer, PresenceAtom, Restrict, MAX_BODY_VARS};
+pub use body::{
+    Atom, BodyAnswer, BodyRefusal, BodyScratch, PairAnswer, PresenceAtom, Restrict, MAX_BODY_VARS,
+};
 pub use lend::CubeLanes;
 pub use nary::{CartesianLaw, NaryGroups, NaryId};
 pub use prepared::PreparedRefusal;
@@ -718,18 +720,61 @@ impl Cube {
         Ok((self.sets.len() - 1) as SetId)
     }
 
-    /// The mask of `e` over `words` words. A leaf is a stored set or a
-    /// relation column.
-    fn eval(&self, e: &SetExpr, words: usize) -> Result<Vec<u64>, CubeRefusal> {
-        Ok(match e {
+    /// Words per row of the cube's planes: every reserved position of its
+    /// tiles.
+    fn plane_words(&self) -> usize {
+        self.tiles.len() * (BLOCK_POSITIONS / 64)
+    }
+
+    /// What [`Cube::eval_into`] needs for `e`: arena words and hop entries.
+    fn set_need(&self, e: &SetExpr) -> (usize, usize) {
+        let pair = |a: &SetExpr, b: &SetExpr| {
+            let ((aw, ah), (bw, bh)) = (self.set_need(a), self.set_need(b));
+            (aw.max(bw), ah.max(bh))
+        };
+        match e {
+            SetExpr::Set(_) | SetExpr::Column { .. } => (0, 0),
+            SetExpr::And(a, b) | SetExpr::Or(a, b) | SetExpr::AndNot(a, b) => {
+                let (words, hops) = pair(a, b);
+                (2 * self.n.div_ceil(64) + words, hops)
+            }
+            SetExpr::Reach { seed, target, .. } => {
+                let (words, hops) = pair(seed, target);
+                let w = self.plane_words();
+                (5 * w + words, hops.max(64 * w))
+            }
+        }
+    }
+
+    /// The mask of `e`, over one bit per position. A leaf is a stored set or
+    /// a relation column.
+    fn eval(&self, e: &SetExpr) -> Result<Vec<u64>, CubeRefusal> {
+        let (words, hops) = self.set_need(e);
+        let mut out = vec![0u64; self.n.div_ceil(64)];
+        self.eval_into(e, &mut out, &mut vec![0; words], &mut vec![0; hops])?;
+        Ok(out)
+    }
+
+    /// [`Cube::eval`] into `out` (one bit per position), with the
+    /// intermediate masks in `arena` and the reach's hop table in `hop`, both
+    /// at least as long as [`Cube::set_need`] says. Every buffer is
+    /// overwritten before it is read.
+    fn eval_into(
+        &self,
+        e: &SetExpr,
+        out: &mut [u64],
+        arena: &mut [u64],
+        hop: &mut [u16],
+    ) -> Result<(), CubeRefusal> {
+        let words = out.len();
+        match e {
             SetExpr::Set(id) => {
                 let set = self
                     .sets
                     .get(*id as usize)
                     .ok_or(CubeRefusal::UnknownSet(*id))?;
-                let mut m = vec![0u64; words];
-                m[..set.len()].copy_from_slice(set);
-                m
+                out[..set.len()].copy_from_slice(set);
+                out[set.len()..].fill(0);
             }
             SetExpr::Column { rel, col } => {
                 check_col(*col)?;
@@ -738,22 +783,21 @@ impl Cube {
                     bound: None,
                     only: [None; 2],
                 };
-                let mut m = self.reached(side, *col)?;
-                m.resize(words, 0);
-                m
+                self.program_reached_into(side, *col, out)?;
             }
             SetExpr::And(a, b) | SetExpr::Or(a, b) | SetExpr::AndNot(a, b) => {
-                let (a, b) = (self.eval(a, words)?, self.eval(b, words)?);
-                let mut out = vec![0u64; words];
+                let (x, rest) = arena.split_at_mut(words);
+                let (y, rest) = rest.split_at_mut(words);
+                self.eval_into(a, x, rest, hop)?;
+                self.eval_into(b, y, rest, hop)?;
                 match e {
-                    SetExpr::And(..) => mask_and(&a, &b, &mut out),
-                    SetExpr::AndNot(..) => mask_andnot(&a, &b, &mut out),
+                    SetExpr::And(..) => mask_and(x, y, out),
+                    SetExpr::AndNot(..) => mask_andnot(x, y, out),
                     _ => {
-                        out.copy_from_slice(&a);
-                        mask_or_assign(&mut out, &b);
+                        out.copy_from_slice(x);
+                        mask_or_assign(out, y);
                     }
                 }
-                out
             }
             SetExpr::Reach {
                 rel,
@@ -761,11 +805,19 @@ impl Cube {
                 seed,
                 target,
             } => {
-                let seed = self.eval(seed, words)?;
-                let target = self.eval(target, words)?;
-                self.reach_from(*rel, *dir, seed, &target, words)?.0
+                let w = self.plane_words();
+                let (own, rest) = arena.split_at_mut(5 * w);
+                let (from, own) = own.split_at_mut(w);
+                let (into, own) = own.split_at_mut(w);
+                self.eval_into(seed, &mut from[..words], rest, hop)?;
+                self.eval_into(target, &mut into[..words], rest, hop)?;
+                from[words..].fill(0);
+                into[words..].fill(0);
+                self.reach_into(*rel, *dir, from, into, own, &mut hop[..64 * w])?;
+                out.copy_from_slice(&own[..words]);
             }
-        })
+        }
+        Ok(())
     }
 
     /// The positions of a set expression: a read terminal, like
@@ -775,7 +827,7 @@ impl Cube {
     /// tiled cube the mask is indexed by wide coordinate.
     pub fn set_mask(&self, table: &MapTable, e: &SetExpr) -> Result<Vec<u64>, CubeRefusal> {
         self.check_frame(table)?;
-        self.eval(e, self.n.div_ceil(64))
+        self.eval(e)
     }
 
     /// The positions reachable from `seed` along relation `rel`, every step
@@ -798,57 +850,54 @@ impl Cube {
     ) -> Result<(Vec<u64>, ClosureStats), CubeRefusal> {
         self.lanes(rel)?;
         self.check_frame(table)?;
-        let words = self.n.div_ceil(64);
-        let seed = self.eval(seed, words)?;
-        let target = self.eval(target, words)?;
-        self.reach_from(rel, ReachDir::Forward, seed, &target, words)
+        // The plane spans every reserved position, so the cube's masks are
+        // widened to it and the answer narrowed back.
+        let (words, w) = (self.n.div_ceil(64), self.plane_words());
+        let mut seed = self.eval(seed)?;
+        let mut target = self.eval(target)?;
+        seed.resize(w, 0);
+        target.resize(w, 0);
+        let mut buf = vec![0u64; 3 * w];
+        let mut hop = vec![0u16; 64 * w];
+        let stats = self.reach_into(rel, ReachDir::Forward, &seed, &target, &mut buf, &mut hop)?;
+        buf.truncate(words);
+        Ok((buf, stats))
     }
 
-    /// The semi-naive loop of [`Cube::reach`] over evaluated masks, stepping
-    /// along `rel` in `dir`.
-    fn reach_from(
+    /// The semi-naive loop of [`Cube::reach`] over evaluated masks of
+    /// [`Cube::plane_words`] words, stepping along `rel` in `dir`. The answer
+    /// is the first third of `buf`; the rest is the loop's scratch.
+    fn reach_into(
         &self,
         rel: RelId,
         dir: ReachDir,
-        seed: Vec<u64>,
+        seed: &[u64],
         target: &[u64],
-        words: usize,
-    ) -> Result<(Vec<u64>, ClosureStats), CubeRefusal> {
+        buf: &mut [u64],
+        hop: &mut [u16],
+    ) -> Result<ClosureStats, CubeRefusal> {
         // The relation's rows are the cube's own plane, lent; nothing is
-        // rebuilt per call. The plane spans every reserved position, so the
-        // cube's masks are widened to it and the answer narrowed back.
-        let plane = self.plane(rel)?;
-        let dir = dir.pair();
-        let w = plane.words_per_row(dir);
-        let widen = |m: &[u64]| {
-            let mut out = vec![0u64; w];
-            out[..m.len()].copy_from_slice(m);
-            out
-        };
-        let (seed, target) = (widen(&seed), widen(target));
-        let mut full = vec![0u64; w];
-        let mut hop = vec![0u16; plane.rows_in(dir)];
-        let mut scratch = vec![0u64; 2 * w];
+        // rebuilt per call.
+        self.plane(rel)?;
+        let (reached, scratch) = buf.split_at_mut(self.plane_words());
         let done = relation_reach(
             self,
             rel,
             &self.frame,
-            dir,
-            &seed,
-            Some(&target),
+            dir.pair(),
+            seed,
+            Some(target),
             &mut ReachBuf {
-                reached: &mut full,
-                hop: &mut hop,
-                scratch: &mut scratch,
+                reached,
+                hop,
+                scratch,
             },
         )
         .map_err(CubeRefusal::Reach)?;
-        full.truncate(words);
-        let stats = ClosureStats {
+        Ok(ClosureStats {
             rounds: done.rounds,
             rows_composed: done.rows_read,
-        };
-        Ok((full, stats))
+        })
     }
 
     pub fn stats(&self) -> CubeStats {
@@ -1222,9 +1271,21 @@ impl Cube {
 
     fn program_reached(&self, side: Side, join_col: u8) -> Result<Vec<u64>, CubeRefusal> {
         let mut words = vec![0u64; self.n.div_ceil(64)];
+        self.program_reached_into(side, join_col, &mut words)?;
+        Ok(words)
+    }
+
+    /// [`Cube::program_reached`] over `out`, one bit per position.
+    fn program_reached_into(
+        &self,
+        side: Side,
+        join_col: u8,
+        out: &mut [u64],
+    ) -> Result<(), CubeRefusal> {
+        out.fill(0);
         // An empty domain has nothing to reach; mask-risc refuses an empty sink.
         if self.n == 0 {
-            return Ok(words);
+            return Ok(());
         }
         if let Some(filter) = Self::filter(side) {
             let q = Query {
@@ -1234,9 +1295,9 @@ impl Cube {
                     out_rows: self.n as u32,
                 },
             };
-            self.run(side, &q, Out::Mask(&mut words))?;
+            self.run(side, &q, Out::Mask(out))?;
         }
-        Ok(words)
+        Ok(())
     }
 
     /// Rows per join coordinate of one side.
