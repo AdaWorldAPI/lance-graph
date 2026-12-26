@@ -970,11 +970,10 @@ fn invalid_int64_arithmetic_refuses() {
     // Tract's own analysis evaluates the constant Div and refuses the zero
     // divisor before our fold runs; the registry DO refuses it too
     // (`checked_i64_dos_refuse`).
-    // A zero Range step makes Tract's dimension arithmetic panic; `no_panic`
-    // turns that into a frontend refusal.
+    // Its Range rule refuses a zero step.
     for (v, want) in [
         ("neg_i64_div0", "Division by zero"),
-        ("neg_range_zero", "divide by zero"),
+        ("neg_range_zero", "Range with a zero delta"),
     ] {
         match tract_facts(&bytes(v), &[]) {
             Err(Refusal::Frontend(e)) => assert!(e.contains(want), "{v}: {e}"),
