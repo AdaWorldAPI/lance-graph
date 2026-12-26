@@ -122,7 +122,7 @@ impl Board {
                 {
                     continue;
                 }
-                let lowest = |set: u64| One((set != 0).then_some(set & set.wrapping_neg()));
+                let lowest = |set: u64| One((set != 0).then_some(set.isolate_lowest_one()));
                 let standing = wrong.iter().find_map(|&c| self.fold(c, gone, lowest).0);
                 match standing {
                     None => found.push(gone),
