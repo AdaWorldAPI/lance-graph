@@ -25,7 +25,7 @@ Plans: `.claude/plans/xlog-cpu-endgame-v1.md` (rules, order), `xlog-cpu-endgame-
 | D-XCPU-12A..12D | Python, DLPack, CLI `prob`/`solve` | Queued |
 | D-XCPU-13A..13C | Switch defaults, delete CUDA, test disposition (needs owner) | Queued |
 | D-XCPU-14A..14C | Convergence: Ascent, Crepe, egglog, DialEgg | Queued |
-| D-XHG-0..7 | Answer contract, why, evidence, weighted mode, registered rules, lent relation, reached heads, first whole loop | Queued |
+| D-XHG-0..8 | Answer contract, why, evidence, weighted mode, registered rules, lent relation, reached heads, first whole loop, coverage-write probe | Queued |
 
 ## D-DT64-XB: cross-basis reads, branch lenses and relation paths (2026-12-15)
 
