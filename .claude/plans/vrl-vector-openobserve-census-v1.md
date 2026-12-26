@@ -345,7 +345,7 @@ Ack and status mapping:
 Rules:
 
 - No second runtime. "Incremental" means: recompute the affected (tenant, group, window) from resident lanes through the existing `GroupReduce`, and check the result equals a full rebuild. Same pattern as XLOG: [lance-graph crates/lance-graph-xlog/tests/wide_closure.rs:317](https://github.com/AdaWorldAPI/lance-graph/blob/f5e625f131ff0f39de3b3207cf7ae7cb92c23f04/crates/lance-graph-xlog/tests/wide_closure.rs#L317) (`refresh_equals_rebuild_after_every_step`).
-- Corrections are retire plus add (`DeltaLog` ADD/RETIRE, [lance-graph crates/lance-graph-xlog/src/wide.rs:418](https://github.com/AdaWorldAPI/lance-graph/blob/f5e625f131ff0f39de3b3207cf7ae7cb92c23f04/crates/lance-graph-xlog/src/wide.rs#L418)).
+- Corrections are retire plus add (`DeltaLog` ADD/RETIRE, [lance-graph crates/lance-graph-xlog/src/wide.rs](https://github.com/AdaWorldAPI/lance-graph/blob/f5e625f131ff0f39de3b3207cf7ae7cb92c23f04/crates/lance-graph-xlog/src/wide.rs#L418)).
 - Summing gauges across time is refused. The plan's gate in `registered-source-profiles-v1.md` (D-RSP-3 Gate) reads "summing a snapshot across dates is refused".
 - Histograms, distributions and sketches are unsupported in lance-graph. They stay in Vector and O2.
 - Time windows and watermarks are a missing primitive. Smallest proposal: window id as a group-key lane (`GroupKey::Pair`, [lance-graph crates/lance-graph-mask-risc/src/ir.rs](https://github.com/AdaWorldAPI/lance-graph/blob/f5e625f131ff0f39de3b3207cf7ae7cb92c23f04/crates/lance-graph-mask-risc/src/ir.rs#L521-L538)).
