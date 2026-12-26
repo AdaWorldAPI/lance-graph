@@ -1110,7 +1110,10 @@ def revision(cx):
     return f"{fnv64(''.join(lines).encode()):016x}"
 
 
-CERT_SCHEMA = "#schema arm\twriter\tcallee\tsite\tholds\troute\trevision\tfile\tstart\tend"
+# The invariant every row certifies: this census checks that every stored delta is canonical
+# (no all-zero slot word), the premise of KAF-1's delta comparison.
+INVARIANT = "kaf1.canonical_delta"
+CERT_SCHEMA = "#schema arm\tinvariant\twriter\tcallee\tsite\tholds\troute\trevision\tfile\tstart\tend"
 
 
 def route_of(cx, callee, safe):
@@ -1143,7 +1146,7 @@ def write_certificate_rows(cx, rows, proved, path, arm):
     rev = revision(cx)
     with out.open("a") as fh:
         if new:
-            fh.write("#version 2\n" + CERT_SCHEMA + "\n")
+            fh.write("#version 3\n" + CERT_SCHEMA + "\n")
         for r in rows:
             if r[0] != "WRITER":
                 continue
@@ -1153,7 +1156,7 @@ def write_certificate_rows(cx, rows, proved, path, arm):
             for span in sorted(cx.writer_spans.get(r[:5], ()), key=str):
                 if span is None:
                     sys.exit(f"--certificate-out: no byte span for writer {writer} at {site}")
-                fh.write("\t".join((arm, writer, callee, site, "true" if safe else "false",
+                fh.write("\t".join((arm, INVARIANT, writer, callee, site, "true" if safe else "false",
                                      route_of(cx, callee, safe), rev, *map(str, span))) + "\n")
 
 

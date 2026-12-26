@@ -283,6 +283,9 @@ fn reading_the_store_goes_through_a_declaration() {
 
 // --- licence: may a rewrite that rests on the certified invariant be emitted? ---
 
+/// The invariant the KAF-1 census certifies.
+const INVARIANT: &str = "kaf1.canonical_delta";
+
 /// The store's own revision, read the way the store reads it.
 fn main_revision() -> u64 {
     Revision::read(&data("certificate_store/main"), "lance_graph_thought_git")
@@ -292,7 +295,7 @@ fn main_revision() -> u64 {
 }
 
 fn licence(g: &Codegraph, required: C) -> Result<Licence, LicenceRefusal> {
-    g.licence(&decls(), CLASS, RAIL, required, main_revision())
+    g.licence(&decls(), CLASS, RAIL, INVARIANT, required, main_revision())
 }
 
 fn attached(store: &Path, census: &Path, name: &str) -> Codegraph {
@@ -404,7 +407,54 @@ fn code_of_another_revision_is_never_licensed() {
     // B2 arm is such code: its unchecked writer breaks the invariant the B0 rows certify.
     let other = main_revision() ^ 1;
     assert_eq!(
-        g.licence(&decls(), CLASS, RAIL, C::Causes, other),
+        g.licence(&decls(), CLASS, RAIL, INVARIANT, C::Causes, other),
         Err(LicenceRefusal::OtherRevision { asked: other })
     );
+}
+
+#[test]
+fn certificates_of_another_invariant_never_license() {
+    let g = attached(
+        &data("certificate_store/main"),
+        &data("certificate"),
+        "kaf1_main",
+    );
+    assert!(licence(&g, C::Causes).is_ok());
+    assert_eq!(
+        g.licence(
+            &decls(),
+            CLASS,
+            RAIL,
+            "other.invariant",
+            C::Open,
+            main_revision()
+        ),
+        Err(LicenceRefusal::NoCertificates)
+    );
+    // A store holding another invariant's census only: placed, readable, and still no licence
+    // for the canonical-delta rewrite.
+    let dir = std::env::temp_dir().join(format!("cg-cstore-{}-lic-other-inv", std::process::id()));
+    copy_dir(&data("certificate"), &dir);
+    let target = dir.join("kaf1_main.census.tsv");
+    let text = fs::read_to_string(&target).expect("read");
+    let rows = text
+        .lines()
+        .filter(|l| !l.starts_with('#') && !l.is_empty())
+        .count();
+    assert_eq!(
+        text.matches("\tkaf1.canonical_delta\t").count(),
+        rows,
+        "anchor moved"
+    );
+    fs::write(
+        &target,
+        text.replace("\tkaf1.canonical_delta\t", "\tother.invariant\t"),
+    )
+    .expect("write");
+    let mut g = Codegraph::open(&data("certificate_store/main")).expect("store");
+    let a = g
+        .attach_certificates(certs(&dir, "kaf1_main"))
+        .expect("attach");
+    assert_eq!(a.placed, 6, "the other invariant's certificates are placed");
+    assert_eq!(licence(&g, C::Open), Err(LicenceRefusal::NoCertificates));
 }
