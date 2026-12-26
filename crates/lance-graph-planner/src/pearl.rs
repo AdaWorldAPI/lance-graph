@@ -535,6 +535,10 @@ pub fn hydrate(
 /// `IndirectKnown` falls to `IndirectUnknown` when no intermediate has both
 /// bindings any more. Nothing is ever raised, and nothing else moves.
 ///
+/// For diagnosis after a contradiction or a withdrawal. Never call it
+/// automatically: over a chain that is only partly loaded it lowers edges that
+/// still stand.
+///
 /// It takes no intermediate, because losing one says nothing while another
 /// still connects the edge's ends. A binding is what [`hydrate`] calls one, so
 /// an edge is lowered exactly when `hydrate` would find no intermediate for it.
