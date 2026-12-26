@@ -37,6 +37,8 @@ pub mod overlay;
 
 #[cfg(feature = "cycle")]
 pub mod cycle;
+#[cfg(feature = "cycle")]
+pub mod resident;
 
 /// The demonstrator question (P2's "smallest first executable probe"). It
 /// names the registered method's address, which a capability search would

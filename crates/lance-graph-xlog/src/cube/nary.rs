@@ -150,10 +150,16 @@ impl CartesianLaw {
         a
     }
 
-    /// The cell of a row whose columns hold `coords` (indexed by column).
-    /// Every coordinate is below `n`, so the sum never exceeds `n^k - 1`.
-    pub fn address(&self, coords: &[u32]) -> u64 {
-        self.prefix_address(|c| coords[c], self.order.len())
+    /// The cell of a row whose columns hold `coords` (indexed by column), or
+    /// `None` when `coords` is not one coordinate per column, each inside its
+    /// column's radix: any other row has no cell here.
+    pub fn address(&self, coords: &[u32]) -> Option<u64> {
+        let inside = coords
+            .iter()
+            .zip(&self.radix)
+            .all(|(&c, &n)| (c as usize) < n);
+        (coords.len() == self.radix.len() && inside)
+            .then(|| self.prefix_address(|c| coords[c], self.order.len()))
     }
 }
 
@@ -1086,6 +1092,16 @@ mod tests {
             Err(CubeRefusal::AddressOverflow)
         );
         let top = CartesianLaw::new(&[0, 1, 2, 3, 4, 5, 6, 7], &[256; 8]).unwrap();
-        assert_eq!(top.address(&[255; 8]), u64::MAX);
+        assert_eq!(top.address(&[255; 8]), Some(u64::MAX));
+    }
+
+    /// FAILS IF: a short row, a long one or a digit past its radix gets a cell.
+    #[test]
+    fn a_row_outside_the_space_has_no_address() {
+        let law = CartesianLaw::new(&[0, 1], &[4, 3]).unwrap();
+        assert_eq!(law.address(&[1, 0]), Some(3));
+        for row in [&[1][..], &[1, 0, 0], &[], &[0, 3], &[4, 0]] {
+            assert_eq!(law.address(row), None, "{row:?}");
+        }
     }
 }

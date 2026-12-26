@@ -476,12 +476,13 @@ impl Cube {
         free: &[u64],
         out: &mut [i64],
     ) -> Result<(), CubeRefusal> {
-        out.fill(0);
         if matches!(side.bound, Some((_, None))) {
+            out.fill(0);
             return Ok(());
         }
         // Refuses a tiled cube, whose sets are longer than one tile's row.
         let counts = self.counts(side.rel)?;
+        out.fill(0);
         let free = match side.bound {
             None => row_of(free),
             Some((_, None)) => return Ok(()),

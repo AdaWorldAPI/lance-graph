@@ -1393,8 +1393,8 @@ impl Cube {
     /// As [`Cube::body_pair_over`]; [`BodyRefusal::ForeignAnswer`] also when
     /// `out` is not a buffer of this cube's domain, and
     /// [`BodyRefusal::ScratchTooSmall`] when `scratch` was reserved for a
-    /// smaller body. A refused body leaves `out` as it was;
-    /// [`BodyRefusal::CountOverflow`], found while walking, leaves it empty.
+    /// smaller body. A refused body leaves `out` as it was. One value of
+    /// `demand[0]` holds at most `256^7` bindings, so no count overflows.
     #[allow(clippy::too_many_arguments)]
     pub fn body_pair_into(
         &self,
