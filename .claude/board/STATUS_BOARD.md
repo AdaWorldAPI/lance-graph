@@ -9,6 +9,7 @@ Plans: `.claude/plans/xlog-cpu-endgame-v1.md` (rules, order), `xlog-cpu-endgame-
 | D-XCPU-0C | Generated parity ledger | Queued |
 | D-XCPU-0D | Census oracle with arithmetic | Queued |
 | D-XCPU-R0..R7 | Trees and hash maps deprecated 100 %: census and ratchet, cube, `xlog-cube`, dt64 registry, XLOG front end, ported crates, other lance-graph crates, oracles | Queued; R0 first |
+| D-XCPU-1G part 1 | Body terminals over caller-owned buffers: `Cube::body_answer_into`, `body_pair_into`, set evaluation inside them; 0 allocations per call | In PR. Open in 1G: `support`, `bag_count`, `column_counts`, `closure`, `nary_groups`, moving callers off the allocating forms, the position-list timing |
 | D-XCPU-1G, 1H, 1I, 1J | Caller-owned buffers (0 allocations per fold), multiplicity as count planes, edge change in place, wide change without trees | Queued, before 1A..1F |
 | D-XCPU-1A..1F | Cube terminals: `2^k` planner, grouped count, value folds, guarded restriction, kept planes, lent operand | Queued |
 | D-XCPU-2A..2I | Admission in `xlog-cube`: small arities, wide atoms, negation, aggregates, typed filters, `is`; recursion without row sets | Queued |
