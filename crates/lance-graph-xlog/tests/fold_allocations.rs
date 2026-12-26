@@ -252,6 +252,9 @@ fn an_edge_change_and_the_read_after_it_allocate_nothing() {
     let all = cube.add_set(&t, &(0..n).collect::<Vec<_>>()).unwrap();
     let scan = cube.scan(0).unwrap();
     let side = cube.restrict(scan, 0, all).unwrap();
+    let join = cube.join(scan, 1, scan, 1).unwrap();
+    let mut lanes = cube.join_scratch();
+    let mut keys = [0u64; 1];
     let body = [atom(0, 0, 1), atom(0, 1, 2)];
     let mut scratch = cube.body_scratch(3, 2, 0, &[]);
     let (mut counts, mut rows, mut support) = ([0i64; 60], [0u64; 60], [0u64; 3]);
@@ -260,7 +263,15 @@ fn an_edge_change_and_the_read_after_it_allocate_nothing() {
         cube.add_edge(&t, 0, 7, 8).unwrap();
     }
     let mut read = |cube: &Cube| {
+        // An unrestricted join, too: the changed relation's lanes are not
+        // folded for it.
+        cube.bag_count_into(&t, join, &mut lanes, &mut counts)
+            .unwrap();
+        cube.support_into(&t, join, &mut lanes, &mut keys).unwrap();
+        assert_eq!(keys[0], (1 << 60) - 1);
+        let squared = counts[8];
         cube.column_counts_into(&t, side, 1, &mut counts).unwrap();
+        assert_eq!(squared, counts[8] * counts[8]);
         cube.closure_into(&t, 0, &mut rows).unwrap();
         let paths = cube
             .body_answer_into(&t, &body, 3, &[], &mut scratch, &mut support)

@@ -15,7 +15,8 @@ Plans: `.claude/plans/xlog-cpu-endgame-v1.md` (rules, order), `xlog-cpu-endgame-
 | D-XCPU-1H | Multiplicity as bit planes beside presence; the `n²` table is gone. As many planes as the largest multiplicity has bits, none when no pair repeats, so nothing is refused; 1I decides what an in-place add reserves | In PR |
 | D-XCPU-1I | An edge change writes its own bit and count; the read after it builds nothing. Open: the second generation number that moves only when a presence bit flips goes with 1J, which owns the closures that would key on it. Unrestricted joins still fold the lanes through a tree after a change (1J) | In PR |
 | D-XCPU-1E | An edge change that flips no bit keeps the plane | Closed: 1I does this |
-| D-XCPU-1G, 1J | Caller-owned buffers (0 allocations per fold), wide change without trees | Queued, before 1A..1F |
+| D-XCPU-1J | No tree on the cube's paths: refold places rows by coordinate digits, a refresh reads only the edges its log names, joins on a changed relation read planes. Open: a refresh still returns a new closure, so one that flips nothing copies it instead of allocating 0; the closure's own generation number | In PR |
+| D-XCPU-1G | Rest: `nary_groups`, the prepared view fold, callers, position-list timing | Queued |
 | D-XCPU-1B..1D, 1F | Cube terminals: grouped count, value folds, guarded restriction, kept planes, lent operand | Queued |
 | D-XCPU-2A..2I | Admission in `xlog-cube`: small arities, wide atoms, negation, aggregates, typed filters, `is`; recursion without row sets | Queued |
 | D-XCPU-3A..3C | Typed host intake, CPU `run`, example parity | Queued |

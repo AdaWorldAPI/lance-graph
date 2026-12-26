@@ -46,6 +46,12 @@ fn answers(c: &mut Cube, t: &MapTable) -> Vec<Vec<u64>> {
         }
         // One bound value, so the count of single pairs is read too.
         let b = c.bind(t, s, 1 - col, 3).unwrap();
+        for (left, right) in [(s, s), (b, s), (b, b)] {
+            let join = c.join(left, col, right, col).unwrap();
+            out.push(c.support(t, join).unwrap());
+            let counts = c.bag_count(t, join).unwrap();
+            out.push(counts.iter().map(|&x| x as u64).collect());
+        }
         let b = c.restrict(b, 1 - col, set).unwrap();
         let counts = c.column_counts(t, b, col).unwrap();
         out.push(counts.iter().map(|&x| x as u64).collect());
@@ -170,16 +176,22 @@ fn a_presence_read_follows_changes_without_counts() {
             1 => Cube::new(&t, &t.seal(), 0, &[rows]).unwrap(),
             _ => Cube::new_tiled(&t, &t.seal(), &own, &[rows]).unwrap(),
         };
-        let planes = |c: &Cube| {
-            [PairDir::Forward, PairDir::Backward].map(|dir| {
+        let planes = |c: &mut Cube| {
+            let [f, b] = [PairDir::Forward, PairDir::Backward].map(|dir| {
                 let rows = relation_rows(c, RelNo::from(0u32), c.frame(), dir).unwrap();
                 rows.as_words().to_vec()
-            })
+            });
+            // The join values, from whole columns and from one bound row.
+            let s = c.scan(0).unwrap();
+            let one = c.bind(&t, s, 0, 1).unwrap();
+            let join = c.join(one, 1, s, 1).unwrap();
+            let sources = c.set_mask(&t, &SetExpr::column(0, 0)).unwrap();
+            [f, b, c.support(&t, join).unwrap(), sources]
         };
         let mut rows = vec![(1, far + 2), (1, far + 2), (3, far + 4)];
         let mut c = build(&rows);
         let mut next = rng(0xF1A7 + u64::from(tiles));
-        assert_eq!(planes(&c), planes(&build(&rows)));
+        assert_eq!(planes(&mut c), planes(&mut build(&rows)));
         let (mut kept, mut gone, mut early) = (0, 0, 0);
         for step in 0..150 {
             let r = next();
@@ -201,7 +213,11 @@ fn a_presence_read_follows_changes_without_counts() {
                 EdgeOp::Add => c.add_edge(&t, 0, e.0, e.1).unwrap(),
                 EdgeOp::Retire => c.retire_edge(&t, 0, e.0, e.1).unwrap(),
             }
-            assert_eq!(planes(&c), planes(&build(&rows)), "{tiles} tiles, {step}");
+            assert_eq!(
+                planes(&mut c),
+                planes(&mut build(&rows)),
+                "{tiles} tiles, {step}"
+            );
         }
         assert!(
             kept > 10 && gone > 10 && early > 10,
