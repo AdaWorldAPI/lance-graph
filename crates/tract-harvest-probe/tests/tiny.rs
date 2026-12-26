@@ -1429,10 +1429,10 @@ fn bind_store_names_the_failed_link_and_versions_routes() {
 #[test]
 fn fields_label_shared_algebra_addresses() {
     let reg = registry();
-    // 75 hand-written fields (59, 13 for the PaddleOCR line recognizer, and
-    // `Gemm`, `MatMul`, `Pow` of version 10) and the generated ones (plan §0.10).
-    assert_eq!(reg.regs.len(), 81);
-    assert_eq!(tract_harvest_probe::registry::hand_written().regs.len(), 75);
+    // 76 hand-written fields (59, 13 for the PaddleOCR line recognizer,
+    // `Gemm`, `MatMul`, `Pow` of version 10, `Einsum` of version 11) and the generated ones (plan §0.10).
+    assert_eq!(reg.regs.len(), 82);
+    assert_eq!(tract_harvest_probe::registry::hand_written().regs.len(), 76);
     assert!(reg.methods.len() < reg.regs.len(), "{}", reg.methods.len());
     for r in &reg.regs {
         assert!(usize::from(r.method) < reg.methods.len());

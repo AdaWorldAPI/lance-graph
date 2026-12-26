@@ -376,7 +376,10 @@ pub(crate) fn attrs_match(node: &SourceNode, rules: &[AttrRule]) -> bool {
                 r.name == n
                     && (matches!(a, Attr::Int(v) if r.value.is_none_or(|w| *v == w))
                         || (r.value.is_none()
-                            && matches!(a, Attr::Ints(_) | Attr::Float(_) | Attr::Floats(_))))
+                            && matches!(
+                                a,
+                                Attr::Ints(_) | Attr::Float(_) | Attr::Floats(_) | Attr::Str(_)
+                            )))
             })
     });
     let defaults = rules.iter().all(|r| {
@@ -2692,6 +2695,47 @@ fn guard_gemm(v: &NodeView) -> K3 {
     }
 }
 
+fn einsum(n: &SourceNode) -> Option<lance_graph_onnx::nn::Einsum> {
+    match n.attr("equation") {
+        Some(Attr::Str(e)) => lance_graph_onnx::nn::Einsum::parse(e).ok(),
+        _ => None,
+    }
+}
+
+/// `Einsum`: an equation the kernel parses, f32 operands, and shapes that fit.
+fn guard_einsum(v: &NodeView) -> K3 {
+    let Some(e) = einsum(v.node) else {
+        return K3::False;
+    };
+    let mut shapes = Vec::new();
+    for i in 0..v.node.inputs.len() {
+        match v.args.get(i).copied().flatten() {
+            Some(f) if f.dtype.is_some_and(|d| d != DType::F32) => return K3::False,
+            Some(f) if f.dtype.is_some() => shapes.push(known(&f.shape)),
+            _ => return K3::Unknown,
+        }
+    }
+    let Some(shapes) = shapes.into_iter().collect::<Option<Vec<_>>>() else {
+        return K3::Unknown;
+    };
+    let shapes: Vec<&[usize]> = shapes.iter().map(Vec::as_slice).collect();
+    match e.output_shape(&shapes) {
+        Ok(_) => K3::True,
+        Err(_) => K3::False,
+    }
+}
+
+fn do_einsum_f32(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
+    let e = einsum(n).ok_or_else(|| runtime(n, "no usable equation"))?;
+    let operands = (0..a.len())
+        .map(|i| Ok(f32_arg(a, i, n)?.view()))
+        .collect::<Result<Vec<_>, Refusal>>()?;
+    let y = e
+        .eval(&operands)
+        .map_err(|e| runtime(n, format!("{e:?}")))?;
+    Ok(vec![Value::F32(y)])
+}
+
 fn do_gemm_f32(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
     let matrix = |i: usize| {
         f32_arg(a, i, n)?
@@ -2706,6 +2750,13 @@ fn do_gemm_f32(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
     let out = gemm_spec(n).eval(matrix(0)?, matrix(1)?, c)?;
     Ok(vec![Value::F32(out.into_dyn())])
 }
+
+/// Required, so it has no default.
+const EINSUM_ATTRS: &[AttrRule] = &[AttrRule {
+    name: "equation",
+    value: None,
+    default: None,
+}];
 
 const GEMM_ATTRS: &[AttrRule] = &[
     AttrRule {
@@ -3452,6 +3503,9 @@ fn later_drafts() -> Vec<(Method, Registration)> {
         reg!("simd::matmul_f32_batched_wide: exact f64 products, add_mul sum, one narrowing", "MatMul", Some(0), F32, NO_ATTRS, guard_matmul, do_matmul_f32_wide,
             Bounded("f64 sums: error at most about k*2^-53 * sum|a*b|, then one f32 narrowing")),
         reg!("Pow(x, 2.0) = lance_graph_onnx::mul(x, x), at the rank of the broadcast", "Pow", Some(0), F32, NO_ATTRS, guard_pow2, do_pow2_broadcast, Exact),
+        // Version 11.
+        reg!("nn::Einsum: strided operands, f64 sums, one narrowing", "Einsum", Some(0), F32, EINSUM_ATTRS, guard_einsum, do_einsum_f32,
+            Bounded("f64 sums: with two operands error at most about k*2^-53 * sum|a*b|, then one f32 narrowing; more operands also round their f64 products")),
     ]
 }
 
@@ -3470,7 +3524,7 @@ pub fn registry() -> Registry {
     let mut drafts = first_drafts();
     drafts.extend(crate::generated::drafts());
     drafts.extend(later_drafts());
-    let mut r = Registry::build(ONNX_LENS, 10, drafts);
+    let mut r = Registry::build(ONNX_LENS, 11, drafts);
     for &(ordinal, op) in RETIRED {
         assert_eq!(r.regs[ordinal].op_type, op, "field {ordinal}");
         r.expose(ordinal, false);
@@ -3485,7 +3539,7 @@ pub fn registry() -> Registry {
 pub fn hand_written() -> Registry {
     let mut drafts = first_drafts();
     drafts.extend(later_drafts());
-    let mut r = Registry::build(ONNX_LENS, 10, drafts);
+    let mut r = Registry::build(ONNX_LENS, 11, drafts);
     for &(ordinal, _) in RETIRED {
         r.expose(ordinal, false);
     }
@@ -4440,7 +4494,7 @@ mod tests {
         assert_eq!(fvals(&run(30, &[&x, &y])[0]), [0.0]);
         let e = pv(&[1, 1, 1], vec![2.0]);
         assert_eq!(run(11, &[&x, &e])[0].shape(), [1, 3]);
-        assert_eq!(run(r.regs.len() - 1, &[&x, &e])[0].shape(), [1, 1, 3]);
+        assert_eq!(run(80, &[&x, &e])[0].shape(), [1, 1, 3]);
     }
 
     /// `1e8 + 1 - 1e8`: an f32 sum loses the 1 and returns 0.
@@ -4517,6 +4571,53 @@ mod tests {
             consts: vec![None; 3],
         });
         assert_eq!(unknown_c, K3::Unknown);
+    }
+
+    #[test]
+    fn einsum_needs_an_equation_that_fits() {
+        let n = |eq: Option<Attr>, inputs: usize| {
+            node(
+                "Einsum",
+                inputs,
+                eq.map(|e| ("equation".to_string(), e))
+                    .into_iter()
+                    .collect(),
+            )
+        };
+        let eq = |e: &str| Some(Attr::Str(e.into()));
+        let g = |n: &SourceNode, facts: &[Fact]| {
+            guard_einsum(&NodeView {
+                node: n,
+                args: facts.iter().map(Some).collect(),
+                consts: vec![None; facts.len()],
+            })
+        };
+        let f = |s: &[usize]| known_fact(s);
+        let mm = n(eq("ij,jk->ik"), 2);
+        assert!(attrs_match(&mm, EINSUM_ATTRS) && !attrs_match(&n(None, 2), EINSUM_ATTRS));
+        assert_eq!(g(&mm, &[f(&[2, 3]), f(&[3, 4])]), K3::True);
+        assert_eq!(g(&mm, &[f(&[2, 3]), f(&[4, 4])]), K3::False, "sizes");
+        assert_eq!(g(&mm, &[f(&[2, 3])]), K3::Unknown, "a missing fact");
+        assert_eq!(
+            g(&n(eq("ij,jk->ik"), 1), &[f(&[2, 3])]),
+            K3::False,
+            "operands"
+        );
+        assert_eq!(g(&n(eq("ij->q"), 1), &[f(&[2, 3])]), K3::False, "equation");
+        assert_eq!(g(&n(Some(Attr::Int(1)), 1), &[f(&[2])]), K3::False, "type");
+        let int = Fact {
+            dtype: Some(DType::I64),
+            ..f(&[3, 4])
+        };
+        assert_eq!(g(&mm, &[f(&[2, 3]), int]), K3::False, "dtype");
+        let open = Fact {
+            shape: None,
+            ..f(&[3, 4])
+        };
+        assert_eq!(g(&mm, &[f(&[2, 3]), open]), K3::Unknown, "shape");
+        let (x, y) = (pv(&[1, 3], vec![1e8, 1.0, -1e8]), pv(&[3, 1], vec![1.0; 3]));
+        let out = do_einsum_f32(&[&x, &y], &mm).unwrap();
+        assert_eq!((out[0].shape(), fvals(&out[0])), (vec![1, 1], vec![1.0]));
     }
 
     /// Padding is part of the answer: with pads 1 the corner sums only the

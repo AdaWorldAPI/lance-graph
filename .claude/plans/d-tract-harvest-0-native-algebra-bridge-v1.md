@@ -336,11 +336,12 @@ It refuses an op whose Tract parser reads attributes or branches on the opset. I
 ### 0.11 Row folds, `Gemm`, the exact `MatMul` (2026-12-26)
 
 - **Registry version 10:** 75 hand-written and 6 generated fields. `Gemm` (78), `MatMul` on exact f64 products (79) and `Pow` by 2 at the rank of the broadcast (80) come after the generated fields, so no earlier ordinal moves. The replaced `MatMul` (30) and `Pow` (11) are as in version 8, and hidden. Version 9 had `Gemm` at 72 and the exact `MatMul` at 30.
+- **Registry version 11** adds `Einsum` (81): `ndarray::simd::Einsum` under ONNX's rule that `...` has one width everywhere. 76 hand-written fields.
 - **Row folds:** `row_fold.rs` groups element-wise nodes and last-axis means; `Plan::run` runs a group row by row, `Plan::run_node_by_node` does not. Same bits, NaN payloads aside.
 - **Lifetimes:** a run borrows constants and inputs, drops a value after its last use, and returns the graph outputs only.
-- **Oracle:** `fixtures/ops` (LayerNorm at opset 13 and 18, GELU, two `Gemm`) against ONNX Runtime 1.32, `tests/ort_ops.rs`.
+- **Oracle:** `fixtures/ops` (LayerNorm at opset 13 and 18, GELU, two `Gemm`, four `Einsum`) against ONNX Runtime 1.32, `tests/ort_ops.rs`.
 - **CI:** `.github/workflows/tract-harvest-probe.yml` runs the tests that need no download.
-- Results: `.claude/board/entries/2026-12-26-onnx-gemm-keeps-every-product-bit.md` and `2026-12-26-onnx-row-folds-and-exact-matmul.md`.
+- Results: `.claude/board/entries/2026-12-26-onnx-gemm-keeps-every-product-bit.md` and `2026-12-26-onnx-row-folds-and-exact-matmul.md`, `2026-12-26-onnx-einsum.md`.
 
 ## 1. The acceptance chain, demonstrated
 
