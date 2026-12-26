@@ -1,3 +1,31 @@
+## D-XCPU / D-XHG: XLOG from GPU to CPU, then the shared loop (2026-12-26)
+
+Plans: `.claude/plans/xlog-cpu-endgame-v1.md` (rules, order), `xlog-cpu-endgame-cards-v1.md` (cards), `xlog-holy-grail-stage-v1.md`. Linear: EXO-377, EXO-584..587.
+
+| D-id | Deliverable | Status |
+|---|---|---|
+| D-XCPU-0A | `xlog-cube` in xlog CI | Queued |
+| D-XCPU-0B | `ENGINEERING.md` admits a CPU backend (needs owner) | Queued |
+| D-XCPU-0C | Generated parity ledger | Queued |
+| D-XCPU-0D | Census oracle with arithmetic | Queued |
+| D-XCPU-1G, 1H, 1I, 1J | Caller-owned buffers (0 allocations per fold), multiplicity as count planes, edge change in place, wide change without trees | Queued, before 1A..1F |
+| D-XCPU-1A..1F | Cube terminals: `2^k` planner, grouped count, value folds, guarded restriction, kept planes, lent operand | Queued |
+| D-XCPU-2A..2I | Admission in `xlog-cube`: small arities, wide atoms, negation, aggregates, typed filters, `is`; recursion without row sets | Queued |
+| D-XCPU-3A..3C | Typed host intake, CPU `run`, example parity | Queued |
+| D-XCPU-4A..4D | More than 256 ids: bodies, recursion, packed egress, wide recursion | Queued |
+| D-XCPU-5A..5C | Demand: bound aggregate, both-ends reach, counting limit | Queued |
+| D-XCPU-6A..6D | Change: affected components, delete and rederive, touched groups, preview | Queued |
+| D-XCPU-7A..7D | Epistemic: reduction probe, ordinary route, world views, negation cycles | Queued |
+| D-XCPU-8A..8D | Probability: CPU circuit compiler, sampler, gradients, evidence | Queued |
+| D-XCPU-9A..9C | Solving: CPU CDCL, MaxSAT, proofs | Queued |
+| D-XCPU-10A..10C | Induction without a provider | Queued |
+| D-XCPU-11A | Model census and owner decision | Queued |
+| D-XCPU-11B..11F | Models on CPU (blocked on 11A) | Queued |
+| D-XCPU-12A..12D | Python, DLPack, CLI `prob`/`solve` | Queued |
+| D-XCPU-13A..13C | Switch defaults, delete CUDA, test disposition (needs owner) | Queued |
+| D-XCPU-14A..14C | Convergence: Ascent, Crepe, egglog, DialEgg | Queued |
+| D-XHG-0..7 | Answer contract, why, evidence, weighted mode, registered rules, lent relation, reached heads, first whole loop | Queued |
+
 ## D-DT64-XB: cross-basis reads, branch lenses and relation paths (2026-12-15)
 
 Plan: `.claude/plans/dt64-cross-basis-reads-v1.md`. Linear: EXO-619, EXO-634 (owner decisions).
