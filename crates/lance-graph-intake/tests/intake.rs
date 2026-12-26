@@ -1442,7 +1442,7 @@ fn a_bound_literal_equals_postgresql() {
     let (mut ticket, rows, deleted) = live_tickets();
     let live = |r: usize| !deleted[r];
     type Keep = fn(&[Option<String>]) -> bool;
-    let cases: [(&str, lance_graph_quack::bind::Draft, Keep); 7] = [
+    let cases: [(&str, lance_graph_quack::bind::Draft, Keep); 11] = [
         (
             "title = 'vpn'",
             draft("ticket").where_eq("title", "vpn"),
@@ -1473,6 +1473,24 @@ fn a_bound_literal_equals_postgresql() {
             "open <> true",
             draft("ticket").where_cmp("open", lance_graph_quack::bind::Op::Ne, true),
             |r| r[3].as_deref() == Some("f"),
+        ),
+        ("title IS NULL", draft("ticket").where_null("title"), |r| {
+            r[1].is_none()
+        }),
+        (
+            "priority IS NOT NULL",
+            draft("ticket").where_not_null("priority"),
+            |r| r[5].is_some(),
+        ),
+        (
+            "owner_id <= priority",
+            draft("ticket").where_fields("owner_id", lance_graph_quack::bind::Op::Le, "priority"),
+            |r| matches!((int(r, 4), int(r, 5)), (Some(o), Some(p)) if o <= p),
+        ),
+        (
+            "owner_id <> priority",
+            draft("ticket").where_fields("owner_id", lance_graph_quack::bind::Op::Ne, "priority"),
+            |r| matches!((int(r, 4), int(r, 5)), (Some(o), Some(p)) if o != p),
         ),
     ];
     let mut ours = Vec::new();
@@ -1509,6 +1527,29 @@ fn a_bound_literal_equals_postgresql() {
         }
         println!("PASS {sql}: {} rows", got.rows.len());
     }
+}
+
+/// FAILS IF: an unbound filter that compares two columns is admitted without
+/// both columns' validity, or reads a column past the shape.
+#[test]
+fn an_unbound_filter_compares_two_columns_under_both_validities() {
+    let (ticket, rows, deleted) = live_tickets();
+    let both = |r: usize| int(&rows[r], 4).zip(int(&rows[r], 5));
+    let count = |keep: fn(i64, i64) -> bool| {
+        (0..rows.len())
+            .filter(|&r| !deleted[r] && both(r).is_some_and(|(o, p)| keep(o, p)))
+            .count()
+    };
+    let (owner, priority) = (Col(4), Col(5));
+    let le = Filter::le_lanes(owner, priority);
+    let (kept, dropped) = (count(|o, p| o <= p), count(|o, p| o > p));
+    assert_eq!(ticket.count_where(&le), Ok(kept));
+    assert_eq!(ticket.count_where(&Filter::negate(le)), Ok(dropped));
+    // The rows NULL in either column are in neither.
+    assert!(kept > 0 && kept + dropped < ticket.len());
+    assert!(ticket
+        .count_where(&Filter::lt_lanes(owner, Col(8)))
+        .is_err());
 }
 
 /// FAILS IF: on a text column holding present `''` and no NULL, `= ''`,

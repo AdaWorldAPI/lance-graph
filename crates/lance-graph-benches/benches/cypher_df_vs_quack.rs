@@ -250,6 +250,7 @@ fn binding() -> Binding {
                 ("age".into(), Col(0), Kind::I32),
                 ("person_id".into(), Col(1), Kind::U32),
             ],
+            nullable: vec![],
         }],
         edges: vec![EdgeTable {
             rel_type: "FRIEND_OF".into(),
@@ -297,10 +298,12 @@ fn quack_execute(c: &Compiled, input: &Input) -> i64 {
     let p = TableLanes {
         n_rows: input.n,
         lanes: &person,
+        validity: &[],
     };
     let e = TableLanes {
         n_rows: input.src.len(),
         lanes: &edges,
+        validity: &[],
     };
     let a = match c.on {
         On::Nodes(_) => c.execute(p, None),
