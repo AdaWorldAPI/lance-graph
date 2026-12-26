@@ -43,7 +43,10 @@ use lance_graph_r2il::binding::Prepared;
 use lance_graph_r2il::{INT_MULT, POP_COUNT};
 use ndarray::simd::{checked_binary_i64, I64Op};
 
-use super::{keep_at, Cube, CubeLanes, CubeRefusal, RelId, Side, View, ViewFoldRefusal};
+use super::{
+    check_out, keep_at, Cube, CubeLanes, CubeRefusal, JoinScratch, RelId, Side, View,
+    ViewFoldRefusal,
+};
 use crate::NativeRefusal;
 
 /// Why [`Cube::bag_count_view_prepared`] did not evaluate: the plan, the
@@ -273,6 +276,37 @@ impl Cube {
         view: View,
         leaves: [(&LaneBinding, &CubeLanes<'_>); 2],
     ) -> Result<Vec<i64>, ViewFoldRefusal> {
+        let mut out = vec![0i64; self.n];
+        let scratch = &mut JoinScratch::counts(self.n);
+        self.bag_count_view_prepared_into(
+            store, frames, plan, table, view, leaves, scratch, &mut out,
+        )?;
+        Ok(out)
+    }
+
+    /// [`Cube::bag_count_view_prepared`] into `out`, one count per position,
+    /// over the caller's `scratch`. An unguarded fold allocates nothing once
+    /// the lanes it reads exist. A guard allocates its expressions and, in
+    /// the program it is folded into, a mask of one bit per row.
+    ///
+    /// # Errors
+    ///
+    /// As [`Cube::bag_count_view_prepared`]; [`CubeRefusal::BufferSize`] when
+    /// `scratch` is of a smaller cube or `out` is not exactly this cube's
+    /// length. `out` is written only when every check has passed.
+    // One argument per authority, as the allocating form, plus the buffers.
+    #[allow(clippy::too_many_arguments)]
+    pub fn bag_count_view_prepared_into(
+        &self,
+        store: &BindStore,
+        frames: &FrameStore,
+        plan: &Prepared,
+        table: &MapTable,
+        view: View,
+        leaves: [(&LaneBinding, &CubeLanes<'_>); 2],
+        scratch: &mut JoinScratch,
+        out: &mut [i64],
+    ) -> Result<(), ViewFoldRefusal> {
         let refuse = ViewFoldRefusal::Prepared;
         // 1. identity, 2. residency, 3. currency: the #2327 preflight.
         self.node(view).map_err(|_| ViewFoldRefusal::ForeignView)?;
@@ -373,12 +407,19 @@ impl Cube {
                 return Err(refuse(PreparedRefusal::Target { step: k as u8 }));
             }
         }
-        // 8. the guard, split by leaf.
+        // 8. the caller's buffers.
+        check_out(out, self.n).map_err(ViewFoldRefusal::Cube)?;
+        let [a, b] = JoinScratch::sides(&mut scratch.counts, "counts", self.n)
+            .map_err(ViewFoldRefusal::Cube)?;
+        // 9. the guard, split by leaf.
         if plan.is_gated() != binding.when.is_some() {
             return Err(refuse(PreparedRefusal::Gate));
         }
         let guards = match split_guard(binding.when.as_ref(), bound).map_err(refuse)? {
-            LeafGuards::Empty => return Ok(vec![0; self.n]),
+            LeafGuards::Empty => {
+                out.fill(0);
+                return Ok(());
+            }
             LeafGuards::Split(g) => g,
         };
         for (i, ((side, join_col), g)) in sides.iter().zip(&guards).enumerate() {
@@ -390,38 +431,33 @@ impl Cube {
                 }));
             }
         }
-        // 9. evaluate: each leaf's own degree program, then the product.
-        let a = self
-            .guarded_degrees(l, lc, guards[0].as_ref())
+        // 10. evaluate: each leaf's own degree program, then the product.
+        self.guarded_degrees_into(l, lc, guards[0].as_ref(), a)
             .map_err(ViewFoldRefusal::Cube)?;
-        let b = self
-            .guarded_degrees(r, rc, guards[1].as_ref())
+        self.guarded_degrees_into(r, rc, guards[1].as_ref(), b)
             .map_err(ViewFoldRefusal::Cube)?;
-        let mut out = vec![0i64; self.n];
-        checked_binary_i64(I64Op::Mul, &a, &b, &mut out)
-            .map_err(|e| ViewFoldRefusal::Cube(CubeRefusal::Native(NativeRefusal::Count(e))))?;
-        Ok(out)
+        checked_binary_i64(I64Op::Mul, a, b, out)
+            .map_err(|e| ViewFoldRefusal::Cube(CubeRefusal::Native(NativeRefusal::Count(e))))
     }
 
-    /// [`Cube::degrees`] with a leaf guard: the guard is conjoined into the
-    /// side's own program, and a join-column restriction still masks the
+    /// [`Cube::degrees_into`] with a leaf guard: the guard is conjoined into
+    /// the side's own program, and a join-column restriction still masks the
     /// counts at their own coordinate afterwards. A free-column restriction
     /// together with a guard is refused before this runs.
-    fn guarded_degrees(
+    fn guarded_degrees_into(
         &self,
         side: Side,
         join_col: u8,
         guard: Option<&Filter>,
-    ) -> Result<Vec<i64>, CubeRefusal> {
+        out: &mut [i64],
+    ) -> Result<(), CubeRefusal> {
         let Some(g) = guard else {
-            return self.degrees(side, join_col);
+            return self.degrees_into(side, join_col, out);
         };
-        let masks = self.only_masks(side)?;
-        let mut counts = vec![0i64; self.n];
-        self.program_degrees_into(side, join_col, Some(g), &mut counts)?;
-        if let Some(m) = masks[usize::from(join_col)] {
-            keep_at(m, &mut counts);
+        self.program_degrees_into(side, join_col, Some(g), out)?;
+        if let Some(m) = self.only_masks(side)?[usize::from(join_col)] {
+            keep_at(m, out);
         }
-        Ok(counts)
+        Ok(())
     }
 }

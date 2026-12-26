@@ -10,6 +10,8 @@
 //! W1..W5 positive, U1-a..e, M1, U2-a..d, U3-a negative. Every negative also
 //! asserts that no program ran for the refused call.
 
+mod counting;
+
 use std::collections::BTreeMap;
 
 use lance_graph_contract::class_view::{ClassId, ClassView, WideFieldMask};
@@ -31,7 +33,9 @@ use lance_graph_r2il::polyfill::{
     polyfill_arities, position_of, HARDCODED, POLYFILL, POLYFILL_LENS,
 };
 use lance_graph_r2il::FoldDialect;
-use lance_graph_xlog::cube::{Cube, CubeLanes, PreparedRefusal, View, ViewFoldRefusal};
+use lance_graph_xlog::cube::{
+    Cube, CubeLanes, CubeRefusal, PreparedRefusal, View, ViewFoldRefusal,
+};
 
 const TILE: u32 = 5;
 const CLASS: u32 = 0x7F0E_0055;
@@ -522,6 +526,77 @@ fn w1_two_leaf_bag_count_matches_the_edge_walk() {
         "same as the unadmitted terminal"
     );
     assert_eq!(cube.stats().rows_materialized, 0, "no tuple built");
+}
+
+/// W1b. FAILS IF: the fold over lent buffers answers otherwise, keeps what a
+/// buffer held, allocates without a guard, or writes before every check has
+/// passed; or a guard allocates more per row than one bit.
+#[test]
+fn w1b_lent_buffers_answer_the_same_and_allocate_no_lane() {
+    let mut guarded = Vec::new();
+    for copies in [1, 16] {
+        let mut f = fixture();
+        f.a = f.a.repeat(copies);
+        f.b = f.b.repeat(copies);
+        let mut cube = cube(&f);
+        let view = ab_view(&mut cube);
+        let (sa, sb) = (lanes(&cube, &f.t, REL_A), lanes(&cube, &f.t, REL_B));
+        let (ba, bb) = (
+            bind(&f.w, &f.t, &sa, &[AX, AY]),
+            bind(&f.w, &f.t, &sb, &[BX, BY]),
+        );
+        let mut scratch = cube.join_scratch();
+        let n = fold(&f, &cube, view, id::BAG).unwrap().len();
+        let mut out = vec![-7i64; n];
+        let mut fold_into = |id: u32, out: &mut [i64]| {
+            let p = plan(&f.w, &f.t, id).expect("R2IL prepares the plan");
+            let before = counting::seen();
+            let r = cube.bag_count_view_prepared_into(
+                &f.w.store,
+                f.t.frames(),
+                &p,
+                &f.t,
+                view,
+                [(&ba, &sa), (&bb, &sb)],
+                &mut scratch,
+                out,
+            );
+            let after = counting::seen();
+            (r, after.0 - before.0, after.1 - before.1)
+        };
+        // Refused while the plan is read: nothing written.
+        let (r, ..) = fold_into(id::CROSS, &mut out);
+        assert!(matches!(r, Err(ViewFoldRefusal::Prepared(_))), "{r:?}");
+        assert!(out.iter().all(|&x| x == -7), "a refusal writes nothing");
+        let (r, ..) = fold_into(id::BAG, &mut out[1..]);
+        assert_eq!(
+            r,
+            Err(ViewFoldRefusal::Cube(CubeRefusal::BufferSize {
+                part: "out",
+                need: n,
+                have: n - 1
+            }))
+        );
+        let mut answers = Vec::new();
+        for id in [id::BAG, id::GUARD_AB, id::BAG] {
+            let (r, count, bytes) = fold_into(id, &mut out);
+            assert_eq!(r, Ok(()));
+            assert_eq!(out, fold(&f, &cube, view, id).unwrap(), "method {id}");
+            if id == id::BAG {
+                assert_eq!(count, 0, "an unguarded fold");
+            } else {
+                guarded.push((count, bytes));
+            }
+            answers.push(out.clone());
+        }
+        assert_eq!(answers[0], answers[2], "the guarded fold left nothing");
+        assert_ne!(answers[0], answers[1], "the guard drops derivations");
+    }
+    // The guard's own expressions, plus one row mask per leaf: 40 and 35 rows
+    // are a word each, 640 and 560 are 10 and 9.
+    assert!(guarded[0].0 > 0);
+    assert_eq!(guarded[1].0, guarded[0].0);
+    assert_eq!(guarded[1].1 - guarded[0].1, 8 * (10 + 9 - 2));
 }
 
 /// W2. FAILS IF: the guard is dropped, applied to the wrong leaf, or applied
