@@ -506,6 +506,22 @@ pub struct JoinScratch {
 }
 
 impl JoinScratch {
+    /// Both sides' count lanes over `n` positions and no masks.
+    fn counts(n: usize) -> Self {
+        Self {
+            counts: vec![0; 2 * n],
+            masks: Vec::new(),
+        }
+    }
+
+    /// Both sides' masks over `n` positions and no counts.
+    fn masks(n: usize) -> Self {
+        Self {
+            counts: Vec::new(),
+            masks: vec![0; 2 * n.div_ceil(64)],
+        }
+    }
+
     /// Bytes a call may write here.
     pub fn bytes(&self) -> usize {
         std::mem::size_of_val(self.counts.as_slice()) + std::mem::size_of_val(self.masks.as_slice())
@@ -1441,13 +1457,6 @@ impl Cube {
         self.restricted_degrees_into(side, join_col, s_join, s_free, out)
     }
 
-    /// [`Cube::degrees_into`] in a lane of its own.
-    fn degrees(&self, side: Side, join_col: u8) -> Result<Vec<i64>, CubeRefusal> {
-        let mut out = vec![0i64; self.n];
-        self.degrees_into(side, join_col, &mut out)?;
-        Ok(out)
-    }
-
     /// The free-column form of [`Cube::degrees_into`].
     fn restricted_degrees_into(
         &self,
@@ -1552,15 +1561,15 @@ impl Cube {
     /// position of the shared map.
     pub fn support(&self, table: &MapTable, join: View) -> Result<Vec<u64>, CubeRefusal> {
         let mut out = vec![0u64; self.n.div_ceil(64)];
-        self.support_into(table, join, &mut self.join_scratch(), &mut out)?;
+        self.support_into(table, join, &mut JoinScratch::masks(self.n), &mut out)?;
         Ok(out)
     }
 
     /// The buffers the join terminals write over this cube.
     pub fn join_scratch(&self) -> JoinScratch {
         JoinScratch {
-            counts: vec![0; 2 * self.n],
-            masks: vec![0; 2 * self.n.div_ceil(64)],
+            masks: JoinScratch::masks(self.n).masks,
+            ..JoinScratch::counts(self.n)
         }
     }
 
@@ -1593,7 +1602,7 @@ impl Cube {
     /// `count` counts body bindings. A count past `i64` is refused.
     pub fn bag_count(&self, table: &MapTable, join: View) -> Result<Vec<i64>, CubeRefusal> {
         let mut out = vec![0i64; self.n];
-        self.bag_count_into(table, join, &mut self.join_scratch(), &mut out)?;
+        self.bag_count_into(table, join, &mut JoinScratch::counts(self.n), &mut out)?;
         Ok(out)
     }
 
@@ -1671,7 +1680,7 @@ impl Cube {
     /// whose product passes `i64` (which [`Cube::bag_count`] refuses) is still
     /// answered. A total past `i128` is [`CubeRefusal::SumOverflow`].
     pub fn join_size(&self, table: &MapTable, join: View) -> Result<i128, CubeRefusal> {
-        self.join_size_with(table, join, &mut self.join_scratch())
+        self.join_size_with(table, join, &mut JoinScratch::counts(self.n))
     }
 
     /// [`Cube::join_size`] over the caller's buffers. Allocates nothing once

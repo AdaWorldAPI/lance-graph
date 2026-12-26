@@ -4,40 +4,16 @@
 //! Own test binary: it installs a counting global allocator, which would
 //! count every other test in a shared binary.
 
-use std::alloc::{GlobalAlloc, Layout, System};
-use std::cell::Cell;
+mod counting;
 
+use counting::seen;
 use lance_graph_dt64::dr::{LocalMap, MapTable, Width};
 use lance_graph_xlog::cube::{Atom, Cube, PresenceAtom, Restrict, SetExpr};
 
-struct Counting;
-thread_local! {
-    /// Allocations of this thread. A process-wide count would also see the
-    /// test harness reporting and starting tests on its own thread.
-    static ALLOCS: Cell<u64> = const { Cell::new(0) };
-}
-
 /// Allocations this thread has made so far.
 fn allocs() -> u64 {
-    ALLOCS.with(Cell::get)
+    seen().0
 }
-
-// SAFETY: forwards every call to `System` unchanged; only counts.
-unsafe impl GlobalAlloc for Counting {
-    unsafe fn alloc(&self, l: Layout) -> *mut u8 {
-        // Fails only while the thread is being torn down.
-        let _ = ALLOCS.try_with(|n| n.set(n.get() + 1));
-        // SAFETY: the caller's contract is passed through to `System`.
-        unsafe { System.alloc(l) }
-    }
-    unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
-        // SAFETY: as above.
-        unsafe { System.dealloc(p, l) }
-    }
-}
-
-#[global_allocator]
-static A: Counting = Counting;
 
 /// Allocations of one triangle-body fold over `n` positions, the pair planes
 /// already built.
@@ -290,4 +266,31 @@ fn an_edge_change_and_the_read_after_it_allocate_nothing() {
     cube.retire_edge(&t, 0, 20, 40).unwrap();
     assert_eq!(read(&cube), (5, 60));
     assert_eq!(allocs() - before, 0);
+}
+
+/// FAILS IF: a form that owns its buffers reserves lanes it never writes: the
+/// count lanes for a support, 8 bytes per side and position against its bits.
+#[test]
+fn a_support_reserves_no_count_lanes() {
+    let n = 256u32;
+    let ids: Vec<u64> = (0..u64::from(n)).collect();
+    let mut t = MapTable::new(1, 1);
+    let map = LocalMap::prepare(Width::W256, &ids).unwrap();
+    t.advance(1, 1, vec![(0, Some(map))]);
+    let next: Vec<_> = (0..n).map(|x| (x, (x + 1) % n)).collect();
+    let mut cube = Cube::new(&t, &t.seal(), 0, &[&next]).unwrap();
+    let s = cube.scan(0).unwrap();
+    let join = cube.join(s, 1, s, 0).unwrap();
+    // Folds the lanes, which stay.
+    cube.support(&t, join).unwrap();
+    cube.bag_count(&t, join).unwrap();
+    let bytes = |f: &dyn Fn()| {
+        let before = seen().1;
+        f();
+        seen().1 - before
+    };
+    let support = bytes(&|| drop(cube.support(&t, join).unwrap()));
+    let count = bytes(&|| drop(cube.bag_count(&t, join).unwrap()));
+    // The answer and one lane per side, 256 bits or 256 counts each.
+    assert_eq!((support, count), (3 * 32, 3 * 2048));
 }
