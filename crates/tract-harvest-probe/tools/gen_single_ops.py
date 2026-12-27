@@ -494,8 +494,184 @@ def review_fixes():
          mode="linear", coordinate_transformation_mode="pytorch_half_pixel")
 
 
+def case_sig(op, inputs, opset=17, outputs=1, consts=(), tag="", refused=False, **attrs):
+    """Like `case`, but pre-marks f32 output type and shape presence: ONNX's
+    shape inference leaves `elem_type` unset for STFT and DFT(dft_length)."""
+    from onnx import TensorProto
+    feeds, inits, names = {}, [], []
+    for i, v in enumerate(inputs):
+        names.append("" if v is None else f"x{i}")
+        if v is not None:
+            v = np.asarray(v)
+            if i in consts:
+                inits.append(nh.from_array(v, f"x{i}"))
+            else:
+                feeds[f"x{i}"] = v
+    outs = [f"y{i}" for i in range(outputs)]
+    node = h.make_node(op, names, outs, name="n", **attrs)
+    vis = [h.make_tensor_value_info(k, h.np_dtype_to_tensor_dtype(v.dtype), v.shape) for k, v in feeds.items()]
+    ovis = [h.make_tensor_value_info(o, TensorProto.FLOAT, []) for o in outs]
+    graph = h.make_graph([node], op, vis, ovis, inits)
+    model = h.make_model(graph, opset_imports=[h.make_opsetid("", opset)], ir_version=8)
+    typed = onnx.shape_inference.infer_shapes(model, strict_mode=False)
+    onnx.checker.check_model(typed)
+    raw = typed.SerializeToString()
+    if refused:
+        CASES.append({"name": f"{op} {tag}", "oracle": "refused", "model": raw.hex(), "inputs": {k: enc(v) for k, v in feeds.items()}})
+        return
+    try:
+        opts = ort.SessionOptions()
+        opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_DISABLE_ALL
+        opts.log_severity_level = 4
+        ys, oracle = ort.InferenceSession(raw, opts).run(None, feeds), "ort"
+    except Exception:
+        ys, oracle = ReferenceEvaluator(typed).run(None, feeds), "reference"
+    CASES.append({"name": op + (f" {tag}" if tag else ""), "oracle": oracle, "model": raw.hex(),
+                  "inputs": {k: enc(v) for k, v in feeds.items()},
+                  "outputs": {k: enc(np.asarray(v)) for k, v in zip(outs, ys)}})
+
+
+def signal():
+    # Step 4: appended after shapes_search so earlier RNG draws and cases stay put.
+    for op in ("HannWindow", "HammingWindow", "BlackmanWindow"):
+        case_sig(op, [np.array(8, I)], 17, tag="default periodic 0d size")
+        case_sig(op, [np.array(6, I)], 17, tag="periodic 0 0d size", periodic=0, output_datatype=1)
+        case_sig(op, [np.array(7, I)], 18, tag="symmetric size 7 opset 18", periodic=0)
+
+    case_sig("MelWeightMatrix", [np.array(8, I), np.array(64, I), np.array(16000, I), np.array(20.0, F), np.array(4000.0, F)], 17, tag="mel 8 bins dft 64")
+    case_sig("MelWeightMatrix", [np.array(12, I), np.array(96, I), np.array(22050, I), np.array(30.0, F), np.array(7000.0, F)], 18, tag="mel 12 bins 22k5")
+
+    # ORT's f32 DFT kernel leaves ~1e-6 libm twiddle residuals on mathematically
+    # zero bins, so ORT-backed fixtures use impulses at t=0 (exact angle 0, all
+    # bins exactly c) and delta spectra for inverse (exact c/n scaling).
+    # General random-signal accuracy is checked against the f64 reference
+    # evaluator and in the facade unit tests.
+    imp8 = np.zeros((2, 8, 1), F)
+    imp8[:, 0, 0] = [1.5, -2.25]
+    case_sig("DFT", [imp8], 17, tag="impulse real default axis 1")
+    case_sig("DFT", [imp8], 17, tag="impulse real onesided", onesided=1)
+    case_sig("DFT", [imp8, np.array(16, I)], 17, tag="impulse zero-padded to dft length 16 power of two")
+    case_sig("DFT", [imp8, np.array(4, I)], 18, tag="impulse truncated to dft length 4")
+
+    cimp = np.zeros((1, 8, 2), F)
+    cimp[0, 0, :] = [1.25, -0.75]
+    case_sig("DFT", [cimp], 17, tag="complex impulse input forward")
+    # Random complex input with onesided=1 is backed by the f64 ReferenceEvaluator on ORT-less combos.
+    csig = rng.standard_normal((1, 8, 2)).astype(F)
+    case_sig("DFT", [csig], 17, tag="random complex onesided reference evaluator", axis=1, onesided=1)
+
+    dinv = np.zeros((1, 8, 2), F)
+    dinv[0, 0, 0] = 12.0  # n=8, X[0] = 12 -> inverse DC contribution 1.5 everywhere
+    case_sig("DFT", [dinv], 17, tag="delta spectrum inverse scales by 1/n", inverse=1)
+    irfft_in = np.array([[[6.0, 0.0], [-1.0, 0.5], [0.0, 0.0], [1.0, -0.5], [0.5, 0.0]]], F)
+    case_sig("DFT", [irfft_in], 17, tag="irfft default n from bins", inverse=1, onesided=1)
+    case_sig("DFT", [irfft_in, np.array(8, I)], 17, tag="irfft explicit dft length 8", inverse=1, onesided=1)
+    ax0 = np.zeros((4, 3, 1), F)
+    ax0[0, :, 0] = [1.5, -0.5, 2.0]
+    case_sig("DFT", [ax0], 17, tag="impulse along axis 0 non-complex transform", axis=0)
+
+    # ORT's f32 STFT kernel also uses f32 twiddles (~5e-7 noise vs exact f64 on random
+    # inputs). Non-overlapping per-frame impulses at frame-local t=0 give exact
+    # bins in both ORT and our f64 path, covering windows, hops, batch and onesided.
+    s_sig = np.zeros((1, 32, 1), F)
+    s_sig[0, [0, 8, 16, 24], 0] = [0.5, -1.25, 2.0, 0.75]
+    win8 = np.array([0.1, 0.5, 0.9, 1.0, 1.0, 0.9, 0.5, 0.1], F)
+    win4 = np.array([0.5, 0.25, 0.75, 1.0], F)
+    case_sig("STFT", [s_sig, np.array(8, I), win8], 17, tag="window 8 inferred frame length impulse frames", consts=(1,))
+    case_sig("STFT", [s_sig, np.array(8, I), win8], 17, tag="window 8 onesided 0", onesided=0, consts=(1,))
+    case_sig("STFT", [s_sig, np.array(8, I), None, np.array(8, I)], 17, tag="frame_length 8 window omitted impulse frames", consts=(1, 3))
+    case_sig("STFT", [s_sig, np.array(8, I), win8, np.array(8, I)], 17, tag="window and frame_length both present equal", consts=(1, 2, 3))
+    s_imp2 = np.zeros((2, 32, 1), F)
+    s_imp2[0, [0, 8, 16, 24], 0] = [0.5, -1.25, 2.0, 0.75]
+    s_imp2[1, [0, 8, 16, 24], 0] = [-0.5, 0.25, 1.5, -0.75]
+    case_sig("STFT", [s_imp2, np.array(4, I), win4], 18, tag="batch 2 window 4 hop 4", consts=(1,))
+    case_sig("STFT", [s_imp2, np.array(8, I)], 18, tag="no window and default frame length full signal impulse at 0", consts=(1,))
+
+    # Valid ONNX refused on explicit boundaries.
+    no = lambda op, inputs, *a, **k: case_sig(op, inputs, *a, refused=True, **k)
+    no("HannWindow", [np.array(8, I)], 17, tag="output_datatype float16 refused", output_datatype=10)
+    no("HammingWindow", [np.array(8, I)], 17, tag="periodic 2 refused", periodic=2)
+    no("BlackmanWindow", [np.array(8, J)], 17, tag="int32 size refused")
+    no("HannWindow", [np.array(8, I)], 19, tag="opset 19 window refused")
+    no("MelWeightMatrix", [np.array(8, I), np.array(64, I), np.array(16000, I), np.array(20.0, F), np.array(4000.0, F)], 17,
+       tag="mel output_datatype float64 refused", output_datatype=11)
+    no("DFT", [imp8], 19, tag="dft opset 19 refused")
+    no("DFT", [imp8], 17, tag="dft axis on complex pair axis refused", axis=-1)
+    no("DFT", [imp8], 17, tag="dft inverse 2 refused", inverse=2)
+    no("STFT", [s_sig.reshape(32, 1), np.array(4, I)], 17, tag="stft 2d signal rank refused", consts=(1,))
+    no("STFT", [s_sig, np.array(8, I)], 17, tag="stft onesided 2 refused", onesided=2, consts=(1,))
+    no("STFT", [s_sig, np.array(8, I)], 19, tag="stft opset 19 refused", consts=(1,))
+
+
+def attention():
+    # Step 5: appended after signal so earlier RNG draws and cases stay put.
+    # Official opset-23 text edge cases covered:
+    # - RoPE: 4-D [B,H,S,D] vs 3-D [B,S,hidden] (num_heads required and dividing hidden),
+    #   full vs partial even rotary_embedding_dim (coords >= rot unchanged), half-split
+    #   (interleaved=0, pairs k, k+half) vs interleaved=1 (pairs 2k, 2k+1), 2-D cache with
+    #   2-D int64 position_ids vs 3-D [B,S,rot/2] cache without position_ids.
+    #   Refused: interleaved outside {0,1}, missing num_heads on 3-D, odd rot dim, opset != 23.
+    # - Attention: 4-D MHA, is_causal=1 with no KV cache (key j <= query i, offset 0),
+    #   explicit scale, additive f32 mask and boolean keep mask (True = attend), cross
+    #   attention Sq != Skv, GQA Hq % Hkv == 0, 3-D packed [B,S,H*D] with explicit head attrs.
+    #   Refused: softcap != 0, qk_matmul_output_mode != 0, softmax_precision attr (unlisted),
+    #   present_key/present_value outputs requested, past_key/past_value supplied.
+    def c3(b, s, half):
+        t = rng.uniform(-2.0, 2.0, (b, s, half)).astype(F)
+        return np.cos(t).astype(F), np.sin(t).astype(F)
+
+    x4 = rng.normal(size=(2, 3, 4, 8)).astype(F)
+    c4, s4 = c3(2, 4, 4)
+    case("RotaryEmbedding", [x4, c4, s4], 23, tag="4d full default half split")
+    cp, sp = c3(2, 4, 3)
+    case("RotaryEmbedding", [x4, cp, sp], 23, tag="4d interleaved partial rot 6", interleaved=1, rotary_embedding_dim=6)
+    cq, sq = c3(2, 4, 2)
+    case("RotaryEmbedding", [x4, cq, sq], 23, tag="4d half split partial rot 4", rotary_embedding_dim=4)
+    x3 = rng.normal(size=(2, 5, 24)).astype(F)
+    c5, s5 = c3(2, 5, 3)
+    case("RotaryEmbedding", [x3, c5, s5], 23, tag="3d num_heads 4", num_heads=4)
+    px = rng.normal(size=(1, 2, 4, 6)).astype(F)
+    c2, s2 = np.cos(rng.uniform(-2, 2, (10, 3))).astype(F), np.sin(rng.uniform(-2, 2, (10, 3))).astype(F)
+    case("RotaryEmbedding", [px, c2, s2, np.array([[0, 2, 5, 1]], I)], 23, tag="position_ids 2d cache")
+    case("RotaryEmbedding", [x4, c4, s4], 23, tag="interleaved 2 refused", refused=True, interleaved=2)
+    case_sig("RotaryEmbedding", [x3, c5, s5], 23, refused=True, tag="3d without num_heads refused")
+    case("RotaryEmbedding", [x4, cq, sq], 23, tag="odd rotary_embedding_dim refused", refused=True, rotary_embedding_dim=3)
+    case("RotaryEmbedding", [x4, c4, s4], 24, tag="opset 24 refused", refused=True)
+
+    q4 = rng.normal(size=(1, 2, 4, 8)).astype(F)
+    k4 = rng.normal(size=(1, 2, 4, 8)).astype(F)
+    v4 = rng.normal(size=(1, 2, 4, 8)).astype(F)
+    case("Attention", [q4, k4, v4], 23, tag="4d default")
+    case("Attention", [q4, k4, v4], 23, tag="4d causal offset 0", is_causal=1)
+    case("Attention", [q4, k4, v4], 23, tag="4d explicit scale", scale=0.5)
+    fm = np.zeros((1, 2, 4, 4), F)
+    fm[:, :, :, 3] = -100.0
+    case("Attention", [q4, k4, v4, fm], 23, tag="4d float additive mask")
+    bm = np.ones((1, 1, 4, 4), B)
+    bm[0, 0, 0, 2:] = False
+    bm[0, 0, 1, 3:] = False
+    case("Attention", [q4, k4, v4, bm], 23, tag="4d bool keep mask broadcast")
+    qc = rng.normal(size=(1, 2, 4, 8)).astype(F)
+    kc = rng.normal(size=(1, 2, 6, 8)).astype(F)
+    vc = rng.normal(size=(1, 2, 6, 8)).astype(F)
+    case("Attention", [qc, kc, vc], 23, tag="cross 4d default")
+    case("Attention", [qc, kc, vc], 23, tag="cross 4d causal", is_causal=1)
+    qg = rng.normal(size=(1, 4, 3, 8)).astype(F)
+    kg = rng.normal(size=(1, 2, 3, 8)).astype(F)
+    vg = rng.normal(size=(1, 2, 3, 8)).astype(F)
+    case("Attention", [qg, kg, vg], 23, tag="gqa 4d inferred heads")
+    case("Attention", [rng.normal(size=(1, 4, 16)).astype(F) for _ in range(3)], 23, tag="3d packed qkv", q_num_heads=4, kv_num_heads=4)
+    case("Attention", [rng.normal(size=(1, 4, 16)).astype(F), rng.normal(size=(1, 4, 8)).astype(F), rng.normal(size=(1, 4, 8)).astype(F)], 23, tag="3d gqa q16 kv8", q_num_heads=4, kv_num_heads=2)
+    case("Attention", [q4, k4, v4], 23, tag="softcap refused", refused=True, softcap=1.5)
+    case("Attention", [q4, k4, v4], 23, tag="qk_matmul_output_mode 1 refused", refused=True, qk_matmul_output_mode=1)
+    case("Attention", [q4, k4, v4], 23, tag="softmax_precision refused", refused=True, softmax_precision=1)
+    case_sig("Attention", [q4, k4, v4], 23, outputs=2, refused=True, tag="present_key output refused")
+    pk = rng.normal(size=(1, 2, 2, 8)).astype(F)
+    case("Attention", [q4, k4, v4, None, pk, pk], 23, tag="past_key past_value refused", refused=True)
+
+
 if __name__ == "__main__":
-    for part in (unary, several, reductions, shapes, refusals, carriers, normalizations, quantized, shapes_search, review_fixes):
+    for part in (unary, several, reductions, shapes, refusals, carriers, normalizations, quantized, shapes_search, review_fixes, signal, attention):
         part()
     with open("fixtures/ops/single.json", "w") as f:
         json.dump({"ort": ort.__version__, "onnx": onnx.__version__, "cases": CASES}, f, separators=(",", ":"))
