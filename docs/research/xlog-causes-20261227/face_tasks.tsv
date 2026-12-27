@@ -1,0 +1,152 @@
+# Guihard et al. 2022, Biomed Res Int, PMC8890869, CC BY, Tables 4 to 6: mean and SD of marker displacement in mm. Tasks, not single muscles.
+# Transcribed by Kimi, compared with the paper by Claude Research (EXO-648, EXO-650).
+task	marker	mean_mm	sd_mm
+Frontalis	F3	8.60	2.71
+Frontalis	F4	8.73	2.65
+Frontalis	S1	10.25	2.74
+Frontalis	S2	10.40	2.58
+Frontalis	Y1	9.22	2.54
+Frontalis	Y2	9.45	2.59
+Frontalis	F2	6.15	2.53
+Frontalis	F1	4.19	2.47
+Frontalis	S0	4.32	1.72
+Frontalis	B0	3.53	1.11
+Frontalis	M0	4.72	1.58
+Frontalis	B1	4.13	1.32
+Frontalis	B2	4.14	1.38
+Frontalis	M1	4.68	1.58
+Frontalis	M2	4.73	1.59
+Frontalis	J3	4.01	1.39
+Frontalis	J4	3.96	1.46
+Corrugator	F3	9.73	2.16
+Corrugator	F4	9.68	2.61
+Corrugator	S1	7.10	1.83
+Corrugator	S2	7.36	2.05
+Corrugator	Y1	7.96	2.39
+Corrugator	Y2	7.37	2.56
+Corrugator	Y3	3.45	2.20
+Corrugator	Y4	3.43	2.28
+Corrugator	F2	3.38	1.84
+Orbicularis oculi	F3	9.45	2.66
+Orbicularis oculi	F4	9.22	3.01
+Orbicularis oculi	J1	9.39	2.99
+Orbicularis oculi	J2	8.98	2.80
+Orbicularis oculi	Y1	11.57	2.55
+Orbicularis oculi	Y2	11.40	2.77
+Orbicularis oculi	Y3	10.30	1.83
+Orbicularis oculi	Y4	10.22	1.83
+Orbicularis oculi	S1	8.01	2.53
+Orbicularis oculi	S2	8.20	2.66
+Orbicularis oculi	J3	6.61	2.71
+Orbicularis oculi	J4	6.06	2.32
+Orbicularis oculi	F1	3.98	2.21
+Orbicularis oculi	F2	5.03	2.35
+Orbicularis oculi	S0	3.47	1.76
+Orbicularis oculi	B0	3.36	2.30
+Orbicularis oculi	M0	3.52	1.94
+Orbicularis oculi	N1	5.67	2.52
+Orbicularis oculi	N2	5.21	2.47
+Orbicularis oculi	B1	4.65	3.18
+Orbicularis oculi	B2	4.19	2.65
+Orbicularis oculi	M1	3.44	1.85
+Orbicularis oculi	M2	3.42	1.78
+Procerus	F3	8.43	2.79
+Procerus	F4	8.19	2.91
+Procerus	S1	8.49	2.52
+Procerus	S2	8.66	2.68
+Procerus	N1	9.04	3.12
+Procerus	N2	9.05	3.05
+Procerus	J1	10.14	3.12
+Procerus	J2	9.80	2.94
+Procerus	F1	5.46	2.47
+Procerus	F2	6.66	2.70
+Procerus	B0	6.28	3.31
+Procerus	B1	7.30	3.65
+Procerus	B2	7.50	3.41
+Procerus	J3	7.26	2.63
+Procerus	J4	7.00	2.34
+Procerus	Y1	7.78	2.66
+Procerus	Y2	7.32	2.53
+Procerus	Y3	6.23	2.12
+Procerus	Y4	6.05	2.22
+Procerus	F0	3.62	1.92
+Procerus	S0	4.81	1.70
+Procerus	M0	4.84	2.77
+Procerus	M1	4.75	2.48
+Procerus	M2	4.70	2.59
+Canine	N1	10.01	2.31
+Canine	N2	9.74	2.26
+Canine	J1	10.24	3.36
+Canine	J2	9.60	3.01
+Canine	F2	5.97	2.24
+Canine	B0	6.47	3.06
+Canine	F3	5.88	2.66
+Canine	F4	5.63	2.62
+Canine	S1	6.90	2.19
+Canine	S2	7.05	2.43
+Canine	B1	7.00	3.47
+Canine	B2	6.99	3.46
+Canine	J3	7.01	3.41
+Canine	J4	6.73	2.73
+Canine	Y3	5.84	2.70
+Canine	Y4	5.47	2.27
+Canine	F0	3.45	1.59
+Canine	F1	4.94	1.96
+Canine	S0	4.34	1.41
+Canine	M0	4.75	3.03
+Canine	M1	4.68	2.99
+Canine	M2	4.64	2.97
+Canine	Y1	5.12	2.39
+Canine	Y2	5.19	2.53
+Buccinator	M0	16.53	6.99
+Buccinator	B1	12.24	2.88
+Buccinator	B2	12.80	3.18
+Buccinator	M1	15.42	6.47
+Buccinator	M2	15.61	6.69
+Buccinator	J3	12.31	3.75
+Buccinator	J4	12.22	3.78
+Buccinator	B0	6.95	2.68
+Buccinator	J1	4.00	1.61
+Buccinator	J2	4.31	1.91
+Orbicularis oris	B1	15.05	3.60
+Orbicularis oris	B2	15.19	3.45
+Orbicularis oris	J3	13.02	3.54
+Orbicularis oris	J4	12.90	3.28
+Orbicularis oris	B0	9.80	3.78
+Orbicularis oris	J1	7.99	3.22
+Orbicularis oris	J2	7.85	2.97
+Orbicularis oris	M0	7.28	3.79
+Orbicularis oris	N1	3.83	2.02
+Orbicularis oris	N2	3.45	2.09
+Orbicularis oris	M1	6.98	3.35
+Orbicularis oris	M2	6.96	3.55
+Zygomaticus	B1	17.53	4.17
+Zygomaticus	B2	17.64	4.39
+Zygomaticus	J1	9.91	2.79
+Zygomaticus	J3	11.43	2.59
+Zygomaticus	J2	10.15	2.91
+Zygomaticus	J4	11.56	2.73
+Zygomaticus	B0	7.89	2.11
+Zygomaticus	M0	6.35	2.99
+Zygomaticus	N1	6.74	2.21
+Zygomaticus	N2	6.67	2.26
+Zygomaticus	M1	6.62	2.90
+Zygomaticus	M2	6.88	2.91
+Zygomaticus	Y3	5.01	1.89
+Zygomaticus	Y4	5.01	1.86
+Triangular	B1	10.54	4.34
+Triangular	B2	10.46	4.42
+Triangular	M0	7.18	3.84
+Triangular	J3	5.95	2.80
+Triangular	J4	5.90	2.59
+Triangular	M1	6.43	3.39
+Triangular	M2	6.39	3.38
+Triangular	B0	4.46	2.06
+Mentalis	M0	12.05	3.64
+Mentalis	M1	10.86	3.49
+Mentalis	M2	10.69	3.60
+Mentalis	B0	4.38	2.20
+Mentalis	B1	5.49	2.97
+Mentalis	B2	5.34	2.89
+Mentalis	J3	3.62	1.85
+Mentalis	J4	3.65	1.86
