@@ -86,8 +86,9 @@ pub use ndarray::simd::vsneg as neg_f32;
 ///
 /// The bound is relative to `f64` evaluation rounded once to `f32` and is stated
 /// at each name; it is at most 2 ULP except for `Softmax` and `LogSoftmax`.
-/// Special values are exact: `±0` keeps its sign, `NaN` stays `NaN`, and
-/// infinities map to the ONNX limits. This crate's tests check the bounds;
+/// Special values are exact: `NaN` stays `NaN`, and a zero or an infinity gives
+/// the operator's own value there (`Sin(-0) = -0`, `Cos(±0) = 1`,
+/// `Sigmoid(-inf) = 0`, `Sin(inf) = NaN`). This crate's tests check the bounds;
 /// for `Erf`, only ndarray's do.
 pub mod bounded {
     /// `Exp` (`float`). Alias of `ndarray::hpc::vml::vsexp`. At most 1 ULP on
