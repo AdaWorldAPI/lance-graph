@@ -440,7 +440,10 @@ pub fn lstm_f32(
                         + f64::from(wb[orow])
                         + f64::from(rb[orow])
                         + ph_o;
-                    hs[d][idx] = (f64::from(act(pre_o, clip, true)) * cnew.tanh()) as f32;
+                    // ONNX lists h among activations f/g/h: clip bounds h's input C_t, while C_t itself stays unclipped.
+                    hs[d][idx] = (f64::from(act(pre_o, clip, true))
+                        * f64::from(act(cnew, clip, false)))
+                        as f32;
                 }
             }
             write_step(&mut y, cs.nd, cs.b, hd, t, d, &hs[d]);
@@ -553,5 +556,43 @@ mod tests {
         )
         .unwrap();
         assert!((f64::from(g[1].0[0]) - 0.25).abs() < 1e-6, "{:?}", g[1].0);
+    }
+
+    #[test]
+    fn review_clip_bounds_cell_before_final_tanh_but_not_y_c() {
+        // Zero weights/biases, C0 = 4, clip = 0.5: gates i=f=0.5, c'=0, o=0.5 -> C1 = 2 (unclipped in Y_c),
+        // Y_h = 0.5 * tanh(clip(2, 0.5)) = 0.5 * tanh(0.5).
+        let out = lstm_f32(
+            &[0.0f32],
+            &[1, 1, 1],
+            &[0.0f32; 4],
+            &[1, 4, 1],
+            &[0.0f32; 4],
+            &[1, 4, 1],
+            None,
+            None,
+            Some(&[4.0f32]),
+            None,
+            Some(1),
+            "forward",
+            Some(0.5),
+        )
+        .unwrap();
+        let want_h = 0.5 * 0.5f64.tanh();
+        assert!(
+            (f64::from(out[0].0[0]) - want_h).abs() < 1e-6,
+            "{:?}",
+            out[0].0
+        );
+        assert!(
+            (f64::from(out[1].0[0]) - want_h).abs() < 1e-6,
+            "{:?}",
+            out[1].0
+        );
+        assert!(
+            (f64::from(out[2].0[0]) - 2.0).abs() < 1e-6,
+            "Y_c must stay unclipped: {:?}",
+            out[2].0
+        );
     }
 }
