@@ -20,20 +20,30 @@ fn manifest() -> Vec<Json> {
 }
 
 fn value(v: &Json) -> Value {
-    let ints = |k: &str| -> Vec<i64> {
-        let v = v[k].as_array().unwrap();
-        v.iter().map(|x| x.as_i64().unwrap()).collect()
+    let shape: Vec<usize> = v["shape"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d.as_u64().unwrap() as usize)
+        .collect();
+    let ints = || -> Vec<i64> {
+        v["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x.as_i64().unwrap())
+            .collect()
     };
-    let shape: Vec<usize> = ints("shape").iter().map(|&d| d as usize).collect();
-    let x = ArrayD::from_shape_vec(IxDyn(&shape), ints("data")).unwrap();
+    let arr = |vals: Vec<i64>| ArrayD::from_shape_vec(IxDyn(&shape), vals).unwrap();
     match v["type"].as_str().unwrap() {
-        "f32" => Value::F32(x.mapv(|v| f32::from_bits(v as u32))),
-        "i64" => Value::I64(x),
-        "i32" => Value::I32(x.mapv(|v| v as i32)),
-        "u8" => Value::U8(x.mapv(|v| v as u8)),
-        "i8" => Value::I8(x.mapv(|v| v as i8)),
-        "u32" => Value::U32(x.mapv(|v| v as u32)),
+        "f32" => Value::F32(arr(ints()).mapv(|v| f32::from_bits(v as u32))),
+        "i64" => Value::I64(arr(ints())),
+        "i32" => Value::I32(arr(ints()).mapv(|v| v as i32)),
+        "u8" => Value::U8(arr(ints()).mapv(|v| v as u8)),
+        "i8" => Value::I8(arr(ints()).mapv(|v| v as i8)),
+        "u32" => Value::U32(arr(ints()).mapv(|v| v as u32)),
         "u64" => {
+            // Decode straight to u64: values above i64::MAX have no i64 form.
             let vals: Vec<u64> = v["data"]
                 .as_array()
                 .unwrap()
@@ -43,6 +53,7 @@ fn value(v: &Json) -> Value {
             Value::U64(ArrayD::from_shape_vec(IxDyn(&shape), vals).unwrap())
         }
         "bool" => {
+            let x = arr(ints());
             let mut words = vec![0; x.len().div_ceil(64)];
             for (i, &v) in x.iter().enumerate() {
                 words[i / 64] |= (v as u64) << (i % 64);
@@ -51,6 +62,30 @@ fn value(v: &Json) -> Value {
         }
         t => panic!("type {t}"),
     }
+}
+
+#[test]
+fn u64_fixture_values_above_i64_max_decode_without_signed_cast() {
+    let raw = format!(
+        "{{\"type\":\"u64\",\"shape\":[3],\"data\":[{}, {}, {}]}}",
+        i64::MAX,
+        (i64::MAX as u64) + 1,
+        u64::MAX
+    );
+    let j: Json = serde_json::from_str(&raw).unwrap();
+    match value(&j) {
+        Value::U64(a) => assert_eq!(
+            a.iter().copied().collect::<Vec<_>>(),
+            vec![i64::MAX as u64, (i64::MAX as u64) + 1, u64::MAX]
+        ),
+        other => panic!("expected u64, got {other:?}"),
+    }
+    // The signed i64 path still accepts i64::MAX.
+    let js: Json = serde_json::json!({"type": "i64", "shape": [1], "data": [i64::MAX]});
+    assert_eq!(
+        value(&js),
+        Value::I64(ArrayD::from_elem(IxDyn(&[1]), i64::MAX))
+    );
 }
 
 fn model(case: &Json) -> Vec<u8> {

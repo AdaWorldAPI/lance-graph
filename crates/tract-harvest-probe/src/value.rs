@@ -169,8 +169,12 @@ pub fn decode(t: &pb::TensorProto) -> Option<Value> {
             ArrayD::from_shape_vec(IxDyn(&shape), v).ok().map(Value::I8)
         }
         DType::U32 => {
+            // onnx.proto field 11: non-raw uint32 and uint64 values use uint64_data.
             let v: Vec<u32> = if raw.is_empty() {
-                t.int32_data.iter().map(|&v| v as u32).collect()
+                t.uint64_data
+                    .iter()
+                    .map(|&v| u32::try_from(v).ok())
+                    .collect::<Option<_>>()?
             } else {
                 le::<4>(raw).map(u32::from_le_bytes).collect()
             };
@@ -180,7 +184,7 @@ pub fn decode(t: &pb::TensorProto) -> Option<Value> {
         }
         DType::U64 => {
             let v: Vec<u64> = if raw.is_empty() {
-                t.int64_data.iter().map(|&v| v as u64).collect()
+                t.uint64_data.clone()
             } else {
                 le::<8>(raw).map(u64::from_le_bytes).collect()
             };
@@ -276,15 +280,24 @@ mod tests {
             Some(vec![u32::MAX, 7])
         );
         u32t.raw_data.clear();
-        u32t.int32_data = vec![-1, 7];
-        assert_eq!(decode(&u32t).map(|v| v.dtype()), Some(DType::U32));
+        u32t.uint64_data = vec![u64::from(u32::MAX), 7];
+        assert_eq!(
+            decode(&u32t).and_then(|v| match v {
+                Value::U32(a) => Some(a.iter().copied().collect::<Vec<_>>()),
+                _ => None,
+            }),
+            Some(vec![u32::MAX, 7])
+        );
+        // A uint64_data entry outside the u32 range does not decode silently.
+        u32t.uint64_data[0] = u64::from(u32::MAX) + 1;
+        assert!(decode(&u32t).is_none());
 
         let mut u64t = pb::TensorProto {
             data_type: 13,
             dims: vec![2],
             ..Default::default()
         };
-        u64t.int64_data = vec![u64::MAX as i64, 9];
+        u64t.uint64_data = vec![u64::MAX, 9];
         assert_eq!(
             decode(&u64t).and_then(|v| match v {
                 Value::U64(a) => Some(a.iter().copied().collect::<Vec<_>>()),
@@ -292,7 +305,7 @@ mod tests {
             }),
             Some(vec![u64::MAX, 9])
         );
-        u64t.int64_data.clear();
+        u64t.uint64_data.clear();
         u64t.raw_data = [u64::MAX.to_le_bytes(), 9u64.to_le_bytes()].concat();
         assert_eq!(
             decode(&u64t).and_then(|v| match v {

@@ -384,5 +384,8 @@ fn inline_bytes(t: &pb::TensorProto) -> Vec<u8> {
     t.double_data
         .iter()
         .for_each(|x| v.extend_from_slice(&x.to_le_bytes()));
+    t.uint64_data
+        .iter()
+        .for_each(|x| v.extend_from_slice(&x.to_le_bytes()));
     v
 }
