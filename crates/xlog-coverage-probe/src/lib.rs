@@ -265,7 +265,15 @@ enum BaseRows {
 type BaseSpec = (String, BaseRows);
 
 /// The column types the compiler inferred, per predicate.
-type Types = [(String, Vec<ScalarType>)];
+use naive::Types;
+
+/// The column types the compiler inferred for the program it compiled.
+fn inferred_types(c: &Compiler) -> Vec<(String, Vec<ScalarType>)> {
+    c.schemas()
+        .iter()
+        .map(|(name, s)| (name.clone(), s.columns.iter().map(|c| c.1).collect()))
+        .collect()
+}
 
 /// The column types of one predicate.
 fn types_of<'a>(types: &'a Types, name: &str) -> Option<&'a Vec<ScalarType>> {
@@ -323,11 +331,7 @@ pub fn reconcile(src: &str, seeds: &[u64]) -> ProgramRecord {
         .map(|(name, id)| (name.clone(), *id))
         .collect();
 
-    let types: Vec<(String, Vec<ScalarType>)> = c
-        .schemas()
-        .iter()
-        .map(|(name, s)| (name.clone(), s.columns.iter().map(|c| c.1).collect()))
-        .collect();
+    let types = inferred_types(&c);
 
     // Admission run, as coverage.rs: base relations of arity 2 are empty.
     let mut ex = CubeExecutor::new();
@@ -523,7 +527,7 @@ fn reference_stage(
     let mut skipped: BTreeMap<String, String> = BTreeMap::new();
     for &seed in seeds {
         let seeded = seed_relations(&base, &op, seed, (&pool, &floats));
-        let naive_rows = naive_for_seed(&op, &base, plan, seeded.naive.clone());
+        let naive_rows = naive_for_seed(&op, &base, plan, types, seeded.naive.clone());
         let dfrog_rows = datafrog_for_seed(&op, &base, plan, seeded.naive);
         for head in heads {
             let verdict = match (naive_rows.get(head), dfrog_rows.get(head)) {
@@ -655,7 +659,7 @@ fn oracle_stage(
             }
         };
         let dfrog_rows = datafrog_for_seed(&op, &base, plan, seeded.naive.clone());
-        let naive_rows = naive_for_seed(&op, &base, plan, seeded.naive);
+        let naive_rows = naive_for_seed(&op, &base, plan, types, seeded.naive);
         let oracle = oracle_for_seed(&op, &base, plan, seeded.store);
         for head in ran {
             if !seed_report.ran.contains(head) {
@@ -752,12 +756,14 @@ fn is_float(t: &ScalarType) -> bool {
     matches!(t, ScalarType::F32 | ScalarType::F64)
 }
 
-/// The cube's rows for a head as the oracles' numbers: values when a column
-/// holds floats, otherwise its ids.
+/// The cube's rows for a head as the oracles' numbers. An id is the number only
+/// where the cube has no value for it, as in a relation given as bare ids.
 fn cube_rows(ex: &CubeExecutor, head: &str, types: &Types) -> Result<Vec<Vec<i128>>, String> {
+    if let Some(rows) = ex.values(head).and_then(|rows| numbers(&rows)) {
+        return Ok(rows);
+    }
     if types_of(types, head).is_some_and(|t| t.iter().any(is_float)) {
-        let rows = ex.values(head).and_then(|rows| numbers(&rows));
-        return rows.ok_or_else(|| format!("the cube has no values for the floats of {head}"));
+        return Err(format!("the cube has no values for the floats of {head}"));
     }
     let rows = ex.relation(head).unwrap_or_default();
     let row = |r: &Vec<u32>| r.iter().map(|&v| i128::from(v)).collect();
@@ -956,7 +962,8 @@ fn round_literals(op: &mut OracleProgram, types: &Types) {
                     round(&mut c.left);
                     round(&mut c.right);
                 }
-                // The evaluator refuses these.
+                // The evaluator refuses these, and an `is` that computes a
+                // single with a literal, which it takes for a double.
                 BodyLiteral::Epistemic(_) | BodyLiteral::IsExpr(_) | BodyLiteral::Univ(_) => {}
             }
         }
@@ -1644,6 +1651,7 @@ fn naive_for_seed(
     op: &OracleProgram,
     base: &[BaseSpec],
     plan: &ExecutionPlan,
+    types: &Types,
     mut store: BTreeMap<String, naive::Relation>,
 ) -> BTreeMap<String, OracleRows> {
     let mut unavailable: BTreeMap<String, String> = base
@@ -1679,7 +1687,7 @@ fn naive_for_seed(
             .or_else(|| blocked_by(rules.iter().copied(), &unavailable));
         let result = match blocked {
             Some(why) => Err(why),
-            None => naive::evaluate_component(&rules, &mut store),
+            None => naive::evaluate_component(&rules, &mut store, types),
         };
         match result {
             Ok(()) => {
@@ -1924,7 +1932,7 @@ pub fn witness(
                 .extend(facts.iter().cloned());
         }
     }
-    let naive_rows = naive_for_seed(&op, &base, &plan, store.clone());
+    let naive_rows = naive_for_seed(&op, &base, &plan, &inferred_types(&c), store.clone());
     let mut dfrog_rows = datafrog_for_seed(&op, &base, &plan, store);
     Ok(naive_rows
         .into_iter()
@@ -2207,11 +2215,32 @@ mod tests {
         let record = reconcile(src, &DEFAULT_SEEDS);
         assert_eq!(record.rules[0].rung, Rung::OracleAgrees, "{record:?}");
         assert!(record.rules[0].nonempty_seeds > 0);
+        // Nor is 2^24 + 1: beside a single it is 2^24.
+        let src = "pred r(u32, f32). r(1, 16777216.0). q(I) :- r(I, V), V = 16777217.";
+        let q = &reconcile(src, &DEFAULT_SEEDS).rules[0];
+        assert_eq!(q.rung, Rung::OracleAgrees, "{q:?}");
+        assert_eq!(q.nonempty_seeds, DEFAULT_SEEDS.len());
         let src = "pred r(u32, f32). pred d(f64). hot(I) :- r(I, V), V > 0.1. c(X) :- d(X).";
         let record = reconcile(src, &DEFAULT_SEEDS);
         let hot = record.rules.iter().find(|r| r.head == "hot").unwrap();
         assert_ne!(hot.rung, Rung::OracleAgrees);
         assert!(hot.reason.contains("no f32"), "{hot:?}");
+    }
+
+    /// A signed column holds its values in the cube as something other than the
+    /// numbers they are.
+    #[test]
+    fn rules_that_compute_signed_values_are_judged() {
+        for (t, z) in [
+            ("i64", "cast(X, i64)"),
+            ("i64", "cast(X, i64) - 3"),
+            ("i32", "cast(X, i32) - cast(Y, i32)"),
+        ] {
+            let src = format!("pred r(u32, u32). pred q({t}). q(Z) :- r(X, Y), Z is {z}.");
+            let record = reconcile(&src, &DEFAULT_SEEDS);
+            assert_eq!(record.rules[0].rung, Rung::OracleAgrees, "{t} {record:?}");
+            assert!(record.rules[0].nonempty_seeds > 0);
+        }
     }
 
     #[test]

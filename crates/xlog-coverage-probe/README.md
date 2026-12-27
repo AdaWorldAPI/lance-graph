@@ -13,9 +13,10 @@ works from the parsed AST, never from the compiled plan the cube runs.
 ## The oracles
 
 - `naive` (`src/naive.rs`): this crate's own bottom-up Datalog evaluator. Set
-  semantics; positive atoms, negated atoms (stratified only), comparisons
-  between variables and integers; each component iterated to its least
-  fixpoint. Anything else is refused by name. It decides the rung.
+  semantics; positive atoms, negated atoms (stratified only), comparisons,
+  floats, `is` expressions, and `count`, `sum`, `min` and `max` in a head;
+  each component iterated to its least fixpoint. Anything else is refused by
+  name. It decides the rung.
 - `xlog-ref`: XLOG's reference evaluator
   (`xlog_logic::hypergraph::evaluate_scc_fixpoint`), run on the same seeds as
   a cross-check column. It decides the rung only when the naive oracle has no
@@ -144,7 +145,22 @@ no rule (empty head; rung `observed` or `compiled`). Columns: file, literal
 index, head, rung, host_loop, oracle, xlog_ref, nonempty_seeds, reason,
 datafrog, datafrog_reason, reference, reference_nonempty, reference_reason,
 route (empty, `set` or `reach`).
-The census is committed as `census-09158b3.tsv` (2026-12-27). It was taken at XLOG
+The census is committed as `census-8416bb6.tsv` (2026-12-27). It was taken at XLOG
+`8416bb6` (xlog#41), which since the previous census runs rules that compute (`Z is X + Y`, #40)
+and `sum`, `min`, `max` and `logsumexp` beside `count`, with any number of keys (#41). The naive
+evaluator now computes `is` expressions and folds `count`, `sum`, `min` and `max`, from its own
+arithmetic. An integer literal beside an `f32` column is a single, as XLOG compiles it.
+
+Against `census-09158b3.tsv` (below, now in git history) 26 rows changed. Twenty-two rules now
+agree, non-empty on all 8 seeds, and none was lost: 20 that were refused (the arithmetic of
+`real_world_tests.rs` and one program of `e2e_integration_tests.rs`, with the queries that read
+it, and `sales_by_cat_region`) and the two `out_degree` counts, which had no second evaluator.
+Datafrog has neither arithmetic nor aggregates, so these 22 have one evaluator, not two. The other
+four are in `test_ground_term_encoding.rs`, which holds a fact no `u32` id holds: three run now and
+stay unverified, one changed its reason. Totals: 243 rules, 221 oracle-agrees, 13 refused, 5
+refused-on-data, 4 lowered-unverified, 0 oracle-disagrees.
+
+The previous census, `census-09158b3.tsv` (2026-12-27). It was taken at XLOG
 `09158b3` (xlog#39), which since the previous census keeps recursion over several binary relations
 on presence planes (#37) and compares typed columns (#38, #39). The probe now hands a base with a
 float column to the cube as typed rows (`put_values`): the program's facts, or rows drawn from the
@@ -298,7 +314,7 @@ container.
   comes from the plan, every row from the AST. A wrong order that both sides
   share would not show.
 - The naive oracle refuses negation of a predicate inside its own component,
-  unsafe rules, and every term other than variables, `_` and integers. Bounds:
+  unsafe rules, `logsumexp`, and terms such as strings and lists. Bounds:
   200,000 rows per relation, 2,000,000 partial bindings per firing, 10,000
   rounds (policy pins).
 - XLOG's reference evaluator is exhaustive over a value domain; a rule whose
