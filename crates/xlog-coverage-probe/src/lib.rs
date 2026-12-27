@@ -265,7 +265,15 @@ enum BaseRows {
 type BaseSpec = (String, BaseRows);
 
 /// The column types the compiler inferred, per predicate.
-type Types = [(String, Vec<ScalarType>)];
+use naive::Types;
+
+/// The column types the compiler inferred for the program it compiled.
+fn inferred_types(c: &Compiler) -> Vec<(String, Vec<ScalarType>)> {
+    c.schemas()
+        .iter()
+        .map(|(name, s)| (name.clone(), s.columns.iter().map(|c| c.1).collect()))
+        .collect()
+}
 
 /// The column types of one predicate.
 fn types_of<'a>(types: &'a Types, name: &str) -> Option<&'a Vec<ScalarType>> {
@@ -323,11 +331,7 @@ pub fn reconcile(src: &str, seeds: &[u64]) -> ProgramRecord {
         .map(|(name, id)| (name.clone(), *id))
         .collect();
 
-    let types: Vec<(String, Vec<ScalarType>)> = c
-        .schemas()
-        .iter()
-        .map(|(name, s)| (name.clone(), s.columns.iter().map(|c| c.1).collect()))
-        .collect();
+    let types = inferred_types(&c);
 
     // Admission run, as coverage.rs: base relations of arity 2 are empty.
     let mut ex = CubeExecutor::new();
@@ -523,7 +527,7 @@ fn reference_stage(
     let mut skipped: BTreeMap<String, String> = BTreeMap::new();
     for &seed in seeds {
         let seeded = seed_relations(&base, &op, seed, (&pool, &floats));
-        let naive_rows = naive_for_seed(&op, &base, plan, seeded.naive.clone());
+        let naive_rows = naive_for_seed(&op, &base, plan, types, seeded.naive.clone());
         let dfrog_rows = datafrog_for_seed(&op, &base, plan, seeded.naive);
         for head in heads {
             let verdict = match (naive_rows.get(head), dfrog_rows.get(head)) {
@@ -655,7 +659,7 @@ fn oracle_stage(
             }
         };
         let dfrog_rows = datafrog_for_seed(&op, &base, plan, seeded.naive.clone());
-        let naive_rows = naive_for_seed(&op, &base, plan, seeded.naive);
+        let naive_rows = naive_for_seed(&op, &base, plan, types, seeded.naive);
         let oracle = oracle_for_seed(&op, &base, plan, seeded.store);
         for head in ran {
             if !seed_report.ran.contains(head) {
@@ -1644,6 +1648,7 @@ fn naive_for_seed(
     op: &OracleProgram,
     base: &[BaseSpec],
     plan: &ExecutionPlan,
+    types: &Types,
     mut store: BTreeMap<String, naive::Relation>,
 ) -> BTreeMap<String, OracleRows> {
     let mut unavailable: BTreeMap<String, String> = base
@@ -1679,7 +1684,7 @@ fn naive_for_seed(
             .or_else(|| blocked_by(rules.iter().copied(), &unavailable));
         let result = match blocked {
             Some(why) => Err(why),
-            None => naive::evaluate_component(&rules, &mut store),
+            None => naive::evaluate_component(&rules, &mut store, types),
         };
         match result {
             Ok(()) => {
@@ -1924,7 +1929,7 @@ pub fn witness(
                 .extend(facts.iter().cloned());
         }
     }
-    let naive_rows = naive_for_seed(&op, &base, &plan, store.clone());
+    let naive_rows = naive_for_seed(&op, &base, &plan, &inferred_types(&c), store.clone());
     let mut dfrog_rows = datafrog_for_seed(&op, &base, &plan, store);
     Ok(naive_rows
         .into_iter()

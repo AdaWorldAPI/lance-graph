@@ -45,7 +45,12 @@ fn datafrog_run(p: &Program, heads: &[&str], base: &Store) -> Result<Store, Stri
 }
 
 fn naive_run(p: &Program, heads: &[&str], base: &Store) -> Result<Store, String> {
-    run(naive::evaluate_component, p, heads, base.clone())
+    run(
+        |r, s| naive::evaluate_component(r, s, &[]),
+        p,
+        heads,
+        base.clone(),
+    )
 }
 
 const TC: &str = "path(X,Y) :- edge(X,Y). path(X,Z) :- path(X,Y), edge(Y,Z).";
@@ -75,7 +80,7 @@ fn stratified_negation_agrees_with_naive() {
         run(eval, &p, &["unreached"], s).expect("unreached")
     };
     let got = run_both(datafrog_arm::evaluate_component);
-    let want = run_both(naive::evaluate_component);
+    let want = run_both(|r, s| naive::evaluate_component(r, s, &[]));
     assert_eq!(got["reach"], want["reach"]);
     assert_eq!(got["unreached"], want["unreached"]);
     assert_eq!(got["reach"].len(), 6);

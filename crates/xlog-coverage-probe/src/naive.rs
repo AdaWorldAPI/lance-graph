@@ -16,12 +16,17 @@
 //! and floats. A float is the number [`float`] gives it, apart from every
 //! integer, so equality and order of the numbers are those of the values.
 //! Supported literals: positive atoms, negated atoms, comparisons between
-//! variables, integers and floats. Anything else is refused with its name, so a rule
+//! variables, integers and floats, and `is` with `+ - * / %`, `min`, `max` and
+//! integer casts. A computed value has the type of its operands: integers wrap
+//! at its width, division by zero is the type's largest value and a remainder
+//! by zero is zero, as XLOG documents; the arithmetic here is this file's own.
+//! Anything else is refused with its name, so a rule
 //! the evaluator cannot judge stays unverified rather than looking judged.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use xlog_logic::ast::CompOp;
+use xlog_core::ScalarType;
+use xlog_logic::ast::{ArithExpr, CompOp};
 use xlog_logic::{BodyLiteral, Rule, Term};
 
 /// A relation: a set of integer rows.
@@ -134,8 +139,17 @@ pub fn check_rule(rule: &Rule) -> Result<(), String> {
             BodyLiteral::Epistemic(_) => {
                 return Err("naive oracle: unsupported literal epistemic".to_string())
             }
-            BodyLiteral::IsExpr(_) => {
-                return Err("naive oracle: unsupported literal is-expression".to_string())
+            BodyLiteral::IsExpr(e) => {
+                expr_refusal(&e.expr)?;
+                let unbound = |v: &&str| !bound.contains(v);
+                if let Some(v) = e.expr.variables().iter().find(|v| unbound(v)) {
+                    return Err(format!(
+                        "naive oracle: {v} is computed with before it is bound"
+                    ));
+                }
+                if !bound.insert(&e.target) {
+                    return Err(format!("naive oracle: {} is computed twice", e.target));
+                }
             }
             BodyLiteral::Univ(_) => {
                 return Err("naive oracle: unsupported literal univ".to_string())
@@ -163,6 +177,158 @@ pub fn check_rule(rule: &Rule) -> Result<(), String> {
 }
 
 type Binding = BTreeMap<String, i128>;
+
+/// The column types of a program's predicates.
+pub type Types = [(String, Vec<ScalarType>)];
+
+/// Why an expression cannot be evaluated here.
+fn expr_refusal(e: &ArithExpr) -> Result<(), String> {
+    let kind = match e {
+        ArithExpr::Variable(_) | ArithExpr::Integer(_) | ArithExpr::Float(_) => return Ok(()),
+        ArithExpr::Add(l, r)
+        | ArithExpr::Sub(l, r)
+        | ArithExpr::Mul(l, r)
+        | ArithExpr::Div(l, r)
+        | ArithExpr::Mod(l, r)
+        | ArithExpr::Min(l, r)
+        | ArithExpr::Max(l, r) => {
+            expr_refusal(l)?;
+            return expr_refusal(r);
+        }
+        ArithExpr::Cast(e, t) if width(*t).is_some() => return expr_refusal(e),
+        ArithExpr::Cast(..) => "cast to a float, bool or symbol",
+        ArithExpr::Abs(_) => "abs",
+        ArithExpr::Pow(..) => "pow",
+        ArithExpr::Conditional { .. } => "conditional",
+        ArithExpr::FuncCall { .. } => "function call",
+    };
+    Err(format!("naive oracle: unsupported expression {kind}"))
+}
+
+/// The bits of an integer type, and whether it is signed.
+fn width(t: ScalarType) -> Option<(u32, bool)> {
+    match t {
+        ScalarType::U32 => Some((32, false)),
+        ScalarType::U64 => Some((64, false)),
+        ScalarType::I32 => Some((32, true)),
+        ScalarType::I64 => Some((64, true)),
+        _ => None,
+    }
+}
+
+/// `v` wrapped into an integer type.
+fn wrap(v: i128, (bits, signed): (u32, bool)) -> i128 {
+    let size = 1i128 << bits;
+    let low = v.rem_euclid(size);
+    if signed && low >= size / 2 {
+        low - size
+    } else {
+        low
+    }
+}
+
+/// The float a number stands for; the inverse of [`float`].
+fn to_float(n: i128) -> f64 {
+    let place = n - FLOATS;
+    if place < 0 {
+        -f64::from_bits((-1 - place) as u64)
+    } else {
+        f64::from_bits(place as u64)
+    }
+}
+
+/// The value of an expression and its type, over the variables bound so far.
+fn compute(
+    e: &ArithExpr,
+    known: &[(&str, i128, ScalarType)],
+) -> Result<(i128, ScalarType), String> {
+    let (op, l, r) = match e {
+        ArithExpr::Variable(v) => {
+            let bound = known.iter().find(|(name, ..)| name == v);
+            let bound = bound.map(|&(_, n, t)| (n, t));
+            return bound.ok_or_else(|| format!("naive oracle: {v} has no type"));
+        }
+        ArithExpr::Integer(n) if i64::try_from(*n).is_ok() => return Ok((*n, ScalarType::I64)),
+        ArithExpr::Integer(n) => return Ok((*n, ScalarType::U64)),
+        ArithExpr::Float(v) => return Ok((float(*v), ScalarType::F64)),
+        ArithExpr::Cast(e, to) => {
+            let (n, from) = compute(e, known)?;
+            return match (width(from), width(*to)) {
+                (Some(_), Some(to_width)) => Ok((wrap(n, to_width), *to)),
+                _ => Err("naive oracle: unsupported cast of a value that is no integer".into()),
+            };
+        }
+        ArithExpr::Add(l, r) => ('+', l, r),
+        ArithExpr::Sub(l, r) => ('-', l, r),
+        ArithExpr::Mul(l, r) => ('*', l, r),
+        ArithExpr::Div(l, r) => ('/', l, r),
+        ArithExpr::Mod(l, r) => ('%', l, r),
+        ArithExpr::Min(l, r) => ('<', l, r),
+        ArithExpr::Max(l, r) => ('>', l, r),
+        other => return Err(expr_refusal(other).unwrap_err()),
+    };
+    let ((x, t), (y, other)) = (compute(l, known)?, compute(r, known)?);
+    if t != other {
+        return Err(format!("naive oracle: {t:?} computed with {other:?}"));
+    }
+    let n = match (op, width(t), t) {
+        // Numbers of one type are in the order of their values.
+        ('<', ..) => x.min(y),
+        ('>', ..) => x.max(y),
+        (_, Some(w), _) => {
+            let largest = (1i128 << (w.0 - u32::from(w.1))) - 1;
+            // Two 64-bit factors can pass `i128`; their low bits are right.
+            let v = match op {
+                '+' => x + y,
+                '-' => x - y,
+                '*' => x.wrapping_mul(y),
+                '/' if y == 0 => largest,
+                '/' => x / y,
+                _ if y == 0 => 0,
+                _ => x % y,
+            };
+            wrap(v, w)
+        }
+        (_, None, ScalarType::F32 | ScalarType::F64) => {
+            let (x, y) = (to_float(x), to_float(y));
+            let v = match (op, t) {
+                ('+', _) => x + y,
+                ('-', _) => x - y,
+                ('*', _) => x * y,
+                ('/', _) => x / y,
+                _ => x % y,
+            };
+            // Doubles hold the operands of a single exactly, and rounding a
+            // sum, product or quotient of singles twice is rounding it once.
+            let v = if t == ScalarType::F32 {
+                f64::from(v as f32)
+            } else {
+                v
+            };
+            // Arithmetic has one NaN, the positive quiet one.
+            float(if v.is_nan() { f64::NAN.abs() } else { v })
+        }
+        _ => return Err(format!("naive oracle: unsupported arithmetic on {t:?}")),
+    };
+    Ok((n, t))
+}
+
+/// The type of every variable a positive atom of the rule binds.
+fn variable_types<'r>(rule: &'r Rule, types: &Types) -> Vec<(&'r str, ScalarType)> {
+    let mut out = Vec::new();
+    for lit in &rule.body {
+        let BodyLiteral::Positive(a) = lit else {
+            continue;
+        };
+        let columns = types.iter().find(|(n, _)| *n == a.predicate);
+        for (term, t) in a.terms.iter().zip(columns.iter().flat_map(|(_, t)| t)) {
+            if let Term::Variable(v) = term {
+                out.push((v.as_str(), *t));
+            }
+        }
+    }
+    out
+}
 
 fn value(t: &Term, b: &Binding) -> Option<i128> {
     match t {
@@ -213,7 +379,12 @@ fn compare(op: CompOp, l: i128, r: i128) -> bool {
 }
 
 /// Every head row the rule derives over `store` (one round, no iteration).
-fn fire(rule: &Rule, store: &BTreeMap<String, Relation>) -> Result<Relation, String> {
+fn fire(
+    rule: &Rule,
+    store: &BTreeMap<String, Relation>,
+    types: &Types,
+) -> Result<Relation, String> {
+    let columns = variable_types(rule, types);
     let empty = Relation::new();
     let positives: Vec<_> = rule
         .body
@@ -247,7 +418,18 @@ fn fire(rule: &Rule, store: &BTreeMap<String, Relation>) -> Result<Relation, Str
         }
     }
     let mut out = Relation::new();
-    'binding: for b in bindings {
+    'binding: for mut b in bindings {
+        // Every column is computed before a comparison or a negated atom,
+        // wherever it is written: those read the whole binding.
+        let values = columns.iter().map(|&(v, t)| (v, b[v], t));
+        let mut known: Vec<_> = values.collect();
+        for lit in &rule.body {
+            if let BodyLiteral::IsExpr(e) = lit {
+                let (v, t) = compute(&e.expr, &known)?;
+                b.insert(e.target.clone(), v);
+                known.push((&e.target, v, t));
+            }
+        }
         for lit in &rule.body {
             match lit {
                 BodyLiteral::Comparison(c) => {
@@ -280,6 +462,7 @@ fn fire(rule: &Rule, store: &BTreeMap<String, Relation>) -> Result<Relation, Str
 pub fn evaluate_component(
     rules: &[&Rule],
     store: &mut BTreeMap<String, Relation>,
+    types: &Types,
 ) -> Result<(), String> {
     let heads: BTreeSet<&str> = rules.iter().map(|r| r.head.predicate.as_str()).collect();
     for rule in rules {
@@ -301,7 +484,7 @@ pub fn evaluate_component(
     for _ in 0..MAX_ROUNDS {
         let mut changed = false;
         for rule in rules {
-            let derived = fire(rule, store)?;
+            let derived = fire(rule, store, types)?;
             let rel = store.entry(rule.head.predicate.clone()).or_default();
             for row in derived {
                 changed |= rel.insert(row);
@@ -331,11 +514,16 @@ mod tests {
     fn run(src: &str, base: &[(&str, Relation)]) -> Result<BTreeMap<String, Relation>, String> {
         let p = parse_program(src).map_err(|e| e.to_string())?;
         let rules: Vec<&Rule> = p.proper_rules().collect();
+        let mut c = xlog_logic::Compiler::new();
+        let compiled = c.compile(src).is_ok();
+        let columns = |s: &xlog_core::Schema| s.columns.iter().map(|c| c.1).collect();
+        let types = c.schemas().iter().map(|(n, s)| (n.clone(), columns(s)));
+        let types: Vec<_> = types.filter(|_| compiled).collect();
         let mut store: BTreeMap<String, Relation> = base
             .iter()
             .map(|(n, r)| ((*n).to_string(), r.clone()))
             .collect();
-        evaluate_component(&rules, &mut store)?;
+        evaluate_component(&rules, &mut store, &types)?;
         Ok(store)
     }
 
@@ -460,5 +648,102 @@ mod tests {
     fn an_empty_base_gives_an_empty_answer() {
         let s = run("q(X) :- r(X, Y).", &[("r", Relation::new())]).unwrap();
         assert!(s["q"].is_empty());
+    }
+
+    fn slices(rows: &[Vec<i128>]) -> Vec<&[i128]> {
+        rows.iter().map(Vec::as_slice).collect()
+    }
+
+    /// The evaluator's arithmetic against Rust's own, at the edges of each
+    /// type.
+    #[test]
+    fn computed_columns_wrap_at_their_type() {
+        let cases: [(&str, &[i128]); 4] = [
+            ("u32", &[0, 1, 7, u32::MAX as i128]),
+            ("u64", &[0, 1, 7, u64::MAX as i128]),
+            ("i32", &[0, -1, 7, i32::MAX as i128, i32::MIN as i128]),
+            ("i64", &[0, -1, 7, i64::MAX as i128, i64::MIN as i128]),
+        ];
+        macro_rules! want {
+            ($t:ty, $op:literal, $x:expr, $y:expr) => {{
+                let (x, y) = ($x as $t, $y as $t);
+                i128::from(match $op {
+                    "+" => x.wrapping_add(y),
+                    "-" => x.wrapping_sub(y),
+                    "*" => x.wrapping_mul(y),
+                    "/" if y == 0 => <$t>::MAX,
+                    "/" => x.wrapping_div(y),
+                    _ if y == 0 => 0,
+                    _ => x.wrapping_rem(y),
+                })
+            }};
+        }
+        macro_rules! check {
+            ($t:ty, $op:literal, $name:expr, $values:expr) => {{
+                let pairs = $values
+                    .iter()
+                    .flat_map(|&x| $values.iter().map(move |&y| vec![x, y]));
+                let pairs: Vec<_> = pairs.collect();
+                let src = format!(
+                    "pred r({0}, {0}). q(X, Y, Z) :- r(X, Y), Z is X {1} Y.",
+                    $name, $op
+                );
+                let got = run(&src, &[("r", rel(&slices(&pairs)))]).unwrap();
+                let want = pairs.iter().map(|r| {
+                    let z = want!($t, $op, r[0], r[1]);
+                    vec![r[0], r[1], z]
+                });
+                let want: Vec<_> = want.collect();
+                assert_eq!(got["q"], rel(&slices(&want)), "{src}");
+            }};
+        }
+        macro_rules! all {
+            ($t:ty, $case:expr) => {{
+                check!($t, "+", $case.0, $case.1);
+                check!($t, "-", $case.0, $case.1);
+                check!($t, "*", $case.0, $case.1);
+                check!($t, "/", $case.0, $case.1);
+                check!($t, "%", $case.0, $case.1);
+            }};
+        }
+        all!(u32, cases[0]);
+        all!(u64, cases[1]);
+        all!(i32, cases[2]);
+        all!(i64, cases[3]);
+    }
+
+    #[test]
+    fn computed_columns_chain_compare_and_recurse() {
+        let s = run(
+            "pred r(u32, u32). q(X, S) :- r(X, Y), A is X * X, S is A + Y, S > 5.",
+            &[("r", rel(&[&[1, 2], &[2, 3], &[3, 0]]))],
+        )
+        .unwrap();
+        assert_eq!(s["q"], rel(&[&[2, 7], &[3, 9]]));
+        let s = run(
+            "pred e(u32, u32). pred v(u32, u32). pred b(u32, u32).
+             v(N, X) :- b(N, X). v(M, Y) :- v(N, X), e(N, M), Y is X + X.",
+            &[("b", rel(&[&[0, 3]])), ("e", rel(&[&[0, 1], &[1, 2]]))],
+        )
+        .unwrap();
+        assert_eq!(s["v"], rel(&[&[0, 3], &[1, 6], &[2, 12]]));
+    }
+
+    #[test]
+    fn computed_floats() {
+        for v in [1.5, -0.0, 0.0, f64::NAN, -f64::NAN, f64::NEG_INFINITY] {
+            assert_eq!(to_float(float(v)).to_bits(), v.to_bits());
+        }
+        let rows = [(1, 0.0, 0.0), (2, 1.0, 0.0), (3, 1.0, 3.0), (4, -0.0, 2.0)];
+        let base = rows.map(|(n, a, b)| vec![n, float(a), float(b)]);
+        let s = run(
+            "pred r(u32, f64, f64). q(N, V) :- r(N, A, B), V is A / B.",
+            &[("r", rel(&slices(&base)))],
+        )
+        .unwrap();
+        let want = [f64::NAN, f64::INFINITY, 1.0 / 3.0, -0.0];
+        let want = (1..).zip(want).map(|(n, v)| vec![n, float(v)]);
+        let want: Vec<_> = want.collect();
+        assert_eq!(s["q"], rel(&slices(&want)));
     }
 }
