@@ -8,6 +8,7 @@ use lance_graph_onnx::attention as at;
 use lance_graph_onnx::elementwise::{self as el, ReduceFn, UnaryFn};
 use lance_graph_onnx::nn;
 use lance_graph_onnx::quant;
+use lance_graph_onnx::recurrent as rc;
 use ndarray::{ArrayD, Axis, IxDyn, Slice};
 
 use crate::registry::*;
@@ -4204,6 +4205,261 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
         g!(guard_attention),
         do_attention,
         ATT_NUMERIC,
+    );
+
+    // ── recurrent operators (step 6) ─────────────────────────────────────────────
+
+    const REC_NUMERIC: Numeric = Numeric::Bounded(
+    "per-step linear maps via nn::matmul_f32, gate sums/peepholes/clip and default sigmoid/tanh in f64 narrowed once; within 4 ULP or 1.2e-7 of oracle",
+);
+
+    fn opt_f32_vec(a: &[&Value], i: usize, n: &SourceNode) -> Result<Option<Vec<f32>>, Refusal> {
+        if !has_input(n, i) {
+            return Ok(None);
+        }
+        match arg(a, i, n)? {
+            Value::F32(arr) => Ok(Some(arr.iter().copied().collect())),
+            _ => Err(runtime(n, "optional recurrent input not f32")),
+        }
+    }
+
+    fn guard_recurrent_common(v: &NodeView, kind: u8) -> K3 {
+        let n = v.node;
+        let want_out = if kind == 2 { 3 } else { 2 };
+        if n.outputs.len() != want_out
+            || n.outputs.iter().any(String::is_empty)
+            || !has_input(n, 0)
+            || !has_input(n, 1)
+            || !has_input(n, 2)
+            || has_input(n, 4)
+        {
+            return K3::False;
+        }
+        if !matches!(
+            text(n, "direction", "forward"),
+            "forward" | "reverse" | "bidirectional"
+        ) {
+            return K3::False;
+        }
+        if n.attr("hidden_size").is_some() && int_attr(n, "hidden_size", 0) <= 0 {
+            return K3::False;
+        }
+        if let Some(c) = float(n, "clip") {
+            if !c.is_finite() || c <= 0.0 {
+                return K3::False;
+            }
+        }
+        for i in [0usize, 1, 2] {
+            match arg_dtype(v, i) {
+                Some(DType::F32) => {}
+                Some(_) => return K3::False,
+                None => return K3::Unknown,
+            }
+        }
+        for i in [3usize, 5, 6, 7] {
+            if has_input(n, i) {
+                if kind != 2 && i >= 6 {
+                    return K3::False;
+                }
+                match arg_dtype(v, i) {
+                    Some(DType::F32) => {}
+                    Some(_) => return K3::False,
+                    None => return K3::Unknown,
+                }
+            }
+        }
+        if kind == 1 && !matches!(int_attr(n, "linear_before_reset", 0), 0 | 1) {
+            return K3::False;
+        }
+        match arg_shape(v, 0) {
+            Some(xs) if xs.len() == 3 => K3::True,
+            Some(_) => K3::False,
+            None => K3::Unknown,
+        }
+    }
+
+    fn guard_rnn(v: &NodeView) -> K3 {
+        guard_recurrent_common(v, 0)
+    }
+
+    fn guard_gru(v: &NodeView) -> K3 {
+        guard_recurrent_common(v, 1)
+    }
+
+    fn guard_lstm(v: &NodeView) -> K3 {
+        guard_recurrent_common(v, 2)
+    }
+
+    fn pack_rec(n: &SourceNode, outs: Vec<rc::RecTensor>) -> Out {
+        let mut vals = Vec::with_capacity(outs.len());
+        for (flat, shape) in outs {
+            vals.push(Value::F32(
+                ArrayD::from_shape_vec(IxDyn(&shape), flat)
+                    .map_err(|_| runtime(n, "recurrent output shape"))?,
+            ));
+        }
+        Ok(vals)
+    }
+
+    fn do_rnn(a: &[&Value], n: &SourceNode) -> Out {
+        let xv = f32_arg(a, 0, n)?;
+        let wv = f32_arg(a, 1, n)?;
+        let rv = f32_arg(a, 2, n)?;
+        let xf: Vec<f32> = xv.iter().copied().collect();
+        let wf: Vec<f32> = wv.iter().copied().collect();
+        let rf: Vec<f32> = rv.iter().copied().collect();
+        let bf = opt_f32_vec(a, 3, n)?;
+        let h0 = opt_f32_vec(a, 5, n)?;
+        let hs = if n.attr("hidden_size").is_some() {
+            Some(int_attr(n, "hidden_size", 0) as usize)
+        } else {
+            None
+        };
+        let outs = norm_res(
+            n,
+            rc::rnn_f32(
+                &xf,
+                xv.shape(),
+                &wf,
+                wv.shape(),
+                &rf,
+                rv.shape(),
+                bf.as_deref(),
+                h0.as_deref(),
+                hs,
+                text(n, "direction", "forward"),
+                float(n, "clip"),
+            ),
+        )?;
+        pack_rec(n, outs)
+    }
+
+    fn do_gru(a: &[&Value], n: &SourceNode) -> Out {
+        let xv = f32_arg(a, 0, n)?;
+        let wv = f32_arg(a, 1, n)?;
+        let rv = f32_arg(a, 2, n)?;
+        let xf: Vec<f32> = xv.iter().copied().collect();
+        let wf: Vec<f32> = wv.iter().copied().collect();
+        let rf: Vec<f32> = rv.iter().copied().collect();
+        let bf = opt_f32_vec(a, 3, n)?;
+        let h0 = opt_f32_vec(a, 5, n)?;
+        let hs = if n.attr("hidden_size").is_some() {
+            Some(int_attr(n, "hidden_size", 0) as usize)
+        } else {
+            None
+        };
+        let outs = norm_res(
+            n,
+            rc::gru_f32(
+                &xf,
+                xv.shape(),
+                &wf,
+                wv.shape(),
+                &rf,
+                rv.shape(),
+                bf.as_deref(),
+                h0.as_deref(),
+                hs,
+                text(n, "direction", "forward"),
+                float(n, "clip"),
+                int_attr(n, "linear_before_reset", 0) != 0,
+            ),
+        )?;
+        pack_rec(n, outs)
+    }
+
+    fn do_lstm(a: &[&Value], n: &SourceNode) -> Out {
+        let xv = f32_arg(a, 0, n)?;
+        let wv = f32_arg(a, 1, n)?;
+        let rv = f32_arg(a, 2, n)?;
+        let xf: Vec<f32> = xv.iter().copied().collect();
+        let wf: Vec<f32> = wv.iter().copied().collect();
+        let rf: Vec<f32> = rv.iter().copied().collect();
+        let bf = opt_f32_vec(a, 3, n)?;
+        let h0 = opt_f32_vec(a, 5, n)?;
+        let c0 = opt_f32_vec(a, 6, n)?;
+        let pf = opt_f32_vec(a, 7, n)?;
+        let hs = if n.attr("hidden_size").is_some() {
+            Some(int_attr(n, "hidden_size", 0) as usize)
+        } else {
+            None
+        };
+        let outs = norm_res(
+            n,
+            rc::lstm_f32(
+                &xf,
+                xv.shape(),
+                &wf,
+                wv.shape(),
+                &rf,
+                rv.shape(),
+                bf.as_deref(),
+                h0.as_deref(),
+                c0.as_deref(),
+                pf.as_deref(),
+                hs,
+                text(n, "direction", "forward"),
+                float(n, "clip"),
+            ),
+        )?;
+        pack_rec(n, outs)
+    }
+
+    add(
+        "recurrent::rnn_f32, default Tanh layout 0, matmul gates",
+        "RNN",
+        0,
+        &[F32],
+        const {
+            &[
+                free("hidden_size"),
+                free("direction"),
+                only("layout", 0, 0),
+                free("clip"),
+            ]
+        },
+        14..=18,
+        g!(guard_rnn),
+        do_rnn,
+        REC_NUMERIC,
+    );
+    add(
+        "recurrent::gru_f32, Sigmoid Tanh layout 0, linear_before_reset 0 or 1",
+        "GRU",
+        0,
+        &[F32],
+        const {
+            &[
+                free("hidden_size"),
+                free("direction"),
+                only("layout", 0, 0),
+                free("clip"),
+                free("linear_before_reset"),
+            ]
+        },
+        14..=18,
+        g!(guard_gru),
+        do_gru,
+        REC_NUMERIC,
+    );
+    add(
+        "recurrent::lstm_f32, Sigmoid Tanh Tanh layout 0, peepholes P, input_forget 0",
+        "LSTM",
+        0,
+        &[F32],
+        const {
+            &[
+                free("hidden_size"),
+                free("direction"),
+                only("layout", 0, 0),
+                free("clip"),
+                only("input_forget", 0, 0),
+            ]
+        },
+        14..=18,
+        g!(guard_lstm),
+        do_lstm,
+        REC_NUMERIC,
     );
 
     all

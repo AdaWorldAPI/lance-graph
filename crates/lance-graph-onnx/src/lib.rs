@@ -131,6 +131,7 @@ pub mod nn;
 mod nn_bounded;
 pub mod norm;
 pub mod quant;
+pub mod recurrent;
 pub mod resample;
 pub mod select_bits;
 pub mod signal;
