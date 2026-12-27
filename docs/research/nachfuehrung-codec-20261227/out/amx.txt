@@ -1,0 +1,4 @@
+spoiled weight: 16 sums differ (must be > 0)
+107 resident tiles of 16384 cells x 16 channels, 4 observers x 4 functions: 27392 sums, 0 wrong; largest 11589221 of 2147483647
+table moved 4 cells east: 0 entries differ; read 1, 3, 7, 50 cells east by address alone: 0 wrong sums; table moved 1 cell south: 387007 entries differ; channels disturbed by changing another: 0
+one pass for 4 observers 4.6 us; one pass each 12.0 us (best of 2000)

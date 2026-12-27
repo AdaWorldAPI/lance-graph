@@ -1,0 +1,19 @@
+N4 N5  wave m=2 on rings 3..7 degrees, size in steps of the shared 8-bit scale; error of the recovered size in % (rms over hours and random phases)
+  A: shared step 0.14 hPa, step of the difference to one hour before 0.023 hPa; 79 hours
+      size/step          3        1      0.3      0.1     0.03     0.01
+      full field, shared scale       0.58     1.49     5.90    10.41    21.46    37.43
+      difference to last hour        0.17     0.54     1.47     3.30     8.40    20.47
+      wave alone, own scale          0.01     0.01     0.01     0.01     0.01     0.01
+      BF16 of pressure              58.45    49.30    57.79    87.22   161.33   307.73
+      BF16 of pressure - 1013        0.25     1.04     2.50     6.77    14.46    30.90
+  B: shared step 0.22 hPa, step of the difference to one hour before 0.017 hPa; 83 hours
+      size/step          3        1      0.3      0.1     0.03     0.01
+      full field, shared scale       0.55     1.64     6.29    11.05    19.01    38.42
+      difference to last hour        0.06     0.20     0.60     1.75     4.79    12.41
+      wave alone, own scale          0.01     0.01     0.01     0.01     0.01     0.01
+      BF16 of pressure              12.21    17.04    27.51    41.11    80.46   129.87
+      BF16 of pressure - 1013        0.28     0.84     2.96     7.18    12.77    21.37
+N8  disc of 9 degrees (1000 km) following the low, pressure as integers of 0.01 hPa
+  A: 2472 sums, 0 wrong; new cells after 1 h 2.4 %, after 6 h 13.2 %; cells that stay but change their 8-bit value within an hour 66 %; mean pressure off by up to 26.0 hPa if those are not read
+  B: 2608 sums, 0 wrong; new cells after 1 h 3.6 %, after 6 h 20.7 %; cells that stay but change their 8-bit value within an hour 78 %; mean pressure off by up to 32.8 hPa if those are not read
+

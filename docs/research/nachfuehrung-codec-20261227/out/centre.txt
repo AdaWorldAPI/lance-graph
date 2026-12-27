@@ -1,0 +1,5 @@
+centre of the low found in the coded field against the uncoded one, km, all hours of 10 lows (search box 8 x 8 degrees)
+  8 bits, one scale  median    6.1  95th percentile   49.8  worst  217.5
+  x265 1/10          median    7.3  95th percentile   32.2  worst  270.2
+  x265 1/40          median   15.1  95th percentile   55.3  worst  501.2
+  x265 1/100         median   26.4  95th percentile  138.0  worst  502.7
