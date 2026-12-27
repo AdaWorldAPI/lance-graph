@@ -1,0 +1,18 @@
+6215 past lows, 2054 read; fall over 24 h in the upper third: 8.2 hPa or more
+balanced hit rate in 2012: 66 % (chance 50)
+candidate                flip | count | matched | hit rate without it
+jet                       1.2 % | 0.018 | 0.009 | 66 %
+trough                    2.0 % | 0.023 | 0.010 | 66 %
+contrast                  6.7 % | 0.054 | 0.024 | 66 %
+moisture                  3.7 % | 0.052 | 0.027 | 65 %
+inflow                    2.4 % | 0.030 | 0.013 | 66 %
+swirl                    11.2 % | 0.101 | 0.042 | 60 %
+pressure                 13.4 % | 0.129 | 0.065 | 63 %
+latitude                  5.3 % | 0.060 | 0.010 | 66 %
+COPY of moisture          3.5 % | 0.045 | 0.004 | 66 %
+RANDOM                    0.7 % | 0.008 | 0.005 | 66 %
+moisture, OTHER YEAR      2.4 % | 0.037 | 0.008 | 66 %
+top by flip: pressure, stays top in 93 % of 200 resamplings of 5-day blocks
+top by count: pressure, stays top in 98 % of 200 resamplings of 5-day blocks
+top by matched: pressure, stays top in 93 % of 200 resamplings of 5-day blocks
+answers changed: without moisture 3.7 %, without its copy 3.5 %, without both 7.6 %

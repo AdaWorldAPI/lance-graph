@@ -1,0 +1,32 @@
+
+WORLD plain
+ event changed when place k is set: -6:0% -5:1% -4:2% -3:3% -2:11% -1:13% 0:36% 1:11% 2:2% 3:0% 4:0% 5:0% 6:0% -> causes [-3, -2, -1, 0, 1, 2]
+ interventions, AUC by runs per candidate: {3: np.float64(0.64), 10: np.float64(0.77), 30: np.float64(0.9), 100: np.float64(0.97), 300: np.float64(0.99)}
+ 300 past cases | AUC | true causes ranked below the copy | below the gauge | gauge above at least one
+   flip     0.86 |  44 % |   5 % |  31 %
+   count    0.87 |  44 % |   4 % |  25 %
+   matched  0.83 |  26 % |  12 % |  47 %
+ 1000 past cases | AUC | true causes ranked below the copy | below the gauge | gauge above at least one
+   flip     0.91 |  48 % |   0 % |   0 %
+   count    0.91 |  47 % |   0 % |   0 %
+   matched  0.84 |  31 % |  12 % |  50 %
+ 10000 past cases | AUC | true causes ranked below the copy | below the gauge | gauge above at least one
+   flip     0.92 |  50 % |   0 % |   0 %
+   count    0.93 |  48 % |   0 % |   0 %
+   matched  0.88 |  33 % |   0 % |   0 %
+
+WORLD hidden driver
+ event changed when place k is set: -6:0% -5:1% -4:2% -3:3% -2:11% -1:14% 0:36% 1:10% 2:2% 3:0% 4:0% 5:0% 6:0% -> causes [-3, -2, -1, 0, 1]
+ interventions, AUC by runs per candidate: {3: np.float64(0.69), 10: np.float64(0.82), 30: np.float64(0.92), 100: np.float64(0.99), 300: np.float64(1.0)}
+ 300 past cases | AUC | true causes ranked below the copy | below the gauge | gauge above at least one
+   flip     0.74 |  14 % |  45 % |  92 %
+   count    0.74 |  16 % |  51 % |  97 %
+   matched  0.85 |  11 % |  29 % |  78 %
+ 1000 past cases | AUC | true causes ranked below the copy | below the gauge | gauge above at least one
+   flip     0.80 |   9 % |  37 % |  97 %
+   count    0.81 |   9 % |  42 % |  97 %
+   matched  0.91 |   4 % |  20 % |  78 %
+ 10000 past cases | AUC | true causes ranked below the copy | below the gauge | gauge above at least one
+   flip     0.79 |   5 % |  39 % | 100 %
+   count    0.83 |   4 % |  43 % | 100 %
+   matched  0.95 |   0 % |  19 % |  94 %
