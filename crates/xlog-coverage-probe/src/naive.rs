@@ -746,4 +746,37 @@ mod tests {
         let want: Vec<_> = want.collect();
         assert_eq!(s["q"], rel(&slices(&want)));
     }
+    #[test]
+    fn expressions_keep_one_type() {
+        let var = |v: &str| Box::new(ArithExpr::Variable(v.to_string()));
+        let known = [
+            ("A", 3, ScalarType::U32),
+            ("B", 5, ScalarType::U32),
+            ("C", -1, ScalarType::I64),
+            ("X", float(1.0), ScalarType::F32),
+            ("Y", float(3.0), ScalarType::F32),
+        ];
+        let got = |e: ArithExpr| compute(&e, &known);
+        assert_eq!(got(ArithExpr::Min(var("A"), var("B"))).unwrap().0, 3);
+        assert_eq!(got(ArithExpr::Max(var("A"), var("B"))).unwrap().0, 5);
+        assert!(got(ArithExpr::Add(var("A"), var("C"))).is_err());
+        assert!(got(ArithExpr::Add(var("A"), var("D"))).is_err());
+        let cast = ArithExpr::Cast(var("C"), ScalarType::U32);
+        let wrapped = (i128::from(u32::MAX), ScalarType::U32);
+        assert_eq!(got(cast).unwrap(), wrapped);
+        let third = got(ArithExpr::Div(var("X"), var("Y"))).unwrap().0;
+        assert_eq!(third, float(f64::from(1.0f32 / 3.0)));
+    }
+
+    #[test]
+    fn rules_that_compute_unread_values_are_refused() {
+        let refused = |body: &str| {
+            let p = parse_program(&format!("q(X, Z) :- r(X, Y), {body}.")).unwrap();
+            let rule = p.proper_rules().next().unwrap();
+            check_rule(rule).unwrap_err()
+        };
+        assert!(refused("Z is W + 1").contains("before it is bound"));
+        assert!(refused("Z is X + 1, Z is Y + 1").contains("computed twice"));
+        assert!(refused("Z is cast(X, f64)").contains("cast to a float"));
+    }
 }
