@@ -2805,7 +2805,7 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
         OPSETS,
         g!(guard_qmm),
         do_qlinear_matmul,
-        Exact,
+        Numeric::Bounded("ONNX f32 requantization: f32 scale ratio and f32-narrowed i32 accumulator rounded ties-to-even (not exact-integer rational); integer codes verified g == w against ORT"),
     );
     add(
         "quant::qlinear_conv, bias before external multiplier, ties-even",
@@ -2816,7 +2816,7 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
         OPSETS,
         g!(guard_qlinear_conv),
         do_qlinear_conv,
-        Exact,
+        Numeric::Bounded("ONNX f32 requantization: f32 scale ratio and f32-narrowed biased i32 sum rounded ties-to-even (not exact-integer rational); integer codes verified g == w against ORT"),
     );
     all
 }
