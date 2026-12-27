@@ -73,3 +73,36 @@ python3 real_worlds.py trace.txt > real_worlds.txt                 # trace.txt f
 ```
 
 `amx_limbs.rs` and `amx_value_step.rs` are the single-step probes on `ndarray` at `ee52140f`; the manifest beside them names a local path. `attention_share.py` needs the weights of distilgpt2 and pythia-70m, which are not included. `codecBF16_*` belong to the earlier codecBF16 reply.
+
+## Carry the difference, or recompute? (XLOG's question)
+
+`delta.c`, results in `delta_real.txt` and `delta_made.txt`. Four hops, exact counts. The difference is `d' = A_new d + D c_old`, only over cells that changed, and it also brings the kept counts up to date. Median time in us. Each case runs seven times in a row, so the data is warm; changing the lists or tiles is not included in any path.
+
+**Real map** (every change of `trace.txt`, 128 of its 129 roots, 0.26 % occupied). Grouped by how many cells change over the four hops:
+
+| cells changed | one root: cases | difference | from the root | sixteen roots: cases | difference | edge list | AMX |
+| -- | -- | -- | -- | -- | -- | -- | -- |
+| 1 to 3 | 507 | 0.07 | 2.1 | 75 | 0.18 | 28 | 166 |
+| 4 to 30 | 388 | 0.11 | 2.5 | 106 | 0.22 | 28 | 168 |
+| 31 to 200 | 115 | 0.69 | 2.6 | 61 | 0.89 | 27 | 169 |
+| 201 to 600 | 109 | 1.9 | 2.2 | 105 | 2.9 | 28 | 167 |
+| over 600 | 3 | 6.0 | 4.7 | 3 | 11 | 29 | 163 |
+
+* **One root:** the difference is about 20 to 30 times cheaper for small changes, equal at a few hundred changed cells, dearer above. A walk over all edges takes 21 us and never pays for one root.
+* **Sixteen roots:** the difference wins in every group. A small change costs about 0.01 us per root.
+* **Sixteen at once pays for the difference,** but not for a full recount here: 1.7 us per root against 2.1 to 2.6 for a walk from the one root that is needed.
+
+**Denser made-up maps**, 16 roots, 24 or fewer cases each, so read them as a trend:
+
+| occupied | edges changed | difference | edge list | AMX |
+| -- | -- | -- | -- | -- |
+| 1 % | 256 | 48 | 91 | 208 |
+| 3 % | 16 | 79 | 247 | 198 |
+| 3 % | 256 | 159 | 323 | 184 |
+| 10 % | 1 | 0.5 to 41 | 754 to 871 | 130 to 173 |
+| 10 % | 16 | 299 | 754 | 186 |
+| 10 % | 256 | 585 | 869 | 197 |
+
+AMX costs about the same at any occupancy. It passes the edge list between 1 and 3 % (I had expected about 10 %) and passes the difference at 10 % once sixteen edges change.
+
+147,069,120 counts were compared with a plain 64-bit reference, none wrong. The run on the real map was repeated under the address and undefined-behaviour sanitizers.
