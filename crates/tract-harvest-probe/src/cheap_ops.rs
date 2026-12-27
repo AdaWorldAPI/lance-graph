@@ -6,6 +6,7 @@ use std::ops::RangeInclusive;
 
 use lance_graph_onnx::elementwise::{self as el, ReduceFn, UnaryFn};
 use lance_graph_onnx::nn;
+use lance_graph_onnx::quant;
 use ndarray::{ArrayD, Axis, IxDyn, Slice};
 
 use crate::registry::*;
@@ -1163,6 +1164,557 @@ fn guard_normalization(v: &NodeView) -> K3 {
     }
 }
 
+// ── quantized operators (step 2) ──────────────────────────────────────────────
+
+const Q_SCALE_NUMERIC: Numeric = Numeric::Bounded(
+    "integer (x - zp) times external f32 scale (one f32 multiply), or external f32 ratio in dynamic quantize; integer codes compared exactly",
+);
+
+fn codes_vec(v: &Value, n: &SourceNode) -> Result<Vec<i32>, Refusal> {
+    match v {
+        Value::U8(a) => Ok(a.iter().map(|&x| i32::from(x)).collect()),
+        Value::I8(a) => Ok(a.iter().map(|&x| i32::from(x)).collect()),
+        Value::I32(a) => Ok(a.iter().copied().collect()),
+        other => Err(runtime(
+            n,
+            format!("expected integer codes, got {:?}", other.dtype()),
+        )),
+    }
+}
+
+fn code_kind(v: &Value, n: &SourceNode) -> Result<quant::EightBit, Refusal> {
+    match v {
+        Value::U8(_) => Ok(quant::EightBit::U8),
+        Value::I8(_) => Ok(quant::EightBit::I8),
+        other => Err(runtime(
+            n,
+            format!("expected u8 or i8, got {:?}", other.dtype()),
+        )),
+    }
+}
+
+fn codes_value(c: quant::Codes) -> Value {
+    match c {
+        quant::Codes::U8(a) => Value::U8(a),
+        quant::Codes::I8(a) => Value::I8(a),
+    }
+}
+
+fn scalar_f32_in(a: &[&Value], i: usize, n: &SourceNode) -> Result<f32, Refusal> {
+    match arg(a, i, n)? {
+        Value::F32(s) => norm_res(n, quant::scalar_scale(s.view())),
+        _ => Err(runtime(n, format!("input {i} scale is not f32"))),
+    }
+}
+
+fn scalar_code_in(a: &[&Value], i: usize, n: &SourceNode) -> Result<i32, Refusal> {
+    let z = codes_vec(arg(a, i, n)?, n)?;
+    if z.len() == 1 {
+        Ok(z[0])
+    } else {
+        Err(runtime(
+            n,
+            format!(
+                "input {i} must be a scalar zero point, got {} elements",
+                z.len()
+            ),
+        ))
+    }
+}
+
+fn opt_codes_in(a: &[&Value], i: usize, n: &SourceNode) -> Result<Option<Vec<i32>>, Refusal> {
+    if has_input(n, i) {
+        Ok(Some(codes_vec(arg(a, i, n)?, n)?))
+    } else {
+        Ok(None)
+    }
+}
+
+fn codes_2d(v: &Value, n: &SourceNode) -> Result<([usize; 2], Vec<i32>, quant::EightBit), Refusal> {
+    let dims: [usize; 2] = v
+        .shape()
+        .try_into()
+        .map_err(|_| runtime(n, "expected a rank-2 matrix"))?;
+    Ok((dims, codes_vec(v, n)?, code_kind(v, n)?))
+}
+
+fn conv_attrs_ok(n: &SourceNode) -> bool {
+    let list_ok = |name: &str, len: usize, min: i64| match n.attr(name) {
+        None => true,
+        Some(Attr::Ints(v)) => v.len() == len && v.iter().all(|&d| d >= min),
+        _ => false,
+    };
+    text(n, "auto_pad", "NOTSET") == "NOTSET"
+        && int_attr(n, "group", 1) > 0
+        && list_ok("pads", 4, 0)
+        && list_ok("strides", 2, 1)
+        && list_ok("dilations", 2, 1)
+        && list_ok("kernel_shape", 2, 1)
+}
+
+fn conv_int_spec(n: &SourceNode, w_shape: &[usize]) -> Result<quant::IntConvSpec, Refusal> {
+    if w_shape.len() != 4 {
+        return Err(runtime(n, "integer conv weights must be rank 4"));
+    }
+    let list = |name: &str, def: Vec<usize>| -> Vec<usize> {
+        match n.attr(name) {
+            Some(Attr::Ints(v)) => v.iter().map(|&d| d as usize).collect(),
+            _ => def,
+        }
+    };
+    let pads: [usize; 4] = list("pads", vec![0; 4])
+        .try_into()
+        .map_err(|_| runtime(n, "pads"))?;
+    let strides: [usize; 2] = list("strides", vec![1; 2])
+        .try_into()
+        .map_err(|_| runtime(n, "strides"))?;
+    let dilations: [usize; 2] = list("dilations", vec![1; 2])
+        .try_into()
+        .map_err(|_| runtime(n, "dilations"))?;
+    let kernel: [usize; 2] = list("kernel_shape", vec![w_shape[2], w_shape[3]])
+        .try_into()
+        .map_err(|_| runtime(n, "kernel_shape"))?;
+    let group = int_attr(n, "group", 1);
+    if group <= 0 || !conv_attrs_ok(n) {
+        return Err(runtime(n, "invalid integer conv attributes"));
+    }
+    Ok(quant::IntConvSpec {
+        groups: group as usize,
+        pads,
+        strides,
+        dilations,
+        kernel,
+    })
+}
+
+fn arg_dtype(v: &NodeView, i: usize) -> Option<DType> {
+    v.args.get(i).copied().flatten().and_then(|f| f.dtype)
+}
+
+/// Scale shape for QuantizeLinear / DequantizeLinear: scalar (0-d or `[1]`, axis
+/// ignored) or 1-D `[D_axis]`. Never `K3::True` on an unknown dimension.
+fn q_scale_shape_k3(v: &NodeView, rank: usize, axis: i64) -> K3 {
+    let Some(sd) = arg_shape(v, 1) else {
+        return K3::Unknown;
+    };
+    if sd.is_empty() {
+        return K3::True;
+    }
+    if sd.len() != 1 {
+        return K3::False;
+    }
+    if matches!(sd[0], Dim::Known(1)) {
+        return K3::True;
+    }
+    let Some(ax) = norm_axis(axis, rank) else {
+        return K3::False;
+    };
+    let Some(xd) = arg_shape(v, 0).and_then(|s| s.get(ax)) else {
+        return K3::Unknown;
+    };
+    match (&sd[0], xd) {
+        (Dim::Known(a), Dim::Known(b)) => {
+            if a == b {
+                K3::True
+            } else {
+                K3::False
+            }
+        }
+        _ => K3::Unknown,
+    }
+}
+
+fn guard_quantize_linear(v: &NodeView) -> K3 {
+    let n = v.node;
+    if n.outputs.iter().skip(1).any(|o| !o.is_empty()) || !has_input(n, 0) || !has_input(n, 1) {
+        return K3::False;
+    }
+    match arg_dtype(v, 0) {
+        Some(DType::F32) => {}
+        Some(_) => return K3::False,
+        None => return K3::Unknown,
+    }
+    if has_input(n, 2) {
+        match arg_dtype(v, 2) {
+            Some(DType::U8 | DType::I8) => {}
+            Some(_) => return K3::False,
+            None => return K3::Unknown,
+        }
+    }
+    let Some(s) = arg_shape(v, 0) else {
+        return K3::Unknown;
+    };
+    q_scale_shape_k3(v, s.len(), int_attr(n, "axis", 1))
+}
+
+fn do_quantize_linear(a: &[&Value], n: &SourceNode) -> Out {
+    let x = f32_arg(a, 0, n)?;
+    let s = match arg(a, 1, n)? {
+        Value::F32(s) => s,
+        _ => return Err(runtime(n, "y_scale is not f32")),
+    };
+    let out_kind = if has_input(n, 2) {
+        code_kind(arg(a, 2, n)?, n)?
+    } else {
+        quant::EightBit::U8
+    };
+    let zp = opt_codes_in(a, 2, n)?;
+    let y = norm_res(
+        n,
+        quant::quantize_linear(x.view(), s.view(), zp, int_attr(n, "axis", 1), 0, out_kind),
+    )?;
+    Ok(vec![codes_value(quant::codes_to_output(y, out_kind))])
+}
+
+fn guard_dequantize_linear(v: &NodeView) -> K3 {
+    let n = v.node;
+    if n.outputs.iter().skip(1).any(|o| !o.is_empty()) || !has_input(n, 0) || !has_input(n, 1) {
+        return K3::False;
+    }
+    match arg_dtype(v, 0) {
+        Some(DType::U8 | DType::I8 | DType::I32) => {}
+        Some(_) => return K3::False,
+        None => return K3::Unknown,
+    }
+    match arg_dtype(v, 1) {
+        Some(DType::F32) => {}
+        Some(_) => return K3::False,
+        None => return K3::Unknown,
+    }
+    let Some(s) = arg_shape(v, 0) else {
+        return K3::Unknown;
+    };
+    q_scale_shape_k3(v, s.len(), int_attr(n, "axis", 1))
+}
+
+fn do_dequantize_linear(a: &[&Value], n: &SourceNode) -> Out {
+    let xv = arg(a, 0, n)?;
+    let xs = xv.shape();
+    let xc = codes_vec(xv, n)?;
+    let (sc, sshape) = match arg(a, 1, n)? {
+        Value::F32(s) => (s.iter().copied().collect::<Vec<_>>(), s.shape().to_vec()),
+        _ => return Err(runtime(n, "x_scale is not f32")),
+    };
+    let zp = opt_codes_in(a, 2, n)?;
+    let y = norm_res(
+        n,
+        quant::dequantize_linear(&xc, &xs, &sc, &sshape, zp, int_attr(n, "axis", 1)),
+    )?;
+    Ok(vec![Value::F32(y)])
+}
+
+fn guard_dynamic_quantize_linear(v: &NodeView) -> K3 {
+    let n = v.node;
+    if n.outputs.len() != 3 || n.outputs.iter().any(String::is_empty) || !has_input(n, 0) {
+        return K3::False;
+    }
+    match arg_dtype(v, 0) {
+        Some(DType::F32) => K3::True,
+        Some(_) => K3::False,
+        None => K3::Unknown,
+    }
+}
+
+fn do_dynamic_quantize_linear(a: &[&Value], n: &SourceNode) -> Out {
+    let x = f32_arg(a, 0, n)?;
+    let (y, scale, zp) = norm_res(n, quant::dynamic_quantize_linear(x.view()))?;
+    Ok(vec![
+        Value::U8(y),
+        Value::F32(ArrayD::from_elem(IxDyn(&[]), scale)),
+        Value::U8(ArrayD::from_elem(IxDyn(&[]), zp)),
+    ])
+}
+
+fn guard_mm_integer(v: &NodeView) -> K3 {
+    let n = v.node;
+    if n.outputs.iter().skip(1).any(|o| !o.is_empty()) || !has_input(n, 0) || !has_input(n, 1) {
+        return K3::False;
+    }
+    for i in [0usize, 1] {
+        match arg_dtype(v, i) {
+            Some(DType::U8 | DType::I8) => {}
+            Some(_) => return K3::False,
+            None => return K3::Unknown,
+        }
+    }
+    for i in [2usize, 3] {
+        if has_input(n, i) {
+            match arg_dtype(v, i) {
+                Some(DType::U8 | DType::I8 | DType::I32) => {}
+                Some(_) => return K3::False,
+                None => return K3::Unknown,
+            }
+        }
+    }
+    let (Some(a), Some(b)) = (arg_shape(v, 0), arg_shape(v, 1)) else {
+        return K3::Unknown;
+    };
+    if a.len() != 2 || b.len() != 2 {
+        return K3::False;
+    }
+    match (&a[1], &b[0]) {
+        (Dim::Known(ka), Dim::Known(kb)) if ka != kb => K3::False,
+        (Dim::Known(_), Dim::Known(_)) => K3::True,
+        _ => K3::Unknown,
+    }
+}
+
+fn do_matmul_integer(a: &[&Value], n: &SourceNode) -> Out {
+    let (ad, av, ak) = codes_2d(arg(a, 0, n)?, n)?;
+    let (bd, bv, bk) = codes_2d(arg(a, 1, n)?, n)?;
+    let zpa = opt_codes_in(a, 2, n)?;
+    let zpb = opt_codes_in(a, 3, n)?;
+    let y = norm_res(n, quant::matmul_integer(&av, ad, ak, &bv, bd, bk, zpa, zpb))?;
+    Ok(vec![Value::I32(y)])
+}
+
+fn guard_conv_integer(v: &NodeView) -> K3 {
+    let n = v.node;
+    if n.outputs.iter().skip(1).any(|o| !o.is_empty())
+        || !has_input(n, 0)
+        || !has_input(n, 1)
+        || !conv_attrs_ok(n)
+    {
+        return K3::False;
+    }
+    for i in [0usize, 1] {
+        match arg_dtype(v, i) {
+            Some(DType::U8 | DType::I8) => {}
+            Some(_) => return K3::False,
+            None => return K3::Unknown,
+        }
+    }
+    for i in [2usize, 3] {
+        if has_input(n, i) {
+            match arg_dtype(v, i) {
+                Some(DType::U8 | DType::I8) => {}
+                Some(_) => return K3::False,
+                None => return K3::Unknown,
+            }
+        }
+    }
+    let (Some(x), Some(w)) = (arg_shape(v, 0), arg_shape(v, 1)) else {
+        return K3::Unknown;
+    };
+    if x.len() != 4 || w.len() != 4 {
+        return K3::False;
+    }
+    K3::True
+}
+
+fn do_conv_integer(a: &[&Value], n: &SourceNode) -> Out {
+    let xv = arg(a, 0, n)?;
+    let wv = arg(a, 1, n)?;
+    let x_dims: [usize; 4] = xv
+        .shape()
+        .try_into()
+        .map_err(|_| runtime(n, "x must be rank 4"))?;
+    let w_dims: [usize; 4] = wv
+        .shape()
+        .try_into()
+        .map_err(|_| runtime(n, "w must be rank 4"))?;
+    let spec = conv_int_spec(n, &w_dims)?;
+    let zx = if has_input(n, 2) {
+        scalar_code_in(a, 2, n)?
+    } else {
+        0
+    };
+    let zw = opt_codes_in(a, 3, n)?.unwrap_or_else(|| vec![0]);
+    let (acc, od) = norm_res(
+        n,
+        quant::conv_integer_core(
+            &codes_vec(xv, n)?,
+            x_dims,
+            code_kind(xv, n)?,
+            &codes_vec(wv, n)?,
+            w_dims,
+            code_kind(wv, n)?,
+            zx,
+            &zw,
+            &spec,
+        ),
+    )?;
+    let y =
+        ArrayD::from_shape_vec(IxDyn(&od), acc).map_err(|_| runtime(n, "bad conv output shape"))?;
+    Ok(vec![Value::I32(y)])
+}
+
+fn scalar_shape_k3(s: Option<&Vec<Dim>>) -> K3 {
+    match s {
+        None => K3::Unknown,
+        Some(s) if s.is_empty() => K3::True,
+        Some(s) if s.len() == 1 && matches!(s[0], Dim::Known(1)) => K3::True,
+        Some(s) if s.iter().all(|d| matches!(d, Dim::Known(_))) => K3::False,
+        _ => K3::Unknown,
+    }
+}
+
+fn guard_qmm(v: &NodeView) -> K3 {
+    let n = v.node;
+    if n.outputs.iter().skip(1).any(|o| !o.is_empty()) || !(0..8).all(|i| has_input(n, i)) {
+        return K3::False;
+    }
+    for i in [0usize, 3, 7] {
+        match arg_dtype(v, i) {
+            Some(DType::U8 | DType::I8) => {}
+            Some(_) => return K3::False,
+            None => return K3::Unknown,
+        }
+    }
+    for i in [1usize, 4, 6] {
+        match arg_dtype(v, i) {
+            Some(DType::F32) => {}
+            Some(_) => return K3::False,
+            None => return K3::Unknown,
+        }
+        let k = scalar_shape_k3(arg_shape(v, i));
+        if k != K3::True {
+            return k;
+        }
+    }
+    for i in [2usize, 5] {
+        let k = scalar_shape_k3(arg_shape(v, i));
+        if k != K3::True {
+            return k;
+        }
+    }
+    let (Some(a), Some(b)) = (arg_shape(v, 0), arg_shape(v, 3)) else {
+        return K3::Unknown;
+    };
+    if a.len() != 2 || b.len() != 2 {
+        return K3::False;
+    }
+    match (&a[1], &b[0]) {
+        (Dim::Known(ka), Dim::Known(kb)) if ka != kb => K3::False,
+        (Dim::Known(_), Dim::Known(_)) => K3::True,
+        _ => K3::Unknown,
+    }
+}
+
+fn do_qlinear_matmul(a: &[&Value], n: &SourceNode) -> Out {
+    let (ad, av, ak) = codes_2d(arg(a, 0, n)?, n)?;
+    let (bd, bv, bk) = codes_2d(arg(a, 3, n)?, n)?;
+    let out_kind = code_kind(arg(a, 7, n)?, n)?;
+    let c = quant::qlinear_matmul(
+        &av,
+        ad,
+        &bv,
+        bd,
+        ak,
+        bk,
+        scalar_f32_in(a, 1, n)?,
+        scalar_code_in(a, 2, n)?,
+        scalar_f32_in(a, 4, n)?,
+        scalar_code_in(a, 5, n)?,
+        scalar_f32_in(a, 6, n)?,
+        scalar_code_in(a, 7, n)?,
+        out_kind,
+    );
+    Ok(vec![codes_value(norm_res(n, c)?)])
+}
+
+fn guard_qlinear_conv(v: &NodeView) -> K3 {
+    let n = v.node;
+    if n.outputs.iter().skip(1).any(|o| !o.is_empty())
+        || !(0..8).all(|i| has_input(n, i))
+        || !conv_attrs_ok(n)
+    {
+        return K3::False;
+    }
+    for i in [0usize, 3, 7] {
+        match arg_dtype(v, i) {
+            Some(DType::U8 | DType::I8) => {}
+            Some(_) => return K3::False,
+            None => return K3::Unknown,
+        }
+    }
+    for i in [1usize, 4, 6] {
+        match arg_dtype(v, i) {
+            Some(DType::F32) => {}
+            Some(_) => return K3::False,
+            None => return K3::Unknown,
+        }
+    }
+    for i in [2usize, 7] {
+        let k = scalar_shape_k3(arg_shape(v, i));
+        if k != K3::True {
+            return k;
+        }
+    }
+    if has_input(n, 8) {
+        match arg_dtype(v, 8) {
+            Some(DType::I32) => {}
+            Some(_) => return K3::False,
+            None => return K3::Unknown,
+        }
+    }
+    let (Some(x), Some(w)) = (arg_shape(v, 0), arg_shape(v, 3)) else {
+        return K3::Unknown;
+    };
+    if x.len() != 4 || w.len() != 4 {
+        return K3::False;
+    }
+    K3::True
+}
+
+fn do_qlinear_conv(a: &[&Value], n: &SourceNode) -> Out {
+    let xv = arg(a, 0, n)?;
+    let wv = arg(a, 3, n)?;
+    let x_dims: [usize; 4] = xv
+        .shape()
+        .try_into()
+        .map_err(|_| runtime(n, "x must be rank 4"))?;
+    let w_dims: [usize; 4] = wv
+        .shape()
+        .try_into()
+        .map_err(|_| runtime(n, "w must be rank 4"))?;
+    let m = w_dims[0];
+    let spec = conv_int_spec(n, &w_dims)?;
+    let zx = scalar_code_in(a, 2, n)?;
+    let zw = codes_vec(arg(a, 5, n)?, n)?;
+    let yk = code_kind(arg(a, 7, n)?, n)?;
+    let ws: Vec<f32> = match arg(a, 4, n)? {
+        Value::F32(s) => s.iter().copied().collect(),
+        _ => return Err(runtime(n, "w_scale is not f32")),
+    };
+    if ws.len() != 1 && ws.len() != m {
+        return Err(runtime(n, "w_scale must be scalar or 1-D [M]"));
+    }
+    let bias = if has_input(n, 8) {
+        match arg(a, 8, n)? {
+            Value::I32(b) => Some(b.iter().copied().collect::<Vec<_>>()),
+            _ => return Err(runtime(n, "QLinearConv bias must be int32")),
+        }
+    } else {
+        None
+    };
+    let (acc, od) = norm_res(
+        n,
+        quant::conv_integer_core(
+            &codes_vec(xv, n)?,
+            x_dims,
+            code_kind(xv, n)?,
+            &codes_vec(wv, n)?,
+            w_dims,
+            code_kind(wv, n)?,
+            zx,
+            &zw,
+            &spec,
+        ),
+    )?;
+    let y = quant::qlinear_conv_requant(
+        &acc,
+        od,
+        bias.as_deref(),
+        scalar_f32_in(a, 1, n)?,
+        &ws,
+        yk,
+        scalar_code_in(a, 7, n)?,
+        scalar_f32_in(a, 6, n)?,
+    );
+    Ok(vec![codes_value(norm_res(n, y)?)])
+}
+
 // ── the fields ──────────────────────────────────────────────────────────────
 
 /// Any value, absent allowed: the DO reads it.
@@ -2178,6 +2730,93 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
         g!(guard_normalization),
         do_lrn,
         NORM_NUMERIC,
+    );
+
+    // Step 2 quantized operators (registry version 15): appended only.
+    add(
+        "quant::quantize_linear, ties-even and external scale/zp",
+        "QuantizeLinear",
+        0,
+        &[F32],
+        const { &[free("axis")] },
+        OPSETS,
+        g!(guard_quantize_linear),
+        do_quantize_linear,
+        Exact,
+    );
+    add(
+        "quant::dequantize_linear, (x - zp) times external f32 scale",
+        "DequantizeLinear",
+        0,
+        &[U8, I8, I32],
+        const { &[free("axis")] },
+        OPSETS,
+        g!(guard_dequantize_linear),
+        do_dequantize_linear,
+        Q_SCALE_NUMERIC,
+    );
+    add(
+        "quant::dynamic_quantize_linear, external range with zero and ties-even",
+        "DynamicQuantizeLinear",
+        0,
+        &[F32],
+        NO_ATTRS,
+        OPSETS,
+        g!(guard_dynamic_quantize_linear),
+        do_dynamic_quantize_linear,
+        Q_SCALE_NUMERIC,
+    );
+    add(
+        "quant::matmul_integer, corrected integer gemm_i8, wrapping i32",
+        "MatMulInteger",
+        0,
+        &[U8, I8],
+        NO_ATTRS,
+        OPSETS,
+        g!(guard_mm_integer),
+        do_matmul_integer,
+        Exact,
+    );
+    const CONV_Q_ATTRS: &[AttrRule] = &[
+        free("group"),
+        free("pads"),
+        free("strides"),
+        free("dilations"),
+        free("kernel_shape"),
+        free("auto_pad"),
+    ];
+    add(
+        "quant::conv_integer_core, im2col and corrected integer gemm_i8",
+        "ConvInteger",
+        0,
+        &[U8, I8],
+        CONV_Q_ATTRS,
+        OPSETS,
+        g!(guard_conv_integer),
+        do_conv_integer,
+        Exact,
+    );
+    add(
+        "quant::qlinear_matmul, integer gemm then external requant multiplier",
+        "QLinearMatMul",
+        0,
+        &[U8, I8],
+        NO_ATTRS,
+        OPSETS,
+        g!(guard_qmm),
+        do_qlinear_matmul,
+        Exact,
+    );
+    add(
+        "quant::qlinear_conv, bias before external multiplier, ties-even",
+        "QLinearConv",
+        0,
+        &[U8, I8],
+        CONV_Q_ATTRS,
+        OPSETS,
+        g!(guard_qlinear_conv),
+        do_qlinear_conv,
+        Exact,
     );
     all
 }
