@@ -326,9 +326,87 @@ def normalizations():
     no("GroupNormalization", [gx, np.ones(4, F), np.zeros(4, F)], 22, num_groups=2, tag="opset 22 outside admitted 21 refused")
     no("LRN", [m], 13, tag="size 0 refused", size=0)
 
+def quantized():
+    # Step 2: appended last so earlier RNG draws and cases never move.
+    U8, I8 = np.uint8, np.int8
+    u8s = lambda v: np.array(v, dtype=U8)
+    i8s = lambda v: np.array(v, dtype=I8)
+    f32s = lambda v: np.array(v, dtype=F)
+
+    x = np.array([-1.0, -0.5, 0.5, 1.5, 2.5, 3.5, -2.5, 300.0, -300.0], F)
+    case("QuantizeLinear", [x, f32s(1.0)], 13, tag="scalar scale default zp and axis")
+    case("QuantizeLinear", [x, f32s(1.0), u8s(10)], 13, tag="u8 zp ties saturate", consts=(1, 2))
+    case("QuantizeLinear", [x, f32s(1.0), i8s(-3)], 18, tag="i8 zp ties saturate", consts=(1, 2))
+    case("QuantizeLinear", [x, f32s([1.0])], 13, tag="one element scale vector", consts=(1,))
+
+    xa = (rng.integers(-40, 41, (2, 4)).astype(F)) / 4.0
+    case("QuantizeLinear", [xa, np.array([0.5, 2.0], F), np.array([3, -7], I8)], 13, tag="per axis axis 0 nonuniform", axis=0, consts=(1, 2))
+    xb = (rng.integers(-50, 51, (2, 3)).astype(F)) / 2.0
+    case("QuantizeLinear", [xb, np.array([0.5, 1.0, 2.0], F), np.array([3, 4, 5], U8)], 13, tag="per axis axis 1 u8 zp", axis=1, consts=(1, 2))
+    case("QuantizeLinear", [xb, np.array([0.5, 1.0, 2.0], F)], 13, tag="per axis axis -1 no zp", axis=-1, consts=(1,))
+
+    case("DequantizeLinear", [u8s([0, 1, 10, 200, 255]), f32s(0.25), u8s(17)], 13, tag="u8 scalar", consts=(1, 2))
+    xd = np.array([[1, 2, 3, 4], [250, -5, 0, 7]], np.int32).astype(np.int32)
+    case("DequantizeLinear", [np.array([[10, 20, 30, 40], [1, 2, 3, 4]], I8), np.array([0.5, 2.0, 1.0, 0.25], F), np.array([1, -3, 0, 2], I8)], 13, tag="i8 per axis default axis 1")
+    case("DequantizeLinear", [xd, f32s(0.5), np.array(5, J)], 13, tag="i32 input nonzero zp", consts=(1, 2))
+    case("DequantizeLinear", [np.array([[3, 7, 11]], U8), np.array([0.125], F)], 18, tag="u8 one element scale no zp", consts=(1,))
+    case("DequantizeLinear", [np.array([[3, 7, 11], [2, -4, 9]], I8), np.array([0.5, 0.25, 2.0], F)], 13, tag="i8 axis 1 no zp nonuniform", axis=1, consts=(1,))
+
+    case("DynamicQuantizeLinear", [np.array([0.0, -1.0, 2.0, 1.0], F)], 13, tag="mixed range", outputs=3)
+    case("DynamicQuantizeLinear", [np.zeros((3, 4), F)], 13, tag="all zeros scale one", outputs=3)
+    case("DynamicQuantizeLinear", [np.array([-2.0, -1.0, -0.5], F)], 13, tag="all negative", outputs=3)
+    case("DynamicQuantizeLinear", [rand(4, 5) * 7.0], 18, tag="random opset 18", outputs=3)
+
+    am = rng.integers(0, 256, (5, 7)).astype(U8)
+    bi = rng.integers(-128, 128, (7, 6)).astype(I8)
+    bu = rng.integers(0, 256, (7, 6)).astype(U8)
+    ai = rng.integers(-128, 128, (5, 7)).astype(I8)
+    case("MatMulInteger", [am, bu], 13, tag="u8 u8 no zp")
+    case("MatMulInteger", [am, bi, u8s(128), i8s(-17)], 13, tag="u8 i8 scalar zp", consts=(2, 3))
+    case("MatMulInteger", [ai, bu, i8s(-40), u8s(33)], 13, tag="i8 u8 scalar zp", consts=(2, 3))
+    case("MatMulInteger", [ai, bi, i8s(5), i8s(-9)], 13, tag="i8 i8 asymmetric zp", consts=(2, 3))
+
+    xc = rng.integers(0, 20, (1, 4, 6, 6)).astype(U8)
+    wu = rng.integers(0, 9, (4, 2, 3, 3)).astype(U8)
+    wi = rng.integers(-8, 9, (4, 2, 3, 3)).astype(I8)
+    case("ConvInteger", [xc, wu], 13, tag="u8 u8 group 2 default rest", group=2)
+    case("ConvInteger", [xc, wi, u8s(7), i8s(-3)], 13, tag="u8 i8 scalar zp pads group 2", group=2, consts=(2, 3), pads=[1, 1, 1, 1])
+    xci = rng.integers(-10, 11, (2, 4, 5, 5)).astype(I8)
+    case("ConvInteger", [xci, wu, i8s(-2), u8s(4)], 13, tag="i8 u8 group 2 stride 2", consts=(2, 3), group=2, strides=[2, 2], pads=[1, 0, 1, 2])
+    case("ConvInteger", [xci, wi, i8s(0), i8s(2)], 18, tag="i8 i8 dilation 2 asym pads group 2", group=2, consts=(2, 3), dilations=[2, 2], pads=[2, 1, 0, 1], kernel_shape=[3, 3])
+
+    sa, sb, sy = f32s(0.03125), f32s(0.0625), f32s(0.125)
+    case("QLinearMatMul", [am, sa, u8s(10), bu, sb, u8s(20), sy, u8s(7)], 13, tag="u8 u8 u8 native", consts=(1, 2, 4, 5, 6, 7))
+    case("QLinearMatMul", [am, f32s(0.5), u8s(3), bi, f32s(0.25), i8s(-4), f32s(1.0), u8s(128)], 13, tag="u8 i8 u8 ties and asym zp", consts=(1, 2, 4, 5, 6, 7))
+    case("QLinearMatMul", [ai, f32s(0.05), i8s(-5), bi, f32s(0.03), i8s(2), f32s(0.08), i8s(-11)], 13, tag="i8 i8 i8 native", consts=(1, 2, 4, 5, 6, 7))
+    case("QLinearMatMul", [ai, sa, i8s(-2), bu, sb, u8s(15), sy, u8s(100)], 13, tag="i8 u8 u8 ref", consts=(1, 2, 4, 5, 6, 7))
+    case("QLinearMatMul", [am, f32s(0.1), u8s(200), bi, f32s(0.1), i8s(-100), f32s(0.02), i8s(-50)], 13, tag="i8 output saturation", consts=(1, 2, 4, 5, 6, 7))
+
+    xcv = rng.integers(0, 30, (1, 3, 5, 5)).astype(U8)
+    wcv = rng.integers(-3, 4, (4, 3, 3, 3)).astype(I8)
+    bias = np.array([100, -200, 5000, -10], J)
+    case("QLinearConv", [xcv, f32s(0.05), u8s(4), wcv, f32s(0.1), i8s(0), f32s(0.2), u8s(9), bias], 13, tag="scalar w scale with i32 bias", consts=(1, 2, 4, 5, 6, 7, 8), pads=[1, 1, 1, 1])
+    case("QLinearConv", [xcv, f32s(0.05), u8s(4), wcv, np.array([0.1, 0.2, 0.5, 0.05], F), i8s(0), f32s(0.2), u8s(9)], 13, tag="per channel w scale no bias", consts=(1, 2, 4, 5, 6, 7), pads=[0, 1, 1, 0], strides=[2, 2])
+    xciq = rng.integers(-15, 16, (2, 4, 6, 6)).astype(I8)
+    wciq = rng.integers(-4, 5, (4, 2, 3, 3)).astype(I8)
+    case("QLinearConv", [xciq, f32s(0.25), i8s(-3), wciq, f32s(0.5), i8s(1), f32s(0.5), i8s(-7), bias], 13, tag="i8 conv group 2 ties", consts=(1, 2, 4, 5, 6, 7, 8), group=2, pads=[1, 1, 1, 1])
+
+    # Valid ONNX the probe refuses on explicit boundaries.
+    no = lambda op, inputs, *a, **k: case(op, inputs, *a, refused=True, **k)
+    no("QuantizeLinear", [x, f32s(1.0)], 19, tag="opset 19 saturate attribute refused", saturate=1)
+    no("QuantizeLinear", [xb, np.ones((2, 2), F)], 21, tag="opset 21 block_size refused", block_size=2, axis=1)
+    no("QLinearMatMul", [am[:2], np.array([0.1, 0.2], F), u8s(0), bu[:, :2], f32s(0.1), u8s(0), f32s(0.1), u8s(0)], 13,
+       tag="non scalar a_scale refused", consts=(1, 2, 4, 5, 6, 7))
+    no("QLinearMatMul", [am[:2], f32s(0.1), np.array([0, 1], U8), bu[:, :2], f32s(0.1), u8s(0), f32s(0.1), u8s(0)], 13,
+       tag="non scalar a_zero_point refused", consts=(1, 2, 4, 5, 6, 7))
+    no("ConvInteger", [xc, wu], 13, tag="auto_pad SAME_UPPER refused", group=2, auto_pad="SAME_UPPER")
+    no("QLinearConv", [xcv, f32s(0.05), u8s(4), wcv, f32s(0.1), i8s(0), f32s(0.2), u8s(9)], 13, tag="auto_pad SAME_LOWER refused", group=1, auto_pad="SAME_LOWER")
+    no("DequantizeLinear", [np.array([1, 2], U8), f32s(0.5)], 19, tag="opset 19 dequantize refused")
+    no("QuantizeLinear", [xb, np.array([0.5, 1.0], F)], 13, tag="axis out of range per axis refused", axis=5)
+
 
 if __name__ == "__main__":
-    for part in (unary, several, reductions, shapes, refusals, carriers, normalizations):
+    for part in (unary, several, reductions, shapes, refusals, carriers, normalizations, quantized):
         part()
     with open("fixtures/ops/single.json", "w") as f:
         json.dump({"ort": ort.__version__, "onnx": onnx.__version__, "cases": CASES}, f, separators=(",", ":"))

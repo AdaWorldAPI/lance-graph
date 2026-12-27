@@ -1,0 +1,1109 @@
+//! ONNX 8-bit linear quantization over `ndarray`'s integer GEMM dispatcher.
+//! External `scale` and `zero_point` values are read from the node arguments
+//! only: nothing here selects, calibrates or rounds an internal scale (unlike
+//! `ndarray`'s `quantize_f32_to_*` or TFLite's multiplier requantizer).
+//!
+//! Zero-point corrections use row sums, column sums and the contraction
+//! multiplicity `K` in `Z / 2^32 Z`:
+//! `sum((a - za)(b - zb)) = gemm(a, b) - zb*sum_a - za*sum_b + K*za*zb`
+//! modulo 2^32. Corrections therefore cost O(M + N) sums plus O(M*N) wrapping
+//! `i32` operations rather than O(M*N*K) per-element subtractions, and
+//! accumulation wraps in 32 bits (ORT wraps the same way; measured on K=200,000).
+
+use ndarray::{ArrayD, ArrayViewD, IxDyn};
+
+use crate::Refusal;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EightBit {
+    U8,
+    I8,
+}
+
+impl EightBit {
+    pub fn bounds(self) -> (f32, f32) {
+        match self {
+            Self::U8 => (0.0, 255.0),
+            Self::I8 => (-128.0, 127.0),
+        }
+    }
+}
+
+pub enum Codes {
+    U8(ArrayD<u8>),
+    I8(ArrayD<i8>),
+}
+
+pub fn codes_to_output(codes: ArrayD<i32>, out: EightBit) -> Codes {
+    match out {
+        EightBit::U8 => Codes::U8(codes.mapv(|v| v as u8)),
+        EightBit::I8 => Codes::I8(codes.mapv(|v| v as i8)),
+    }
+}
+
+fn check_vec_len(a: &[usize], expected: usize, what: &'static str) -> Result<(), Refusal> {
+    let got: usize = a.iter().product();
+    if got == expected {
+        Ok(())
+    } else {
+        Err(Refusal::Length {
+            what,
+            expected,
+            got,
+        })
+    }
+}
+
+fn check_data_len(len: usize, shape: &[usize], what: &'static str) -> Result<(), Refusal> {
+    let expected: usize = shape.iter().product();
+    if len == expected {
+        Ok(())
+    } else {
+        Err(Refusal::Length {
+            what,
+            expected,
+            got: len,
+        })
+    }
+}
+
+/// A scalar (0-d or one-element) positive finite scale from node inputs.
+pub fn scalar_scale(s: ArrayViewD<'_, f32>) -> Result<f32, Refusal> {
+    if s.len() != 1 {
+        return Err(Refusal::Length {
+            what: "scalar scale",
+            expected: 1,
+            got: s.len(),
+        });
+    }
+    let v = s.iter().next().copied().unwrap_or(0.0);
+    if v.is_finite() && v > 0.0 {
+        Ok(v)
+    } else {
+        Err(Refusal::ZeroParameter("scale"))
+    }
+}
+
+fn axis_index(axis: i64, rank: usize) -> Result<usize, Refusal> {
+    if rank == 0 {
+        return Err(Refusal::AxisOutOfRange { axis, rank });
+    }
+    let r = rank as i64;
+    (-r..r)
+        .contains(&axis)
+        .then(|| axis.rem_euclid(r) as usize)
+        .ok_or(Refusal::AxisOutOfRange { axis, rank })
+}
+
+/// Per-tensor (`scale` has 1 element) or per-axis (`scale` is 1-D `[D_axis]`).
+struct AxisParams {
+    scale: Vec<f32>,
+    zp: Vec<i32>,
+    scalar: bool,
+    dim: usize,
+}
+
+fn axis_params(
+    scale: &[f32],
+    scale_shape: &[usize],
+    zp: Option<Vec<i32>>,
+    x_shape: &[usize],
+    axis: i64,
+) -> Result<AxisParams, Refusal> {
+    check_vec_len(scale_shape, scale.len(), "scale")?;
+    if scale_shape == [1] || scale_shape.is_empty() {
+        if zp.as_ref().is_some_and(|z| z.len() != 1) {
+            return Err(Refusal::Broadcast {
+                lhs: zp.map_or(vec![0], |z| vec![z.len()]),
+                rhs: scale_shape.to_vec(),
+            });
+        }
+        let sv = scale[0];
+        if !sv.is_finite() || sv <= 0.0 {
+            return Err(Refusal::ZeroParameter("scale"));
+        }
+        let z0 = zp.map_or(0, |z| z[0]);
+        return Ok(AxisParams {
+            scale: vec![sv],
+            zp: vec![z0],
+            scalar: true,
+            dim: 1,
+        });
+    }
+    let ax = axis_index(axis, x_shape.len())?;
+    if scale_shape.len() != 1 || scale_shape[0] != x_shape.get(ax).copied().unwrap_or(0) {
+        return Err(Refusal::Broadcast {
+            lhs: scale_shape.to_vec(),
+            rhs: x_shape.get(ax).map_or_else(Vec::new, |d| vec![*d]),
+        });
+    }
+    if zp.as_ref().is_some_and(|z| z.len() != scale.len()) {
+        return Err(Refusal::Broadcast {
+            lhs: zp.map_or(vec![0], |z| vec![z.len()]),
+            rhs: scale_shape.to_vec(),
+        });
+    }
+    if scale.iter().any(|s| !s.is_finite() || *s <= 0.0) {
+        return Err(Refusal::ZeroParameter("scale"));
+    }
+    let zpv = zp.unwrap_or_else(|| vec![0; scale.len()]);
+    Ok(AxisParams {
+        scale: scale.to_vec(),
+        zp: zpv,
+        scalar: false,
+        dim: x_shape[ax],
+    })
+}
+
+/// Quantize `x` to u8 or i8 codes (`y = saturate(round_ties_even(x / scale) + zp)`).
+/// Returns widened i32 codes, narrowed by [`codes_to_output`].
+pub fn quantize_linear(
+    x: ArrayViewD<'_, f32>,
+    scale: ArrayViewD<'_, f32>,
+    zp: Option<Vec<i32>>,
+    axis: i64,
+    block_size: usize,
+    out: EightBit,
+) -> Result<ArrayD<i32>, Refusal> {
+    let (lo, hi) = out.bounds();
+    let xv: Vec<f32> = x.iter().copied().collect();
+    let mut codes = Vec::with_capacity(x.len());
+    if block_size > 0 {
+        let shape = x.shape();
+        let ax = axis_index(axis, shape.len())?;
+        let blocks = shape[ax].div_ceil(block_size);
+        let mut want = shape.to_vec();
+        want[ax] = blocks;
+        let got = scale.len();
+        check_data_len(got, &want, "block scale")?;
+        if zp.as_ref().is_some_and(|z| z.len() != got) {
+            return Err(Refusal::Length {
+                what: "block zero point",
+                expected: got,
+                got: zp.as_ref().map_or(0, Vec::len),
+            });
+        }
+        let sv: Vec<f32> = scale.iter().copied().collect();
+        if sv.iter().any(|s| !s.is_finite() || *s <= 0.0) {
+            return Err(Refusal::ZeroParameter("scale"));
+        }
+        let mut strides = vec![1usize; shape.len()];
+        for d in (0..shape.len().saturating_sub(1)).rev() {
+            strides[d] = strides[d + 1] * want[d + 1];
+        }
+        for (i, &v) in xv.iter().enumerate() {
+            let mut sidx = 0usize;
+            for d in 0..shape.len() {
+                let d_inner = shape[d + 1..].iter().product::<usize>();
+                let cd = (i / d_inner) % shape[d];
+                let sc = if d == ax { cd / block_size } else { cd };
+                sidx += sc * strides[d];
+            }
+            let z = zp.as_ref().map_or(0.0, |z| z[sidx] as f32);
+            let q = (v / sv[sidx]).round_ties_even() + z;
+            codes.push(q.clamp(lo, hi) as i32);
+        }
+        return ArrayD::from_shape_vec(IxDyn(x.shape()), codes)
+            .map_err(|_| Refusal::EmptyReduction);
+    }
+    let sv: Vec<f32> = scale.iter().copied().collect();
+    let sc = axis_params(&sv, scale.shape(), zp, x.shape(), axis)?;
+    let ax = if sc.scalar {
+        0
+    } else {
+        axis_index(axis, x.shape().len())?
+    };
+    let inner = x
+        .shape()
+        .get(ax + 1..)
+        .unwrap_or(&[])
+        .iter()
+        .product::<usize>();
+    for (i, &v) in xv.iter().enumerate() {
+        let idx = if sc.scalar {
+            0
+        } else {
+            (i / inner.max(1)) % sc.dim.max(1)
+        };
+        let q = (v / sc.scale[idx]).round_ties_even() + sc.zp[idx] as f32;
+        codes.push(q.clamp(lo, hi) as i32);
+    }
+    ArrayD::from_shape_vec(IxDyn(x.shape()), codes).map_err(|_| Refusal::EmptyReduction)
+}
+
+/// Dequantize codes (`u8`, `i8` or `int32` widened to i32): `(x - zp) * scale`
+/// subtracting in i64 (exact for i32 codes and zero points) and multiplying once in f32.
+pub fn dequantize_linear(
+    x: &[i32],
+    x_shape: &[usize],
+    scale: &[f32],
+    scale_shape: &[usize],
+    zp: Option<Vec<i32>>,
+    axis: i64,
+) -> Result<ArrayD<f32>, Refusal> {
+    check_data_len(x.len(), x_shape, "dequantize x")?;
+    let params = axis_params(scale, scale_shape, zp, x_shape, axis)?;
+    let ax = if params.scalar {
+        0
+    } else {
+        axis_index(axis, x_shape.len())?
+    };
+    let inner = x_shape
+        .get(ax + 1..)
+        .unwrap_or(&[])
+        .iter()
+        .product::<usize>()
+        .max(1);
+    let out: Vec<f32> = x
+        .iter()
+        .enumerate()
+        .map(|(i, &v)| {
+            let idx = if params.scalar {
+                0
+            } else {
+                (i / inner) % params.dim.max(1)
+            };
+            ((i64::from(v) - i64::from(params.zp[idx])) as f32) * params.scale[idx]
+        })
+        .collect();
+    ArrayD::from_shape_vec(IxDyn(x_shape), out).map_err(|_| Refusal::EmptyReduction)
+}
+
+/// `DynamicQuantizeLinear` (uint8): returns `(y, scale, zp)`. Range contains 0;
+/// an all-zero input has scale `1.0` and zero point `0` (verified on ORT 1.32).
+/// `scale = (rmax - rmin) / 255`, `zp = clamp(round_ties_even((0 - min_x)/scale), 0, 255)`.
+pub fn dynamic_quantize_linear(x: ArrayViewD<'_, f32>) -> Result<(ArrayD<u8>, f32, u8), Refusal> {
+    if x.is_empty() {
+        return Err(Refusal::EmptyReduction);
+    }
+    let mut min_x = f32::INFINITY;
+    let mut max_x = f32::NEG_INFINITY;
+    for &v in x.iter() {
+        if !v.is_finite() {
+            return Err(Refusal::ZeroParameter(
+                "non-finite DynamicQuantizeLinear input",
+            ));
+        }
+        min_x = min_x.min(v);
+        max_x = max_x.max(v);
+    }
+    let rmin = 0.0f32.min(min_x);
+    let rmax = 0.0f32.max(max_x);
+    if rmax == rmin {
+        return Ok((ArrayD::from_elem(x.raw_dim(), 0u8), 1.0, 0));
+    }
+    let scale = (rmax - rmin) / 255.0f32;
+    let izp = (0.0f32 - min_x / scale).clamp(0.0, 255.0).round_ties_even();
+    let zp_u8 = izp as u8;
+    let out: Vec<u8> = x
+        .iter()
+        .map(|&v| ((v / scale).round_ties_even() + izp).clamp(0.0, 255.0) as u8)
+        .collect();
+    Ok((
+        ArrayD::from_shape_vec(x.raw_dim(), out).map_err(|_| Refusal::EmptyReduction)?,
+        scale,
+        zp_u8,
+    ))
+}
+
+fn zp_vec(zp: Option<Vec<i32>>, len: usize, what: &'static str) -> Result<Vec<i32>, Refusal> {
+    match zp {
+        None => Ok(vec![0; len]),
+        Some(z) if z.len() == 1 => Ok(vec![z[0]; len]),
+        Some(z) if z.len() == len => Ok(z),
+        Some(z) => Err(Refusal::Length {
+            what,
+            expected: len,
+            got: z.len(),
+        }),
+    }
+}
+
+/// Zero-point-corrected 2-D `u8 x i8 -> i32` integer product through
+/// `ndarray::backend::gemm_i8` (`a_u8` is `M x K` row-major, `b_i8` is `K x N`
+/// row-major, already in the machine domains). `za_eff` (length M or 1) and
+/// `zb_eff` (length N or 1) are the matching effective zero points in those
+/// machine domains.
+pub fn corrected_gemm_u8_i8(
+    a_u8: &[u8],
+    b_i8: &[i8],
+    m: usize,
+    n: usize,
+    k: usize,
+    za_eff: &[i32],
+    zb_eff: &[i32],
+) -> Vec<i32> {
+    let mut c = vec![0i32; m * n];
+    if m == 0 || n == 0 || k == 0 {
+        return c;
+    }
+    ndarray::backend::gemm_i8(a_u8, b_i8, &mut c, m, n, k);
+    let zav = if za_eff.len() == 1 {
+        vec![za_eff[0]; m]
+    } else {
+        za_eff.to_vec()
+    };
+    let zbv = if zb_eff.len() == 1 {
+        vec![zb_eff[0]; n]
+    } else {
+        zb_eff.to_vec()
+    };
+    let mut sum_a = vec![0i32; m];
+    for (i, row) in a_u8.chunks_exact(k).enumerate() {
+        sum_a[i] = row.iter().fold(0i32, |s, &v| s.wrapping_add(i32::from(v)));
+    }
+    let mut sum_b = vec![0i32; n];
+    for row in b_i8.chunks_exact(n) {
+        for (j, &v) in row.iter().enumerate() {
+            sum_b[j] = sum_b[j].wrapping_add(i32::from(v));
+        }
+    }
+    let k32 = k as i32;
+    for i in 0..m {
+        let za = zav[i];
+        for j in 0..n {
+            // Multiplicity K joins the two zero points once per dot product.
+            let zb = zbv[j];
+            let corr = k32
+                .wrapping_mul(za)
+                .wrapping_mul(zb)
+                .wrapping_sub(zb.wrapping_mul(sum_a[i]))
+                .wrapping_sub(za.wrapping_mul(sum_b[j]));
+            c[i * n + j] = c[i * n + j].wrapping_add(corr);
+        }
+    }
+    c
+}
+
+fn to_a_u8(v: i32, kind: EightBit) -> u8 {
+    match kind {
+        EightBit::U8 => v as u8,
+        EightBit::I8 => (v + 128) as u8,
+    }
+}
+
+fn to_b_i8(v: i32, kind: EightBit) -> i8 {
+    match kind {
+        EightBit::I8 => v as i8,
+        EightBit::U8 => (v - 128) as i8,
+    }
+}
+
+fn shift_z(z: i32, kind: EightBit, is_a: bool) -> i32 {
+    match (kind, is_a) {
+        (EightBit::I8, true) => z + 128,
+        (EightBit::U8, false) => z - 128,
+        _ => z,
+    }
+}
+
+/// `MatMulInteger` 2-D: `A [M, K]` and `B [K, N]` each `u8` or `i8` (given as
+/// widened i32 codes plus their code type). Returns exact wrapping i32 codes.
+#[allow(clippy::too_many_arguments)]
+pub fn matmul_integer(
+    a: &[i32],
+    a_dims: [usize; 2],
+    a_kind: EightBit,
+    b: &[i32],
+    b_dims: [usize; 2],
+    b_kind: EightBit,
+    zpa: Option<Vec<i32>>,
+    zpb: Option<Vec<i32>>,
+) -> Result<ArrayD<i32>, Refusal> {
+    check_data_len(a.len(), &a_dims, "matmul a")?;
+    check_data_len(b.len(), &b_dims, "matmul b")?;
+    if a_dims[1] != b_dims[0] {
+        return Err(Refusal::InnerDimension {
+            lhs: a_dims[1],
+            rhs: b_dims[0],
+        });
+    }
+    let (m, k, n) = (a_dims[0], a_dims[1], b_dims[1]);
+    let zpa_raw = zp_vec(zpa, m, "a_zero_point")?;
+    let zpb_raw = zp_vec(zpb, n, "b_zero_point")?;
+    let au: Vec<u8> = a.iter().map(|&v| to_a_u8(v, a_kind)).collect();
+    let za_eff: Vec<i32> = zpa_raw.iter().map(|&z| shift_z(z, a_kind, true)).collect();
+    let bi: Vec<i8> = b.iter().map(|&v| to_b_i8(v, b_kind)).collect();
+    let zb_eff: Vec<i32> = zpb_raw.iter().map(|&z| shift_z(z, b_kind, false)).collect();
+    let c = corrected_gemm_u8_i8(&au, &bi, m, n, k, &za_eff, &zb_eff);
+    ArrayD::from_shape_vec(IxDyn(&[m, n]), c).map_err(|_| Refusal::EmptyReduction)
+}
+
+/// Parameters for 2-D NCHW integer convolution (OIHW weights `[M, C/G, kH, kW]`).
+pub struct IntConvSpec {
+    pub groups: usize,
+    pub pads: [usize; 4], // top, left, bottom, right
+    pub strides: [usize; 2],
+    pub dilations: [usize; 2],
+    pub kernel: [usize; 2],
+}
+
+fn conv_dim_refusal() -> Refusal {
+    Refusal::Window {
+        extent: usize::MAX,
+        padded: 0,
+        what: "integer conv dimension overflow",
+    }
+}
+
+/// Integer NCHW convolution accumulator in `[N, M, OH, OW]` layout. Padding
+/// positions carry the input zero point `zx` (in raw code domain), so `(x - zx)`
+/// is zero outside the image, matching padded ConvInteger and QLinearConv.
+#[allow(clippy::too_many_arguments)]
+pub fn conv_integer_core(
+    x: &[i32],
+    x_dims: [usize; 4],
+    x_kind: EightBit,
+    w: &[i32],
+    w_dims: [usize; 4],
+    w_kind: EightBit,
+    zx: i32,
+    zw: &[i32],
+    spec: &IntConvSpec,
+) -> Result<(Vec<i32>, [usize; 4]), Refusal> {
+    check_data_len(x.len(), &x_dims, "conv x")?;
+    check_data_len(w.len(), &w_dims, "conv w")?;
+    let [n, c, ih, iw] = x_dims;
+    let [m, cg, kh, kw] = w_dims;
+    if spec.groups == 0
+        || cg == 0
+        || c % spec.groups != 0
+        || m % spec.groups != 0
+        || cg.checked_mul(spec.groups) != Some(c)
+    {
+        return Err(Refusal::Group {
+            group: spec.groups,
+            channels: c,
+            filters: m,
+            filter_channels: cg,
+        });
+    }
+    if zw.len() != 1 && zw.len() != m {
+        return Err(Refusal::Length {
+            what: "w zero point",
+            expected: m,
+            got: zw.len(),
+        });
+    }
+    let (sh, sw) = (spec.strides[0], spec.strides[1]);
+    let (dh, dw) = (spec.dilations[0], spec.dilations[1]);
+    if sh == 0
+        || sw == 0
+        || dh == 0
+        || dw == 0
+        || spec.kernel[0] != kh
+        || spec.kernel[1] != kw
+        || kh == 0
+        || kw == 0
+    {
+        return Err(Refusal::ZeroParameter("conv stride/dilation/kernel"));
+    }
+    let eff_h = dh
+        .checked_mul(kh - 1)
+        .and_then(|v| v.checked_add(1))
+        .ok_or_else(conv_dim_refusal)?;
+    let eff_w = dw
+        .checked_mul(kw - 1)
+        .and_then(|v| v.checked_add(1))
+        .ok_or_else(conv_dim_refusal)?;
+    let padded_h = ih
+        .checked_add(spec.pads[0])
+        .and_then(|v| v.checked_add(spec.pads[2]))
+        .ok_or_else(conv_dim_refusal)?;
+    let padded_w = iw
+        .checked_add(spec.pads[1])
+        .and_then(|v| v.checked_add(spec.pads[3]))
+        .ok_or_else(conv_dim_refusal)?;
+    if padded_h < eff_h || padded_w < eff_w {
+        return Err(Refusal::Window {
+            extent: eff_h.max(eff_w),
+            padded: padded_h.min(padded_w),
+            what: "integer conv kernel exceeds padded input",
+        });
+    }
+    let oh = ((padded_h - eff_h) / sh)
+        .checked_add(1)
+        .ok_or_else(conv_dim_refusal)?;
+    let ow = ((padded_w - eff_w) / sw)
+        .checked_add(1)
+        .ok_or_else(conv_dim_refusal)?;
+    let rows = n
+        .checked_mul(oh)
+        .and_then(|v| v.checked_mul(ow))
+        .ok_or_else(conv_dim_refusal)?;
+    let kp = cg
+        .checked_mul(kh)
+        .and_then(|v| v.checked_mul(kw))
+        .ok_or_else(conv_dim_refusal)?;
+    let rows_kp = rows.checked_mul(kp).ok_or_else(conv_dim_refusal)?;
+    let mg = m / spec.groups;
+    let out_len = n
+        .checked_mul(m)
+        .and_then(|v| v.checked_mul(oh))
+        .and_then(|v| v.checked_mul(ow))
+        .ok_or_else(conv_dim_refusal)?;
+    let mut out = vec![0i32; out_len];
+    let za_eff = shift_z(zx, x_kind, true);
+    let za_vec = vec![za_eff; rows];
+    for g in 0..spec.groups {
+        let mut raw_patch = vec![0i32; rows_kp];
+        for r in 0..rows {
+            let ni = r / (oh * ow);
+            let rem = r % (oh * ow);
+            let oy = rem / ow;
+            let ox = rem % ow;
+            for kcol in 0..kp {
+                let ci = kcol / (kh * kw);
+                let kk = kcol % (kh * kw);
+                let ky = kk / kw;
+                let kx = kk % kw;
+                let ch = g * cg + ci;
+                let hy = (oy * sh) as i64 + (ky * dh) as i64 - spec.pads[0] as i64;
+                let wx = (ox * sw) as i64 + (kx * dw) as i64 - spec.pads[1] as i64;
+                raw_patch[r * kp + kcol] =
+                    if (0..ih as i64).contains(&hy) && (0..iw as i64).contains(&wx) {
+                        x[((ni * c + ch) * ih + hy as usize) * iw + wx as usize]
+                    } else {
+                        zx
+                    };
+            }
+        }
+        let au: Vec<u8> = raw_patch.iter().map(|&v| to_a_u8(v, x_kind)).collect();
+        // B for gemm_i8 is K x N row-major: columns are output channels m_local.
+        let bi_len = kp.checked_mul(mg).ok_or_else(conv_dim_refusal)?;
+        let mut bi = vec![0i8; bi_len];
+        for mloc in 0..mg {
+            let mch = g * mg + mloc;
+            for kcol in 0..kp {
+                bi[kcol * mg + mloc] = to_b_i8(w[mch * kp + kcol], w_kind);
+            }
+        }
+        let zb_eff: Vec<i32> = (0..mg)
+            .map(|mloc| {
+                shift_z(
+                    zw[if zw.len() == 1 { 0 } else { g * mg + mloc }],
+                    w_kind,
+                    false,
+                )
+            })
+            .collect();
+        let cg_mat = corrected_gemm_u8_i8(&au, &bi, rows, mg, kp, &za_vec, &zb_eff);
+        for r in 0..rows {
+            let ni = r / (oh * ow);
+            let rem = r % (oh * ow);
+            let oy = rem / ow;
+            let ox = rem % ow;
+            for mloc in 0..mg {
+                let mch = g * mg + mloc;
+                let dst = ((ni * m + mch) * oh + oy) * ow + ox;
+                out[dst] = cg_mat[r * mg + mloc];
+            }
+        }
+    }
+    Ok((out, [n, m, oh, ow]))
+}
+
+/// `QLinearMatMul` (scalar scales and zero points, 2-D matrices).
+#[allow(clippy::too_many_arguments)]
+pub fn qlinear_matmul(
+    a: &[i32],
+    a_dims: [usize; 2],
+    b: &[i32],
+    b_dims: [usize; 2],
+    a_kind: EightBit,
+    b_kind: EightBit,
+    sa: f32,
+    zpa: i32,
+    sb: f32,
+    zpb: i32,
+    sy: f32,
+    zpy: i32,
+    out_kind: EightBit,
+) -> Result<Codes, Refusal> {
+    for (s, name) in [(sa, "a_scale"), (sb, "b_scale"), (sy, "y_scale")] {
+        if !s.is_finite() || s <= 0.0 {
+            return Err(Refusal::ZeroParameter(name));
+        }
+    }
+    let mm = matmul_integer(
+        a,
+        a_dims,
+        a_kind,
+        b,
+        b_dims,
+        b_kind,
+        Some(vec![zpa]),
+        Some(vec![zpb]),
+    )?;
+    let prod = sa * sb;
+    let mult = prod / sy;
+    if !prod.is_finite() || prod <= 0.0 || !mult.is_finite() || mult <= 0.0 {
+        return Err(Refusal::ZeroParameter(
+            "requant scale product or multiplier",
+        ));
+    }
+    let (lo, hi) = out_kind.bounds();
+    let q: Vec<i32> = mm
+        .iter()
+        .map(|&v| (((v as f32) * mult).round_ties_even() + zpy as f32).clamp(lo, hi) as i32)
+        .collect();
+    let arr = ArrayD::from_shape_vec(IxDyn(&[a_dims[0], b_dims[1]]), q)
+        .map_err(|_| Refusal::EmptyReduction)?;
+    Ok(codes_to_output(arr, out_kind))
+}
+
+/// `QLinearConv` requantization from the integer accumulator and optional i32
+/// bias. Bias (at scale `xs * ws`) is added to the integer accumulator BEFORE
+/// multiplying by `(xs * ws) / ys`, then rounded ties-to-even, then `+ y_zp`.
+#[allow(clippy::too_many_arguments)]
+pub fn qlinear_conv_requant(
+    acc: &[i32],
+    out_dims: [usize; 4],
+    bias: Option<&[i32]>,
+    xs: f32,
+    ws: &[f32], // scalar (len 1) or per output channel (len M)
+    yk: EightBit,
+    zpy: i32,
+    ys: f32,
+) -> Result<Codes, Refusal> {
+    check_data_len(acc.len(), &out_dims, "conv accumulator")?;
+    let m = out_dims[1];
+    if let Some(b) = bias {
+        if b.len() != m {
+            return Err(Refusal::Length {
+                what: "QLinearConv bias",
+                expected: m,
+                got: b.len(),
+            });
+        }
+    }
+    if ws.len() != 1 && ws.len() != m {
+        return Err(Refusal::Length {
+            what: "w_scale",
+            expected: m,
+            got: ws.len(),
+        });
+    }
+    if ws.iter().any(|s| !s.is_finite() || *s <= 0.0)
+        || !xs.is_finite()
+        || xs <= 0.0
+        || !ys.is_finite()
+        || ys <= 0.0
+    {
+        return Err(Refusal::ZeroParameter("scale"));
+    }
+    let mut mults = Vec::with_capacity(ws.len());
+    for &w_s in ws {
+        let prod = xs * w_s;
+        let m = prod / ys;
+        if !prod.is_finite() || prod <= 0.0 || !m.is_finite() || m <= 0.0 {
+            return Err(Refusal::ZeroParameter(
+                "requant scale product or multiplier",
+            ));
+        }
+        mults.push(m);
+    }
+    let (lo, hi) = yk.bounds();
+    let spatial = (out_dims[2] * out_dims[3]).max(1);
+    let mut out = Vec::with_capacity(acc.len());
+    for (i, &a) in acc.iter().enumerate() {
+        let ch = (i / spatial) % m;
+        let mut sum = a;
+        if let Some(b) = bias {
+            sum = sum.wrapping_add(b[ch]);
+        }
+        let mult = if ws.len() == 1 { mults[0] } else { mults[ch] };
+        let q = ((sum as f32) * mult).round_ties_even() + zpy as f32;
+        out.push(q.clamp(lo, hi) as i32);
+    }
+    Ok(codes_to_output(
+        ArrayD::from_shape_vec(IxDyn(&out_dims), out).map_err(|_| Refusal::EmptyReduction)?,
+        yk,
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ndarray::array;
+
+    fn ref_mm(
+        a: &[i32],
+        za: &[i32],
+        b: &[i32],
+        zb: &[i32],
+        m: usize,
+        k: usize,
+        n: usize,
+    ) -> Vec<i32> {
+        let mut out = vec![0i32; m * n];
+        for i in 0..m {
+            for j in 0..n {
+                let mut s: i32 = 0;
+                for t in 0..k {
+                    s = s.wrapping_add(
+                        (a[i * k + t].wrapping_sub(za[i]))
+                            .wrapping_mul(b[t * n + j].wrapping_sub(zb[j])),
+                    );
+                }
+                out[i * n + j] = s;
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn corrected_gemm_is_exact_for_all_four_signedness_pairs_and_per_row_col_zp() {
+        for ak in [EightBit::U8, EightBit::I8] {
+            for bk in [EightBit::U8, EightBit::I8] {
+                let (m, k, n) = (17usize, 70usize, 19usize); // above AMX/VNNI tile heights too
+                let ar: Vec<i32> = (0..m * k)
+                    .map(|i| {
+                        let v = ((i * 37) % 250) as i32;
+                        if ak == EightBit::U8 {
+                            v
+                        } else {
+                            v - 125
+                        }
+                    })
+                    .collect();
+                let br: Vec<i32> = (0..k * n)
+                    .map(|i| {
+                        let v = ((i * 53) % 240) as i32;
+                        if bk == EightBit::U8 {
+                            v
+                        } else {
+                            v - 120
+                        }
+                    })
+                    .collect();
+                let za: Vec<i32> = (0..m).map(|i| 10 - i as i32).collect();
+                let zb: Vec<i32> = (0..n).map(|j| -4 + j as i32).collect();
+                let y = matmul_integer(
+                    &ar,
+                    [m, k],
+                    ak,
+                    &br,
+                    [k, n],
+                    bk,
+                    Some(za.clone()),
+                    Some(zb.clone()),
+                )
+                .unwrap();
+                let got: Vec<i32> = y.iter().copied().collect();
+                assert_eq!(got, ref_mm(&ar, &za, &br, &zb, m, k, n), "{ak:?} {bk:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn gemm_i8_b_layout_is_k_by_n_row_major() {
+        // Non-symmetric 2x3 times 3x2: catches a transposed B interpretation.
+        let a = [1u8, 2, 3, 4, 5, 6];
+        let b = [7i8, 8, 9, 10, 11, 12]; // rows k=0..3, cols n=0..2
+        let c = corrected_gemm_u8_i8(&a, &b, 2, 2, 3, &[0], &[0]);
+        assert_eq!(c, vec![58, 64, 139, 154]);
+    }
+
+    #[test]
+    fn matmul_wraps_i32_overflow_modulo_2_32() {
+        let (m, k, n) = (1, 70000, 1);
+        let a = vec![255i32; k];
+        let b = vec![255i32; n * k];
+        let y = matmul_integer(
+            &a,
+            [m, k],
+            EightBit::U8,
+            &b,
+            [k, n],
+            EightBit::U8,
+            None,
+            None,
+        )
+        .unwrap();
+        let want = (k as i32).wrapping_mul(255).wrapping_mul(255);
+        assert_eq!(y[[0, 0]], want);
+    }
+
+    #[test]
+    fn quantize_rounds_ties_even_saturates_and_handles_nonuniform_axis_scale() {
+        let x = array![[0.5f32, 1.5, 2.5, 100.0], [-0.5, -1.5, -2.5, -100.0]].into_dyn();
+        let s = array![0.5f32, 1.0].into_dyn();
+        let z = Some(vec![10, -3]);
+        let y = quantize_linear(x.view(), s.view(), z, 0, 0, EightBit::I8).unwrap();
+        // axis 0: row 0 scale 0.5, zp 10; row 1 scale 1.0, zp -3.
+        assert_eq!(
+            y.iter().copied().collect::<Vec<_>>(),
+            vec![11, 13, 15, 127, -3, -5, -5, -103]
+        );
+        let xt = array![-10.0f32, 0.5, 1.5, 2.5, 300.0].into_dyn();
+        let st = array![1.0f32].into_dyn();
+        let yu = quantize_linear(xt.view(), st.view(), None, -1, 0, EightBit::U8).unwrap();
+        assert_eq!(
+            yu.iter().copied().collect::<Vec<_>>(),
+            vec![0, 0, 2, 2, 255]
+        );
+    }
+
+    #[test]
+    fn block_scale_maps_blocks_and_dynamic_quantize_matches_ort_examples() {
+        let x = array![[1.0f32, 3.0, 5.0, 7.0]].into_dyn();
+        let s = array![[0.5f32, 1.0]].into_dyn();
+        let y = quantize_linear(x.view(), s.view(), None, 1, 2, EightBit::U8).unwrap();
+        assert_eq!(y.iter().copied().collect::<Vec<_>>(), vec![2, 6, 5, 7]);
+
+        let zeros = array![0.0f32, 0.0].into_dyn();
+        let (yu, ys, yz) = dynamic_quantize_linear(zeros.view()).unwrap();
+        assert_eq!(ys, 1.0);
+        assert_eq!(yz, 0);
+        assert!(yu.iter().all(|&v| v == 0));
+
+        // ORT 1.32: [0, -1, 2, 1] -> y [85, 0, 255, 170], zp 85, scale 3/255.
+        let mixed = array![0.0f32, -1.0, 2.0, 1.0].into_dyn();
+        let (ym, sm, zm) = dynamic_quantize_linear(mixed.view()).unwrap();
+        assert_eq!(
+            ym.iter().copied().collect::<Vec<_>>(),
+            vec![85, 0, 255, 170]
+        );
+        assert_eq!(zm, 85);
+        assert_eq!(sm, 3.0f32 / 255.0);
+
+        // ORT 1.32: all negative [-2, -1] -> y [0, 128], zp 255.
+        let neg = array![-2.0f32, -1.0].into_dyn();
+        let (yn, _, zn) = dynamic_quantize_linear(neg.view()).unwrap();
+        assert_eq!(yn.iter().copied().collect::<Vec<_>>(), vec![0, 128]);
+        assert_eq!(zn, 255);
+    }
+
+    #[test]
+    fn dequantize_scalar_axis_and_int32_zero_point() {
+        let y = dequantize_linear(&[10, 20], &[2], &[0.5], &[], Some(vec![5]), 1).unwrap();
+        assert_eq!(y.iter().copied().collect::<Vec<_>>(), vec![2.5, 7.5]);
+        let xa = [1i32, 2, 3, 4];
+        let ya = dequantize_linear(&xa, &[2, 2], &[0.5, 2.0], &[2], Some(vec![1, 0]), 1).unwrap();
+        assert_eq!(
+            ya.iter().copied().collect::<Vec<_>>(),
+            vec![0.0, 4.0, 1.0, 8.0]
+        );
+    }
+
+    #[test]
+    fn integer_conv_matches_plain_reference_with_groups_and_pads() {
+        // 1 x 2 x 4 x 4 input, 4 output channels, 2 groups, asymmetric pads, stride 2.
+        let xr: Vec<i32> = (0..32).map(|v| v - 5).collect();
+        let wr: Vec<i32> = (0..16).map(|v| v % 5).collect(); // valid u8 codes 0..5
+        let dims = [1usize, 2, 4, 4];
+        let wd = [4usize, 1, 2, 2];
+        let spec = IntConvSpec {
+            groups: 2,
+            pads: [1, 0, 0, 1],
+            strides: [2, 1],
+            dilations: [1, 1],
+            kernel: [2, 2],
+        };
+        let zx = 3;
+        let zw = vec![0, 1, 2, 3];
+        let (acc, od) = conv_integer_core(
+            &xr,
+            dims,
+            EightBit::I8,
+            &wr,
+            wd,
+            EightBit::U8,
+            zx,
+            &zw,
+            &spec,
+        )
+        .unwrap();
+        // padded 4+1=5 high, 4+1=5 wide; eff 2 -> oh = (5-2)/2+1 = 2, ow = (5-2)/1+1 = 4.
+        assert_eq!(od, [1, 4, 2, 4]);
+        let (oh, ow) = (od[2], od[3]);
+        for m in 0..4usize {
+            for oy in 0..oh {
+                for ox in 0..ow {
+                    let mut want = 0i32;
+                    let g = m / 2;
+                    for ky in 0..2usize {
+                        for kx in 0..2usize {
+                            let ch = g; // C/G = 1, so channel inside group is 0
+                            let hy = (oy * 2 + ky) as i64 - 1;
+                            let wx = ox as i64 + kx as i64;
+                            let xval = if (0..4).contains(&hy) && (0..4).contains(&wx) {
+                                xr[((ch) * 4 + hy as usize) * 4 + wx as usize]
+                            } else {
+                                zx
+                            };
+                            let wval = wr[m * 4 + ky * 2 + kx] - zw[m];
+                            want = want.wrapping_add((xval - zx).wrapping_mul(wval));
+                        }
+                    }
+                    let got = acc[((m) * oh + oy) * ow + ox];
+                    assert_eq!(got, want, "m={m} oy={oy} ox={ox}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn review_axis_rank_zero_and_dequant_widening() {
+        assert!(matches!(
+            axis_index(0, 0),
+            Err(Refusal::AxisOutOfRange { .. })
+        ));
+        assert!(matches!(
+            axis_index(-1, 0),
+            Err(Refusal::AxisOutOfRange { .. })
+        ));
+        let x0 = ArrayD::from_shape_vec(IxDyn(&[]), vec![2.0f32]).unwrap();
+        let s1 = ArrayD::from_shape_vec(IxDyn(&[]), vec![0.5f32]).unwrap();
+        // Scalar per-tensor quantization with 0-d scale still succeeds on 0-d x.
+        let q = quantize_linear(x0.view(), s1.view(), None, 1, 0, EightBit::U8).unwrap();
+        assert_eq!(q.iter().next().copied(), Some(4));
+        // Block quantization or non-scalar scale on rank-0 x must refuse, not panic.
+        let s_block = ArrayD::from_shape_vec(IxDyn(&[1]), vec![0.5f32]).unwrap();
+        assert!(matches!(
+            quantize_linear(x0.view(), s_block.view(), None, 0, 1, EightBit::U8),
+            Err(Refusal::AxisOutOfRange { .. })
+        ));
+        assert!(matches!(
+            dequantize_linear(&[2], &[], &[], &[0], None, 0),
+            Err(Refusal::AxisOutOfRange { .. })
+        ));
+        // i32::MIN - 1 must not wrap positive.
+        let d = dequantize_linear(&[i32::MIN], &[1], &[1.0], &[], Some(vec![1]), 1).unwrap();
+        let dv = *d.iter().next().unwrap();
+        assert!(dv < 0.0 && (dv + 2_147_483_648.0).abs() < 512.0, "{dv}");
+    }
+
+    #[test]
+    fn review_conv_overflow_and_qlinear_scale_product_refused() {
+        let x = [10i32; 5];
+        let w = [1i32; 5];
+        let mk = |d: [usize; 2], pads: [usize; 4]| IntConvSpec {
+            groups: 1,
+            pads,
+            strides: [1, 1],
+            dilations: d,
+            kernel: [5, 1],
+        };
+        assert!(conv_integer_core(
+            &x[..1],
+            [1, 1, 1, 1],
+            EightBit::U8,
+            &w,
+            [1, 1, 5, 1],
+            EightBit::U8,
+            0,
+            &[0],
+            &mk([1, 1], [0; 4])
+        )
+        .is_err());
+        assert!(matches!(
+            conv_integer_core(
+                &x[..1],
+                [1, 1, 1, 1],
+                EightBit::U8,
+                &w,
+                [1, 1, 5, 1],
+                EightBit::U8,
+                0,
+                &[0],
+                &mk([1usize << 62, 1], [0; 4])
+            ),
+            Err(Refusal::Window { .. })
+        ));
+        assert!(conv_integer_core(
+            &x[..1],
+            [1, 1, 1, 1],
+            EightBit::U8,
+            &w,
+            [1, 1, 5, 1],
+            EightBit::U8,
+            0,
+            &[0],
+            &mk([1, 1], [usize::MAX, 0, 1, 0])
+        )
+        .is_err());
+        assert!(qlinear_matmul(
+            &[1],
+            [1, 1],
+            &[1],
+            [1, 1],
+            EightBit::U8,
+            EightBit::U8,
+            1e20,
+            0,
+            1e20,
+            0,
+            1e38,
+            7,
+            EightBit::U8
+        )
+        .is_err());
+        assert!(qlinear_matmul(
+            &[0],
+            [1, 1],
+            &[1],
+            [1, 1],
+            EightBit::U8,
+            EightBit::U8,
+            1e20,
+            0,
+            1e20,
+            0,
+            1e38,
+            7,
+            EightBit::U8
+        )
+        .is_err());
+        assert!(qlinear_conv_requant(
+            &[1],
+            [1, 1, 1, 1],
+            None,
+            1e20,
+            &[1e20],
+            EightBit::U8,
+            7,
+            1e38
+        )
+        .is_err());
+        // Finite multiplier with zero accumulator yields y_zero_point (7), never NaN-cast 0.
+        let ok = qlinear_conv_requant(&[0], [1, 1, 1, 1], None, 1.0, &[1.0], EightBit::U8, 7, 1.0)
+            .unwrap();
+        match ok {
+            Codes::U8(a) => assert_eq!(a.iter().next().copied(), Some(7)),
+            Codes::I8(_) => panic!("expected u8"),
+        }
+    }
+
+    #[test]
+    fn review_qlinear_big_acc_documents_ort_f32_convention() {
+        // Matches ORT 1.32 native QLinearMatMul (measured 64: f32 acc conversion + f32 multiplier).
+        let mut a = vec![255i32; 262];
+        a[260] = 7;
+        a[261] = 4;
+        let mut b = vec![255i32; 262];
+        b[260] = 255;
+        b[261] = 1;
+        let y = qlinear_matmul(
+            &a,
+            [1, 262],
+            &b,
+            [262, 1],
+            EightBit::U8,
+            EightBit::U8,
+            1.0,
+            0,
+            2.0f32.powi(-18),
+            0,
+            1.0,
+            0,
+            EightBit::U8,
+        )
+        .unwrap();
+        match y {
+            Codes::U8(arr) => assert_eq!(arr.iter().next().copied(), Some(64)),
+            Codes::I8(_) => panic!("expected u8"),
+        }
+    }
+}
