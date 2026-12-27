@@ -315,8 +315,10 @@ fn compute(
             } else {
                 v
             };
-            // Arithmetic has one NaN, the positive quiet one.
-            float(if v.is_nan() { f64::NAN.abs() } else { v })
+            // A quotient or remainder has one NaN, the positive quiet one. A
+            // sum, difference or product keeps the one the hardware gives.
+            let one_nan = matches!(op, '/' | '%') && v.is_nan();
+            float(if one_nan { f64::NAN.abs() } else { v })
         }
         _ => return Err(format!("naive oracle: unsupported arithmetic on {t:?}")),
     };
@@ -824,6 +826,62 @@ mod tests {
         let want: Vec<_> = want.collect();
         assert_eq!(s["q"], rel(&slices(&want)));
     }
+
+    /// Each operation on floats against XLOG's own evaluator, bit for bit, in
+    /// both widths. Two NaN operands are left out: Rust does not say which of
+    /// them a sum keeps.
+    #[test]
+    fn computed_floats_are_those_of_the_evaluator() {
+        use xlog_logic::{evaluate_arithmetic_expression, ArithmeticValue};
+        type Make = fn(Box<ArithExpr>, Box<ArithExpr>) -> ArithExpr;
+        let ops: [Make; 5] = [
+            ArithExpr::Add,
+            ArithExpr::Sub,
+            ArithExpr::Mul,
+            ArithExpr::Div,
+            ArithExpr::Mod,
+        ];
+        let nan = f64::NAN.abs();
+        let pool = [
+            nan,
+            -nan,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            -0.0,
+            0.0,
+            1.5,
+            -2.5,
+        ];
+        let var = |v: &str| Box::new(ArithExpr::Variable(v.to_string()));
+        let mut kept_negative = 0;
+        for (at, make) in ops.iter().enumerate() {
+            let e = make(var("X"), var("Y"));
+            for x in pool {
+                for y in pool.into_iter().filter(|y| !(x.is_nan() && y.is_nan())) {
+                    for t in [ScalarType::F32, ScalarType::F64] {
+                        let known = [("X", float(x), t), ("Y", float(y), t)];
+                        let single = t == ScalarType::F32;
+                        let value = |v: f64| match single {
+                            true => ArithmeticValue::F32(v as f32),
+                            false => ArithmeticValue::F64(v),
+                        };
+                        let named = [("X", x), ("Y", y)].map(|(n, v)| (n.to_string(), value(v)));
+                        let want = evaluate_arithmetic_expression(&e, &named.into()).unwrap();
+                        let want = match want {
+                            ArithmeticValue::F32(v) => f64::from(v),
+                            ArithmeticValue::F64(v) => v,
+                            other => panic!("{other:?}"),
+                        };
+                        let got = compute(&e, &known).unwrap();
+                        assert_eq!(got, (float(want), t), "{x:?} {y:?}, operation {at}");
+                        kept_negative += u32::from(want.is_nan() && want.is_sign_negative());
+                    }
+                }
+            }
+        }
+        assert!(kept_negative > 0, "no operation gave a negative NaN");
+    }
+
     #[test]
     fn expressions_keep_one_type() {
         let var = |v: &str| Box::new(ArithExpr::Variable(v.to_string()));
