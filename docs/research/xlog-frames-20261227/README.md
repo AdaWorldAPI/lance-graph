@@ -24,6 +24,61 @@ real storms, reconstruction, transfer or forecasting. The failed forecasting cri
 So the observer's movement is a cheap transformation **only while membership stays fixed**. When the ring itself moves,
 it is a change of population and has to be paid for in cells.
 
+**A witness for each "no":**
+
+| does not commute | witness |
+|---|---|
+| ring membership with block sums | two rows of cells with equal moments up to order k and different ring sums, built for every k from 0 to 6 (`members.py`) |
+| moving centre with unit bearings | 200 centres need 400 numbers (`modes.py`) |
+| recentring with reading "lopsided" | a shifted round vortex and a lopsided one give the same m = 1 reading, 0.1000 (`modes.py`) |
+| retraction with a sum alone | contributions +1 and −1 give 0, as does an empty ring; wrong in 166 to 215 of about 1,450 changes (`track`) |
+| retraction with a minimum | values 1 and 2: removing the 1 needs the 2, which the minimum does not hold |
+| order of events with clipping or emptying | shuffling the inputs changes the end in 74 % and 80 % of cases (`release.py`) |
+
+## N1: real lows, blocks plus edge cells against the direct reading
+
+This run follows the frozen protocol NF-CR-001 (EXO-656). Expectations: [EXPECT-N1.md](EXPECT-N1.md), commit
+`34d2f6dbe8b4bdda4f3e648d38d03b274df6e505`. 771 lows in 31 ERA5 states of January 2012, 1.5 degrees. Nothing was scored.
+**F1 to F10 on this page were run before I read the protocol and stay exploratory.**
+
+**N1 is not passed as frozen.** Neither half holds for every quantity.
+
+**1. Exactness: the 1e-12 limit is missed.** Relative to the value itself, the largest error is 2e-10.
+
+| | values | off by more than 1e-12 of the value | off by more than 1e-12 of the summed magnitudes |
+|---|---|---|---|
+| first wind moments | 6,168 | 14 | 0 |
+| first and second moments | 15,420 | 101 | 0 |
+| pressure modes 0 to 3 | 12,336 | 2,068 | 14 |
+
+The misses are rounding on sums that largely cancel: none of the missed values exceeds a quarter of its summed
+magnitudes. In exact arithmetic the two readings are the same. The second column of errors is my own later yardstick, not the frozen one. The
+modes are worst because they subtract large numbers taken about the Earth's centre. Sums about each block's own centre
+should lose less; not tried.
+
+**2. Values read,** mean per ring:
+
+| ring | cells | first wind moments: direct / blocks and cells | first and second | pressure modes 0 to 3 |
+|---|---|---|---|---|
+| disc 600 km | 69 | 138 / 89 (36 % saved) | 138 / 125 (10 %) | 69 / 69 (0 %) |
+| disc 1,300 km | 323 | 645 / 247 (62 %) | 645 / 425 (34 %) | 323 / 257 (20 %) |
+| 375 to 625 km | 45 | 90 / 84 (7 %) | 90 / 90 (0 %) | 45 / 45 (0 %) |
+| 625 to 875 km | 75 | 149 / 136 (9 %) | 149 / 149 (0 %) | 75 / 75 (0 %) |
+
+**Consequence (stop condition 1):** at 1.5 degrees, read the cells for second moments and modes on 250 km rings. Blocks
+remain worthwhile for discs and first moments. Building the block sums reads the whole globe once per state, 58,080 wind
+values, so even the best case (398 saved per reading) needs about 150 readings of one state to pay.
+
+**On a 0.25 degree grid** (geometry only, 24 centres) all sizes save: discs 59 to 92 %, rings 62 % for first moments,
+32 % for second moments, 17 % for modes.
+
+**My expectations:** wrong on exactness (I expected a pass), on second moments for the large disc (34 %, expected under
+15 %), on the small disc (10 %, expected none) and on 0.25 degree rings for second moments and modes (expected over
+half). Right on first moments, on the 1.5 degree rings, and that N1 fails for second moments and modes.
+
+**N1w, the smallest missing information,** is the cells a ring's edge cuts. Shortest witness, order 0: a block with
+values (1, 0) and one with (0, 1) hold the same total; a ring taking in only the first cell reads 1 and 0.
+
 ## Deformation modes about any centre (F1, F2)
 
 Mode m is the part that goes around m times: 1 = lopsided, 2 = oval, 3 = three-cornered. For every centre on the
@@ -79,8 +134,9 @@ Cells or blocks read for one exact ring sum on a flat 256 × 256 grid, 40 random
 
 - **Steps below the ring width:** carry the difference. **Steps of the ring width or more:** reading the ring again is
   cheaper for thin rings, block sums for discs and wide rings.
-- **On a coarse grid little is saved.** The weather session's storm frame moves 187 km between two states (median), a bit
-  more than one 1.5° cell. A two-cell ring at 4 to 6 cells then saves 37 %.
+- **Carrying the difference needs an unchanged field.** It serves several observers or centres of one state. It does not
+  serve a storm followed from one weather state to the next: there every value changes. An earlier version of this file
+  claimed a saving of 37 % for that case. That was wrong.
 - I had expected block sums to help thin rings hardly at all. From about 16 cells radius on they halve the work.
 
 ## Tracks (F7, F10)
@@ -143,6 +199,7 @@ These are one-tank toys with whole numbers. Leakage over time, several coupled s
 
 ```sh
 python3 modes.py; python3 members.py; python3 release.py        # NumPy; about 20 seconds
+python3 n1.py                         # also numcodecs; fetches one month of ERA5 once, then about 20 seconds
 (cd ../xlog-dr3-20261227/probes/observe && cargo run --release -- track)
 ```
 
