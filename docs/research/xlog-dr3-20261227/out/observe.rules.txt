@@ -1,0 +1,86 @@
+--- self-join, counted: w read as Number
+pred old_s(u32, u32, u32).
+pred new_s(u32, u32, u32).
+pred plus_s(u32, u32, u32).
+pred minus_s(u32, u32, u32).
+t0plus(V, count(F)) :- plus_s(F, 0, A), old_s(G, A, V).
+t0minus(V, count(F)) :- minus_s(F, 0, A), old_s(G, A, V).
+t1plus(V, count(F)) :- plus_s(G, A, V), new_s(F, 0, A).
+t1minus(V, count(F)) :- minus_s(G, A, V), new_s(F, 0, A).
+
+--- hop chain, 3 hops: w1 read as Number
+pred plus_s(u32, u32, u32).
+pred minus_s(u32, u32, u32).
+t0plus(V, count(F)) :- plus_s(F, 0, V).
+t0minus(V, count(F)) :- minus_s(F, 0, V).
+
+--- hop chain, 3 hops: w2 read as Number
+pred new_w1(u32, u32).
+pred plus_w1(u32, u32).
+pred minus_w1(u32, u32).
+pred old_s(u32, u32, u32).
+pred plus_s(u32, u32, u32).
+pred minus_s(u32, u32, u32).
+t0plus(V, sum(C)) :- plus_w1(U, C), old_s(F, U, V).
+t0minus(V, sum(C)) :- minus_w1(U, C), old_s(F, U, V).
+t1plus(V, sum(C)) :- plus_s(F, U, V), new_w1(U, C).
+t1minus(V, sum(C)) :- minus_s(F, U, V), new_w1(U, C).
+
+--- hop chain, 3 hops: w3 read as Number
+pred new_w2(u32, u32).
+pred plus_w2(u32, u32).
+pred minus_w2(u32, u32).
+pred old_s(u32, u32, u32).
+pred plus_s(u32, u32, u32).
+pred minus_s(u32, u32, u32).
+t0plus(V, sum(C)) :- plus_w2(U, C), old_s(F, U, V).
+t0minus(V, sum(C)) :- minus_w2(U, C), old_s(F, U, V).
+t1plus(V, sum(C)) :- plus_s(F, U, V), new_w2(U, C).
+t1minus(V, sum(C)) :- minus_s(F, U, V), new_w2(U, C).
+
+--- self-join as a set: p read as Present
+pred old_s(u32, u32, u32).
+pred new_s(u32, u32, u32).
+pred plus_s(u32, u32, u32).
+pred minus_s(u32, u32, u32).
+t0plus(A, count(F)) :- plus_s(F, 0, A), old_s(G, A, 0).
+t0minus(A, count(F)) :- minus_s(F, 0, A), old_s(G, A, 0).
+t1plus(A, count(F)) :- plus_s(G, A, 0), new_s(F, 0, A).
+t1minus(A, count(F)) :- minus_s(G, A, 0), new_s(F, 0, A).
+
+--- dedup, then count: e read as Present
+pred plus_s(u32, u32, u32).
+pred minus_s(u32, u32, u32).
+t0plus(U, V, count(F)) :- plus_s(F, U, V).
+t0minus(U, V, count(F)) :- minus_s(F, U, V).
+
+--- dedup, then count: d read as Number
+pred plus_e(u32, u32).
+pred minus_e(u32, u32).
+t0plus(U, count(U)) :- plus_e(U, V).
+t0minus(U, count(U)) :- minus_e(U, V).
+
+--- negation of a changing set: g read as Present
+pred plus_s(u32, u32, u32).
+pred minus_s(u32, u32, u32).
+t0plus(U, count(F)) :- plus_s(F, 0, U).
+t0minus(U, count(F)) :- minus_s(F, 0, U).
+
+--- negation of a changing set: n read as Present
+pred new_s(u32, u32, u32).
+pred plus_s(u32, u32, u32).
+pred minus_s(u32, u32, u32).
+pred old_g(u32).
+pred plus_g(u32).
+pred minus_g(u32).
+t0plus(U, V, count(F)) :- plus_s(F, U, V), not old_g(U).
+t0minus(U, V, count(F)) :- minus_s(F, U, V), not old_g(U).
+t1plus(U, V, count(F)) :- plus_g(U), new_s(F, U, V).
+t1minus(U, V, count(F)) :- minus_g(U), new_s(F, U, V).
+
+--- min: m read as Least
+pred plus_s(u32, u32, u32).
+pred minus_s(u32, u32, u32).
+t0plus(V, F, count(F)) :- plus_s(F, U, V).
+t0minus(V, F, count(F)) :- minus_s(F, U, V).
+

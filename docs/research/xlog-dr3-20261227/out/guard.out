@@ -1,0 +1,13 @@
+consumer (20000 changes each)               chg%   hit%   MISS as set    old cut-hit cutMISS
+reach from 0                                27.4   45.6      0      0      0    45.6       0   final head changed 27.4
+walks, 3 hops, kept hop by hop              49.1   49.6      0   1248      0    41.9       0   final head changed 41.5
+walks, 2 hops, one rule                     33.7   34.4      0    901     66    34.4       0   final head changed 33.7
+a 2-cycle through 0                          4.8    4.9      0      0     57     4.9       0   final head changed 4.8
+files speaking for a reachable node         32.4   52.7      0      0      0    47.6       0   final head changed 22.4
+first file per reachable target             39.9   54.2      0      0      0    51.7       0   final head changed 37.7
+nodes that refer out but are unreachable    70.3   84.8      0      0      0    70.3       0   final head changed 67.8
+number of distinct edges leaving reach      84.8   84.8      0      0      0    42.8       0   final head changed 42.5
+
+real	0m23.291s
+user	0m23.159s
+sys	0m0.128s

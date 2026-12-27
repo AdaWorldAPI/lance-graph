@@ -1,0 +1,14 @@
+triangle ids   256: fold     4.0 ns | read kept    0.5 ns | upkeep     31.8 ns | view    0.3 MB, lanes  0.02 MB | keep pays above 9 r changes per s change
+triangle ids  1024: fold    15.3 ns | read kept    0.6 ns | upkeep    170.7 ns | view    4.2 MB, lanes  0.39 MB | keep pays above 12 r changes per s change
+triangle ids  4096: fold    82.8 ns | read kept    3.1 ns | upkeep    764.9 ns | view   67.1 MB, lanes  6.29 MB | keep pays above 10 r changes per s change
+triangle ids  8192: fold   151.6 ns | read kept    5.1 ns | upkeep   1501.7 ns | view  268.4 MB, lanes 25.17 MB | keep pays above 10 r changes per s change
+reach nodes   256 out 2: recompute      699 ns | round test   1.7 ns, leaves 45.3% open, 22.5% lose something | test+recompute      349 ns | lookup  0.7 ns | build index     13515 ns | pays after 19.4 questions without the round test, 39 with it
+reach nodes   256 out 4: recompute     1012 ns | round test   1.7 ns, leaves 15.4% open,  1.6% lose something | test+recompute      168 ns | lookup  0.7 ns | build index     13440 ns | pays after 13.3 questions without the round test, 80 with it
+reach nodes   256 out 8: recompute     1526 ns | round test   1.7 ns, leaves  6.4% open,  0.0% lose something | test+recompute      101 ns | lookup  0.6 ns | build index     22128 ns | pays after 14.5 questions without the round test, 220 with it
+reach nodes  4096 out 2: recompute    14360 ns | round test   2.2 ns, leaves 46.7% open, 20.5% lose something | test+recompute     7650 ns | lookup  0.7 ns | build index    646534 ns | pays after 45.0 questions without the round test, 85 with it
+reach nodes  4096 out 4: recompute    25664 ns | round test   2.1 ns, leaves 18.0% open,  2.5% lose something | test+recompute     5024 ns | lookup  0.8 ns | build index    655466 ns | pays after 25.5 questions without the round test, 130 with it
+reach nodes  4096 out 8: recompute    36967 ns | round test   2.4 ns, leaves  5.5% open,  0.0% lose something | test+recompute     2160 ns | lookup  0.6 ns | build index    811054 ns | pays after 21.9 questions without the round test, 376 with it
+
+real	0m8.758s
+user	0m8.630s
+sys	0m0.128s

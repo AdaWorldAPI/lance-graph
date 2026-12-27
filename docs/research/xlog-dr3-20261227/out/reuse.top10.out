@@ -1,0 +1,20 @@
+accepted changes 639 | touch a statement 176 | change an edge 168
+statements withdrawn 211, edges that left 205 | stated 1226, edges that came 1158 | at the end 3880 edges, 4266 statements
+only the 10 roots that reach most: [469, 356, 343, 332, 327, 308, 296, 287, 286, 280] modules
+
+10 roots, 1536 (root, accepted change) pairs that touch a statement. Kept state must be made again after:
+  any statement change (version key)              1536 = 100.0%  one in 1.0
+  any edge change                                 1467 =  95.5%  one in 1.0
+  edge change next to the root's live part         195 =  12.7%  one in 7.9
+  horizon-0 mask is hit                            155 =  10.1%  one in 9.9
+    the answer really changed                      155 =  10.1%  one in 9.9
+  horizon-1 mask is hit                            163 =  10.6%  one in 9.4
+    some one-withdrawal answer really changed      161 =  10.5%  one in 9.5
+branches x roots with a statement change: 1388 | no edge changes 5.0% | not next to the live part 81.7% | base mask missed, base table valid as it is 1.8% | exactly one relevant withdrawal, answered by lookup 0.9% | an addition matters 9.9% | two or more 0.6%
+one whole file withdrawn: no edge leaves 15.0% | misses the horizon-1 mask 70.9% | hits it once 6.7% | twice or more 7.4%
+per root: live edges 1013, horizon-0 mask 327, horizon-1 mask 500 | recompute 1219 ns, round test + recompute 417 ns per question, build table 21960 ns, build with masks (plain greedy) 14606112 ns
+table pays with: 53 questions per rebuild. Per accepted change: 52.6 with a version key, 50.3 with an edge-change key, 5.6 with the horizon-1 mask
+
+real	0m1.082s
+user	0m2.360s
+sys	0m0.036s

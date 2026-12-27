@@ -1,0 +1,14 @@
+[package]
+name = "observe"
+version = "0.0.0"
+edition = "2021"
+[workspace]
+[dependencies]
+xlog-cube = { path = "../../../../../../xlog/crates/xlog-cube" }
+xlog-logic = { path = "../../../../../../xlog/crates/xlog-logic" }
+xlog-core = { path = "../../../../../../xlog/crates/xlog-core" }
+xlog-ir = { path = "../../../../../../xlog/crates/xlog-ir" }
+[patch."https://github.com/AdaWorldAPI/lance-graph"]
+lance-graph-xlog = { path = "../../../../../crates/lance-graph-xlog" }
+lance-graph-dt64 = { path = "../../../../../crates/lance-graph-dt64" }
+lance-graph-contract = { path = "../../../../../crates/lance-graph-contract" }
