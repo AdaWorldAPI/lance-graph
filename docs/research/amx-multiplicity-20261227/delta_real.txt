@@ -1,14 +1,16 @@
 median time in us of the median of 7 runs per case; changing the lists or tiles themselves is not included in any path
+statements in the file and in the map at the end: 4266
+real map: 176 nonempty changes, 176 of them move a count of an edge, largest 70 edges; 128 roots; 3880 edges at the end (0.27 % of 1197 x 1197)
   one root | cells changed over 4 hops | cases | difference | recompute from the root | edge list, all
-    1 to 3         507       0.07       2.07      20.75 us
-    4 to 30        388       0.11       2.54      20.89 us
-    31 to 200      115       0.69       2.64      20.58 us
-    201 to 600     109       1.91       2.23      20.85 us
-    over 600         3       5.95       4.65      22.72 us
+    1 to 3         513       0.04       1.28      12.93 us
+    4 to 30        395       0.07       1.46      13.33 us
+    31 to 200      115       0.46       1.49      13.29 us
+    201 to 600     109       1.27       1.40      13.32 us
+    over 600         3       3.61       3.24      12.96 us
   sixteen roots in one pass | cells changed over 4 hops | cases | difference | edge list, all | AMX, all
-    1 to 3          75       0.18      28.24     165.62 us   (per root 0.012, 1.765, 10.351)
-    4 to 30        106       0.22      27.87     167.51 us   (per root 0.014, 1.742, 10.469)
-    31 to 200       61       0.89      27.33     169.47 us   (per root 0.056, 1.708, 10.592)
-    201 to 600     105       2.93      28.38     166.79 us   (per root 0.183, 1.774, 10.425)
-    over 600         3      10.76      29.35     162.93 us   (per root 0.672, 1.834, 10.183)
-122609280 counts compared, none wrong
+    1 to 3          75       0.09      15.95     115.55 us   (per root 0.006, 0.997, 7.222)
+    4 to 30        106       0.16      16.19     117.01 us   (per root 0.010, 1.012, 7.313)
+    31 to 200       61       0.59      16.38     117.31 us   (per root 0.037, 1.024, 7.332)
+    201 to 600     105       1.82      15.92     115.16 us   (per root 0.114, 0.995, 7.197)
+    over 600         3       7.09      15.94      97.79 us   (per root 0.443, 0.996, 6.112)
+122846400 counts compared, none wrong

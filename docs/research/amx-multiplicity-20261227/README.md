@@ -78,19 +78,21 @@ python3 real_worlds.py trace.txt > real_worlds.txt                 # trace.txt f
 
 `delta.c`, results in `delta_real.txt` and `delta_made.txt`. Four hops, exact counts. The difference is `d' = A_new d + D c_old`, only over cells that changed, and it also brings the kept counts up to date. Median time in us. Each case runs seven times in a row, so the data is warm; changing the lists or tiles is not included in any path.
 
-**Real map** (every change of `trace.txt`, 128 of its 129 roots, 0.26 % occupied). Grouped by how many cells change over the four hops:
+**Real map** (every change of `trace.txt`, 128 of its 129 roots, 3,880 edges at the end, 0.27 % occupied). Grouped by how many cells change over the four hops:
 
 | cells changed | one root: cases | difference | from the root | sixteen roots: cases | difference | edge list | AMX |
 | -- | -- | -- | -- | -- | -- | -- | -- |
-| 1 to 3 | 507 | 0.07 | 2.1 | 75 | 0.18 | 28 | 166 |
-| 4 to 30 | 388 | 0.11 | 2.5 | 106 | 0.22 | 28 | 168 |
-| 31 to 200 | 115 | 0.69 | 2.6 | 61 | 0.89 | 27 | 169 |
-| 201 to 600 | 109 | 1.9 | 2.2 | 105 | 2.9 | 28 | 167 |
-| over 600 | 3 | 6.0 | 4.7 | 3 | 11 | 29 | 163 |
+| 1 to 3 | 513 | 0.04 | 1.3 | 75 | 0.09 | 16 | 116 |
+| 4 to 30 | 395 | 0.07 | 1.5 | 106 | 0.16 | 16 | 117 |
+| 31 to 200 | 115 | 0.46 | 1.5 | 61 | 0.59 | 16 | 117 |
+| 201 to 600 | 109 | 1.3 | 1.4 | 105 | 1.8 | 16 | 115 |
+| over 600 | 3 | 3.6 | 3.2 | 3 | 7.1 | 16 | 98 |
 
-* **One root:** the difference is about 20 to 30 times cheaper for small changes, equal at a few hundred changed cells, dearer above. A walk over all edges takes 21 us and never pays for one root.
+* **One root:** the difference is about 20 to 30 times cheaper for small changes, equal at a few hundred changed cells, dearer above. A walk over all edges takes 13 us and never pays for one root.
 * **Sixteen roots:** the difference wins in every group. A small change costs about 0.01 us per root.
-* **Sixteen at once pays for the difference,** but not for a full recount here: 1.7 us per root against 2.1 to 2.6 for a walk from the one root that is needed.
+* **Sixteen at once pays for the difference,** but not for a full recount here: about 1 us per root against 1.3 to 1.5 for a walk from the one root that is needed.
+
+**Correction, 27 December.** XLOG found that the first run (`d40d8045`) lost edges: an edge stated by several files was written back as 0 when the first state was loaded, so 3,792 of 3,880 edges were left at the end. The check compared against the same faulty map and could not see it. The loader is fixed and the program now stops if the map does not hold every statement of the file. The table above is the new run. The ranking did not change. All times are lower because the machine ran faster this time, so compare columns, not runs; the made-up maps below do not use the loader and are from the first run.
 
 **Denser made-up maps**, 16 roots, 24 or fewer cases each, so read them as a trend:
 
@@ -105,4 +107,4 @@ python3 real_worlds.py trace.txt > real_worlds.txt                 # trace.txt f
 
 AMX costs about the same at any occupancy. It passes the edge list between 1 and 3 % (I had expected about 10 %) and passes the difference at 10 % once sixteen edges change.
 
-147,069,120 counts were compared with a plain 64-bit reference, none wrong. The run on the real map was repeated under the address and undefined-behaviour sanitizers.
+147,306,240 counts were compared with a plain 64-bit reference, none wrong. The run on the real map was repeated under the address and undefined-behaviour sanitizers.
