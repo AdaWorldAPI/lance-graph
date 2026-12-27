@@ -404,9 +404,98 @@ def quantized():
     no("DequantizeLinear", [np.array([1, 2], U8), f32s(0.5)], 19, tag="opset 19 dequantize refused")
     no("QuantizeLinear", [xb, np.array([0.5, 1.0], F)], 13, tag="axis out of range per axis refused", axis=5)
 
+def shapes_search():
+    # Step 3: appended after quantized so every earlier RNG draw and case stays put.
+    U8, I8 = np.uint8, np.int8
+    f32s = lambda v: np.array(v, dtype=F)
+
+    tk = np.array([[2.0, 1.0, 2.0, 1.0, 0.5], [5.0, 5.0, 1.0, 4.0, 4.0]], F)
+    case("TopK", [tk, np.array([3], I)], 13, outputs=2, tag="largest default ties sorted", consts=(1,))
+    case("TopK", [tk, np.array([2], I)], 13, outputs=2, tag="smallest axis 0", largest=0, axis=0)
+    case("TopK", [(rng.integers(-40, 40, (3, 6)).astype(J)), np.array([4], I)], 18, outputs=2, tag="i32 axis 1 largest 0", largest=0, axis=-1)
+    case("TopK", [rng.integers(-50, 50, (4, 3)).astype(I), np.array([3], I)], 13, outputs=2, tag="i64 axis 0", axis=0, consts=(1,))
+
+    sd = np.arange(9, dtype=F).reshape(3, 3)
+    sidx = np.array([[2, -1], [1, 0], [0, 2]], I)
+    su = np.full((3, 2), 7.5, F)
+    case("Scatter", [sd, sidx, su], 9, tag="opset 9 axis 1 negative index", axis=1)
+    case("Scatter", [sd.astype(J), np.array([[1, 0], [2, 1]], I), np.full((2, 2), 3, J)], 10, tag="opset 10 i32 data", axis=1, consts=(1,))
+    case("Scatter", [sd.astype(I) + 20, np.array([[0], [2]], I), np.full((2, 1), -5, I)], 10, tag="opset 10 i64 axis 0", axis=0)
+    case("Scatter", [sd, np.array([[1], [0]], np.int32), np.full((2, 1), 4.0, F)], 10, tag="i32 indices axis 0", axis=0, consts=(1,))
+
+    case("BitShift", [np.array([1, 250, 128, 255], U8), np.array([8, 2, 7, 9], U8)], 13, tag="u8 left full width wrap", direction="LEFT")
+    case("BitShift", [np.array([65536, 4000000000, 32, 1], np.uint32), np.array([16, 31, 32, 0], np.uint32)], 13, tag="u32 right full width", direction="RIGHT")
+    case("BitShift", [np.array([1, 1 << 40, 7], np.uint64), np.array([3, 24, 64], np.uint64)], 13, tag="u64 left", direction="LEFT")
+    case("BitShift", [np.array([1 << 63, 99], np.uint64), np.array([63, 70], np.uint64)], 18, tag="u64 right big shifts", direction="RIGHT")
+
+    b = np.array([[[0, 0, 2, 2], [0.1, 0.1, 2.1, 2.1], [10, 10, 12, 12], [0, 0, 4, 4], [20, 20, 21, 21]]], F)
+    sc = np.array([[[0.9, 0.8, 0.7, 0.5, 0.4], [0.95, 0.85, 0.6, 0.2, 0.1]]], F)
+    case("NonMaxSuppression", [b, sc, np.array([2], I), np.array([0.5], F)], 13, tag="max 2 iou 0.5", consts=(2, 3))
+    case("NonMaxSuppression", [b, sc, np.array([3], I), np.array([0.5], F), np.array([0.5], F)], 13, tag="0d thresholds with score th", consts=(2, 3, 4))
+    case("NonMaxSuppression", [b, sc], 13, tag="default max 0 empty")
+    case("NonMaxSuppression", [b, sc, np.array([0], I), np.array([0.5], F)], 13, tag="explicit max 0 empty", consts=(2, 3))
+
+    ctx = (rng.integers(-4, 5, (1, 2, 4, 4)).astype(F))
+    ctw = (rng.integers(-3, 4, (2, 3, 3, 3)).astype(F))
+    case("ConvTranspose", [ctx, ctw], 13, tag="defaults 3x3")
+    case("ConvTranspose", [ctx, ctw, np.array([0.5, -1.0, 2.0], F)], 13, tag="strides 2 pads output_padding bias",
+         consts=(2,), strides=[2, 2], pads=[1, 1, 1, 1], output_padding=[1, 1])
+    case("ConvTranspose", [ctx, ctw], 18, tag="spatial output_shape 7", strides=[2, 2], pads=[1, 1, 1, 1], output_shape=[7, 7])
+    gcx = np.ones((2, 4, 4, 4), F) * 0.5
+    gw = (rng.integers(-2, 3, (4, 2, 3, 3)).astype(F))
+    case("ConvTranspose", [gcx, gw], 13, tag="group 2 dilation 2", group=2, dilations=[2, 2], pads=[2, 2, 2, 2], kernel_shape=[3, 3])
+
+    rx = (np.arange(32, dtype=F)).reshape(1, 1, 4, 8)
+    e = np.array([], F)
+    case("Resize", [rx, e, np.array([1, 1, 1.5, 1.25], F)], 13, tag="linear asymmetric nonuniform", mode="linear", coordinate_transformation_mode="asymmetric")
+    case("Resize", [rx, e, np.array([1, 1, 1.5, 1.5], F)], 13, tag="linear half_pixel", mode="linear", coordinate_transformation_mode="half_pixel")
+    case("Resize", [rx, e, np.array([1, 1, 1.5, 1.5], F)], 13, tag="linear align_corners", mode="linear", coordinate_transformation_mode="align_corners")
+    case("Resize", [rx, e, np.array([1, 1, 1.0, 1.5], F)], 17, tag="pytorch_half_pixel mixed scale 1", mode="linear", coordinate_transformation_mode="pytorch_half_pixel")
+    case("Resize", [rx, e, None, np.array([1, 1, 6, 8], I)], 13, tag="sizes linear asymmetric", mode="linear", coordinate_transformation_mode="asymmetric")
+    case("Resize", [rx, e, np.array([1, 1, 1.5, 1.5], F)], 13, tag="nearest default round_prefer_floor and coord default")
+    for nm in ("floor", "ceil", "round_prefer_ceil"):
+        case("Resize", [rx, e, np.array([1, 1, 1.5, 1.5], F)], 13, tag=f"nearest {nm} half_pixel", mode="nearest", coordinate_transformation_mode="half_pixel", nearest_mode=nm)
+
+    gx = (np.arange(64, dtype=F) / 2.0).reshape(1, 2, 4, 8)
+    gvals = (rng.integers(-5, 6, (1, 3, 4, 2)).astype(F)) * 0.25
+    case("GridSample", [gx, gvals], 16, tag="opset 16 bilinear zeros align 0", mode="bilinear", padding_mode="zeros", align_corners=0)
+    case("GridSample", [gx, gvals], 18, tag="bilinear border align 1", mode="bilinear", padding_mode="border", align_corners=1)
+    case("GridSample", [gx, gvals], 16, tag="bicubic zeros", mode="bicubic", padding_mode="zeros", align_corners=0)
+    case("GridSample", [gx, gvals], 16, tag="bicubic border align 1", mode="bicubic", padding_mode="border", align_corners=1)
+    case("GridSample", [gx, gvals], 20, tag="opset 20 linear default mode and zeros", align_corners=0)
+    case("GridSample", [gx, gvals], 20, tag="opset 20 linear border", mode="linear", padding_mode="border", align_corners=1)
+    case("GridSample", [gx, gvals], 20, tag="opset 20 cubic zeros", mode="cubic", padding_mode="zeros", align_corners=0)
+
+    # Valid ONNX refused on explicit boundaries.
+    no = lambda op, inputs, *a, **k: case(op, inputs, *a, refused=True, **k)
+    no("TopK", [tk, np.array([2], I)], 13, outputs=2, tag="sorted 0 arbitrary order refused", sorted=0)
+    no("Scatter", [sd, sidx, su], 10, tag="axis out of range refused", axis=5)
+    no("BitShift", [np.array([1, 2], U8), np.array([1, 2], U8)], 13, tag="direction sideways refused", direction="SIDEWAYS")
+    no("NonMaxSuppression", [b, sc], 13, tag="center_point_box 1 refused", center_point_box=1)
+    no("ConvTranspose", [ctx, ctw], 13, tag="auto_pad SAME_UPPER refused", auto_pad="SAME_UPPER")
+    no("Resize", [rx, e, np.array([1, 1, 1.5, 1.5], F)], 13, tag="cubic mode refused", mode="cubic")
+    no("Resize", [rx, e, np.array([1, 1, 1.5, 1.5], F)], 13, tag="tf_crop_and_resize coord refused", coordinate_transformation_mode="tf_crop_and_resize")
+    no("Resize", [rx, e, np.array([1, 1, 1.5, 1.5], F)], 18, tag="opset 18 antialias refused", antialias=0)
+    no("GridSample", [gx, gvals], 16, tag="reflection padding refused", padding_mode="reflection")
+    no("GridSample", [gx, gvals], 16, tag="nearest mode refused", mode="nearest")
+
+
+def review_fixes():
+    # Review regressions appended at the very end so all earlier RNG draws and cases stay put.
+    # TopK treats -0.0 and +0.0 as numerically equal (ORT verified index 0 tie-break).
+    k1 = np.array([1], I)
+    case("TopK", [np.array([-0.0, 0.0], F), k1], 18, outputs=2, tag="signed zeros neg pos largest 1", sorted=1)
+    case("TopK", [np.array([0.0, -0.0], F), k1], 18, outputs=2, tag="signed zeros pos neg largest 1", sorted=1)
+    case("TopK", [np.array([-0.0, 0.0], F), k1], 18, outputs=2, tag="signed zeros largest 0", sorted=1, largest=0)
+    # pytorch_half_pixel with singleton output axis uses source coordinate 0 (ONNX spec; ORT verified 0).
+    rx1 = np.array([[[[0.0, 10.0, 20.0, 30.0]]]], F)
+    e1 = np.array([], F)
+    case("Resize", [rx1, e1, np.array([1.0, 1.0, 1.0, 0.25], F)], 17, tag="pytorch_half_pixel downsample singleton output",
+         mode="linear", coordinate_transformation_mode="pytorch_half_pixel")
+
 
 if __name__ == "__main__":
-    for part in (unary, several, reductions, shapes, refusals, carriers, normalizations, quantized):
+    for part in (unary, several, reductions, shapes, refusals, carriers, normalizations, quantized, shapes_search, review_fixes):
         part()
     with open("fixtures/ops/single.json", "w") as f:
         json.dump({"ort": ort.__version__, "onnx": onnx.__version__, "cases": CASES}, f, separators=(",", ":"))

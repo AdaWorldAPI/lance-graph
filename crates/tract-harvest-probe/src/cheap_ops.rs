@@ -1715,6 +1715,651 @@ fn do_qlinear_conv(a: &[&Value], n: &SourceNode) -> Out {
     Ok(vec![codes_value(norm_res(n, y)?)])
 }
 
+// ── shapes, selection, search and spatial resampling (step 3) ────────────────
+
+const SPATIAL_NUMERIC: Numeric = Numeric::Bounded(
+    "scatter adjoint sums or f32/f64 interpolation weights narrowed once to f32; within 4 ULP or 1.2e-7 of ORT",
+);
+
+use lance_graph_onnx::resample as rs;
+use lance_graph_onnx::select_bits as sb;
+
+fn scalar_i64_arg(a: &[&Value], i: usize, n: &SourceNode) -> Result<i64, Refusal> {
+    match arg(a, i, n)? {
+        Value::I64(v) if v.len() == 1 => Ok(v.iter().next().copied().unwrap_or(0)),
+        _ => Err(runtime(
+            n,
+            format!("input {i} must be a length-1 int64 tensor"),
+        )),
+    }
+}
+
+fn opt_i64_scalar(a: &[&Value], i: usize, n: &SourceNode) -> Result<Option<i64>, Refusal> {
+    if has_input(n, i) {
+        Ok(Some(scalar_i64_arg(a, i, n)?))
+    } else {
+        Ok(None)
+    }
+}
+
+fn opt_f32_scalar(a: &[&Value], i: usize, n: &SourceNode) -> Result<Option<f32>, Refusal> {
+    if !has_input(n, i) {
+        return Ok(None);
+    }
+    match arg(a, i, n)? {
+        Value::F32(v) if v.len() == 1 => Ok(v.iter().next().copied()),
+        _ => Err(runtime(
+            n,
+            format!("input {i} must be a length-1 f32 tensor"),
+        )),
+    }
+}
+
+fn do_top_k(a: &[&Value], n: &SourceNode) -> Out {
+    let xv = arg(a, 0, n)?;
+    let k_i = scalar_i64_arg(a, 1, n)?;
+    let k = usize::try_from(k_i).map_err(|_| runtime(n, "negative TopK k"))?;
+    let axis = int_attr(n, "axis", -1);
+    let largest = match int_attr(n, "largest", 1) {
+        1 => true,
+        0 => false,
+        _ => return Err(runtime(n, "largest must be 0 or 1")),
+    };
+    let ax =
+        norm_axis(axis, xv.shape().len()).ok_or_else(|| runtime(n, "TopK axis out of range"))?;
+    match xv {
+        Value::F32(arr) => {
+            if arr.iter().any(|v| v.is_nan()) {
+                return Err(runtime(n, "TopK f32 NaN not admitted"));
+            }
+            let flat: Vec<f32> = arr.iter().copied().collect();
+            let r = sb::top_k(&flat, arr.shape(), ax, k, largest, |a: f32, b: f32| {
+                if a < b {
+                    std::cmp::Ordering::Less
+                } else if a > b {
+                    std::cmp::Ordering::Greater
+                } else {
+                    std::cmp::Ordering::Equal
+                }
+            })
+            .map_err(|e| runtime(n, format!("{e:?}")))?;
+            let v = ArrayD::from_shape_vec(IxDyn(&r.shape), r.values)
+                .map_err(|_| runtime(n, "top_k values"))?;
+            let ix = ArrayD::from_shape_vec(IxDyn(&r.shape), r.indices)
+                .map_err(|_| runtime(n, "top_k indices"))?;
+            Ok(vec![Value::F32(v), Value::I64(ix)])
+        }
+        Value::I32(arr) => {
+            let flat: Vec<i32> = arr.iter().copied().collect();
+            let r = sb::top_k(&flat, arr.shape(), ax, k, largest, |a: i32, b: i32| {
+                a.cmp(&b)
+            })
+            .map_err(|e| runtime(n, format!("{e:?}")))?;
+            Ok(vec![
+                Value::I32(
+                    ArrayD::from_shape_vec(IxDyn(&r.shape), r.values)
+                        .map_err(|_| runtime(n, "top_k values"))?,
+                ),
+                Value::I64(
+                    ArrayD::from_shape_vec(IxDyn(&r.shape), r.indices)
+                        .map_err(|_| runtime(n, "top_k indices"))?,
+                ),
+            ])
+        }
+        Value::I64(arr) => {
+            let flat: Vec<i64> = arr.iter().copied().collect();
+            let r = sb::top_k(&flat, arr.shape(), ax, k, largest, |a: i64, b: i64| {
+                a.cmp(&b)
+            })
+            .map_err(|e| runtime(n, format!("{e:?}")))?;
+            Ok(vec![
+                Value::I64(
+                    ArrayD::from_shape_vec(IxDyn(&r.shape), r.values)
+                        .map_err(|_| runtime(n, "top_k values"))?,
+                ),
+                Value::I64(
+                    ArrayD::from_shape_vec(IxDyn(&r.shape), r.indices)
+                        .map_err(|_| runtime(n, "top_k indices"))?,
+                ),
+            ])
+        }
+        _ => Err(runtime(n, "TopK dtype not registered")),
+    }
+}
+
+fn guard_top_k(v: &NodeView) -> K3 {
+    let n = v.node;
+    if n.outputs.len() != 2
+        || n.outputs.iter().any(String::is_empty)
+        || !has_input(n, 0)
+        || !has_input(n, 1)
+    {
+        return K3::False;
+    }
+    if !matches!(int_attr(n, "largest", 1), 0 | 1) {
+        return K3::False;
+    }
+    let Some(xs) = arg_shape(v, 0) else {
+        return K3::Unknown;
+    };
+    if xs.is_empty() || norm_axis(int_attr(n, "axis", -1), xs.len()).is_none() {
+        return K3::False;
+    }
+    match arg_shape(v, 1) {
+        Some(ks) if ks.len() == 1 => {}
+        Some(_) => return K3::False,
+        None => return K3::Unknown,
+    }
+    match (
+        xs.get(norm_axis(int_attr(n, "axis", -1), xs.len()).unwrap_or(0)),
+        v.consts.get(1).copied().flatten().and_then(Value::i64s),
+    ) {
+        (Some(Dim::Known(d)), Some(ka)) if ka.len() == 1 => {
+            if ka[0] >= 1 && ka[0] <= *d as i64 {
+                K3::True
+            } else {
+                K3::False
+            }
+        }
+        _ => K3::True,
+    }
+}
+
+fn guard_scatter_legacy(v: &NodeView) -> K3 {
+    let n = v.node;
+    if n.outputs.iter().skip(1).any(|o| !o.is_empty())
+        || !has_input(n, 0)
+        || !has_input(n, 1)
+        || !has_input(n, 2)
+    {
+        return K3::False;
+    }
+    let Some(xs) = arg_shape(v, 0) else {
+        return K3::Unknown;
+    };
+    if norm_axis(int_attr(n, "axis", 0), xs.len()).is_none() {
+        return K3::False;
+    }
+    match arg_dtype(v, 1) {
+        Some(DType::I64 | DType::I32) => {}
+        Some(_) => return K3::False,
+        None => return K3::Unknown,
+    }
+    match (arg_dtype(v, 0), arg_dtype(v, 2)) {
+        (Some(a), Some(b)) if a == b => K3::True,
+        (Some(_), Some(_)) => K3::False,
+        _ => K3::Unknown,
+    }
+}
+
+fn do_scatter_legacy(a: &[&Value], n: &SourceNode) -> Out {
+    let x = arg(a, 0, n)?;
+    let at_v = arg(a, 1, n)?;
+    let d = axis(n, int_attr(n, "axis", 0), x.shape().len())?;
+    let at_owned: ArrayD<i64>;
+    let at_view = match at_v {
+        Value::I64(arr) => arr.view(),
+        Value::I32(arr) => {
+            at_owned = arr.mapv(i64::from);
+            at_owned.view()
+        }
+        _ => return Err(runtime(n, "Scatter indices must be int32 or int64")),
+    };
+    Ok(vec![any_pair!(n, x, arg(a, 2, n)?, xv, uv =>
+        el::scatter_elements(xv.view(), at_view, uv.view(), d, |_, w| w))])
+}
+
+fn guard_bit_shift(v: &NodeView) -> K3 {
+    let n = v.node;
+    if n.outputs.iter().skip(1).any(|o| !o.is_empty()) || !has_input(n, 0) || !has_input(n, 1) {
+        return K3::False;
+    }
+    match n.attr("direction") {
+        Some(Attr::Str(d)) if d == "LEFT" || d == "RIGHT" => {}
+        _ => return K3::False,
+    }
+    for i in [0usize, 1] {
+        match arg_dtype(v, i) {
+            Some(DType::U8 | DType::U32 | DType::U64) => {}
+            Some(_) => return K3::False,
+            None => return K3::Unknown,
+        }
+    }
+    match (arg_dtype(v, 0), arg_dtype(v, 1)) {
+        (Some(a), Some(b)) if a != b => return K3::False,
+        _ => {}
+    }
+    match (arg_shape(v, 0), arg_shape(v, 1)) {
+        (Some(a), Some(b)) => {
+            if a.len() != b.len() {
+                return K3::False;
+            }
+            for (da, db) in a.iter().zip(b.iter()) {
+                match (da, db) {
+                    (Dim::Known(x), Dim::Known(y)) if x == y => {}
+                    (Dim::Known(_), Dim::Known(_)) => return K3::False,
+                    _ => return K3::Unknown,
+                }
+            }
+            K3::True
+        }
+        _ => K3::Unknown,
+    }
+}
+
+fn do_bit_shift(a: &[&Value], n: &SourceNode) -> Out {
+    let right = text(n, "direction", "") == "RIGHT";
+    match (arg(a, 0, n)?, arg(a, 1, n)?) {
+        (Value::U8(x), Value::U8(b)) if x.shape() == b.shape() => {
+            let xf: Vec<u8> = x.iter().copied().collect();
+            let bf: Vec<u8> = b.iter().copied().collect();
+            Ok(vec![Value::U8(
+                ArrayD::from_shape_vec(
+                    IxDyn(x.shape()),
+                    sb::bit_shift(&xf, &bf, 8, right, u64::from, |v| v as u8),
+                )
+                .map_err(|_| runtime(n, "bitshift shape"))?,
+            )])
+        }
+        (Value::U32(x), Value::U32(b)) if x.shape() == b.shape() => {
+            let xf: Vec<u32> = x.iter().copied().collect();
+            let bf: Vec<u32> = b.iter().copied().collect();
+            Ok(vec![Value::U32(
+                ArrayD::from_shape_vec(
+                    IxDyn(x.shape()),
+                    sb::bit_shift(&xf, &bf, 32, right, u64::from, |v| v as u32),
+                )
+                .map_err(|_| runtime(n, "bitshift shape"))?,
+            )])
+        }
+        (Value::U64(x), Value::U64(b)) if x.shape() == b.shape() => {
+            let xf: Vec<u64> = x.iter().copied().collect();
+            let bf: Vec<u64> = b.iter().copied().collect();
+            Ok(vec![Value::U64(
+                ArrayD::from_shape_vec(
+                    IxDyn(x.shape()),
+                    sb::bit_shift(&xf, &bf, 64, right, u64::from, |v| v),
+                )
+                .map_err(|_| runtime(n, "bitshift shape"))?,
+            )])
+        }
+        _ => Err(runtime(
+            n,
+            "BitShift operands must be equal-shaped u8, u32 or u64",
+        )),
+    }
+}
+
+fn guard_nms(v: &NodeView) -> K3 {
+    let n = v.node;
+    if n.outputs.iter().skip(1).any(|o| !o.is_empty()) || !has_input(n, 0) || !has_input(n, 1) {
+        return K3::False;
+    }
+    for i in [0usize, 1] {
+        match arg_dtype(v, i) {
+            Some(DType::F32) => {}
+            Some(_) => return K3::False,
+            None => return K3::Unknown,
+        }
+    }
+    if has_input(n, 2) {
+        match arg_dtype(v, 2) {
+            Some(DType::I64) => {}
+            Some(_) => return K3::False,
+            None => return K3::Unknown,
+        }
+    }
+    let (Some(b), Some(s)) = (arg_shape(v, 0), arg_shape(v, 1)) else {
+        return K3::Unknown;
+    };
+    if b.len() != 3 || s.len() != 3 {
+        return K3::False;
+    }
+    match b[2] {
+        Dim::Known(4) => K3::True,
+        Dim::Known(_) => K3::False,
+        _ => K3::Unknown,
+    }
+}
+
+fn do_nms(a: &[&Value], n: &SourceNode) -> Out {
+    let (bv, sv) = (f32_arg(a, 0, n)?, f32_arg(a, 1, n)?);
+    let bd: [usize; 3] = bv
+        .shape()
+        .try_into()
+        .map_err(|_| runtime(n, "NMS boxes must be rank 3"))?;
+    let sd: [usize; 3] = sv
+        .shape()
+        .try_into()
+        .map_err(|_| runtime(n, "NMS scores must be rank 3"))?;
+    let maxp = opt_i64_scalar(a, 2, n)?.unwrap_or(0);
+    let maxp =
+        usize::try_from(maxp).map_err(|_| runtime(n, "negative max_output_boxes_per_class"))?;
+    let iou_th = opt_f32_scalar(a, 3, n)?.unwrap_or(0.0);
+    let sth = opt_f32_scalar(a, 4, n)?;
+    let out = norm_res(
+        n,
+        sb::non_max_suppression(
+            &bv.iter().copied().collect::<Vec<_>>(),
+            &sv.iter().copied().collect::<Vec<_>>(),
+            bd,
+            sd,
+            maxp,
+            iou_th,
+            sth,
+        ),
+    )?;
+    let count = out.len() / 3;
+    let y = ArrayD::from_shape_vec(IxDyn(&[count, 3]), out)
+        .map_err(|_| runtime(n, "NMS output shape"))?;
+    Ok(vec![Value::I64(y)])
+}
+
+fn ct_attrs_ok(n: &SourceNode, w_shape: &[usize]) -> bool {
+    let ok_list = |name: &str, len: usize, min: i64| match n.attr(name) {
+        None => true,
+        Some(Attr::Ints(v)) => v.len() == len && v.iter().all(|&x| x >= min),
+        _ => false,
+    };
+    conv_attrs_ok(n)
+        && ok_list("output_padding", 2, 0)
+        && match n.attr("output_shape") {
+            None => true,
+            Some(Attr::Ints(v)) => v.len() == 2 && v.iter().all(|&d| d > 0),
+            _ => false,
+        }
+        && match n.attr("kernel_shape") {
+            None => w_shape.len() == 4,
+            Some(Attr::Ints(v)) => {
+                w_shape.len() == 4
+                    && v.len() == 2
+                    && v[0] as usize == w_shape[2]
+                    && v[1] as usize == w_shape[3]
+            }
+            _ => false,
+        }
+}
+
+fn guard_conv_transpose(v: &NodeView) -> K3 {
+    let n = v.node;
+    if n.outputs.iter().skip(1).any(|o| !o.is_empty()) || !has_input(n, 0) || !has_input(n, 1) {
+        return K3::False;
+    }
+    for i in [0usize, 1] {
+        match arg_dtype(v, i) {
+            Some(DType::F32) => {}
+            Some(_) => return K3::False,
+            None => return K3::Unknown,
+        }
+    }
+    if has_input(n, 2) {
+        match arg_dtype(v, 2) {
+            Some(DType::F32) => {}
+            Some(_) => return K3::False,
+            None => return K3::Unknown,
+        }
+    }
+    let (Some(xs), Some(ws)) = (arg_shape(v, 0), arg_shape(v, 1)) else {
+        return K3::Unknown;
+    };
+    if xs.len() != 4 || ws.len() != 4 {
+        return K3::False;
+    }
+    if ws.iter().all(|d| matches!(d, Dim::Known(_))) {
+        let wd: Vec<usize> = ws
+            .iter()
+            .map(|d| match d {
+                Dim::Known(u) => *u,
+                Dim::Symbol(_) => 0,
+            })
+            .collect();
+        if ct_attrs_ok(n, &wd) {
+            K3::True
+        } else {
+            K3::False
+        }
+    } else {
+        K3::Unknown
+    }
+}
+
+fn ct_spec(n: &SourceNode, w_shape: &[usize]) -> Result<rs::ConvTransposeSpec, Refusal> {
+    if w_shape.len() != 4 || !ct_attrs_ok(n, w_shape) {
+        return Err(runtime(
+            n,
+            "invalid ConvTranspose attributes or weight rank",
+        ));
+    }
+    let list = |name: &str, def: Vec<usize>| -> Vec<usize> {
+        match n.attr(name) {
+            Some(Attr::Ints(v)) => v.iter().map(|&x| x as usize).collect(),
+            _ => def,
+        }
+    };
+    let pads: [usize; 4] = list("pads", vec![0; 4])
+        .try_into()
+        .map_err(|_| runtime(n, "pads"))?;
+    let strides: [usize; 2] = list("strides", vec![1; 2])
+        .try_into()
+        .map_err(|_| runtime(n, "strides"))?;
+    let dilations: [usize; 2] = list("dilations", vec![1; 2])
+        .try_into()
+        .map_err(|_| runtime(n, "dilations"))?;
+    let kernel: [usize; 2] = list("kernel_shape", vec![w_shape[2], w_shape[3]])
+        .try_into()
+        .map_err(|_| runtime(n, "kernel_shape"))?;
+    let output_padding: [usize; 2] = list("output_padding", vec![0; 2])
+        .try_into()
+        .map_err(|_| runtime(n, "output_padding"))?;
+    let output_shape = match n.attr("output_shape") {
+        Some(Attr::Ints(v)) => {
+            let a: [usize; 2] = v
+                .iter()
+                .map(|&x| x as usize)
+                .collect::<Vec<_>>()
+                .try_into()
+                .map_err(|_| runtime(n, "output_shape"))?;
+            Some(a)
+        }
+        _ => None,
+    };
+    Ok(rs::ConvTransposeSpec {
+        groups: int_attr(n, "group", 1) as usize,
+        pads,
+        strides,
+        dilations,
+        kernel,
+        output_padding,
+        output_shape,
+    })
+}
+
+fn do_conv_transpose(a: &[&Value], n: &SourceNode) -> Out {
+    let xv = f32_arg(a, 0, n)?;
+    let wv = f32_arg(a, 1, n)?;
+    let xd: [usize; 4] = xv.shape().try_into().map_err(|_| runtime(n, "x rank 4"))?;
+    let wd: [usize; 4] = wv.shape().try_into().map_err(|_| runtime(n, "w rank 4"))?;
+    let spec = ct_spec(n, &wd)?;
+    let bias = if has_input(n, 2) {
+        Some(f32_arg(a, 2, n)?)
+    } else {
+        None
+    };
+    let bvec: Option<Vec<f32>> = bias.map(|b| b.iter().copied().collect());
+    let (out, od) = norm_res(
+        n,
+        rs::conv_transpose_f32(
+            &xv.iter().copied().collect::<Vec<_>>(),
+            xd,
+            &wv.iter().copied().collect::<Vec<_>>(),
+            wd,
+            bvec.as_deref(),
+            &spec,
+        ),
+    )?;
+    let y =
+        ArrayD::from_shape_vec(IxDyn(&od), out).map_err(|_| runtime(n, "ConvTranspose output"))?;
+    Ok(vec![Value::F32(y)])
+}
+
+fn resize_guard_ok(v: &NodeView) -> K3 {
+    let n = v.node;
+    if n.outputs.iter().skip(1).any(|o| !o.is_empty())
+        || !has_input(n, 0)
+        || (!has_input(n, 2) && !has_input(n, 3))
+    {
+        return K3::False;
+    }
+    match text(n, "mode", "nearest") {
+        "nearest" | "linear" => {}
+        _ => return K3::False,
+    }
+    match text(n, "coordinate_transformation_mode", "half_pixel") {
+        "asymmetric" | "half_pixel" | "align_corners" | "pytorch_half_pixel" => {}
+        _ => return K3::False,
+    }
+    match text(n, "nearest_mode", "round_prefer_floor") {
+        "round_prefer_floor" | "round_prefer_ceil" | "floor" | "ceil" => {}
+        _ => return K3::False,
+    }
+    match arg_dtype(v, 0) {
+        Some(DType::F32) => {}
+        Some(_) => return K3::False,
+        None => return K3::Unknown,
+    }
+    let Some(xs) = arg_shape(v, 0) else {
+        return K3::Unknown;
+    };
+    let rank = xs.len();
+    if rank == 0 {
+        return K3::False;
+    }
+    if has_input(n, 1) {
+        match arg_shape(v, 1) {
+            Some(roi) if roi.iter().any(|d| matches!(d, Dim::Known(0))) => {}
+            _ => return K3::False,
+        }
+    }
+    for i in [2usize, 3] {
+        if has_input(n, i) {
+            let dt_ok = if i == 2 {
+                matches!(arg_dtype(v, i), Some(DType::F32))
+            } else {
+                matches!(arg_dtype(v, i), Some(DType::I64))
+            };
+            if !dt_ok {
+                return K3::False;
+            }
+            match arg_shape(v, i) {
+                Some(s) if s.len() == 1 && matches!(s[0], Dim::Known(d) if d == rank) => {}
+                Some(s) if s.len() == 1 && matches!(s[0], Dim::Known(_)) => return K3::False,
+                _ => return K3::Unknown,
+            }
+        }
+    }
+    K3::True
+}
+
+fn do_resize(a: &[&Value], n: &SourceNode) -> Out {
+    let xv = f32_arg(a, 0, n)?;
+    let flat: Vec<f32> = xv.iter().copied().collect();
+    let scales: Option<Vec<f32>> = if has_input(n, 2) {
+        match arg(a, 2, n)? {
+            Value::F32(s) => Some(s.iter().copied().collect()),
+            _ => return Err(runtime(n, "scales must be f32")),
+        }
+    } else {
+        None
+    };
+    let sizes: Option<Vec<i64>> = if has_input(n, 3) {
+        match arg(a, 3, n)? {
+            Value::I64(s) => Some(s.iter().copied().collect()),
+            _ => return Err(runtime(n, "sizes must be i64")),
+        }
+    } else {
+        None
+    };
+    let (out, od) = norm_res(
+        n,
+        rs::resize_f32(
+            &flat,
+            xv.shape(),
+            scales.as_deref(),
+            sizes.as_deref(),
+            text(n, "mode", "nearest"),
+            text(n, "coordinate_transformation_mode", "half_pixel"),
+            text(n, "nearest_mode", "round_prefer_floor"),
+        ),
+    )?;
+    let y = ArrayD::from_shape_vec(IxDyn(&od), out).map_err(|_| runtime(n, "Resize output"))?;
+    Ok(vec![Value::F32(y)])
+}
+
+fn guard_grid_sample(v: &NodeView) -> K3 {
+    let n = v.node;
+    if n.outputs.iter().skip(1).any(|o| !o.is_empty()) || !has_input(n, 0) || !has_input(n, 1) {
+        return K3::False;
+    }
+    for i in [0usize, 1] {
+        match arg_dtype(v, i) {
+            Some(DType::F32) => {}
+            Some(_) => return K3::False,
+            None => return K3::Unknown,
+        }
+    }
+    if !matches!(int_attr(n, "align_corners", 0), 0 | 1) {
+        return K3::False;
+    }
+    if !matches!(
+        text(n, "mode", "linear"),
+        "linear" | "bilinear" | "cubic" | "bicubic"
+    ) {
+        return K3::False;
+    }
+    if !matches!(text(n, "padding_mode", "zeros"), "zeros" | "border") {
+        return K3::False;
+    }
+    let (Some(xs), Some(gs)) = (arg_shape(v, 0), arg_shape(v, 1)) else {
+        return K3::Unknown;
+    };
+    if xs.len() != 4 || gs.len() != 4 {
+        return K3::False;
+    }
+    match gs[3] {
+        Dim::Known(2) => K3::True,
+        Dim::Known(_) => K3::False,
+        _ => K3::Unknown,
+    }
+}
+
+fn do_grid_sample(a: &[&Value], n: &SourceNode) -> Out {
+    let xv = f32_arg(a, 0, n)?;
+    let gv = f32_arg(a, 1, n)?;
+    let xd: [usize; 4] = xv
+        .shape()
+        .try_into()
+        .map_err(|_| runtime(n, "grid_sample x rank 4"))?;
+    let gd: [usize; 4] = gv
+        .shape()
+        .try_into()
+        .map_err(|_| runtime(n, "grid rank 4"))?;
+    let (out, od) = norm_res(
+        n,
+        rs::grid_sample_f32(
+            &xv.iter().copied().collect::<Vec<_>>(),
+            xd,
+            &gv.iter().copied().collect::<Vec<_>>(),
+            gd,
+            text(n, "mode", "linear"),
+            text(n, "padding_mode", "zeros"),
+            int_attr(n, "align_corners", 0) != 0,
+        ),
+    )?;
+    let y =
+        ArrayD::from_shape_vec(IxDyn(&od), out).map_err(|_| runtime(n, "grid_sample output"))?;
+    Ok(vec![Value::F32(y)])
+}
+
 // ── the fields ──────────────────────────────────────────────────────────────
 
 /// Any value, absent allowed: the DO reads it.
@@ -2817,6 +3462,103 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
         g!(guard_qlinear_conv),
         do_qlinear_conv,
         Numeric::Bounded("ONNX f32 requantization: f32 scale ratio and f32-narrowed biased i32 sum rounded ties-to-even (not exact-integer rational); integer codes verified g == w against ORT"),
+    );
+
+    // Step 3 shapes, selection, search and resampling (registry version 16): appended only.
+    add(
+        "select_bits::top_k, ties lower index first, sorted",
+        "TopK",
+        0,
+        numbers,
+        const { &[only("sorted", 1, 1), free("largest"), free("axis")] },
+        OPSETS,
+        g!(guard_top_k),
+        do_top_k,
+        Exact,
+    );
+    add(
+        "select_bits::scatter_legacy, ndarray scatter_elements replacement",
+        "Scatter",
+        0,
+        numbers,
+        const { &[free("axis")] },
+        9..=10,
+        g!(guard_scatter_legacy),
+        do_scatter_legacy,
+        Exact,
+    );
+    add(
+        "select_bits::bit_shift, unsigned logical shift",
+        "BitShift",
+        0,
+        &[U8, U32, U64],
+        const { &[must("direction")] },
+        OPSETS,
+        g!(guard_bit_shift),
+        do_bit_shift,
+        Exact,
+    );
+    add(
+        "select_bits::non_max_suppression, strict IoU and score thresholds",
+        "NonMaxSuppression",
+        0,
+        &[F32],
+        const { &[only("center_point_box", 0, 0)] },
+        OPSETS,
+        g!(guard_nms),
+        do_nms,
+        Exact,
+    );
+    add(
+        "resample::conv_transpose_f32, scatter adjoint with spatial output_shape",
+        "ConvTranspose",
+        0,
+        &[F32],
+        const {
+            &[
+                free("group"),
+                free("pads"),
+                free("strides"),
+                free("dilations"),
+                free("kernel_shape"),
+                free("auto_pad"),
+                free("output_padding"),
+                free("output_shape"),
+            ]
+        },
+        OPSETS,
+        g!(guard_conv_transpose),
+        do_conv_transpose,
+        SPATIAL_NUMERIC,
+    );
+    add(
+        "resample::resize_f32, separable nearest and linear axis tables",
+        "Resize",
+        0,
+        &[F32],
+        const {
+            &[
+                free("mode"),
+                free("coordinate_transformation_mode"),
+                free("nearest_mode"),
+                only("exclude_outside", 0, 0),
+            ]
+        },
+        13..=17,
+        g!(resize_guard_ok),
+        do_resize,
+        SPATIAL_NUMERIC,
+    );
+    add(
+        "resample::grid_sample_f32, keys cubic -0.75, zeros/border padding",
+        "GridSample",
+        0,
+        &[F32],
+        const { &[free("align_corners"), free("padding_mode"), free("mode")] },
+        13..=20,
+        g!(guard_grid_sample),
+        do_grid_sample,
+        SPATIAL_NUMERIC,
     );
     all
 }

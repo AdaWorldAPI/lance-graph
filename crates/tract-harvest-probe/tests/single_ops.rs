@@ -204,7 +204,7 @@ fn every_operator_matches_onnx_runtime() {
 fn what_is_not_covered_is_refused() {
     let all = manifest();
     let cases: Vec<_> = all.iter().filter(|c| c["oracle"] == "refused").collect();
-    assert_eq!(cases.len(), 51);
+    assert_eq!(cases.len(), 61);
     for case in cases {
         let name = case["name"].as_str().unwrap();
         match run(&model(case), &case["inputs"]) {
