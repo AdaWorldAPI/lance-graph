@@ -1723,6 +1723,7 @@ const SPATIAL_NUMERIC: Numeric = Numeric::Bounded(
 
 use lance_graph_onnx::resample as rs;
 use lance_graph_onnx::select_bits as sb;
+use lance_graph_onnx::signal as sg;
 
 fn scalar_i64_arg(a: &[&Value], i: usize, n: &SourceNode) -> Result<i64, Refusal> {
     match arg(a, i, n)? {
@@ -2357,6 +2358,251 @@ fn do_grid_sample(a: &[&Value], n: &SourceNode) -> Out {
     )?;
     let y =
         ArrayD::from_shape_vec(IxDyn(&od), out).map_err(|_| runtime(n, "grid_sample output"))?;
+    Ok(vec![Value::F32(y)])
+}
+
+// ── signal operators (step 4) ─────────────────────────────────────────────────
+
+const SIG_NUMERIC: Numeric = Numeric::Bounded(
+    "f64 window/trigonometric or FFT sums (ndarray fft_f64/ifft_f64 on powers of two) narrowed once to f32; within 4 ULP or 1.2e-7 of oracle",
+);
+
+fn opt_dft_len(a: &[&Value], i: usize, n: &SourceNode) -> Result<Option<usize>, Refusal> {
+    if !has_input(n, i) {
+        return Ok(None);
+    }
+    let v = match arg(a, i, n)? {
+        Value::I64(arr) if arr.len() == 1 => arr.iter().next().copied().unwrap_or(0),
+        Value::I32(arr) if arr.len() == 1 => i64::from(arr.iter().next().copied().unwrap_or(0)),
+        _ => {
+            return Err(runtime(
+                n,
+                "length scalar input must have one int64/int32 element",
+            ))
+        }
+    };
+    let pos = usize::try_from(v).map_err(|_| runtime(n, "non-positive length scalar"))?;
+    if pos == 0 {
+        return Err(runtime(n, "zero length scalar"));
+    }
+    Ok(Some(pos))
+}
+
+fn guard_window(v: &NodeView) -> K3 {
+    let n = v.node;
+    if n.outputs.iter().skip(1).any(|o| !o.is_empty())
+        || !has_input(n, 0)
+        || !matches!(int_attr(n, "periodic", 1), 0 | 1)
+    {
+        return K3::False;
+    }
+    match arg_dtype(v, 0) {
+        Some(DType::I64) => {}
+        Some(_) => return K3::False,
+        None => return K3::Unknown,
+    }
+    scalar_shape_k3(arg_shape(v, 0))
+}
+
+fn do_window(a: &[&Value], n: &SourceNode) -> Out {
+    let size_i = scalar_i64_arg(a, 0, n)?;
+    let size = usize::try_from(size_i).map_err(|_| runtime(n, "negative window size"))?;
+    let kind = match n.op_type.as_str() {
+        "HannWindow" => sg::WindowKind::Hann,
+        "HammingWindow" => sg::WindowKind::Hamming,
+        "BlackmanWindow" => sg::WindowKind::Blackman,
+        _ => return Err(runtime(n, "not a window op")),
+    };
+    let w = sg::window_f32(kind, size, int_attr(n, "periodic", 1) != 0);
+    Ok(vec![Value::F32(
+        ArrayD::from_shape_vec(IxDyn(&[size]), w).map_err(|_| runtime(n, "window shape"))?,
+    )])
+}
+
+fn guard_mel(v: &NodeView) -> K3 {
+    let n = v.node;
+    if n.outputs.iter().skip(1).any(|o| !o.is_empty()) || !(0..5).all(|i| has_input(n, i)) {
+        return K3::False;
+    }
+    for i in 0..5 {
+        let want = if i < 3 { DType::I64 } else { DType::F32 };
+        match arg_dtype(v, i) {
+            Some(d) if d == want => {}
+            Some(_) => return K3::False,
+            None => return K3::Unknown,
+        }
+        let k = scalar_shape_k3(arg_shape(v, i));
+        if k != K3::True {
+            return k;
+        }
+    }
+    K3::True
+}
+
+fn do_mel(a: &[&Value], n: &SourceNode) -> Out {
+    let mel = usize::try_from(scalar_i64_arg(a, 0, n)?).map_err(|_| runtime(n, "num_mel_bins"))?;
+    let dft_len =
+        usize::try_from(scalar_i64_arg(a, 1, n)?).map_err(|_| runtime(n, "dft_length"))?;
+    let sr = scalar_i64_arg(a, 2, n)?;
+    let lo = scalar_f32_in(a, 3, n)?;
+    let hi = scalar_f32_in(a, 4, n)?;
+    let (out, od) = norm_res(n, sg::mel_weight_matrix_f32(mel, dft_len, sr, lo, hi))?;
+    let y = ArrayD::from_shape_vec(IxDyn(&od), out).map_err(|_| runtime(n, "mel output shape"))?;
+    Ok(vec![Value::F32(y)])
+}
+
+fn guard_dft(v: &NodeView) -> K3 {
+    let n = v.node;
+    if n.outputs.iter().skip(1).any(|o| !o.is_empty()) || !has_input(n, 0) {
+        return K3::False;
+    }
+    if !matches!(int_attr(n, "inverse", 0), 0 | 1) || !matches!(int_attr(n, "onesided", 0), 0 | 1) {
+        return K3::False;
+    }
+    match arg_dtype(v, 0) {
+        Some(DType::F32) => {}
+        Some(_) => return K3::False,
+        None => return K3::Unknown,
+    }
+    let Some(xs) = arg_shape(v, 0) else {
+        return K3::Unknown;
+    };
+    let rank = xs.len();
+    if rank == 0 {
+        return K3::False;
+    }
+    match xs[rank - 1] {
+        Dim::Known(1 | 2) => {}
+        Dim::Known(_) => return K3::False,
+        Dim::Symbol(_) => return K3::Unknown,
+    }
+    let Some(ax) = norm_axis(int_attr(n, "axis", 1), rank) else {
+        return K3::False;
+    };
+    if ax == rank - 1 {
+        return K3::False;
+    }
+    if has_input(n, 1) {
+        match arg_dtype(v, 1) {
+            Some(DType::I64 | DType::I32) => {}
+            Some(_) => return K3::False,
+            None => return K3::Unknown,
+        }
+        let k = scalar_shape_k3(arg_shape(v, 1));
+        if k != K3::True {
+            return k;
+        }
+    }
+    K3::True
+}
+
+fn do_dft(a: &[&Value], n: &SourceNode) -> Out {
+    let xv = f32_arg(a, 0, n)?;
+    let nlen = opt_dft_len(a, 1, n)?;
+    let flat: Vec<f32> = xv.iter().copied().collect();
+    let (out, od) = norm_res(
+        n,
+        sg::dft_f32(
+            &flat,
+            xv.shape(),
+            int_attr(n, "axis", 1),
+            nlen,
+            int_attr(n, "inverse", 0) != 0,
+            int_attr(n, "onesided", 0) != 0,
+        ),
+    )?;
+    let y = ArrayD::from_shape_vec(IxDyn(&od), out).map_err(|_| runtime(n, "dft output shape"))?;
+    Ok(vec![Value::F32(y)])
+}
+
+fn guard_stft(v: &NodeView) -> K3 {
+    let n = v.node;
+    if n.outputs.iter().skip(1).any(|o| !o.is_empty()) || !has_input(n, 0) || !has_input(n, 1) {
+        return K3::False;
+    }
+    if !matches!(int_attr(n, "onesided", 1), 0 | 1) {
+        return K3::False;
+    }
+    match arg_dtype(v, 0) {
+        Some(DType::F32) => {}
+        Some(_) => return K3::False,
+        None => return K3::Unknown,
+    }
+    match arg_dtype(v, 1) {
+        Some(DType::I64) => {}
+        Some(_) => return K3::False,
+        None => return K3::Unknown,
+    }
+    let Some(xs) = arg_shape(v, 0) else {
+        return K3::Unknown;
+    };
+    if xs.len() != 3 {
+        return K3::False;
+    }
+    match xs[2] {
+        Dim::Known(1) => {}
+        Dim::Known(_) => return K3::False,
+        Dim::Symbol(_) => return K3::Unknown,
+    }
+    let k = scalar_shape_k3(arg_shape(v, 1));
+    if k != K3::True {
+        return k;
+    }
+    if has_input(n, 2) {
+        match arg_dtype(v, 2) {
+            Some(DType::F32) => {}
+            Some(_) => return K3::False,
+            None => return K3::Unknown,
+        }
+        match arg_shape(v, 2) {
+            Some(w) if w.len() == 1 => match w[0] {
+                Dim::Known(_) => {}
+                Dim::Symbol(_) => return K3::Unknown,
+            },
+            Some(_) => return K3::False,
+            None => return K3::Unknown,
+        }
+    }
+    if has_input(n, 3) {
+        match arg_dtype(v, 3) {
+            Some(DType::I64) => {}
+            Some(_) => return K3::False,
+            None => return K3::Unknown,
+        }
+        let k = scalar_shape_k3(arg_shape(v, 3));
+        if k != K3::True {
+            return k;
+        }
+    }
+    K3::True
+}
+
+fn do_stft(a: &[&Value], n: &SourceNode) -> Out {
+    let xv = f32_arg(a, 0, n)?;
+    let dims: [usize; 3] = xv
+        .shape()
+        .try_into()
+        .map_err(|_| runtime(n, "STFT signal must be [B, T, 1]"))?;
+    let hop =
+        usize::try_from(scalar_i64_arg(a, 1, n)?).map_err(|_| runtime(n, "STFT frame_step"))?;
+    let win_vec: Option<Vec<f32>> = if has_input(n, 2) {
+        Some(f32_arg(a, 2, n)?.iter().copied().collect())
+    } else {
+        None
+    };
+    let flen = opt_dft_len(a, 3, n)?;
+    let (out, od) = norm_res(
+        n,
+        sg::stft_f32(
+            &xv.iter().copied().collect::<Vec<_>>(),
+            dims,
+            hop,
+            win_vec.as_deref(),
+            flen,
+            int_attr(n, "onesided", 1) != 0,
+        ),
+    )?;
+    let y = ArrayD::from_shape_vec(IxDyn(&od), out).map_err(|_| runtime(n, "stft output shape"))?;
     Ok(vec![Value::F32(y)])
 }
 
@@ -3559,6 +3805,74 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
         g!(guard_grid_sample),
         do_grid_sample,
         SPATIAL_NUMERIC,
+    );
+
+    // Step 4 signal operators (registry version 17): appended only.
+    add(
+        "signal::window_f32, periodic N or symmetric N-1, external size",
+        "HannWindow",
+        0,
+        &[I64],
+        const { &[free("periodic"), only("output_datatype", 1, 1)] },
+        17..=18,
+        g!(guard_window),
+        do_window,
+        SIG_NUMERIC,
+    );
+    add(
+        "signal::window_f32, periodic N or symmetric N-1, external size",
+        "HammingWindow",
+        0,
+        &[I64],
+        const { &[free("periodic"), only("output_datatype", 1, 1)] },
+        17..=18,
+        g!(guard_window),
+        do_window,
+        SIG_NUMERIC,
+    );
+    add(
+        "signal::window_f32, periodic N or symmetric N-1, external size",
+        "BlackmanWindow",
+        0,
+        &[I64],
+        const { &[free("periodic"), only("output_datatype", 1, 1)] },
+        17..=18,
+        g!(guard_window),
+        do_window,
+        SIG_NUMERIC,
+    );
+    add(
+        "signal::mel_weight_matrix_f32, mel triangles peaks one, integer bin bins",
+        "MelWeightMatrix",
+        0,
+        &[I64],
+        const { &[only("output_datatype", 1, 1)] },
+        17..=18,
+        g!(guard_mel),
+        do_mel,
+        SIG_NUMERIC,
+    );
+    add(
+        "signal::dft_f32, complex pairs, ndarray fft_f64 or f64 sum, inverse scaled",
+        "DFT",
+        0,
+        &[F32],
+        const { &[free("inverse"), free("axis"), free("onesided")] },
+        17..=18,
+        g!(guard_dft),
+        do_dft,
+        SIG_NUMERIC,
+    );
+    add(
+        "signal::stft_f32, sliding windowed frames then forward DFT",
+        "STFT",
+        0,
+        &[F32],
+        const { &[free("onesided")] },
+        17..=18,
+        g!(guard_stft),
+        do_stft,
+        SIG_NUMERIC,
     );
     all
 }
