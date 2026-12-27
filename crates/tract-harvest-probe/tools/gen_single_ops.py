@@ -1,0 +1,226 @@
+#!/usr/bin/env python3
+"""One-node ONNX models with their outputs, for tests/single_ops.rs. Writes
+fixtures/ops/single.json: the model as hex, the typed inputs and outputs (f32 as
+bits). The oracle is ONNX Runtime; where it has no kernel for the types, the
+reference evaluator of the onnx package. Everything is generated here from a
+fixed seed. Run from the crate root:
+
+    python3 tools/gen_single_ops.py
+"""
+import json
+import numpy as np, onnx, onnxruntime as ort
+from onnx import helper as h, numpy_helper as nh
+from onnx.reference import ReferenceEvaluator
+
+rng = np.random.default_rng(20261226)
+inf, nan = np.inf, np.nan
+F, I, J, B = np.float32, np.int64, np.int32, np.bool_
+CASES = []
+
+
+def case(op, inputs, opset=13, outputs=1, consts=(), tag="", refused=False, **attrs):
+    """`inputs`: arrays, or None for one left out. `consts`: positions given as initializers.
+    `refused`: valid ONNX that the probe must not run."""
+    feeds, inits, names = {}, [], []
+    for i, v in enumerate(inputs):
+        names.append("" if v is None else f"x{i}")
+        if v is not None:
+            v = np.asarray(v)
+            if i in consts:
+                inits.append(nh.from_array(v, f"x{i}"))
+            else:
+                feeds[f"x{i}"] = v
+    outs = [f"y{i}" for i in range(outputs)]
+    node = h.make_node(op, names, outs, name="n", **attrs)
+    # Output types come from inference; shapes stay open.
+    vis = [h.make_tensor_value_info(k, h.np_dtype_to_tensor_dtype(v.dtype), v.shape) for k, v in feeds.items()]
+    graph = h.make_graph([node], op, vis, [onnx.ValueInfoProto(name=o) for o in outs], inits)
+    model = h.make_model(graph, opset_imports=[h.make_opsetid("", opset)], ir_version=8)
+    typed = onnx.shape_inference.infer_shapes(model, strict_mode=False)
+    onnx.checker.check_model(typed)
+    raw = typed.SerializeToString()
+    if refused:
+        CASES.append({"name": f"{op} {tag}", "oracle": "refused", "model": raw.hex(), "inputs": {k: enc(v) for k, v in feeds.items()}})
+        return
+    try:
+        opts = ort.SessionOptions()
+        opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_DISABLE_ALL
+        opts.log_severity_level = 4
+        ys, oracle = ort.InferenceSession(raw, opts).run(None, feeds), "ort"
+    except Exception:
+        ys, oracle = ReferenceEvaluator(typed).run(None, feeds), "reference"
+    CASES.append({"name": op + (f" {tag}" if tag else ""), "oracle": oracle, "model": raw.hex(),
+                  "inputs": {k: enc(v) for k, v in feeds.items()},
+                  "outputs": {k: enc(np.asarray(v)) for k, v in zip(outs, ys)}})
+
+
+def enc(a):
+    kind = {"float32": "f32", "float16": "f16", "int64": "i64", "int32": "i32", "bool": "bool"}[a.dtype.name]
+    flat = np.ascontiguousarray(a).ravel()
+    flat = flat.view(np.uint32) if kind == "f32" else flat
+    return {"type": kind, "shape": list(a.shape), "data": [int(v) for v in flat]}
+
+
+def rand(*shape):
+    return rng.standard_normal(shape).astype(F)
+
+
+def ints(lo, hi, *shape):
+    return rng.integers(lo, hi, shape, dtype=I)
+
+
+def floats(lo=None, hi=None):
+    """Special values, then a sweep of the domain."""
+    v = [0.0, -0.0, 1.0, -1.0, 0.5, -0.5, 1.5, 2.5, -1.5, -2.5, 3.0, 1e-3, -1e-3, 1e-20, -1e-20, 7.75, -7.75, 20.0, -20.0,
+         60.0, -60.0, inf, -inf, nan]
+    if lo is None:
+        lo, hi = -12, 12
+    else:
+        v = [x for x in v if lo <= x <= hi]
+    return np.concatenate([np.array(v, F), rng.uniform(lo, hi, 40).astype(F)])
+
+
+def vec(*v):
+    return np.array(v, I)
+
+
+def unary():
+    for op in ["Asinh", "Atan", "Sinh", "Cosh", "Softplus", "Softsign", "HardSwish", "Reciprocal", "Round", "Sign", "Ceil",
+               "Floor", "Exp", "Tanh", "Tan"]:
+        case(op, [floats()], 14)
+    case("Asin", [floats(-1, 1)]); case("Acos", [floats(-1, 1)]); case("Atanh", [floats(-0.99, 0.99)])
+    case("Acosh", [floats(1, 50)]); case("Log", [floats(0, 50)])
+    case("Mish", [floats()], 18); case("Gelu", [floats()], 20); case("Gelu", [floats()], 20, tag="tanh", approximate="tanh")
+    case("Swish", [floats()], 24); case("Swish", [floats()], 24, tag="alpha", alpha=0.5)
+    for op in ["Celu", "Elu", "LeakyRelu", "ThresholdedRelu"]:
+        case(op, [floats()]); case(op, [floats()], tag="alpha", alpha=0.75)
+    case("Selu", [floats()]); case("Selu", [floats()], tag="attrs", alpha=1.25, gamma=2.0)
+    case("Shrink", [floats()]); case("Shrink", [floats()], tag="attrs", lambd=1.0, bias=0.25)
+    x = floats()
+    case("Clip", [x]); case("Clip", [x, F(-1), F(2)], tag="both"); case("Clip", [x, None, F(2)], tag="max")
+    case("Clip", [x, F(3), F(2)], tag="crossed"); case("Clip", [ints(-9, 9, 12), I(-2), I(3)], tag="i64")
+    case("IsInf", [x]); case("IsInf", [x], tag="down", detect_positive=0); case("IsInf", [x], tag="up", detect_negative=0)
+    case("Not", [rng.random((3, 50)) < 0.5]); case("BitwiseNot", [ints(-99, 99, 9)], 18)
+    fin = np.array([0.0, -0.0, 0.4, -0.4, 1.9, -1.9, 1e-30, 77.5, -77.5], F)
+    for to, name in [(1, "f32"), (6, "i32"), (7, "i64"), (9, "bool")]:
+        for v in [fin, vec(0, 1, -5, 2**20 + 1), np.array([0, 1, -5, 2**24 + 1], J), np.array([True, False, True])]:
+            case("Cast", [v], tag=f"{v.dtype} to {name}", to=to)
+    case("Cast", [np.array([nan, inf, -inf], F)], tag="NaN to bool", to=9)
+    for like in [F(0), I(0), J(0), np.True_]:
+        case("CastLike", [fin, np.asarray(like)], 15, tag=f"{np.asarray(like).dtype}")
+    for v in [vec(0, 1, -5), np.array([0, 1, -5], J), np.array([True, False])]:
+        case("CastLike", [v, F(0)], 15, tag=f"{v.dtype} to f32")
+    case("Dropout", [rand(3, 4)], outputs=2); case("Dropout", [rand(3, 4), F(0.3), np.False_], outputs=2, consts=(1, 2), tag="ratio")
+    case("Dropout", [rand(3, 4), None, np.False_], outputs=2, consts=(2,), tag="no ratio")
+
+
+def several():
+    a, b, c = rand(2, 1, 5), rand(3, 1), rand(5)
+    for op in ["Max", "Min", "Sum", "Mean"]:
+        case(op, [a, b, c]); case(op, [a], tag="one"); case(op, [rand(4, 40), rand(4, 40)], tag="pair")
+    case("Max", [np.array([1, nan, 3], F), np.array([nan, 2, 2], F)], tag="NaN")
+    for op in ["Max", "Min"]:
+        case(op, [ints(-9, 9, 2, 1, 5), ints(-9, 9, 3, 1), ints(-9, 9, 5)], tag="i64")
+    n, d = np.array([-7.5, 7.5, -7.5, 7.5, 5.0, 0.0, 1e10], F), np.array([2.0, -2.0, -2.0, 2.0, inf, 3.0, 7.0], F)
+    case("Mod", [n, d], tag="f32", fmod=1)
+    n, d = vec(-7, 7, -7, 7, 6, 0), vec(3, -3, -3, 3, 3, -3)
+    case("Mod", [n, d], tag="i64"); case("Mod", [n, d], tag="i64 fmod", fmod=1)
+    case("Mod", [ints(-50, 50, 4, 1), ints(1, 9, 5)], tag="i64 broadcast")
+    for op in ["BitwiseAnd", "BitwiseOr", "BitwiseXor"]:
+        case(op, [ints(-99, 99, 3, 1), ints(-99, 99, 4)], 18)
+    for op in ["Or", "Xor"]:
+        case(op, [rng.random((3, 70)) < 0.5, rng.random((3, 70)) < 0.5]); case(op, [rng.random((3, 1)) < 0.5, rng.random(70) < 0.5], tag="broadcast")
+    x, y = np.round(rand(3, 70)), np.round(rand(3, 70))
+    x[0, :4], y[0, :4] = [nan, 0.0, inf, nan], [nan, -0.0, inf, 1.0]
+    for op in ["Equal", "Greater", "GreaterOrEqual", "Less", "LessOrEqual"]:
+        case(op, [x, y], tag="f32"); case(op, [x, F(1)], tag="f32 scalar"); case(op, [F(1), x], tag="f32 scalar left")
+        case(op, [x[:, :1], y[0]], tag="f32 broadcast"); case(op, [x, np.zeros((1, 1, 1), F)], tag="f32 rank")
+        case(op, [ints(-3, 3, 3, 70), ints(-3, 3, 3, 70)], tag="i64"); case(op, [ints(-3, 3, 3, 1), ints(-3, 3, 7)], tag="i64 broadcast")
+        case(op, [ints(-3, 3, 70), I(1)], tag="i64 scalar")
+    case("PRelu", [rand(2, 3, 4), rand(3, 1)])
+
+
+def reductions():
+    x = np.abs(rand(3, 4, 20)) + F(0.1)
+    for op in ["ReduceL1", "ReduceL2", "ReduceLogSum", "ReduceLogSumExp", "ReduceProd", "ReduceSumSquare", "ReduceMax", "ReduceMin"]:
+        v = x if op == "ReduceLogSum" else x * np.where(rng.random(x.shape) < 0.5, F(1), F(-1))
+        case(op, [v]); case(op, [v], tag="keep 0", axes=[1], keepdims=0); case(op, [v], tag="two axes", axes=[-1, 0])
+        case(op, [v, vec(2)], 18, consts=(1,), tag="input"); case(op, [v], 18, tag="noop", noop_with_empty_axes=1)
+    case("ReduceSum", [x]); case("ReduceSum", [x, vec(0, 2)], consts=(1,), tag="input", keepdims=0)
+    for op in ["ReduceMax", "ReduceMin"]:
+        case(op, [ints(-99, 99, 3, 4, 5)], tag="i64", axes=[0, 2], keepdims=0); case(op, [ints(-99, 99, 3, 4, 5)], tag="i64 all")
+    case("GlobalMaxPool", [rand(2, 3, 4, 5)]); case("GlobalLpPool", [rand(2, 3, 4, 5)]); case("GlobalLpPool", [rand(2, 3, 4, 5)], tag="p 1", p=1)
+    case("LpNormalization", [rand(3, 4)]); case("LpNormalization", [np.array([[1, -2], [0, 0]], F)], tag="p 1", p=1, axis=1)
+    case("LpNormalization", [rand(3, 4)], tag="axis", axis=0)
+    t = np.array([[2, 5, 5, 1], [3, 3, 0, 3]], F)
+    for op in ["ArgMax", "ArgMin"]:
+        case(op, [t]); case(op, [t], tag="last", axis=-1, select_last_index=1); case(op, [t], tag="keep 0", axis=1, keepdims=0)
+        case(op, [t.astype(I)], tag="i64", axis=1)
+    for v, name in [(rand(3, 6), "f32"), (ints(-9, 9, 3, 6), "i64")]:
+        case("CumSum", [v, I(1)], tag=name); case("CumSum", [v, I(0)], tag=f"{name} exclusive reverse", exclusive=1, reverse=1)
+    case("Hardmax", [t]); case("Hardmax", [t], tag="axis", axis=0)
+    case("LogSoftmax", [rand(3, 9) * 8]); case("LogSoftmax", [rand(3, 9, 2)], tag="axis", axis=1)
+
+
+def shapes():
+    f, i, b = rand(3, 7, 4), ints(-99, 99, 3, 7, 4), rng.random((3, 7, 4)) < 0.5
+    for v in [f, i, i.astype(J), b]:
+        t = str(v.dtype)
+        case("Size", [v], tag=t); case("Split", [v, vec(2, 4, 1)], outputs=3, consts=(1,), tag=t, axis=1)
+        case("Tile", [v, vec(1, 2, 3)], consts=(1,), tag=t)
+        case("GatherND", [v, np.array([[0, -1], [2, 3]], I)], tag=t)
+        case("NonZero", [np.where(b, v, np.zeros_like(v))], tag=t)
+        case("Compress", [v, np.array([True, False, True, True])], tag=t); case("Compress", [v, np.array([False, True, True])], tag=f"{t} axis", axis=0)
+        case("Trilu", [v], 14, tag=t); case("Trilu", [v, I(-1)], 14, consts=(1,), tag=f"{t} lower", upper=0)
+        case("ScatterElements", [v, np.array([[[0, -1, 2, 1]]], I), v[2:, 6:, :]], tag=t, axis=0)
+        case("ScatterND", [v, np.array([[0, 1], [2, -1]], I), v[:2, 0]], tag=t)
+    case("Split", [f], outputs=4, tag="equal", axis=2); case("Split", [f], 18, outputs=2, tag="uneven", axis=1, num_outputs=2)
+    case("GatherND", [f, np.array([[1], [2], [6]], I)], tag="batch", batch_dims=1)
+    at, up = np.array([[1, 0, 1], [2, 2, 0]], I), rand(2, 3)
+    for r, op in [("add", 16), ("mul", 16), ("max", 18), ("min", 18)]:
+        for v, u in [(rand(4, 4), up), (ints(-9, 9, 4, 4), ints(-9, 9, 2, 3))]:
+            case("ScatterElements", [v, at, u], op, tag=f"{r} {v.dtype}", axis=1, reduction=r)
+            case("ScatterND", [v, np.array([[1], [1]], I), v[2:] + u[0, 0]], op, tag=f"{r} {v.dtype}", reduction=r)
+    for v in [rand(1, 8, 2, 3), ints(0, 99, 2, 8, 2, 3), ints(0, 99, 2, 8, 2, 3).astype(J)]:
+        case("DepthToSpace", [v], tag=f"{v.dtype}", blocksize=2); case("DepthToSpace", [v], tag=f"{v.dtype} CRD", blocksize=2, mode="CRD")
+    for v in [rand(2, 3, 4, 6), ints(0, 99, 2, 3, 4, 6), ints(0, 99, 2, 3, 4, 6).astype(J)]:
+        case("SpaceToDepth", [v], tag=f"{v.dtype}", blocksize=2)
+    p = vec(0, 1, 2, 1, 0, 0)
+    for v in [f, i, i.astype(J)]:
+        case("Pad", [v, p], consts=(1,), tag=str(v.dtype)); case("Pad", [v, p, v.dtype.type(5)], consts=(1, 2), tag=f"{v.dtype} value")
+    case("Pad", [f, vec(1, 2, 0, 3), F(-1), vec(-1, 0)], 18, consts=(1, 2, 3), tag="axes")
+    case("Pad", [f, vec(1, 2, 0, 3), None, vec(-1, 0)], 18, consts=(1, 3), tag="axes, no value")
+    case("EyeLike", [rand(3, 5)]); case("EyeLike", [rand(3, 5)], tag="k i64", k=-1, dtype=7); case("EyeLike", [ints(0, 9, 4, 3)], tag="i64", k=1)
+    case("EyeLike", [ints(0, 9, 4, 3).astype(J)], tag="i32")
+    at = np.array([[0, 2, -1], [5, -3, 1]], I)
+    case("OneHot", [at, I(3), np.array([0, 1], F)], consts=(1,)); case("OneHot", [at, vec(4), vec(-1, 7)], consts=(1,), tag="axis i64", axis=1)
+    case("OneHot", [at, F(3), np.array([5, 7], J)], consts=(1,), tag="i32"); case("OneHot", [at, I(3), np.array([False, True])], consts=(1,), tag="bool")
+    x = rand(2, 3, 7, 8)
+    case("MaxPool", [x], kernel_shape=[2, 2]); case("MaxPool", [x], tag="pads", kernel_shape=[3, 2], strides=[2, 1], pads=[1, 0, 1, 1])
+
+
+def refusals():
+    x, i = rand(2, 3, 5, 5), ints(-9, 9, 3, 4)
+    no = lambda op, inputs, *a, **k: case(op, inputs, *a, refused=True, **k)
+    no("Cast", [np.array([1.0, nan], F)], tag="NaN to i64", to=7); no("Cast", [np.array([3e9], F)], tag="3e9 to i32", to=6)
+    no("Cast", [np.array([-2.0**63, 2.0**63], F)], tag="2^63 to i64", to=7); no("Cast", [vec(2**31)], tag="2^31 to i32", to=6)
+    no("Cast", [x], tag="to f16", to=10); no("CastLike", [x, np.array([1.0], np.float16)], 15, consts=(1,), tag="f16")
+    no("Mod", [i, I(0)], tag="by 0"); no("Mod", [x, x], tag="f32 without fmod")
+    no("CumSum", [vec(2**62, 2**62), I(0)], tag="outside i64")
+    no("Dropout", [x, F(0.5), np.True_], outputs=2, consts=(1, 2), tag="training")
+    no("Pad", [x, vec(0, 0, 1, 1, 0, 0, 1, 1)], consts=(1,), tag="reflect", mode="reflect")
+    no("Pad", [x, vec(0, 0, -1, 0, 0, 0, 0, 0)], consts=(1,), tag="negative")
+    no("MaxPool", [x], tag="dilation", kernel_shape=[2, 2], dilations=[2, 2]); no("MaxPool", [x], tag="same", kernel_shape=[2, 2], auto_pad="SAME_UPPER")
+    no("MaxPool", [x], tag="ceil", kernel_shape=[2, 2], ceil_mode=1); no("MaxPool", [x], tag="indices", outputs=2, kernel_shape=[2, 2])
+    no("MaxPool", [rand(1, 2, 9)], tag="1-D", kernel_shape=[3])
+    no("GlobalLpPool", [x], tag="p 3", p=3)
+    no("GatherND", [i, np.array([[3]], I)], tag="out of range"); no("ScatterND", [i, np.array([[-4]], I), i[:1]], tag="out of range")
+
+
+if __name__ == "__main__":
+    for part in (unary, several, reductions, shapes, refusals):
+        part()
+    with open("fixtures/ops/single.json", "w") as f:
+        json.dump({"ort": ort.__version__, "onnx": onnx.__version__, "cases": CASES}, f, separators=(",", ":"))
+        f.write("\n")
+    print(len(CASES), "cases;", [c["name"] for c in CASES if c["oracle"] == "reference"], "from the reference evaluator")
