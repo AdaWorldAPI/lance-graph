@@ -99,6 +99,8 @@ That last row is the limit of the idea. For few hits in a wide domain, dense wor
 | version history of a key | append-only lane with a version lane; "latest at `v`" is a masked fold | ordinal |
 | memo by content | fixed table addressed by the state's own masks; compare the full key, overwrite the older entry (a z-buffer slot) | the masks |
 
+**A sorted list searched by key is not a replacement.** It is the same lookup in another container. The three references say what is: #2160 (`identity[i].key : identity[i].value` at one ordinal; a value that follows from its key is a law and is not stored; the join is last), #2332 (a lane is bound by field position under a checked basis digest, never by a string) and #2345 (tests and oracles read lanes in place too).
+
 A search happens at most once per id, while it is placed. If a use fits no row of this table, stop and post it (§4.3); do not invent a thirteenth.
 
 ## 4. Working without supervision
@@ -237,8 +239,8 @@ Haiku cards need all four fields of their template: unit, **caller space (or `no
 ## 8. Open for the owner
 
 1. **Merging.** Earlier instruction for this line of work: "PR merge when green repeat". The standing rule and the EXO-584..587 issues: no merge without approval. Default until answered: draft PRs, no merge.
-2. **`ENGINEERING.md`.** It says a CPU oracle "is not a substitute production backend". 0B proposes the replacement text; it needs a yes before 3B lands.
-3. **Models (P11).** Whether trained models must run on CPU at full size, or whether the crates leave XLOG. 11A brings the numbers for that choice.
+2. **`ENGINEERING.md`.** Answered 2026-12-26: "everything CPU, nothing stays GPU (we have simd wgpu wasm webgl webgpu, no cuda whatsoever)". 0B writes it down (xlog #33).
+3. **Models (P11).** Partly answered by the same ruling: no CUDA, so CPU with SIMD first and `wgpu` / WebGPU where a graphics device is worth it. Still open: whether the crates stay in XLOG. 11A brings the numbers.
 
 ## 9. Ledger of this plan
 

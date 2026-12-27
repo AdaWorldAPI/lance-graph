@@ -1,0 +1,32 @@
+name: No new trees or hash maps
+on:
+  pull_request:
+    paths:
+      - "**/*.rs"
+      - .claude/tools/map_retirement.py
+      - .github/workflows/map-retirement.yml
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  map-retirement:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # The comparison is with the merge base; a shallow clone has none.
+          fetch-depth: 0
+
+      - name: Self-test
+        run: python3 .claude/tools/map_retirement.py --self-test
+
+      - name: Compare with the base branch
+        env:
+          BASE: ${{ github.event.pull_request.base.ref }}
+        run: python3 .claude/tools/map_retirement.py "origin/$BASE"
