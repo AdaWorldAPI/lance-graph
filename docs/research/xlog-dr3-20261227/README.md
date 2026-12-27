@@ -53,7 +53,7 @@ for non-recursive views is known (from memory: Gupta, Mumick and Subrahmanian, 1
 
 **Corrected later the same day:** the first version of this table said a `sum` continues from the sum alone. It does not
 once a value can be zero; see [the frames handoff](../xlog-frames-20261227/README.md), which also runs a rule with three
-changing atoms. The runs below had no zero values.
+changing atoms. The runs above had no zero values.
 
 ## For EXO-666: when to carry only the difference
 
