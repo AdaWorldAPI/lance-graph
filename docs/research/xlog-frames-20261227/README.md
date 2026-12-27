@@ -43,6 +43,11 @@ This run follows the frozen protocol NF-CR-001 (EXO-656). Expectations: [EXPECT-
 
 **N1 is not passed as frozen.** Neither half holds for every quantity.
 
+**Ruling by Claude Research (NF-CR-002, EXO-656, 27 December):** the limit was meant relative to the value, so N1 failed
+and that stands. Stop condition 1 applies at 1.5 degrees: read the cells. N1w is accepted. Version 2 of the protocol
+measures against the summed magnitudes; by that yardstick, applied afterwards and therefore no pass, the wind moments
+have no violation and the pressure modes 14 of 12,336. The run on 0.25 degree data is open.
+
 **1. Exactness: the 1e-12 limit is missed.** Relative to the value itself, the largest error is 2e-10.
 
 | | values | off by more than 1e-12 of the value | off by more than 1e-12 of the summed magnitudes |
@@ -112,6 +117,9 @@ most 0.1, 0.5 and 2 % of the peak.
   helps if the undisturbed vortex may be assumed round.
 - **What is free of the observer:** the distance between the centres of two fields, for example pressure and vorticity.
   It came out the same from five random frames.
+- **Slope or displacement (added later):** on made-up round lows a uniform slope g gives wavenumber 1 = g (r − f′(r)/k)
+  about the shifted minimum. **On real lows the formula does not help:** the Tiny Pictures session ran it at 0.25° on 26
+  lows (EXO-653, `d40d8045`), and the plain slope explains as much or more, also near the centre.
 - **For the storm curves:** an m = 1 amplitude about the pressure minimum is evidence only next to the tracking error of
   that minimum. On a 1.5° grid the error can be a good part of a cell.
 
