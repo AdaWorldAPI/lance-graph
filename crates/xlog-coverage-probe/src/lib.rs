@@ -756,12 +756,14 @@ fn is_float(t: &ScalarType) -> bool {
     matches!(t, ScalarType::F32 | ScalarType::F64)
 }
 
-/// The cube's rows for a head as the oracles' numbers: values when a column
-/// holds floats, otherwise its ids.
+/// The cube's rows for a head as the oracles' numbers. An id is the number only
+/// where the cube has no value for it, as in a relation given as bare ids.
 fn cube_rows(ex: &CubeExecutor, head: &str, types: &Types) -> Result<Vec<Vec<i128>>, String> {
+    if let Some(rows) = ex.values(head).and_then(|rows| numbers(&rows)) {
+        return Ok(rows);
+    }
     if types_of(types, head).is_some_and(|t| t.iter().any(is_float)) {
-        let rows = ex.values(head).and_then(|rows| numbers(&rows));
-        return rows.ok_or_else(|| format!("the cube has no values for the floats of {head}"));
+        return Err(format!("the cube has no values for the floats of {head}"));
     }
     let rows = ex.relation(head).unwrap_or_default();
     let row = |r: &Vec<u32>| r.iter().map(|&v| i128::from(v)).collect();
@@ -2223,6 +2225,22 @@ mod tests {
         let hot = record.rules.iter().find(|r| r.head == "hot").unwrap();
         assert_ne!(hot.rung, Rung::OracleAgrees);
         assert!(hot.reason.contains("no f32"), "{hot:?}");
+    }
+
+    /// A signed column holds its values in the cube as something other than the
+    /// numbers they are.
+    #[test]
+    fn rules_that_compute_signed_values_are_judged() {
+        for (t, z) in [
+            ("i64", "cast(X, i64)"),
+            ("i64", "cast(X, i64) - 3"),
+            ("i32", "cast(X, i32) - cast(Y, i32)"),
+        ] {
+            let src = format!("pred r(u32, u32). pred q({t}). q(Z) :- r(X, Y), Z is {z}.");
+            let record = reconcile(&src, &DEFAULT_SEEDS);
+            assert_eq!(record.rules[0].rung, Rung::OracleAgrees, "{t} {record:?}");
+            assert!(record.rules[0].nonempty_seeds > 0);
+        }
     }
 
     #[test]
