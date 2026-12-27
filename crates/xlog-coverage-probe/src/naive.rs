@@ -20,13 +20,15 @@
 //! integer casts. A computed value has the type of its operands: integers wrap
 //! at its width, division by zero is the type's largest value and a remainder
 //! by zero is zero, as XLOG documents; the arithmetic here is this file's own.
+//! A head may hold `count`, `sum`, `min` and `max`, each over all bindings of
+//! a group. `logsumexp` is refused: its last bits depend on how it is added.
 //! Anything else is refused with its name, so a rule
 //! the evaluator cannot judge stays unverified rather than looking judged.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use xlog_core::ScalarType;
-use xlog_logic::ast::{ArithExpr, CompOp};
+use xlog_logic::ast::{AggOp, ArithExpr, CompOp};
 use xlog_logic::{BodyLiteral, Rule, Term};
 
 /// A relation: a set of integer rows.
@@ -102,6 +104,12 @@ pub fn check_rule(rule: &Rule) -> Result<(), String> {
         if matches!(t, Term::Anonymous) {
             return Err("naive oracle: `_` in a head".to_string());
         }
+        if let Term::Aggregate(a) = t {
+            if a.op == AggOp::LogSumExp {
+                return Err("naive oracle: unsupported aggregate logsumexp".to_string());
+            }
+            continue;
+        }
         if let Some(why) = term_refusal(t) {
             return Err(why);
         }
@@ -157,7 +165,9 @@ pub fn check_rule(rule: &Rule) -> Result<(), String> {
         }
     }
     let unbound = |t: &Term| matches!(t, Term::Variable(v) if !bound.contains(v.as_str()));
-    if rule.head.terms.iter().any(unbound) {
+    let unfolded =
+        |t: &Term| matches!(t, Term::Aggregate(a) if !bound.contains(a.variable.as_str()));
+    if rule.head.terms.iter().any(|t| unbound(t) || unfolded(t)) {
         return Err("naive oracle: unsafe rule (head variable not bound)".to_string());
     }
     for lit in &rule.body {
@@ -378,6 +388,38 @@ fn compare(op: CompOp, l: i128, r: i128) -> bool {
     }
 }
 
+/// One row per group of `rows`: rows of the head in which each aggregate still
+/// is the value it folds, one per binding.
+fn folded(head: &[Term], mut rows: Vec<Vec<i128>>) -> Result<Vec<Vec<i128>>, String> {
+    let of = |at: usize| match &head[at] {
+        Term::Aggregate(a) => Some(a.op),
+        _ => None,
+    };
+    let key = |row: &[i128]| -> Vec<i128> {
+        let keys = row.iter().enumerate().filter(|(at, _)| of(*at).is_none());
+        keys.map(|(_, v)| *v).collect()
+    };
+    rows.sort_by_key(|row| key(row));
+    let group = |rows: &[Vec<i128>]| {
+        let cell = |at: usize| {
+            let values = rows.iter().map(|row| row[at]);
+            match of(at) {
+                None => Ok(rows[0][at]),
+                Some(AggOp::Count) => Ok(rows.len() as i128),
+                Some(AggOp::Min) => Ok(values.fold(i128::MAX, i128::min)),
+                Some(AggOp::Max) => Ok(values.fold(i128::MIN, i128::max)),
+                Some(AggOp::Sum) => match values.sum() {
+                    n if n > i128::from(u64::MAX) => Err("naive oracle: sum past u64".to_string()),
+                    n => Ok(n),
+                },
+                Some(op) => Err(format!("naive oracle: unsupported aggregate {op:?}")),
+            }
+        };
+        (0..head.len()).map(cell).collect()
+    };
+    rows.chunk_by(|a, b| key(a) == key(b)).map(group).collect()
+}
+
 /// Every head row the rule derives over `store` (one round, no iteration).
 fn fire(
     rule: &Rule,
@@ -417,6 +459,12 @@ fn fire(
             break;
         }
     }
+    let aggregates = rule
+        .head
+        .terms
+        .iter()
+        .any(|t| matches!(t, Term::Aggregate(_)));
+    let mut unfolded = Vec::new();
     let mut out = Relation::new();
     'binding: for mut b in bindings {
         // Every column is computed before a comparison or a negated atom,
@@ -449,11 +497,18 @@ fn fire(
                 _ => {}
             }
         }
-        let row: Option<Vec<i128>> = rule.head.terms.iter().map(|t| value(t, &b)).collect();
-        if let Some(row) = row {
-            out.insert(row);
+        let cell = |t: &Term| match t {
+            Term::Aggregate(a) => b.get(&a.variable).copied(),
+            t => value(t, &b),
+        };
+        let row: Option<Vec<i128>> = rule.head.terms.iter().map(cell).collect();
+        match row {
+            Some(row) if aggregates => unfolded.push(row),
+            Some(row) => _ = out.insert(row),
+            None => {}
         }
     }
+    out.extend(folded(&rule.head.terms, unfolded)?);
     Ok(out)
 }
 
@@ -467,7 +522,20 @@ pub fn evaluate_component(
     let heads: BTreeSet<&str> = rules.iter().map(|r| r.head.predicate.as_str()).collect();
     for rule in rules {
         check_rule(rule)?;
+        let folds = rule
+            .head
+            .terms
+            .iter()
+            .any(|t| matches!(t, Term::Aggregate(_)));
         for lit in &rule.body {
+            if let BodyLiteral::Positive(a) = lit {
+                if folds && heads.contains(a.predicate.as_str()) {
+                    return Err(format!(
+                        "naive oracle: aggregate over its own component's {}",
+                        a.predicate
+                    ));
+                }
+            }
             if let BodyLiteral::Negated(a) = lit {
                 if heads.contains(a.predicate.as_str()) {
                     return Err(format!(
@@ -778,5 +846,33 @@ mod tests {
         assert!(refused("Z is W + 1").contains("before it is bound"));
         assert!(refused("Z is X + 1, Z is Y + 1").contains("computed twice"));
         assert!(refused("Z is cast(X, f64)").contains("cast to a float"));
+    }
+    #[test]
+    fn aggregates_fold_every_binding() {
+        // 1 reaches 9 over 2 and over 3.
+        let e = rel(&[&[1, 2], &[1, 3], &[2, 9], &[3, 9], &[3, 4]]);
+        let src = "pred e(u32, u32).
+             a(X, sum(Z), min(Z), count(Z), max(Z)) :- e(X, Y), e(Y, Z).
+             z(Z, count(X)) :- e(X, Y), e(Y, Z).
+             n(count(Y)) :- e(X, Y), X > 1.
+             w(X, count(X)) :- e(X, _).
+             none(sum(Y)) :- e(X, Y), X > 5.";
+        let s = run(src, &[("e", e)]).unwrap();
+        assert_eq!(s["a"], rel(&[&[1, 22, 4, 3, 9]]));
+        assert_eq!(s["z"], rel(&[&[4, 1], &[9, 2]]));
+        assert_eq!(s["n"], rel(&[&[3]]));
+        assert_eq!(s["w"], rel(&[&[1, 2], &[2, 1], &[3, 2]]));
+        assert!(s["none"].is_empty());
+    }
+
+    #[test]
+    fn aggregates_that_are_refused() {
+        let top = i128::from(u64::MAX);
+        let e = rel(&[&[1, top], &[1, 1]]);
+        let why = |src: &str| run(src, &[("e", e.clone())]).unwrap_err();
+        assert!(why("s(X, sum(Y)) :- e(X, Y).").contains("past u64"));
+        assert!(why("s(X, logsumexp(Y)) :- e(X, Y).").contains("logsumexp"));
+        assert!(why("s(X, sum(Z)) :- e(X, Y).").contains("not bound"));
+        assert!(why("s(X, max(Y)) :- e(X, Y), s(Y, Z).").contains("own component"));
     }
 }
