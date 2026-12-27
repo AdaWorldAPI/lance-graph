@@ -1,0 +1,114 @@
+{
+ "2019-21": {
+  "star map: share of the 6 h change removed, %": {
+   "msl": {
+    "move everything": 22.5,
+    "move the departure, keep the background": 30.6
+   },
+   "z5": {
+    "move everything": -11.7,
+    "move the departure, keep the background": 13.5
+   },
+   "T8": {
+    "move everything": -9.3,
+    "move the departure, keep the background": 11.4
+   },
+   "tc": {
+    "move everything": 30.1,
+    "move the departure, keep the background": 37.3
+   },
+   "w": {
+    "move everything": 23.8,
+    "move the departure, keep the background": 25.4
+   },
+   "pr": {
+    "move everything": 34.8,
+    "move the departure, keep the background": 35.8
+   }
+  },
+  "wobble, rms km": {
+   "minimum": 172.2,
+   "pointed low on the grid": 26.7,
+   "minimum relative to the vorticity centroid": 82.1,
+   "median of that": 52.9,
+   "after dropping the 5 % largest, minimum": 126.8
+  },
+  "turn per 6 h, deg counterclockwise, 500 km": {
+   "track itself": 5.9,
+   "msl m1, compass": 6.5,
+   "msl m1, against the track": 1.0,
+   "msl m2, compass": 7.2,
+   "msl m2, against the track": 3.4,
+   "msl m3, compass": 7.9,
+   "msl m3, against the track": 4.3,
+   "pr m1, compass": 5.4,
+   "pr m1, against the track": -0.2,
+   "pr m2, compass": 5.0,
+   "pr m2, against the track": 1.1,
+   "pr m3, compass": 6.5,
+   "pr m3, against the track": 2.4,
+   "tc m1, compass": 6.2,
+   "tc m1, against the track": 0.5,
+   "tc m2, compass": 9.4,
+   "tc m2, against the track": 5.5,
+   "tc m3, compass": 10.6,
+   "tc m3, against the track": 7.1
+  }
+ },
+ "FRESH 2004-07": {
+  "star map: share of the 6 h change removed, %": {
+   "msl": {
+    "move everything": 19.6,
+    "move the departure, keep the background": 26.2
+   },
+   "z5": {
+    "move everything": -17.2,
+    "move the departure, keep the background": 7.6
+   },
+   "T8": {
+    "move everything": -15.1,
+    "move the departure, keep the background": 7.8
+   },
+   "tc": {
+    "move everything": 27.1,
+    "move the departure, keep the background": 34.6
+   },
+   "w": {
+    "move everything": 22.6,
+    "move the departure, keep the background": 24.2
+   },
+   "pr": {
+    "move everything": 32.9,
+    "move the departure, keep the background": 34.0
+   }
+  },
+  "wobble, rms km": {
+   "minimum": 168.6,
+   "pointed low on the grid": 26.7,
+   "minimum relative to the vorticity centroid": 80.8,
+   "median of that": 51.6,
+   "after dropping the 5 % largest, minimum": 124.1
+  },
+  "turn per 6 h, deg counterclockwise, 500 km": {
+   "track itself": 6.1,
+   "msl m1, compass": 6.4,
+   "msl m1, against the track": 0.8,
+   "msl m2, compass": 7.2,
+   "msl m2, against the track": 2.8,
+   "msl m3, compass": 8.6,
+   "msl m3, against the track": 4.8,
+   "pr m1, compass": 5.4,
+   "pr m1, against the track": -0.6,
+   "pr m2, compass": 5.4,
+   "pr m2, against the track": 1.1,
+   "pr m3, compass": 6.7,
+   "pr m3, against the track": 2.6,
+   "tc m1, compass": 6.0,
+   "tc m1, against the track": 0.2,
+   "tc m2, compass": 9.6,
+   "tc m2, against the track": 5.5,
+   "tc m3, compass": 10.4,
+   "tc m3, against the track": 7.1
+  }
+ }
+}

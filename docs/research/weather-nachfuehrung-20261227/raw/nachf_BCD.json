@@ -1,0 +1,588 @@
+{
+ "B share of the mean squared 6 h change removed, %": {
+  "2019-21": {
+   "n": 17604,
+   "msl": {
+    "own motion, retrospective": [
+     22.5
+    ],
+    "previous motion": [
+     19.1
+    ],
+    "other low": [
+     -41.6
+    ]
+   },
+   "z5": {
+    "own motion, retrospective": [
+     -11.7
+    ],
+    "previous motion": [
+     -12.9
+    ],
+    "other low": [
+     -78.1
+    ]
+   },
+   "T8": {
+    "own motion, retrospective": [
+     -9.3
+    ],
+    "previous motion": [
+     -11.1
+    ],
+    "other low": [
+     -63.9
+    ]
+   },
+   "tc": {
+    "own motion, retrospective": [
+     30.1
+    ],
+    "previous motion": [
+     29.9
+    ],
+    "other low": [
+     -16.2
+    ]
+   },
+   "w": {
+    "own motion, retrospective": [
+     23.8
+    ],
+    "previous motion": [
+     24.3
+    ],
+    "other low": [
+     4.7
+    ]
+   },
+   "pr": {
+    "own motion, retrospective": [
+     34.8
+    ],
+    "previous motion": [
+     36.2
+    ],
+    "other low": [
+     3.0
+    ]
+   }
+  },
+  "FRESH 2004-07": {
+   "n": 24287,
+   "msl": {
+    "own motion, retrospective": [
+     19.6
+    ],
+    "previous motion": [
+     15.9
+    ],
+    "other low": [
+     -45.0
+    ]
+   },
+   "z5": {
+    "own motion, retrospective": [
+     -17.2
+    ],
+    "previous motion": [
+     -19.6
+    ],
+    "other low": [
+     -85.6
+    ]
+   },
+   "T8": {
+    "own motion, retrospective": [
+     -15.1
+    ],
+    "previous motion": [
+     -18.3
+    ],
+    "other low": [
+     -70.1
+    ]
+   },
+   "tc": {
+    "own motion, retrospective": [
+     27.1
+    ],
+    "previous motion": [
+     26.6
+    ],
+    "other low": [
+     -20.1
+    ]
+   },
+   "w": {
+    "own motion, retrospective": [
+     22.6
+    ],
+    "previous motion": [
+     23.0
+    ],
+    "other low": [
+     2.8
+    ]
+   },
+   "pr": {
+    "own motion, retrospective": [
+     32.9
+    ],
+    "previous motion": [
+     34.0
+    ],
+    "other low": [
+     1.2
+    ]
+   }
+  }
+ },
+ "B law after following, pressure": {
+  "2019-21": {
+   "law removes of the rest (mean square, %)": [
+    24.7
+   ],
+   "travel frame vs compass (rmse, %)": [
+    1.0,
+    0.74,
+    1.28
+   ]
+  },
+  "FRESH 2004-07": {
+   "law removes of the rest (mean square, %)": [
+    23.8
+   ],
+   "travel frame vs compass (rmse, %)": [
+    1.16,
+    0.93,
+    1.4
+   ]
+  }
+ },
+ "C wobble": {
+  "2019-21": {
+   "n": 15284,
+   "wobble_rms_km": {
+    "minimum": 172.2,
+    "grid artefact": 0.2,
+    "vorticity centroid": 144.5,
+    "pressure centroid": 116.0
+   },
+   "wobble_median_km": {
+    "minimum": 79.9,
+    "grid artefact": 0.1,
+    "vorticity centroid": 71.9,
+    "pressure centroid": 59.2
+   },
+   "ratio": 861.0,
+   "offset_median_km": 66.9,
+   "turn": {
+    "n": 9850,
+    "resultant": 0.845,
+    "shuffled": 0.219,
+    "mean turn deg per 6 h, counterclockwise": [
+     7.9,
+     7.2,
+     8.5
+    ]
+   }
+  },
+  "FRESH 2004-07": {
+   "n": 21115,
+   "wobble_rms_km": {
+    "minimum": 168.6,
+    "grid artefact": 0.2,
+    "vorticity centroid": 143.0,
+    "pressure centroid": 114.3
+   },
+   "wobble_median_km": {
+    "minimum": 79.7,
+    "grid artefact": 0.1,
+    "vorticity centroid": 71.3,
+    "pressure centroid": 59.3
+   },
+   "ratio": 843.0,
+   "offset_median_km": 65.8,
+   "turn": {
+    "n": 13252,
+    "resultant": 0.85,
+    "shuffled": 0.193,
+    "mean turn deg per 6 h, counterclockwise": [
+     8.8,
+     8.3,
+     9.3
+    ]
+   }
+  }
+ },
+ "C offset and 24 h position": {
+  "2019-21": {
+   "n": 11415,
+   "rmse": {
+    "B'": 344.855,
+    "B' + vorticity offset": 344.211,
+    "B' + both offsets": 343.423
+   },
+   "B' + vorticity offset vs B'": [
+    0.19,
+    0.07,
+    0.29
+   ],
+   "B' + both offsets vs B'": [
+    0.42,
+    0.25,
+    0.58
+   ]
+  },
+  "FRESH 2004-07": {
+   "n": 15821,
+   "rmse": {
+    "B'": 347.513,
+    "B' + vorticity offset": 347.027,
+    "B' + both offsets": 345.876
+   },
+   "B' + vorticity offset vs B'": [
+    0.14,
+    0.03,
+    0.25
+   ],
+   "B' + both offsets vs B'": [
+    0.47,
+    0.33,
+    0.6
+   ]
+  }
+ },
+ "D patterns, counterclockwise turn": {
+  "2019-21": {
+   "air at 500 km, deg per 6 h": 27.3,
+   "msl 500 km": {
+    "m1": {
+     "turn": 8.3,
+     "coherence": 0.77,
+     "shuffled": 0.07,
+     "amplitude_correlation": 0.78
+    },
+    "m2": {
+     "turn": 7.0,
+     "coherence": 0.82,
+     "shuffled": 0.01,
+     "amplitude_correlation": 0.82
+    },
+    "m3": {
+     "turn": 8.0,
+     "coherence": 0.62,
+     "shuffled": 0.01,
+     "amplitude_correlation": 0.68
+    }
+   },
+   "w 500 km": {
+    "m1": {
+     "turn": 3.8,
+     "coherence": 0.76,
+     "shuffled": 0.31,
+     "amplitude_correlation": 0.83
+    },
+    "m2": {
+     "turn": 8.1,
+     "coherence": 0.51,
+     "shuffled": 0.0,
+     "amplitude_correlation": 0.61
+    },
+    "m3": {
+     "turn": 9.8,
+     "coherence": 0.38,
+     "shuffled": 0.01,
+     "amplitude_correlation": 0.57
+    }
+   },
+   "pr 500 km": {
+    "m1": {
+     "turn": 5.5,
+     "coherence": 0.76,
+     "shuffled": 0.13,
+     "amplitude_correlation": 0.83
+    },
+    "m2": {
+     "turn": 6.2,
+     "coherence": 0.64,
+     "shuffled": 0.03,
+     "amplitude_correlation": 0.79
+    },
+    "m3": {
+     "turn": 7.2,
+     "coherence": 0.51,
+     "shuffled": 0.0,
+     "amplitude_correlation": 0.74
+    }
+   },
+   "tc 500 km": {
+    "m1": {
+     "turn": 6.7,
+     "coherence": 0.88,
+     "shuffled": 0.3,
+     "amplitude_correlation": 0.95
+    },
+    "m2": {
+     "turn": 9.4,
+     "coherence": 0.72,
+     "shuffled": 0.03,
+     "amplitude_correlation": 0.83
+    },
+    "m3": {
+     "turn": 10.3,
+     "coherence": 0.57,
+     "shuffled": 0.01,
+     "amplitude_correlation": 0.8
+    }
+   },
+   "air at 750 km, deg per 6 h": 15.3,
+   "msl 750 km": {
+    "m1": {
+     "turn": 6.0,
+     "coherence": 0.85,
+     "shuffled": 0.05,
+     "amplitude_correlation": 0.85
+    },
+    "m2": {
+     "turn": 5.5,
+     "coherence": 0.86,
+     "shuffled": 0.02,
+     "amplitude_correlation": 0.86
+    },
+    "m3": {
+     "turn": 6.2,
+     "coherence": 0.72,
+     "shuffled": 0.01,
+     "amplitude_correlation": 0.74
+    }
+   },
+   "w 750 km": {
+    "m1": {
+     "turn": 5.2,
+     "coherence": 0.76,
+     "shuffled": 0.34,
+     "amplitude_correlation": 0.79
+    },
+    "m2": {
+     "turn": 7.8,
+     "coherence": 0.57,
+     "shuffled": 0.01,
+     "amplitude_correlation": 0.62
+    },
+    "m3": {
+     "turn": 8.6,
+     "coherence": 0.48,
+     "shuffled": 0.0,
+     "amplitude_correlation": 0.56
+    }
+   },
+   "pr 750 km": {
+    "m1": {
+     "turn": 4.3,
+     "coherence": 0.79,
+     "shuffled": 0.24,
+     "amplitude_correlation": 0.83
+    },
+    "m2": {
+     "turn": 6.4,
+     "coherence": 0.69,
+     "shuffled": 0.02,
+     "amplitude_correlation": 0.78
+    },
+    "m3": {
+     "turn": 6.2,
+     "coherence": 0.6,
+     "shuffled": 0.01,
+     "amplitude_correlation": 0.76
+    }
+   },
+   "tc 750 km": {
+    "m1": {
+     "turn": 2.3,
+     "coherence": 0.94,
+     "shuffled": 0.51,
+     "amplitude_correlation": 0.96
+    },
+    "m2": {
+     "turn": 6.5,
+     "coherence": 0.79,
+     "shuffled": 0.06,
+     "amplitude_correlation": 0.86
+    },
+    "m3": {
+     "turn": 6.9,
+     "coherence": 0.69,
+     "shuffled": 0.01,
+     "amplitude_correlation": 0.83
+    }
+   }
+  },
+  "FRESH 2004-07": {
+   "air at 500 km, deg per 6 h": 26.9,
+   "msl 500 km": {
+    "m1": {
+     "turn": 8.2,
+     "coherence": 0.78,
+     "shuffled": 0.06,
+     "amplitude_correlation": 0.78
+    },
+    "m2": {
+     "turn": 7.0,
+     "coherence": 0.82,
+     "shuffled": 0.01,
+     "amplitude_correlation": 0.82
+    },
+    "m3": {
+     "turn": 8.7,
+     "coherence": 0.62,
+     "shuffled": 0.01,
+     "amplitude_correlation": 0.69
+    }
+   },
+   "w 500 km": {
+    "m1": {
+     "turn": 4.3,
+     "coherence": 0.76,
+     "shuffled": 0.31,
+     "amplitude_correlation": 0.83
+    },
+    "m2": {
+     "turn": 7.9,
+     "coherence": 0.5,
+     "shuffled": 0.01,
+     "amplitude_correlation": 0.62
+    },
+    "m3": {
+     "turn": 10.3,
+     "coherence": 0.38,
+     "shuffled": 0.01,
+     "amplitude_correlation": 0.58
+    }
+   },
+   "pr 500 km": {
+    "m1": {
+     "turn": 5.9,
+     "coherence": 0.76,
+     "shuffled": 0.12,
+     "amplitude_correlation": 0.83
+    },
+    "m2": {
+     "turn": 6.7,
+     "coherence": 0.64,
+     "shuffled": 0.01,
+     "amplitude_correlation": 0.79
+    },
+    "m3": {
+     "turn": 7.4,
+     "coherence": 0.51,
+     "shuffled": 0.01,
+     "amplitude_correlation": 0.75
+    }
+   },
+   "tc 500 km": {
+    "m1": {
+     "turn": 6.6,
+     "coherence": 0.88,
+     "shuffled": 0.31,
+     "amplitude_correlation": 0.95
+    },
+    "m2": {
+     "turn": 9.8,
+     "coherence": 0.72,
+     "shuffled": 0.03,
+     "amplitude_correlation": 0.84
+    },
+    "m3": {
+     "turn": 10.3,
+     "coherence": 0.58,
+     "shuffled": 0.0,
+     "amplitude_correlation": 0.81
+    }
+   },
+   "air at 750 km, deg per 6 h": 15.1,
+   "msl 750 km": {
+    "m1": {
+     "turn": 5.9,
+     "coherence": 0.86,
+     "shuffled": 0.05,
+     "amplitude_correlation": 0.85
+    },
+    "m2": {
+     "turn": 5.4,
+     "coherence": 0.86,
+     "shuffled": 0.02,
+     "amplitude_correlation": 0.86
+    },
+    "m3": {
+     "turn": 6.4,
+     "coherence": 0.72,
+     "shuffled": 0.01,
+     "amplitude_correlation": 0.74
+    }
+   },
+   "w 750 km": {
+    "m1": {
+     "turn": 4.8,
+     "coherence": 0.75,
+     "shuffled": 0.33,
+     "amplitude_correlation": 0.78
+    },
+    "m2": {
+     "turn": 7.8,
+     "coherence": 0.56,
+     "shuffled": 0.02,
+     "amplitude_correlation": 0.62
+    },
+    "m3": {
+     "turn": 8.5,
+     "coherence": 0.47,
+     "shuffled": 0.01,
+     "amplitude_correlation": 0.57
+    }
+   },
+   "pr 750 km": {
+    "m1": {
+     "turn": 4.7,
+     "coherence": 0.79,
+     "shuffled": 0.22,
+     "amplitude_correlation": 0.82
+    },
+    "m2": {
+     "turn": 6.6,
+     "coherence": 0.68,
+     "shuffled": 0.01,
+     "amplitude_correlation": 0.78
+    },
+    "m3": {
+     "turn": 6.5,
+     "coherence": 0.59,
+     "shuffled": 0.0,
+     "amplitude_correlation": 0.75
+    }
+   },
+   "tc 750 km": {
+    "m1": {
+     "turn": 2.4,
+     "coherence": 0.94,
+     "shuffled": 0.51,
+     "amplitude_correlation": 0.96
+    },
+    "m2": {
+     "turn": 6.5,
+     "coherence": 0.79,
+     "shuffled": 0.05,
+     "amplitude_correlation": 0.86
+    },
+    "m3": {
+     "turn": 7.1,
+     "coherence": 0.69,
+     "shuffled": 0.01,
+     "amplitude_correlation": 0.85
+    }
+   }
+  }
+ }
+}

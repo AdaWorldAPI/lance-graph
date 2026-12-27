@@ -1,0 +1,388 @@
+{
+ "E lags and hysteresis": {
+  "2019-21": {
+   "vapour now, rain later (lag h: r)": {
+    "-24": 0.036,
+    "-18": 0.137,
+    "-12": 0.255,
+    "-6": 0.373,
+    "0": 0.478,
+    "6": 0.501,
+    "12": 0.474,
+    "18": 0.393,
+    "24": 0.282
+   },
+   "lift now, rain later (lag h: r)": {
+    "-24": -0.043,
+    "-18": 0.126,
+    "-12": 0.317,
+    "-6": 0.547,
+    "0": 0.781,
+    "6": 0.776,
+    "12": 0.582,
+    "18": 0.377,
+    "24": 0.178
+   },
+   "rain now, deepening later (lag h: r)": {
+    "-24": 0.168,
+    "-18": 0.247,
+    "-12": 0.297,
+    "-6": 0.3,
+    "0": 0.236,
+    "6": 0.131,
+    "12": 0.02,
+    "18": -0.072,
+    "24": -0.132
+   },
+   "vapour now, deepening later (lag h: r)": {
+    "-24": -0.059,
+    "-18": -0.017,
+    "-12": 0.043,
+    "-6": 0.124,
+    "0": 0.2,
+    "6": 0.253,
+    "12": 0.25,
+    "18": 0.2,
+    "24": 0.127
+   },
+   "rain while deepening / while filling, equal depth": 1.48
+  },
+  "FRESH 2004-07": {
+   "vapour now, rain later (lag h: r)": {
+    "-24": 0.013,
+    "-18": 0.105,
+    "-12": 0.216,
+    "-6": 0.332,
+    "0": 0.435,
+    "6": 0.462,
+    "12": 0.436,
+    "18": 0.361,
+    "24": 0.263
+   },
+   "lift now, rain later (lag h: r)": {
+    "-24": -0.035,
+    "-18": 0.136,
+    "-12": 0.321,
+    "-6": 0.551,
+    "0": 0.787,
+    "6": 0.768,
+    "12": 0.566,
+    "18": 0.357,
+    "24": 0.166
+   },
+   "rain now, deepening later (lag h: r)": {
+    "-24": 0.141,
+    "-18": 0.218,
+    "-12": 0.273,
+    "-6": 0.271,
+    "0": 0.204,
+    "6": 0.099,
+    "12": -0.005,
+    "18": -0.078,
+    "24": -0.116
+   },
+   "vapour now, deepening later (lag h: r)": {
+    "-24": -0.074,
+    "-18": -0.038,
+    "-12": 0.012,
+    "-6": 0.084,
+    "0": 0.151,
+    "6": 0.203,
+    "12": 0.207,
+    "18": 0.17,
+    "24": 0.116
+   },
+   "rain while deepening / while filling, equal depth": 1.5
+  }
+ },
+ "E threshold, 24 h pressure": {
+  "2019-21": {
+   "n": 11415,
+   "rmse": {
+    "C": 5.407,
+    "C + quadratic": 5.408,
+    "C + quadratic + hinges": 5.406
+   },
+   "C + quadratic vs C": [
+    -0.02,
+    -0.18,
+    0.14
+   ],
+   "C + quadratic + hinges vs C + quadratic": [
+    0.04,
+    -0.12,
+    0.19
+   ]
+  },
+  "FRESH 2004-07": {
+   "n": 15821,
+   "rmse": {
+    "C": 5.402,
+    "C + quadratic": 5.39,
+    "C + quadratic + hinges": 5.39
+   },
+   "C + quadratic vs C": [
+    0.21,
+    0.08,
+    0.35
+   ],
+   "C + quadratic + hinges vs C + quadratic": [
+    0.0,
+    -0.14,
+    0.14
+   ]
+  }
+ },
+ "E threshold, rain of the next 6 h": {
+  "2019-21": {
+   "n": 17604,
+   "rmse": {
+    "C": 0.0,
+    "C + quadratic": 0.0,
+    "C + quadratic + hinges": 0.0
+   },
+   "C + quadratic vs C": [
+    0.59,
+    0.35,
+    0.82
+   ],
+   "C + quadratic + hinges vs C + quadratic": [
+    0.08,
+    0.02,
+    0.14
+   ]
+  },
+  "FRESH 2004-07": {
+   "n": 24287,
+   "rmse": {
+    "C": 0.0,
+    "C + quadratic": 0.0,
+    "C + quadratic + hinges": 0.0
+   },
+   "C + quadratic vs C": [
+    0.59,
+    0.42,
+    0.76
+   ],
+   "C + quadratic + hinges vs C + quadratic": [
+    0.06,
+    0.01,
+    0.12
+   ]
+  }
+ },
+ "E memory of moisture, 24 h pressure": {
+  "2019-21": {
+   "n": 11415,
+   "rmse": {
+    "B'": 5.702,
+    "B' + wet past": 5.674
+   },
+   "B' + wet past vs B'": [
+    0.49,
+    0.02,
+    0.95
+   ]
+  },
+  "FRESH 2004-07": {
+   "n": 15821,
+   "rmse": {
+    "B'": 5.707,
+    "B' + wet past": 5.667
+   },
+   "B' + wet past vs B'": [
+    0.71,
+    0.33,
+    1.08
+   ]
+  }
+ },
+ "E relaxation": {
+  "2019-21": {
+   "snapshot law, autocorrelation of the rest": {
+    "6": 0.485,
+    "12": 0.395,
+    "18": 0.127,
+    "24": 0.149
+   },
+   "law with past, autocorrelation of the rest": {
+    "6": 0.037,
+    "12": 0.011,
+    "18": 0.009,
+    "24": 0.042
+   }
+  },
+  "FRESH 2004-07": {
+   "snapshot law, autocorrelation of the rest": {
+    "6": 0.475,
+    "12": 0.391,
+    "18": 0.108,
+    "24": 0.156
+   },
+   "law with past, autocorrelation of the rest": {
+    "6": 0.038,
+    "12": 0.001,
+    "18": 0.01,
+    "24": 0.058
+   }
+  }
+ },
+ "F transfer": {
+  "2019-21": {
+   "pressure: learned north, used south": {
+    "reference": 8.6,
+    "transferred": 5.61,
+    "home": 5.12,
+    "kept_pct": 86.1
+   },
+   "pressure: learned south, used north": {
+    "reference": 10.66,
+    "transferred": 6.28,
+    "home": 5.75,
+    "kept_pct": 89.1
+   },
+   "pressure: learned Atlantic, used Pacific": {
+    "reference": 12.0,
+    "transferred": 6.79,
+    "home": 6.13,
+    "kept_pct": 88.8
+   },
+   "pressure: learned Pacific, used Atlantic": {
+    "reference": 11.29,
+    "transferred": 6.76,
+    "home": 6.82,
+    "kept_pct": 101.2
+   },
+   "position: learned north, used south": {
+    "reference": 631.99,
+    "transferred": 352.25,
+    "home": 317.61,
+    "kept_pct": 89.0
+   },
+   "position: learned south, used north": {
+    "reference": 710.89,
+    "transferred": 384.31,
+    "home": 348.64,
+    "kept_pct": 90.2
+   },
+   "position: learned Atlantic, used Pacific": {
+    "reference": 687.36,
+    "transferred": 377.06,
+    "home": 330.23,
+    "kept_pct": 86.9
+   },
+   "position: learned Pacific, used Atlantic": {
+    "reference": 743.03,
+    "transferred": 420.24,
+    "home": 400.51,
+    "kept_pct": 94.2
+   }
+  },
+  "FRESH 2004-07": {
+   "pressure: learned north, used south": {
+    "reference": 8.27,
+    "transferred": 5.39,
+    "home": 4.9,
+    "kept_pct": 85.5
+   },
+   "pressure: learned south, used north": {
+    "reference": 10.16,
+    "transferred": 6.7,
+    "home": 6.06,
+    "kept_pct": 84.5
+   },
+   "pressure: learned Atlantic, used Pacific": {
+    "reference": 10.59,
+    "transferred": 6.75,
+    "home": 5.97,
+    "kept_pct": 83.1
+   },
+   "pressure: learned Pacific, used Atlantic": {
+    "reference": 11.4,
+    "transferred": 7.64,
+    "home": 7.64,
+    "kept_pct": 99.8
+   },
+   "position: learned north, used south": {
+    "reference": 629.74,
+    "transferred": 352.93,
+    "home": 316.41,
+    "kept_pct": 88.3
+   },
+   "position: learned south, used north": {
+    "reference": 716.36,
+    "transferred": 396.82,
+    "home": 355.51,
+    "kept_pct": 88.6
+   },
+   "position: learned Atlantic, used Pacific": {
+    "reference": 678.63,
+    "transferred": 383.09,
+    "home": 327.51,
+    "kept_pct": 84.2
+   },
+   "position: learned Pacific, used Atlantic": {
+    "reference": 765.03,
+    "transferred": 428.19,
+    "home": 407.38,
+    "kept_pct": 94.2
+   }
+  }
+ },
+ "F lows that vanish": {
+  "2019-21": {
+   "AUC B'": 0.7762,
+   "AUC C": 0.7828,
+   "share gone within 24 h, %": 42.8,
+   "of those, another low within 700 km (merged), %": 19.7
+  },
+  "FRESH 2004-07": {
+   "AUC B'": 0.7783,
+   "AUC C": 0.7827,
+   "share gone within 24 h, %": 42.3,
+   "of those, another low within 700 km (merged), %": 19.9
+  }
+ },
+ "G BF16": {
+  "2019-21": {
+   "n": 11415,
+   "rmse": {
+    "exact": 5.3256,
+    "abs": 5.4446,
+    "ref": 5.3255
+   },
+   "error_raised_pct": {
+    "abs": 2.234,
+    "ref": -0.001
+   },
+   "weak_mode_m3_error_pct": {
+    "abs": [
+     33.6
+    ],
+    "ref": [
+     0.25
+    ]
+   }
+  },
+  "FRESH 2004-07": {
+   "n": 15821,
+   "rmse": {
+    "exact": 5.3094,
+    "abs": 5.4493,
+    "ref": 5.3094
+   },
+   "error_raised_pct": {
+    "abs": 2.636,
+    "ref": 0.0
+   },
+   "weak_mode_m3_error_pct": {
+    "abs": [
+     34.52
+    ],
+    "ref": [
+     0.25
+    ]
+   }
+  }
+ }
+}

@@ -1,0 +1,184 @@
+{
+ "N4 pressure": {
+  "SEALED 2001-03": {
+   "n": 11918,
+   "rmse": {
+    "B equal budget": 6.026,
+    "C equal budget": 5.514,
+    "C past shuffled": 5.851,
+    "C directions turned": 5.679,
+    "B with the 33 values": 6.471,
+    "full B": 6.026,
+    "full C": 5.339,
+    "reference": 9.373
+   },
+   "C equal budget vs B equal budget": [
+    8.49,
+    7.23,
+    9.68
+   ],
+   "C equal budget vs C past shuffled": [
+    5.76,
+    5.02,
+    6.43
+   ],
+   "C equal budget vs C directions turned": [
+    2.91,
+    2.23,
+    3.57
+   ],
+   "C equal budget vs B with the 33 values": [
+    14.79,
+    13.66,
+    15.86
+   ],
+   "full C vs C equal budget": [
+    3.18,
+    2.27,
+    4.03
+   ],
+   "C equal budget vs reference": [
+    41.17,
+    39.59,
+    42.69
+   ]
+  }
+ },
+ "N4 position": {
+  "SEALED 2001-03": {
+   "n": 11918,
+   "rmse": {
+    "B equal budget": 354.483,
+    "C equal budget": 355.639,
+    "C past shuffled": 361.747,
+    "C directions turned": 369.729,
+    "B with the 33 values": 378.285,
+    "full B": 354.483,
+    "full C": 335.413,
+    "reference": 671.145
+   },
+   "C equal budget vs B equal budget": [
+    -0.33,
+    -1.25,
+    0.62
+   ],
+   "C equal budget vs C past shuffled": [
+    1.69,
+    1.39,
+    1.97
+   ],
+   "C equal budget vs C directions turned": [
+    3.81,
+    3.28,
+    4.32
+   ],
+   "C equal budget vs B with the 33 values": [
+    5.99,
+    5.36,
+    6.64
+   ],
+   "full C vs C equal budget": [
+    5.69,
+    5.01,
+    6.37
+   ],
+   "C equal budget vs reference": [
+    47.01,
+    45.94,
+    48.0
+   ]
+  }
+ },
+ "N4 lows gone within 24 h, %": {
+  "SEALED 2001-03": 42.9
+ },
+ "N3": {
+  "SEALED 2001-03": {
+   "pressure: learned north, used south": {
+    "n": 6663,
+    "reference": 8.42,
+    "transferred": 5.38,
+    "refitted": 5.04,
+    "kept_pct": 90.0
+   },
+   "pressure: learned south, used north": {
+    "n": 5255,
+    "reference": 10.46,
+    "transferred": 6.37,
+    "refitted": 5.76,
+    "kept_pct": 87.1
+   },
+   "pressure: learned Atlantic, used Pacific": {
+    "n": 2230,
+    "reference": 11.97,
+    "transferred": 6.89,
+    "refitted": 6.06,
+    "kept_pct": 85.9
+   },
+   "pressure: learned Pacific, used Atlantic": {
+    "n": 1627,
+    "reference": 10.52,
+    "transferred": 6.46,
+    "refitted": 6.77,
+    "kept_pct": 108.1
+   },
+   "position: learned north, used south": {
+    "n": 6663,
+    "reference": 628.94,
+    "transferred": 358.45,
+    "refitted": 329.82,
+    "kept_pct": 90.4
+   },
+   "position: learned south, used north": {
+    "n": 5255,
+    "reference": 721.12,
+    "transferred": 385.32,
+    "refitted": 349.17,
+    "kept_pct": 90.3
+   },
+   "position: learned Atlantic, used Pacific": {
+    "n": 2230,
+    "reference": 729.57,
+    "transferred": 389.93,
+    "refitted": 343.44,
+    "kept_pct": 88.0
+   },
+   "position: learned Pacific, used Atlantic": {
+    "n": 1627,
+    "reference": 721.34,
+    "transferred": 397.29,
+    "refitted": 378.92,
+    "kept_pct": 94.6
+   }
+  }
+ },
+ "mode 1 of pressure against a misplaced centre, hPa, median": {
+  "SEALED 2001-03": {
+   "250 km": {
+    "amplitude": 0.99,
+    "from_11_km_grid_error": 0.21,
+    "from_half_a_cell_83_km": 1.6
+   },
+   "500 km": {
+    "amplitude": 2.95,
+    "from_11_km_grid_error": 0.19,
+    "from_half_a_cell_83_km": 1.46
+   },
+   "750 km": {
+    "amplitude": 4.66,
+    "from_11_km_grid_error": 0.15,
+    "from_half_a_cell_83_km": 1.16
+   },
+   "1000 km": {
+    "amplitude": 6.13,
+    "from_11_km_grid_error": 0.12,
+    "from_half_a_cell_83_km": 0.9
+   },
+   "1300 km": {
+    "amplitude": 7.54,
+    "from_11_km_grid_error": 0.1,
+    "from_half_a_cell_83_km": 0.76
+   }
+  }
+ }
+}
