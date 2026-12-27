@@ -3,7 +3,7 @@
 XLOG session, 2026-12-27, for EXO-653 / EXO-656. Expectations were committed before the runs
 ([EXPECT.md](EXPECT.md), commit `cca48aa9ae95285949fa3599aac65169db0fb3e5`).
 
-**This is algebra and counting on made-up fields.** It gives one of the four verdicts, exactness. It says nothing about
+**This is algebra and counting on made-up fields,** except N1, which reads real lows. It gives one of the four verdicts, exactness. It says nothing about
 real storms, reconstruction, transfer or forecasting. The failed forecasting criterion stays failed.
 
 ## The contract in one table
