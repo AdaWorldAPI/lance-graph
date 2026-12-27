@@ -17,6 +17,10 @@ pub enum DType {
     I32,
     I64,
     Bool,
+    U8,
+    I8,
+    U32,
+    U64,
     /// Any other `TensorProto.DataType`, by its number.
     Other(i32),
 }
@@ -26,11 +30,15 @@ impl DType {
     pub fn from_onnx(t: i32) -> Self {
         match t {
             1 => DType::F32,
+            2 => DType::U8,
+            3 => DType::I8,
             6 => DType::I32,
             7 => DType::I64,
             9 => DType::Bool,
             10 => DType::F16,
             11 => DType::F64,
+            12 => DType::U32,
+            13 => DType::U64,
             o => DType::Other(o),
         }
     }
@@ -42,6 +50,10 @@ pub enum Value {
     F32(ArrayD<f32>),
     I32(ArrayD<i32>),
     I64(ArrayD<i64>),
+    U8(ArrayD<u8>),
+    I8(ArrayD<i8>),
+    U32(ArrayD<u32>),
+    U64(ArrayD<u64>),
     /// Packed `tensor(bool)`: logical shape plus mask words.
     Bool {
         shape: Vec<usize>,
@@ -55,6 +67,10 @@ impl Value {
             Value::F32(_) => DType::F32,
             Value::I32(_) => DType::I32,
             Value::I64(_) => DType::I64,
+            Value::U8(_) => DType::U8,
+            Value::I8(_) => DType::I8,
+            Value::U32(_) => DType::U32,
+            Value::U64(_) => DType::U64,
             Value::Bool { .. } => DType::Bool,
         }
     }
@@ -64,6 +80,10 @@ impl Value {
             Value::F32(a) => a.shape().to_vec(),
             Value::I32(a) => a.shape().to_vec(),
             Value::I64(a) => a.shape().to_vec(),
+            Value::U8(a) => a.shape().to_vec(),
+            Value::I8(a) => a.shape().to_vec(),
+            Value::U32(a) => a.shape().to_vec(),
+            Value::U64(a) => a.shape().to_vec(),
             Value::Bool { shape, .. } => shape.clone(),
         }
     }
@@ -131,6 +151,47 @@ pub fn decode(t: &pb::TensorProto) -> Option<Value> {
                 .ok()
                 .map(Value::I64)
         }
+        DType::U8 => {
+            // Narrow integers use int32_data in TensorProto when raw_data is absent.
+            let v: Vec<u8> = if raw.is_empty() {
+                t.int32_data.iter().map(|&v| v as u8).collect()
+            } else {
+                raw.to_vec()
+            };
+            ArrayD::from_shape_vec(IxDyn(&shape), v).ok().map(Value::U8)
+        }
+        DType::I8 => {
+            let v: Vec<i8> = if raw.is_empty() {
+                t.int32_data.iter().map(|&v| v as i8).collect()
+            } else {
+                raw.iter().map(|&b| b as i8).collect()
+            };
+            ArrayD::from_shape_vec(IxDyn(&shape), v).ok().map(Value::I8)
+        }
+        DType::U32 => {
+            // onnx.proto field 11: non-raw uint32 and uint64 values use uint64_data.
+            let v: Vec<u32> = if raw.is_empty() {
+                t.uint64_data
+                    .iter()
+                    .map(|&v| u32::try_from(v).ok())
+                    .collect::<Option<_>>()?
+            } else {
+                le::<4>(raw).map(u32::from_le_bytes).collect()
+            };
+            ArrayD::from_shape_vec(IxDyn(&shape), v)
+                .ok()
+                .map(Value::U32)
+        }
+        DType::U64 => {
+            let v: Vec<u64> = if raw.is_empty() {
+                t.uint64_data.clone()
+            } else {
+                le::<8>(raw).map(u64::from_le_bytes).collect()
+            };
+            ArrayD::from_shape_vec(IxDyn(&shape), v)
+                .ok()
+                .map(Value::U64)
+        }
         DType::Bool => {
             // ONNX stores bool as one byte per element (raw) or int32_data.
             let bits: Vec<bool> = if raw.is_empty() {
@@ -148,5 +209,114 @@ pub fn decode(t: &pb::TensorProto) -> Option<Value> {
             Some(Value::Bool { shape, words })
         }
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn onnx_codes_and_tensor_proto_encodings_decode_the_byte_carriers() {
+        for (code, dt) in [
+            (2, DType::U8),
+            (3, DType::I8),
+            (12, DType::U32),
+            (13, DType::U64),
+        ] {
+            assert_eq!(DType::from_onnx(code), dt);
+        }
+        let mut u8t = pb::TensorProto {
+            data_type: 2,
+            dims: vec![3],
+            ..Default::default()
+        };
+        u8t.int32_data = vec![0, 128, 255];
+        assert_eq!(
+            decode(&u8t).and_then(|v| match v {
+                Value::U8(a) => Some(a.into_raw_vec_and_offset().0),
+                _ => None,
+            }),
+            Some(vec![0, 128, 255])
+        );
+        u8t.int32_data.clear();
+        u8t.raw_data = vec![0, 128, 255];
+        assert_eq!(decode(&u8t).map(|v| v.dtype()), Some(DType::U8));
+
+        let mut i8t = pb::TensorProto {
+            data_type: 3,
+            dims: vec![3],
+            ..Default::default()
+        };
+        i8t.int32_data = vec![-128, -1, 127];
+        assert_eq!(
+            decode(&i8t).and_then(|v| match v {
+                Value::I8(a) => Some(a.into_raw_vec_and_offset().0),
+                _ => None,
+            }),
+            Some(vec![-128, -1, 127])
+        );
+        i8t.int32_data.clear();
+        i8t.raw_data = vec![128, 255, 127];
+        assert_eq!(
+            decode(&i8t).and_then(|v| match v {
+                Value::I8(a) => Some(a[0]),
+                _ => None,
+            }),
+            Some(-128)
+        );
+
+        let mut u32t = pb::TensorProto {
+            data_type: 12,
+            dims: vec![2],
+            ..Default::default()
+        };
+        u32t.raw_data = [u32::MAX.to_le_bytes(), 7u32.to_le_bytes()].concat();
+        assert_eq!(
+            decode(&u32t).and_then(|v| match v {
+                Value::U32(a) => Some(a.iter().copied().collect::<Vec<_>>()),
+                _ => None,
+            }),
+            Some(vec![u32::MAX, 7])
+        );
+        u32t.raw_data.clear();
+        u32t.uint64_data = vec![u64::from(u32::MAX), 7];
+        assert_eq!(
+            decode(&u32t).and_then(|v| match v {
+                Value::U32(a) => Some(a.iter().copied().collect::<Vec<_>>()),
+                _ => None,
+            }),
+            Some(vec![u32::MAX, 7])
+        );
+        // A uint64_data entry outside the u32 range does not decode silently.
+        u32t.uint64_data[0] = u64::from(u32::MAX) + 1;
+        assert!(decode(&u32t).is_none());
+
+        let mut u64t = pb::TensorProto {
+            data_type: 13,
+            dims: vec![2],
+            ..Default::default()
+        };
+        u64t.uint64_data = vec![u64::MAX, 9];
+        assert_eq!(
+            decode(&u64t).and_then(|v| match v {
+                Value::U64(a) => Some(a.iter().copied().collect::<Vec<_>>()),
+                _ => None,
+            }),
+            Some(vec![u64::MAX, 9])
+        );
+        u64t.uint64_data.clear();
+        u64t.raw_data = [u64::MAX.to_le_bytes(), 9u64.to_le_bytes()].concat();
+        assert_eq!(
+            decode(&u64t).and_then(|v| match v {
+                Value::U64(a) => Some(a[0]),
+                _ => None,
+            }),
+            Some(u64::MAX)
+        );
+
+        // Wrong element count does not decode.
+        u8t.raw_data = vec![1, 2];
+        assert!(decode(&u8t).is_none());
     }
 }
