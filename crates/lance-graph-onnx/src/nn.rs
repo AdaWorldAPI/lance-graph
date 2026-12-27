@@ -46,6 +46,13 @@ use ndarray::simd::add_mul_f64;
 
 pub use crate::einsum::{Einsum, EinsumError, EinsumRefusal};
 pub use crate::gemm::Gemm;
+/// `MatMul` (`float`) with a sum that rounds at every `f32` step; x86-64 only.
+/// Prefer [`matmul_f32`].
+#[cfg(target_arch = "x86_64")]
+pub use ndarray::simd::matmul_f32_batched as matmul_f32_stepwise;
+/// `MatMul` (`float`) over a batch: every product exact in `f64`, one narrowing
+/// of the sum. Alias of `ndarray::simd::matmul_f32_batched_wide`.
+pub use ndarray::simd::matmul_f32_batched_wide as matmul_f32;
 use ndarray::{ArrayD, ArrayViewD, IxDyn};
 
 use crate::Refusal;

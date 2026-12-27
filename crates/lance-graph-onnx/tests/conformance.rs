@@ -503,3 +503,267 @@ fn composite_refuses_int32_overflow_and_keeps_keepdims() {
         })
     );
 }
+
+#[test]
+fn floor_ceil_and_neg_are_exact() {
+    type Un = fn(ndarray::ArrayView1<f32>, ndarray::ArrayViewMut1<f32>);
+    for n in 0..70 {
+        let x = Array1::from(samples(n)).mapv(|v| v * 1.3);
+        let mut out = Array1::<f32>::zeros(n);
+        for (name, op, reference) in [
+            ("Ceil", onnx::ceil_f32 as Un, f32::ceil as fn(f32) -> f32),
+            ("Floor", onnx::floor_f32, f32::floor),
+            ("Neg", onnx::neg_f32, |v| -v),
+        ] {
+            op(x.view(), out.view_mut());
+            for (&v, &got) in x.iter().zip(&out) {
+                assert!(same(got, reference(v)), "{name}({v}) = {got} at n = {n}");
+            }
+        }
+    }
+}
+
+/// Every comparison name against the operator it stands for, on `T` values
+/// that include a tie and, for `float`, NaN and both zeros.
+macro_rules! check_comparisons {
+    ($vals:expr, $($op:tt $scalar:path, $pair:path);+ $(;)?) => {{
+        let vals = $vals;
+        for n in 0..70 {
+            let x: Vec<_> = (0..n).map(|i| vals[i % vals.len()]).collect();
+            let y: Vec<_> = (0..n).map(|i| vals[(i * 5 + 1) % vals.len()]).collect();
+            let mut got = vec![!0u64; onnx::mask_words(n)];
+            $(
+                $pair(&x, &y, &mut got);
+                assert_eq!(got, pack((0..n).map(|i| x[i] $op y[i]), n), "{} at n = {n}", stringify!($pair));
+                for t in vals {
+                    $scalar(&x, t, &mut got);
+                    assert_eq!(got, pack(x.iter().map(|&v| v $op t), n), "{} {t} at n = {n}", stringify!($scalar));
+                }
+            )+
+        }
+    }};
+}
+
+#[test]
+fn comparison_names_match_their_operators() {
+    check_comparisons!([0.0f32, -0.0, 1.0, f32::NAN, -2.5, f32::INFINITY],
+        == onnx::equal_f32, onnx::equal_f32_pair; > onnx::greater_f32, onnx::greater_f32_pair;
+        >= onnx::greater_or_equal_f32, onnx::greater_or_equal_f32_pair; < onnx::less_f32, onnx::less_f32_pair;
+        <= onnx::less_or_equal_f32, onnx::less_or_equal_f32_pair);
+    check_comparisons!([0i32, -1, 7, i32::MIN, i32::MAX],
+        == onnx::equal_i32, onnx::equal_i32_pair; > onnx::greater_i32, onnx::greater_i32_pair;
+        >= onnx::greater_or_equal_i32, onnx::greater_or_equal_i32_pair; < onnx::less_i32, onnx::less_i32_pair;
+        <= onnx::less_or_equal_i32, onnx::less_or_equal_i32_pair);
+    check_comparisons!([0i64, -1, 1 << 40, i64::MIN, i64::MAX],
+        == onnx::equal_i64, onnx::equal_i64_pair; > onnx::greater_i64, onnx::greater_i64_pair;
+        >= onnx::greater_or_equal_i64, onnx::greater_or_equal_i64_pair; < onnx::less_i64, onnx::less_i64_pair;
+        <= onnx::less_or_equal_i64, onnx::less_or_equal_i64_pair);
+}
+
+#[test]
+fn where_and_is_nan_match_the_reference() {
+    for n in 0..70usize {
+        let cond = pack((0..n).map(|i| i % 3 == 0), n);
+        macro_rules! check {
+            ($t:ty, $op:path, $scalar:path) => {{
+                let (x, y): (Vec<$t>, Vec<$t>) =
+                    (0..n).map(|i| (i as $t, (1000 + i) as $t)).unzip();
+                let mut out = vec![0 as $t; n];
+                $op(&cond, &x, &y, &mut out);
+                assert!(
+                    (0..n).all(|i| out[i] == if i % 3 == 0 { x[i] } else { y[i] }),
+                    "n = {n}"
+                );
+                $scalar(&cond, &x, 77 as $t, &mut out);
+                assert!(
+                    (0..n).all(|i| out[i] == if i % 3 == 0 { x[i] } else { 77 as $t }),
+                    "n = {n}"
+                );
+            }};
+        }
+        check!(f32, onnx::where_f32, onnx::where_f32_scalar);
+        check!(i32, onnx::where_i32, onnx::where_i32_scalar);
+        check!(i64, onnx::where_i64, onnx::where_i64_scalar);
+
+        let x = samples(n);
+        let mut got = vec![0u64; onnx::mask_words(n)];
+        onnx::is_nan_f32(&x, &mut got);
+        assert_eq!(
+            got,
+            pack(x.iter().map(|v| v.is_nan()), n),
+            "IsNaN at n = {n}"
+        );
+    }
+}
+
+#[test]
+fn casts_round_to_nearest_even_and_widen_exactly() {
+    use lance_graph_onnx::elementwise::{BF16, F16};
+    let bits: Vec<u16> = (0..=u16::MAX).collect();
+    let mut wide = vec![0f32; bits.len()];
+    let bf: Vec<BF16> = bits.iter().map(|&b| BF16(b)).collect();
+    onnx::cast_bf16_to_f32(&bf, &mut wide);
+    assert!(bits
+        .iter()
+        .zip(&wide)
+        .all(|(&b, w)| w.to_bits() == u32::from(b) << 16));
+    // 1 + 2^-8 lies halfway between two BF16 values, 1 + 2^-11 between two F16 values.
+    let x = [
+        1.0f32,
+        1.003_906_3,
+        1.011_718_8,
+        1.000_488_3,
+        1.001_464_8,
+        1e9,
+        f32::NEG_INFINITY,
+    ];
+    let mut b = [BF16(0); 7];
+    onnx::cast_f32_to_bf16(&x, &mut b);
+    assert_eq!(b.map(|v| v.0)[..3], [0x3f80, 0x3f80, 0x3f82]);
+    let mut h = [F16(0); 7];
+    onnx::cast_f32_to_f16(&x, &mut h);
+    assert_eq!(
+        [h[0].0, h[3].0, h[4].0, h[5].0, h[6].0],
+        [0x3c00, 0x3c00, 0x3c02, 0x7c00, 0xfc00]
+    );
+    let mut back = [0f32; 7];
+    onnx::cast_f16_to_f32(&h, &mut back);
+    assert_eq!(
+        (back[0], back[4], back[6]),
+        (1.0, 1.001_953_1, f32::NEG_INFINITY)
+    );
+}
+
+#[test]
+fn gather_int64_arithmetic_and_matmul_answer_under_their_onnx_names() {
+    let table = ndarray::arr2(&[[0.0f32, 0.5], [1.0, 1.5], [2.0, 2.5]]);
+    let mut out = Array2::<f32>::zeros((2, 2));
+    onnx::gather_rows_f32(table.view(), &[2, -3], out.view_mut()).unwrap();
+    assert_eq!(out, ndarray::arr2(&[[2.0, 2.5], [0.0, 0.5]]));
+    assert!(onnx::gather_rows_f32(table.view(), &[3, 0], out.view_mut()).is_err());
+
+    let mut z = [0i64; 2];
+    onnx::checked_binary_i64(onnx::I64Op::Div, &[-7, 7], &[2], &mut z).unwrap();
+    assert_eq!(z, [-3, 3], "Div truncates");
+    assert!(onnx::checked_binary_i64(onnx::I64Op::Add, &[i64::MAX, 0], &[1], &mut z).is_err());
+
+    // 1e8 + 1 - 1e8 is 0 when every f32 step rounds.
+    let a = ndarray::arr3(&[[[1e8f32, 1.0, -1e8]]]);
+    let ones = ndarray::Array3::<f32>::ones((1, 3, 1));
+    let mut m = ndarray::Array3::<f32>::zeros((1, 1, 1));
+    onnx::nn::matmul_f32(a.view(), ones.view(), m.view_mut());
+    assert_eq!(m[[0, 0, 0]], 1.0);
+}
+
+#[test]
+fn sine_cosine_and_sigmoid_hold_their_ulp_bound() {
+    type Un = fn(ndarray::ArrayView1<f32>, ndarray::ArrayViewMut1<f32>);
+    let n = 1 << 18;
+    let grid = |lo: f32, hi: f32| {
+        Array1::from_iter((0..n).map(|i| lo + (hi - lo) * (i as f32 + 0.5) / n as f32))
+    };
+    let mut out = Array1::<f32>::zeros(n);
+    for (name, op, reference, lo, hi, bound) in [
+        (
+            "Sin",
+            onnx::bounded::sin_f32 as Un,
+            f64::sin as fn(f64) -> f64,
+            -1e4,
+            1e4,
+            1,
+        ),
+        ("Cos", onnx::bounded::cos_f32, f64::cos, -1e4, 1e4, 1),
+        (
+            "Sigmoid",
+            onnx::bounded::sigmoid_f32,
+            |v| 1.0 / (1.0 + (-v).exp()),
+            -87.0,
+            110.0,
+            2,
+        ),
+    ] {
+        let x = grid(lo, hi);
+        op(x.view(), out.view_mut());
+        for (&v, &got) in x.iter().zip(&out) {
+            let want = reference(v as f64) as f32;
+            assert!(
+                ulp_distance(got, want) <= bound,
+                "{name}({v:e}) = {got:e}, want {want:e}"
+            );
+        }
+    }
+    let x = Array1::from(vec![
+        0.0,
+        -0.0,
+        f32::NAN,
+        f32::INFINITY,
+        f32::NEG_INFINITY,
+        -1e3,
+    ]);
+    let run = |op: Un| {
+        let mut y = Array1::<f32>::zeros(6);
+        op(x.view(), y.view_mut());
+        y
+    };
+    let want = |w: [f32; 6], y: Array1<f32>, name: &str| {
+        assert!(
+            w.iter().zip(&y).take(5).all(|(&w, &g)| same(g, w)),
+            "{name}: {y}"
+        )
+    };
+    let nan = f32::NAN;
+    want(
+        [0.0, -0.0, nan, nan, nan, 0.0],
+        run(onnx::bounded::sin_f32),
+        "Sin",
+    );
+    want(
+        [1.0, 1.0, nan, nan, nan, 0.0],
+        run(onnx::bounded::cos_f32),
+        "Cos",
+    );
+    let s = run(onnx::bounded::sigmoid_f32);
+    want([0.5, 0.5, nan, 1.0, 0.0, 0.0], s.clone(), "Sigmoid");
+    assert_eq!(s[5], 0.0);
+}
+
+#[test]
+fn softmax_and_log_softmax_hold_their_absolute_bound() {
+    let mut s = 1u64;
+    let mut unit = || {
+        s = s
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (s >> 40) as f64 / (1u64 << 24) as f64
+    };
+    for spread in [1.0, 10.0, 80.0] {
+        for cols in [1usize, 2, 17, 300] {
+            let x =
+                Array2::from_shape_simple_fn((40, cols), || (spread * (2.0 * unit() - 1.0)) as f32);
+            let (mut p, mut l) = (
+                Array2::<f32>::zeros(x.raw_dim()),
+                Array2::<f32>::zeros(x.raw_dim()),
+            );
+            onnx::bounded::softmax_axis_f32(x.view(), p.view_mut(), ndarray::Axis(1));
+            onnx::bounded::log_softmax_axis_f32(x.view(), l.view_mut(), ndarray::Axis(1));
+            for (r, row) in x.rows().into_iter().enumerate() {
+                let top = row.iter().copied().fold(f32::MIN, f32::max) as f64;
+                let z: f64 = row.iter().map(|&v| (v as f64 - top).exp()).sum();
+                for (c, &v) in row.iter().enumerate() {
+                    let d = v as f64 - top;
+                    let (wp, wl) = (d.exp() / z, d - z.ln());
+                    assert!(
+                        (p[[r, c]] as f64 - wp).abs() <= 3e-7,
+                        "Softmax {} want {wp}",
+                        p[[r, c]]
+                    );
+                    assert!(
+                        (l[[r, c]] as f64 - wl).abs() <= 3e-7 * wl.abs().max(1.0),
+                        "LogSoftmax {} want {wl}",
+                        l[[r, c]]
+                    );
+                }
+            }
+        }
+    }
+}

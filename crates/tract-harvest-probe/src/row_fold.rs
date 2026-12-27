@@ -485,7 +485,10 @@ impl RowFold {
                     lance_graph_onnx::sqrt_f32(ArrayView1::from(arg(0)), ArrayViewMut1::from(o));
                 }
                 RowOp::Erf => {
-                    ndarray::hpc::vml::vserf(ArrayView1::from(arg(0)), ArrayViewMut1::from(o));
+                    lance_graph_onnx::bounded::erf_f32(
+                        ArrayView1::from(arg(0)),
+                        ArrayViewMut1::from(o),
+                    );
                 }
                 RowOp::Mean => o[0] = lance_graph_onnx::nn::mean_f32(arg(0)),
             }

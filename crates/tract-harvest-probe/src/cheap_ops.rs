@@ -115,14 +115,14 @@ fn do_unary(a: &[&Value], n: &SourceNode) -> Out {
 
 /// `Exp`, `Tanh`, `Ceil`, `Floor`: kernels ndarray had before.
 fn do_vml(a: &[&Value], n: &SourceNode) -> Out {
-    use ndarray::simd::{vsceil, vsexp, vsfloor, vstanh};
+    use lance_graph_onnx::{bounded, ceil_f32, floor_f32};
     let x = f32_arg(a, 0, n)?;
     let mut y = ArrayD::zeros(x.raw_dim());
     match n.op_type.as_str() {
-        "Exp" => vsexp(x.view(), y.view_mut()),
-        "Tanh" => vstanh(x.view(), y.view_mut()),
-        "Ceil" => vsceil(x.view(), y.view_mut()),
-        "Floor" => vsfloor(x.view(), y.view_mut()),
+        "Exp" => bounded::exp_f32(x.view(), y.view_mut()),
+        "Tanh" => bounded::tanh_f32(x.view(), y.view_mut()),
+        "Ceil" => ceil_f32(x.view(), y.view_mut()),
+        "Floor" => floor_f32(x.view(), y.view_mut()),
         _ => return Err(runtime(n, "no such function")),
     }
     Ok(vec![Value::F32(y)])
@@ -352,18 +352,17 @@ fn do_logic(a: &[&Value], n: &SourceNode) -> Out {
 /// over two contiguous operands of one shape, the scalar kernel against one
 /// element, else element by element over the broadcast views.
 fn do_compare(a: &[&Value], n: &SourceNode) -> Out {
-    use ndarray::simd as s;
     macro_rules! compare {
         ($x:expr, $y:expr, $pair:ident, $scalar:ident, $op:tt) => {{
             let (x, y) = ($x, $y);
             let mut words = vec![0; lance_graph_onnx::mask_words(x.len())];
             let done = match (x.as_slice(), y.as_slice()) {
                 (Some(xs), Some(ys)) if x.shape() == y.shape() => {
-                    s::$pair(xs, ys, &mut words);
+                    lance_graph_onnx::$pair(xs, ys, &mut words);
                     true
                 }
                 (Some(xs), Some(&[t])) if y.ndim() <= x.ndim() => {
-                    s::$scalar(xs, t, &mut words);
+                    lance_graph_onnx::$scalar(xs, t, &mut words);
                     true
                 }
                 _ => false,
@@ -390,14 +389,14 @@ fn do_compare(a: &[&Value], n: &SourceNode) -> Out {
     }
     Ok(vec![match (arg(a, 0, n)?, arg(a, 1, n)?) {
         (Value::F32(x), Value::F32(y)) => {
-            by_name!(x, y, eq_f32_pair_to_mask eq_f32_to_mask gt_f32_pair_to_mask gt_f32_to_mask
-                ge_f32_pair_to_mask ge_f32_to_mask lt_f32_pair_to_mask lt_f32_to_mask
-                le_f32_pair_to_mask le_f32_to_mask)
+            by_name!(x, y, equal_f32_pair equal_f32 greater_f32_pair greater_f32
+                greater_or_equal_f32_pair greater_or_equal_f32 less_f32_pair less_f32
+                less_or_equal_f32_pair less_or_equal_f32)
         }
         (Value::I64(x), Value::I64(y)) => {
-            by_name!(x, y, eq_i64_pair_to_mask eq_i64_to_mask gt_i64_pair_to_mask gt_i64_to_mask
-                ge_i64_pair_to_mask ge_i64_to_mask lt_i64_pair_to_mask lt_i64_to_mask
-                le_i64_pair_to_mask le_i64_to_mask)
+            by_name!(x, y, equal_i64_pair equal_i64 greater_i64_pair greater_i64
+                greater_or_equal_i64_pair greater_or_equal_i64 less_i64_pair less_i64
+                less_or_equal_i64_pair less_or_equal_i64)
         }
         _ => return Err(runtime(n, "two dtypes")),
     }])
@@ -560,7 +559,7 @@ fn do_log_softmax(a: &[&Value], n: &SourceNode) -> Out {
     let d = axis(n, int_attr(n, "axis", -1), x.ndim())?;
     let mut y = ArrayD::zeros(x.raw_dim());
     for (x, y) in x.lanes(Axis(d)).into_iter().zip(y.lanes_mut(Axis(d))) {
-        ndarray::simd::log_softmax_f32(x, y);
+        lance_graph_onnx::bounded::log_softmax_f32(x, y);
     }
     Ok(vec![Value::F32(y)])
 }
