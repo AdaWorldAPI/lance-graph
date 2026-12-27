@@ -1,0 +1,286 @@
+{
+ "pressure change 12h": {
+  "rmse": {
+   "no change": 5.48,
+   "base": 3.41,
+   "base+shape": 3.29,
+   "+infight rings": 3.16,
+   "+infight disc": 3.22,
+   "+infight of another low": 3.29,
+   "+infight+lift": 3.15,
+   "+infight+lift+temp": 3.09,
+   "everything": 3.02,
+   "everything, unmirrored": 3.06,
+   "base+temp": 3.33,
+   "base+infight": 3.22
+  },
+  "base+shape vs base": [
+   3.5,
+   3.1,
+   4.0
+  ],
+  "+infight rings vs base+shape": [
+   4.2,
+   3.7,
+   4.7
+  ],
+  "+infight of another low vs base+shape": [
+   -0.0,
+   -0.1,
+   0.0
+  ],
+  "+infight rings vs +infight disc": [
+   2.0,
+   1.7,
+   2.3
+  ],
+  "+infight+lift vs +infight rings": [
+   0.2,
+   0.0,
+   0.3
+  ],
+  "+infight+lift+temp vs +infight+lift": [
+   1.8,
+   1.4,
+   2.1
+  ],
+  "everything vs +infight+lift+temp": [
+   2.3,
+   2.0,
+   2.6
+  ],
+  "everything vs everything, unmirrored": [
+   1.1,
+   0.8,
+   1.5
+  ],
+  "everything vs base": [
+   11.4,
+   10.7,
+   12.1
+  ],
+  "base+infight vs base": [
+   5.8,
+   5.3,
+   6.3
+  ],
+  "base+temp vs base": [
+   2.5,
+   2.1,
+   2.8
+  ]
+ },
+ "displacement 12h": {
+  "rmse": {
+   "same motion again": 341.55,
+   "base": 223.38,
+   "base+shape": 212.14,
+   "+infight rings": 207.31,
+   "+infight disc": 209.52,
+   "+infight of another low": 212.21,
+   "+infight+lift": 206.93,
+   "+infight+lift+temp": 204.86,
+   "everything": 202.08,
+   "everything, unmirrored": 207.96,
+   "base+temp": 219.68,
+   "base+infight": 214.61
+  },
+  "base+shape vs base": [
+   5.0,
+   4.7,
+   5.4
+  ],
+  "+infight rings vs base+shape": [
+   2.3,
+   2.0,
+   2.6
+  ],
+  "+infight of another low vs base+shape": [
+   -0.0,
+   -0.1,
+   -0.0
+  ],
+  "+infight rings vs +infight disc": [
+   1.1,
+   0.8,
+   1.3
+  ],
+  "+infight+lift vs +infight rings": [
+   0.2,
+   0.1,
+   0.3
+  ],
+  "+infight+lift+temp vs +infight+lift": [
+   1.0,
+   0.8,
+   1.2
+  ],
+  "everything vs +infight+lift+temp": [
+   1.4,
+   1.1,
+   1.6
+  ],
+  "everything vs everything, unmirrored": [
+   2.8,
+   2.5,
+   3.2
+  ],
+  "everything vs base": [
+   9.5,
+   9.0,
+   10.1
+  ],
+  "base+infight vs base": [
+   3.9,
+   3.6,
+   4.3
+  ],
+  "base+temp vs base": [
+   1.7,
+   1.4,
+   1.9
+  ]
+ },
+ "pressure change 24h": {
+  "rmse": {
+   "no change": 9.84,
+   "base": 6.55,
+   "base+shape": 6.34,
+   "+infight rings": 6.09,
+   "+infight disc": 6.18,
+   "+infight of another low": 6.35,
+   "+infight+lift": 6.09,
+   "+infight+lift+temp": 6.01,
+   "everything": 5.86,
+   "everything, unmirrored": 5.89,
+   "base+temp": 6.39,
+   "base+infight": 6.16
+  },
+  "base+shape vs base": [
+   3.2,
+   2.7,
+   3.8
+  ],
+  "+infight rings vs base+shape": [
+   4.0,
+   3.4,
+   4.7
+  ],
+  "+infight of another low vs base+shape": [
+   -0.1,
+   -0.2,
+   0.1
+  ],
+  "+infight rings vs +infight disc": [
+   1.4,
+   1.0,
+   1.8
+  ],
+  "+infight+lift vs +infight rings": [
+   0.1,
+   -0.1,
+   0.2
+  ],
+  "+infight+lift+temp vs +infight+lift": [
+   1.2,
+   0.9,
+   1.5
+  ],
+  "everything vs +infight+lift+temp": [
+   2.6,
+   2.1,
+   3.1
+  ],
+  "everything vs everything, unmirrored": [
+   0.6,
+   0.1,
+   1.1
+  ],
+  "everything vs base": [
+   10.6,
+   9.6,
+   11.6
+  ],
+  "base+infight vs base": [
+   5.9,
+   5.2,
+   6.7
+  ],
+  "base+temp vs base": [
+   2.5,
+   2.0,
+   3.0
+  ]
+ },
+ "displacement 24h": {
+  "rmse": {
+   "same motion again": 695.74,
+   "base": 406.35,
+   "base+shape": 384.63,
+   "+infight rings": 374.88,
+   "+infight disc": 378.07,
+   "+infight of another low": 384.77,
+   "+infight+lift": 373.74,
+   "+infight+lift+temp": 365.97,
+   "everything": 360.84,
+   "everything, unmirrored": 379.34,
+   "base+temp": 395.46,
+   "base+infight": 390.22
+  },
+  "base+shape vs base": [
+   5.3,
+   4.9,
+   5.8
+  ],
+  "+infight rings vs base+shape": [
+   2.5,
+   2.1,
+   3.0
+  ],
+  "+infight of another low vs base+shape": [
+   -0.0,
+   -0.1,
+   0.0
+  ],
+  "+infight rings vs +infight disc": [
+   0.8,
+   0.6,
+   1.1
+  ],
+  "+infight+lift vs +infight rings": [
+   0.3,
+   0.2,
+   0.4
+  ],
+  "+infight+lift+temp vs +infight+lift": [
+   2.1,
+   1.6,
+   2.5
+  ],
+  "everything vs +infight+lift+temp": [
+   1.4,
+   1.1,
+   1.8
+  ],
+  "everything vs everything, unmirrored": [
+   4.9,
+   4.2,
+   5.6
+  ],
+  "everything vs base": [
+   11.2,
+   10.4,
+   12.1
+  ],
+  "base+infight vs base": [
+   4.0,
+   3.5,
+   4.5
+  ],
+  "base+temp vs base": [
+   2.7,
+   2.2,
+   3.2
+  ]
+ }
+}

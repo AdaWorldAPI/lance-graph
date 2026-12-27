@@ -1,0 +1,980 @@
+===== recorded cell 50 =====
+0000 216
+10500 226
+finished 10584 10584
+
+flat_europe cells 231 matched 30 s; at search limit 0.016
+  3 h spacing 2 {'persist': 1.49, 'climatology': 4.86, 'move': 1.01, 'small': 1.16, 'motion law': 0.96, 'dense': 0.98, 'dense+motion': 0.91, 'dense+other day': 0.98} 66 s
+  6 h spacing 2 {'persist': 2.46, 'climatology': 4.86, 'move': 1.61, 'small': 1.99, 'motion law': 1.54, 'dense': 1.57, 'dense+motion': 1.43, 'dense+other day': 1.57} 102 s
+ 12 h spacing 4 {'persist': 3.79, 'climatology': 4.86, 'move': 2.63, 'small': 3.19, 'motion law': 2.47, 'dense': 2.37, 'dense+motion': 2.19, 'dense+other day': 2.37} 139 s
+ 24 h spacing 6 {'persist': 5.21, 'climatology': 4.86, 'move': 4.36, 'small': 4.3, 'motion law': 3.79, 'dense': 3.56, 'dense+motion': 3.45, 'dense+other day': 3.56} 178 s
+flat_siberia cells 171 matched 206 s; at search limit 0.017
+  3 h spacing 2 {'persist': 1.38, 'climatology': 4.74, 'move': 0.93, 'small': 1.05, 'motion law': 0.89, 'dense': 0.87, 'dense+motion': 0.82, 'dense+other day': 0.87} 235 s
+  6 h spacing 2 {'persist': 2.34, 'climatology': 4.74, 'move': 1.52, 'small': 1.86, 'motion law': 1.46, 'dense': 1.43, 'dense+motion': 1.32, 'dense+other day': 1.43} 264 s
+ 12 h spacing 4 {'persist': 3.7, 'climatology': 4.73, 'move': 2.58, 'small': 3.08, 'motion law': 2.43, 'dense': 2.24, 'dense+motion': 2.09, 'dense+other day': 2.23} 292 s
+ 24 h spacing 8 {'persist': 5.14, 'climatology': 4.73, 'move': 4.3, 'small': 4.19, 'motion law': 3.74, 'dense': 3.4, 'dense+motion': 3.29, 'dense+other day': 3.39} 322 s
+ocean_pacific cells 403 matched 360 s; at search limit 0.022
+  3 h spacing 2 {'persist': 3.78, 'climatology': 9.39, 'move': 1.68, 'small': 2.6, 'motion law': 1.64, 'dense': 1.87, 'dense+motion': 1.53, 'dense+other day': 1.87} 420 s
+  6 h spacing 2 {'persist': 5.92, 'climatology': 9.39, 'move': 3.02, 'small': 4.62, 'motion law': 2.91, 'dense': 3.14, 'dense+motion': 2.68, 'dense+other day': 3.13} 486 s
+ 12 h spacing 4 {'persist': 8.54, 'climatology': 9.39, 'move': 5.26, 'small': 7.08, 'motion law': 4.92, 'dense': 4.79, 'dense+motion': 4.34, 'dense+other day': 4.78} 552 s
+ 24 h spacing 8 {'persist': 10.76, 'climatology': 9.4, 'move': 8.44, 'small': 8.72, 'motion law': 7.4, 'dense': 7.0, 'dense+motion': 6.69, 'dense+other day': 6.99} 619 s
+ocean_atlantic cells 325 matched 654 s; at search limit 0.02
+  3 h spacing 2 {'persist': 3.75, 'climatology': 9.42, 'move': 1.8, 'small': 2.73, 'motion law': 1.77, 'dense': 1.94, 'dense+motion': 1.63, 'dense+other day': 1.94} 704 s
+  6 h spacing 2 {'persist': 5.79, 'climatology': 9.42, 'move': 3.2, 'small': 4.66, 'motion law': 3.1, 'dense': 3.26, 'dense+motion': 2.85, 'dense+other day': 3.25} 754 s
+ 12 h spacing 4 {'persist': 8.27, 'climatology': 9.42, 'move': 5.5, 'small': 6.96, 'motion law': 5.15, 'dense': 4.79, 'dense+motion': 4.48, 'dense+other day': 4.79} 804 s
+ 24 h spacing 8 {'persist': 10.46, 'climatology': 9.42, 'move': 8.71, 'small': 8.61, 'motion law': 7.57, 'dense': 6.96, 'dense+motion': 6.78, 'dense+other day': 6.96} 856 s
+mountain_alps cells 120 matched 881 s; at search limit 0.015
+  3 h spacing 2 {'persist': 1.51, 'climatology': 3.88, 'move': 1.39, 'small': 1.41, 'motion law': 1.33, 'dense': 1.29, 'dense+motion': 1.25, 'dense+other day': 1.28} 903 s
+  6 h spacing 2 {'persist': 2.28, 'climatology': 3.88, 'move': 2.1, 'small': 2.1, 'motion law': 1.98, 'dense': 1.86, 'dense+motion': 1.82, 'dense+other day': 1.86} 925 s
+ 12 h spacing 4 {'persist': 3.21, 'climatology': 3.88, 'move': 3.06, 'small': 2.88, 'motion law': 2.76, 'dense': 2.53, 'dense+motion': 2.48, 'dense+other day': 2.52} 947 s
+ 24 h spacing 6 {'persist': 4.17, 'climatology': 3.89, 'move': 4.25, 'small': 3.56, 'motion law': 3.49, 'dense': 3.21, 'dense+motion': 3.19, 'dense+other day': 3.21} 968 s
+
+===== recorded cell 52 =====
+geopotential ([93544, 13, 240, 121], [8, 13, 240, 121], '<f4', 'blosc', 'NaN') ['time', 'level', 'longitude', 'latitude']
+u_component_of_wind ([93544, 13, 240, 121], [8, 13, 240, 121], '<f4', 'blosc', 'NaN') ['time', 'level', 'longitude', 'latitude']
+temperature ([93544, 13, 240, 121], [8, 13, 240, 121], '<f4', 'blosc', 'NaN') ['time', 'level', 'longitude', 'latitude']
+vertical_velocity ([93544, 13, 240, 121], [8, 13, 240, 121], '<f4', 'blosc', 'NaN') ['time', 'level', 'longitude', 'latitude']
+specific_humidity ([93544, 13, 240, 121], [8, 13, 240, 121], '<f4', 'blosc', 'NaN') ['time', 'level', 'longitude', 'latitude']
+mean_sea_level_pressure ([93544, 240, 121], [8, 240, 121], '<f4', 'blosc', 'NaN') ['time', 'longitude', 'latitude']
+10m_u_component_of_wind ([93544, 240, 121], [8, 240, 121], '<f4', 'blosc', 'NaN') ['time', 'longitude', 'latitude']
+total_column_water_vapour ([93544, 240, 121], [8, 240, 121], '<f4', 'blosc', 'NaN') ['time', 'longitude', 'latitude']
+total_precipitation_6hr ([93544, 240, 121], [8, 240, 121], '<f4', 'blosc', 'NaN') ['time', 'longitude', 'latitude']
+geopotential_at_surface ([240, 121], [240, 121], '<f4', 'blosc', 'NaN') ['longitude', 'latitude']
+land_sea_mask ([240, 121], [240, 121], '<f4', 'blosc', 'NaN') ['longitude', 'latitude']
+time ([93544], [23386], '<i8', 'blosc', None) ['time']
+level ([13], [13], '<i8', 'blosc', None) ['level']
+latitude ([121], [121], '<f8', 'blosc', 'NaN') ['latitude']
+(8, 13, 240, 121) 11.255767 MB 0.21263933181762695 s
+[  50  100  150  200  250  300  400  500  600  700  850  925 1000] [-90.  -88.5 -87. ] {'_ARRAY_DIMENSIONS': ['time'], 'calendar': 'proleptic_gregorian', 'units': 'hours since 1959-01-01'}
+
+===== recorded cell 53 =====
+42.796068864 GB free
+0 7271 0
+500 7271 9
+
+
+===== recorded cell 54 =====
+6000 7271 108
+6500 7271 118
+7000 7271 127
+finished 5288 132
+
+5288 steps; missing 0
+P1 NH {'n': 730784, 'geostrophic': 3.0733395360195237, 'gradient': 4.033488974050522, 'reversed': 7.094976351222104, 'ratio_by_curvature': {'-2..-1': 1.089509658190977, '-1..-0.5': 1.0607133505118358, '-0.5..0.5': 0.9841645165631345, '0.5..1': 0.9283990643229356, '1..2': 0.9188254714570023, '2..4': 0.9130547634507183}, 'theory': {'-2..-1': 1.282319051118933, '-1..-0.5': 1.1602231000560115, '-0.5..0.5': 0.9982938108011612, '0.5..1': 0.8969784645183325, '1..2': 0.8684849098645092, '2..4': 0.844070627877644}}
+P1 SH {'n': 998410, 'geostrophic': 2.5695764635497387, 'gradient': 3.7305934319738525, 'reversed': 6.475440239223468, 'ratio_by_curvature': {'-2..-1': 1.043200038680709, '-1..-0.5': 1.0332254133834036, '-0.5..0.5': 0.9732038000473536, '0.5..1': 0.9219591240539232, '1..2': 0.9138247552555725, '2..4': 0.8939125301726704}, 'theory': {'-2..-1': 1.3135599090268368, '-1..-0.5': 1.177684175630474, '-0.5..0.5': 1.0013359753651394, '0.5..1': 0.8907451751400771, '1..2': 0.867403515800407, '2..4': 0.8448377240867831}}
+P2 NH {'sea': [15.043092181372895, 8.065084565230087, 22.63519993694024, 443627], 'land': [34.50514810146349, 28.425956612685198, 40.90134069153355, 114618]}
+P2 SH {'sea': [13.82283447028907, 8.074019238629022, 19.574830576462396, 1164096], 'land': [40.354141523543746, 26.87453181982476, 53.18596154668977, 5183]}
+lows 12786
+sea NH 1469 [15.7 15.8 16.3 16.3 16.7 17.  17.2 17.7] 300-1050 km [16.39 16.16 16.7 ] storm spread [ 9.9 12.5 15.6 20.3 25.1]
+sea SH 4323 [16.2 16.4 16.2 15.9 15.7 15.6 15.7 15.8] 300-1050 km [16.02 15.89 16.16] storm spread [11.  13.2 15.8 18.6 21.7]
+flat land NH 454 [33.8 34.  33.7 33.4 33.4 33.2 33.5 33.2] 300-1050 km [33.56 33.02 33.99] storm spread [27.5 30.  33.2 37.1 41.2]
+sea all 5792 [16.  16.3 16.2 16.  16.  16.  16.1 16.3] 300-1050 km [16.12 15.98 16.25] storm spread [10.8 13.1 15.8 19.  22.4]
+<run>:19: RuntimeWarning: divide by zero encountered in divide
+
+===== recorded cell 56 =====
+(2, 5288, 8, 24, 29) 0 {'msl': np.float32(12.18), 'z500': np.float32(293.33), 'z300': np.float32(447.97), 't850': np.float32(13.3), 'u500': np.float32(11.05), 'v500': np.float32(9.16), 'u850': np.float32(6.5), 'v850': np.float32(5.7), 'w500': np.float32(0.09), 'w700': np.float32(0.09), 'asc': np.float32(0.07), 'rain': np.float32(0.79), 'tcwv': np.float32(9.44), 'q850': np.float32(2.4), 'lift': np.float32(0.23), 'uv5': np.float32(25.54), 'uu5': np.float32(56.86), 'uv3': np.float32(56.15), 'uu3': np.float32(123.46), 'uT': np.float32(8.14), 'vT': np.float32(8.19), 'wT': np.float32(0.21), 'uz': np.float32(8.98), 'vz': np.float32(8.19), 'ke5': np.float32(70.45), 'wq': np.float32(0.09), 'gT': np.float32(0.5), 'fg': np.float32(5.07), 'zz': np.float32(12.52)}
+
+===== recorded cell 57 =====
+{'sea': 104, 'land': 9, 'mix': 6, 'x': 73}
+msl 12 h {'clim': 10.319, 'persist': 4.888, 'G': 2.048, 'G+L': 1.918, 'G+shift': 2.06, 'vertical': 1.985, 'moist': 2.028, 'covariance': 1.985, 'front': 2.038, 'G+vertical+moist': 1.976} 36 s
+msl 24 h {'clim': 10.315, 'persist': 8.126, 'G': 4.176, 'G+L': 4.06, 'G+shift': 4.203, 'vertical': 4.12, 'moist': 4.153, 'covariance': 4.126, 'front': 4.165, 'G+vertical+moist': 4.111} 70 s
+msl 48 h {'clim': 10.3, 'persist': 11.119, 'G': 7.502, 'G+L': 7.493, 'G+shift': 7.534, 'vertical': 7.489, 'moist': 7.498, 'covariance': 7.499, 'front': 7.505, 'G+vertical+moist': 7.487} 104 s
+z500 12 h {'clim': 126.012, 'persist': 50.94, 'G': 18.925, 'G+L': 17.616, 'G+shift': 19.025, 'vertical': 18.285, 'moist': 18.812, 'covariance': 18.268, 'front': 18.875, 'G+vertical+moist': 18.221} 138 s
+z500 24 h {'clim': 125.902, 'persist': 85.532, 'G': 40.171, 'G+L': 39.137, 'G+shift': 40.399, 'vertical': 39.506, 'moist': 40.053, 'covariance': 39.767, 'front': 40.117, 'G+vertical+moist': 39.473} 173 s
+z500 48 h {'clim': 125.625, 'persist': 120.354, 'G': 76.786, 'G+L': 76.75, 'G+shift': 77.037, 'vertical': 76.646, 'moist': 76.76, 'covariance': 76.75, 'front': 76.834, 'G+vertical+moist': 76.698} 207 s
+
+===== recorded cell 59 =====
+mean_sea_level_pressure ([3652, 40, 240, 121], [1, 8, 240, 121], '<f4', 'blosc') {'_ARRAY_DIMENSIONS': ['time', 'prediction_timedelta', 'longitude', 'latitude']}
+geopotential ([3652, 40, 13, 240, 121], [1, 8, 13, 240, 121], '<f4', 'blosc') {'_ARRAY_DIMENSIONS': ['time', 'prediction_timedelta', 'level', 'longitude', 'latitude']}
+time ([3652], [3652], '<i8', 'blosc') {'_ARRAY_DIMENSIONS': ['time'], 'calendar': 'proleptic_gregorian', 'units': 'hours since 2018-01-01'}
+prediction_timedelta ([40], [40], '<i8', 'blosc') {'_ARRAY_DIMENSIONS': ['prediction_timedelta'], 'units': 'hours'}
+level ([13], [13], '<i8', 'blosc') {'_ARRAY_DIMENSIONS': ['level']}
+latitude ([121], [121], '<f8', 'blosc') {'_ARRAY_DIMENSIONS': ['latitude']}
+longitude ([240], [240], '<f8', 'blosc') {'_ARRAY_DIMENSIONS': ['longitude']}
+[ 0 12 24 36] [ 6 12 18 24 30 36 42 48 54 60] [-90.  -88.5 -87. ]
+
+===== recorded cell 60 =====
+File "/usr/local/lib/python3.13/urllib/request.py", line 613, in http_error_default: raise HTTPError(req.full_url, code, msg, hdrs, fp)
+File "/usr/local/lib/python3.13/urllib/request.py", line 466, in _call_chain: result = func(*args)
+File "/usr/local/lib/python3.13/urllib/request.py", line 533, in error: return self._call_chain(*args)
+File "/usr/local/lib/python3.13/urllib/request.py", line 604, in http_response: response = self.parent.error(
+File "/usr/local/lib/python3.13/urllib/request.py", line 495, in open: response = meth(req, response)
+File "/usr/local/lib/python3.13/urllib/request.py"
+===== recorded cell 61 =====
+720 starts, 720 missing ['2018-11-01T00', '2018-11-01T12', '2018-11-02T00', '2018-11-02T12', '2018-11-03T00', '2018-11-03T12'] 6 s
+<run>:33: RuntimeWarning: Mean of empty slice
+/usr/local/lib/python3.13/site-packages/numpy/_core/_methods.py:142: RuntimeWarning: invalid value encountered in divide
+  ret = ret.dtype.type(ret / rcount)
+/usr/local/lib/python3.13/site-packages/numpy/_core/_methods.py:142: RuntimeWarning: invalid value encountered in scalar divide
+  ret = ret.dtype.type(ret / rcount)
+File "/usr/local/lib/python3.13/site-packages/numpy/_core/_methods.py", line 41, in _amax: return umr_maximum(a, axis, None, out, keepdims, initial, where)
+File "<run>", line 34, in <module>
+ValueError: zero-size array to reduction operation maximum which has no identity
+===== recorded cell 62 =====
+720 starts, 0 missing 26 s
+msl 12 h
+    rmse {'climatology': 10.459, 'resident G': 2.041, 'resident G+L': 1.913, 'Pangu': 0.252}
+    share20 {'large field only': [36.7, 34.67, 38.81], 'with interior': [38.9, 36.93, 40.81], 'best possible': [74.3, 73.0, 75.43], 'contested': [28.7, 27.02, 30.45], 'random': [20.0, 19.28, 20.79]}
+    curve 10..70% {'with interior': [23.6, 38.9, 51.5, 62.6, 72.1, 80.4, 87.4], 'best possible': [55.3, 74.3, 85.1, 91.7, 95.7, 98.2, 99.5]}
+    share for 80% 60
+    rmse with network in 20 / 50 % [1.504, 1.033]
+    N5 correction gain % [1.76, 1.41, 2.07]
+    by fifth: resident, Pangu rmse [[1.14, 0.21], [1.52, 0.23], [1.81, 0.25], [2.08, 0.27], [2.66, 0.29]]
+    starts scored 476
+msl 24 h
+    rmse {'climatology': 10.456, 'resident G': 4.171, 'resident G+L': 4.058, 'Pangu': 0.418}
+    share20 {'large field only': [34.5, 32.58, 36.33], 'with interior': [35.4, 33.6, 37.34], 'best possible': [73.0, 71.68, 74.14], 'contested': [27.1, 25.51, 28.73], 'random': [20.5, 19.78, 21.17]}
+    curve 10..70% {'with interior': [20.2, 35.4, 48.4, 60.3, 70.3, 79.3, 86.7], 'best possible': [53.5, 73.0, 84.1, 91.0, 95.3, 97.9, 99.3]}
+    share for 80% 61
+    rmse with network in 20 / 50 % [3.27, 2.239]
+    N5 correction gain % [-0.19, -0.33, -0.04]
+    by fifth: resident, Pangu rmse [[2.45, 0.31], [3.33, 0.36], [3.96, 0.42], [4.52, 0.46], [5.4, 0.51]]
+    starts scored 474
+msl 48 h
+    rmse {'climatology': 10.444, 'resident G': 7.506, 'resident G+L': 7.498, 'Pangu': 0.865}
+    share20 {'large field only': [29.8, 28.07, 31.22], 'with interior': [30.5, 28.83, 31.99], 'best possible': [69.8, 68.5, 70.99], 'contested': [23.8, 22.12, 25.03], 'random': [19.9, 19.35, 20.5]}
+    curve 10..70% {'with interior': [16.5, 30.5, 43.3, 55.4, 66.6, 76.4, 84.5], 'best possible': [49.6, 69.8, 82.0, 89.7, 94.6, 97.5, 99.2]}
+    share for 80% 65
+    rmse with network in 20 / 50 % [6.267, 4.393]
+    N5 correction gain % [0.73, 0.41, 1.03]
+    by fifth: resident, Pangu rmse [[4.81, 0.57], [6.58, 0.74], [7.68, 0.88], [8.35, 0.97], [9.26, 1.07]]
+    starts scored 470
+z500 12 h
+    rmse {'climatology': 127.84, 'resident G': 18.961, 'resident G+L': 17.691, 'Pangu': 3563.191}
+    share20 {'large field only': [18.6, 18.22, 19.05], 'with interior': [18.5, 17.96, 19.09], 'best possible': [18.4, 17.54, 19.2], 'contested': [19.9, 18.84, 20.98], 'random': [20.0, 19.65, 20.33]}
+    curve 10..70% {'with interior': [9.1, 18.5, 28.1, 37.8, 47.7, 57.8, 68.1], 'best possible': [9.0, 18.4, 27.9, 37.6, 47.5, 57.6, 67.9]}
+    share for 80% 82
+    rmse with network in 20 / 50 % [1533.681, 2461.306]
+    N5 correction gain % [96.73, 96.7, 96.75]
+    by fifth: resident, Pangu rmse [[12.49, 3694.83], [16.06, 3625.5], [18.63, 3560.13], [19.76, 3500.23], [20.34, 3429.22]]
+    starts scored 476
+z500 24 h
+    rmse {'climatology': 127.723, 'resident G': 40.268, 'resident G+L': 39.28, 'Pangu': 3563.1}
+    share20 {'large field only': [18.6, 18.22, 19.05], 'with interior': [18.6, 18.01, 19.11], 'best possible': [18.4, 17.55, 19.17], 'contested': [19.9, 18.77, 20.88], 'random': [20.0, 19.62, 20.33]}
+    curve 10..70% {'with interior': [9.1, 18.6, 28.2, 37.9, 47.8, 57.9, 68.1], 'best possible': [9.0, 18.4, 27.9, 37.6, 47.5, 57.6, 67.9]}
+    share for 80% 82
+    rmse with network in 20 / 50 % [1535.796, 2463.475]
+    N5 correction gain % [96.69, 96.67, 96.72]
+    by fifth: resident, Pangu rmse [[25.43, 3691.98], [35.78, 3622.37], [42.5, 3558.23], [44.77, 3504.06], [44.46, 3433.19]]
+    starts scored 474
+z500 48 h
+    rmse {'climatology': 127.45, 'resident G': 77.008, 'resident G+L': 76.979, 'Pangu': 3562.797}
+    share20 {'large field only': [18.7, 18.21, 19.18], 'with interior': [18.6, 18.07, 19.22], 'best possible': [18.3, 17.6, 19.13], 'contested': [19.8, 18.8, 20.82], 'random': [20.0, 19.64, 20.39]}
+    curve 10..70% {'with interior': [9.2, 18.6, 28.3, 38.0, 47.9, 57.9, 68.2], 'best possible': [9.0, 18.3, 27.9, 37.6, 47.5, 57.6, 67.9]}
+    share for 80% 82
+    rmse with network in 20 / 50 % [1539.342, 2466.211]
+    N5 correction gain % [96.66, 96.63, 96.69]
+    by fifth: resident, Pangu rmse [[50.63, 3687.07], [73.84, 3618.68], [86.1, 3556.12], [85.97, 3508.17], [82.52, 3438.76]]
+    starts scored 470
+
+===== recorded cell 63 =====
+Pangu level order [1000, 925, 850, 700, 600, 500, 400, 300, 250, 200, 150, 100, 50]
+[]
+z500 12 h
+    rmse {'climatology': 127.84, 'resident G': 18.961, 'resident G+L': 17.691, 'Pangu': 2.304}
+    share20 {'large field only': [33.5, 31.16, 35.7], 'with interior': [35.8, 34.23, 37.47], 'best possible': [73.2, 71.94, 74.33], 'contested': [26.6, 24.84, 28.41], 'random': [20.0, 19.34, 20.72]}
+    curve 10..70% {'with interior': [21.3, 35.8, 48.3, 59.5, 69.6, 78.9, 86.8], 'best possible': [53.8, 73.2, 84.3, 91.2, 95.5, 98.0, 99.4]}
+    share for 80% 62
+    rmse with network in 20 / 50 % [14.237, 9.941]
+    N5 correction gain % [0.1, -0.16, 0.32]
+    by fifth: resident, Pangu rmse [[10.75, 1.87], [14.73, 2.12], [17.43, 2.32], [19.24, 2.47], [23.63, 2.66]]
+    starts scored 476
+z500 24 h
+    rmse {'climatology': 127.723, 'resident G': 40.268, 'resident G+L': 39.28, 'Pangu': 3.865}
+    share20 {'large field only': [32.4, 30.39, 34.31], 'with interior': [33.8, 32.03, 35.49], 'best possible': [72.3, 70.78, 73.51], 'contested': [25.8, 24.25, 27.41], 'random': [20.7, 20.14, 21.4]}
+    curve 10..70% {'with interior': [19.1, 33.8, 45.5, 56.9, 68.0, 77.5, 85.6], 'best possible': [52.4, 72.3, 83.7, 90.7, 95.1, 97.7, 99.2]}
+    share for 80% 63
+    rmse with network in 20 / 50 % [32.046, 22.444]
+    N5 correction gain % [0.46, 0.24, 0.7]
+    by fifth: resident, Pangu rmse [[24.43, 2.96], [33.81, 3.44], [39.87, 3.92], [42.24, 4.21], [51.0, 4.58]]
+    starts scored 474
+z500 48 h
+    rmse {'climatology': 127.45, 'resident G': 77.008, 'resident G+L': 76.979, 'Pangu': 8.172}
+    share20 {'large field only': [29.5, 27.94, 31.11], 'with interior': [29.7, 28.09, 31.34], 'best possible': [69.7, 68.16, 71.19], 'contested': [22.8, 21.19, 24.28], 'random': [19.7, 19.14, 20.38]}
+    curve 10..70% {'with interior': [15.6, 29.7, 42.9, 54.9, 65.3, 74.5, 83.3], 'best possible': [49.2, 69.7, 81.9, 89.6, 94.5, 97.5, 99.1]}
+    share for 80% 67
+    rmse with network in 20 / 50 % [64.678, 45.854]
+    N5 correction gain % [0.11, -0.03, 0.24]
+    by fifth: resident, Pangu rmse [[50.21, 5.49], [71.03, 7.56], [76.22, 8.45], [86.3, 9.13], [93.84, 9.59]]
+    starts scored 470
+
+===== recorded cell 69 =====
+w500 sd 0.16806395 scale 3000.0
+factors 0.9999999999175122 0.9999999998784546 residual 2.4386909047713345e-08
+features 6 s; check against saved ascent 0.0
+12 h 55 s
+    split cell by cell [0.41, 0.33, 0.5]
+    wrong axis (north-south wind) [1.77, 1.6, 1.96]
+    split of block mean [0.52, 0.44, 0.61]
+    sign only (share rising) [0.43, 0.33, 0.53]
+    tanh of ascent [0.61, 0.5, 0.72]
+    control: ten days away [-0.03, -0.06, -0.0]
+24 h 107 s
+    split cell by cell [0.26, 0.19, 0.34]
+    wrong axis (north-south wind) [1.43, 1.24, 1.63]
+    split of block mean [0.49, 0.41, 0.58]
+    sign only (share rising) [0.23, 0.16, 0.3]
+    tanh of ascent [0.35, 0.27, 0.43]
+    control: ten days away [-0.03, -0.07, 0.02]
+48 h 160 s
+    split cell by cell [0.08, 0.02, 0.14]
+    wrong axis (north-south wind) [0.33, 0.19, 0.45]
+    split of block mean [0.1, 0.04, 0.15]
+    sign only (share rising) [0.02, -0.03, 0.07]
+    tanh of ascent [0.01, -0.04, 0.07]
+    control: ten days away [0.04, -0.05, 0.13]
+
+===== recorded cell 70 =====
+w500 sd 0.16806395 scale 3000.0
+factors 0.9999999999175122 0.9999999998784546 residual 2.4386909047713345e-08
+features 7 s; check against saved ascent 0.0
+12 h 32 s
+    split w [0.41, 0.33, 0.5]
+    power sums w2,w3 [0.48, 0.35, 0.62]
+    split w + power sums w [0.72, 0.58, 0.86]
+    split v [1.77, 1.6, 1.96]
+    split u [1.81, 1.62, 2.0]
+    split u and v [3.8, 3.57, 4.02]
+    power sums v2 [2.09, 1.85, 2.34]
+    power sums v2,v3 [3.77, 3.39, 4.17]
+    power sums u2,v2,uv [5.8, 5.5, 6.09]
+    power sums u2,v2,uv + split u,v [7.83, 7.46, 8.2]
+    power sums w and wind [6.33, 5.98, 6.66]
+    control: ten days away [-0.03, -0.06, -0.0]
+24 h 56 s
+    split w [0.26, 0.19, 0.34]
+    power sums w2,w3 [0.24, 0.06, 0.39]
+    split w + power sums w [0.58, 0.43, 0.72]
+    split v [1.43, 1.24, 1.63]
+    split u [0.75, 0.6, 0.91]
+    split u and v [2.14, 1.91, 2.37]
+    power sums v2 [1.38, 1.17, 1.59]
+    power sums v2,v3 [2.51, 2.2, 2.81]
+    power sums u2,v2,uv [2.43, 2.17, 2.7]
+    power sums u2,v2,uv + split u,v [3.67, 3.31, 4.03]
+    power sums w and wind [2.66, 2.35, 2.96]
+    control: ten days away [-0.03, -0.07, 0.02]
+48 h 79 s
+    split w [0.08, 0.02, 0.14]
+    power sums w2,w3 [0.0, -0.1, 0.1]
+    split w + power sums w [0.16, 0.04, 0.28]
+    split v [0.33, 0.19, 0.45]
+    split u [0.33, 0.2, 0.46]
+    split u and v [0.58, 0.39, 0.77]
+    power sums v2 [0.27, 0.13, 0.41]
+    power sums v2,v3 [0.55, 0.34, 0.74]
+    power sums u2,v2,uv [0.5, 0.3, 0.71]
+    power sums u2,v2,uv + split u,v [0.82, 0.58, 1.06]
+    power sums w and wind [0.51, 0.28, 0.74]
+    control: ten days away [0.04, -0.05, 0.13]
+
+===== recorded cell 71 =====
+w500 sd 0.16806395 scale 3000.0
+factors 0.9999999999175122 0.9999999998784546 residual 2.4386909047713345e-08
+12 h 31 s
+    raw second power sums [5.8, 5.5, 6.09]
+    squares of block means only [3.57, 3.32, 3.81]
+    interior scatter only (central moments) [2.75, 2.49, 2.99]
+    means squared + interior scatter [6.2, 5.86, 6.53]
+    means squared + scatter + split [8.21, 7.81, 8.62]
+    split cell by cell u,v [3.8, 3.57, 4.02]
+    split of block mean u,v [2.66, 2.44, 2.88]
+    means squared + kink of means [4.43, 4.13, 4.72]
+    control: ten days away [-0.06, -0.1, -0.02]
+    means squared + interior scatter | beyond | squares of block means only [2.73, 2.45, 2.99]
+    means squared + scatter + split | beyond | means squared + interior scatter [2.15, 1.91, 2.38]
+24 h 58 s
+    raw second power sums [2.43, 2.17, 2.7]
+    squares of block means only [1.79, 1.58, 2.0]
+    interior scatter only (central moments) [1.06, 0.88, 1.26]
+    means squared + interior scatter [2.61, 2.32, 2.91]
+    means squared + scatter + split [3.86, 3.47, 4.26]
+    split cell by cell u,v [2.14, 1.91, 2.37]
+    split of block mean u,v [1.75, 1.54, 1.96]
+    means squared + kink of means [2.55, 2.27, 2.83]
+    control: ten days away [-0.1, -0.15, -0.04]
+    means squared + interior scatter | beyond | squares of block means only [0.83, 0.66, 1.01]
+    means squared + scatter + split | beyond | means squared + interior scatter [1.28, 1.07, 1.49]
+48 h 83 s
+    raw second power sums [0.5, 0.3, 0.71]
+    squares of block means only [0.45, 0.25, 0.64]
+    interior scatter only (central moments) [0.07, -0.07, 0.22]
+    means squared + interior scatter [0.42, 0.18, 0.66]
+    means squared + scatter + split [0.72, 0.43, 1.0]
+    split cell by cell u,v [0.58, 0.39, 0.77]
+    split of block mean u,v [0.42, 0.27, 0.59]
+    means squared + kink of means [0.59, 0.38, 0.8]
+    control: ten days away [-0.09, -0.17, -0.02]
+    means squared + interior scatter | beyond | squares of block means only [-0.03, -0.15, 0.09]
+    means squared + scatter + split | beyond | means squared + interior scatter [0.3, 0.15, 0.45]
+
+===== recorded cell 74 =====
+minima 167519 read 209 s
+File "/usr/local/lib/python3.13/site-packages/numpy/_core/fromnumeric.py", line 43, in _wrapit: result = getattr(arr, method)(*args, **kwds)
+File "/usr/local/lib/python3.13/site-packages/numpy/_core/fromnumeric.py", line 51, in _wrapfunc: return _wrapit(obj, method, *args, **kwds)
+File "/usr/local/lib/python3.13/site-packages/numpy/_core/fromnumeric.py", line 2115, in nonzero: return _wrapfunc(a, 'nonzero')
+File "<run>", line 48, in <module>
+ValueError: Calling nonzero on 0d arrays is not allowed. Use np.atleast_1d(scalar).nonzero() instead. If the context of this error is of the form `arr[non
+===== recorded cell 75 =====
+minima 167519 read 67 s
+12 h lows {'fit': 48578, 'choose': 16299, 'score': 23996}
+== pressure change 12 h
+   rmse {'no change': 5.48, 'base': 3.41, 'base+shape': 3.29, '+infight rings': 3.16, '+infight disc': 3.22, '+infight of another low': 3.29, '+infight+lift': 3.15, '+infight+lift+temp': 3.09, 'everything': 3.02, 'everything, unmirrored': 3.06, 'base+temp': 3.33, 'base+infight': 3.22}
+   base+shape vs base [3.5, 3.1, 4.0]
+   +infight rings vs base+shape [4.2, 3.7, 4.7]
+   +infight of another low vs base+shape [-0.0, -0.1, 0.0]
+   +infight rings vs +infight disc [2.0, 1.7, 2.3]
+   +infight+lift vs +infight rings [0.2, 0.0, 0.3]
+   +infight+lift+temp vs +infight+lift [1.8, 1.4, 2.1]
+   everything vs +infight+lift+temp [2.3, 2.0, 2.6]
+   everything vs everything, unmirrored [1.1, 0.8, 1.5]
+   everything vs base [11.4, 10.7, 12.1]
+   base+infight vs base [5.8, 5.3, 6.3]
+   base+temp vs base [2.5, 2.1, 2.8]
+== displacement 12 h
+   rmse {'same motion again': 341.55, 'base': 223.38, 'base+shape': 212.14, '+infight rings': 207.31, '+infight disc': 209.52, '+infight of another low': 212.21, '+infight+lift': 206.93, '+infight+lift+temp': 204.86, 'everything': 202.08, 'everything, unmirrored': 207.96, 'base+temp': 219.68, 'base+infight': 214.61}
+   base+shape vs base [5.0, 4.7, 5.4]
+   +infight rings vs base+shape [2.3, 2.0, 2.6]
+   +infight of another low vs base+shape [-0.0, -0.1, -0.0]
+   +infight rings vs +infight disc [1.1, 0.8, 1.3]
+   +infight+lift vs +infight rings [0.2, 0.1, 0.3]
+   +infight+lift+temp vs +infight+lift [1.0, 0.8, 1.2]
+   everything vs +infight+lift+temp [1.4, 1.1, 1.6]
+   everything vs everything, unmirrored [2.8, 2.5, 3.2]
+   everything vs base [9.5, 9.0, 10.1]
+   base+infight vs base [3.9, 3.6, 4.3]
+   base+temp vs base [1.7, 1.4, 1.9]
+24 h lows {'fit': 36184, 'choose': 12037, 'score': 17727}
+== pressure change 24 h
+   rmse {'no change': 9.84, 'base': 6.55, 'base+shape': 6.34, '+infight rings': 6.09, '+infight disc': 6.18, '+infight of another low': 6.35, '+infight+lift': 6.09, '+infight+lift+temp': 6.01, 'everything': 5.86, 'everything, unmirrored': 5.89, 'base+temp': 6.39, 'base+infight': 6.16}
+   base+shape vs base [3.2, 2.7, 3.8]
+   +infight rings vs base+shape [4.0, 3.4, 4.7]
+   +infight of another low vs base+shape [-0.1, -0.2, 0.1]
+   +infight rings vs +infight disc [1.4, 1.0, 1.8]
+   +infight+lift vs +infight rings [0.1, -0.1, 0.2]
+   +infight+lift+temp vs +infight+lift [1.2, 0.9, 1.5]
+   everything vs +infight+lift+temp [2.6, 2.1, 3.1]
+   everything vs everything, unmirrored [0.6, 0.1, 1.1]
+   everything vs base [10.6, 9.6, 11.6]
+   base+infight vs base [5.9, 5.2, 6.7]
+   base+temp vs base [2.5, 2.0, 3.0]
+== displacement 24 h
+   rmse {'same motion again': 695.74, 'base': 406.35, 'base+shape': 384.63, '+infight rings': 374.88, '+infight disc': 378.07, '+infight of another low': 384.77, '+infight+lift': 373.74, '+infight+lift+temp': 365.97, 'everything': 360.84, 'everything, unmirrored': 379.34, 'base+temp': 395.46, 'base+infight': 390.22}
+   base+shape vs base [5.3, 4.9, 5.8]
+   +infight rings vs base+shape [2.5, 2.1, 3.0]
+   +infight of another low vs base+shape [-0.0, -0.1, 0.0]
+   +infight rings vs +infight disc [0.8, 0.6, 1.1]
+   +infight+lift vs +infight rings [0.3, 0.2, 0.4]
+   +infight+lift+temp vs +infight+lift [2.1, 1.6, 2.5]
+   everything vs +infight+lift+temp [1.4, 1.1, 1.8]
+   everything vs everything, unmirrored [4.9, 4.2, 5.6]
+   everything vs base [11.2, 10.4, 12.1]
+   base+infight vs base [4.0, 3.5, 4.5]
+   base+temp vs base [2.7, 2.2, 3.2]
+78 s
+
+===== recorded cell 76 =====
+grid and back, error 1.0662403e-06
+wind to streamfunction: wanted 5000000.0 got (5e+06-3.2297585e-09j) largest other 0.09120992
+wave phase 24/48 h [np.float32(0.7000416), np.float32(1.4000833)] exact [np.float64(0.7000416), np.float64(1.4000832)] amplitude kept 1.0
+6 h for 20 starts 1.83 s; kinetic energy ratio 1.1267547110047993 wind size 31.7
+
+===== recorded cell 77 =====
+old 5288 14 s
+new 1448 17 s
+forcing from 317 choice starts 22
+unchanged field, streamfunction error 300/500/850 (1e6 m2/s) [11.48  7.66  5.34]
+[700000.0, 450000.0, 3.0, 1.0] [6.52 3.87 3.38] relative [0.568 0.505 0.632] 24 s
+[550000.0, 450000.0, 3.0, 1.0] [5.95 4.04 3.53] relative [0.519 0.527 0.661] 31 s
+[900000.0, 450000.0, 3.0, 1.0] [7.35 3.84 3.28] relative [0.64  0.502 0.615] 37 s
+[700000.0, 350000.0, 3.0, 1.0] [6.38 4.08 3.67] relative [0.556 0.532 0.687] 42 s
+[700000.0, 600000.0, 3.0, 1.0] [6.74 3.87 3.27] relative [0.587 0.505 0.613] 49 s
+[700000.0, 450000.0, 1.5, 1.0] [6.51 3.76 3.32] relative [0.567 0.491 0.621] 55 s
+[700000.0, 450000.0, 8.0, 1.0] [6.58 4.06 3.68] relative [0.573 0.53  0.689] 61 s
+[700000.0, 450000.0, 1.5, 0.3] [6.42 3.73 3.3 ] relative [0.559 0.487 0.619] 67 s
+[700000.0, 450000.0, 1.5, 4.0] [6.57 3.79 3.33] relative [0.572 0.494 0.623] 72 s
+best [700000.0, 450000.0, 1.5, 0.3]
+
+===== recorded cell 78 =====
+{'tr': 1414, 'va': 470, 'te': 1410, 'new': 1418}
+te 680 s; error relative to unchanged field, 12/24/48 h by level [[0.544, 0.474, 0.616], [0.556, 0.473, 0.61], [0.64, 0.597, 0.716]]
+va 894 s; error relative to unchanged field, 12/24/48 h by level [[0.552, 0.474, 0.621], [0.566, 0.479, 0.619], [0.647, 0.603, 0.73]]
+tr 1571 s; error relative to unchanged field, 12/24/48 h by level [[0.543, 0.477, 0.627], [0.557, 0.477, 0.622], [0.639, 0.599, 0.732]]
+new 2202 s; error relative to unchanged field, 12/24/48 h by level [[0.553, 0.486, 0.64], [0.567, 0.49, 0.637], [0.657, 0.615, 0.748]]
+
+===== recorded cell 79 =====
+(2, 1448, 8, 24, 29) 0 {'msl': np.float32(11.44), 'z500': np.float32(290.76), 'z300': np.float32(444.12), 't850': np.float32(13.63), 'u500': np.float32(11.0), 'v500': np.float32(9.16), 'u850': np.float32(6.41), 'v850': np.float32(5.65), 'w500': np.float32(0.09), 'w700': np.float32(0.09), 'asc': np.float32(0.07), 'rain': np.float32(0.78), 'tcwv': np.float32(9.21), 'q850': np.float32(2.34), 'lift': np.float32(0.23), 'uv5': np.float32(25.76), 'uu5': np.float32(56.41), 'uv3': np.float32(56.13), 'uu3': np.float32(121.8), 'uT': np.float32(8.29), 'vT': np.float32(8.22), 'wT': np.float32(0.21), 'uz': np.float32(9.31), 'vz': np.float32(8.32), 'ke5': np.float32(70.27), 'wq': np.float32(0.09), 'gT': np.float32(0.52), 'fg': np.float32(5.23), 'zz': np.float32(12.66)}
+new blocks (2, 1448, 8, 24, 29) means old/new [ 1.01705e+03  5.43909e+03  8.94185e+03  2.68390e+02  1.44600e+01
+ -1.70000e-01] [ 1.01646e+03  5.42644e+03  8.92247e+03  2.68040e+02  1.34500e+01
+ -1.70000e-01]
+minima 45942 read 11 s
+lows 45942 0.802664228810239
+
+===== recorded cell 80 =====
+blocks (5952, 60)
+E4 wind, one scale {'high_magnitude': np.float64(4.0), 'repeated': np.float64(56.5), 'covered_by_restricted_law': np.float64(1.5), 'distinct_codes_per_block': 39.4}
+E4 temperature 500 hPa, one scale {'high_magnitude': np.float64(100.0), 'repeated': np.float64(98.4), 'covered_by_restricted_law': np.float64(92.7), 'distinct_codes_per_block': 8.2}
+E4 rain {'high_magnitude': np.float64(0.0), 'repeated': np.float64(95.5), 'covered_by_restricted_law': np.float64(0.0), 'distinct_codes_per_block': 7.2}
+bits to name any 60-cell population of 511 codes without order 273 ; 128 cells 457
+E5/6 frame f64 {'mean_ms': 2.842170943040401e-14, 'spread_ms': 1.9939605522267811e-13, 'spread_median_percent': 5.821096440774805e-14, 'spread_p95_percent': 6.94075756384709e-13}
+E5/6 frame FP32 {'mean_ms': 4.70457811019287e-06, 'spread_ms': 9.822489967259429e-05, 'spread_median_percent': 2.4095700919240806e-05, 'spread_p95_percent': 0.00028946160372706115}
+E5/6 frame BF16 stored, FP32 maths {'mean_ms': 0.1359201708683102, 'spread_ms': 1.4777727775584917, 'spread_median_percent': 0.3242400370772717, 'spread_p95_percent': 4.412983051056715}
+E5/6 frame BF16 throughout {'mean_ms': 0.34079330719612955, 'spread_ms': 5.909053609053887, 'spread_median_percent': 1.5869468567770433, 'spread_p95_percent': 18.490559649257435}
+E5/6 frame BF16 stored about whole-m/s reference, FP32 maths {'mean_ms': 0.001437283230316666, 'spread_ms': 0.08532184084926442, 'spread_median_percent': 0.06048895929340447, 'spread_p95_percent': 0.19799625190282402}
+E5/6 integer translation wrong cases 0
+typical spread 4.96 m/s
+E7 rotation by index: largest heading error 1.4 deg, mean 0.47
+E7 translation replaced by the best index offsets: rms error 9.89 m/s against rms change of 16.35
+tanh plane: two pushes along one line 1.1102230246251565e-16 ; across each other, order changes the result by 0.693 (same length, turned by 47.6 deg)
+
+===== recorded cell 81 =====
+core ready after 505 s
+features 515 s {'tr': 1414, 'va': 470, 'te': 1410, 'new': 1418}
+== msl 12 h winters 2019-21 595 s
+   rmse {'G': 2.058, 'G+L': 1.932, 'G+core': 1.346, 'G+L+core': 1.293, 'G+L+other date': 1.934, 'G+wide': 2.096, 'G+L+wide': 1.964, 'G+L+wide+core': 1.312, 'core only': 1.797, 'G+sq': 1.99, 'G+sq+scatter': 1.941, 'G+sq+core': 1.328, 'G+sq+scatter+core': 1.31, 'unchanged': 4.888}
+   rmse 2020-21 {'unchanged': 4.873, 'G+L': 1.926, 'G+L+core': 1.293, 'G+L+wide+core': 1.315}
+   G+L vs G [6.1, 5.8, 6.5]
+   G+core vs G [34.6, 33.9, 35.4]
+   G+L+core vs G+L [33.0, 32.3, 33.7]
+   G+L+core vs G+core [3.9, 3.6, 4.2]
+   G+L+other date vs G+L [-0.1, -0.2, -0.1]
+   G+L+core vs G+L+wide [34.2, 33.5, 34.8]
+   G+L+wide+core vs G+L+wide [33.2, 32.5, 33.9]
+   G+sq+scatter vs G+sq [2.5, 2.2, 2.7]
+   G+sq+scatter+core vs G+sq+core [1.4, 1.2, 1.6]
+== msl 12 h UNUSED winters 2008-10 595 s
+   rmse {'G': 2.031, 'G+L': 1.909, 'G+core': 1.34, 'G+L+core': 1.294, 'G+L+other date': 1.912, 'G+wide': 2.07, 'G+L+wide': 1.945, 'G+L+wide+core': 1.31, 'core only': 1.824, 'G+sq': 1.962, 'G+sq+scatter': 1.911, 'G+sq+core': 1.322, 'G+sq+scatter+core': 1.306, 'unchanged': 4.769}
+   G+L vs G [6.0, 5.6, 6.3]
+   G+core vs G [34.0, 33.3, 34.7]
+   G+L+core vs G+L [32.2, 31.6, 32.9]
+   G+L+core vs G+core [3.4, 3.1, 3.7]
+   G+L+other date vs G+L [-0.1, -0.2, -0.1]
+   G+L+core vs G+L+wide [33.5, 32.8, 34.2]
+   G+L+wide+core vs G+L+wide [32.6, 32.0, 33.3]
+   G+sq+scatter vs G+sq [2.6, 2.3, 2.9]
+   G+sq+scatter+core vs G+sq+core [1.2, 1.0, 1.4]
+== msl 24 h winters 2019-21 672 s
+   rmse {'G': 4.182, 'G+L': 4.07, 'G+core': 2.626, 'G+L+core': 2.58, 'G+L+other date': 4.077, 'G+wide': 4.216, 'G+L+wide': 4.104, 'G+L+wide+core': 2.639, 'core only': 3.281, 'G+sq': 4.109, 'G+sq+scatter': 4.075, 'G+sq+core': 2.602, 'G+sq+scatter+core': 2.588, 'unchanged': 8.127}
+   rmse 2020-21 {'unchanged': 8.092, 'G+L': 4.066, 'G+L+core': 2.586, 'G+L+wide+core': 2.647}
+   G+L vs G [2.7, 2.3, 3.0]
+   G+core vs G [37.2, 36.4, 38.0]
+   G+L+core vs G+L [36.6, 35.9, 37.3]
+   G+L+core vs G+core [1.7, 1.5, 2.0]
+   G+L+other date vs G+L [-0.2, -0.3, -0.1]
+   G+L+core vs G+L+wide [37.1, 36.4, 37.8]
+   G+L+wide+core vs G+L+wide [35.7, 35.0, 36.4]
+   G+sq+scatter vs G+sq [0.8, 0.7, 1.0]
+   G+sq+scatter+core vs G+sq+core [0.5, 0.4, 0.7]
+== msl 24 h UNUSED winters 2008-10 672 s
+   rmse {'G': 4.115, 'G+L': 4.027, 'G+core': 2.629, 'G+L+core': 2.591, 'G+L+other date': 4.034, 'G+wide': 4.164, 'G+L+wide': 4.066, 'G+L+wide+core': 2.643, 'core only': 3.324, 'G+sq': 4.044, 'G+sq+scatter': 4.015, 'G+sq+core': 2.608, 'G+sq+scatter+core': 2.595, 'unchanged': 7.902}
+   G+L vs G [2.1, 1.8, 2.4]
+   G+core vs G [36.1, 35.3, 37.0]
+   G+L+core vs G+L [35.7, 34.9, 36.5]
+   G+L+core vs G+core [1.5, 1.2, 1.7]
+   G+L+other date vs G+L [-0.2, -0.2, -0.1]
+   G+L+core vs G+L+wide [36.3, 35.4, 37.2]
+   G+L+wide+core vs G+L+wide [35.0, 34.3, 35.8]
+   G+sq+scatter vs G+sq [0.7, 0.5, 1.0]
+   G+sq+scatter+core vs G+sq+core [0.5, 0.3, 0.7]
+== msl 48 h winters 2019-21 746 s
+   rmse {'G': 7.507, 'G+L': 7.504, 'G+core': 5.156, 'G+L+core': 5.161, 'G+L+other date': 7.523, 'G+wide': 7.316, 'G+L+wide': 7.311, 'G+L+wide+core': 5.245, 'core only': 5.849, 'G+sq': 7.474, 'G+sq+scatter': 7.474, 'G+sq+core': 5.147, 'G+sq+scatter+core': 5.147, 'unchanged': 11.119}
+   rmse 2020-21 {'unchanged': 11.082, 'G+L': 7.505, 'G+L+core': 5.177, 'G+L+wide+core': 5.251}
+   G+L vs G [0.0, -0.2, 0.2]
+   G+core vs G [31.3, 30.6, 32.1]
+   G+L+core vs G+L [31.2, 30.5, 32.0]
+   G+L+core vs G+core [-0.1, -0.3, 0.1]
+   G+L+other date vs G+L [-0.2, -0.4, -0.1]
+   G+L+core vs G+L+wide [29.4, 28.6, 30.2]
+   G+L+wide+core vs G+L+wide [28.3, 27.4, 29.1]
+   G+sq+scatter vs G+sq [-0.0, -0.1, 0.1]
+   G+sq+scatter+core vs G+sq+core [0.0, -0.1, 0.1]
+== msl 48 h UNUSED winters 2008-10 746 s
+   rmse {'G': 7.35, 'G+L': 7.374, 'G+core': 5.108, 'G+L+core': 5.127, 'G+L+other date': 7.389, 'G+wide': 7.204, 'G+L+wide': 7.201, 'G+L+wide+core': 5.223, 'core only': 5.799, 'G+sq': 7.323, 'G+sq+scatter': 7.331, 'G+sq+core': 5.106, 'G+sq+scatter+core': 5.11, 'unchanged': 10.626}
+   G+L vs G [-0.3, -0.5, -0.1]
+   G+core vs G [30.5, 29.5, 31.5]
+   G+L+core vs G+L [30.5, 29.6, 31.4]
+   G+L+core vs G+core [-0.4, -0.6, -0.2]
+   G+L+other date vs G+L [-0.2, -0.3, -0.1]
+   G+L+core vs G+L+wide [28.8, 27.8, 29.9]
+   G+L+wide+core vs G+L+wide [27.5, 26.6, 28.4]
+   G+sq+scatter vs G+sq [-0.1, -0.2, 0.0]
+   G+sq+scatter+core vs G+sq+core [-0.1, -0.2, 0.0]
+== z500 12 h winters 2019-21 814 s
+   rmse {'G': 18.989, 'G+L': 17.738, 'G+core': 11.448, 'G+L+core': 11.008, 'G+L+other date': 17.758, 'G+wide': 19.163, 'G+L+wide': 17.897, 'G+L+wide+core': 10.906, 'core only': 15.274, 'G+sq': 18.592, 'G+sq+scatter': 18.051, 'G+sq+core': 11.327, 'G+sq+scatter+core': 11.2, 'unchanged': 50.904}
+   rmse 2020-21 {'unchanged': 50.803, 'G+L': 17.776, 'G+L+core': 10.984, 'G+L+wide+core': 10.913}
+   G+L vs G [6.6, 6.2, 6.9]
+   G+core vs G [39.7, 38.9, 40.5]
+   G+L+core vs G+L [37.9, 37.2, 38.7]
+   G+L+core vs G+core [3.8, 3.5, 4.1]
+   G+L+other date vs G+L [-0.1, -0.2, -0.1]
+   G+L+core vs G+L+wide [38.5, 37.7, 39.2]
+   G+L+wide+core vs G+L+wide [39.1, 38.4, 39.8]
+   G+sq+scatter vs G+sq [2.9, 2.6, 3.2]
+   G+sq+scatter+core vs G+sq+core [1.1, 0.9, 1.3]
+== z500 12 h UNUSED winters 2008-10 814 s
+   rmse {'G': 18.827, 'G+L': 17.605, 'G+core': 11.408, 'G+L+core': 11.001, 'G+L+other date': 17.63, 'G+wide': 18.993, 'G+L+wide': 17.744, 'G+L+wide+core': 10.919, 'core only': 15.193, 'G+sq': 18.448, 'G+sq+scatter': 17.865, 'G+sq+core': 11.28, 'G+sq+scatter+core': 11.165, 'unchanged': 50.083}
+   G+L vs G [6.5, 6.2, 6.8]
+   G+core vs G [39.4, 38.6, 40.3]
+   G+L+core vs G+L [37.5, 36.7, 38.3]
+   G+L+core vs G+core [3.6, 3.3, 3.8]
+   G+L+other date vs G+L [-0.1, -0.2, -0.1]
+   G+L+core vs G+L+wide [38.0, 37.3, 38.8]
+   G+L+wide+core vs G+L+wide [38.5, 37.7, 39.2]
+   G+sq+scatter vs G+sq [3.2, 2.9, 3.4]
+   G+sq+scatter+core vs G+sq+core [1.0, 0.9, 1.2]
+== z500 24 h winters 2019-21 881 s
+   rmse {'G': 40.202, 'G+L': 39.243, 'G+core': 22.68, 'G+L+core': 22.289, 'G+L+other date': 39.299, 'G+wide': 40.687, 'G+L+wide': 39.747, 'G+L+wide+core': 22.575, 'core only': 28.055, 'G+sq': 39.689, 'G+sq+scatter': 39.448, 'G+sq+core': 22.521, 'G+sq+scatter+core': 22.414, 'unchanged': 85.49}
+   rmse 2020-21 {'unchanged': 85.151, 'G+L': 39.33, 'G+L+core': 22.281, 'G+L+wide+core': 22.596}
+   G+L vs G [2.4, 2.1, 2.7]
+   G+core vs G [43.6, 42.8, 44.4]
+   G+L+core vs G+L [43.2, 42.4, 44.0]
+   G+L+core vs G+core [1.7, 1.5, 2.0]
+   G+L+other date vs G+L [-0.1, -0.2, -0.1]
+   G+L+core vs G+L+wide [43.9, 43.1, 44.7]
+   G+L+wide+core vs G+L+wide [43.2, 42.4, 44.0]
+   G+sq+scatter vs G+sq [0.6, 0.5, 0.8]
+   G+sq+scatter+core vs G+sq+core [0.5, 0.3, 0.6]
+== z500 24 h UNUSED winters 2008-10 881 s
+   rmse {'G': 39.765, 'G+L': 38.863, 'G+core': 22.635, 'G+L+core': 22.275, 'G+L+other date': 38.946, 'G+wide': 40.288, 'G+L+wide': 39.328, 'G+L+wide+core': 22.646, 'core only': 28.21, 'G+sq': 39.249, 'G+sq+scatter': 38.949, 'G+sq+core': 22.433, 'G+sq+scatter+core': 22.323, 'unchanged': 84.006}
+   G+L vs G [2.3, 2.0, 2.6]
+   G+core vs G [43.1, 42.2, 44.0]
+   G+L+core vs G+L [42.7, 41.9, 43.5]
+   G+L+core vs G+core [1.6, 1.3, 1.9]
+   G+L+other date vs G+L [-0.2, -0.3, -0.1]
+   G+L+core vs G+L+wide [43.4, 42.5, 44.3]
+   G+L+wide+core vs G+L+wide [42.4, 41.7, 43.2]
+   G+sq+scatter vs G+sq [0.8, 0.6, 0.9]
+   G+sq+scatter+core vs G+sq+core [0.5, 0.3, 0.6]
+== z500 48 h winters 2019-21 947 s
+   rmse {'G': 76.854, 'G+L': 76.868, 'G+core': 49.205, 'G+L+core': 49.268, 'G+L+other date': 76.981, 'G+wide': 74.596, 'G+L+wide': 74.64, 'G+L+wide+core': 49.783, 'core only': 55.153, 'G+sq': 76.543, 'G+sq+scatter': 76.61, 'G+sq+core': 49.148, 'G+sq+scatter+core': 49.157, 'unchanged': 120.354}
+   rmse 2020-21 {'unchanged': 119.467, 'G+L': 77.012, 'G+L+core': 49.303, 'G+L+wide+core': 49.866}
+   G+L vs G [-0.0, -0.2, 0.2]
+   G+core vs G [36.0, 35.2, 36.8]
+   G+L+core vs G+L [35.9, 35.1, 36.7]
+   G+L+core vs G+core [-0.1, -0.3, 0.1]
+   G+L+other date vs G+L [-0.1, -0.3, -0.0]
+   G+L+core vs G+L+wide [34.0, 33.1, 34.9]
+   G+L+wide+core vs G+L+wide [33.3, 32.4, 34.2]
+   G+sq+scatter vs G+sq [-0.1, -0.2, 0.0]
+   G+sq+scatter+core vs G+sq+core [-0.0, -0.1, 0.1]
+== z500 48 h UNUSED winters 2008-10 947 s
+   rmse {'G': 75.631, 'G+L': 75.861, 'G+core': 48.612, 'G+L+core': 48.712, 'G+L+other date': 76.067, 'G+wide': 73.674, 'G+L+wide': 73.672, 'G+L+wide+core': 49.711, 'core only': 54.928, 'G+sq': 75.388, 'G+sq+scatter': 75.507, 'G+sq+core': 48.504, 'G+sq+scatter+core': 48.489, 'unchanged': 116.95}
+   G+L vs G [-0.3, -0.5, -0.1]
+   G+core vs G [35.7, 34.7, 36.8]
+   G+L+core vs G+L [35.8, 34.8, 36.9]
+   G+L+core vs G+core [-0.2, -0.4, 0.0]
+   G+L+other date vs G+L [-0.3, -0.4, -0.2]
+   G+L+core vs G+L+wide [33.9, 32.8, 35.0]
+   G+L+wide+core vs G+L+wide [32.5, 31.5, 33.6]
+   G+sq+scatter vs G+sq [-0.2, -0.3, -0.0]
+   G+sq+scatter+core vs G+sq+core [0.0, -0.1, 0.2]
+
+===== recorded cell 82 =====
+old 41 s; core found the low again [0.872, 0.791, 0.818]
+new 57 s; core found the low again [0.876, 0.794, 0.819]
+-- 12 h lows {np.str_('te'): 23657, np.str_('tr'): 23872, np.str_('va'): 7997, np.str_('new'): 24068}
+== pressure change 12 h 2019-21
+   rmse {'unchanged / same motion': 5.48, 'core alone': 6.69, 'simple law': 3.42, 'storm law': 3.03, 'storm law + core': 2.61, 'storm law without Infight': 3.17, 'without Infight + core': 2.65, 'simple + core': 2.86, 'core of another low': 3.03}
+   storm law + core vs storm law [13.8, 12.9, 14.6]
+   core of another low vs storm law [-0.0, -0.1, 0.0]
+   storm law + core vs without Infight + core [1.3, 0.9, 1.7]
+   storm law vs storm law without Infight [4.3, 3.9, 4.8]
+   storm law + core vs simple + core [8.7, 8.0, 9.5]
+   storm law + core vs simple law [23.5, 22.7, 24.3]
+== pressure change 12 h UNUSED 2008-10
+   rmse {'unchanged / same motion': 5.36, 'core alone': 6.72, 'simple law': 3.42, 'storm law': 3.08, 'storm law + core': 2.65, 'storm law without Infight': 3.21, 'without Infight + core': 2.71, 'simple + core': 2.9, 'core of another low': 3.09}
+   storm law + core vs storm law [13.9, 12.9, 14.8]
+   core of another low vs storm law [-0.1, -0.2, -0.0]
+   storm law + core vs without Infight + core [2.0, 1.6, 2.4]
+   storm law vs storm law without Infight [3.9, 3.3, 4.5]
+   storm law + core vs simple + core [8.4, 7.8, 9.1]
+   storm law + core vs simple law [22.5, 21.4, 23.5]
+== displacement 12 h 2019-21
+   rmse {'unchanged / same motion': 340.87, 'core alone': 377.51, 'simple law': 223.15, 'storm law': 202.19, 'storm law + core': 194.44, 'storm law without Infight': 207.46, 'without Infight + core': 196.91, 'simple + core': 209.66, 'core of another low': 202.46}
+   storm law + core vs storm law [3.8, 3.5, 4.2]
+   core of another low vs storm law [-0.1, -0.2, -0.1]
+   storm law + core vs without Infight + core [1.3, 1.0, 1.5]
+   storm law vs storm law without Infight [2.5, 2.2, 2.8]
+   storm law + core vs simple + core [7.3, 6.8, 7.7]
+   storm law + core vs simple law [12.9, 12.3, 13.5]
+== displacement 12 h UNUSED 2008-10
+   rmse {'unchanged / same motion': 333.15, 'core alone': 374.73, 'simple law': 221.37, 'storm law': 199.12, 'storm law + core': 191.4, 'storm law without Infight': 205.08, 'without Infight + core': 194.49, 'simple + core': 206.86, 'core of another low': 199.42}
+   storm law + core vs storm law [3.9, 3.5, 4.2]
+   core of another low vs storm law [-0.2, -0.2, -0.1]
+   storm law + core vs without Infight + core [1.6, 1.3, 1.9]
+   storm law vs storm law without Infight [2.9, 2.6, 3.3]
+   storm law + core vs simple + core [7.5, 6.9, 8.0]
+   storm law + core vs simple law [13.5, 13.0, 14.1]
+-- 24 h lows {np.str_('te'): 17550, np.str_('tr'): 17843, np.str_('va'): 5942, np.str_('new'): 17932}
+== pressure change 24 h 2019-21
+   rmse {'unchanged / same motion': 9.84, 'core alone': 12.16, 'simple law': 6.56, 'storm law': 5.87, 'storm law + core': 4.84, 'storm law without Infight': 6.09, 'without Infight + core': 4.89, 'simple + core': 5.23, 'core of another low': 5.88}
+   storm law + core vs storm law [17.5, 16.2, 18.7]
+   core of another low vs storm law [-0.1, -0.2, -0.0]
+   storm law + core vs without Infight + core [0.9, 0.4, 1.4]
+   storm law vs storm law without Infight [3.6, 3.0, 4.2]
+   storm law + core vs simple + core [7.4, 6.5, 8.3]
+   storm law + core vs simple law [26.2, 25.0, 27.4]
+== pressure change 24 h UNUSED 2008-10
+   rmse {'unchanged / same motion': 9.53, 'core alone': 12.25, 'simple law': 6.49, 'storm law': 5.91, 'storm law + core': 4.88, 'storm law without Infight': 6.09, 'without Infight + core': 4.96, 'simple + core': 5.25, 'core of another low': 5.92}
+   storm law + core vs storm law [17.4, 16.0, 18.9]
+   core of another low vs storm law [-0.2, -0.3, -0.1]
+   storm law + core vs without Infight + core [1.5, 1.0, 2.0]
+   storm law vs storm law without Infight [2.9, 2.2, 3.5]
+   storm law + core vs simple + core [7.0, 6.1, 8.0]
+   storm law + core vs simple law [24.8, 23.3, 26.1]
+== displacement 24 h 2019-21
+   rmse {'unchanged / same motion': 695.17, 'core alone': 727.2, 'simple law': 406.26, 'storm law': 361.83, 'storm law + core': 334.88, 'storm law without Infight': 370.15, 'without Infight + core': 337.46, 'simple + core': 362.29, 'core of another low': 362.39}
+   storm law + core vs storm law [7.4, 6.8, 8.1]
+   core of another low vs storm law [-0.2, -0.2, -0.1]
+   storm law + core vs without Infight + core [0.8, 0.5, 1.0]
+   storm law vs storm law without Infight [2.2, 1.8, 2.7]
+   storm law + core vs simple + core [7.6, 6.8, 8.3]
+   storm law + core vs simple law [17.6, 16.6, 18.5]
+== displacement 24 h UNUSED 2008-10
+   rmse {'unchanged / same motion': 694.1, 'core alone': 734.0, 'simple law': 410.33, 'storm law': 365.3, 'storm law + core': 338.92, 'storm law without Infight': 374.38, 'without Infight + core': 341.68, 'simple + core': 364.72, 'core of another low': 366.02}
+   storm law + core vs storm law [7.2, 6.7, 7.8]
+   core of another low vs storm law [-0.2, -0.3, -0.1]
+   storm law + core vs without Infight + core [0.8, 0.5, 1.1]
+   storm law vs storm law without Infight [2.4, 2.0, 2.8]
+   storm law + core vs simple + core [7.1, 6.3, 7.7]
+   storm law + core vs simple law [17.4, 16.5, 18.3]
+-- 48 h lows {np.str_('te'): 9757, np.str_('tr'): 9964, np.str_('va'): 3270, np.str_('new'): 9841}
+== pressure change 48 h 2019-21
+   rmse {'unchanged / same motion': 15.91, 'core alone': 19.62, 'simple law': 10.72, 'storm law': 9.87, 'storm law + core': 8.74, 'storm law without Infight': 9.94, 'without Infight + core': 8.72, 'simple + core': 9.17, 'core of another low': 9.89}
+   storm law + core vs storm law [11.4, 9.9, 13.0]
+   core of another low vs storm law [-0.2, -0.3, -0.0]
+   storm law + core vs without Infight + core [-0.3, -1.0, 0.4]
+   storm law vs storm law without Infight [0.7, -0.2, 1.6]
+   storm law + core vs simple + core [4.7, 2.9, 6.2]
+   storm law + core vs simple law [18.5, 16.6, 20.4]
+== pressure change 48 h UNUSED 2008-10
+   rmse {'unchanged / same motion': 15.41, 'core alone': 19.91, 'simple law': 10.57, 'storm law': 9.78, 'storm law + core': 8.7, 'storm law without Infight': 9.85, 'without Infight + core': 8.73, 'simple + core': 9.27, 'core of another low': 9.8}
+   storm law + core vs storm law [11.1, 9.3, 12.7]
+   core of another low vs storm law [-0.1, -0.2, -0.0]
+   storm law + core vs without Infight + core [0.3, -0.4, 1.0]
+   storm law vs storm law without Infight [0.7, -0.0, 1.4]
+   storm law + core vs simple + core [6.1, 4.7, 7.4]
+   storm law + core vs simple law [17.7, 15.9, 19.5]
+== displacement 48 h 2019-21
+   rmse {'unchanged / same motion': 1561.97, 'core alone': 1566.03, 'simple law': 831.16, 'storm law': 745.15, 'storm law + core': 692.12, 'storm law without Infight': 757.81, 'without Infight + core': 696.13, 'simple + core': 743.44, 'core of another low': 746.41}
+   storm law + core vs storm law [7.1, 6.2, 8.0]
+   core of another low vs storm law [-0.2, -0.3, -0.0]
+   storm law + core vs without Infight + core [0.6, 0.1, 1.1]
+   storm law vs storm law without Infight [1.7, 1.1, 2.2]
+   storm law + core vs simple + core [6.9, 6.0, 7.8]
+   storm law + core vs simple law [16.7, 15.6, 17.8]
+== displacement 48 h UNUSED 2008-10
+   rmse {'unchanged / same motion': 1568.62, 'core alone': 1577.28, 'simple law': 834.47, 'storm law': 758.42, 'storm law + core': 704.64, 'storm law without Infight': 766.62, 'without Infight + core': 705.24, 'simple + core': 747.12, 'core of another low': 760.17}
+   storm law + core vs storm law [7.1, 6.2, 8.1]
+   core of another low vs storm law [-0.2, -0.3, -0.1]
+   storm law + core vs without Infight + core [0.1, -0.4, 0.6]
+   storm law vs storm law without Infight [1.1, 0.5, 1.6]
+   storm law + core vs simple + core [5.7, 4.6, 6.8]
+   storm law + core vs simple law [15.6, 14.2, 17.0]
+
+===== recorded cell 83 =====
+old 35 s; core found the low again [0.872, 0.791, 0.818]
+new 49 s; core found the low again [0.876, 0.794, 0.819]
+old 80 s
+new 86 s
+W1 largest relative difference, 14 sums against direct: 3.429639795203965e-14
+mean radial / tangential wind (10 m, 850, 500) by ring, m/s, positive = outward / counterclockwise
+[[[-2.140000104904175, -2.0799999237060547, -1.7300000190734863, -1.3799999952316284, -1.0], [6.789999961853027, 6.260000228881836, 5.179999828338623, 4.159999847412109, 3.109999895095825]], [[-0.23999999463558197, -0.5099999904632568, -0.5600000023841858, -0.5199999809265137, -0.4300000071525574], [9.789999961853027, 9.789999961853027, 8.380000114440918, 6.960000038146973, 5.519999980926514]], [[0.23000000417232513, 0.2199999988079071, 0.12999999523162842, 0.07000000029802322, 0.03999999910593033], [7.670000076293945, 9.5600004196167, 9.8100004196167, 9.489999771118164, 8.6899995803833]]]
+== pressure change 24 h 2019-21 without core
+   rmse {'storm law': 5.869, '+ east/north means': 5.853, '+ radial/tangential means': 5.802, '+ same, bearings scrambled': 5.879, '+ radial/tangential about fixed centre': 5.853, '+ first and second moments': 5.699, '+ second moments scrambled': 5.767, '+ second moments east/north': 5.754}
+   + radial/tangential means vs storm law [1.1, 0.8, 1.5]
+   + east/north means vs storm law [0.3, 0.1, 0.5]
+   + same, bearings scrambled vs storm law [-0.2, -0.3, -0.1]
+   + radial/tangential means vs + same, bearings scrambled [1.3, 0.9, 1.7]
+   + radial/tangential means vs + east/north means [0.9, 0.5, 1.3]
+   + radial/tangential about fixed centre vs storm law [0.3, 0.1, 0.4]
+   + first and second moments vs + radial/tangential means [1.8, 1.4, 2.1]
+   + first and second moments vs + second moments scrambled [1.2, 0.9, 1.4]
+   + second moments east/north vs + radial/tangential means [0.8, 0.5, 1.2]
+== pressure change 24 h UNUSED 2008-10 without core
+   rmse {'storm law': 5.913, '+ east/north means': 5.891, '+ radial/tangential means': 5.848, '+ same, bearings scrambled': 5.913, '+ radial/tangential about fixed centre': 5.895, '+ first and second moments': 5.737, '+ second moments scrambled': 5.818, '+ second moments east/north': 5.804}
+   + radial/tangential means vs storm law [1.1, 0.8, 1.4]
+   + east/north means vs storm law [0.4, 0.2, 0.6]
+   + same, bearings scrambled vs storm law [-0.0, -0.1, 0.1]
+   + radial/tangential means vs + same, bearings scrambled [1.1, 0.8, 1.4]
+   + radial/tangential means vs + east/north means [0.7, 0.4, 1.1]
+   + radial/tangential about fixed centre 
+[… 6036 bytes omitted …]
+ 48 h 2019-21 without core
+   rmse {'storm law': 9.871, '+ east/north means': 9.854, '+ radial/tangential means': 9.832, '+ same, bearings scrambled': 9.892, '+ radial/tangential about fixed centre': 9.878, '+ first and second moments': 9.712, '+ second moments scrambled': 9.802, '+ second moments east/north': 9.777}
+   + radial/tangential means vs storm law [0.4, 0.1, 0.6]
+   + east/north means vs storm law [0.2, -0.0, 0.3]
+   + same, bearings scrambled vs storm law [-0.2, -0.3, -0.1]
+   + radial/tangential means vs + same, bearings scrambled [0.6, 0.3, 0.9]
+   + radial/tangential means vs + east/north means [0.2, -0.1, 0.5]
+   + radial/tangential about fixed centre vs storm law [-0.1, -0.3, 0.1]
+   + first and second moments vs + radial/tangential means [1.2, 0.9, 1.6]
+   + first and second moments vs + second moments scrambled [0.9, 0.7, 1.2]
+   + second moments east/north vs + radial/tangential means [0.6, 0.2, 0.9]
+== pressure change 48 h UNUSED 2008-10 without core
+   rmse {'storm law': 9.784, '+ east/north means': 9.765, '+ radial/tangential means': 9.74, '+ same, bearings scrambled': 9.784, '+ radial/tangential about fixed centre': 9.759, '+ first and second moments': 9.601, '+ second moments scrambled': 9.698, '+ second moments east/north': 9.677}
+   + radial/tangential means vs storm law [0.4, 0.2, 0.7]
+   + east/north means vs storm law [0.2, -0.0, 0.4]
+   + same, bearings scrambled vs storm law [0.0, -0.1, 0.1]
+   + radial/tangential means vs + same, bearings scrambled [0.4, 0.2, 0.7]
+   + radial/tangential means vs + east/north means [0.3, -0.1, 0.6]
+   + radial/tangential about fixed centre vs storm law [0.2, 0.1, 0.4]
+   + first and second moments vs + radial/tangential means [1.4, 1.1, 1.8]
+   + first and second moments vs + second moments scrambled [1.0, 0.7, 1.3]
+   + second moments east/north vs + radial/tangential means [0.7, 0.3, 1.0]
+== pressure change 48 h 2019-21 WITH core
+   rmse {'storm law': 8.744, '+ east/north means': 8.746, '+ radial/tangential means': 8.703, '+ same, bearings scrambled': 8.759, '+ radial/tangential about fixed centre': 8.743, '+ first and second moments': 8.628, '+ second moments scrambled': 8.669, '+ second moments east/north': 8.664}
+   + radial/tangential means vs storm law [0.5, 0.1, 0.8]
+   + east/north means vs storm law [-0.0, -0.2, 0.2]
+   + same, bearings scrambled vs storm law [-0.2, -0.3, -0.1]
+   + radial/tangential means vs + same, bearings scrambled [0.6, 0.3, 1.0]
+   + radial/tangential means vs + east/north means [0.5, 0.1, 0.8]
+   + radial/tangential about fixed centre vs storm law [0.0, -0.2, 0.2]
+   + first and second moments vs + radial/tangential means [0.9, 0.6, 1.2]
+   + first and second moments vs + second moments scrambled [0.5, 0.3, 0.7]
+   + second moments east/north vs + radial/tangential means [0.4, 0.1, 0.7]
+== pressure change 48 h UNUSED 2008-10 WITH core
+   rmse {'storm law': 8.702, '+ east/north means': 8.704, '+ radial/tangential means': 8.66, '+ same, bearings scrambled': 8.702, '+ radial/tangential about fixed centre': 8.678, '+ first and second moments': 8.577, '+ second moments scrambled': 8.616, '+ second moments east/north': 8.625}
+   + radial/tangential means vs storm law [0.5, 0.2, 0.8]
+   + east/north means vs storm law [-0.0, -0.3, 0.2]
+   + same, bearings scrambled vs storm law [0.0, -0.1, 0.1]
+   + radial/tangential means vs + same, bearings scrambled [0.5, 0.2, 0.8]
+   + radial/tangential means vs + east/north means [0.5, 0.1, 0.9]
+   + radial/tangential about fixed centre vs storm law [0.3, 0.1, 0.5]
+   + first and second moments vs + radial/tangential means [1.0, 0.7, 1.2]
+   + first and second moments vs + second moments scrambled [0.5, 0.2, 0.7]
+   + second moments east/north vs + radial/tangential means [0.4, 0.1, 0.7]
+== displacement 48 h 2019-21 without core
+   rmse {'storm law': 745.146, '+ east/north means': 739.482, '+ radial/tangential means': 743.628, '+ same, bearings scrambled': 746.199, '+ radial/tangential about fixed centre': 745.743, '+ first and second moments': 738.623, '+ second moments scrambled': 743.217, '+ second moments east/north': 736.418}
+   + radial/tangential means vs storm law [0.2, -0.1, 0.5]
+   + east/north means vs storm law [0.8, 0.4, 1.1]
+   + same, bearings scrambled vs storm law [-0.1, -0.2, -0.1]
+   + radial/tangential means vs + same, bearings scrambled [0.3, 0.1, 0.6]
+   + radial/tangential means vs + east/north means [-0.6, -1.0, -0.2]
+   + radial/tangential about fixed centre vs storm law [-0.1, -0.3, 0.1]
+   + first and second moments vs + radial/tangential means [0.7, 0.3, 1.0]
+   + first and second moments vs + second moments scrambled [0.6, 0.3, 0.9]
+   + second moments east/north vs + radial/tangential means [1.0, 0.6, 1.3]
+== displacement 48 h UNUSED 2008-10 without core
+   rmse {'storm law': 758.419, '+ east/north means': 751.01, '+ radial/tangential means': 757.111, '+ same, bearings scrambled': 759.314, '+ radial/tangential about fixed centre': 758.835, '+ first and second moments': 752.656, '+ second moments scrambled': 754.855, '+ second moments east/north': 749.435}
+   + radial/tangential means vs storm law [0.2, -0.1, 0.4]
+   + east/north means vs storm law [1.0, 0.6, 1.3]
+   + same, bearings scrambled vs storm law [-0.1, -0.2, -0.0]
+   + radial/tangential means vs + same, bearings scrambled [0.3, 0.0, 0.5]
+   + radial/tangential means vs + east/north means [-0.8, -1.2, -0.4]
+   + radial/tangential about fixed centre vs storm law [-0.1, -0.2, 0.1]
+   + first and second moments vs + radial/tangential means [0.6, 0.3, 0.9]
+   + first and second moments vs + second moments scrambled [0.3, 0.0, 0.5]
+   + second moments east/north vs + radial/tangential means [1.0, 0.8, 1.3]
+== displacement 48 h 2019-21 WITH core
+   rmse {'storm law': 692.124, '+ east/north means': 688.699, '+ radial/tangential means': 688.814, '+ same, bearings scrambled': 693.457, '+ radial/tangential about fixed centre': 693.069, '+ first and second moments': 686.547, '+ second moments scrambled': 689.782, '+ second moments east/north': 684.795}
+   + radial/tangential means vs storm law [0.5, 0.3, 0.7]
+   + east/north means vs storm law [0.5, 0.2, 0.8]
+   + same, bearings scrambled vs storm law [-0.2, -0.3, -0.1]
+   + radial/tangential means vs + same, bearings scrambled [0.7, 0.4, 0.9]
+   + radial/tangential means vs + east/north means [-0.0, -0.4, 0.3]
+   + radial/tangential about fixed centre vs storm law [-0.1, -0.3, 0.0]
+   + first and second moments vs + radial/tangential means [0.3, 0.0, 0.6]
+   + first and second moments vs + second moments scrambled [0.5, 0.2, 0.7]
+   + second moments east/north vs + radial/tangential means [0.6, 0.3, 0.9]
+== displacement 48 h UNUSED 2008-10 WITH core
+   rmse {'storm law': 704.637, '+ east/north means': 700.932, '+ radial/tangential means': 702.969, '+ same, bearings scrambled': 705.722, '+ radial/tangential about fixed centre': 705.227, '+ first and second moments': 699.36, '+ second moments scrambled': 701.704, '+ second moments east/north': 698.059}
+   + radial/tangential means vs storm law [0.2, 0.0, 0.5]
+   + east/north means vs storm law [0.5, 0.3, 0.8]
+   + same, bearings scrambled vs storm law [-0.2, -0.2, -0.1]
+   + radial/tangential means vs + same, bearings scrambled [0.4, 0.2, 0.6]
+   + radial/tangential means vs + east/north means [-0.3, -0.6, 0.0]
+   + radial/tangential about fixed centre vs storm law [-0.1, -0.2, 0.1]
+   + first and second moments vs + radial/tangential means [0.5, 0.2, 0.8]
+   + first and second moments vs + second moments scrambled [0.3, 0.1, 0.5]
+   + second moments east/north vs + radial/tangential means [0.7, 0.4, 1.0]
+
+===== recorded cell 84 =====
+old 55 s; core found the low again [0.872, 0.791, 0.818]
+new 76 s; core found the low again [0.876, 0.794, 0.819]
+File "/usr/local/lib/python3.13/site-packages/numpy/_core/shape_base.py", line 458, in stack: raise ValueError('all input arrays must have the same shape')
+File "<run>", line 9, in vec
+File "<run>", line 11, in <module>
+ValueError: all input arrays must have the same shape
+===== recorded cell 85 =====
+12 numbers: projection 0.83 % | fitted reader 0.293 % (of amplitude 1)
+13 numbers: projection 0.83 % | fitted reader 0.293 % (of amplitude 1)
+14 numbers: projection 0.289 % | fitted reader 0.098 % (of amplitude 1)
+15 numbers: projection 0.289 % | fitted reader 0.098 % (of amplitude 1)
+16 numbers: projection 0.098 % | fitted reader 0.032 % (of amplitude 1)
+
+===== recorded cell 86 =====
+old 36 s; core found the low again [0.872, 0.791, 0.818]
+new 50 s; core found the low again [0.876, 0.794, 0.819]
+File "<run>", line 6, in <module>
+ValueError: operands could not be broadcast together with shapes (8,3,5,16) (8,1,1) 
+===== recorded cell 87 =====
+old 35 s; core found the low again [0.872, 0.791, 0.818]
+new 51 s; core found the low again [0.876, 0.794, 0.819]
+old 74311 lows 170 s
+new 32277 lows 216 s
+A1 largest relative error, 16 sums: 3.32138096393239e-14  C1 resident against direct: 5.68116439585145e-15
+== pressure te 17550
+   rmse {'base': 4.842, 'en': 4.836, 'en+rt': 4.766, 'en+turned': 4.839, 'rain that falls': 4.238, 'ic1': 4.766, 'ic3': 4.781, 'ic6': 4.818, 'co1': 4.832, 'co3': 4.829, 'co6': 4.837, 'both1': 4.757, 'both3': 4.773, 'both6': 4.816}
+   en vs base [0.1, -0.1, 0.4]
+   en+rt vs base [1.6, 1.1, 2.0]
+   en+turned vs base [0.0, -0.2, 0.3]
+   rain that falls vs base [12.5, 11.2, 13.7]
+   ic1 vs base [1.6, 1.2, 1.9]
+   ic3 vs base [1.3, 0.9, 1.6]
+   ic6 vs base [0.5, 0.3, 0.7]
+   co1 vs base [0.2, -0.0, 0.4]
+   co3 vs base [0.3, 0.1, 0.4]
+   co6 vs base [0.1, -0.0, 0.2]
+   both1 vs base [1.7, 1.3, 2.2]
+   both3 vs base [1.4, 1.0, 1.8]
+   both6 vs base [0.5, 0.3, 0.8]
+   en+rt vs en [1.5, 1.1, 1.8]
+   en+turned vs en [-0.1, -0.1, 0.0]
+   rain that falls, driest third [8.6, 7.4, 9.8, 4.39]
+   rain that falls, middle third [12.3, 10.7, 13.9, 4.68]
+   rain that falls, moistest third [15.2, 12.5, 18.0, 5.39]
+== pressure new 17932
+   rmse {'base': 4.884, 'en': 4.873, 'en+rt': 4.806, 'en+turned': 4.878, 'rain that falls': 4.265, 'ic1': 4.818, 'ic3': 4.834, 'ic6': 4.866, 'co1': 4.87, 'co3': 4.876, 'co6': 4.885, 'both1': 4.798, 'both3': 4.82, 'both6': 4.868}
+   en vs base [0.2, -0.0, 0.4]
+   en+rt vs base [1.6, 1.2, 2.0]
+   en+turned vs base [0.1, -0.1, 0.3]
+   rain that falls vs base [12.7, 11.7, 13.6]
+   ic1 vs base [1.3, 1.0, 1.7]
+   ic3 vs base [1.0, 0.7, 1.3]
+   ic6 vs base [0.4, 0.1, 0.6]
+   co1 vs base [0.3, 0.1, 0.5]
+   co3 vs base [0.2, 0.0, 0.3]
+   co6 vs base [-0.0, -0.2, 0.1]
+   both1 vs base [1.8, 1.4, 2.1]
+   both3 vs base [1.3, 1.0, 1.6]
+   both6 vs base [0.3, 0.1, 0.6]
+   en+rt vs en [1.4, 1.0, 1.7]
+   en+turned vs en [-0.1, -0.2, -0.0]
+   rain that falls, driest third [10.3, 9.2, 11.4, 4.47]
+   rain that falls, middle third [13.0, 11.4, 14.5, 4.91]
+   rain that falls, moistest third [14.1, 11.9, 16.2, 5.25]
+== position te 17550
+   rmse {'base': 334.877, 'en': 332.292, 'en+rt': 330.806, 'en+turned': 332.362, 'rain that falls': 321.63, 'ic1': 333.607, 'ic3': 333.835, 'ic6': 334.454, 'co1': 331.972, 'co3': 333.853, 'co6': 334.813, 'both1': 330.642, 'both3': 332.839, 'both6': 334.463}
+   en vs base [0.8, 0.5, 1.0]
+   en+rt vs base [1.2, 0.9, 1.5]
+   en+turned vs base [0.8, 0.5, 1.0]
+   rain that falls vs base [4.0, 3.4, 4.5]
+   ic1 vs base [0.4, 0.2, 0.5]
+   ic3 vs base [0.3, 0.2, 0.4]
+   ic6 vs base [0.1, 0.0, 0.2]
+   co1 vs base [0.9, 0.6, 1.1]
+   co3 vs base [0.3, 0.2, 0.4]
+   co6 vs base [0.0, -0.1, 0.1]
+   both1 vs base [1.3, 0.9, 1.6]
+   both3 vs base [0.6, 0.4, 0.8]
+   both6 vs base [0.1, -0.0, 0.3]
+   en+rt vs en [0.4, 0.3, 0.6]
+   en+turned vs en [-0.0, -0.1, 0.1]
+== position new 17932
+   rmse {'base': 338.92, 'en': 335.706, 'en+rt': 334.445, 'en+turned': 336.1, 'rain that falls': 323.059, 'ic1': 337.66, 'ic3': 338.18, 'ic6': 338.702, 'co1': 335.644, 'co3': 337.649, 'co6': 338.871, 'both1': 334.382, 'both3': 336.747, 'both6': 338.62}
+   en vs base [0.9, 0.7, 1.2]
+   en+rt vs base [1.3, 1.0, 1.6]
+   en+turned vs base [0.8, 0.6, 1.1]
+   rain that falls vs base [4.7, 4.3, 5.1]
+   ic1 vs base [0.4, 0.2, 0.5]
+   ic3 vs base [0.2, 0.1, 0.3]
+   ic6 vs base [0.1, -0.0, 0.1]
+   co1 vs base [1.0, 0.7, 1.2]
+   co3 vs base [0.4, 0.2, 0.5]
+   co6 vs base [0.0, -0.1, 0.1]
+   both1 vs base [1.3, 1.0, 1.6]
+   both3 vs base [0.6, 0.4, 0.8]
+   both6 vs base [0.1, -0.0, 0.2]
+   en+rt vs en [0.4, 0.2, 0.6]
+   en+turned vs en [-0.1, -0.2, -0.0]
+
+===== recorded cell 88 =====
+centres 20 | distance-weighted, storm at rest: 16 | with storm motion: 60 | unit bearings: 41
+centres 40 | distance-weighted, storm at rest: 16 | with storm motion: 71 | unit bearings: 81
+centres 80 | distance-weighted, storm at rest: 16 | with storm motion: 71 | unit bearings: 161
+centres 160 | distance-weighted, storm at rest: 16 | with storm motion: 71 | unit bearings: 321
+old 38 s; core found the low again [0.872, 0.791, 0.818]
+new 52 s; core found the low again [0.876, 0.794, 0.819]
+old 74311 lows 471 s
+new 32277 lows 647 s
+A1 largest relative error, 16 sums: 3.32138096393239e-14  C1 resident against direct: 5.68116439585145e-15
+T1 largest relative error: 1.0840825331643732e-13
+== pressure te 17550
+   rmse {'base': 4.842, 'first1': 4.757, 'first3': 4.773, 'first+energy1': 4.725, 'first+energy3': 4.743, 'first+tensors1': 4.724, 'first+tensors3': 4.744}
+   first1 vs base [1.7, 1.3, 2.2]
+   first3 vs base [1.4, 1.0, 1.8]
+   first+energy1 vs base [2.4, 1.9, 2.9]
+   first+energy3 vs base [2.0, 1.5, 2.5]
+   first+tensors1 vs base [2.4, 1.9, 3.0]
+   first+tensors3 vs base [2.0, 1.5, 2.5]
+   tensors vs first 1 [0.7, 0.3, 1.1]
+   tensors vs energy 1 [0.0, -0.3, 0.3]
+   energy vs first 1 [0.7, 0.4, 1.0]
+   tensors vs first 3 [0.6, 0.3, 0.9]
+   tensors vs energy 3 [-0.0, -0.3, 0.2]
+   energy vs first 3 [0.6, 0.4, 0.9]
+== pressure new 17932
+   rmse {'base': 4.884, 'first1': 4.798, 'first3': 4.82, 'first+energy1': 4.774, 'first+energy3': 4.8, 'first+tensors1': 4.772, 'first+tensors3': 4.792}
+   first1 vs base [1.8, 1.4, 2.1]
+   first3 vs base [1.3, 1.0, 1.6]
+   first+energy1 vs base [2.3, 1.8, 2.7]
+   first+energy3 vs base [1.7, 1.3, 2.1]
+   first+tensors1 vs base [2.3, 1.8, 2.8]
+   first+tensors3 vs base [1.9, 1.5, 2.3]
+   tensors vs first 1 [0.5, 0.3, 0.8]
+   tensors vs energy 1 [0.0, -0.2, 0.2]
+   energy vs first 1 [0.5, 0.3, 0.7]
+   tensors vs first 3 [0.6, 0.4, 0.8]
+   tensors vs energy 3 [0.2, -0.0, 0.4]
+   energy vs first 3 [0.4, 0.2, 0.6]
+== position te 17550
+   rmse {'base': 334.877, 'first1': 330.642, 'first3': 332.839, 'first+energy1': 329.424, 'first+energy3': 332.041, 'first+tensors1': 329.485, 'first+tensors3': 332.031}
+   first1 vs base [1.3, 0.9, 1.6]
+   first3 vs base [0.6, 0.4, 0.8]
+   first+energy1 vs base [1.6, 1.3, 2.0]
+   first+energy3 vs base [0.8, 0.6, 1.1]
+   first+tensors1 vs base [1.6, 1.2, 2.0]
+   first+tensors3 vs base [0.8, 0.6, 1.1]
+   tensors vs first 1 [0.3, 0.1, 0.6]
+   tensors vs energy 1 [-0.0, -0.1, 0.1]
+   energy vs first 1 [0.4, 0.2, 0.6]
+   tensors vs first 3 [0.2, 0.1, 0.4]
+   tensors vs energy 3 [0.0, -0.1, 0.1]
+   energy vs first 3 [0.2, 0.0, 0.4]
+== position new 17932
+   rmse {'base': 338.92, 'first1': 334.382, 'first3': 336.747, 'first+energy1': 332.819, 'first+energy3': 335.789, 'first+tensors1': 332.693, 'first+tensors3': 335.852}
+   first1 vs base [1.3, 1.0, 1.6]
+   first3 vs base [0.6, 0.4, 0.8]
+   first+energy1 vs base [1.8, 1.4, 2.1]
+   first+energy3 vs base [0.9, 0.7, 1.1]
+   first+tensors1 vs base [1.8, 1.5, 2.2]
+   first+tensors3 vs base [0.9, 0.7, 1.1]
+   tensors vs first 1 [0.5, 0.3, 0.7]
+   tensors vs energy 1 [0.0, -0.1, 0.1]
+   energy vs first 1 [0.5, 0.3, 0.6]
+   tensors vs first 3 [0.3, 0.1, 0.4]
+   tensors vs energy 3 [-0.0, -0.1, 0.1]
+   energy vs first 3 [0.3, 0.1, 0.4]
+<string>:51: RuntimeWarning: invalid value encountered in divide
+
+===== recorded cell 89 =====
+centre | block distance | FP64 worst | FP32 median | FP32 worst (relative to radial^2 + tangential^2)
+mid-latitude |   0 deg | 2.1e-13 | 1.4e-05 | 1.7e-04
+mid-latitude |   2 deg | 8.6e-14 | 6.5e-06 | 4.6e-05
+mid-latitude |   5 deg | 2.3e-14 | 1.7e-06 | 9.2e-06
+mid-latitude |  10 deg | 4.0e-15 | 4.6e-07 | 2.3e-06
+mid-latitude |  90 deg | 4.5e-16 | 4.0e-08 | 1.6e-07
+mid-latitude | 178 deg | 1.3e-13 | 6.3e-06 | 8.3e-05
+mid-latitude | 180 deg | 2.2e-13 | 1.4e-05 | 9.7e-05
+pole         |   0 deg | 3.1e-16 | 3.3e-08 | 1.8e-07
+pole         |   2 deg | 3.8e-16 | 3.3e-08 | 2.2e-07
+pole         |   5 deg | 3.2e-16 | 3.4e-08 | 1.6e-07
+pole         |  10 deg | 2.9e-16 | 3.3e-08 | 1.8e-07
+pole         |  90 deg | 3.2e-16 | 3.3e-08 | 1.4e-07
+pole         | 178 deg | 3.1e-16 | 3.4e-08 | 1.7e-07
+pole         | 180 deg | 3.5e-16 | 3.4e-08 | 1.5e-07
+stored values that change with the wind, per block and height: averages 6, second moments 16, together 22; cells hold 2 each -> tensors are smaller only above 11.0 cells, averages alone above 3.0
+
+===== recorded cell 90 =====
+lows 6774 | rings compared 101310 | rings without any block 300 | largest relative error 1.7256843589422854e-13

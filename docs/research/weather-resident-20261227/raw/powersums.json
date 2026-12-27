@@ -1,0 +1,188 @@
+{
+ "12h": {
+  "split w": [
+   0.41,
+   0.33,
+   0.5
+  ],
+  "power sums w2,w3": [
+   0.48,
+   0.35,
+   0.62
+  ],
+  "split w + power sums w": [
+   0.72,
+   0.58,
+   0.86
+  ],
+  "split v": [
+   1.77,
+   1.6,
+   1.96
+  ],
+  "split u": [
+   1.81,
+   1.62,
+   2.0
+  ],
+  "split u and v": [
+   3.8,
+   3.57,
+   4.02
+  ],
+  "power sums v2": [
+   2.09,
+   1.85,
+   2.34
+  ],
+  "power sums v2,v3": [
+   3.77,
+   3.39,
+   4.17
+  ],
+  "power sums u2,v2,uv": [
+   5.8,
+   5.5,
+   6.09
+  ],
+  "power sums u2,v2,uv + split u,v": [
+   7.83,
+   7.46,
+   8.2
+  ],
+  "power sums w and wind": [
+   6.33,
+   5.98,
+   6.66
+  ],
+  "control: ten days away": [
+   -0.03,
+   -0.06,
+   -0.0
+  ]
+ },
+ "24h": {
+  "split w": [
+   0.26,
+   0.19,
+   0.34
+  ],
+  "power sums w2,w3": [
+   0.24,
+   0.06,
+   0.39
+  ],
+  "split w + power sums w": [
+   0.58,
+   0.43,
+   0.72
+  ],
+  "split v": [
+   1.43,
+   1.24,
+   1.63
+  ],
+  "split u": [
+   0.75,
+   0.6,
+   0.91
+  ],
+  "split u and v": [
+   2.14,
+   1.91,
+   2.37
+  ],
+  "power sums v2": [
+   1.38,
+   1.17,
+   1.59
+  ],
+  "power sums v2,v3": [
+   2.51,
+   2.2,
+   2.81
+  ],
+  "power sums u2,v2,uv": [
+   2.43,
+   2.17,
+   2.7
+  ],
+  "power sums u2,v2,uv + split u,v": [
+   3.67,
+   3.31,
+   4.03
+  ],
+  "power sums w and wind": [
+   2.66,
+   2.35,
+   2.96
+  ],
+  "control: ten days away": [
+   -0.03,
+   -0.07,
+   0.02
+  ]
+ },
+ "48h": {
+  "split w": [
+   0.08,
+   0.02,
+   0.14
+  ],
+  "power sums w2,w3": [
+   0.0,
+   -0.1,
+   0.1
+  ],
+  "split w + power sums w": [
+   0.16,
+   0.04,
+   0.28
+  ],
+  "split v": [
+   0.33,
+   0.19,
+   0.45
+  ],
+  "split u": [
+   0.33,
+   0.2,
+   0.46
+  ],
+  "split u and v": [
+   0.58,
+   0.39,
+   0.77
+  ],
+  "power sums v2": [
+   0.27,
+   0.13,
+   0.41
+  ],
+  "power sums v2,v3": [
+   0.55,
+   0.34,
+   0.74
+  ],
+  "power sums u2,v2,uv": [
+   0.5,
+   0.3,
+   0.71
+  ],
+  "power sums u2,v2,uv + split u,v": [
+   0.82,
+   0.58,
+   1.06
+  ],
+  "power sums w and wind": [
+   0.51,
+   0.28,
+   0.74
+  ],
+  "control: ten days away": [
+   0.04,
+   -0.05,
+   0.13
+  ]
+ }
+}

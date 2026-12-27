@@ -1,0 +1,914 @@
+{
+ "pressure change 24h te core=False": {
+  "rmse": {
+   "storm law": 5.869,
+   "+ east/north means": 5.853,
+   "+ radial/tangential means": 5.802,
+   "+ same, bearings scrambled": 5.879,
+   "+ radial/tangential about fixed centre": 5.853,
+   "+ first and second moments": 5.699,
+   "+ second moments scrambled": 5.767,
+   "+ second moments east/north": 5.754
+  },
+  "+ radial/tangential means vs storm law": [
+   1.1,
+   0.8,
+   1.5
+  ],
+  "+ east/north means vs storm law": [
+   0.3,
+   0.1,
+   0.5
+  ],
+  "+ same, bearings scrambled vs storm law": [
+   -0.2,
+   -0.3,
+   -0.1
+  ],
+  "+ radial/tangential means vs + same, bearings scrambled": [
+   1.3,
+   0.9,
+   1.7
+  ],
+  "+ radial/tangential means vs + east/north means": [
+   0.9,
+   0.5,
+   1.3
+  ],
+  "+ radial/tangential about fixed centre vs storm law": [
+   0.3,
+   0.1,
+   0.4
+  ],
+  "+ first and second moments vs + radial/tangential means": [
+   1.8,
+   1.4,
+   2.1
+  ],
+  "+ first and second moments vs + second moments scrambled": [
+   1.2,
+   0.9,
+   1.4
+  ],
+  "+ second moments east/north vs + radial/tangential means": [
+   0.8,
+   0.5,
+   1.2
+  ]
+ },
+ "pressure change 24h new core=False": {
+  "rmse": {
+   "storm law": 5.913,
+   "+ east/north means": 5.891,
+   "+ radial/tangential means": 5.848,
+   "+ same, bearings scrambled": 5.913,
+   "+ radial/tangential about fixed centre": 5.895,
+   "+ first and second moments": 5.737,
+   "+ second moments scrambled": 5.818,
+   "+ second moments east/north": 5.804
+  },
+  "+ radial/tangential means vs storm law": [
+   1.1,
+   0.8,
+   1.4
+  ],
+  "+ east/north means vs storm law": [
+   0.4,
+   0.2,
+   0.6
+  ],
+  "+ same, bearings scrambled vs storm law": [
+   -0.0,
+   -0.1,
+   0.1
+  ],
+  "+ radial/tangential means vs + same, bearings scrambled": [
+   1.1,
+   0.8,
+   1.4
+  ],
+  "+ radial/tangential means vs + east/north means": [
+   0.7,
+   0.4,
+   1.1
+  ],
+  "+ radial/tangential about fixed centre vs storm law": [
+   0.3,
+   0.2,
+   0.5
+  ],
+  "+ first and second moments vs + radial/tangential means": [
+   1.9,
+   1.6,
+   2.2
+  ],
+  "+ first and second moments vs + second moments scrambled": [
+   1.4,
+   1.1,
+   1.7
+  ],
+  "+ second moments east/north vs + radial/tangential means": [
+   0.8,
+   0.5,
+   1.1
+  ]
+ },
+ "pressure change 24h te core=True": {
+  "rmse": {
+   "storm law": 4.842,
+   "+ east/north means": 4.836,
+   "+ radial/tangential means": 4.771,
+   "+ same, bearings scrambled": 4.848,
+   "+ radial/tangential about fixed centre": 4.816,
+   "+ first and second moments": 4.714,
+   "+ second moments scrambled": 4.727,
+   "+ second moments east/north": 4.73
+  },
+  "+ radial/tangential means vs storm law": [
+   1.5,
+   1.1,
+   1.8
+  ],
+  "+ east/north means vs storm law": [
+   0.1,
+   -0.1,
+   0.4
+  ],
+  "+ same, bearings scrambled vs storm law": [
+   -0.1,
+   -0.2,
+   -0.0
+  ],
+  "+ radial/tangential means vs + same, bearings scrambled": [
+   1.6,
+   1.2,
+   2.0
+  ],
+  "+ radial/tangential means vs + east/north means": [
+   1.4,
+   0.9,
+   1.8
+  ],
+  "+ radial/tangential about fixed centre vs storm law": [
+   0.5,
+   0.3,
+   0.7
+  ],
+  "+ first and second moments vs + radial/tangential means": [
+   1.2,
+   0.9,
+   1.5
+  ],
+  "+ first and second moments vs + second moments scrambled": [
+   0.3,
+   0.1,
+   0.5
+  ],
+  "+ second moments east/north vs + radial/tangential means": [
+   0.9,
+   0.5,
+   1.1
+  ]
+ },
+ "pressure change 24h new core=True": {
+  "rmse": {
+   "storm law": 4.884,
+   "+ east/north means": 4.873,
+   "+ radial/tangential means": 4.823,
+   "+ same, bearings scrambled": 4.887,
+   "+ radial/tangential about fixed centre": 4.863,
+   "+ first and second moments": 4.756,
+   "+ second moments scrambled": 4.778,
+   "+ second moments east/north": 4.771
+  },
+  "+ radial/tangential means vs storm law": [
+   1.2,
+   0.9,
+   1.6
+  ],
+  "+ east/north means vs storm law": [
+   0.2,
+   -0.0,
+   0.4
+  ],
+  "+ same, bearings scrambled vs storm law": [
+   -0.1,
+   -0.1,
+   0.0
+  ],
+  "+ radial/tangential means vs + same, bearings scrambled": [
+   1.3,
+   1.0,
+   1.7
+  ],
+  "+ radial/tangential means vs + east/north means": [
+   1.0,
+   0.6,
+   1.5
+  ],
+  "+ radial/tangential about fixed centre vs storm law": [
+   0.4,
+   0.2,
+   0.6
+  ],
+  "+ first and second moments vs + radial/tangential means": [
+   1.4,
+   1.1,
+   1.7
+  ],
+  "+ first and second moments vs + second moments scrambled": [
+   0.5,
+   0.2,
+   0.7
+  ],
+  "+ second moments east/north vs + radial/tangential means": [
+   1.1,
+   0.8,
+   1.4
+  ]
+ },
+ "displacement 24h te core=False": {
+  "rmse": {
+   "storm law": 361.833,
+   "+ east/north means": 358.052,
+   "+ radial/tangential means": 360.692,
+   "+ same, bearings scrambled": 362.316,
+   "+ radial/tangential about fixed centre": 361.497,
+   "+ first and second moments": 358.086,
+   "+ second moments scrambled": 360.271,
+   "+ second moments east/north": 358.182
+  },
+  "+ radial/tangential means vs storm law": [
+   0.3,
+   0.1,
+   0.5
+  ],
+  "+ east/north means vs storm law": [
+   1.0,
+   0.8,
+   1.3
+  ],
+  "+ same, bearings scrambled vs storm law": [
+   -0.1,
+   -0.2,
+   -0.1
+  ],
+  "+ radial/tangential means vs + same, bearings scrambled": [
+   0.4,
+   0.3,
+   0.6
+  ],
+  "+ radial/tangential means vs + east/north means": [
+   -0.7,
+   -1.0,
+   -0.4
+  ],
+  "+ radial/tangential about fixed centre vs storm law": [
+   0.1,
+   0.0,
+   0.2
+  ],
+  "+ first and second moments vs + radial/tangential means": [
+   0.7,
+   0.5,
+   0.9
+  ],
+  "+ first and second moments vs + second moments scrambled": [
+   0.6,
+   0.5,
+   0.8
+  ],
+  "+ second moments east/north vs + radial/tangential means": [
+   0.7,
+   0.4,
+   1.0
+  ]
+ },
+ "displacement 24h new core=False": {
+  "rmse": {
+   "storm law": 365.299,
+   "+ east/north means": 361.223,
+   "+ radial/tangential means": 363.933,
+   "+ same, bearings scrambled": 365.515,
+   "+ radial/tangential about fixed centre": 365.136,
+   "+ first and second moments": 360.916,
+   "+ second moments scrambled": 362.701,
+   "+ second moments east/north": 361.129
+  },
+  "+ radial/tangential means vs storm law": [
+   0.4,
+   0.2,
+   0.5
+  ],
+  "+ east/north means vs storm law": [
+   1.1,
+   0.9,
+   1.3
+  ],
+  "+ same, bearings scrambled vs storm law": [
+   -0.1,
+   -0.1,
+   -0.0
+  ],
+  "+ radial/tangential means vs + same, bearings scrambled": [
+   0.4,
+   0.3,
+   0.6
+  ],
+  "+ radial/tangential means vs + east/north means": [
+   -0.8,
+   -1.0,
+   -0.5
+  ],
+  "+ radial/tangential about fixed centre vs storm law": [
+   0.0,
+   -0.1,
+   0.1
+  ],
+  "+ first and second moments vs + radial/tangential means": [
+   0.8,
+   0.6,
+   1.0
+  ],
+  "+ first and second moments vs + second moments scrambled": [
+   0.5,
+   0.3,
+   0.6
+  ],
+  "+ second moments east/north vs + radial/tangential means": [
+   0.8,
+   0.5,
+   1.0
+  ]
+ },
+ "displacement 24h te core=True": {
+  "rmse": {
+   "storm law": 334.877,
+   "+ east/north means": 332.292,
+   "+ radial/tangential means": 333.654,
+   "+ same, bearings scrambled": 335.353,
+   "+ radial/tangential about fixed centre": 334.539,
+   "+ first and second moments": 332.324,
+   "+ second moments scrambled": 333.793,
+   "+ second moments east/north": 332.204
+  },
+  "+ radial/tangential means vs storm law": [
+   0.4,
+   0.2,
+   0.5
+  ],
+  "+ east/north means vs storm law": [
+   0.8,
+   0.5,
+   1.0
+  ],
+  "+ same, bearings scrambled vs storm law": [
+   -0.1,
+   -0.2,
+   -0.1
+  ],
+  "+ radial/tangential means vs + same, bearings scrambled": [
+   0.5,
+   0.3,
+   0.7
+  ],
+  "+ radial/tangential means vs + east/north means": [
+   -0.4,
+   -0.7,
+   -0.1
+  ],
+  "+ radial/tangential about fixed centre vs storm law": [
+   0.1,
+   0.0,
+   0.2
+  ],
+  "+ first and second moments vs + radial/tangential means": [
+   0.4,
+   0.2,
+   0.6
+  ],
+  "+ first and second moments vs + second moments scrambled": [
+   0.4,
+   0.3,
+   0.6
+  ],
+  "+ second moments east/north vs + radial/tangential means": [
+   0.4,
+   0.2,
+   0.7
+  ]
+ },
+ "displacement 24h new core=True": {
+  "rmse": {
+   "storm law": 338.92,
+   "+ east/north means": 335.706,
+   "+ radial/tangential means": 337.608,
+   "+ same, bearings scrambled": 339.217,
+   "+ radial/tangential about fixed centre": 338.763,
+   "+ first and second moments": 334.914,
+   "+ second moments scrambled": 336.654,
+   "+ second moments east/north": 335.689
+  },
+  "+ radial/tangential means vs storm law": [
+   0.4,
+   0.2,
+   0.5
+  ],
+  "+ east/north means vs storm law": [
+   0.9,
+   0.7,
+   1.2
+  ],
+  "+ same, bearings scrambled vs storm law": [
+   -0.1,
+   -0.1,
+   -0.0
+  ],
+  "+ radial/tangential means vs + same, bearings scrambled": [
+   0.5,
+   0.3,
+   0.6
+  ],
+  "+ radial/tangential means vs + east/north means": [
+   -0.6,
+   -0.8,
+   -0.3
+  ],
+  "+ radial/tangential about fixed centre vs storm law": [
+   0.0,
+   -0.1,
+   0.2
+  ],
+  "+ first and second moments vs + radial/tangential means": [
+   0.8,
+   0.6,
+   1.0
+  ],
+  "+ first and second moments vs + second moments scrambled": [
+   0.5,
+   0.4,
+   0.7
+  ],
+  "+ second moments east/north vs + radial/tangential means": [
+   0.6,
+   0.4,
+   0.8
+  ]
+ },
+ "pressure change 48h te core=False": {
+  "rmse": {
+   "storm law": 9.871,
+   "+ east/north means": 9.854,
+   "+ radial/tangential means": 9.832,
+   "+ same, bearings scrambled": 9.892,
+   "+ radial/tangential about fixed centre": 9.878,
+   "+ first and second moments": 9.712,
+   "+ second moments scrambled": 9.802,
+   "+ second moments east/north": 9.777
+  },
+  "+ radial/tangential means vs storm law": [
+   0.4,
+   0.1,
+   0.6
+  ],
+  "+ east/north means vs storm law": [
+   0.2,
+   -0.0,
+   0.3
+  ],
+  "+ same, bearings scrambled vs storm law": [
+   -0.2,
+   -0.3,
+   -0.1
+  ],
+  "+ radial/tangential means vs + same, bearings scrambled": [
+   0.6,
+   0.3,
+   0.9
+  ],
+  "+ radial/tangential means vs + east/north means": [
+   0.2,
+   -0.1,
+   0.5
+  ],
+  "+ radial/tangential about fixed centre vs storm law": [
+   -0.1,
+   -0.3,
+   0.1
+  ],
+  "+ first and second moments vs + radial/tangential means": [
+   1.2,
+   0.9,
+   1.6
+  ],
+  "+ first and second moments vs + second moments scrambled": [
+   0.9,
+   0.7,
+   1.2
+  ],
+  "+ second moments east/north vs + radial/tangential means": [
+   0.6,
+   0.2,
+   0.9
+  ]
+ },
+ "pressure change 48h new core=False": {
+  "rmse": {
+   "storm law": 9.784,
+   "+ east/north means": 9.765,
+   "+ radial/tangential means": 9.74,
+   "+ same, bearings scrambled": 9.784,
+   "+ radial/tangential about fixed centre": 9.759,
+   "+ first and second moments": 9.601,
+   "+ second moments scrambled": 9.698,
+   "+ second moments east/north": 9.677
+  },
+  "+ radial/tangential means vs storm law": [
+   0.4,
+   0.2,
+   0.7
+  ],
+  "+ east/north means vs storm law": [
+   0.2,
+   -0.0,
+   0.4
+  ],
+  "+ same, bearings scrambled vs storm law": [
+   0.0,
+   -0.1,
+   0.1
+  ],
+  "+ radial/tangential means vs + same, bearings scrambled": [
+   0.4,
+   0.2,
+   0.7
+  ],
+  "+ radial/tangential means vs + east/north means": [
+   0.3,
+   -0.1,
+   0.6
+  ],
+  "+ radial/tangential about fixed centre vs storm law": [
+   0.2,
+   0.1,
+   0.4
+  ],
+  "+ first and second moments vs + radial/tangential means": [
+   1.4,
+   1.1,
+   1.8
+  ],
+  "+ first and second moments vs + second moments scrambled": [
+   1.0,
+   0.7,
+   1.3
+  ],
+  "+ second moments east/north vs + radial/tangential means": [
+   0.7,
+   0.3,
+   1.0
+  ]
+ },
+ "pressure change 48h te core=True": {
+  "rmse": {
+   "storm law": 8.744,
+   "+ east/north means": 8.746,
+   "+ radial/tangential means": 8.703,
+   "+ same, bearings scrambled": 8.759,
+   "+ radial/tangential about fixed centre": 8.743,
+   "+ first and second moments": 8.628,
+   "+ second moments scrambled": 8.669,
+   "+ second moments east/north": 8.664
+  },
+  "+ radial/tangential means vs storm law": [
+   0.5,
+   0.1,
+   0.8
+  ],
+  "+ east/north means vs storm law": [
+   -0.0,
+   -0.2,
+   0.2
+  ],
+  "+ same, bearings scrambled vs storm law": [
+   -0.2,
+   -0.3,
+   -0.1
+  ],
+  "+ radial/tangential means vs + same, bearings scrambled": [
+   0.6,
+   0.3,
+   1.0
+  ],
+  "+ radial/tangential means vs + east/north means": [
+   0.5,
+   0.1,
+   0.8
+  ],
+  "+ radial/tangential about fixed centre vs storm law": [
+   0.0,
+   -0.2,
+   0.2
+  ],
+  "+ first and second moments vs + radial/tangential means": [
+   0.9,
+   0.6,
+   1.2
+  ],
+  "+ first and second moments vs + second moments scrambled": [
+   0.5,
+   0.3,
+   0.7
+  ],
+  "+ second moments east/north vs + radial/tangential means": [
+   0.4,
+   0.1,
+   0.7
+  ]
+ },
+ "pressure change 48h new core=True": {
+  "rmse": {
+   "storm law": 8.702,
+   "+ east/north means": 8.704,
+   "+ radial/tangential means": 8.66,
+   "+ same, bearings scrambled": 8.702,
+   "+ radial/tangential about fixed centre": 8.678,
+   "+ first and second moments": 8.577,
+   "+ second moments scrambled": 8.616,
+   "+ second moments east/north": 8.625
+  },
+  "+ radial/tangential means vs storm law": [
+   0.5,
+   0.2,
+   0.8
+  ],
+  "+ east/north means vs storm law": [
+   -0.0,
+   -0.3,
+   0.2
+  ],
+  "+ same, bearings scrambled vs storm law": [
+   0.0,
+   -0.1,
+   0.1
+  ],
+  "+ radial/tangential means vs + same, bearings scrambled": [
+   0.5,
+   0.2,
+   0.8
+  ],
+  "+ radial/tangential means vs + east/north means": [
+   0.5,
+   0.1,
+   0.9
+  ],
+  "+ radial/tangential about fixed centre vs storm law": [
+   0.3,
+   0.1,
+   0.5
+  ],
+  "+ first and second moments vs + radial/tangential means": [
+   1.0,
+   0.7,
+   1.2
+  ],
+  "+ first and second moments vs + second moments scrambled": [
+   0.5,
+   0.2,
+   0.7
+  ],
+  "+ second moments east/north vs + radial/tangential means": [
+   0.4,
+   0.1,
+   0.7
+  ]
+ },
+ "displacement 48h te core=False": {
+  "rmse": {
+   "storm law": 745.146,
+   "+ east/north means": 739.482,
+   "+ radial/tangential means": 743.628,
+   "+ same, bearings scrambled": 746.199,
+   "+ radial/tangential about fixed centre": 745.743,
+   "+ first and second moments": 738.623,
+   "+ second moments scrambled": 743.217,
+   "+ second moments east/north": 736.418
+  },
+  "+ radial/tangential means vs storm law": [
+   0.2,
+   -0.1,
+   0.5
+  ],
+  "+ east/north means vs storm law": [
+   0.8,
+   0.4,
+   1.1
+  ],
+  "+ same, bearings scrambled vs storm law": [
+   -0.1,
+   -0.2,
+   -0.1
+  ],
+  "+ radial/tangential means vs + same, bearings scrambled": [
+   0.3,
+   0.1,
+   0.6
+  ],
+  "+ radial/tangential means vs + east/north means": [
+   -0.6,
+   -1.0,
+   -0.2
+  ],
+  "+ radial/tangential about fixed centre vs storm law": [
+   -0.1,
+   -0.3,
+   0.1
+  ],
+  "+ first and second moments vs + radial/tangential means": [
+   0.7,
+   0.3,
+   1.0
+  ],
+  "+ first and second moments vs + second moments scrambled": [
+   0.6,
+   0.3,
+   0.9
+  ],
+  "+ second moments east/north vs + radial/tangential means": [
+   1.0,
+   0.6,
+   1.3
+  ]
+ },
+ "displacement 48h new core=False": {
+  "rmse": {
+   "storm law": 758.419,
+   "+ east/north means": 751.01,
+   "+ radial/tangential means": 757.111,
+   "+ same, bearings scrambled": 759.314,
+   "+ radial/tangential about fixed centre": 758.835,
+   "+ first and second moments": 752.656,
+   "+ second moments scrambled": 754.855,
+   "+ second moments east/north": 749.435
+  },
+  "+ radial/tangential means vs storm law": [
+   0.2,
+   -0.1,
+   0.4
+  ],
+  "+ east/north means vs storm law": [
+   1.0,
+   0.6,
+   1.3
+  ],
+  "+ same, bearings scrambled vs storm law": [
+   -0.1,
+   -0.2,
+   -0.0
+  ],
+  "+ radial/tangential means vs + same, bearings scrambled": [
+   0.3,
+   0.0,
+   0.5
+  ],
+  "+ radial/tangential means vs + east/north means": [
+   -0.8,
+   -1.2,
+   -0.4
+  ],
+  "+ radial/tangential about fixed centre vs storm law": [
+   -0.1,
+   -0.2,
+   0.1
+  ],
+  "+ first and second moments vs + radial/tangential means": [
+   0.6,
+   0.3,
+   0.9
+  ],
+  "+ first and second moments vs + second moments scrambled": [
+   0.3,
+   0.0,
+   0.5
+  ],
+  "+ second moments east/north vs + radial/tangential means": [
+   1.0,
+   0.8,
+   1.3
+  ]
+ },
+ "displacement 48h te core=True": {
+  "rmse": {
+   "storm law": 692.124,
+   "+ east/north means": 688.699,
+   "+ radial/tangential means": 688.814,
+   "+ same, bearings scrambled": 693.457,
+   "+ radial/tangential about fixed centre": 693.069,
+   "+ first and second moments": 686.547,
+   "+ second moments scrambled": 689.782,
+   "+ second moments east/north": 684.795
+  },
+  "+ radial/tangential means vs storm law": [
+   0.5,
+   0.3,
+   0.7
+  ],
+  "+ east/north means vs storm law": [
+   0.5,
+   0.2,
+   0.8
+  ],
+  "+ same, bearings scrambled vs storm law": [
+   -0.2,
+   -0.3,
+   -0.1
+  ],
+  "+ radial/tangential means vs + same, bearings scrambled": [
+   0.7,
+   0.4,
+   0.9
+  ],
+  "+ radial/tangential means vs + east/north means": [
+   -0.0,
+   -0.4,
+   0.3
+  ],
+  "+ radial/tangential about fixed centre vs storm law": [
+   -0.1,
+   -0.3,
+   0.0
+  ],
+  "+ first and second moments vs + radial/tangential means": [
+   0.3,
+   0.0,
+   0.6
+  ],
+  "+ first and second moments vs + second moments scrambled": [
+   0.5,
+   0.2,
+   0.7
+  ],
+  "+ second moments east/north vs + radial/tangential means": [
+   0.6,
+   0.3,
+   0.9
+  ]
+ },
+ "displacement 48h new core=True": {
+  "rmse": {
+   "storm law": 704.637,
+   "+ east/north means": 700.932,
+   "+ radial/tangential means": 702.969,
+   "+ same, bearings scrambled": 705.722,
+   "+ radial/tangential about fixed centre": 705.227,
+   "+ first and second moments": 699.36,
+   "+ second moments scrambled": 701.704,
+   "+ second moments east/north": 698.059
+  },
+  "+ radial/tangential means vs storm law": [
+   0.2,
+   0.0,
+   0.5
+  ],
+  "+ east/north means vs storm law": [
+   0.5,
+   0.3,
+   0.8
+  ],
+  "+ same, bearings scrambled vs storm law": [
+   -0.2,
+   -0.2,
+   -0.1
+  ],
+  "+ radial/tangential means vs + same, bearings scrambled": [
+   0.4,
+   0.2,
+   0.6
+  ],
+  "+ radial/tangential means vs + east/north means": [
+   -0.3,
+   -0.6,
+   0.0
+  ],
+  "+ radial/tangential about fixed centre vs storm law": [
+   -0.1,
+   -0.2,
+   0.1
+  ],
+  "+ first and second moments vs + radial/tangential means": [
+   0.5,
+   0.2,
+   0.8
+  ],
+  "+ first and second moments vs + second moments scrambled": [
+   0.3,
+   0.1,
+   0.5
+  ],
+  "+ second moments east/north vs + radial/tangential means": [
+   0.7,
+   0.4,
+   1.0
+  ]
+ }
+}

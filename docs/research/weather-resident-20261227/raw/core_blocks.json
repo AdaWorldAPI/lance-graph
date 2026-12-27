@@ -1,0 +1,794 @@
+{
+ "msl 12h te": {
+  "rmse": {
+   "G": 2.058,
+   "G+L": 1.932,
+   "G+core": 1.346,
+   "G+L+core": 1.293,
+   "G+L+other date": 1.934,
+   "G+wide": 2.096,
+   "G+L+wide": 1.964,
+   "G+L+wide+core": 1.312,
+   "core only": 1.797,
+   "G+sq": 1.99,
+   "G+sq+scatter": 1.941,
+   "G+sq+core": 1.328,
+   "G+sq+scatter+core": 1.31,
+   "unchanged": 4.888
+  },
+  "rmse 2020-21": {
+   "unchanged": 4.873,
+   "G+L": 1.926,
+   "G+L+core": 1.293,
+   "G+L+wide+core": 1.315
+  },
+  "G+L vs G": [
+   6.1,
+   5.8,
+   6.5
+  ],
+  "G+core vs G": [
+   34.6,
+   33.9,
+   35.4
+  ],
+  "G+L+core vs G+L": [
+   33.0,
+   32.3,
+   33.7
+  ],
+  "G+L+core vs G+core": [
+   3.9,
+   3.6,
+   4.2
+  ],
+  "G+L+other date vs G+L": [
+   -0.1,
+   -0.2,
+   -0.1
+  ],
+  "G+L+core vs G+L+wide": [
+   34.2,
+   33.5,
+   34.8
+  ],
+  "G+L+wide+core vs G+L+wide": [
+   33.2,
+   32.5,
+   33.9
+  ],
+  "G+sq+scatter vs G+sq": [
+   2.5,
+   2.2,
+   2.7
+  ],
+  "G+sq+scatter+core vs G+sq+core": [
+   1.4,
+   1.2,
+   1.6
+  ]
+ },
+ "msl 12h new": {
+  "rmse": {
+   "G": 2.031,
+   "G+L": 1.909,
+   "G+core": 1.34,
+   "G+L+core": 1.294,
+   "G+L+other date": 1.912,
+   "G+wide": 2.07,
+   "G+L+wide": 1.945,
+   "G+L+wide+core": 1.31,
+   "core only": 1.824,
+   "G+sq": 1.962,
+   "G+sq+scatter": 1.911,
+   "G+sq+core": 1.322,
+   "G+sq+scatter+core": 1.306,
+   "unchanged": 4.769
+  },
+  "G+L vs G": [
+   6.0,
+   5.6,
+   6.3
+  ],
+  "G+core vs G": [
+   34.0,
+   33.3,
+   34.7
+  ],
+  "G+L+core vs G+L": [
+   32.2,
+   31.6,
+   32.9
+  ],
+  "G+L+core vs G+core": [
+   3.4,
+   3.1,
+   3.7
+  ],
+  "G+L+other date vs G+L": [
+   -0.1,
+   -0.2,
+   -0.1
+  ],
+  "G+L+core vs G+L+wide": [
+   33.5,
+   32.8,
+   34.2
+  ],
+  "G+L+wide+core vs G+L+wide": [
+   32.6,
+   32.0,
+   33.3
+  ],
+  "G+sq+scatter vs G+sq": [
+   2.6,
+   2.3,
+   2.9
+  ],
+  "G+sq+scatter+core vs G+sq+core": [
+   1.2,
+   1.0,
+   1.4
+  ]
+ },
+ "msl 24h te": {
+  "rmse": {
+   "G": 4.182,
+   "G+L": 4.07,
+   "G+core": 2.626,
+   "G+L+core": 2.58,
+   "G+L+other date": 4.077,
+   "G+wide": 4.216,
+   "G+L+wide": 4.104,
+   "G+L+wide+core": 2.639,
+   "core only": 3.281,
+   "G+sq": 4.109,
+   "G+sq+scatter": 4.075,
+   "G+sq+core": 2.602,
+   "G+sq+scatter+core": 2.588,
+   "unchanged": 8.127
+  },
+  "rmse 2020-21": {
+   "unchanged": 8.092,
+   "G+L": 4.066,
+   "G+L+core": 2.586,
+   "G+L+wide+core": 2.647
+  },
+  "G+L vs G": [
+   2.7,
+   2.3,
+   3.0
+  ],
+  "G+core vs G": [
+   37.2,
+   36.4,
+   38.0
+  ],
+  "G+L+core vs G+L": [
+   36.6,
+   35.9,
+   37.3
+  ],
+  "G+L+core vs G+core": [
+   1.7,
+   1.5,
+   2.0
+  ],
+  "G+L+other date vs G+L": [
+   -0.2,
+   -0.3,
+   -0.1
+  ],
+  "G+L+core vs G+L+wide": [
+   37.1,
+   36.4,
+   37.8
+  ],
+  "G+L+wide+core vs G+L+wide": [
+   35.7,
+   35.0,
+   36.4
+  ],
+  "G+sq+scatter vs G+sq": [
+   0.8,
+   0.7,
+   1.0
+  ],
+  "G+sq+scatter+core vs G+sq+core": [
+   0.5,
+   0.4,
+   0.7
+  ]
+ },
+ "msl 24h new": {
+  "rmse": {
+   "G": 4.115,
+   "G+L": 4.027,
+   "G+core": 2.629,
+   "G+L+core": 2.591,
+   "G+L+other date": 4.034,
+   "G+wide": 4.164,
+   "G+L+wide": 4.066,
+   "G+L+wide+core": 2.643,
+   "core only": 3.324,
+   "G+sq": 4.044,
+   "G+sq+scatter": 4.015,
+   "G+sq+core": 2.608,
+   "G+sq+scatter+core": 2.595,
+   "unchanged": 7.902
+  },
+  "G+L vs G": [
+   2.1,
+   1.8,
+   2.4
+  ],
+  "G+core vs G": [
+   36.1,
+   35.3,
+   37.0
+  ],
+  "G+L+core vs G+L": [
+   35.7,
+   34.9,
+   36.5
+  ],
+  "G+L+core vs G+core": [
+   1.5,
+   1.2,
+   1.7
+  ],
+  "G+L+other date vs G+L": [
+   -0.2,
+   -0.2,
+   -0.1
+  ],
+  "G+L+core vs G+L+wide": [
+   36.3,
+   35.4,
+   37.2
+  ],
+  "G+L+wide+core vs G+L+wide": [
+   35.0,
+   34.3,
+   35.8
+  ],
+  "G+sq+scatter vs G+sq": [
+   0.7,
+   0.5,
+   1.0
+  ],
+  "G+sq+scatter+core vs G+sq+core": [
+   0.5,
+   0.3,
+   0.7
+  ]
+ },
+ "msl 48h te": {
+  "rmse": {
+   "G": 7.507,
+   "G+L": 7.504,
+   "G+core": 5.156,
+   "G+L+core": 5.161,
+   "G+L+other date": 7.523,
+   "G+wide": 7.316,
+   "G+L+wide": 7.311,
+   "G+L+wide+core": 5.245,
+   "core only": 5.849,
+   "G+sq": 7.474,
+   "G+sq+scatter": 7.474,
+   "G+sq+core": 5.147,
+   "G+sq+scatter+core": 5.147,
+   "unchanged": 11.119
+  },
+  "rmse 2020-21": {
+   "unchanged": 11.082,
+   "G+L": 7.505,
+   "G+L+core": 5.177,
+   "G+L+wide+core": 5.251
+  },
+  "G+L vs G": [
+   0.0,
+   -0.2,
+   0.2
+  ],
+  "G+core vs G": [
+   31.3,
+   30.6,
+   32.1
+  ],
+  "G+L+core vs G+L": [
+   31.2,
+   30.5,
+   32.0
+  ],
+  "G+L+core vs G+core": [
+   -0.1,
+   -0.3,
+   0.1
+  ],
+  "G+L+other date vs G+L": [
+   -0.2,
+   -0.4,
+   -0.1
+  ],
+  "G+L+core vs G+L+wide": [
+   29.4,
+   28.6,
+   30.2
+  ],
+  "G+L+wide+core vs G+L+wide": [
+   28.3,
+   27.4,
+   29.1
+  ],
+  "G+sq+scatter vs G+sq": [
+   -0.0,
+   -0.1,
+   0.1
+  ],
+  "G+sq+scatter+core vs G+sq+core": [
+   0.0,
+   -0.1,
+   0.1
+  ]
+ },
+ "msl 48h new": {
+  "rmse": {
+   "G": 7.35,
+   "G+L": 7.374,
+   "G+core": 5.108,
+   "G+L+core": 5.127,
+   "G+L+other date": 7.389,
+   "G+wide": 7.204,
+   "G+L+wide": 7.201,
+   "G+L+wide+core": 5.223,
+   "core only": 5.799,
+   "G+sq": 7.323,
+   "G+sq+scatter": 7.331,
+   "G+sq+core": 5.106,
+   "G+sq+scatter+core": 5.11,
+   "unchanged": 10.626
+  },
+  "G+L vs G": [
+   -0.3,
+   -0.5,
+   -0.1
+  ],
+  "G+core vs G": [
+   30.5,
+   29.5,
+   31.5
+  ],
+  "G+L+core vs G+L": [
+   30.5,
+   29.6,
+   31.4
+  ],
+  "G+L+core vs G+core": [
+   -0.4,
+   -0.6,
+   -0.2
+  ],
+  "G+L+other date vs G+L": [
+   -0.2,
+   -0.3,
+   -0.1
+  ],
+  "G+L+core vs G+L+wide": [
+   28.8,
+   27.8,
+   29.9
+  ],
+  "G+L+wide+core vs G+L+wide": [
+   27.5,
+   26.6,
+   28.4
+  ],
+  "G+sq+scatter vs G+sq": [
+   -0.1,
+   -0.2,
+   0.0
+  ],
+  "G+sq+scatter+core vs G+sq+core": [
+   -0.1,
+   -0.2,
+   0.0
+  ]
+ },
+ "z500 12h te": {
+  "rmse": {
+   "G": 18.989,
+   "G+L": 17.738,
+   "G+core": 11.448,
+   "G+L+core": 11.008,
+   "G+L+other date": 17.758,
+   "G+wide": 19.163,
+   "G+L+wide": 17.897,
+   "G+L+wide+core": 10.906,
+   "core only": 15.274,
+   "G+sq": 18.592,
+   "G+sq+scatter": 18.051,
+   "G+sq+core": 11.327,
+   "G+sq+scatter+core": 11.2,
+   "unchanged": 50.904
+  },
+  "rmse 2020-21": {
+   "unchanged": 50.803,
+   "G+L": 17.776,
+   "G+L+core": 10.984,
+   "G+L+wide+core": 10.913
+  },
+  "G+L vs G": [
+   6.6,
+   6.2,
+   6.9
+  ],
+  "G+core vs G": [
+   39.7,
+   38.9,
+   40.5
+  ],
+  "G+L+core vs G+L": [
+   37.9,
+   37.2,
+   38.7
+  ],
+  "G+L+core vs G+core": [
+   3.8,
+   3.5,
+   4.1
+  ],
+  "G+L+other date vs G+L": [
+   -0.1,
+   -0.2,
+   -0.1
+  ],
+  "G+L+core vs G+L+wide": [
+   38.5,
+   37.7,
+   39.2
+  ],
+  "G+L+wide+core vs G+L+wide": [
+   39.1,
+   38.4,
+   39.8
+  ],
+  "G+sq+scatter vs G+sq": [
+   2.9,
+   2.6,
+   3.2
+  ],
+  "G+sq+scatter+core vs G+sq+core": [
+   1.1,
+   0.9,
+   1.3
+  ]
+ },
+ "z500 12h new": {
+  "rmse": {
+   "G": 18.827,
+   "G+L": 17.605,
+   "G+core": 11.408,
+   "G+L+core": 11.001,
+   "G+L+other date": 17.63,
+   "G+wide": 18.993,
+   "G+L+wide": 17.744,
+   "G+L+wide+core": 10.919,
+   "core only": 15.193,
+   "G+sq": 18.448,
+   "G+sq+scatter": 17.865,
+   "G+sq+core": 11.28,
+   "G+sq+scatter+core": 11.165,
+   "unchanged": 50.083
+  },
+  "G+L vs G": [
+   6.5,
+   6.2,
+   6.8
+  ],
+  "G+core vs G": [
+   39.4,
+   38.6,
+   40.3
+  ],
+  "G+L+core vs G+L": [
+   37.5,
+   36.7,
+   38.3
+  ],
+  "G+L+core vs G+core": [
+   3.6,
+   3.3,
+   3.8
+  ],
+  "G+L+other date vs G+L": [
+   -0.1,
+   -0.2,
+   -0.1
+  ],
+  "G+L+core vs G+L+wide": [
+   38.0,
+   37.3,
+   38.8
+  ],
+  "G+L+wide+core vs G+L+wide": [
+   38.5,
+   37.7,
+   39.2
+  ],
+  "G+sq+scatter vs G+sq": [
+   3.2,
+   2.9,
+   3.4
+  ],
+  "G+sq+scatter+core vs G+sq+core": [
+   1.0,
+   0.9,
+   1.2
+  ]
+ },
+ "z500 24h te": {
+  "rmse": {
+   "G": 40.202,
+   "G+L": 39.243,
+   "G+core": 22.68,
+   "G+L+core": 22.289,
+   "G+L+other date": 39.299,
+   "G+wide": 40.687,
+   "G+L+wide": 39.747,
+   "G+L+wide+core": 22.575,
+   "core only": 28.055,
+   "G+sq": 39.689,
+   "G+sq+scatter": 39.448,
+   "G+sq+core": 22.521,
+   "G+sq+scatter+core": 22.414,
+   "unchanged": 85.49
+  },
+  "rmse 2020-21": {
+   "unchanged": 85.151,
+   "G+L": 39.33,
+   "G+L+core": 22.281,
+   "G+L+wide+core": 22.596
+  },
+  "G+L vs G": [
+   2.4,
+   2.1,
+   2.7
+  ],
+  "G+core vs G": [
+   43.6,
+   42.8,
+   44.4
+  ],
+  "G+L+core vs G+L": [
+   43.2,
+   42.4,
+   44.0
+  ],
+  "G+L+core vs G+core": [
+   1.7,
+   1.5,
+   2.0
+  ],
+  "G+L+other date vs G+L": [
+   -0.1,
+   -0.2,
+   -0.1
+  ],
+  "G+L+core vs G+L+wide": [
+   43.9,
+   43.1,
+   44.7
+  ],
+  "G+L+wide+core vs G+L+wide": [
+   43.2,
+   42.4,
+   44.0
+  ],
+  "G+sq+scatter vs G+sq": [
+   0.6,
+   0.5,
+   0.8
+  ],
+  "G+sq+scatter+core vs G+sq+core": [
+   0.5,
+   0.3,
+   0.6
+  ]
+ },
+ "z500 24h new": {
+  "rmse": {
+   "G": 39.765,
+   "G+L": 38.863,
+   "G+core": 22.635,
+   "G+L+core": 22.275,
+   "G+L+other date": 38.946,
+   "G+wide": 40.288,
+   "G+L+wide": 39.328,
+   "G+L+wide+core": 22.646,
+   "core only": 28.21,
+   "G+sq": 39.249,
+   "G+sq+scatter": 38.949,
+   "G+sq+core": 22.433,
+   "G+sq+scatter+core": 22.323,
+   "unchanged": 84.006
+  },
+  "G+L vs G": [
+   2.3,
+   2.0,
+   2.6
+  ],
+  "G+core vs G": [
+   43.1,
+   42.2,
+   44.0
+  ],
+  "G+L+core vs G+L": [
+   42.7,
+   41.9,
+   43.5
+  ],
+  "G+L+core vs G+core": [
+   1.6,
+   1.3,
+   1.9
+  ],
+  "G+L+other date vs G+L": [
+   -0.2,
+   -0.3,
+   -0.1
+  ],
+  "G+L+core vs G+L+wide": [
+   43.4,
+   42.5,
+   44.3
+  ],
+  "G+L+wide+core vs G+L+wide": [
+   42.4,
+   41.7,
+   43.2
+  ],
+  "G+sq+scatter vs G+sq": [
+   0.8,
+   0.6,
+   0.9
+  ],
+  "G+sq+scatter+core vs G+sq+core": [
+   0.5,
+   0.3,
+   0.6
+  ]
+ },
+ "z500 48h te": {
+  "rmse": {
+   "G": 76.854,
+   "G+L": 76.868,
+   "G+core": 49.205,
+   "G+L+core": 49.268,
+   "G+L+other date": 76.981,
+   "G+wide": 74.596,
+   "G+L+wide": 74.64,
+   "G+L+wide+core": 49.783,
+   "core only": 55.153,
+   "G+sq": 76.543,
+   "G+sq+scatter": 76.61,
+   "G+sq+core": 49.148,
+   "G+sq+scatter+core": 49.157,
+   "unchanged": 120.354
+  },
+  "rmse 2020-21": {
+   "unchanged": 119.467,
+   "G+L": 77.012,
+   "G+L+core": 49.303,
+   "G+L+wide+core": 49.866
+  },
+  "G+L vs G": [
+   -0.0,
+   -0.2,
+   0.2
+  ],
+  "G+core vs G": [
+   36.0,
+   35.2,
+   36.8
+  ],
+  "G+L+core vs G+L": [
+   35.9,
+   35.1,
+   36.7
+  ],
+  "G+L+core vs G+core": [
+   -0.1,
+   -0.3,
+   0.1
+  ],
+  "G+L+other date vs G+L": [
+   -0.1,
+   -0.3,
+   -0.0
+  ],
+  "G+L+core vs G+L+wide": [
+   34.0,
+   33.1,
+   34.9
+  ],
+  "G+L+wide+core vs G+L+wide": [
+   33.3,
+   32.4,
+   34.2
+  ],
+  "G+sq+scatter vs G+sq": [
+   -0.1,
+   -0.2,
+   0.0
+  ],
+  "G+sq+scatter+core vs G+sq+core": [
+   -0.0,
+   -0.1,
+   0.1
+  ]
+ },
+ "z500 48h new": {
+  "rmse": {
+   "G": 75.631,
+   "G+L": 75.861,
+   "G+core": 48.612,
+   "G+L+core": 48.712,
+   "G+L+other date": 76.067,
+   "G+wide": 73.674,
+   "G+L+wide": 73.672,
+   "G+L+wide+core": 49.711,
+   "core only": 54.928,
+   "G+sq": 75.388,
+   "G+sq+scatter": 75.507,
+   "G+sq+core": 48.504,
+   "G+sq+scatter+core": 48.489,
+   "unchanged": 116.95
+  },
+  "G+L vs G": [
+   -0.3,
+   -0.5,
+   -0.1
+  ],
+  "G+core vs G": [
+   35.7,
+   34.7,
+   36.8
+  ],
+  "G+L+core vs G+L": [
+   35.8,
+   34.8,
+   36.9
+  ],
+  "G+L+core vs G+core": [
+   -0.2,
+   -0.4,
+   0.0
+  ],
+  "G+L+other date vs G+L": [
+   -0.3,
+   -0.4,
+   -0.2
+  ],
+  "G+L+core vs G+L+wide": [
+   33.9,
+   32.8,
+   35.0
+  ],
+  "G+L+wide+core vs G+L+wide": [
+   32.5,
+   31.5,
+   33.6
+  ],
+  "G+sq+scatter vs G+sq": [
+   -0.2,
+   -0.3,
+   -0.0
+  ],
+  "G+sq+scatter+core vs G+sq+core": [
+   0.0,
+   -0.1,
+   0.2
+  ]
+ }
+}

@@ -1,0 +1,173 @@
+{
+ "12h": {
+  "raw second power sums": [
+   5.8,
+   5.5,
+   6.09
+  ],
+  "squares of block means only": [
+   3.57,
+   3.32,
+   3.81
+  ],
+  "interior scatter only (central moments)": [
+   2.75,
+   2.49,
+   2.99
+  ],
+  "means squared + interior scatter": [
+   6.2,
+   5.86,
+   6.53
+  ],
+  "means squared + scatter + split": [
+   8.21,
+   7.81,
+   8.62
+  ],
+  "split cell by cell u,v": [
+   3.8,
+   3.57,
+   4.02
+  ],
+  "split of block mean u,v": [
+   2.66,
+   2.44,
+   2.88
+  ],
+  "means squared + kink of means": [
+   4.43,
+   4.13,
+   4.72
+  ],
+  "control: ten days away": [
+   -0.06,
+   -0.1,
+   -0.02
+  ],
+  "means squared + interior scatter | beyond | squares of block means only": [
+   2.73,
+   2.45,
+   2.99
+  ],
+  "means squared + scatter + split | beyond | means squared + interior scatter": [
+   2.15,
+   1.91,
+   2.38
+  ]
+ },
+ "24h": {
+  "raw second power sums": [
+   2.43,
+   2.17,
+   2.7
+  ],
+  "squares of block means only": [
+   1.79,
+   1.58,
+   2.0
+  ],
+  "interior scatter only (central moments)": [
+   1.06,
+   0.88,
+   1.26
+  ],
+  "means squared + interior scatter": [
+   2.61,
+   2.32,
+   2.91
+  ],
+  "means squared + scatter + split": [
+   3.86,
+   3.47,
+   4.26
+  ],
+  "split cell by cell u,v": [
+   2.14,
+   1.91,
+   2.37
+  ],
+  "split of block mean u,v": [
+   1.75,
+   1.54,
+   1.96
+  ],
+  "means squared + kink of means": [
+   2.55,
+   2.27,
+   2.83
+  ],
+  "control: ten days away": [
+   -0.1,
+   -0.15,
+   -0.04
+  ],
+  "means squared + interior scatter | beyond | squares of block means only": [
+   0.83,
+   0.66,
+   1.01
+  ],
+  "means squared + scatter + split | beyond | means squared + interior scatter": [
+   1.28,
+   1.07,
+   1.49
+  ]
+ },
+ "48h": {
+  "raw second power sums": [
+   0.5,
+   0.3,
+   0.71
+  ],
+  "squares of block means only": [
+   0.45,
+   0.25,
+   0.64
+  ],
+  "interior scatter only (central moments)": [
+   0.07,
+   -0.07,
+   0.22
+  ],
+  "means squared + interior scatter": [
+   0.42,
+   0.18,
+   0.66
+  ],
+  "means squared + scatter + split": [
+   0.72,
+   0.43,
+   1.0
+  ],
+  "split cell by cell u,v": [
+   0.58,
+   0.39,
+   0.77
+  ],
+  "split of block mean u,v": [
+   0.42,
+   0.27,
+   0.59
+  ],
+  "means squared + kink of means": [
+   0.59,
+   0.38,
+   0.8
+  ],
+  "control: ten days away": [
+   -0.09,
+   -0.17,
+   -0.02
+  ],
+  "means squared + interior scatter | beyond | squares of block means only": [
+   -0.03,
+   -0.15,
+   0.09
+  ],
+  "means squared + scatter + split | beyond | means squared + interior scatter": [
+   0.3,
+   0.15,
+   0.45
+  ]
+ }
+}

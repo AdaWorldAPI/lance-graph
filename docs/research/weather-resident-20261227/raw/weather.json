@@ -1,0 +1,56 @@
+{
+ "wind, one scale": {
+  "high_magnitude": 4.0,
+  "repeated": 56.5,
+  "covered_by_restricted_law": 1.5,
+  "distinct_codes_per_block": 39.4
+ },
+ "temperature 500 hPa, one scale": {
+  "high_magnitude": 100.0,
+  "repeated": 98.4,
+  "covered_by_restricted_law": 92.7,
+  "distinct_codes_per_block": 8.2
+ },
+ "rain": {
+  "high_magnitude": 0.0,
+  "repeated": 95.5,
+  "covered_by_restricted_law": 0.0,
+  "distinct_codes_per_block": 7.2
+ },
+ "frame f64": {
+  "mean_ms": 2.842170943040401e-14,
+  "spread_ms": 1.9939605522267811e-13,
+  "spread_median_percent": 5.821096440774805e-14,
+  "spread_p95_percent": 6.94075756384709e-13
+ },
+ "frame FP32": {
+  "mean_ms": 4.70457811019287e-06,
+  "spread_ms": 9.822489967259429e-05,
+  "spread_median_percent": 2.4095700919240806e-05,
+  "spread_p95_percent": 0.00028946160372706115
+ },
+ "frame BF16 stored, FP32 maths": {
+  "mean_ms": 0.1359201708683102,
+  "spread_ms": 1.4777727775584917,
+  "spread_median_percent": 0.3242400370772717,
+  "spread_p95_percent": 4.412983051056715
+ },
+ "frame BF16 throughout": {
+  "mean_ms": 0.34079330719612955,
+  "spread_ms": 5.909053609053887,
+  "spread_median_percent": 1.5869468567770433,
+  "spread_p95_percent": 18.490559649257435
+ },
+ "frame BF16 stored about whole-m/s reference, FP32 maths": {
+  "mean_ms": 0.001437283230316666,
+  "spread_ms": 0.08532184084926442,
+  "spread_median_percent": 0.06048895929340447,
+  "spread_p95_percent": 0.19799625190282402
+ },
+ "integer translation wrong cases": 0,
+ "E7": {
+  "rotation_max_deg": 1.404173339095743,
+  "translation_rms": 9.888278528825408,
+  "storm_rms": 16.353674952918254
+ }
+}
