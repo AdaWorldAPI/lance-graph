@@ -1,0 +1,37 @@
+149 measured values, 10 tasks, 24 markers
+
+ADD: watch alone, error 0.25 with 300 moments, 0.20 with 10,000; says "cannot tell" for the locked pair 100 %, others 0 %
+  even         B=10: 0.402 B=20: 0.278 B=40: 0.187 B=80: 0.128
+  random       B=10: 0.218 B=20: 0.186 B=40: 0.149 B=80: 0.110
+  doubt first  B=10: 0.212 B=20: 0.149 B=40: 0.127 B=80: 0.102
+  trusting     B=10: 0.196 B=20: 0.146 B=40: 0.126 B=80: 0.102
+  doubt first against random: B=10: -3 % (-6 to +1) | B=20: -20 % (-22 to -18) | B=40: -15 % (-17 to -13) | B=80: -7 % (-8 to -5)
+  doubt first against even: B=10: -47 % (-49 to -46) | B=20: -46 % (-47 to -45) | B=40: -32 % (-34 to -31) | B=80: -20 % (-21 to -19)
+  doubt first against trusting: B=10: +9 % (+6 to +11) | B=20: +2 % (+1 to +4) | B=40: +1 % (-0 to +2) | B=80: +1 % (-1 to +2)
+
+SATURATE: watch alone, error 0.74 with 300 moments, 0.53 with 10,000; says "cannot tell" for the locked pair 100 %, others 100 %
+  even         B=10: 0.987 B=20: 0.976 B=40: 0.954 B=80: 0.912
+  random       B=10: 1.205 B=20: 1.183 B=40: 0.916 B=80: 0.783
+  doubt first  B=10: 1.459 B=20: 0.768 B=40: 0.740 B=80: 0.716
+  trusting     B=10: 0.732 B=20: 0.732 B=40: 0.728 B=80: 0.722
+  doubt first against random: B=10: +21 % (+10 to +33) | B=20: -35 % (-40 to -30) | B=40: -19 % (-23 to -16) | B=80: -8 % (-10 to -7)
+  doubt first against even: B=10: +48 % (+39 to +58) | B=20: -21 % (-23 to -20) | B=40: -22 % (-23 to -21) | B=80: -21 % (-22 to -20)
+  doubt first against trusting: B=10: +99 % (+87 to +113) | B=20: +5 % (+4 to +7) | B=40: +2 % (+1 to +3) | B=80: -1 % (-2 to -0)
+
+HIDDEN: watch alone, error 0.46 with 300 moments, 0.43 with 10,000; says "cannot tell" for the locked pair 100 %, others 0 %
+  even         B=10: 0.402 B=20: 0.277 B=40: 0.188 B=80: 0.129
+  random       B=10: 0.350 B=20: 0.274 B=40: 0.188 B=80: 0.128
+  doubt first  B=10: 0.297 B=20: 0.222 B=40: 0.167 B=80: 0.119
+  trusting     B=10: 0.365 B=20: 0.327 B=40: 0.281 B=80: 0.214
+  doubt first against random: B=10: -15 % (-17 to -13) | B=20: -19 % (-21 to -17) | B=40: -11 % (-14 to -9) | B=80: -7 % (-9 to -5)
+  doubt first against even: B=10: -26 % (-28 to -24) | B=20: -20 % (-21 to -18) | B=40: -11 % (-13 to -10) | B=80: -8 % (-9 to -7)
+  doubt first against trusting: B=10: -19 % (-21 to -16) | B=20: -32 % (-34 to -30) | B=40: -41 % (-43 to -38) | B=80: -45 % (-48 to -42)
+
+TOY WEATHER with the hidden driver, 300 watched cases, AUC (simple matching earlier: 0.85). Watch alone by regression 0.74
+  even         B=75: 0.963 B=150: 0.958 B=450: 0.954
+  random       B=75: 0.794 B=150: 0.826 B=450: 0.873
+  doubt first  B=75: 0.756 B=150: 0.775 B=450: 0.833
+  trusting     B=75: 0.750 B=150: 0.769 B=450: 0.823
+  doubt first minus even at 75: -0.208 (-0.251 to -0.167)
+  doubt first minus even at 150: -0.184 (-0.224 to -0.142)
+  doubt first minus even at 450: -0.120 (-0.163 to -0.082)
