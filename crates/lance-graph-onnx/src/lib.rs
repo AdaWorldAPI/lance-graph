@@ -122,6 +122,7 @@ pub mod bounded {
     pub use crate::nn_bounded::{logistic_f32, rsqrt_f32, squared_difference_f32};
 }
 
+pub mod attention;
 pub mod compare;
 mod einsum;
 pub mod elementwise;
