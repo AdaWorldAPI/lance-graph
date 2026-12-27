@@ -960,7 +960,8 @@ fn round_literals(op: &mut OracleProgram, types: &Types) {
                     round(&mut c.left);
                     round(&mut c.right);
                 }
-                // The evaluator refuses these.
+                // The evaluator refuses these, and an `is` that computes a
+                // single with a literal, which it takes for a double.
                 BodyLiteral::Epistemic(_) | BodyLiteral::IsExpr(_) | BodyLiteral::Univ(_) => {}
             }
         }
@@ -2212,6 +2213,11 @@ mod tests {
         let record = reconcile(src, &DEFAULT_SEEDS);
         assert_eq!(record.rules[0].rung, Rung::OracleAgrees, "{record:?}");
         assert!(record.rules[0].nonempty_seeds > 0);
+        // Nor is 2^24 + 1: beside a single it is 2^24.
+        let src = "pred r(u32, f32). r(1, 16777216.0). q(I) :- r(I, V), V = 16777217.";
+        let q = &reconcile(src, &DEFAULT_SEEDS).rules[0];
+        assert_eq!(q.rung, Rung::OracleAgrees, "{q:?}");
+        assert_eq!(q.nonempty_seeds, DEFAULT_SEEDS.len());
         let src = "pred r(u32, f32). pred d(f64). hot(I) :- r(I, V), V > 0.1. c(X) :- d(X).";
         let record = reconcile(src, &DEFAULT_SEEDS);
         let hot = record.rules.iter().find(|r| r.head == "hot").unwrap();

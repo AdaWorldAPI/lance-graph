@@ -478,12 +478,22 @@ fn fire(
                 known.push((&e.target, v, t));
             }
         }
+        // An integer literal is of the type of the column it is compared with.
+        let single = |t: &Term, n: i128, beside: &Term| match (t, beside) {
+            (Term::Integer(_), Term::Variable(v))
+                if known.iter().any(|k| k.0 == v && k.2 == ScalarType::F32) =>
+            {
+                float(f64::from(n as f64 as f32))
+            }
+            _ => n,
+        };
         for lit in &rule.body {
             match lit {
                 BodyLiteral::Comparison(c) => {
                     let (Some(l), Some(r)) = (value(&c.left, &b), value(&c.right, &b)) else {
                         continue 'binding;
                     };
+                    let (l, r) = (single(&c.left, l, &c.right), single(&c.right, r, &c.left));
                     if !compare(c.op, l, r) {
                         continue 'binding;
                     }
@@ -874,5 +884,20 @@ mod tests {
         assert!(why("s(X, logsumexp(Y)) :- e(X, Y).").contains("logsumexp"));
         assert!(why("s(X, sum(Z)) :- e(X, Y).").contains("not bound"));
         assert!(why("s(X, max(Y)) :- e(X, Y), s(Y, Z).").contains("own component"));
+    }
+    /// 2^24 + 1 is no single; beside one it is the nearest, 2^24.
+    #[test]
+    fn an_integer_beside_a_single_is_a_single() {
+        let r = rel(&[&[1, float(16_777_216.0)]]);
+        for (t, op, want) in [
+            ("f32", "V = 16777217", 1),
+            ("f32", "16777217 > V", 0),
+            ("f64", "V = 16777217", 0),
+            ("f64", "16777217 > V", 1),
+        ] {
+            let src = format!("pred r(u32, {t}). q(I) :- r(I, V), {op}.");
+            let s = run(&src, &[("r", r.clone())]).unwrap();
+            assert_eq!(s["q"].len(), want, "{src}");
+        }
     }
 }
