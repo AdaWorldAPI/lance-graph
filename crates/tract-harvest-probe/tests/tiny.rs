@@ -275,7 +275,7 @@ fn incompatible_broadcast_is_when_false() {
     }
 }
 
-/// `Acosh` has no registration: UNKNOWN, refused by signature.
+/// `MeanVarianceNormalization` has no registration: UNKNOWN, refused by signature.
 #[test]
 fn unregistered_op_is_refused() {
     let reg = registry();
@@ -283,7 +283,7 @@ fn unregistered_op_is_refused() {
         Err(Refusal::Unregistered { node, signature }) => {
             assert_eq!(node, "n_abs");
             assert!(
-                signature.starts_with("ai.onnx:Acosh(Some(F32))"),
+                signature.starts_with("ai.onnx:MeanVarianceNormalization(Some(F32))"),
                 "{signature}"
             );
         }
@@ -1430,9 +1430,13 @@ fn bind_store_names_the_failed_link_and_versions_routes() {
 fn fields_label_shared_algebra_addresses() {
     let reg = registry();
     // 76 hand-written fields (59, 13 for the PaddleOCR line recognizer,
-    // `Gemm`, `MatMul`, `Pow` of version 10, `Einsum` of version 11) and the generated ones (plan §0.10).
-    assert_eq!(reg.regs.len(), 82);
-    assert_eq!(tract_harvest_probe::registry::hand_written().regs.len(), 76);
+    // `Gemm`, `MatMul`, `Pow` of version 10, `Einsum` of version 11), the generated ones (plan §0.10)
+    // and the 147 of version 12.
+    assert_eq!(reg.regs.len(), 229);
+    assert_eq!(
+        tract_harvest_probe::registry::hand_written().regs.len(),
+        223
+    );
     assert!(reg.methods.len() < reg.regs.len(), "{}", reg.methods.len());
     for r in &reg.regs {
         assert!(usize::from(r.method) < reg.methods.len());

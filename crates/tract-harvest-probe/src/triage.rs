@@ -327,7 +327,7 @@ mod tests {
 
     /// The three gap kinds on one graph, plus a bound node that is not
     /// reported: Where with f64 values is a dtype gap (keyed on argument 1,
-    /// not the bool condition), Tile is a missing op, Reshape with
+    /// not the bool condition), LRN is a missing op, Reshape with
     /// `allowzero = 1` is an attribute gap, and Add f32 binds. Chosen so the
     /// registry growing does not close them.
     #[test]
@@ -340,7 +340,7 @@ mod tests {
                     &["c", "x64", "y"],
                     vec![],
                 ),
-                node("/layers.3/attn/Tile", "Tile", &["x", "shape"], vec![]),
+                node("/layers.3/attn/LRN", "LRN", &["x", "shape"], vec![]),
                 node(
                     "r",
                     "Reshape",
@@ -369,7 +369,7 @@ mod tests {
         .collect();
         let consts: HashSet<&str> = ["shape"].into_iter().collect();
         let tract: BTreeSet<String> = ["Where", "Reshape"].iter().map(|s| s.to_string()).collect();
-        let hints = parse_hints("Tile\tf32\tndarray::ArrayBase::broadcast\tview\texact\n").unwrap();
+        let hints = parse_hints("LRN\tf32\tndarray::ArrayBase::broadcast\tview\texact\n").unwrap();
         let reg = registry();
         let f = triage(&src, &facts, &consts, &reg, &tract, &hints);
         let got: Vec<(&str, &str, Option<DType>)> = f
@@ -380,7 +380,7 @@ mod tests {
             got,
             vec![
                 ("Where", "dtype", Some(DType::F64)),
-                ("Tile", "op", Some(DType::F32)),
+                ("LRN", "op", Some(DType::F32)),
                 ("Reshape", "attr", Some(DType::F32)),
             ]
         );
