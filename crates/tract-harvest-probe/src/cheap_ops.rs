@@ -949,6 +949,220 @@ fn do_max_pool(a: &[&Value], n: &SourceNode) -> Out {
     Ok(vec![Value::F32(nn::to_array(y))])
 }
 
+// ── normalizations ────────────────────────────────────────────────────────────
+
+const NORM_NUMERIC: Numeric = Numeric::Bounded(
+    "f64 moment sums and final narrowing; within 4 ULP or 1.2e-7 of ORT 1.32 in tests",
+);
+
+fn norm_res<T>(n: &SourceNode, r: Result<T, lance_graph_onnx::Refusal>) -> Result<T, Refusal> {
+    r.map_err(|e| runtime(n, format!("{e:?}")))
+}
+
+fn epsilon_of(n: &SourceNode) -> f32 {
+    float(n, "epsilon").unwrap_or(1e-5)
+}
+
+fn do_layer_norm(a: &[&Value], n: &SourceNode) -> Out {
+    let x = f32_arg(a, 0, n)?;
+    let scale = f32_arg(a, 1, n)?;
+    let bias = match has_input(n, 2) {
+        true => Some(f32_arg(a, 2, n)?),
+        false => None,
+    };
+    let out = norm_res(
+        n,
+        lance_graph_onnx::norm::layer_normalization(
+            x.view(),
+            scale.view(),
+            bias.map(|b| b.view()),
+            int_attr(n, "axis", -1),
+            epsilon_of(n),
+        ),
+    )?;
+    let mut vals = vec![Value::F32(out.y)];
+    if n.outputs.len() >= 2 {
+        vals.push(Value::F32(out.mean));
+    }
+    if n.outputs.len() >= 3 {
+        vals.push(Value::F32(out.inv_std_dev));
+    }
+    Ok(vals)
+}
+
+fn do_rms_norm(a: &[&Value], n: &SourceNode) -> Out {
+    let x = f32_arg(a, 0, n)?;
+    let scale = f32_arg(a, 1, n)?;
+    Ok(vec![Value::F32(norm_res(
+        n,
+        lance_graph_onnx::norm::rms_normalization(
+            x.view(),
+            scale.view(),
+            int_attr(n, "axis", -1),
+            epsilon_of(n),
+        ),
+    )?)])
+}
+
+fn do_instance_norm(a: &[&Value], n: &SourceNode) -> Out {
+    Ok(vec![Value::F32(norm_res(
+        n,
+        lance_graph_onnx::norm::instance_normalization(
+            f32_arg(a, 0, n)?.view(),
+            f32_arg(a, 1, n)?.view(),
+            f32_arg(a, 2, n)?.view(),
+            epsilon_of(n),
+        ),
+    )?)])
+}
+
+fn do_group_norm21(a: &[&Value], n: &SourceNode) -> Out {
+    let groups = usize::try_from(int_attr(n, "num_groups", 0))
+        .map_err(|_| runtime(n, "num_groups must be non-negative"))?;
+    Ok(vec![Value::F32(norm_res(
+        n,
+        lance_graph_onnx::norm::group_normalization(
+            f32_arg(a, 0, n)?.view(),
+            f32_arg(a, 1, n)?.view(),
+            f32_arg(a, 2, n)?.view(),
+            groups,
+            epsilon_of(n),
+            true,
+        ),
+    )?)])
+}
+
+fn mvn_axes(n: &SourceNode) -> Vec<i64> {
+    match n.attr("axes") {
+        Some(Attr::Ints(v)) => v.clone(),
+        _ => vec![0, 2, 3],
+    }
+}
+
+fn do_mvn(a: &[&Value], n: &SourceNode) -> Out {
+    Ok(vec![Value::F32(norm_res(
+        n,
+        lance_graph_onnx::norm::mean_variance_normalization(f32_arg(a, 0, n)?.view(), &mvn_axes(n)),
+    )?)])
+}
+
+fn do_lrn(a: &[&Value], n: &SourceNode) -> Out {
+    let size = usize::try_from(int_attr(n, "size", 0))
+        .map_err(|_| runtime(n, "size must be non-negative"))?;
+    Ok(vec![Value::F32(norm_res(
+        n,
+        lance_graph_onnx::norm::lrn(
+            f32_arg(a, 0, n)?.view(),
+            size,
+            float(n, "alpha").unwrap_or(0.0001),
+            float(n, "beta").unwrap_or(0.75),
+            float(n, "bias").unwrap_or(1.0),
+        ),
+    )?)])
+}
+
+/// K3 over what the signature and shape facts decide; DO re-checks tensor values.
+fn guard_normalization(v: &NodeView) -> K3 {
+    let n = v.node;
+    let one_out = n.outputs.len() == 1 && !n.outputs[0].is_empty();
+    match n.op_type.as_str() {
+        "LayerNormalization" => {
+            if !(1..=3).contains(&n.outputs.len())
+                || n.outputs[0].is_empty()
+                || !has_input(n, 0)
+                || !has_input(n, 1)
+            {
+                return K3::False;
+            }
+        }
+        "RMSNormalization" => {
+            if !one_out || !has_input(n, 0) || !has_input(n, 1) {
+                return K3::False;
+            }
+        }
+        "InstanceNormalization" => {
+            if !one_out || !has_input(n, 0) || !has_input(n, 1) || !has_input(n, 2) {
+                return K3::False;
+            }
+        }
+        "GroupNormalization" => {
+            if !one_out
+                || !has_input(n, 0)
+                || !has_input(n, 1)
+                || !has_input(n, 2)
+                || int_attr(n, "num_groups", 0) <= 0
+            {
+                return K3::False;
+            }
+        }
+        "MeanVarianceNormalization" => {
+            if !one_out || !has_input(n, 0) {
+                return K3::False;
+            }
+        }
+        "LRN" => {
+            if !one_out || !has_input(n, 0) || int_attr(n, "size", 0) <= 0 {
+                return K3::False;
+            }
+        }
+        _ => return K3::False,
+    }
+    let Some(shape) = arg_shape(v, 0) else {
+        return K3::Unknown;
+    };
+    let rank = shape.len();
+    match n.op_type.as_str() {
+        "LayerNormalization" | "RMSNormalization" => match norm_axis(int_attr(n, "axis", -1), rank)
+        {
+            Some(_) => K3::True,
+            None => K3::False,
+        },
+        "InstanceNormalization" => {
+            if rank < 3 {
+                K3::False
+            } else {
+                K3::True
+            }
+        }
+        "GroupNormalization" => {
+            if rank < 2 {
+                return K3::False;
+            }
+            let groups = int_attr(n, "num_groups", 1) as usize;
+            match &shape[1] {
+                Dim::Known(c) if c % groups != 0 => K3::False,
+                Dim::Known(_) => K3::True,
+                _ => K3::Unknown,
+            }
+        }
+        "MeanVarianceNormalization" => {
+            let axes = mvn_axes(n);
+            if axes.is_empty() {
+                return K3::False;
+            }
+            let mut seen = Vec::with_capacity(axes.len());
+            for &a in &axes {
+                let Some(ax) = norm_axis(a, rank) else {
+                    return K3::False;
+                };
+                if seen.contains(&ax) {
+                    return K3::False;
+                }
+                seen.push(ax);
+            }
+            K3::True
+        }
+        "LRN" => {
+            if rank < 2 {
+                K3::False
+            } else {
+                K3::True
+            }
+        }
+        _ => K3::False,
+    }
+}
+
 // ── the fields ──────────────────────────────────────────────────────────────
 
 /// Any value, absent allowed: the DO reads it.
@@ -1891,5 +2105,79 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
     ] {
         add(name, op, 0, carriers, attrs, OPSETS, when, do_, Exact);
     }
+
+    // Step 1 normalizations (registry version 14): appended only.
+    add(
+        "norm::layer_normalization, f64 moments, epsilon inside root",
+        "LayerNormalization",
+        0,
+        &[F32],
+        const { &[free("axis"), free("epsilon"), only("stash_type", 1, 1)] },
+        17..=18,
+        g!(guard_normalization),
+        do_layer_norm,
+        NORM_NUMERIC,
+    );
+    add(
+        "norm::rms_normalization, f64 mean square, epsilon inside root",
+        "RMSNormalization",
+        0,
+        &[F32],
+        const { &[free("axis"), free("epsilon"), only("stash_type", 1, 1)] },
+        23..=23,
+        g!(guard_normalization),
+        do_rms_norm,
+        NORM_NUMERIC,
+    );
+    add(
+        "norm::instance_normalization, per channel over spatial axes",
+        "InstanceNormalization",
+        0,
+        &[F32],
+        const { &[free("epsilon")] },
+        13..=18,
+        g!(guard_normalization),
+        do_instance_norm,
+        NORM_NUMERIC,
+    );
+    add(
+        "norm::group_normalization, opset 21 per-channel scale and bias",
+        "GroupNormalization",
+        0,
+        &[F32],
+        const {
+            &[
+                must("num_groups"),
+                free("epsilon"),
+                only("stash_type", 1, 1),
+            ]
+        },
+        21..=21,
+        g!(guard_normalization),
+        do_group_norm21,
+        NORM_NUMERIC,
+    );
+    add(
+        "norm::mean_variance_normalization, ReduceFn f64 sums, ORT sqrt(var)",
+        "MeanVarianceNormalization",
+        0,
+        &[F32],
+        const { &[free("axes")] },
+        13..=18,
+        g!(guard_normalization),
+        do_mvn,
+        NORM_NUMERIC,
+    );
+    add(
+        "norm::lrn, f64 prefix channel squares, alpha divided by size",
+        "LRN",
+        0,
+        &[F32],
+        const { &[must("size"), free("alpha"), free("beta"), free("bias")] },
+        13..=18,
+        g!(guard_normalization),
+        do_lrn,
+        NORM_NUMERIC,
+    );
     all
 }

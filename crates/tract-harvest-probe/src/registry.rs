@@ -3616,7 +3616,7 @@ pub fn registry() -> Registry {
     drafts.extend(crate::generated::drafts());
     drafts.extend(later_drafts());
     drafts.extend(crate::cheap_ops::drafts());
-    let mut r = Registry::build(ONNX_LENS, 13, drafts);
+    let mut r = Registry::build(ONNX_LENS, 14, drafts);
     for &(ordinal, op) in RETIRED {
         assert_eq!(r.regs[ordinal].op_type, op, "field {ordinal}");
         r.expose(ordinal, false);
@@ -3632,7 +3632,7 @@ pub fn hand_written() -> Registry {
     let mut drafts = first_drafts();
     drafts.extend(later_drafts());
     drafts.extend(crate::cheap_ops::drafts());
-    let mut r = Registry::build(ONNX_LENS, 13, drafts);
+    let mut r = Registry::build(ONNX_LENS, 14, drafts);
     for &(ordinal, _) in RETIRED {
         r.expose(ordinal, false);
     }
