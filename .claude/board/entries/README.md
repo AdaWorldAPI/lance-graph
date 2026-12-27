@@ -25,11 +25,12 @@ index row, (3) no duplicate entry id. Checks 1 and 2 are deliberately
 opposite directions; the stranding this convention prevents shows up in
 exactly one of them, never both.
 
-847 entries, 2026-08-06 .. 2026-12-27.
+848 entries, 2026-08-06 .. 2026-12-27.
 
 | date | entry id | finding | file |
 |---|---|---|---|
 | 2026-12-27 | `xlog-typed-filters` |  | [2026-12-27-xlog-typed-filters.md](2026-12-27-xlog-typed-filters.md) |
+| 2026-12-27 | `xlog-computed-and-aggregated` |  | [2026-12-27-xlog-computed-and-aggregated.md](2026-12-27-xlog-computed-and-aggregated.md) |
 | 2026-12-27 | `D-64K-RERUN-0` |  | [2026-12-27-64k-mailboxes-think-concurrently-rerun.md](2026-12-27-64k-mailboxes-think-concurrently-rerun.md) |
 | 2026-12-26 | `xlog-wide-atoms` |  | [2026-12-26-xlog-wide-atoms.md](2026-12-26-xlog-wide-atoms.md) |
 | 2026-12-26 | `xlog-one-and-zero-column-heads` |  | [2026-12-26-xlog-one-and-zero-column-heads.md](2026-12-26-xlog-one-and-zero-column-heads.md) |
