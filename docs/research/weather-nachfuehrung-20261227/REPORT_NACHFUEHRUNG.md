@@ -11,8 +11,8 @@ Plan and list committed before scoring at `bae78599`. 11,918 lows, intervals by 
 |---|---|---|---|
 | N4 curve (165 values) against snapshot (169 values), 24 h pressure change | 5.51 against 6.03 hPa: **8.5 % [7.2, 9.7]** less error, bar 3 % | **pass** | pass, 3 to 6 % |
 | The same, displacement | −0.3 % [−1.3, 0.6] | no gain | not stated |
-| Control: past in shuffled order | 5.8 % worse (pressure), 1.7 % (position) | order matters | ≥ 1 % |
-| Control: directions turned | 2.9 % worse, 3.8 % | frame matters | |
+| Control: past in shuffled order | the right order has 5.8 % (pressure) and 1.7 % (position) less error | order matters | ≥ 1 % |
+| Control: directions turned | the right directions have 2.9 % and 3.8 % less error | frame matters | |
 | N3 fitted elsewhere, not refitted | keeps 86 to 108 % (pressure), 88 to 95 % (position), bar 80 % | **pass** | pass |
 | N4t causal track | only past positions were used, nothing to compare | not applicable | |
 | N2, N6 | not run | open | |
@@ -77,7 +77,7 @@ Bytes: 660 and 676 per low in FP32. Both laws are one linear read. The snapshot 
 Nothing here shows a cause.
 
 ## Errors of mine
-- First run of section E had rain in metres instead of millimetres. Fixed and rerun, first output kept (`nachf_EFG_first_run.json`). No verdict changed.
+- First run of section E had rain in metres instead of millimetres. Fixed and rerun, first output kept (`nachf_EFG.json`, and unchanged as `nachf_EFG_first_run.json`). Valid for E is `nachf_E.json`. No verdict changed.
 - The parabolic control in C1, above.
 - The sealed script stopped once on an array shape, before any scoring.
 - NACHF-001 ran before I had read NF-CR-001.
