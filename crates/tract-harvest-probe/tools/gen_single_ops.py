@@ -655,8 +655,62 @@ def attention():
     case("Attention", [q4, k4, v4, None, pk, pk], 23, tag="past_key past_value refused", refused=True)
 
 
+def recurrent():
+    # Step 6: appended after attention so earlier RNG draws and cases stay put.
+    # Official opset-14 text edge cases covered:
+    # - layout=0 [seq, batch, ...] (layout=1 explicitly refused); hidden_size omitted
+    #   (inferred from R/W) or explicit; default activations only (RNN Tanh, GRU
+    #   Sigmoid/Tanh, LSTM Sigmoid/Tanh/Tanh — custom activations/alpha/beta unlisted).
+    # - direction forward / reverse (Y flipped back to input time positions, Y_h final
+    #   hidden) / bidirectional (N=2; W/R/B/h0/c0/P concatenated on axis 0; reverse half
+    #   runs t=S-1..0).
+    # - B layout [Wb_gates, Rb_gates]; LSTM W gate order [i,o,f,c] vs P order [Pi,Po,Pf]
+    #   with Po multiplying current C_t and Pi/Pf multiplying C_{t-1}; GRU
+    #   linear_before_reset 0 ((r*h)@Rh^T + Rbh + Wbh) vs 1 (r*(h@Rh^T + Rbh) + Wbh);
+    #   optional clip applied to gate preactivation before activation; optional initial_h/c.
+    # - sequence_lens refused: ONNX T1 is int32 and Tract's importer only admits a
+    #   constant uniform length equal to seq_length, so partial sequences cannot reach
+    #   the probe faithfully. input_forget != 0 refused (ONNX REF ignores it).
+    def wm(sh):
+        return (rng.normal(size=sh) * 0.4).astype(F)
+
+    S, Bn, I, H = 5, 2, 3, 4
+    x = rng.normal(size=(S, Bn, I)).astype(F)
+    w1 = wm((1, H, I)); r1 = wm((1, H, H))
+    case("RNN", [x, w1, r1], 14, tag="forward default", outputs=2)
+    case("RNN", [x, w1, r1], 14, tag="reverse Y aligned", outputs=2, direction="reverse")
+    wb = wm((2, H, I)); rb = wm((2, H, H))
+    case("RNN", [x, wb, rb, np.zeros((2, 2 * H), F), None, np.full((2, Bn, H), 0.1, F)], 14, tag="bidirectional bias h0", outputs=2, direction="bidirectional")
+    case("RNN", [x, w1, r1], 14, tag="explicit hidden_size and clip", outputs=2, hidden_size=4, clip=0.5)
+
+    gw1 = wm((1, 3 * H, I)); gr1 = wm((1, 3 * H, H))
+    case("GRU", [x, gw1, gr1], 14, tag="forward default", outputs=2, hidden_size=4)
+    case("GRU", [x, gw1, gr1, None, None, np.full((1, Bn, H), -0.2, F)], 14, tag="linear_before_reset 1 with h0", outputs=2, linear_before_reset=1, hidden_size=4)
+    gb1 = rng.normal(size=(1, 6 * H)).astype(F) * 0.3
+    case("GRU", [x, gw1, gr1, gb1], 14, tag="lbr 0 bias split and clip", outputs=2, clip=0.8, linear_before_reset=0, hidden_size=4)
+    case("GRU", [x, np.tile(gw1, (2, 1, 1)), np.tile(gr1, (2, 1, 1)), np.tile(gb1, (2, 1))], 18, tag="bidirectional lbr 1 opset 18", outputs=2, direction="bidirectional", linear_before_reset=1, hidden_size=4)
+
+    lw1 = wm((1, 4 * H, I)); lr1 = wm((1, 4 * H, H))
+    case("LSTM", [x, lw1, lr1], 14, tag="forward default", outputs=3)
+    lb1 = rng.normal(size=(1, 8 * H)).astype(F) * 0.2
+    case("LSTM", [x, lw1, lr1, lb1, None, np.zeros((1, Bn, H), F), np.full((1, Bn, H), 0.2, F)], 14, tag="reverse B and initial h c", outputs=3, direction="reverse", hidden_size=4)
+    case("LSTM", [x, lw1, lr1, lb1], 14, tag="bias and clip", outputs=3, clip=0.9, hidden_size=4)
+    p1 = (rng.normal(size=(1, 3 * H)) * 0.15).astype(F)
+    case("LSTM", [x, lw1, lr1, lb1, None, None, None, p1], 14, tag="peephole P iof mapping", outputs=3, hidden_size=4)
+    case("LSTM", [x, np.tile(lw1, (2, 1, 1)), np.tile(lr1, (2, 1, 1)), np.tile(lb1, (2, 1))], 14, tag="bidirectional LSTM", outputs=3, direction="bidirectional", hidden_size=4)
+
+    no = lambda op, inputs, *a, **k: case(op, inputs, *a, refused=True, **k)
+    no("RNN", [x, w1, r1, None, np.full((Bn,), S, np.int32)], 14, tag="sequence_lens refused", outputs=2)
+    no("RNN", [np.transpose(x, (1, 0, 2)).copy(), w1, r1], 14, tag="layout 1 refused", outputs=2, layout=1)
+    no("RNN", [x, w1, r1], 14, tag="custom activations refused", outputs=2, activations=["Relu"])
+    no("RNN", [x, w1, r1], 22, tag="opset 22 refused", outputs=2)
+    no("GRU", [x, gw1, gr1], 14, tag="linear_before_reset 2 refused", outputs=2, linear_before_reset=2)
+    no("LSTM", [x, lw1, lr1], 14, tag="input_forget 1 refused", outputs=3, input_forget=1)
+    no("LSTM", [x, lw1, lr1], 14, tag="missing Y_c output refused", outputs=2)
+
+
 if __name__ == "__main__":
-    for part in (unary, several, reductions, shapes, refusals, carriers, normalizations, quantized, shapes_search, signal, attention):
+    for part in (unary, several, reductions, shapes, refusals, carriers, normalizations, quantized, shapes_search, signal, attention, recurrent):
         part()
     with open("fixtures/ops/single.json", "w") as f:
         json.dump({"ort": ort.__version__, "onnx": onnx.__version__, "cases": CASES}, f, separators=(",", ":"))
