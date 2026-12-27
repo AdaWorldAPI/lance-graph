@@ -1,0 +1,24 @@
+coverage:
+  status:
+    project:
+      default:
+        informational: true
+        flags:
+          - substrate
+    patch:
+      default:
+        informational: true
+        flags:
+          - substrate
+flags:
+  substrate:
+    carryforward: false
+    paths:
+      - crates/lance-graph-contract/
+      - crates/lance-graph-mask-risc/
+      - crates/lance-graph-quack/
+      - crates/lance-graph-dt64/
+      - crates/lance-graph-xlog/
+comment:
+  layout: "reach,diff,flags,files"
+  require_changes: true
