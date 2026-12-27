@@ -19,7 +19,7 @@ pub mod naive;
 
 use xlog_core::{RelId, ScalarType};
 use xlog_cube::{CubeExecutor, Report};
-use xlog_ir::ExecutionPlan;
+use xlog_ir::{ConstValue, ExecutionPlan};
 use xlog_logic::hypergraph::{
     evaluate_scc_fixpoint, AppearanceOrder, FixpointConfig, RefRelation, RefRelationStore, RefValue,
 };
@@ -251,6 +251,10 @@ enum BaseRows {
     /// width, and the program's facts when it states any, otherwise `None`
     /// (random rows per seed).
     Wide(usize, Option<Vec<Vec<u32>>>),
+    /// A relation with a float column: handed to the cube as typed rows
+    /// (`put_values`). Its column types, and the program's facts when it
+    /// states any, otherwise `None` (random rows per seed).
+    Typed(Vec<ScalarType>, Option<Vec<Vec<ConstValue>>>),
     /// Any other arity or type: the cube cannot hold it, so it never gets
     /// rows and refuses every rule that reads it. The naive oracle gets the
     /// stated integer facts (none stated is the empty relation), or the
@@ -259,6 +263,14 @@ enum BaseRows {
 }
 
 type BaseSpec = (String, BaseRows);
+
+/// The column types the compiler inferred, per predicate.
+type Types = [(String, Vec<ScalarType>)];
+
+/// The column types of one predicate.
+fn types_of<'a>(types: &'a Types, name: &str) -> Option<&'a Vec<ScalarType>> {
+    types.iter().find(|(n, _)| n == name).map(|(_, t)| t)
+}
 
 /// What the oracles evaluate for one program, built once from the AST.
 struct OracleProgram {
@@ -284,6 +296,9 @@ type SuppliedTruths = Vec<(String, bool)>;
 /// width.
 type SuppliedWide = Vec<(String, usize, Vec<Vec<u32>>)>;
 
+/// The relations handed to the cube as typed rows.
+type SuppliedTyped = Vec<(String, Vec<ScalarType>, Vec<Vec<ConstValue>>)>;
+
 fn first_line(s: &str) -> String {
     s.lines().next().unwrap_or("").to_string()
 }
@@ -308,8 +323,17 @@ pub fn reconcile(src: &str, seeds: &[u64]) -> ProgramRecord {
         .map(|(name, id)| (name.clone(), *id))
         .collect();
 
+    let types: Vec<(String, Vec<ScalarType>)> = c
+        .schemas()
+        .iter()
+        .map(|(name, s)| (name.clone(), s.columns.iter().map(|c| c.1).collect()))
+        .collect();
+
     // Admission run, as coverage.rs: base relations of arity 2 are empty.
     let mut ex = CubeExecutor::new();
+    for (name, types) in &types {
+        ex.declare(name, types);
+    }
     for (name, id) in c.rel_ids() {
         ex.register_relation(*id, name);
         let derived = plan
@@ -392,7 +416,7 @@ pub fn reconcile(src: &str, seeds: &[u64]) -> ProgramRecord {
 
     let ran: BTreeSet<String> = report.ran.iter().cloned().collect();
     if !ran.is_empty() {
-        let verdicts = oracle_stage(src, &plan, &rel_ids, seeds, &ran);
+        let verdicts = oracle_stage(src, &plan, &rel_ids, &types, seeds, &ran);
         for r in rules
             .iter_mut()
             .filter(|r| r.rung == Rung::LoweredUnverified)
@@ -441,7 +465,7 @@ pub fn reconcile(src: &str, seeds: &[u64]) -> ProgramRecord {
     }
 
     let heads: BTreeSet<String> = rules.iter().map(|r| r.head.clone()).collect();
-    let reference = reference_stage(src, &plan, seeds, &heads);
+    let reference = reference_stage(src, &plan, &types, seeds, &heads);
     for r in &mut rules {
         let (verdict, nonempty) = reference
             .get(&r.head)
@@ -471,6 +495,7 @@ pub fn reconcile(src: &str, seeds: &[u64]) -> ProgramRecord {
 fn reference_stage(
     src: &str,
     plan: &ExecutionPlan,
+    types: &Types,
     seeds: &[u64],
     heads: &BTreeSet<String>,
 ) -> BTreeMap<String, (Verdict, usize)> {
@@ -487,15 +512,17 @@ fn reference_stage(
         Ok(p) => p,
         Err(e) => return all(format!("ast parse failed: {}", first_line(&e.to_string()))),
     };
-    let base = base_relations(&program);
-    let op = oracle_program(&program);
-    let pool = value_pool(&program);
+    let mut base = base_relations(&program);
+    type_floats(&mut base, &program, types);
+    let mut op = oracle_program(&program);
+    round_literals(&mut op, types);
+    let (pool, floats) = (value_pool(&program), float_pool(&program));
 
     let mut merged: BTreeMap<String, (Verdict, usize)> = BTreeMap::new();
     let mut judged: BTreeMap<String, usize> = BTreeMap::new();
     let mut skipped: BTreeMap<String, String> = BTreeMap::new();
     for &seed in seeds {
-        let seeded = seed_relations(&base, &op, seed, &pool);
+        let seeded = seed_relations(&base, &op, seed, (&pool, &floats));
         let naive_rows = naive_for_seed(&op, &base, plan, seeded.naive.clone());
         let dfrog_rows = datafrog_for_seed(&op, &base, plan, seeded.naive);
         for head in heads {
@@ -547,6 +574,7 @@ fn oracle_stage(
     src: &str,
     plan: &ExecutionPlan,
     rel_ids: &[(String, RelId)],
+    types: &Types,
     seeds: &[u64],
     ran: &BTreeSet<String>,
 ) -> BTreeMap<String, Verdicts> {
@@ -566,7 +594,9 @@ fn oracle_stage(
         Err(e) => return all(format!("ast parse failed: {}", first_line(&e.to_string()))),
     };
     let mut base = base_relations(&program);
+    type_floats(&mut base, &program, types);
     let mut op = oracle_program(&program);
+    round_literals(&mut op, types);
     // The cube is never given these facts, so its answer over their relation
     // is no answer: the heads reading it are unavailable, not disagreements.
     let unheld = |name: &str| Err(format!("the cube holds no id for a fact of {name}"));
@@ -586,7 +616,7 @@ fn oracle_stage(
         }
     }
 
-    let pool = value_pool(&program);
+    let (pool, floats) = (value_pool(&program), float_pool(&program));
     let mut merged: BTreeMap<String, Verdicts> = BTreeMap::new();
     let mut counts: BTreeMap<String, Nonempty> = BTreeMap::new();
     // Per head: naive verdicts counted, and the last seed skipped because
@@ -613,8 +643,8 @@ fn oracle_stage(
         }
     };
     for &seed in seeds {
-        let seeded = seed_relations(&base, &op, seed, &pool);
-        let (ex, seed_report) = match run_cube(plan, rel_ids, &seeded) {
+        let seeded = seed_relations(&base, &op, seed, (&pool, &floats));
+        let (ex, seed_report) = match run_cube(plan, rel_ids, types, &seeded) {
             Ok(x) => x,
             Err(e) => {
                 for head in ran {
@@ -651,11 +681,14 @@ fn oracle_stage(
             if matches!(oracle.get(head), Some(Ok(r)) if !r.is_empty()) {
                 c.xref += 1;
             }
-            let cube = ex.relation(head).unwrap_or_default();
+            let cube = cube_rows(&ex, head, types);
             let judge = |rows: Option<&OracleRows>| match rows {
                 None => Verdict::Unavailable(format!("no AST rule for head {head}")),
                 Some(Err(why)) => Verdict::Unavailable(why.clone()),
-                Some(Ok(rows)) => verdict_of(seed, &cube, rows),
+                Some(Ok(rows)) => match &cube {
+                    Ok(cube) => verdict_of(seed, cube, rows),
+                    Err(why) => Verdict::Unavailable(why.clone()),
+                },
             };
             let naive = match naive_rows.get(head) {
                 Some(Err(why)) if is_bound(why) => {
@@ -697,13 +730,43 @@ fn is_bound(why: &str) -> bool {
     why.starts_with("naive oracle: more than")
 }
 
+/// The number the oracles know a value by.
+fn number(v: &ConstValue) -> Option<i128> {
+    Some(match v {
+        ConstValue::U32(v) => i128::from(*v),
+        ConstValue::U64(v) => i128::from(*v),
+        ConstValue::I32(v) => i128::from(*v),
+        ConstValue::I64(v) => i128::from(*v),
+        ConstValue::F32(v) => naive::float(f64::from(*v)),
+        ConstValue::F64(v) => naive::float(*v),
+        ConstValue::Bool(_) | ConstValue::Symbol(_) => return None,
+    })
+}
+
+fn numbers(rows: &[Vec<ConstValue>]) -> Option<Vec<Vec<i128>>> {
+    let row = |r: &Vec<ConstValue>| r.iter().map(number).collect();
+    rows.iter().map(row).collect()
+}
+
+fn is_float(t: &ScalarType) -> bool {
+    matches!(t, ScalarType::F32 | ScalarType::F64)
+}
+
+/// The cube's rows for a head as the oracles' numbers: values when a column
+/// holds floats, otherwise its ids.
+fn cube_rows(ex: &CubeExecutor, head: &str, types: &Types) -> Result<Vec<Vec<i128>>, String> {
+    if types_of(types, head).is_some_and(|t| t.iter().any(is_float)) {
+        let rows = ex.values(head).and_then(|rows| numbers(&rows));
+        return rows.ok_or_else(|| format!("the cube has no values for the floats of {head}"));
+    }
+    let rows = ex.relation(head).unwrap_or_default();
+    let row = |r: &Vec<u32>| r.iter().map(|&v| i128::from(v)).collect();
+    Ok(rows.iter().map(row).collect())
+}
+
 /// One seed, one head: the cube's rows against the oracle's.
-fn verdict_of(seed: u64, cube: &[Vec<u32>], oracle: &[Vec<i128>]) -> Verdict {
-    let cube: Vec<Vec<i128>> = cube
-        .iter()
-        .map(|row| row.iter().map(|&v| i128::from(v)).collect())
-        .collect();
-    match compare(&cube, oracle) {
+fn verdict_of(seed: u64, cube: &[Vec<i128>], oracle: &[Vec<i128>]) -> Verdict {
+    match compare(cube, oracle) {
         Compare::Agree => Verdict::Agree,
         Compare::Disagree {
             cube_only,
@@ -819,6 +882,198 @@ fn base_relations(program: &Program) -> Vec<BaseSpec> {
         out.push(((*name).to_string(), rows));
     }
     out
+}
+
+/// A constant term as a value of type `t`, when it is one exactly.
+fn constant(term: &Term, t: ScalarType) -> Option<ConstValue> {
+    Some(match (term, t) {
+        (Term::Integer(n), ScalarType::U32) => ConstValue::U32(u32::try_from(*n).ok()?),
+        (Term::Integer(n), ScalarType::U64) => {
+            ConstValue::U64(u32::try_from(*n).map(u64::from).ok()?)
+        }
+        (Term::Integer(n), ScalarType::F64) => constant(&Term::Float(*n as f64), t)?,
+        (Term::Integer(n), ScalarType::F32) => constant(&Term::Float(*n as f64), t)?,
+        (Term::Float(v), ScalarType::F64) => ConstValue::F64(*v),
+        (Term::Float(v), ScalarType::F32) if f64::from(*v as f32).to_bits() == v.to_bits() => {
+            ConstValue::F32(*v as f32)
+        }
+        _ => return None,
+    })
+}
+
+/// Every float constant of the program's bodies.
+fn float_literals(program: &Program) -> Vec<f64> {
+    let mut out = Vec::new();
+    let mut add = |t: &Term| {
+        if let Term::Float(v) = t {
+            out.push(*v);
+        }
+    };
+    for lit in program.rules.iter().flat_map(|r| &r.body) {
+        match lit {
+            BodyLiteral::Comparison(c) => {
+                add(&c.left);
+                add(&c.right);
+            }
+            other => {
+                if let Some(a) = other.atom() {
+                    a.terms.iter().for_each(&mut add);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Whether every float column of the program holds singles.
+fn singles_only(types: &Types) -> bool {
+    let mut floats = types
+        .iter()
+        .flat_map(|(_, t)| t)
+        .filter(|t| is_float(t))
+        .peekable();
+    floats.peek().is_some() && floats.all(|t| *t == ScalarType::F32)
+}
+
+/// In a program of singles every float literal is one: the nearest.
+fn round_literals(op: &mut OracleProgram, types: &Types) {
+    if !singles_only(types) {
+        return;
+    }
+    let round = |t: &mut Term| {
+        if let Term::Float(v) = t {
+            *v = f64::from(*v as f32);
+        }
+    };
+    for rule in op.by_head.values_mut().flatten() {
+        rule.head.terms.iter_mut().for_each(round);
+        for lit in &mut rule.body {
+            match lit {
+                BodyLiteral::Positive(a) | BodyLiteral::Negated(a) => {
+                    a.terms.iter_mut().for_each(round);
+                }
+                BodyLiteral::Comparison(c) => {
+                    round(&mut c.left);
+                    round(&mut c.right);
+                }
+                // The evaluator refuses these.
+                BodyLiteral::Epistemic(_) | BodyLiteral::IsExpr(_) | BodyLiteral::Univ(_) => {}
+            }
+        }
+    }
+}
+
+/// Give the base relations with a float column (beside numbers) typed rows.
+/// One whose facts are not values of its types stays out of both oracles by
+/// name. So does a program with singles and doubles and a literal no single
+/// is: which of the two the literal is follows from the column it meets, and
+/// the naive evaluator has no columns' types (see [`round_literals`]).
+fn type_floats(base: &mut [BaseSpec], program: &Program, all: &Types) {
+    let facts = facts_by_predicate(program);
+    let literals = float_literals(program);
+    for (name, rows) in base {
+        let Some(types) = types_of(all, name).filter(|t| t.iter().any(is_float)) else {
+            continue;
+        };
+        let held = |t: &ScalarType| is_float(t) || matches!(t, ScalarType::U32 | ScalarType::U64);
+        let rounded = types.contains(&ScalarType::F32)
+            && !singles_only(all)
+            && literals
+                .iter()
+                .any(|v| constant(&Term::Float(*v), ScalarType::F32).is_none());
+        let stated = facts.get(name.as_str()).map(|atoms| {
+            let row = |a: &&Atom| {
+                let cells = (a.terms.len() == types.len()).then(|| a.terms.iter().zip(types))?;
+                cells.map(|(term, &t)| constant(term, t)).collect()
+            };
+            atoms.iter().map(row).collect::<Option<Vec<Vec<_>>>>()
+        });
+        *rows = match stated {
+            Some(None) => BaseRows::Other(Err(format!("facts of {name} do not fit its types"))),
+            _ if rounded => BaseRows::Other(Err(format!(
+                "{name} holds f32 and a literal of the program is no f32"
+            ))),
+            _ if !types.iter().all(held) => BaseRows::Other(Err(format!(
+                "{name} holds floats beside a type the oracles do not read"
+            ))),
+            Some(Some(rows)) => BaseRows::Typed(types.clone(), Some(rows)),
+            None => BaseRows::Typed(types.clone(), None),
+        };
+    }
+}
+
+/// The floats random rows draw from: each literal with its neighbours in both
+/// widths, and
+/// the values at which orders differ.
+fn float_pool(program: &Program) -> Vec<f64> {
+    let mut pool: Vec<f64> = float_literals(program)
+        .into_iter()
+        .flat_map(|v| {
+            let single = v as f32;
+            let (above, below) = (single.next_up(), single.next_down());
+            let singles = [f64::from(above), f64::from(below)];
+            [[v, -v], [v.next_up(), v.next_down()], singles].concat()
+        })
+        .collect();
+    pool.extend([
+        -0.0,
+        0.0,
+        1.5,
+        -2.5,
+        f64::NAN,
+        -f64::NAN,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::MAX,
+        f64::from_bits(1),
+    ]);
+    pool.sort_by(f64::total_cmp);
+    pool.dedup_by_key(|v| v.to_bits());
+    pool
+}
+
+/// The rows of one typed base predicate for one seed: the program's facts when
+/// it states any; for [`DENSE_SEED`] one row per float of the pool, so every
+/// literal is met from both sides; for [`DENSE_SMALL_SEED`] the first four of
+/// them; otherwise 1..=12 random rows. A single is the pool's float rounded.
+fn rows_typed(
+    name: &str,
+    types: &[ScalarType],
+    facts: &Option<Vec<Vec<ConstValue>>>,
+    seed: u64,
+    (pool, floats): (&[u32], &[f64]),
+) -> Vec<Vec<ConstValue>> {
+    if let Some(facts) = facts {
+        return facts.clone();
+    }
+    let mut s = (seed ^ fnv1a64(name)).max(1);
+    let mut next = move || {
+        s ^= s << 13;
+        s ^= s >> 7;
+        s ^= s << 17;
+        s as usize
+    };
+    let dense = seed == DENSE_SEED || seed == DENSE_SMALL_SEED;
+    let rows = match seed {
+        DENSE_SEED => floats.len(),
+        DENSE_SMALL_SEED => floats.len().min(4),
+        _ => 1 + next() % 12,
+    };
+    let row = |i: usize| {
+        let cells = types.iter().enumerate().map(|(c, t)| {
+            // Dense: the columns run through the pool at different offsets.
+            let at = if dense { i + 7 * c } else { next() };
+            let (id, float) = (pool[at % pool.len()], floats[at % floats.len()]);
+            match t {
+                ScalarType::U64 => ConstValue::U64(u64::from(id)),
+                ScalarType::F32 => ConstValue::F32(float as f32),
+                ScalarType::F64 => ConstValue::F64(float),
+                _ => ConstValue::U32(id),
+            }
+        });
+        cells.collect()
+    };
+    (0..rows).map(row).collect()
 }
 
 fn facts_by_predicate(program: &Program) -> BTreeMap<&str, Vec<&Atom>> {
@@ -1109,7 +1364,7 @@ fn truth_for(name: &str, stated: Option<bool>, seed: u64) -> bool {
 /// binary `u32` facts of derived predicates, as a host would put them;
 /// `sets` is the same for one-column `u32` relations (`put_set`), `truths`
 /// for zero-column ones (`put_truth`), `wide` for those of more than two
-/// columns (`put_rows`).
+/// columns (`put_rows`), `typed` for those with a float column (`put_values`).
 struct Seeded {
     store: RefRelationStore,
     naive: BTreeMap<String, naive::Relation>,
@@ -1117,15 +1372,22 @@ struct Seeded {
     sets: SuppliedSets,
     truths: SuppliedTruths,
     wide: SuppliedWide,
+    typed: SuppliedTyped,
 }
 
-fn seed_relations(base: &[BaseSpec], op: &OracleProgram, seed: u64, pool: &[u32]) -> Seeded {
+fn seed_relations(
+    base: &[BaseSpec],
+    op: &OracleProgram,
+    seed: u64,
+    pools @ (pool, _): (&[u32], &[f64]),
+) -> Seeded {
     let mut store = RefRelationStore::new();
     let mut naive: BTreeMap<String, naive::Relation> = BTreeMap::new();
     let mut supplied = Vec::with_capacity(base.len());
     let mut sets: SuppliedSets = Vec::new();
     let mut truths: SuppliedTruths = Vec::new();
     let mut wide: SuppliedWide = Vec::new();
+    let mut typed: SuppliedTyped = Vec::new();
     for (name, rows) in base {
         match rows {
             BaseRows::Binary(facts) => {
@@ -1170,6 +1432,12 @@ fn seed_relations(base: &[BaseSpec], op: &OracleProgram, seed: u64, pool: &[u32]
                         .collect(),
                 );
                 wide.push((name.clone(), *k, rows));
+            }
+            BaseRows::Typed(types, facts) => {
+                let rows = rows_typed(name, types, facts, seed, pools);
+                let read = numbers(&rows).unwrap_or_default();
+                naive.insert(name.clone(), read.into_iter().collect());
+                typed.push((name.clone(), types.clone(), rows));
             }
             BaseRows::Other(Ok(rows)) => {
                 naive.insert(name.clone(), rows.iter().cloned().collect());
@@ -1217,6 +1485,7 @@ fn seed_relations(base: &[BaseSpec], op: &OracleProgram, seed: u64, pool: &[u32]
         sets,
         truths,
         wide,
+        typed,
     }
 }
 
@@ -1224,11 +1493,20 @@ fn seed_relations(base: &[BaseSpec], op: &OracleProgram, seed: u64, pool: &[u32]
 fn run_cube(
     plan: &ExecutionPlan,
     rel_ids: &[(String, RelId)],
+    types: &Types,
     seeded: &Seeded,
 ) -> Result<(CubeExecutor, Report), String> {
     let mut ex = CubeExecutor::new();
     for (name, id) in rel_ids {
         ex.register_relation(*id, name);
+    }
+    for (name, types) in types {
+        ex.declare(name, types);
+    }
+    for (name, types, rows) in &seeded.typed {
+        let rows: Vec<&[ConstValue]> = rows.iter().map(Vec::as_slice).collect();
+        ex.put_values(name, types, &rows)
+            .map_err(|e| e.to_string())?;
     }
     for (name, rows) in &seeded.supplied {
         ex.put_relation(name, rows);
@@ -1889,12 +2167,58 @@ mod tests {
         let nonempty = DEFAULT_SEEDS
             .iter()
             .filter(|&&seed| {
-                let seeded = seed_relations(&base, &op, seed, &POOL);
-                let (ex, report) = run_cube(&plan, &rel_ids, &seeded).expect("plan");
+                let seeded = seed_relations(&base, &op, seed, (&POOL, &[]));
+                let (ex, report) = run_cube(&plan, &rel_ids, &[], &seeded).expect("plan");
                 assert!(report.refused.is_empty(), "{report:?}");
                 !ex.relation("q").unwrap_or_default().is_empty()
             })
             .count();
         assert!(nonempty > 0, "no seed produced a row of q");
+    }
+
+    /// Rules over floats run on the cube and equal the naive evaluator on
+    /// every seed, with answers to compare.
+    #[test]
+    fn rules_over_floats_are_judged() {
+        for t in ["f64", "f32"] {
+            let src = format!(
+                "pred r(u32, {t}). pred s({t}).
+                 hot(I) :- r(I, V), V > 24.5.
+                 mid(I, V) :- r(I, V), V >= -0.0, V < 100.0.
+                 same(I) :- r(I, V), s(V).
+                 climb(V, W) :- r(I, V), r(I, W), V < W.
+                 exact(I) :- r(I, 24.5)."
+            );
+            let record = reconcile(&src, &DEFAULT_SEEDS);
+            assert_eq!(record.rules.len(), 5, "{record:?}");
+            for r in &record.rules {
+                assert_eq!(r.rung, Rung::OracleAgrees, "{t} {r:?}");
+                assert_eq!(r.oracle, "naive");
+            }
+        }
+    }
+
+    /// A literal takes the type of its column. In a program of singles that is
+    /// the nearest single, which the dense seed puts among the rows; beside a
+    /// double the program is not judged.
+    #[test]
+    fn a_literal_no_single_is() {
+        let src = "pred r(u32, f32). hot(I) :- r(I, V), V = 0.1.";
+        let record = reconcile(src, &DEFAULT_SEEDS);
+        assert_eq!(record.rules[0].rung, Rung::OracleAgrees, "{record:?}");
+        assert!(record.rules[0].nonempty_seeds > 0);
+        let src = "pred r(u32, f32). pred d(f64). hot(I) :- r(I, V), V > 0.1. c(X) :- d(X).";
+        let record = reconcile(src, &DEFAULT_SEEDS);
+        let hot = record.rules.iter().find(|r| r.head == "hot").unwrap();
+        assert_ne!(hot.rung, Rung::OracleAgrees);
+        assert!(hot.reason.contains("no f32"), "{hot:?}");
+    }
+
+    #[test]
+    fn stated_float_facts_are_the_rows() {
+        let src = "r(1, 2.5). r(2, 7.5). hot(I) :- r(I, V), V > 5.0.";
+        let record = reconcile(src, &DEFAULT_SEEDS);
+        assert_eq!(record.rules[0].rung, Rung::OracleAgrees, "{record:?}");
+        assert_eq!(record.rules[0].nonempty_seeds, DEFAULT_SEEDS.len());
     }
 }

@@ -144,7 +144,22 @@ no rule (empty head; rung `observed` or `compiled`). Columns: file, literal
 index, head, rung, host_loop, oracle, xlog_ref, nonempty_seeds, reason,
 datafrog, datafrog_reason, reference, reference_nonempty, reference_reason,
 route (empty, `set` or `reach`).
-The census is committed as `census-e6729c2.tsv` (2026-12-26). It was taken at XLOG
+The census is committed as `census-09158b3.tsv` (2026-12-27). It was taken at XLOG
+`09158b3` (xlog#39), which since the previous census keeps recursion over several binary relations
+on presence planes (#37) and compares typed columns (#38, #39). The probe now hands a base with a
+float column to the cube as typed rows (`put_values`): the program's facts, or rows drawn from the
+program's literals, their neighbours, both zeros, NaNs of both signs and the infinities. The naive
+evaluator reads floats by its own numbering of the IEEE 754 total order; it shares no code with
+XLOG's `arithmetic_eval`. Datafrog does not read floats, so these rules have one evaluator, not
+two. In a program whose float columns are all `f32`, the probe rounds literals to `f32`, as XLOG
+does.
+
+Against `census-e6729c2.tsv` (below, now in git history) 22 rows changed. The 16 rules over floats
+in `e2e_integration_tests.rs` were refused and now agree, non-empty on 2 to 8 seeds. The other six
+changed only a reason. Totals: 243 rules, 199 oracle-agrees, 36 refused, 5 refused-on-data, 3
+lowered-unverified, 0 oracle-disagrees.
+
+The previous census, `census-e6729c2.tsv` (2026-12-26). It was taken at XLOG
 `e6729c2` (xlog#32), which since the previous census runs negated atoms inside a body (#29),
 counts by up to two keys (#31), and lets a wide head leave out body variables (#32, over
 `Cube::materialize_kept_over`). Six rows changed against `census-01ccb42.tsv` (below, now in git
