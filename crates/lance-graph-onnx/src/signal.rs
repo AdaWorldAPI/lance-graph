@@ -465,4 +465,19 @@ mod tests {
         }
         assert!(maxd < 1e-5, "random window stft max diff {maxd}");
     }
+
+    #[test]
+    fn dft_zero_batch_returns_empty_without_panic() {
+        let (vals, dims) = dft_f32(&[], &[0, 8, 1], 1, None, false, false).unwrap();
+        assert!(vals.is_empty());
+        assert_eq!(dims, vec![0, 8, 2]);
+        let (vals_os, dims_os) = dft_f32(&[], &[0, 8, 1], 1, None, false, true).unwrap();
+        assert!(vals_os.is_empty());
+        assert_eq!(dims_os, vec![0, 5, 2]);
+        // Unbatched rank-2 lane still has exactly one lane (empty lane_shape product = 1).
+        let (one, dims_one) = dft_f32(&[1.0, 2.0, 3.0, 4.0], &[4, 1], 0, None, false, false).unwrap();
+        assert_eq!(dims_one, vec![4, 2]);
+        assert_eq!(one[0], 10.0);
+    }
+
 }

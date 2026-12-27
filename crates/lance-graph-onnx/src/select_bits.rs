@@ -254,4 +254,18 @@ mod tests {
                 .is_empty()
         );
     }
+
+    #[test]
+    fn top_k_signed_zero_tiebreaks_by_lower_index_even_with_total_cmp() {
+        let x = [-0.0f32, 0.0];
+        let r = top_k(&x, &[2], 0, 1, true, |a: f32, b: f32| a.total_cmp(&b)).unwrap();
+        assert_eq!(r.indices, vec![0]);
+        assert_eq!(r.values[0].to_bits(), (-0.0f32).to_bits());
+
+        let y = [0.0f32, -0.0];
+        let r2 = top_k(&y, &[2], 0, 1, true, |a: f32, b: f32| a.total_cmp(&b)).unwrap();
+        assert_eq!(r2.indices, vec![0]);
+        assert_eq!(r2.values[0].to_bits(), 0u32);
+    }
+
 }

@@ -589,4 +589,62 @@ mod tests {
         .unwrap();
         assert!((yc[0] - 7.0).abs() < 1e-5);
     }
+
+    #[test]
+    fn resize_pytorch_half_pixel_singleton_uses_origin() {
+        // ORT 1.32: [10,20,30,40,50] resized to length 1 with linear
+        // pytorch_half_pixel gives 10.0 both for scales=0.25 and sizes=[1].
+        let x = [10.0f32, 20.0, 30.0, 40.0, 50.0];
+        let (y, dims) = resize_f32(
+            &x,
+            &[5],
+            Some(&[0.25]),
+            None,
+            "linear",
+            "pytorch_half_pixel",
+            "round_prefer_floor",
+        )
+        .unwrap();
+        assert_eq!(dims, vec![1]);
+        assert_eq!(y, vec![10.0]);
+
+        let (y_sz, _) = resize_f32(
+            &x,
+            &[5],
+            None,
+            Some(&[1]),
+            "linear",
+            "pytorch_half_pixel",
+            "round_prefer_floor",
+        )
+        .unwrap();
+        assert_eq!(y_sz, vec![10.0]);
+
+        let (y_near, _) = resize_f32(
+            &x,
+            &[5],
+            Some(&[0.25]),
+            None,
+            "nearest",
+            "pytorch_half_pixel",
+            "round_prefer_floor",
+        )
+        .unwrap();
+        assert_eq!(y_near, vec![10.0]);
+
+        // Non-singleton output keeps the ordinary half-pixel formula.
+        let (y_two, _) = resize_f32(
+            &x,
+            &[5],
+            None,
+            Some(&[2]),
+            "linear",
+            "pytorch_half_pixel",
+            "round_prefer_floor",
+        )
+        .unwrap();
+        // c = (i + 0.5) / (2/5) - 0.5 -> i=0: 0.75 (10*0.25+20*0.75=17.5); i=1: 3.25 (40*0.75+50*0.25=42.5)
+        assert_eq!(y_two, vec![17.5, 42.5]);
+    }
+
 }
