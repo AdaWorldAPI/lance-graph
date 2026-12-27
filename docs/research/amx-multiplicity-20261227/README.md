@@ -39,15 +39,17 @@ Median of 31 rounds in us, first and third quartile in brackets, raw values in t
 
 | Case | AMX, 16 in one pass | Edge list, 16 in one pass | 16 single AMX runs, shared matrix | 16 private copies, without making them |
 | -- | -- | -- | -- | -- |
-| 10 %, no changes | 273 [243-299] | 919 [905-941] | 1,971 [1,702-2,198] | 3,495 [3,171-3,615] |
-| 10 %, 256 per world | 519 [481-556] | 1,101 [971-1,174] | 2,266 [2,202-2,363] | 3,686 [3,589-3,806] |
-| 10 %, 1,024 per world | 1,263 [1,139-1,340] | 1,439 [1,224-1,616] | 2,428 [2,363-2,546] | 3,648 [3,494-3,760] |
-| 10 %, 4,096 per world | 2,743 [2,595-2,927] | 1,428 [1,285-1,624] | 2,746 [2,228-2,866] | 3,312 [3,079-3,586] |
-| Real map, 16 states | 209 [165-230] | 101 [86-117] | 1,631 [1,586-2,189] | 2,978 [2,726-3,806] |
+| 10 %, no changes | 206 [194-249] | 654 [631-686] | 1,517 [1,483-1,606] | 2,618 [2,562-2,734] |
+| 10 %, 256 per world | 451 [337-509] | 911 [747-1,105] | 1,840 [1,644-2,229] | 3,420 [2,773-3,846] |
+| 10 %, 1,024 per world | 903 [870-934] | 844 [825-874] | 1,814 [1,770-1,896] | 2,817 [2,691-3,074] |
+| 10 %, 4,096 per world | 3,990 [3,733-4,432] | 2,220 [1,986-2,505] | 3,844 [3,642-4,215] | 4,410 [4,259-5,270] |
+| Real map, 16 states | 144 [141-179] | 74 [71-90] | 1,488 [1,454-1,574] | 2,445 [2,389-2,643] |
 
-One world alone, no batch: 153 us on AMX, 304 on the edge list and 381 on bit planes at 10 %; 120 and 23 us on the real map (AMX, edge list).
+One world alone, no batch: 117 us on AMX, 187 on the edge list and 274 on bit planes at 10 %; 96 and 20 us on the real map (AMX, edge list).
 
-- On the real map the edge list wins. Sharing the pass still pays there: 101 us for sixteen worlds against 349 us for sixteen runs.
+The whole level moves between runs by up to about 40 % on this shared machine, more than the quartiles inside one run show. An earlier run at `3d5a0aea` gave 273 and 919 us in the first row and 209 and 101 us on the real map. The ratios held. Compare within a row, not across runs.
+
+- On the real map the edge list wins. Sharing the pass still pays there: 74 us for sixteen worlds against 256 us for sixteen runs.
 - Sharing the matrix needs no AMX and no batch. Sharing the pass is a second, separate gain: 7 times without changes, 4 times at 256, 2 times at 1,024, none at 4,096 per world.
 
 ## Not covered

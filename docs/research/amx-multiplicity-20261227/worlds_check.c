@@ -5,12 +5,12 @@
 #include "worlds.c"
 static long cmp_n;
 static int wd[H+1];
-static void ce_h(void){int w=0;__int128 u=1;wd[0]=0;for(int h=0;h<H;h++){hope(ed64[h],ed64[h+1],&w,&u);wd[h+1]=w;}}
+static void ce_h(void){int w=0;__int128 u=1;wd[0]=0;for(int h=0;h<H;h++){hope(h,&w,&u);wd[h+1]=w;}}
 static void every(const char*n){reference();int np=0;for(int t=0;t<N;t++)for(int j=0;j<N;j++){int a=A[t][j];if(a>7)np=99;else{int b=a>3?3:a>1?2:1;if(b>np)np=b;}}
  cfg(16);c16(E,Eb);for(int h=1;h<=H;h++){ck16(n,h);cmp_n+=N*R;}
  cfg(1);clones();indep();for(int q=0;q<R;q++)for(int h=1;h<=H;h++){ck1("private copies",q,h);cmp_n+=N;}
  for(int q=0;q<R;q++){c1(St,q,1);for(int h=1;h<=H;h++){ck1("one world on the shared matrix",q,h);cmp_n+=N;}}
- _tile_release();ce_h();for(int h=1;h<=H;h++)for(int t=0;t<N;t++)for(int q=0;q<R;q++){if((wd[h]?ed64[h][t*16+q]:((int*)ed64[h])[t*16+q])!=ref[h][t][q])DIE("edge list wrong at hop %d\n",h);cmp_n++;}
+ _tile_release();ce_h();for(int h=1;h<=H;h++)for(int t=0;t<N;t++)for(int q=0;q<R;q++){if((wd[h]?ed64[h][t*16+q]:ed32[h][t*16+q])!=ref[h][t][q])DIE("edge list wrong at hop %d\n",h);cmp_n++;}
  for(int q=0;q<R;q++){for(int t=0;t<N;t++)x1[0][t]=ref[0][t][q];ce1(q);ckx("one world, edges",q);cmp_n+=N*H;int neg=0;for(int t=0;t<N;t++)neg|=ref[0][t][q]<0;
   if(np<=3&&!neg){memset(pl[0],0,W*8);for(int t=0;t<N;t++)pl[0][t/64]|=(u64)(ref[0][t][q]&1)<<(t&63);cp1(q,np);ckx("one world, planes",q);cmp_n+=N*H;}}
  i64 m=0;for(int t=0;t<N;t++)for(int q=0;q<R;q++)if(llabs(ref[H][t][q])>m)m=llabs(ref[H][t][q]);
@@ -59,16 +59,16 @@ static void boundary(i64(*f)(i64),const char*n){build(.1,4);mkedits(256,0);put(0
 static void load(const char*p,char kind){FILE*f=fopen(p,"r");if(!f)DIE("no %s\n",p);memset(A,0,sizeof A);nE=0;char c;int a,b,d,q;char ln[128];static int st[R];while(fgets(ln,128,f)){if(sscanf(ln,"A %d %d %d",&a,&b,&d)==3)A[a][b]=d;else if(sscanf(ln,"%c %d %d %d %d",&c,&q,&a,&b,&d)==5&&c==kind)add_e(a,b,d,1<<q);else if(sscanf(ln,"R %d %d",&q,&a)==2)st[q]=a;}fclose(f);
  // equal changes of several worlds become one entry with several world bits
  qsort(E,nE,sizeof(Ed),cmpe);int n=0;for(int e=0;e<nE;e++){int k=n;while(k>0&&E[k-1].i==E[e].i&&E[k-1].j==E[e].j){if(E[k-1].d==E[e].d){E[k-1].m|=E[e].m;k=-1;break;}k--;}if(k>=0)E[n++]=E[e];}nE=n;
- stage();edges();planes();index_e();rowbound();memset(D[0].d[0],0,N*16);memset(ed64[0],0,N*128);memset(ref[0],0,sizeof ref[0]);
- for(int q=0;q<R;q++){memset(D1[q][0].d[0],0,N);D1[q][0].d[0][st[q]]=1;D1[q][0].L=1;D1[q][0].ub=1;ref[0][st[q]][q]=1;D[0].d[0][(st[q]/4)*64+q*4+(st[q]&3)]=1;((int*)ed64[0])[st[q]*16+q]=1;}D[0].L=1;D[0].ub=1;
+ stage();edges();planes();index_e();rowbound();memset(D[0].d[0],0,N*16);memset(ed32[0],0,N*64);memset(ref[0],0,sizeof ref[0]);
+ for(int q=0;q<R;q++){memset(D1[q][0].d[0],0,N);D1[q][0].d[0][st[q]]=1;D1[q][0].L=1;D1[q][0].ub=1;ref[0][st[q]][q]=1;D[0].d[0][(st[q]/4)*64+q*4+(st[q]&3)]=1;ed32[0][st[q]*16+q]=1;}D[0].L=1;D[0].ub=1;
  int w=0;for(int q=0;q<R;q++)w+=nW[q];printf("real map: %u edges, %d changes over 16 worlds held as %d entries\n",ptr[N],w,nE);}
 static void init(void){if(syscall(SYS_arch_prctl,0x1023,18))DIE("no AMX\n");St=al(N*N);Cl=al((size_t)R*N*N);idx=al(N*N*4);wt=al(N*N);E=al(sizeof(Ed)*R*70000);for(int q=0;q<R;q++)Ew[q]=al(sizeof(Ed)*70000);
- for(int h=0;h<=H;h++){for(int l=0;l<ML;l++){D[h].d[l]=al(N*16);for(int q=0;q<R;q++)D1[q][h].d[l]=al(N);}ed64[h]=al(N*128);x1[h]=al(N*8);pl[h]=al(64*W*8);}}
+ for(int h=0;h<=H;h++){for(int l=0;l<ML;l++){D[h].d[l]=al(N*16);for(int q=0;q<R;q++)D1[q][h].d[l]=al(N);}ed64[h]=al(N*128);ed32[h]=al(N*64);x1[h]=al(N*8);pl[h]=al(64*W*8);}}
 #ifndef NOMAIN2
 int main(int c,char**v){init();setvbuf(stdout,0,_IOLBF,0);
  if(c>1){load(v[1],'E');every("sixteen successive accepted states");load(v[1],'S');every("each world withdraws one whole file");}
  else{refusals();
-  double oc[]={.01,.1,.5};int ms[]={0,1,64,1024};for(int o=0;o<3;o++){build(oc[o],4);for(int k=0;k<4;k++){mkedits(ms[k],0);put(0);char b[80];sprintf(b,"%.0f %% present, %d changes per world",100*oc[o],ms[k]);every(b);}}
+  double oc[]={.01,.1,.5};int ms[]={0,1,64,1024};for(int o=0;o<3;o++){build(oc[o],4);for(int k=0;k<4;k++){mkedits(ms[k],0);put(0);char b[80];snprintf(b,sizeof b,"%.0f %% present, %d changes per world",100*oc[o],ms[k]);every(b);}}
   build(.5,4);mkedits(64,0);put(1);every("signed start values");
   interact();sources();boundary(f_any,"any > 0 (reachability)");boundary(f_thr,"keep only counts from 300 on");boundary(f_min,"cap at 1000");
   for(int o=0;o<3;o++){build(oc[o],4);causes(oc[o]);}}

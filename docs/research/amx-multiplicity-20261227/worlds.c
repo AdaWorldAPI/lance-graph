@@ -37,7 +37,6 @@ static int acc[ML][16][16]__attribute__((aligned(64)));
 static inline V pk4(const V*b){return _mm512_ternarylogic_epi32(_mm512_or_si512(b[0],_mm512_slli_epi32(b[1],8)),_mm512_slli_epi32(b[2],16),_mm512_slli_epi32(b[3],24),0xFE);}
 typedef struct{u8*d[ML];int L;__int128 ub;}Dg;
 static inline int fit(__int128 ub){int l=need(ub);if(l>ML||ub>>62)DIE("refused: the counts need %d digits, %d are held, and the 64-bit reference ends at 2^62\n",l,ML);return l;}
-static double tcorr;
 // all sixteen columns
 static void hop16(const u8*S,const Dg*in,Dg*o,const Ed*ed,const int*eb){int L=in->L;o->ub=in->ub*maxabs;o->L=fit(o->ub);V any[ML]={{0}};const V h=_mm512_set1_epi32(128),m=_mm512_set1_epi32(255);
  for(int t=0;t<N;t+=16){const u8*a=S+(size_t)t*N;
@@ -58,13 +57,14 @@ static void hop1(const u8*S,const Dg*in,Dg*o,const Ed*ed,const int*eb){int L=in-
   V c=_mm512_setzero_si512();for(int l=0;l<o->L;l++){V x=l<L?_mm512_add_epi32(_mm512_load_si512(ac[l]),c):c;__m128i y=_mm512_cvtepi32_epi8(x);any[l]=_mm_or_si128(any[l],y);_mm_store_si128((void*)(o->d[l]+t),y);c=_mm512_srai_epi32(_mm512_add_epi32(x,h),8);}}
  while(o->L>1&&_mm_testz_si128(any[o->L-1],any[o->L-1]))o->L--;}
 // edge list, 16 worlds, 64-bit when the bound needs it
-static void hope(const i64*in,i64*o,int*wide,__int128*ub){__int128 u=*ub*maxabs;int wi=*wide,wo=u>>31!=0;
+static i64*ed64[H+1]; static int*ed32[H+1]; // counters per hop, 64 or 32 bit
+static void hope(int h,int*wide,__int128*ub){const i64*in=ed64[h];i64*o=ed64[h+1];const int*x=ed32[h];int*y=ed32[h+1];__int128 u=*ub*maxabs;int wi=*wide,wo=u>>31!=0;
  #define EDGES(LOADS) for(int t=0;t<N;t++){int e2=Eb2[t];(void)e2;LOADS}
  static int Eb2[N+1];{int e=0;for(int t=0;t<=N;t++){while(e<nE&&E[e].i<t)e++;Eb2[t]=e;}}
- if(!wo){const int*x=(const int*)in;int*y=(int*)o;for(int t=0;t<N;t++){V s=_mm512_setzero_si512();for(u32 e=ptr[t];e<ptr[t+1];e++)s=_mm512_add_epi32(s,_mm512_mullo_epi32(_mm512_load_si512(x+idx[e]*16),_mm512_set1_epi32(wt[e])));
+ if(!wo){for(int t=0;t<N;t++){V s=_mm512_setzero_si512();for(u32 e=ptr[t];e<ptr[t+1];e++)s=_mm512_add_epi32(s,_mm512_mullo_epi32(_mm512_load_si512(x+idx[e]*16),_mm512_set1_epi32(wt[e])));
    for(int e=Eb2[t];e<Eb2[t+1];e++)s=_mm512_mask_add_epi32(s,E[e].m,s,_mm512_mullo_epi32(_mm512_load_si512(x+E[e].j*16),_mm512_set1_epi32(E[e].d)));_mm512_store_si512(y+t*16,s);}}
  else for(int t=0;t<N;t++){V s=_mm512_setzero_si512(),z=s;
-   #define LD(j,a,b) V a,b;if(wi){a=_mm512_load_si512(in+(j)*16);b=_mm512_load_si512(in+(j)*16+8);}else{const __m256i*p=(const __m256i*)((const int*)in+(j)*16);a=_mm512_cvtepi32_epi64(_mm256_load_si256(p));b=_mm512_cvtepi32_epi64(_mm256_load_si256(p+1));}
+   #define LD(j,a,b) V a,b;if(wi){a=_mm512_load_si512(in+(j)*16);b=_mm512_load_si512(in+(j)*16+8);}else{const int*p=x+(j)*16;a=_mm512_cvtepi32_epi64(_mm256_load_si256((const void*)p));b=_mm512_cvtepi32_epi64(_mm256_load_si256((const void*)(p+8)));}
    for(u32 e=ptr[t];e<ptr[t+1];e++){LD(idx[e],a,b)V k=_mm512_set1_epi64(wt[e]);s=_mm512_add_epi64(s,_mm512_mullo_epi64(a,k));z=_mm512_add_epi64(z,_mm512_mullo_epi64(b,k));}
    for(int e=Eb2[t];e<Eb2[t+1];e++){LD(E[e].j,a,b)V k=_mm512_set1_epi64(E[e].d);s=_mm512_mask_add_epi64(s,E[e].m&255,s,_mm512_mullo_epi64(a,k));z=_mm512_mask_add_epi64(z,E[e].m>>8,z,_mm512_mullo_epi64(b,k));}
    _mm512_store_si512(o+t*16,s);_mm512_store_si512(o+t*16+8,z);}
@@ -109,14 +109,14 @@ static void own(int q){for(int t=0;t<N;t++)for(int j=0;j<N;j++)Pm[t][j]=A[t][j];
 static void reference(void){static i64 x[N],y[N];for(int q=0;q<R;q++){(make?make:own)(q);for(int t=0;t<N;t++)x[t]=ref[0][t][q];
  for(int h=1;h<=H;h++){for(int t=0;t<N;t++){i64 s=0;for(int j=0;j<N;j++)if(Pm[t][j]){i64 p;if(__builtin_mul_overflow((i64)Pm[t][j],x[j],&p)||__builtin_add_overflow(s,p,&s))DIE("reference overflow\n");}y[t]=post?post(s):s;}
   memcpy(x,y,sizeof x);for(int t=0;t<N;t++)ref[h][t][q]=y[t];}}}
-static Dg D[H+1],D1[R][H+1]; static i64*ed64[H+1],*x1[H+1]; static u64*pl[H+1];
-static void put(int sg){for(int t=0;t<N;t++)for(int q=0;q<R;q++){int v=sg?(int)(rnd()%3)-1:q?ref[0][t][0]:rnd()&1;ref[0][t][q]=v;D[0].d[0][(t/4)*64+q*4+(t&3)]=v;D1[q][0].d[0][t]=v;((int*)ed64[0])[t*16+q]=v;}
+static Dg D[H+1],D1[R][H+1]; static i64*x1[H+1]; static u64*pl[H+1];
+static void put(int sg){for(int t=0;t<N;t++)for(int q=0;q<R;q++){int v=sg?(int)(rnd()%3)-1:q?ref[0][t][0]:rnd()&1;ref[0][t][q]=v;D[0].d[0][(t/4)*64+q*4+(t&3)]=v;D1[q][0].d[0][t]=v;ed32[0][t*16+q]=v;}
  memset(pl[0],0,W*8);for(int t=0;t<N;t++){x1[0][t]=ref[0][t][0];if(!sg)pl[0][t/64]|=(u64)ref[0][t][0]<<(t&63);}D[0].L=1;D[0].ub=1;for(int q=0;q<R;q++){D1[q][0].L=1;D1[q][0].ub=1;}}
 static void ck16(const char*n,int h){for(int t=0;t<N;t++)for(int q=0;q<R;q++){i64 v=0;for(int l=D[h].L-1;l>=0;l--)v=v*256+(int8_t)D[h].d[l][(t/4)*64+q*4+(t&3)];if(v!=ref[h][t][q])DIE("%s wrong at hop %d\n",n,h);}}
 static void ck1(const char*n,int q,int h){for(int t=0;t<N;t++){i64 v=0;for(int l=D1[q][h].L-1;l>=0;l--)v=v*256+(int8_t)D1[q][h].d[l][t];if(v!=ref[h][t][q])DIE("%s wrong at hop %d\n",n,h);}}
 static void c16(const Ed*e,const int*b){for(int h=0;h<H;h++)hop16(St,&D[h],&D[h+1],e,b);}
 static void c1(const u8*S,int q,int e){for(int h=0;h<H;h++)hop1(S,&D1[q][h],&D1[q][h+1],e?Ew[q]:0,e?Ebw[q]:0);}
-static int ew;static void ce(void){int w=0;__int128 u=1;for(int h=0;h<H;h++)hope(ed64[h],ed64[h+1],&w,&u);ew=w;}
+static int ew;static void ce(void){int w=0;__int128 u=1;for(int h=0;h<H;h++)hope(h,&w,&u);ew=w;}
 static void ce1(int q){for(int h=0;h<H;h++)hope1(x1[h],x1[h+1],Ew[q],nW[q]);}
 static int pb[H+1];static void cp1(int q,int np){pb[0]=1;for(int h=0;h<H;h++)pb[h+1]=hopp(pl[h],pb[h],pl[h+1],x1[h],x1[h+1],Ew[q],nW[q],np);}
 static void ckx(const char*n,int q){for(int h=1;h<=H;h++)for(int t=0;t<N;t++)if(x1[h][t]!=ref[h][t][q])DIE("%s wrong at hop %d\n",n,h);}
@@ -128,11 +128,11 @@ static void point(double occ,int mult,int m,int same,int reps){mkedits(m,same);p
  cfg(1);for(int r=0;r<3;r++)T(b[1],clones());for(int r=0;r<reps;r++)T(b[2],indep());for(int q=0;q<R;q++)for(int h=1;h<=H;h++)ck1("private copies",q,h);
  for(int q=0;q<R;q+=5){for(int r=0;r<reps;r++)T(b[3],c1(St,q,1));for(int h=1;h<=H;h++)ck1("one world",q,h);}
  _tile_release();
- for(int r=0;r<reps;r++)T(b[4],ce());for(int t=0;t<N;t++)for(int q=0;q<R;q++)if((ew?ed64[H][t*16+q]:((int*)ed64[H])[t*16+q])!=ref[H][t][q])DIE("edges wrong\n");
+ for(int r=0;r<reps;r++)T(b[4],ce());for(int t=0;t<N;t++)for(int q=0;q<R;q++)if((ew?ed64[H][t*16+q]:ed32[H][t*16+q])!=ref[H][t][q])DIE("edges wrong\n");
  for(int q=0;q<R;q+=5){for(int r=0;r<reps;r++)T(b[5],ce1(q));ckx("one world, edges",q);for(int r=0;r<reps;r++)T(b[6],cp1(q,np));ckx("one world, planes",q);}
  printf("%5.0f%% x1-%d %7d%s | %8.1f %8.1f (+%6.1f) | %8.1f || %7.1f %8.1f %8.1f\n",100*occ,mult,m,same?"s":" ",b[0]/1e3,b[2]/1e3,b[1]/1e3,b[4]/1e3,b[3]/1e3,b[6]/1e3,b[5]/1e3);fflush(stdout);}
 // worlds as subsets of M edits: columns hold causes, not worlds
-static void causes(double occ){enum{M=16};nE=0;while(nE<M){int i=rnd()%N,j=rnd()%N;if(!A[i][j])continue;E[nE++]=(Ed){i,j,-1,0xFFFF};}index_e();rowbound();
+static void causes(double occ){enum{M=16};nE=0;while(nE<M){int i=rnd()%N,j=rnd()%N;int seen=0;for(int e=0;e<nE;e++)seen|=E[e].i==i&&E[e].j==j;if(!A[i][j]||seen)continue;E[nE++]=(Ed){i,j,-1,0xFFFF};}index_e();rowbound();
  static i64 base[H+1][N],up[H+1][N],K[H][M][M];i64 tot=0;put(0);
  double t0=now();cfg(16);// column e holds row e_i; hop k gives A^k e_i, read at e'_j
  Dg*d=D;memset(d[0].d[0],0,N*16);for(int e=0;e<M;e++)d[0].d[0][(E[e].i/4)*64+e*4+(E[e].i&3)]=1;
@@ -150,7 +150,7 @@ static void causes(double occ){enum{M=16};nE=0;while(nE<M){int i=rnd()%N,j=rnd()
  printf("%3.0f%% occupied: preparation %.1f us, then %.2f us per world for one total; 16-world chain %.1f us; %d of %d checked worlds wrong\n",100*occ,prep/1e3,ev/1e3,full/1e3,bad,n);}
 #ifndef NOMAIN
 int main(void){if(syscall(SYS_arch_prctl,0x1023,18))DIE("no AMX\n");St=al(N*N);Cl=al((size_t)R*N*N);idx=al(N*N*4);wt=al(N*N);E=al(sizeof(Ed)*R*70000);for(int q=0;q<R;q++)Ew[q]=al(sizeof(Ed)*70000);
- for(int h=0;h<=H;h++){for(int l=0;l<ML;l++){D[h].d[l]=al(N*16);for(int q=0;q<R;q++)D1[q][h].d[l]=al(N);}ed64[h]=al(N*128);x1[h]=al(N*8);pl[h]=al(64*W*8);}
+ for(int h=0;h<=H;h++){for(int l=0;l<ML;l++){D[h].d[l]=al(N*16);for(int q=0;q<R;q++)D1[q][h].d[l]=al(N);}ed64[h]=al(N*128);ed32[h]=al(N*64);x1[h]=al(N*8);pl[h]=al(64*W*8);}
  printf("1,024 ids, 4 hops, us. Sixteen worlds: shared AMX+corrections | private copies AMX (+making them) | shared edge list+corrections || one world alone: AMX, planes, edge list\noccup mult  edits/world ('s': the same edits in every world)\n");
  double oc[]={.01,.1,.5};int ms[]={0,1,16,64,256,1024,4096,16384};
  for(int mu=4;mu;mu=mu==4?1:0)for(int o=0;o<3;o++){build(oc[o],mu);int nz=ptr[N];for(int i=0;i<8;i++)if(ms[i]<nz/3)point(oc[o],mu,ms[i],0,20);if(256<nz/3)point(oc[o],mu,256,1,20);}

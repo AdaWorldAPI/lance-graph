@@ -24,7 +24,7 @@ static void cfg(void){u8 c[64]__attribute__((aligned(64)))={1};for(int i=0;i<8;i
 static void st_bytes(void){for(int t=0;t<N;t++)for(int w=0;w<N/64;w++)_mm512_store_si512(Ab+(size_t)(t&~15)*N+w*1024+(t&15)*64,_mm512_maskz_set1_epi8(Ar[t*W+w],1));}
 static void st_bf(void){for(int t=0;t<N;t++)for(int w=0;w<N/32;w++)_mm512_store_si512(Af+(size_t)(t&~15)*N+w*512+(t&15)*32,_mm512_maskz_set1_epi16(((u32*)(Ar+t*W))[w],0x3F80));}
 static void st_csr(void){u32 e=0;for(int t=0;t<N;t++){ptr[t]=e;for(int w=0;w<W;w++){u64 b=Ar[t*W+w];while(b){idx[e++]=w*64+__builtin_ctzll(b);b&=b-1;}}}ptr[N]=e;}
-static void st_col(void){memset(Ac,0,N*W*8);for(int t=0;t<N;t++)for(int w=0;w<W;w++){u64 b=Ar[t*W+w];while(b){int j=w*64+__builtin_ctzll(b);Ac[j*W+t/64]|=1ull<<(t&63);b&=b-1;}}}
+static void st_col(void){memset(Ac,0,(size_t)N*W*8);for(int t=0;t<N;t++)for(int w=0;w<W;w++){u64 b=Ar[t*W+w];while(b){int j=w*64+__builtin_ctzll(b);Ac[j*W+t/64]|=1ull<<(t&63);b&=b-1;}}}
 static int digits(__uint128_t ub){int l=0;while(ub){l++;ub>>=8;}return l?l:1;}
 // ---- AMX INT8 on byte digits; `mode` 0 positional, 1 residues
 typedef struct{u8*d[ML];u8 nz[ML][512];int L;__uint128_t ub;}Dig;
@@ -116,7 +116,7 @@ static int hop_sg(u8*const*in,int L,u8*const*o){int Lo=L+2;const V h=_mm512_set1
 typedef struct{u32*a;u64*b;int wide;__uint128_t ub;}Ct;
 static void hop_csr(const Ct*in,Ct*o){o->ub=in->ub*maxrow;o->wide=o->ub>>32!=0;
  if(!o->wide)for(int t=0;t<N;t++){V s=_mm512_setzero_si512();for(u32 e=ptr[t];e<ptr[t+1];e++)s=_mm512_add_epi32(s,_mm512_load_si512(in->a+idx[e]*16));_mm512_store_si512(o->a+t*16,s);}
- else if(!in->wide)for(int t=0;t<N;t++){V s=_mm512_setzero_si512(),z=s;for(u32 e=ptr[t];e<ptr[t+1];e++){const __m256i*x=(const __m256i*)(in->a+idx[e]*16);s=_mm512_add_epi64(s,_mm512_cvtepu32_epi64(_mm256_load_si256(x)));z=_mm512_add_epi64(z,_mm512_cvtepu32_epi64(_mm256_load_si256(x+1)));}_mm512_store_si512(o->b+t*16,s);_mm512_store_si512(o->b+t*16+8,z);}
+ else if(!in->wide)for(int t=0;t<N;t++){V s=_mm512_setzero_si512(),z=s;for(u32 e=ptr[t];e<ptr[t+1];e++){const u32*x=in->a+idx[e]*16;s=_mm512_add_epi64(s,_mm512_cvtepu32_epi64(_mm256_load_si256((const void*)x)));z=_mm512_add_epi64(z,_mm512_cvtepu32_epi64(_mm256_load_si256((const void*)(x+8))));}_mm512_store_si512(o->b+t*16,s);_mm512_store_si512(o->b+t*16+8,z);}
  else for(int t=0;t<N;t++){V s=_mm512_setzero_si512(),z=s;for(u32 e=ptr[t];e<ptr[t+1];e++){const u64*x=in->b+idx[e]*16;s=_mm512_add_epi64(s,_mm512_load_si512(x));z=_mm512_add_epi64(z,_mm512_load_si512(x+8));}_mm512_store_si512(o->b+t*16,s);_mm512_store_si512(o->b+t*16+8,z);}}
 // ---- one query, one vector of counters, presence bits as add masks
 static void hop_mask1(const u64*c,u64*o,int wide){
