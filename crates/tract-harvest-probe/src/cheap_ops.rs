@@ -4,6 +4,7 @@
 
 use std::ops::RangeInclusive;
 
+use lance_graph_onnx::attention as at;
 use lance_graph_onnx::elementwise::{self as el, ReduceFn, UnaryFn};
 use lance_graph_onnx::nn;
 use lance_graph_onnx::quant;
@@ -3874,5 +3875,342 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
         do_stft,
         SIG_NUMERIC,
     );
+    // ── attention operators (step 5) ─────────────────────────────────────────────
+
+    const ATT_NUMERIC: Numeric = Numeric::Bounded(
+    "f64 dot products via nn::matmul_f32 and bounded softmax narrowed once to f32, f64 RoPE products; within 4 ULP or 1.2e-7 of oracle",
+);
+
+    fn known_dim(d: &Dim) -> Option<usize> {
+        match d {
+            Dim::Known(v) => Some(*v),
+            Dim::Symbol(_) => None,
+        }
+    }
+
+    fn guard_rope(v: &NodeView) -> K3 {
+        let n = v.node;
+        if n.outputs.iter().skip(1).any(|o| !o.is_empty())
+            || !has_input(n, 0)
+            || !has_input(n, 1)
+            || !has_input(n, 2)
+        {
+            return K3::False;
+        }
+        if !matches!(int_attr(n, "interleaved", 0), 0 | 1) {
+            return K3::False;
+        }
+        let rd = int_attr(n, "rotary_embedding_dim", 0);
+        if rd < 0 || !(rd as usize).is_multiple_of(2) {
+            return K3::False;
+        }
+        let nh_attr = int_attr(n, "num_heads", 0);
+        if n.attr("num_heads").is_some() && nh_attr < 0 {
+            return K3::False;
+        }
+        for i in [0usize, 1, 2] {
+            match arg_dtype(v, i) {
+                Some(DType::F32) => {}
+                Some(_) => return K3::False,
+                None => return K3::Unknown,
+            }
+        }
+        if has_input(n, 3) {
+            match arg_dtype(v, 3) {
+                Some(DType::I64) => {}
+                Some(_) => return K3::False,
+                None => return K3::Unknown,
+            }
+            match arg_shape(v, 3) {
+                Some(sh) if sh.len() == 2 => {}
+                Some(_) => return K3::False,
+                None => return K3::Unknown,
+            }
+        }
+        let Some(xs) = arg_shape(v, 0) else {
+            return K3::Unknown;
+        };
+        let d = if xs.len() == 3 {
+            if nh_attr <= 0 {
+                return K3::False;
+            }
+            match known_dim(&xs[2]) {
+                Some(hid) => {
+                    if hid == 0 || !hid.is_multiple_of(nh_attr as usize) {
+                        return K3::False;
+                    }
+                    hid / nh_attr as usize
+                }
+                None => return K3::Unknown,
+            }
+        } else if xs.len() == 4 {
+            if nh_attr != 0 && matches!(known_dim(&xs[1]), Some(h) if h as i64 != nh_attr) {
+                return K3::False;
+            }
+            match known_dim(&xs[3]) {
+                Some(d) if d > 0 => d,
+                Some(_) => return K3::False,
+                None => return K3::Unknown,
+            }
+        } else {
+            return K3::False;
+        };
+        let rot = (if rd == 0 { d as i64 } else { rd }) as usize;
+        if rot == 0 || rot > d {
+            return K3::False;
+        }
+        let half = rot / 2;
+        let Some(cs) = arg_shape(v, 1) else {
+            return K3::Unknown;
+        };
+        let expected_rank = if has_input(n, 3) { 2 } else { 3 };
+        if cs.len() != expected_rank {
+            return K3::False;
+        }
+        match known_dim(&cs[expected_rank - 1]) {
+            Some(hh) if hh == half => K3::True,
+            Some(_) => K3::False,
+            None => K3::Unknown,
+        }
+    }
+
+    fn do_rope(a: &[&Value], n: &SourceNode) -> Out {
+        let xv = f32_arg(a, 0, n)?;
+        let cv = f32_arg(a, 1, n)?;
+        let sv = f32_arg(a, 2, n)?;
+        let pos = if has_input(n, 3) {
+            arg(a, 3, n)?.i64s()
+        } else {
+            None
+        };
+        let flat: Vec<f32> = xv.iter().copied().collect();
+        let cf: Vec<f32> = cv.iter().copied().collect();
+        let sf: Vec<f32> = sv.iter().copied().collect();
+        let nh = if n.attr("num_heads").is_some() {
+            Some(int_attr(n, "num_heads", 0))
+        } else {
+            None
+        };
+        let (out, od) = norm_res(
+            n,
+            at::rope_f32(
+                &flat,
+                xv.shape(),
+                &cf,
+                &sf,
+                pos.as_deref(),
+                int_attr(n, "interleaved", 0) != 0,
+                int_attr(n, "rotary_embedding_dim", 0).max(0) as usize,
+                nh,
+            ),
+        )?;
+        let y =
+            ArrayD::from_shape_vec(IxDyn(&od), out).map_err(|_| runtime(n, "rope output shape"))?;
+        Ok(vec![Value::F32(y)])
+    }
+
+    fn guard_attention(v: &NodeView) -> K3 {
+        let n = v.node;
+        if n.outputs.iter().skip(1).any(|o| !o.is_empty())
+            || !has_input(n, 0)
+            || !has_input(n, 1)
+            || !has_input(n, 2)
+            || has_input(n, 4)
+            || has_input(n, 5)
+        {
+            return K3::False;
+        }
+        if !matches!(int_attr(n, "is_causal", 0), 0 | 1)
+            || float(n, "softcap").unwrap_or(0.0) != 0.0
+        {
+            return K3::False;
+        }
+        for i in [0usize, 1, 2] {
+            match arg_dtype(v, i) {
+                Some(DType::F32) => {}
+                Some(_) => return K3::False,
+                None => return K3::Unknown,
+            }
+        }
+        if has_input(n, 3) {
+            match arg_dtype(v, 3) {
+                Some(DType::F32 | DType::Bool) => {}
+                Some(_) => return K3::False,
+                None => return K3::Unknown,
+            }
+            match arg_shape(v, 3) {
+                Some(sh) if !sh.is_empty() && sh.len() <= 4 => {}
+                Some(_) => return K3::False,
+                None => return K3::Unknown,
+            }
+        }
+        let (Some(qs), Some(ks), Some(vs)) = (arg_shape(v, 0), arg_shape(v, 1), arg_shape(v, 2))
+        else {
+            return K3::Unknown;
+        };
+        if qs.len() != ks.len() || qs.len() != vs.len() || (qs.len() != 3 && qs.len() != 4) {
+            return K3::False;
+        }
+        let qnh_a = int_attr(n, "q_num_heads", 0);
+        let knh_a = int_attr(n, "kv_num_heads", 0);
+        if qnh_a < 0 || knh_a < 0 {
+            return K3::False;
+        }
+        let (hq, dk, dq, hkv) = if qs.len() == 3 {
+            if qnh_a <= 0 || knh_a <= 0 {
+                return K3::False;
+            }
+            match (known_dim(&qs[2]), known_dim(&ks[2]), known_dim(&vs[2])) {
+                (Some(qh), Some(kh), Some(vh)) => {
+                    if qh == 0
+                        || kh == 0
+                        || !qh.is_multiple_of(qnh_a as usize)
+                        || !kh.is_multiple_of(knh_a as usize)
+                        || !vh.is_multiple_of(knh_a as usize)
+                    {
+                        return K3::False;
+                    }
+                    (
+                        qh / qnh_a as usize,
+                        kh / knh_a as usize,
+                        qh / qnh_a as usize,
+                        knh_a as usize,
+                    )
+                }
+                _ => return K3::Unknown,
+            }
+        } else {
+            if qnh_a != 0 && matches!(known_dim(&qs[1]), Some(h) if h as i64 != qnh_a) {
+                return K3::False;
+            }
+            if knh_a != 0 && matches!(known_dim(&ks[1]), Some(h) if h as i64 != knh_a) {
+                return K3::False;
+            }
+            match (
+                known_dim(&qs[1]),
+                known_dim(&ks[1]),
+                known_dim(&ks[3]),
+                known_dim(&qs[3]),
+            ) {
+                (Some(hq), Some(hkv), Some(dk), Some(dq)) => {
+                    if hkv == 0 {
+                        return K3::False;
+                    }
+                    (hq, dk, dq, hkv)
+                }
+                _ => return K3::Unknown,
+            }
+        };
+        if dk != dq || !hq.is_multiple_of(hkv) {
+            return K3::False;
+        }
+        K3::True
+    }
+
+    type OwnedMask = (Vec<usize>, Option<Vec<f32>>, Option<Vec<bool>>);
+
+    fn do_attention(a: &[&Value], n: &SourceNode) -> Out {
+        let q = f32_arg(a, 0, n)?;
+        let k = f32_arg(a, 1, n)?;
+        let v = f32_arg(a, 2, n)?;
+        let mask_owned: Option<OwnedMask> = if has_input(n, 3) {
+            let mv = arg(a, 3, n)?;
+            let sh = mv.shape();
+            match mv {
+                Value::F32(ma) => Some((sh, Some(ma.iter().copied().collect()), None)),
+                Value::Bool { .. } => {
+                    let ba = unpack_bools(mv).ok_or_else(|| runtime(n, "bad bool mask"))?;
+                    Some((sh, None, Some(ba.iter().copied().collect())))
+                }
+                _ => return Err(runtime(n, "unsupported mask dtype")),
+            }
+        } else {
+            None
+        };
+        let mask = mask_owned.as_ref().and_then(|(sh, mf, mb)| {
+            mf.as_ref()
+                .map(|f| at::AttnMask {
+                    data: at::MaskData::Float(f.as_slice()),
+                    shape: sh.as_slice(),
+                })
+                .or_else(|| {
+                    mb.as_ref().map(|b| at::AttnMask {
+                        data: at::MaskData::Bool(b.as_slice()),
+                        shape: sh.as_slice(),
+                    })
+                })
+        });
+        let qnh = if n.attr("q_num_heads").is_some() {
+            Some(int_attr(n, "q_num_heads", 0))
+        } else {
+            None
+        };
+        let knh = if n.attr("kv_num_heads").is_some() {
+            Some(int_attr(n, "kv_num_heads", 0))
+        } else {
+            None
+        };
+        let qf: Vec<f32> = q.iter().copied().collect();
+        let kf: Vec<f32> = k.iter().copied().collect();
+        let vf: Vec<f32> = v.iter().copied().collect();
+        let (out, od) = norm_res(
+            n,
+            at::attention_f32(
+                &qf,
+                q.shape(),
+                &kf,
+                k.shape(),
+                &vf,
+                v.shape(),
+                qnh,
+                knh,
+                float(n, "scale"),
+                int_attr(n, "is_causal", 0) != 0,
+                mask,
+            ),
+        )?;
+        let y = ArrayD::from_shape_vec(IxDyn(&od), out)
+            .map_err(|_| runtime(n, "attention output shape"))?;
+        Ok(vec![Value::F32(y)])
+    }
+
+    add(
+        "attention::rope_f32, half or interleaved pairs, f64 products narrowed once",
+        "RotaryEmbedding",
+        0,
+        &[F32],
+        const {
+            &[
+                free("num_heads"),
+                free("rotary_embedding_dim"),
+                free("interleaved"),
+            ]
+        },
+        23..=23,
+        g!(guard_rope),
+        do_rope,
+        ATT_NUMERIC,
+    );
+    add(
+        "attention::attention_f32, nn::matmul_f32 and bounded softmax, mask additive or bool keep",
+        "Attention",
+        0,
+        &[F32],
+        const {
+            &[
+                free("is_causal"),
+                free("scale"),
+                free("q_num_heads"),
+                free("kv_num_heads"),
+                free("softcap"),
+                only("qk_matmul_output_mode", 0, 0),
+            ]
+        },
+        23..=23,
+        g!(guard_attention),
+        do_attention,
+        ATT_NUMERIC,
+    );
+
     all
 }

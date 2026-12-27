@@ -603,8 +603,75 @@ def signal():
     no("STFT", [s_sig, np.array(8, I)], 19, tag="stft opset 19 refused", consts=(1,))
 
 
+def attention():
+    # Step 5: appended after signal so earlier RNG draws and cases stay put.
+    # Official opset-23 text edge cases covered:
+    # - RoPE: 4-D [B,H,S,D] vs 3-D [B,S,hidden] (num_heads required and dividing hidden),
+    #   full vs partial even rotary_embedding_dim (coords >= rot unchanged), half-split
+    #   (interleaved=0, pairs k, k+half) vs interleaved=1 (pairs 2k, 2k+1), 2-D cache with
+    #   2-D int64 position_ids vs 3-D [B,S,rot/2] cache without position_ids.
+    #   Refused: interleaved outside {0,1}, missing num_heads on 3-D, odd rot dim, opset != 23.
+    # - Attention: 4-D MHA, is_causal=1 with no KV cache (key j <= query i, offset 0),
+    #   explicit scale, additive f32 mask and boolean keep mask (True = attend), cross
+    #   attention Sq != Skv, GQA Hq % Hkv == 0, 3-D packed [B,S,H*D] with explicit head attrs.
+    #   Refused: softcap != 0, qk_matmul_output_mode != 0, softmax_precision attr (unlisted),
+    #   present_key/present_value outputs requested, past_key/past_value supplied.
+    def c3(b, s, half):
+        t = rng.uniform(-2.0, 2.0, (b, s, half)).astype(F)
+        return np.cos(t).astype(F), np.sin(t).astype(F)
+
+    x4 = rng.normal(size=(2, 3, 4, 8)).astype(F)
+    c4, s4 = c3(2, 4, 4)
+    case("RotaryEmbedding", [x4, c4, s4], 23, tag="4d full default half split")
+    cp, sp = c3(2, 4, 3)
+    case("RotaryEmbedding", [x4, cp, sp], 23, tag="4d interleaved partial rot 6", interleaved=1, rotary_embedding_dim=6)
+    cq, sq = c3(2, 4, 2)
+    case("RotaryEmbedding", [x4, cq, sq], 23, tag="4d half split partial rot 4", rotary_embedding_dim=4)
+    x3 = rng.normal(size=(2, 5, 24)).astype(F)
+    c5, s5 = c3(2, 5, 3)
+    case("RotaryEmbedding", [x3, c5, s5], 23, tag="3d num_heads 4", num_heads=4)
+    px = rng.normal(size=(1, 2, 4, 6)).astype(F)
+    c2, s2 = np.cos(rng.uniform(-2, 2, (10, 3))).astype(F), np.sin(rng.uniform(-2, 2, (10, 3))).astype(F)
+    case("RotaryEmbedding", [px, c2, s2, np.array([[0, 2, 5, 1]], I)], 23, tag="position_ids 2d cache")
+    case("RotaryEmbedding", [x4, c4, s4], 23, tag="interleaved 2 refused", refused=True, interleaved=2)
+    case_sig("RotaryEmbedding", [x3, c5, s5], 23, refused=True, tag="3d without num_heads refused")
+    case("RotaryEmbedding", [x4, cq, sq], 23, tag="odd rotary_embedding_dim refused", refused=True, rotary_embedding_dim=3)
+    case("RotaryEmbedding", [x4, c4, s4], 24, tag="opset 24 refused", refused=True)
+
+    q4 = rng.normal(size=(1, 2, 4, 8)).astype(F)
+    k4 = rng.normal(size=(1, 2, 4, 8)).astype(F)
+    v4 = rng.normal(size=(1, 2, 4, 8)).astype(F)
+    case("Attention", [q4, k4, v4], 23, tag="4d default")
+    case("Attention", [q4, k4, v4], 23, tag="4d causal offset 0", is_causal=1)
+    case("Attention", [q4, k4, v4], 23, tag="4d explicit scale", scale=0.5)
+    fm = np.zeros((1, 2, 4, 4), F)
+    fm[:, :, :, 3] = -100.0
+    case("Attention", [q4, k4, v4, fm], 23, tag="4d float additive mask")
+    bm = np.ones((1, 1, 4, 4), B)
+    bm[0, 0, 0, 2:] = False
+    bm[0, 0, 1, 3:] = False
+    case("Attention", [q4, k4, v4, bm], 23, tag="4d bool keep mask broadcast")
+    qc = rng.normal(size=(1, 2, 4, 8)).astype(F)
+    kc = rng.normal(size=(1, 2, 6, 8)).astype(F)
+    vc = rng.normal(size=(1, 2, 6, 8)).astype(F)
+    case("Attention", [qc, kc, vc], 23, tag="cross 4d default")
+    case("Attention", [qc, kc, vc], 23, tag="cross 4d causal", is_causal=1)
+    qg = rng.normal(size=(1, 4, 3, 8)).astype(F)
+    kg = rng.normal(size=(1, 2, 3, 8)).astype(F)
+    vg = rng.normal(size=(1, 2, 3, 8)).astype(F)
+    case("Attention", [qg, kg, vg], 23, tag="gqa 4d inferred heads")
+    case("Attention", [rng.normal(size=(1, 4, 16)).astype(F) for _ in range(3)], 23, tag="3d packed qkv", q_num_heads=4, kv_num_heads=4)
+    case("Attention", [rng.normal(size=(1, 4, 16)).astype(F), rng.normal(size=(1, 4, 8)).astype(F), rng.normal(size=(1, 4, 8)).astype(F)], 23, tag="3d gqa q16 kv8", q_num_heads=4, kv_num_heads=2)
+    case("Attention", [q4, k4, v4], 23, tag="softcap refused", refused=True, softcap=1.5)
+    case("Attention", [q4, k4, v4], 23, tag="qk_matmul_output_mode 1 refused", refused=True, qk_matmul_output_mode=1)
+    case("Attention", [q4, k4, v4], 23, tag="softmax_precision refused", refused=True, softmax_precision=1)
+    case_sig("Attention", [q4, k4, v4], 23, outputs=2, refused=True, tag="present_key output refused")
+    pk = rng.normal(size=(1, 2, 2, 8)).astype(F)
+    case("Attention", [q4, k4, v4, None, pk, pk], 23, tag="past_key past_value refused", refused=True)
+
+
 if __name__ == "__main__":
-    for part in (unary, several, reductions, shapes, refusals, carriers, normalizations, quantized, shapes_search, review_fixes, signal):
+    for part in (unary, several, reductions, shapes, refusals, carriers, normalizations, quantized, shapes_search, review_fixes, signal, attention):
         part()
     with open("fixtures/ops/single.json", "w") as f:
         json.dump({"ort": ort.__version__, "onnx": onnx.__version__, "cases": CASES}, f, separators=(",", ":"))
