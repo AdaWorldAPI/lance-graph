@@ -132,6 +132,7 @@ pub mod norm;
 pub mod quant;
 pub mod resample;
 pub mod select_bits;
+pub mod signal;
 
 /// `Equal(X, T)`, scalar `T`. Alias of `ndarray::simd::eq_i32_to_mask`.
 pub use ndarray::simd::eq_i32_to_mask as equal_i32;
