@@ -62,6 +62,10 @@ macro_rules! any_type {
             Value::F32($x) => Value::F32(fits($n, $body)?),
             Value::I32($x) => Value::I32(fits($n, $body)?),
             Value::I64($x) => Value::I64(fits($n, $body)?),
+            Value::U8($x) => Value::U8(fits($n, $body)?),
+            Value::I8($x) => Value::I8(fits($n, $body)?),
+            Value::U32($x) => Value::U32(fits($n, $body)?),
+            Value::U64($x) => Value::U64(fits($n, $body)?),
             v @ Value::Bool { .. } => {
                 let $x = &unpack_bools(v).ok_or_else(|| runtime($n, "bad bool tensor"))?;
                 pack_bools(&fits($n, $body)?)
@@ -77,6 +81,10 @@ macro_rules! any_pair {
             (Value::F32($x), Value::F32($y)) => Value::F32(fits($n, $body)?),
             (Value::I32($x), Value::I32($y)) => Value::I32(fits($n, $body)?),
             (Value::I64($x), Value::I64($y)) => Value::I64(fits($n, $body)?),
+            (Value::U8($x), Value::U8($y)) => Value::U8(fits($n, $body)?),
+            (Value::I8($x), Value::I8($y)) => Value::I8(fits($n, $body)?),
+            (Value::U32($x), Value::U32($y)) => Value::U32(fits($n, $body)?),
+            (Value::U64($x), Value::U64($y)) => Value::U64(fits($n, $body)?),
             (v @ Value::Bool { .. }, w @ Value::Bool { .. }) => {
                 let bad = || runtime($n, "bad bool tensor");
                 let ($x, $y) = (
@@ -180,14 +188,41 @@ fn do_bitwise_not(a: &[&Value], n: &SourceNode) -> Out {
     Ok(vec![Value::I64(i64_arg(a, 0, n)?.mapv(|v| !v))])
 }
 
+fn try_cast<T: Copy, U: TryFrom<T>>(x: &ArrayD<T>) -> Option<ArrayD<U>> {
+    let v: Vec<U> = x
+        .iter()
+        .map(|&e| U::try_from(e).ok())
+        .collect::<Option<_>>()?;
+    ArrayD::from_shape_vec(x.raw_dim(), v).ok()
+}
+
 /// To an integer: ONNX leaves a value outside its range open, so it is refused.
 fn cast(v: &Value, to: DType, n: &SourceNode) -> Result<Value, Refusal> {
     let outside = || runtime(n, "a value outside the integer type");
     let whole = |x: &ArrayD<f32>, below: f32| {
-        // -below is a value of the type, below is not.
+        // -below is a value of the type, below is not. NaN fails both tests.
         let ok = x.iter().all(|&v| v.trunc() >= -below && v.trunc() < below);
         ok.then_some(()).ok_or_else(outside)
     };
+    let nonneg = |x: &ArrayD<f32>, below: f32| {
+        let ok = x.iter().all(|&v| v.trunc() >= 0.0 && v.trunc() < below);
+        ok.then_some(()).ok_or_else(outside)
+    };
+    macro_rules! from_int {
+        ($x:expr, $t:expr) => {
+            match $t {
+                DType::F32 => Value::F32($x.mapv(|v| v as f32)),
+                DType::I32 => Value::I32(try_cast($x).ok_or_else(outside)?),
+                DType::I64 => Value::I64(try_cast($x).ok_or_else(outside)?),
+                DType::U8 => Value::U8(try_cast($x).ok_or_else(outside)?),
+                DType::I8 => Value::I8(try_cast($x).ok_or_else(outside)?),
+                DType::U32 => Value::U32(try_cast($x).ok_or_else(outside)?),
+                DType::U64 => Value::U64(try_cast($x).ok_or_else(outside)?),
+                DType::Bool => pack_bools(&$x.mapv(|v| v != 0)),
+                _ => return Err(runtime(n, format!("no cast to {to:?}"))),
+            }
+        };
+    }
     Ok(match (v, to) {
         (v, t) if v.dtype() == t => v.clone(),
         (Value::F32(x), DType::Bool) => pack_bools(&x.mapv(|v| v != 0.0)),
@@ -199,25 +234,38 @@ fn cast(v: &Value, to: DType, n: &SourceNode) -> Result<Value, Refusal> {
             whole(x, 2_147_483_648.0)?;
             Value::I32(x.mapv(|v| v as i32))
         }
-        (Value::I64(x), DType::F32) => Value::F32(x.mapv(|v| v as f32)),
-        (Value::I64(x), DType::Bool) => pack_bools(&x.mapv(|v| v != 0)),
-        (Value::I64(x), DType::I32) => {
-            let y = x
-                .iter()
-                .map(|&v| i32::try_from(v).ok())
-                .collect::<Option<_>>();
-            let y = ArrayD::from_shape_vec(x.raw_dim(), y.ok_or_else(outside)?);
-            Value::I32(y.expect("as many elements"))
+        (Value::F32(x), DType::U8) => {
+            nonneg(x, 256.0)?;
+            Value::U8(x.mapv(|v| v as u8))
         }
-        (Value::I32(x), DType::F32) => Value::F32(x.mapv(|v| v as f32)),
-        (Value::I32(x), DType::I64) => Value::I64(x.mapv(i64::from)),
-        (Value::I32(x), DType::Bool) => pack_bools(&x.mapv(|v| v != 0)),
+        (Value::F32(x), DType::I8) => {
+            whole(x, 128.0)?;
+            Value::I8(x.mapv(|v| v as i8))
+        }
+        (Value::F32(x), DType::U32) => {
+            nonneg(x, 4_294_967_296.0)?;
+            Value::U32(x.mapv(|v| v as u32))
+        }
+        (Value::F32(x), DType::U64) => {
+            nonneg(x, 18_446_744_073_709_551_616.0)?;
+            Value::U64(x.mapv(|v| v as u64))
+        }
+        (Value::I64(x), t) => from_int!(x, t),
+        (Value::I32(x), t) => from_int!(x, t),
+        (Value::U8(x), t) => from_int!(x, t),
+        (Value::I8(x), t) => from_int!(x, t),
+        (Value::U32(x), t) => from_int!(x, t),
+        (Value::U64(x), t) => from_int!(x, t),
         (v @ Value::Bool { .. }, t) => {
             let x = unpack_bools(v).ok_or_else(|| runtime(n, "bad bool tensor"))?;
             match t {
                 DType::F32 => Value::F32(x.mapv(|v| f32::from(u8::from(v)))),
                 DType::I64 => Value::I64(x.mapv(i64::from)),
                 DType::I32 => Value::I32(x.mapv(i32::from)),
+                DType::U8 => Value::U8(x.mapv(u8::from)),
+                DType::I8 => Value::I8(x.mapv(i8::from)),
+                DType::U32 => Value::U32(x.mapv(u32::from)),
+                DType::U64 => Value::U64(x.mapv(u64::from)),
                 _ => return Err(runtime(n, format!("no cast to {t:?}"))),
             }
         }
@@ -689,6 +737,10 @@ fn do_pad(a: &[&Value], n: &SourceNode) -> Out {
         Value::F32(x) => pad!(x, F32),
         Value::I32(x) => pad!(x, I32),
         Value::I64(x) => pad!(x, I64),
+        Value::U8(x) => pad!(x, U8),
+        Value::I8(x) => pad!(x, I8),
+        Value::U32(x) => pad!(x, U32),
+        Value::U64(x) => pad!(x, U64),
         Value::Bool { .. } => return Err(runtime(n, "no bool Pad")),
     }])
 }
@@ -787,6 +839,10 @@ combined! {
         |a: f32, b: f32| if b < a || b.is_nan() { b } else { a };
     i32: i32::wrapping_add, i32::wrapping_mul, i32::max, i32::min;
     i64: i64::wrapping_add, i64::wrapping_mul, i64::max, i64::min;
+    u8: u8::wrapping_add, u8::wrapping_mul, u8::max, u8::min;
+    i8: i8::wrapping_add, i8::wrapping_mul, i8::max, i8::min;
+    u32: u32::wrapping_add, u32::wrapping_mul, u32::max, u32::min;
+    u64: u64::wrapping_add, u64::wrapping_mul, u64::max, u64::min;
     bool: |a: bool, b| a | b, |a: bool, b| a & b, |a: bool, b| a | b, |a: bool, b| a & b;
 }
 
@@ -810,6 +866,10 @@ fn do_nonzero(a: &[&Value], n: &SourceNode) -> Out {
         Value::F32(x) => el::nonzero(x.view(), |&v| v != 0.0),
         Value::I32(x) => el::nonzero(x.view(), |&v| v != 0),
         Value::I64(x) => el::nonzero(x.view(), |&v| v != 0),
+        Value::U8(x) => el::nonzero(x.view(), |&v| v != 0),
+        Value::I8(x) => el::nonzero(x.view(), |&v| v != 0),
+        Value::U32(x) => el::nonzero(x.view(), |&v| v != 0),
+        Value::U64(x) => el::nonzero(x.view(), |&v| v != 0),
         v => {
             let x = unpack_bools(v).ok_or_else(|| runtime(n, "bad bool tensor"))?;
             el::nonzero(x.view(), |&v| v)
@@ -920,6 +980,10 @@ const TO_BOOL: &[AttrRule] = &[only("to", 9, -1)];
 const TO_F32: &[AttrRule] = &[only("to", 1, -1)];
 const TO_I32: &[AttrRule] = &[only("to", 6, -1)];
 const TO_I64: &[AttrRule] = &[only("to", 7, -1)];
+const TO_U8: &[AttrRule] = &[only("to", 2, -1)];
+const TO_I8: &[AttrRule] = &[only("to", 3, -1)];
+const TO_U32: &[AttrRule] = &[only("to", 12, -1)];
+const TO_U64: &[AttrRule] = &[only("to", 13, -1)];
 const REDUCE: &[AttrRule] = &[free("axes"), free("keepdims"), free("noop_with_empty_axes")];
 const ARG: &[AttrRule] = &[free("axis"), free("keepdims"), free("select_last_index")];
 const ALPHA: &[AttrRule] = &[free("alpha")];
@@ -1614,5 +1678,218 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
         do_max_pool,
         Exact,
     );
+
+    // Step 0 carriers (registry version 13): appended only, earlier ordinals unchanged.
+    let carriers: &[DType] = &[U8, I8, U32, U64];
+    for (from, rules) in [
+        (carriers, TO_BOOL),
+        (carriers, TO_F32),
+        (carriers, TO_I32),
+        (carriers, TO_I64),
+        (&[F32, I32, I64, Bool], TO_U8),
+        (&[F32, I32, I64, Bool], TO_I8),
+        (&[F32, I32, I64, Bool], TO_U32),
+        (&[F32, I32, I64, Bool], TO_U64),
+    ] {
+        add(
+            "element cast of a byte/unsigned carrier, out of range refused",
+            "Cast",
+            0,
+            from,
+            rules,
+            OPSETS,
+            g!(guard_true),
+            do_cast,
+            Exact,
+        );
+    }
+    for (name, op, darg, attrs, when, do_, range) in [
+        (
+            "the number of elements",
+            "Size",
+            0,
+            NO_ATTRS,
+            g!(guard_true),
+            do_size as Polyfill,
+            OPSETS,
+        ),
+        (
+            "ndarray slices along an axis",
+            "Split",
+            0,
+            const { &[free("axis"), free("num_outputs")] },
+            g!(guard_true),
+            do_split as Polyfill,
+            OPSETS,
+        ),
+        (
+            "simd::tile",
+            "Tile",
+            0,
+            NO_ATTRS,
+            g!(guard_true),
+            do_tile as Polyfill,
+            OPSETS,
+        ),
+        (
+            "simd::triangle",
+            "Trilu",
+            0,
+            const { &[free("upper")] },
+            g!(guard_true),
+            do_trilu as Polyfill,
+            14..=18,
+        ),
+        (
+            "simd::depth_to_space",
+            "DepthToSpace",
+            0,
+            const { &[must("blocksize"), free("mode")] },
+            g!(guard_depth_to_space),
+            do_depth_to_space as Polyfill,
+            OPSETS,
+        ),
+        (
+            "simd::space_to_depth",
+            "SpaceToDepth",
+            0,
+            const { &[must("blocksize")] },
+            g!(guard_true),
+            do_space_to_depth as Polyfill,
+            OPSETS,
+        ),
+        (
+            "nn::pad, constant",
+            "Pad",
+            0,
+            const { &[free("mode")] },
+            g!(guard_pad),
+            do_pad as Polyfill,
+            OPSETS,
+        ),
+        (
+            "simd::one_hot",
+            "OneHot",
+            2,
+            AXIS,
+            g!(guard_true),
+            do_one_hot as Polyfill,
+            OPSETS,
+        ),
+        (
+            "simd::gather_nd",
+            "GatherND",
+            0,
+            const { &[free("batch_dims")] },
+            g!(guard_true),
+            do_gather_nd as Polyfill,
+            OPSETS,
+        ),
+        (
+            "simd::scatter_elements",
+            "ScatterElements",
+            0,
+            SCATTER,
+            g!(guard_scatter),
+            do_scatter_elements as Polyfill,
+            OPSETS,
+        ),
+        (
+            "simd::scatter_nd",
+            "ScatterND",
+            0,
+            const { &[free("reduction")] },
+            g!(guard_scatter),
+            do_scatter_nd as Polyfill,
+            OPSETS,
+        ),
+        (
+            "simd::nonzero",
+            "NonZero",
+            0,
+            NO_ATTRS,
+            g!(guard_true),
+            do_nonzero as Polyfill,
+            OPSETS,
+        ),
+        (
+            "simd::compress",
+            "Compress",
+            0,
+            AXIS,
+            g!(guard_true),
+            do_compress as Polyfill,
+            OPSETS,
+        ),
+    ] {
+        add(name, op, darg, carriers, attrs, range, when, do_, Exact);
+    }
+    for (name, op, attrs, when, do_) in [
+        (
+            "identity: the input value",
+            "Identity",
+            NO_ATTRS,
+            g!(guard_true),
+            do_identity as Polyfill,
+        ),
+        (
+            "ndarray reshape, allowzero 0",
+            "Reshape",
+            ALLOWZERO_0,
+            g!(guard_reshape),
+            do_reshape as Polyfill,
+        ),
+        (
+            "ndarray reshape: insert unit axes",
+            "Unsqueeze",
+            NO_ATTRS,
+            g!(guard_unsqueeze),
+            do_unsqueeze as Polyfill,
+        ),
+        (
+            "ndarray reshape: drop size-1 axes",
+            "Squeeze",
+            NO_ATTRS,
+            g!(guard_squeeze),
+            do_squeeze as Polyfill,
+        ),
+        (
+            "ndarray reshape to [prod(..axis), prod(axis..)]",
+            "Flatten",
+            FLATTEN_AXIS,
+            g!(guard_flatten),
+            do_flatten as Polyfill,
+        ),
+        (
+            "ndarray::concatenate along axis",
+            "Concat",
+            CONCAT_AXIS,
+            g!(guard_concat),
+            do_concat as Polyfill,
+        ),
+        (
+            "ndarray permuted_axes, standard layout",
+            "Transpose",
+            TRANSPOSE_PERM,
+            g!(guard_transpose),
+            do_transpose as Polyfill,
+        ),
+        (
+            "ndarray slice_each_axis, positive steps",
+            "Slice",
+            NO_ATTRS,
+            g!(guard_slice),
+            do_slice as Polyfill,
+        ),
+        (
+            "ndarray broadcast, multidirectional",
+            "Expand",
+            NO_ATTRS,
+            g!(guard_expand),
+            do_expand as Polyfill,
+        ),
+    ] {
+        add(name, op, 0, carriers, attrs, OPSETS, when, do_, Exact);
+    }
     all
 }

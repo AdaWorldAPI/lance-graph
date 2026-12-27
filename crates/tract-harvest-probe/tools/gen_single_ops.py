@@ -55,7 +55,7 @@ def case(op, inputs, opset=13, outputs=1, consts=(), tag="", refused=False, **at
 
 
 def enc(a):
-    kind = {"float32": "f32", "float16": "f16", "int64": "i64", "int32": "i32", "bool": "bool"}[a.dtype.name]
+    kind = {"float32": "f32", "float16": "f16", "int64": "i64", "int32": "i32", "bool": "bool", "uint8": "u8", "int8": "i8", "uint32": "u32", "uint64": "u64"}[a.dtype.name]
     flat = np.ascontiguousarray(a).ravel()
     flat = flat.view(np.uint32) if kind == "f32" else flat
     return {"type": kind, "shape": list(a.shape), "data": [int(v) for v in flat]}
@@ -217,8 +217,80 @@ def refusals():
     no("GatherND", [i, np.array([[3]], I)], tag="out of range"); no("ScatterND", [i, np.array([[-4]], I), i[:1]], tag="out of range")
 
 
+
+def carriers():
+    # Appended last so the RNG draws and case order above never move.
+    u8, i8, u32, u64 = np.uint8, np.int8, np.uint32, np.uint64
+    base = {
+        u8: np.arange(84).reshape(3, 7, 4).astype(u8),
+        i8: ((np.arange(84).reshape(3, 7, 4) % 13) - 6).astype(i8),
+        u32: np.arange(84).reshape(3, 7, 4).astype(u32),
+        u64: (np.arange(84).reshape(3, 7, 4) * 3).reshape(3, 7, 4).astype(u64),
+    }
+    small = {u8: np.array([[0, 1, 7], [15, 128, 255]], u8),
+             i8: np.array([[-128, -1, 0], [7, 63, 127]], i8),
+             u32: np.array([[0, 7, 255], [65536, 100000, 2147483647]], u32),
+             u64: np.array([[0, 7, 255], [65536, 100000, 2147483647]], u64)}
+    for dt, src in small.items():
+        for to in (9, 1, 6, 7):
+            case("Cast", [src], to=to, tag=f"{src.dtype} to {to}")
+    for to in (2, 3, 12, 13):
+        for src in (np.array([0.0, 1.0, 9.5, -0.0], F), np.array([0, 1, 9, 3], np.int32),
+                    np.array([0, 1, 9, 3], I), np.array([True, False, True, False])):
+            case("Cast", [src], to=to, tag=f"{src.dtype} to {to}")
+
+    for dt, v in base.items():
+        t = str(v.dtype)
+        case("Size", [v], tag=t)
+        case("Split", [v, vec(2, 4, 1)], outputs=3, consts=(1,), tag=t, axis=1)
+        case("Tile", [v, vec(1, 1, 2)], consts=(1,), tag=t)
+        case("Trilu", [v], 14, tag=t)
+        d4 = (np.arange(48).reshape(1, 8, 2, 3) % 7 - (3 if dt == i8 else 0)).astype(dt)
+        case("DepthToSpace", [d4], blocksize=2, tag=t)
+        s4 = np.arange(48).reshape(1, 2, 4, 6).astype(dt)
+        case("SpaceToDepth", [s4], blocksize=2, tag=t)
+        case("Pad", [v, vec(0, 1, 0, 1, 0, 0)], consts=(1,), tag=t)
+        case("OneHot", [np.array([[0, 1], [2, -1]], I), vec(4), np.array([1, 0], dtype=dt)], consts=(1,), tag=t)
+        case("GatherND", [v, np.array([[0, -1], [2, 3]], I)], tag=t)
+        case("ScatterElements", [v, np.array([[[0, 1, 2, 1]]], I), v[2:, 6:, :]], tag=t, axis=0)
+        case("ScatterND", [v, np.array([[0, 1], [2, -1]], I), v[:2, 0]], tag=t)
+        case("NonZero", [v], tag=t)
+        keep = np.array([True, False, True, False, True, False, True])
+        case("Compress", [v, keep], axis=1, tag=t)
+
+        case("Identity", [v], tag=t)
+        case("Reshape", [v, vec(21, 4)], consts=(1,), tag=t)
+        case("Unsqueeze", [v, vec(0, 4)], consts=(1,), tag=t)
+        case("Squeeze", [v[:, :1, :].copy(), vec(1)], consts=(1,), tag=t)
+        case("Flatten", [v], axis=1, tag=t)
+        case("Concat", [v, v], axis=1, tag=t)
+        case("Transpose", [v], perm=[2, 0, 1], tag=t)
+        case("Slice", [v, vec(0, 1), vec(2, 5)], consts=(1, 2), tag=t)
+        case("Expand", [v[:, :1, :].copy(), vec(3, 7, 4)], consts=(1,), tag=t)
+
+    no = lambda op, inputs, *a, **k: case(op, inputs, *a, refused=True, **k)
+    no("Cast", np.array([-1.0], F), tag="to u8 negative", to=2)
+    no("Cast", np.array([256.0], F), tag="to u8 256", to=2)
+    no("Cast", np.array([128.0], F), tag="to i8 128", to=3)
+    no("Cast", np.array([-129.0], F), tag="to i8 -129", to=3)
+    no("Cast", np.array([-1.0], F), tag="to u32 negative", to=12)
+    no("Cast", np.array([4294967296.0], F), tag="to u32 2^32", to=12)
+    no("Cast", np.array([-1.0], F), tag="to u64 negative", to=13)
+    no("Cast", np.array([18446744073709551616.0], F), tag="to u64 2^64", to=13)
+    no("Cast", np.array([-1], I), tag="i64 -1 to u8", to=2)
+    no("Cast", np.array([256], I), tag="i64 256 to u8", to=2)
+    no("Cast", np.array([-129], I), tag="i64 -129 to i8", to=3)
+    no("Cast", np.array([-1], np.int32), tag="i32 -1 to u32", to=12)
+    no("Cast", np.array([2147483648], u32), tag="u32 2^31 to i32", to=6)
+    no("Cast", np.array([3000000000], u64), tag="u64 out of i32 to i32", to=6)
+    no("Cast", np.array([1], u8), tag="u8 to i8 cross cast unregistered", to=3)
+    no("Cast", np.array([1], u32), tag="u32 to u8 cross cast unregistered", to=2)
+    no("Cast", np.array([1], i8), tag="i8 to u64 cross cast unregistered", to=13)
+    no("Cast", np.array([1], u64), tag="u64 to uint16 unregistered", to=4)
+
+
 if __name__ == "__main__":
-    for part in (unary, several, reductions, shapes, refusals):
+    for part in (unary, several, reductions, shapes, refusals, carriers):
         part()
     with open("fixtures/ops/single.json", "w") as f:
         json.dump({"ort": ort.__version__, "onnx": onnx.__version__, "cases": CASES}, f, separators=(",", ":"))

@@ -10,7 +10,7 @@ use tract_harvest_probe::registry::{registry, Numeric, Refusal};
 use tract_harvest_probe::source::SourceInventory;
 use tract_harvest_probe::value::Value;
 
-/// The first field of registry version 12.
+/// The first field of registry version 12 (version 13 only appends fields).
 const FIRST: u16 = 82;
 
 fn manifest() -> Vec<Json> {
@@ -30,6 +30,18 @@ fn value(v: &Json) -> Value {
         "f32" => Value::F32(x.mapv(|v| f32::from_bits(v as u32))),
         "i64" => Value::I64(x),
         "i32" => Value::I32(x.mapv(|v| v as i32)),
+        "u8" => Value::U8(x.mapv(|v| v as u8)),
+        "i8" => Value::I8(x.mapv(|v| v as i8)),
+        "u32" => Value::U32(x.mapv(|v| v as u32)),
+        "u64" => {
+            let vals: Vec<u64> = v["data"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|n| n.as_u64().unwrap())
+                .collect();
+            Value::U64(ArrayD::from_shape_vec(IxDyn(&shape), vals).unwrap())
+        }
         "bool" => {
             let mut words = vec![0; x.len().div_ceil(64)];
             for (i, &v) in x.iter().enumerate() {
@@ -142,7 +154,7 @@ fn every_operator_matches_onnx_runtime() {
             }
         }
     }
-    // Every field of version 12 took part.
+    // Every field of versions 12 and 13 took part.
     let fields = FIRST..registry().regs.len() as u16;
     let unseen: Vec<_> = fields.filter(|f| !seen[usize::from(*f)]).collect();
     for f in unseen {
@@ -157,7 +169,7 @@ fn every_operator_matches_onnx_runtime() {
 fn what_is_not_covered_is_refused() {
     let all = manifest();
     let cases: Vec<_> = all.iter().filter(|c| c["oracle"] == "refused").collect();
-    assert_eq!(cases.len(), 20);
+    assert_eq!(cases.len(), 38);
     for case in cases {
         let name = case["name"].as_str().unwrap();
         match run(&model(case), &case["inputs"]) {

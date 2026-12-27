@@ -631,7 +631,7 @@ pub(crate) fn guard_gather(v: &NodeView) -> K3 {
 
 /// `Unsqueeze` (opset 13: `axes` is an input): constant, unique axes within
 /// the output rank.
-fn guard_unsqueeze(v: &NodeView) -> K3 {
+pub(crate) fn guard_unsqueeze(v: &NodeView) -> K3 {
     if v.node.inputs.get(1).is_none_or(|s| s.is_empty()) {
         return K3::False;
     }
@@ -661,7 +661,7 @@ fn unsqueeze_shape(rank: usize, axes: &[i64]) -> Option<Vec<usize>> {
 
 /// `Concat`: every input of one rank and one dtype, equal in every dimension
 /// but `axis`.
-fn guard_concat(v: &NodeView) -> K3 {
+pub(crate) fn guard_concat(v: &NodeView) -> K3 {
     let facts: Vec<&Fact> = match v.args.iter().copied().collect::<Option<Vec<_>>>() {
         Some(f) if !f.is_empty() => f,
         _ => return K3::Unknown,
@@ -882,7 +882,7 @@ fn matmul_plan(a: &[usize], b: &[usize]) -> Option<MatmulPlan> {
 
 /// `Transpose`: `perm` (default: reversed axes) is a permutation of the
 /// input's rank.
-fn guard_transpose(v: &NodeView) -> K3 {
+pub(crate) fn guard_transpose(v: &NodeView) -> K3 {
     let Some(r) = arg_shape(v, 0).map(Vec::len) else {
         return K3::Unknown;
     };
@@ -1056,7 +1056,7 @@ fn do_constant(_: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
     }
 }
 
-fn do_identity(a: &[&Value], _: &SourceNode) -> Result<Vec<Value>, Refusal> {
+pub(crate) fn do_identity(a: &[&Value], _: &SourceNode) -> Result<Vec<Value>, Refusal> {
     Ok(vec![a[0].clone()])
 }
 
@@ -1266,7 +1266,7 @@ fn i64_vector(v: Vec<i64>) -> Value {
 }
 
 /// `Shape`: the value's shape (no element is read).
-fn do_shape(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
+pub(crate) fn do_shape(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
     let x = a.first().ok_or_else(|| runtime(n, "no input"))?;
     let dims: Vec<i64> = x.shape().iter().map(|&d| d as i64).collect();
     Ok(vec![i64_vector(shape_slice(&dims, n))])
@@ -1286,6 +1286,10 @@ pub(crate) fn reshape_value(v: &Value, shape: &[usize], n: &SourceNode) -> Resul
         Value::F32(a) => Value::F32(re(a, shape).ok_or_else(bad)?),
         Value::I32(a) => Value::I32(re(a, shape).ok_or_else(bad)?),
         Value::I64(a) => Value::I64(re(a, shape).ok_or_else(bad)?),
+        Value::U8(a) => Value::U8(re(a, shape).ok_or_else(bad)?),
+        Value::I8(a) => Value::I8(re(a, shape).ok_or_else(bad)?),
+        Value::U32(a) => Value::U32(re(a, shape).ok_or_else(bad)?),
+        Value::U64(a) => Value::U64(re(a, shape).ok_or_else(bad)?),
         Value::Bool { shape: s, words } => {
             if s.iter().product::<usize>() != shape.iter().product::<usize>() {
                 return Err(bad());
@@ -1337,7 +1341,7 @@ pub(crate) fn do_gather_i64(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, 
     Ok(vec![reshape_value(&Value::I64(sel), &shape, n)?])
 }
 
-fn do_unsqueeze(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
+pub(crate) fn do_unsqueeze(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
     let x = a.first().ok_or_else(|| runtime(n, "no input"))?;
     let axes = a
         .get(1)
@@ -1364,10 +1368,22 @@ pub(crate) fn do_reshape(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Ref
 }
 
 /// `Concat` along `axis`: `ndarray::concatenate` over the input views.
-fn do_concat(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
+pub(crate) fn do_concat(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
     fn cat<T: Clone>(xs: Vec<&ArrayD<T>>, ax: usize, n: &SourceNode) -> Result<ArrayD<T>, Refusal> {
         let views: Vec<_> = xs.iter().map(|x| x.view()).collect();
         ndarray::concatenate(Axis(ax), &views).map_err(|e| runtime(n, e.to_string()))
+    }
+    fn cat_of<'a, T: Clone>(
+        a: &[&'a Value],
+        pick: fn(&'a Value) -> Option<&'a ArrayD<T>>,
+        ax: usize,
+        n: &SourceNode,
+    ) -> Result<ArrayD<T>, Refusal> {
+        let views: Vec<&ArrayD<T>> = a
+            .iter()
+            .map(|v| pick(v).ok_or_else(|| runtime(n, "concat input dtypes differ")))
+            .collect::<Result<_, _>>()?;
+        cat(views, ax, n)
     }
     let rank = a
         .first()
@@ -1388,6 +1404,30 @@ fn do_concat(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
             (0..a.len())
                 .map(|i| f32_arg(a, i, n))
                 .collect::<Result<_, _>>()?,
+            ax,
+            n,
+        )?),
+        Value::U8(_) => Value::U8(cat_of(
+            a,
+            |v| if let Value::U8(x) = v { Some(x) } else { None },
+            ax,
+            n,
+        )?),
+        Value::I8(_) => Value::I8(cat_of(
+            a,
+            |v| if let Value::I8(x) = v { Some(x) } else { None },
+            ax,
+            n,
+        )?),
+        Value::U32(_) => Value::U32(cat_of(
+            a,
+            |v| if let Value::U32(x) = v { Some(x) } else { None },
+            ax,
+            n,
+        )?),
+        Value::U64(_) => Value::U64(cat_of(
+            a,
+            |v| if let Value::U64(x) = v { Some(x) } else { None },
             ax,
             n,
         )?),
@@ -1590,7 +1630,7 @@ fn matmul_f32_by(
     )])
 }
 
-fn do_transpose(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
+pub(crate) fn do_transpose(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
     let x = a.first().ok_or_else(|| runtime(n, "no input"))?;
     let perm = transpose_perm(n, x.shape().len()).ok_or_else(|| runtime(n, "bad perm"))?;
     Ok(vec![match x {
@@ -1601,6 +1641,30 @@ fn do_transpose(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
                 .into_owned(),
         ),
         Value::I64(v) => Value::I64(
+            v.view()
+                .permuted_axes(IxDyn(&perm))
+                .as_standard_layout()
+                .into_owned(),
+        ),
+        Value::U8(v) => Value::U8(
+            v.view()
+                .permuted_axes(IxDyn(&perm))
+                .as_standard_layout()
+                .into_owned(),
+        ),
+        Value::I8(v) => Value::I8(
+            v.view()
+                .permuted_axes(IxDyn(&perm))
+                .as_standard_layout()
+                .into_owned(),
+        ),
+        Value::U32(v) => Value::U32(
+            v.view()
+                .permuted_axes(IxDyn(&perm))
+                .as_standard_layout()
+                .into_owned(),
+        ),
+        Value::U64(v) => Value::U64(
             v.view()
                 .permuted_axes(IxDyn(&perm))
                 .as_standard_layout()
@@ -1734,6 +1798,14 @@ fn do_constant_of_shape(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refu
             Value::I64(v) => {
                 Value::I64(ArrayD::from_elem(sh, v.iter().copied().next().unwrap_or(0)))
             }
+            Value::U8(v) => Value::U8(ArrayD::from_elem(sh, v.iter().copied().next().unwrap_or(0))),
+            Value::I8(v) => Value::I8(ArrayD::from_elem(sh, v.iter().copied().next().unwrap_or(0))),
+            Value::U32(v) => {
+                Value::U32(ArrayD::from_elem(sh, v.iter().copied().next().unwrap_or(0)))
+            }
+            Value::U64(v) => {
+                Value::U64(ArrayD::from_elem(sh, v.iter().copied().next().unwrap_or(0)))
+            }
             Value::Bool { words, .. } => {
                 let mut w = vec![0u64; lance_graph_onnx::mask_words(len)];
                 if words.first().is_some_and(|w| w & 1 == 1) {
@@ -1776,6 +1848,10 @@ pub(crate) fn do_expand(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refu
     Ok(vec![match x {
         Value::F32(v) => Value::F32(bc(v, &shape).ok_or_else(bad)?),
         Value::I64(v) => Value::I64(bc(v, &shape).ok_or_else(bad)?),
+        Value::U8(v) => Value::U8(bc(v, &shape).ok_or_else(bad)?),
+        Value::I8(v) => Value::I8(bc(v, &shape).ok_or_else(bad)?),
+        Value::U32(v) => Value::U32(bc(v, &shape).ok_or_else(bad)?),
+        Value::U64(v) => Value::U64(bc(v, &shape).ok_or_else(bad)?),
         b @ Value::Bool { .. } => {
             pack_bools(&bc(&unpack_bools(b).ok_or_else(bad)?, &shape).ok_or_else(bad)?)
         }
@@ -1849,7 +1925,7 @@ fn slice_spec(
     Some(spec)
 }
 
-fn guard_slice(v: &NodeView) -> K3 {
+pub(crate) fn guard_slice(v: &NodeView) -> K3 {
     let Some(shape) = arg_shape(v, 0).and_then(|s| known(&Some(s.clone()))) else {
         return K3::Unknown;
     };
@@ -1868,7 +1944,7 @@ fn guard_slice(v: &NodeView) -> K3 {
     }
 }
 
-fn do_slice(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
+pub(crate) fn do_slice(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
     let x = a.first().ok_or_else(|| runtime(n, "no input"))?;
     // Plan and fold pass only the present inputs; an omitted optional input
     // has an empty name. Map each ONNX input position onto the passed slice.
@@ -1894,6 +1970,10 @@ fn do_slice(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
     Ok(vec![match x {
         Value::F32(v) => Value::F32(cut(v, &spec)),
         Value::I64(v) => Value::I64(cut(v, &spec)),
+        Value::U8(v) => Value::U8(cut(v, &spec)),
+        Value::I8(v) => Value::I8(cut(v, &spec)),
+        Value::U32(v) => Value::U32(cut(v, &spec)),
+        Value::U64(v) => Value::U64(cut(v, &spec)),
         b @ Value::Bool { .. } => pack_bools(&cut(
             &unpack_bools(b).ok_or_else(|| runtime(n, "bad bool"))?,
             &spec,
@@ -2056,7 +2136,7 @@ fn squeeze_shape(shape: &[usize], axes: Option<&[i64]>) -> Option<Vec<usize>> {
     )
 }
 
-fn guard_squeeze(v: &NodeView) -> K3 {
+pub(crate) fn guard_squeeze(v: &NodeView) -> K3 {
     let Some(shape) = arg_shape(v, 0).and_then(|s| known(&Some(s.clone()))) else {
         return K3::Unknown;
     };
@@ -2071,7 +2151,7 @@ fn guard_squeeze(v: &NodeView) -> K3 {
     }
 }
 
-fn do_squeeze(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
+pub(crate) fn do_squeeze(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
     let x = a.first().ok_or_else(|| runtime(n, "no input"))?;
     let axes = a.get(1).and_then(|v| v.i64s());
     let shape = squeeze_shape(&x.shape(), axes.as_deref())
@@ -2079,7 +2159,7 @@ fn do_squeeze(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
     Ok(vec![reshape_value(x, &shape, n)?])
 }
 
-const FLATTEN_AXIS: &[AttrRule] = &[AttrRule {
+pub(crate) const FLATTEN_AXIS: &[AttrRule] = &[AttrRule {
     name: "axis",
     value: None,
     default: Some(1),
@@ -2098,7 +2178,7 @@ fn flatten_shape(shape: &[usize], axis: i64) -> Option<Vec<usize>> {
     ])
 }
 
-fn guard_flatten(v: &NodeView) -> K3 {
+pub(crate) fn guard_flatten(v: &NodeView) -> K3 {
     match arg_shape(v, 0).and_then(|s| known(&Some(s.clone()))) {
         Some(s) => match flatten_shape(&s, int_attr(v.node, "axis", 1)) {
             Some(_) => K3::True,
@@ -2108,7 +2188,7 @@ fn guard_flatten(v: &NodeView) -> K3 {
     }
 }
 
-fn do_flatten(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
+pub(crate) fn do_flatten(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
     let x = a.first().ok_or_else(|| runtime(n, "no input"))?;
     let shape = flatten_shape(&x.shape(), int_attr(n, "axis", 1))
         .ok_or_else(|| runtime(n, "axis out of range"))?;
@@ -2907,7 +2987,7 @@ const CAST_TO_BOOL: &[AttrRule] = &[AttrRule {
 /// `perm` is any list; its guard checks it is a permutation. The default
 /// `-1` only marks the attribute optional (absent means reversed axes); no
 /// body reads it.
-const TRANSPOSE_PERM: &[AttrRule] = &[AttrRule {
+pub(crate) const TRANSPOSE_PERM: &[AttrRule] = &[AttrRule {
     name: "perm",
     value: None,
     default: Some(-1),
@@ -2932,13 +3012,13 @@ const GATHER_AXIS: &[AttrRule] = &[AttrRule {
     value: None,
     default: Some(0),
 }];
-const CONCAT_AXIS: &[AttrRule] = &[AttrRule {
+pub(crate) const CONCAT_AXIS: &[AttrRule] = &[AttrRule {
     name: "axis",
     value: None,
     default: None,
 }];
 /// `end` defaults to the rank; `i64::MAX` clamps to it.
-const SHAPE_RANGE: &[AttrRule] = &[
+pub(crate) const SHAPE_RANGE: &[AttrRule] = &[
     AttrRule {
         name: "start",
         value: None,
@@ -2950,7 +3030,7 @@ const SHAPE_RANGE: &[AttrRule] = &[
         default: Some(i64::MAX),
     },
 ];
-const ALLOWZERO_0: &[AttrRule] = &[AttrRule {
+pub(crate) const ALLOWZERO_0: &[AttrRule] = &[AttrRule {
     name: "allowzero",
     value: Some(0),
     default: Some(0),
@@ -3502,7 +3582,7 @@ fn first_drafts() -> Vec<(Method, Registration)> {
 }
 
 /// The fields added after [`crate::generated`], so that no earlier ordinal
-/// moves. Version 12 is [`crate::cheap_ops`], after these.
+/// moves. Version 12 is [`crate::cheap_ops`]; version 13 appends the byte/unsigned carriers there.
 #[rustfmt::skip]
 fn later_drafts() -> Vec<(Method, Registration)> {
     use DType::F32;
@@ -3536,7 +3616,7 @@ pub fn registry() -> Registry {
     drafts.extend(crate::generated::drafts());
     drafts.extend(later_drafts());
     drafts.extend(crate::cheap_ops::drafts());
-    let mut r = Registry::build(ONNX_LENS, 12, drafts);
+    let mut r = Registry::build(ONNX_LENS, 13, drafts);
     for &(ordinal, op) in RETIRED {
         assert_eq!(r.regs[ordinal].op_type, op, "field {ordinal}");
         r.expose(ordinal, false);
@@ -3552,7 +3632,7 @@ pub fn hand_written() -> Registry {
     let mut drafts = first_drafts();
     drafts.extend(later_drafts());
     drafts.extend(crate::cheap_ops::drafts());
-    let mut r = Registry::build(ONNX_LENS, 12, drafts);
+    let mut r = Registry::build(ONNX_LENS, 13, drafts);
     for &(ordinal, _) in RETIRED {
         r.expose(ordinal, false);
     }

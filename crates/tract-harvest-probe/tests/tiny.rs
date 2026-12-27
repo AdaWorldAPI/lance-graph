@@ -1431,11 +1431,11 @@ fn fields_label_shared_algebra_addresses() {
     let reg = registry();
     // 76 hand-written fields (59, 13 for the PaddleOCR line recognizer,
     // `Gemm`, `MatMul`, `Pow` of version 10, `Einsum` of version 11), the generated ones (plan §0.10)
-    // and the 147 of version 12.
-    assert_eq!(reg.regs.len(), 229);
+    // and the 147 of version 12, plus the 120 carrier fields of version 13.
+    assert_eq!(reg.regs.len(), 349);
     assert_eq!(
         tract_harvest_probe::registry::hand_written().regs.len(),
-        223
+        343
     );
     assert!(reg.methods.len() < reg.regs.len(), "{}", reg.methods.len());
     for r in &reg.regs {

@@ -308,6 +308,10 @@ fn dtype_of(dt: DatumType) -> DType {
         DatumType::F16 => DType::F16,
         DatumType::I32 => DType::I32,
         DatumType::I64 => DType::I64,
+        DatumType::U8 => DType::U8,
+        DatumType::I8 => DType::I8,
+        DatumType::U32 => DType::U32,
+        DatumType::U64 => DType::U64,
         // Tract's ONNX `Shape` (onnx/src/ops/array/shape.rs) and `Size` emit
         // `TDim`, and ops over them keep it; the ONNX type of those values
         // is int64 (the spec's output type of `Shape`/`Size`).
