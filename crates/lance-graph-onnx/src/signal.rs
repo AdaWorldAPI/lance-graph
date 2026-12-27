@@ -203,7 +203,7 @@ pub fn dft_f32(
     let ostr = row_strides(&oshape);
     let lane_dims: Vec<usize> = (0..rank).filter(|&d| d != ax && d != rank - 1).collect();
     let lane_shape: Vec<usize> = lane_dims.iter().map(|&d| x_dims[d]).collect();
-    let n_lanes: usize = lane_shape.iter().product::<usize>().max(1);
+    let n_lanes: usize = lane_shape.iter().product::<usize>();
 
     for li in 0..n_lanes {
         let mut in_base = 0usize;
@@ -464,5 +464,17 @@ mod tests {
             }
         }
         assert!(maxd < 1e-5, "random window stft max diff {maxd}");
+    }
+
+    #[test]
+    fn review_empty_batch_dimension_has_zero_lanes_and_unbatched_still_runs() {
+        // Non-transform dim 0: lane_shape=[0] -> product 0 -> zero lanes, empty output, no modulo by zero.
+        let (out, shape) = dft_f32(&[], &[0, 8, 1], 1, None, false, false).unwrap();
+        assert!(out.is_empty());
+        assert_eq!(shape, vec![0, 8, 2]);
+        // Unbatched 1-D transform has lane_shape=[] whose product is 1: still runs its one lane.
+        let (uout, ushape) = dft_f32(&[1.0f32; 8], &[8, 1], 0, None, false, false).unwrap();
+        assert_eq!(ushape, vec![8, 2]);
+        assert_eq!(uout.len(), 16);
     }
 }
