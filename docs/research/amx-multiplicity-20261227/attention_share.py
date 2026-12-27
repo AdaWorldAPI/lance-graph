@@ -9,8 +9,11 @@ def load(m):
     return o
 def ln(x,w,b): m=x.mean(-1,keepdims=True); s=((x-m)**2).mean(-1,keepdims=True); return (x-m)/np.sqrt(s+1e-5)*w+b
 from math import sqrt
-def gelu(x): # exact erf via numpy approximation is enough here: tanh form (GPT-2 uses it)
+def gelu(x): # tanh form, GPT-2
     return .5*x*(1+np.tanh(sqrt(2/np.pi)*(x+0.044715*x**3)))
+from math import erf
+erf_=np.vectorize(erf,otypes=[np.float32])
+def gelu_exact(x): return .5*x*(1+erf_(x/sqrt(2))) # the Pythia checkpoint names "gelu", the exact form
 def soft(z): z=z-z.max(-1,keepdims=True); e=np.exp(z); return e/e.sum(-1,keepdims=True)
 def heads(x,h): T,d=x.shape; return x.reshape(T,h,d//h).transpose(1,0,2)
 def gpt(ids):
@@ -27,7 +30,7 @@ def pyt(ids):
     for l in range(6):
         g=lambda n:p[f"layers.{l}.{n}"]; y=ln(x,g("input_layernorm.weight"),g("input_layernorm.bias"))@g("attention.query_key_value.weight").T+g("attention.query_key_value.bias")
         q,k,v=y.reshape(T,h,3,dh).transpose(2,1,0,3); kr=rope(k); P=soft(np.where(mask,rope(q)@kr.transpose(0,2,1)/sqrt(dh),-1e30)); out.append((k,kr,v,P))
-        a=(P@v).transpose(1,0,2).reshape(T,-1)@g("attention.dense.weight").T+g("attention.dense.bias"); y=ln(x,g("post_attention_layernorm.weight"),g("post_attention_layernorm.bias")); x=x+a+gelu(y@g("mlp.dense_h_to_4h.weight").T+g("mlp.dense_h_to_4h.bias"))@g("mlp.dense_4h_to_h.weight").T+g("mlp.dense_4h_to_h.bias")
+        a=(P@v).transpose(1,0,2).reshape(T,-1)@g("attention.dense.weight").T+g("attention.dense.bias"); y=ln(x,g("post_attention_layernorm.weight"),g("post_attention_layernorm.bias")); x=x+a+gelu_exact(y@g("mlp.dense_h_to_4h.weight").T+g("mlp.dense_h_to_4h.bias"))@g("mlp.dense_4h_to_h.weight").T+g("mlp.dense_4h_to_h.bias")
     lg=ln(x,p["final_layer_norm.weight"],p["final_layer_norm.bias"])@p["embed_out.weight"].T; return out,lg
 uniq=lambda a:np.mean([len({r.tobytes() for r in h})/len(h) for h in a])
 texts={"prose":open("/home/user/ndarray/README.md").read(),"code":open("/home/user/ndarray/src/hpc/abakus/pm.rs").read()[40000:]}

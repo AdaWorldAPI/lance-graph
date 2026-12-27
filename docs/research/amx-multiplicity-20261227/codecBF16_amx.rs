@@ -14,13 +14,13 @@ fn main(){
  println!("tier {}",bf16_tile_gemm_tier());
  // A: a*M*n for every byte triple on the hardware tile, count carried by a BF16 pair
  let (mut cases,mut single_bad,mut pair_bad)=(0u64,0u64,0u64);
- for m in 0..=255u32{ for a0 in (1..=255u32).step_by(16){ for n0 in (1..=255u32).step_by(16){
+ for m in 0..=255u32{ for a0 in (0..=255u32).step_by(16){ for n0 in (0..=255u32).step_by(16){
   let k=32; let mut a=vec![0u16;16*k];let mut a1=vec![0u16;16*k];
-  for i in 0..16{let v=bf((a0+i as u32).min(255) as f32);a[i*k]=v;a[i*k+1]=v;a1[i*k]=v;}
+  for i in 0..16{let v=bf((a0+i as u32) as f32);a[i*k]=v;a[i*k+1]=v;a1[i*k]=v;}
   let mut b=PackedBf16B::zeroed(k);let mut b1=PackedBf16B::zeroed(k);
-  for j in 0..16{let x=m*(n0+j as u32).min(255);let(h,l)=pair(x);b.data_mut()[PackedBf16B::vnni_index(0,j)]=h;b.data_mut()[PackedBf16B::vnni_index(1,j)]=l;b1.data_mut()[PackedBf16B::vnni_index(0,j)]=bf(x as f32);}
+  for j in 0..16{let x=m*(n0+j as u32);let(h,l)=pair(x);b.data_mut()[PackedBf16B::vnni_index(0,j)]=h;b.data_mut()[PackedBf16B::vnni_index(1,j)]=l;b1.data_mut()[PackedBf16B::vnni_index(0,j)]=bf(x as f32);}
   let(mut c,mut c1)=(vec![0f32;256],vec![0f32;256]);bf16_tile_gemm_16x16_packed(&a,&b,&mut c);bf16_tile_gemm_16x16_packed(&a1,&b1,&mut c1);
-  for i in 0..16{for j in 0..16{let w=((a0+i as u32).min(255)*m*(n0+j as u32).min(255)) as f32;cases+=1;pair_bad+=(c[16*i+j]!=w)as u64;single_bad+=(c1[16*i+j]!=w)as u64;}}
+  for i in 0..16{for j in 0..16{let w=((a0+i as u32)*m*(n0+j as u32)) as f32;cases+=1;pair_bad+=(c[16*i+j]!=w)as u64;single_bad+=(c1[16*i+j]!=w)as u64;}}
  }}}
  println!("A byte triples a*M*n: {cases} | wrong with one rounded word {single_bad} ({:.1}%) | wrong with a pair {pair_bad}",100.*single_bad as f64/cases as f64);
  let mut worst=0;for x in 0..(1u32<<17){let(h,l)=pair(x);assert_eq!(f(h)+f(l),x as f32);worst=worst.max(sig(x));}println!("  every integer below 2^17 is one BF16 pair (up to {worst} significant bits)");
@@ -36,7 +36,7 @@ fn main(){
   for w in &ws{let mut a=vec![0u16;16*k];for i in 0..16{for j in 0..15{a[i*k+j]=bf(h[i*15+j]);}a[i*k+31]=bf(if bias{scale}else{1.0});}
    let b=PackedBf16B::pack(w,k);let mut c=vec![0f32;256];bf16_tile_gemm_16x16_packed(&a,&b,&mut c);
    for i in 0..16{for j in 0..15{h[i*15+j]=act(c[i*16+j]);}}}h};
- let relu=|v:f32|v.max(0.);let prelu=|v:f32|if v>0.{v}else{0.25*v};let tanh=|v:f32|v.tanh();let gelu=|v:f32|0.5*v*(1.+(v*0.7978846).tanh());
+ let relu=|v:f32|v.max(0.);let prelu=|v:f32|if v>0.{v}else{0.25*v};let tanh=|v:f32|v.tanh();let gelu=|v:f32|0.5*v*(1.+(0.7978846*(v+0.044715*v*v*v)).tanh());
  let xs:Vec<Vec<f32>>=(0..200).map(|_|(0..240).map(|_|(r.u()-0.5)*4.).collect()).collect();
  for (name,act,bias) in [("ReLU, bias carried",&relu as &dyn Fn(f32)->f32,true),("PReLU, bias carried",&prelu,true),("ReLU, bias NOT carried",&relu,false),("GELU",&gelu,true),("tanh",&tanh,true)]{
   print!("B {name:24}");

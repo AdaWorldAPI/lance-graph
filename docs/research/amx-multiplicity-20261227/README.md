@@ -37,7 +37,7 @@ The commit before this one holds the files as they were first shared. This one a
 
 ## Timing
 
-Median of 31 rounds in us, first and third quartile in brackets, raw values in the `worlds_time_*.csv` files. Four hops, input and output conversion included, paths alternate, so each starts with cold caches. That is why these figures are higher than the best-case ones in `worlds.txt`.
+Median of 31 rounds in us, first and third quartile in brackets, raw values in the `worlds_time_*.csv` files. Four hops, input and output conversion included, paths alternate and the state of the caches is not controlled. These figures are higher than the best-case ones in `worlds.txt`.
 
 | Case | AMX, 16 in one pass | Edge list, 16 in one pass | 16 single AMX runs, shared matrix | 16 private copies, without making them |
 | -- | -- | -- | -- | -- |

@@ -34,13 +34,13 @@ fn t(mut g:impl FnMut())->f64{let mut b=f64::MAX;for _ in 0..60{let s=Instant::n
 fn main(){
  assert!(amx_available());let mut r=R(88172645463325252);
  // A exactness: random, cancelling, worst case; long populations
- let mut n=0;for &k in &[64usize,512,4096,65536]{for case in 0..6{let mut x=vec![0;16*k];let mut w=vec![0;16*k];
+ let(mut n,mut nw)=(0,0);for &k in &[64usize,512,4096,65536]{for case in 0..6{let mut x=vec![0;16*k];let mut w=vec![0;16*k];
   for v in x.iter_mut(){let m=r.r(-255,255);let c=r.r(1,128);*v=match case{0|1=>m*c,2=>255*128,3=>-255*128,4=>32767,_=>-32768}as i32;}
   for i in 0..k{for q in 0..16{w[q*k+i]=match case{0=>r.r(-128,127),1=>if i%2==0{127}else{-127},2|5=>-128,_=>127}as i32;}}
   let p=pack(&x,&w,k);let z=truth(&x,&w,k);
   assert_eq!(int8(&p,65536,false),z,"int8 {k} {case}");assert_eq!(int8(&p,65536,true),z);assert_eq!(bfs(&p,512),z,"bf {k} {case}");
-  if !(case==5){assert_eq!(unsafe{wssd(&p,510)},z,"wssd {k} {case}");}n+=256;
- }}println!("A exact: {n} sums, populations 64..65536, signed, cancelling and extreme: INT8 (one drain), BF16 (drain every 512), VPDPWSSD (every 510)");
+  if !(case==5){nw+=256;assert_eq!(unsafe{wssd(&p,510)},z,"wssd {k} {case}");}n+=256;
+ }}println!("A exact: {n} sums, populations 64..65536, signed, cancelling and extreme: INT8 (one drain), BF16 (drain every 512) | VPDPWSSD (every 510): {nw} of them, without the case all -32768 x -128");
  // B the interval really ends there
  let k=66048;let x=vec![255;16*k];let w=vec![-128;16*k];let p=pack(&x,&w,k);let z=truth(&x,&w,k);
  println!("B {k} worst-case members without a drain: INT8 right {} | with one drain at 65,536 right {}",int8(&p,usize::MAX,false)==z,int8(&p,65536,false)==z);

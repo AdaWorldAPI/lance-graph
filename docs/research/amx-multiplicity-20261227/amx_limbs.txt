@@ -1,28 +1,28 @@
-A exact: 6144 sums, populations 64..65536, signed, cancelling and extreme: INT8 (one drain), BF16 (drain every 512), VPDPWSSD (every 510)
+A exact: 6144 sums, populations 64..65536, signed, cancelling and extreme: INT8 (one drain), BF16 (drain every 512) | VPDPWSSD (every 510): 5120 of them, without the case all -32768 x -128
 B 66048 worst-case members without a drain: INT8 right false | with one drain at 65,536 right true
 B BF16 limbs, 1024 members, drain every 512: right true
 B BF16 limbs, 1024 members, drain every 1024: right false
-C D=   256 INT8 limbs, one drain                              431 ns  0.0066 ns per product     12288 bytes
-C D=   256 BF16 limbs, drain every 512                       1506 ns  0.0230 ns per product     24576 bytes
-C D=   256 AVX-512 VPDPWSSD i16, drain every 510             1107 ns  0.0169 ns per product     16384 bytes
-C D=   256 INT8 limbs, every occurrence                       937 ns  0.0143 ns per product     55296 bytes
-D D=   256  0% of members need the high limb: always both 413 ns, skip when mixed 387, skip when grouped 404
-D D=   256  1% of members need the high limb: always both 404 ns, skip when mixed 410, skip when grouped 390
-D D=   256 10% of members need the high limb: always both 411 ns, skip when mixed 428, skip when grouped 411
-D D=   256 50% of members need the high limb: always both 408 ns, skip when mixed 416, skip when grouped 403
-C D=  4096 INT8 limbs, one drain                             2467 ns  0.0024 ns per product    196608 bytes
-C D=  4096 BF16 limbs, drain every 512                      14655 ns  0.0140 ns per product    393216 bytes
-C D=  4096 AVX-512 VPDPWSSD i16, drain every 510            19720 ns  0.0188 ns per product    262144 bytes
-C D=  4096 INT8 limbs, every occurrence                      7995 ns  0.0076 ns per product    798720 bytes
-D D=  4096  0% of members need the high limb: always both 2463 ns, skip when mixed 1773, skip when grouped 1712
-D D=  4096  1% of members need the high limb: always both 2262 ns, skip when mixed 2078, skip when grouped 1636
-D D=  4096 10% of members need the high limb: always both 2310 ns, skip when mixed 2323, skip when grouped 1734
-D D=  4096 50% of members need the high limb: always both 2327 ns, skip when mixed 2445, skip when grouped 2080
-C D= 65536 INT8 limbs, one drain                           125962 ns  0.0075 ns per product   3145728 bytes
-C D= 65536 BF16 limbs, drain every 512                     398814 ns  0.0238 ns per product   6291456 bytes
-C D= 65536 AVX-512 VPDPWSSD i16, drain every 510           423984 ns  0.0253 ns per product   4194304 bytes
-D D= 65536  0% of members need the high limb: always both 145006 ns, skip when mixed 60512, skip when grouped 65361
-D D= 65536  1% of members need the high limb: always both 125990 ns, skip when mixed 114239, skip when grouped 69261
-D D= 65536 10% of members need the high limb: always both 128948 ns, skip when mixed 137196, skip when grouped 57913
-D D= 65536 50% of members need the high limb: always both 142603 ns, skip when mixed 146084, skip when grouped 95891
+C D=   256 INT8 limbs, one drain                              396 ns  0.0060 ns per product     12288 bytes
+C D=   256 BF16 limbs, drain every 512                       1364 ns  0.0208 ns per product     24576 bytes
+C D=   256 AVX-512 VPDPWSSD i16, drain every 510              907 ns  0.0138 ns per product     16384 bytes
+C D=   256 INT8 limbs, every occurrence                       883 ns  0.0135 ns per product     55296 bytes
+D D=   256  0% of members need the high limb: always both 385 ns, skip when mixed 388, skip when grouped 382
+D D=   256  1% of members need the high limb: always both 415 ns, skip when mixed 398, skip when grouped 382
+D D=   256 10% of members need the high limb: always both 404 ns, skip when mixed 433, skip when grouped 394
+D D=   256 50% of members need the high limb: always both 396 ns, skip when mixed 410, skip when grouped 409
+C D=  4096 INT8 limbs, one drain                             2373 ns  0.0023 ns per product    196608 bytes
+C D=  4096 BF16 limbs, drain every 512                      13093 ns  0.0125 ns per product    393216 bytes
+C D=  4096 AVX-512 VPDPWSSD i16, drain every 510            15252 ns  0.0145 ns per product    262144 bytes
+C D=  4096 INT8 limbs, every occurrence                      7616 ns  0.0073 ns per product    798720 bytes
+D D=  4096  0% of members need the high limb: always both 2404 ns, skip when mixed 1796, skip when grouped 1841
+D D=  4096  1% of members need the high limb: always both 2380 ns, skip when mixed 2294, skip when grouped 1843
+D D=  4096 10% of members need the high limb: always both 2351 ns, skip when mixed 2593, skip when grouped 1853
+D D=  4096 50% of members need the high limb: always both 2535 ns, skip when mixed 2474, skip when grouped 2325
+C D= 65536 INT8 limbs, one drain                           123326 ns  0.0074 ns per product   3145728 bytes
+C D= 65536 BF16 limbs, drain every 512                     396720 ns  0.0236 ns per product   6291456 bytes
+C D= 65536 AVX-512 VPDPWSSD i16, drain every 510           377248 ns  0.0225 ns per product   4194304 bytes
+D D= 65536  0% of members need the high limb: always both 127222 ns, skip when mixed 47641, skip when grouped 45837
+D D= 65536  1% of members need the high limb: always both 125583 ns, skip when mixed 107492, skip when grouped 45882
+D D= 65536 10% of members need the high limb: always both 114492 ns, skip when mixed 115504, skip when grouped 52566
+D D= 65536 50% of members need the high limb: always both 114607 ns, skip when mixed 116554, skip when grouped 82329
 E zero point -37 removed after the sum from the count column: exact true

@@ -29,7 +29,7 @@ exact at every hop, all paths: source 3 accepted, others moved onto it      larg
 exact at every hop with a step in between: any > 0 (reachability)
 exact at every hop with a step in between: keep only counts from 300 on
 exact at every hop with a step in between: cap at 1000
-  1% occupied: preparation 340.3 us, then 0.42 us per world for one total; 16-world chain 186.1 us; 0 of 1024 checked worlds wrong
- 10% occupied: preparation 1141.2 us, then 0.59 us per world for one total; 16-world chain 230.4 us; 0 of 1024 checked worlds wrong
- 50% occupied: preparation 3358.3 us, then 0.38 us per world for one total; 16-world chain 225.5 us; 0 of 1024 checked worlds wrong
+  1% occupied: preparation 378.4 us, then 0.58 us per world for one total; 16-world chain 238.9 us; 0 of 1024 checked worlds wrong
+ 10% occupied: preparation 1067.8 us, then 0.58 us per world for one total; 16-world chain 232.8 us; 0 of 1024 checked worlds wrong
+ 50% occupied: preparation 4709.3 us, then 0.60 us per world for one total; 16-world chain 225.8 us; 0 of 1024 checked worlds wrong
 6750208 counts compared with the independent reference, none wrong

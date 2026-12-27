@@ -73,7 +73,7 @@ for K,sd in((64,1),(64,4),(1024,4)):
     for _ in range(200):
         z=rng.normal(0,sd,K); n=rng.integers(1,20,K).astype(float); V=rng.normal(size=(K,32)).astype(np.float32)
         w=n*np.exp(z-z.max()); ref=(w@V)/w.sum()
-        V1=np.c_[bf(V),np.ones(K)]; m=mass(z,n); y=(m.astype(np.float32)[None]@V1.astype(np.float32))[0]; e.append(((y[:-1]/y[-1]-ref)**2).sum()/(ref**2).sum())
+        V1=np.c_[bf(V),np.ones(K)]; m=mass(z,n).astype(np.float32); V1=V1.astype(np.float32); y=(m[None]@V1)[0]; e.append(((y[:-1]/y[-1]-ref)**2).sum()/(ref**2).sum())
         bz=bf(z); w2=np.exp(bz-bz.max())*n; ez.append((((w2@V)/w2.sum()-ref)**2).sum()/(ref**2).sum())
         p=rng.permutation(K); parts=sum(m[q]@V1[q] for q in np.array_split(p,4)); sh.append(((parts[:-1]/parts[-1]-ref)**2).sum()/(ref**2).sum())
     print(f"G {K} keys, logit sd {sd}: rel rms, mass word x BF16 value {np.sqrt(np.mean(e)):.1e}; four shards added {np.sqrt(np.mean(sh)):.1e}; control, exact softmax of BF16 logits {np.sqrt(np.mean(ez)):.1e}")

@@ -53,7 +53,10 @@ activations, FP32 accumulation, 48,000 outputs per case:
 | ReLU, count carried by the bias too | 100 % bit-identical | relative error 4.6e-3 |
 | PReLU, count carried by the bias too | 100 % bit-identical | relative error 4.6e-3 |
 | ReLU, bias not carried | 31 to 47 % identical, error 0.5 to 0.9 | broken |
-| GELU, tanh | none identical, error 0.4 to 1.1 | broken |
+| GELU, tanh | none identical, error 0.4 to 1.0 | broken |
+
+(The GELU row was measured again after a review: the first version left out the cubic term of the
+tanh form. The exhaustive count below first left out zero. Neither changes a conclusion.)
 
 So powers of two are free and exact, other counts cost BF16 rounding, and a curved activation
 ends the law.
@@ -63,7 +66,7 @@ ends the law.
 Every integer below `2^17` is exactly the sum of two BF16 values. `TDPBF16PS` already consumes
 pairs, so a count can travel as `(high, low)` with the other operand repeated.
 
-- **Exhaustive on AMX:** all 16,777,216 cases `a x M x n` with `a`, `M`, `n` up to 255. With the
+- **Exhaustive on AMX:** all 16,777,216 cases `a x M x n` with `a`, `M`, `n` from 0 to 255. With the
   pair, 0 are wrong. With one rounded word, 86 % are wrong.
 - It fits because `255^3 = 16,581,375 < 2^24`. This is for one term; long sums then round like
   any FP32 sum.

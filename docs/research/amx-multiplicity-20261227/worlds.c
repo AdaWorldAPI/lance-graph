@@ -147,6 +147,7 @@ static void causes(double occ){enum{M=16};nE=0;while(nE<M){int i=rnd()%N,j=rnd()
  static i64 r0[N];for(int t=0;t<N;t++)r0[t]=ref[0][t][0];int bad=0,n=0;static Ed keep[M];memcpy(keep,E,sizeof keep);
  double full=1e30;for(int rep=0;rep<64;rep++){u16 w[R];for(int q=0;q<R;q++)w[q]=rep?rnd():(q?1<<(q-1)|0x8000:0);for(int e=0;e<M;e++){keep[e].m=0;for(int q=0;q<R;q++)keep[e].m|=(w[q]>>e&1)<<q;}memcpy(E,keep,sizeof keep);index_e();for(int t=0;t<N;t++)for(int q=0;q<R;q++){ref[0][t][q]=r0[t];D[0].d[0][(t/4)*64+q*4+(t&3)]=r0[t];}D[0].L=1;D[0].ub=1;reference();T(full,c16(E,Eb));ck16("subset worlds",H);
   for(int q=0;q<R;q++){i64 s=0;for(int t=0;t<N;t++)s+=ref[H][t][q];n++;bad+=s!=out[w[q]];}}
+ if(bad)DIE("%d of %d subset worlds wrong\n",bad,n);
  printf("%3.0f%% occupied: preparation %.1f us, then %.2f us per world for one total; 16-world chain %.1f us; %d of %d checked worlds wrong\n",100*occ,prep/1e3,ev/1e3,full/1e3,bad,n);}
 #ifndef NOMAIN
 int main(void){if(syscall(SYS_arch_prctl,0x1023,18))DIE("no AMX\n");St=al(N*N);Cl=al((size_t)R*N*N);idx=al(N*N*4);wt=al(N*N);E=al(sizeof(Ed)*R*70000);for(int q=0;q<R;q++)Ew[q]=al(sizeof(Ed)*70000);

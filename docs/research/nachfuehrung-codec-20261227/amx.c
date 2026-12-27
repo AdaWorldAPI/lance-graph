@@ -49,7 +49,7 @@ int main(int n, char **a) {
     }
     printf("%d resident tiles of %d cells x 16 channels, 4 observers x 4 functions: %ld sums, %ld wrong; largest %ld of 2147483647\n", tiles, N, tot, bad, big);
     printf("table moved 4 cells east: %ld entries differ; read 1, 3, 7, 50 cells east by address alone: %ld wrong sums; table moved 1 cell south: %ld entries differ; channels disturbed by changing another: %ld\n", east, slid, north, leak);
-    if (n > 2) { double b1 = 1e9, b4 = 1e9; for (int r = 0; r < 2000; r++) { double t = now(); pass(T, 16, Z); t = now() - t; if (t < b1) b1 = t; t = now(); for (int o = 0; o < 4; o++) pass(T + 4 * o, 4, Z + 4 * o); t = now() - t; if (t < b4) b4 = t; }
+    if (n > 2) { double b1 = 1e9, b4 = 1e9; for (int r = 0; r < 2000; r++) { double t = now(); pass(T, 16, Z); t = now() - t; if (t < b1) b1 = t; t = now(); for (int o = 0; o < 4; o++) pass(&T[4 * o], 4, &Z[4 * o]); t = now() - t; if (t < b4) b4 = t; }
         printf("one pass for 4 observers %.1f us; one pass each %.1f us (best of 2000)\n", b1, b4); }
     return bad != 0 || east != 0 || slid != 0 || leak != 0;
 }

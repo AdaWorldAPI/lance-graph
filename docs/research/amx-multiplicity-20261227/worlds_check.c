@@ -56,9 +56,10 @@ static void boundary(i64(*f)(i64),const char*n){build(.1,4);mkedits(256,0);put(0
   ck16(n,h+1);cmp_n+=N*R;}_tile_release();
  post=0;reference();long df=0;for(int t=0;t<N;t++)for(int q=0;q<R;q++){df+=f(ref[H][t][q])!=0;}printf("exact at every hop with a step in between: %s\n",n);(void)df;}
 // ---- the real map: see real_worlds.py
-static void load(const char*p,char kind){FILE*f=fopen(p,"r");if(!f)DIE("no %s\n",p);memset(A,0,sizeof A);nE=0;char c;int a,b,d,q;char ln[128];static int st[R];while(fgets(ln,128,f)){if(sscanf(ln,"A %d %d %d",&a,&b,&d)==3)A[a][b]=d;else if(sscanf(ln,"%c %d %d %d %d",&c,&q,&a,&b,&d)==5&&c==kind)add_e(a,b,d,1<<q);else if(sscanf(ln,"R %d %d",&q,&a)==2)st[q]=a;}fclose(f);
+static void inside(int x,int n){if(x<0||x>=n)DIE("identifier %d is outside 0..%d; the real map needs a build with -DN=1216\n",x,n-1);}
+static void load(const char*p,char kind){FILE*f=fopen(p,"r");if(!f)DIE("no %s\n",p);memset(A,0,sizeof A);nE=0;char c;int a,b,d,q;char ln[128];static int st[R];while(fgets(ln,128,f)){if(sscanf(ln,"A %d %d %d",&a,&b,&d)==3){inside(a,N);inside(b,N);A[a][b]=d;}else if(sscanf(ln,"%c %d %d %d %d",&c,&q,&a,&b,&d)==5&&c==kind){inside(q,R);inside(a,N);inside(b,N);add_e(a,b,d,1<<q);}else if(sscanf(ln,"R %d %d",&q,&a)==2){inside(q,R);inside(a,N);st[q]=a;}}fclose(f);
  // equal changes of several worlds become one entry with several world bits
- qsort(E,nE,sizeof(Ed),cmpe);int n=0;for(int e=0;e<nE;e++){int k=n;while(k>0&&E[k-1].i==E[e].i&&E[k-1].j==E[e].j){if(E[k-1].d==E[e].d){E[k-1].m|=E[e].m;k=-1;break;}k--;}if(k>=0)E[n++]=E[e];}nE=n;
+ qsort(E,nE,sizeof(Ed),cmpe);int n=0;for(int e=0;e<nE;e++){int k=n;while(k>0&&E[k-1].i==E[e].i&&E[k-1].j==E[e].j){if(E[k-1].d==E[e].d){if(E[k-1].m&E[e].m)DIE("the same change is stated twice for one world\n");E[k-1].m|=E[e].m;k=-1;break;}k--;}if(k>=0)E[n++]=E[e];}nE=n;
  stage();edges();planes();index_e();rowbound();memset(D[0].d[0],0,N*16);memset(ed32[0],0,N*64);memset(ref[0],0,sizeof ref[0]);
  for(int q=0;q<R;q++){memset(D1[q][0].d[0],0,N);D1[q][0].d[0][st[q]]=1;D1[q][0].L=1;D1[q][0].ub=1;ref[0][st[q]][q]=1;D[0].d[0][(st[q]/4)*64+q*4+(st[q]&3)]=1;ed32[0][st[q]*16+q]=1;}D[0].L=1;D[0].ub=1;
  int w=0;for(int q=0;q<R;q++)w+=nW[q];printf("real map: %u edges, %d changes over 16 worlds held as %d entries\n",ptr[N],w,nE);}
