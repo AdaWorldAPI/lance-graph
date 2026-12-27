@@ -41,8 +41,11 @@ AUC for finding the causes among 15 candidates; 0.85 was simple matching.
 
 - **Five runs per candidate reach 0.96** when the size of the change is measured. With yes or no it took 100 (0.99) or
   30 (0.92); see `README.md`.
-- **Likely reason for the failure, not tested:** with a single outcome there are no 24 markers to show that the watched
-  values are wrong, so the reader keeps trusting them.
+- **My first guess at the reason was wrong.** I had blamed the single place at which a run was read. Tested with 36
+  places ([EXPECT-PLACES.md](EXPECT-PLACES.md), commit `820f1bc8`, `places.py`): doubt first still loses to even
+  switching, 0.84 against 0.96 at 76 runs and 0.86 against 0.96 at 190, and it does no better than random.
+- **The next guess, not tested:** a run of the toy weather has no reading error, so a place that is no cause changes by
+  exactly nothing. Mixing in watched values only adds error there. On the face every reading was off by 2 mm.
 - The two decoys change nothing when set, by construction. That helps every reader that switches.
 
 ## Expectations
@@ -56,6 +59,8 @@ AUC for finding the causes among 15 candidates; 0.85 was simple matching.
 ## Limits
 
 - The truth is the table's, not anatomy. Tasks are not single muscles. Pairs without a value count as 0.
+  The paper probably lists only movements above a quarter of the largest one, so these pairs are small, not zero. The
+  face-model session re-ran `face.py` with values up to that limit (EXO-650, `1c7198f6`): with adding and with a hidden
+  cause doubt first still beats random by 17 to 20 %; with levelling off the readers that switch get worse.
 - Every reader was told the typical size of an effect and starts from the reading error of 2 mm. That helps all alike.
 - A face has no time and no feedback here. The step to real lows was not taken, because the method failed before it.
-- Untested: a weather outcome read at many places at once, which is what the face had and the toy did not.
