@@ -1,0 +1,264 @@
+{
+ "K 24 h pressure": {
+  "n": 11918,
+  "rmse": {
+   "base": 5.642,
+   "chain": 5.637,
+   "empties": 5.64,
+   "fixed amount": 5.639
+  },
+  "chosen": {
+   "chain": "n=4, T=6 h",
+   "empties": "leak 24 h, quantile 0.5",
+   "fixed amount": "leak 12 h, quantile 0.7"
+  },
+  "release type chosen": "empties",
+  "K1 release vs chain": [
+   -0.05,
+   -0.15,
+   0.05
+  ],
+  "K2 chain vs base": [
+   0.1,
+   -0.02,
+   0.21
+  ],
+  "release vs base": [
+   0.04,
+   -0.01,
+   0.1
+  ],
+  "K3 chain, other low, vs base": [
+   0.01,
+   -0.08,
+   0.09
+  ],
+  "K3 empties, other low, vs base": [
+   -0.04,
+   -0.12,
+   0.03
+  ]
+ },
+ "K4, K5 can it fire, does it stay silent": {
+  "made-up release, 5 % of the error variance": {
+   "release vs chain": [
+    2.22,
+    1.84,
+    2.61
+   ],
+   "chain vs base": [
+    0.55,
+    0.28,
+    0.81
+   ]
+  },
+  "made-up release, 10 % of the error variance": {
+   "release vs chain": [
+    4.26,
+    3.74,
+    4.8
+   ],
+   "chain vs base": [
+    0.88,
+    0.54,
+    1.21
+   ]
+  },
+  "made-up release, 20 % of the error variance": {
+   "release vs chain": [
+    7.96,
+    7.25,
+    8.68
+   ],
+   "chain vs base": [
+    1.42,
+    0.99,
+    1.84
+   ]
+  },
+  "made-up release, 50 % of the error variance": {
+   "release vs chain": [
+    16.82,
+    15.78,
+    17.85
+   ],
+   "chain vs base": [
+    2.56,
+    2.0,
+    3.12
+   ]
+  },
+  "made-up chain, 50 % of the error variance": {
+   "release vs chain": [
+    -17.1,
+    -20.13,
+    -14.5
+   ],
+   "chain vs base": [
+    19.64,
+    17.08,
+    22.53
+   ]
+  }
+ },
+ "K rain of the next 6 h": {
+  "n": 18433,
+  "rmse": {
+   "base": 0.142,
+   "chain": 0.136,
+   "empties": 0.139,
+   "fixed amount": 0.139
+  },
+  "chosen": {
+   "chain": "n=8, T=6 h",
+   "empties": "leak 12 h, quantile 0.5",
+   "fixed amount": "leak 12 h, quantile 0.5"
+  },
+  "release type chosen": "fixed amount",
+  "K1 release vs chain": [
+   -2.15,
+   -2.51,
+   -1.8
+  ],
+  "K2 chain vs base": [
+   3.74,
+   3.15,
+   4.35
+  ],
+  "release vs base": [
+   1.67,
+   1.28,
+   2.08
+  ],
+  "K3 chain, other low, vs base": [
+   0.0,
+   -0.02,
+   0.02
+  ],
+  "K3 fixed amount, other low, vs base": [
+   0.0,
+   -0.01,
+   0.02
+  ]
+ },
+ "tempo chosen, values per tau": {
+  "0": 7,
+  "6": 12,
+  "12": 9,
+  "24": 3,
+  "equal": 2
+ },
+ "M pressure": {
+  "n": 11918,
+  "rmse": {
+   "33 values": 6.471,
+   "snapshot 169": 6.026,
+   "curve 165": 5.514,
+   "small curve 66": 5.647,
+   "value and last speed 66": 5.616
+  },
+  "M1 share of the gain kept, %": 86.1,
+  "M2 small vs snapshot": [
+   6.29,
+   5.07,
+   7.47
+  ],
+  "M3 own tempo vs last speed": [
+   -0.54,
+   -0.8,
+   -0.28
+  ],
+  "small vs curve 165": [
+   -2.41,
+   -2.86,
+   -1.95
+  ]
+ },
+ "M position": {
+  "n": 11918,
+  "rmse": {
+   "33 values": 378.285,
+   "snapshot 169": 354.483,
+   "curve 165": 355.639,
+   "small curve 66": 357.992,
+   "value and last speed 66": 360.298
+  },
+  "M1 share of the gain kept, %": 89.6,
+  "M2 small vs snapshot": [
+   -0.99,
+   -1.9,
+   -0.08
+  ],
+  "M3 own tempo vs last speed": [
+   0.64,
+   0.41,
+   0.87
+  ],
+  "small vs curve 165": [
+   -0.66,
+   -0.87,
+   -0.45
+  ]
+ },
+ "X sources, 24 h pressure": {
+  "rmse with nothing, with all": [
+   8.646,
+   5.338
+  ],
+  "lost when withdrawn alone, % of the whole gain": {
+   "pressure and track": 3.2,
+   "flow": 0.5,
+   "temperature": -0.1,
+   "moisture": 0.6,
+   "ascent": 1.0
+  },
+  "gained when alone, %": {
+   "pressure and track": 88.1,
+   "flow": 74.0,
+   "temperature": 57.5,
+   "moisture": 61.5,
+   "ascent": 50.9
+  },
+  "X1 sum of single withdrawals / all": 0.051,
+  "strongest pair": [
+   "pressure and track",
+   "flow",
+   23.9
+  ],
+  "all subsets, rmse": {
+   "none": 8.646,
+   "pressure and track": 5.83,
+   "flow": 6.366,
+   "temperature": 6.94,
+   "moisture": 6.804,
+   "ascent": 7.156,
+   "pressure and track + flow": 5.474,
+   "pressure and track + temperature": 5.551,
+   "pressure and track + moisture": 5.523,
+   "pressure and track + ascent": 5.597,
+   "flow + temperature": 5.638,
+   "flow + moisture": 5.902,
+   "flow + ascent": 6.027,
+   "temperature + moisture": 6.404,
+   "temperature + ascent": 6.459,
+   "moisture + ascent": 6.558,
+   "pressure and track + flow + temperature": 5.464,
+   "pressure and track + flow + moisture": 5.375,
+   "pressure and track + flow + ascent": 5.366,
+   "pressure and track + temperature + moisture": 5.411,
+   "pressure and track + temperature + ascent": 5.399,
+   "pressure and track + moisture + ascent": 5.467,
+   "flow + temperature + moisture": 5.533,
+   "flow + temperature + ascent": 5.513,
+   "flow + moisture + ascent": 5.802,
+   "temperature + moisture + ascent": 6.288,
+   "pressure and track + flow + temperature + moisture": 5.381,
+   "pressure and track + flow + temperature + ascent": 5.363,
+   "pressure and track + flow + moisture + ascent": 5.332,
+   "pressure and track + temperature + moisture + ascent": 5.36,
+   "flow + temperature + moisture + ascent": 5.476,
+   "pressure and track + flow + temperature + moisture + ascent": 5.338
+  }
+ },
+ "X2 five independent inputs, same ratio": 0.978
+}
