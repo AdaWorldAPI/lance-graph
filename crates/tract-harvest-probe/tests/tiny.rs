@@ -275,19 +275,33 @@ fn incompatible_broadcast_is_when_false() {
     }
 }
 
-/// `MeanVarianceNormalization` has no registration: UNKNOWN, refused by signature.
+/// `BitShift` f32 has no registration: UNKNOWN, refused by signature.
+/// (`neg_unsupported`'s MVN node is now registered; relabel that node in
+/// memory so the refusal path is still exercised on a resolved graph shape.)
 #[test]
 fn unregistered_op_is_refused() {
+    let b = bytes("neg_unsupported");
+    let mut src = SourceInventory::from_bytes(&b).unwrap();
+    let mv = src
+        .nodes
+        .iter_mut()
+        .find(|n| n.op_type == "MeanVarianceNormalization")
+        .expect("fixture has the node");
+    mv.op_type = "BitShift".to_string();
+    let facts = tract_facts(&b, &[]).unwrap();
+    let g = OnnxGraph::build(&src, &facts).unwrap();
     let reg = registry();
-    match plan("neg_unsupported", &reg).1 {
+    let store = FrameStore::new(revisions(&src, &reg, &g));
+    match resolve(&src, g, &reg, &store) {
         Err(Refusal::Unregistered { node, signature }) => {
             assert_eq!(node, "n_abs");
             assert!(
-                signature.starts_with("ai.onnx:MeanVarianceNormalization(Some(F32))"),
+                signature.starts_with("ai.onnx:BitShift(Some(F32))"),
                 "{signature}"
             );
         }
-        other => panic!("{:?}", other.map(|_| ())),
+        Err(e) => panic!("expected unregistered, got refusal {e:?}"),
+        Ok(p) => panic!("expected unregistered, resolved {} steps", p.steps.len()),
     }
 }
 
@@ -1431,11 +1445,11 @@ fn fields_label_shared_algebra_addresses() {
     let reg = registry();
     // 76 hand-written fields (59, 13 for the PaddleOCR line recognizer,
     // `Gemm`, `MatMul`, `Pow` of version 10, `Einsum` of version 11), the generated ones (plan §0.10)
-    // and the 147 of version 12, plus the 120 carrier fields of version 13.
-    assert_eq!(reg.regs.len(), 349);
+    // and the 147 of version 12, the 120 carrier fields of version 13, and 6 normalizations of version 14.
+    assert_eq!(reg.regs.len(), 355);
     assert_eq!(
         tract_harvest_probe::registry::hand_written().regs.len(),
-        343
+        349
     );
     assert!(reg.methods.len() < reg.regs.len(), "{}", reg.methods.len());
     for r in &reg.regs {

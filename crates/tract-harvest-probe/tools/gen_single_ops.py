@@ -289,8 +289,46 @@ def carriers():
     no("Cast", np.array([1], u64), tag="u64 to uint16 unregistered", to=4)
 
 
+
+def normalizations():
+    # Step 1: appended after carriers so every earlier case stays byte-identical.
+    x = rng.standard_normal((2, 3, 4)).astype(F)
+    s_last = np.array([1.2, 0.7, -0.5, 2.0], F)
+    b_last = np.array([0.1, -0.2, 0.3, 0.4], F)
+    case("LayerNormalization", [x, s_last], 17, tag="default axis and no bias")
+    case("LayerNormalization", [x, np.ones((3, 4), F), np.zeros((3, 4), F)], 17, outputs=3, tag="axis 1 three outputs", axis=1)
+    case("LayerNormalization", [x, s_last, b_last], 18, tag="opset 18 eps", epsilon=0.01, axis=-1)
+
+    r = rng.standard_normal((2, 3, 4)).astype(F) * 3 + 1
+    case("RMSNormalization", [r, s_last], 23, tag="default")
+    case("RMSNormalization", [r, np.ones((3, 4), F)], 23, tag="axis 1 eps", axis=1, epsilon=0.0001)
+
+    inst = (rng.integers(-48, 49, (2, 3, 4, 5)).astype(F) / 16.0).astype(F)
+    case("InstanceNormalization", [inst, np.array([1.0, 2.0, -0.5], F), np.array([0.1, -0.3, 0.0], F)], 13, tag="per channel")
+    case("InstanceNormalization", [inst, np.ones(3, F), np.zeros(3, F)], 18, tag="opset 18 eps", epsilon=0.001)
+
+    gx = rng.standard_normal((2, 4, 3, 3)).astype(F)
+    case("GroupNormalization", [gx, np.array([1.0, -1.0, 2.0, 0.5], F), np.array([0.0, 0.5, -0.5, 1.0], F)], 21, tag="opset 21 per channel", num_groups=2)
+
+    m = rng.standard_normal((2, 3, 4, 5)).astype(F)
+    case("MeanVarianceNormalization", [m], 13, tag="axes 0 2 3 explicit", axes=[0, 2, 3])
+    case("MeanVarianceNormalization", [m], 13, tag="axes 1 3", axes=[1, 3])
+    case("MeanVarianceNormalization", [m], 18, tag="negative axes", axes=[-1, 0])
+
+    case("LRN", [m], 13, tag="size 5 defaults", size=5)
+    case("LRN", [m], 13, tag="size 3 attrs", size=3, alpha=0.01, beta=0.5, bias=2.0)
+    case("LRN", [m], 18, tag="opset 18 size 5", size=5)
+
+    no = lambda op, inputs, *a, **k: case(op, inputs, *a, refused=True, **k)
+    no("LayerNormalization", [x, s_last], 17, tag="stash_type f16 refused", stash_type=10)
+    no("LayerNormalization", [x, np.ones(5, F)], 17, tag="scale shape mismatch refused", axis=-1)
+    no("InstanceNormalization", [inst, np.ones(2, F), np.zeros(3, F)], 13, tag="scale length wrong refused")
+    no("GroupNormalization", [gx, np.ones(4, F), np.zeros(4, F)], 22, num_groups=2, tag="opset 22 outside admitted 21 refused")
+    no("LRN", [m], 13, tag="size 0 refused", size=0)
+
+
 if __name__ == "__main__":
-    for part in (unary, several, reductions, shapes, refusals, carriers):
+    for part in (unary, several, reductions, shapes, refusals, carriers, normalizations):
         part()
     with open("fixtures/ops/single.json", "w") as f:
         json.dump({"ort": ort.__version__, "onnx": onnx.__version__, "cases": CASES}, f, separators=(",", ":"))
