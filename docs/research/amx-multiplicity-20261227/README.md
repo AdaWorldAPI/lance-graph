@@ -29,6 +29,8 @@ The commit before this one holds the files as they were first shared. This one a
 
 **Spoiled on purpose**, each one caught: the rounding of the carry, the world mask of a change, one missing change, one digit too few, one missing change in the bit-plane path.
 
+**Sanitizers** (address and undefined behaviour): `worlds_check.c` with 512 ids, the real map, and `worlds_time.c` at 1 % ran to the end without a report. `detect_stack_use_after_return=0` is needed, because the checker's own stack is not aligned for 64-byte vectors. `hops.c` and the 1,024-id check were not run this way.
+
 ## Real history
 
 [`real_worlds.py`](real_worlds.py) turns the XLOG session's trace, as pinned by Ada at `fd894ac5`, into worlds: 1,197 modules, 3,801 references, 124 stated by several files, up to 20 times. World set 1 is the sixteen states after the last sixteen nonempty changes. World set 2 withdraws one whole file per world. The 2,304 changes of set 1 are held as 227 entries, because later states share earlier changes.
@@ -47,7 +49,7 @@ Median of 31 rounds in us, first and third quartile in brackets, raw values in t
 
 One world alone, no batch: 117 us on AMX, 187 on the edge list and 274 on bit planes at 10 %; 96 and 20 us on the real map (AMX, edge list).
 
-The whole level moves between runs by up to about 40 % on this shared machine, more than the quartiles inside one run show. An earlier run at `3d5a0aea` gave 273 and 919 us in the first row and 209 and 101 us on the real map. The ratios held. Compare within a row, not across runs.
+The whole level moves between runs by up to about 40 % on this shared machine, more than the quartiles inside one run show. An earlier run at `3d5a0aea` gave 273 and 919 us in the first row and 209 and 101 us on the real map. The large differences kept their order. At 1,024 changes per world AMX and the edge list are too close to rank: AMX was ahead in the earlier run, the edge list in this one. Compare within a row, not across runs.
 
 - On the real map the edge list wins. Sharing the pass still pays there: 74 us for sixteen worlds against 256 us for sixteen runs.
 - Sharing the matrix needs no AMX and no batch. Sharing the pass is a second, separate gain: 7 times without changes, 4 times at 256, 2 times at 1,024, none at 4,096 per world.
