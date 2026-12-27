@@ -12,9 +12,11 @@
 //! in the order the caller gives (the compiler's stratum order). Negation of a
 //! predicate of the component being evaluated is refused, not approximated.
 //!
-//! Supported terms: named variables, `_`, non-negative or negative integers.
+//! Supported terms: named variables, `_`, non-negative or negative integers,
+//! and floats. A float is the number [`float`] gives it, apart from every
+//! integer, so equality and order of the numbers are those of the values.
 //! Supported literals: positive atoms, negated atoms, comparisons between
-//! variables and integers. Anything else is refused with its name, so a rule
+//! variables, integers and floats. Anything else is refused with its name, so a rule
 //! the evaluator cannot judge stays unverified rather than looking judged.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -33,10 +35,37 @@ const MAX_ROUNDS: usize = 10_000;
 /// policy pin that keeps a census over dense seeds bounded.
 pub(crate) const MAX_BINDINGS: usize = 2_000_000;
 
+/// Added to the number of every float.
+const FLOATS: i128 = 1 << 100;
+
+/// The number of a float: its place in the IEEE 754 total order, in which
+/// `-0.0` is below `0.0`, a negative NaN below everything and a positive one
+/// above. A single value and its widening have the same number.
+pub fn float(v: f64) -> i128 {
+    let bits = i128::from(v.to_bits() & !(1 << 63));
+    // `-0.0` is the first below zero, so the negative side starts one lower.
+    FLOATS
+        + if v.is_sign_negative() {
+            -1 - bits
+        } else {
+            bits
+        }
+}
+
+/// Two numbers of one kind: an integer beside a float is that float.
+fn alike(l: i128, r: i128) -> (i128, i128) {
+    let is_float = |v: i128| v > FLOATS / 2;
+    match (is_float(l), is_float(r)) {
+        (true, false) => (l, float(r as f64)),
+        (false, true) => (float(l as f64), r),
+        _ => (l, r),
+    }
+}
+
 /// Why a rule cannot be evaluated here.
 fn term_refusal(t: &Term) -> Option<String> {
     match t {
-        Term::Variable(_) | Term::Anonymous | Term::Integer(_) => None,
+        Term::Variable(_) | Term::Anonymous | Term::Integer(_) | Term::Float(_) => None,
         other => Some(format!(
             "naive oracle: unsupported term {}",
             term_kind(other)
@@ -138,6 +167,7 @@ type Binding = BTreeMap<String, i128>;
 fn value(t: &Term, b: &Binding) -> Option<i128> {
     match t {
         Term::Integer(n) => Some(*n),
+        Term::Float(f) => Some(float(*f)),
         Term::Variable(v) => b.get(v).copied(),
         _ => None,
     }
@@ -152,8 +182,8 @@ fn unify(terms: &[Term], row: &[i128], b: &Binding) -> Option<Binding> {
     for (t, &v) in terms.iter().zip(row) {
         match t {
             Term::Anonymous => {}
-            Term::Integer(n) => {
-                if *n != v {
+            Term::Integer(_) | Term::Float(_) => {
+                if !value(t, b).is_some_and(|n| compare(CompOp::Eq, n, v)) {
                     return None;
                 }
             }
@@ -171,6 +201,7 @@ fn unify(terms: &[Term], row: &[i128], b: &Binding) -> Option<Binding> {
 }
 
 fn compare(op: CompOp, l: i128, r: i128) -> bool {
+    let (l, r) = alike(l, r);
     match op {
         CompOp::Eq => l == r,
         CompOp::Ne => l != r,
@@ -356,6 +387,44 @@ mod tests {
         ];
         let s = run("q(X, Y) :- r(X, Y), X < Y, not s(X, Y).", &base).unwrap();
         assert_eq!(s["q"], rel(&[&[1, 2]]));
+    }
+
+    /// The numbers of floats are ordered as `total_cmp` orders the floats.
+    #[test]
+    fn the_number_of_a_float_keeps_the_total_order() {
+        let floats = [
+            -f64::NAN,
+            f64::NEG_INFINITY,
+            -2.5,
+            -f64::from_bits(1),
+            -0.0,
+            0.0,
+            f64::from_bits(1),
+            2.5,
+            f64::INFINITY,
+            f64::NAN,
+        ];
+        for a in floats {
+            for b in floats {
+                assert_eq!(float(a).cmp(&float(b)), a.total_cmp(&b), "{a:?} {b:?}");
+            }
+            assert!(float(a) > i128::from(u64::MAX));
+        }
+        assert_eq!(float(f64::from(1.5f32)), float(1.5));
+    }
+
+    #[test]
+    fn floats_compare_with_floats_and_integers() {
+        let base = [("r", {
+            let rows = [(1, 24.5), (2, 25.0), (3, f64::NAN), (4, -0.0)];
+            rows.map(|(i, v)| vec![i, float(v)]).into_iter().collect()
+        })];
+        let q = |body: &str| run(&format!("q(I) :- r(I, V), {body}."), &base).unwrap()["q"].clone();
+        assert_eq!(q("V > 24.5"), rel(&[&[2], &[3]]));
+        assert_eq!(q("V >= 25"), rel(&[&[2], &[3]]));
+        assert_eq!(q("V < 0.0"), rel(&[&[4]]));
+        let s = run("q(I) :- r(I, 25.0).", &base).unwrap();
+        assert_eq!(s["q"], rel(&[&[2]]));
     }
 
     #[test]

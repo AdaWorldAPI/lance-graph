@@ -21,11 +21,11 @@ Plans: `.claude/plans/xlog-cpu-endgame-v1.md` (rules, order), `xlog-cpu-endgame-
 | D-id | Deliverable | Status |
 |---|---|---|
 | D-XCPU-0A | `xlog-cube` in xlog CI | Queued |
-| D-XCPU-0B | `ENGINEERING.md`: the CPU is the production backend, no CUDA (owner, 2026-12-26) | In PR (xlog #33) |
+| D-XCPU-0B | `ENGINEERING.md`: the CPU is the production backend, no CUDA (owner, 2026-12-26) | Merged (xlog #33) |
 | D-XCPU-0C | Generated parity ledger | Queued |
-| D-XCPU-0D | Census oracle with arithmetic | Queued |
+| D-XCPU-0D | Census oracle with arithmetic. Part 1: base relations with a float column get typed rows, and the naive evaluator reads floats by its own total order. `is` and aggregates are open: 30 refused rows still have no second evaluator | Part 1 in PR |
 | D-XCPU-R0 | CI refuses a new `BTreeMap`, `BTreeSet`, `HashMap` or `HashSet`: `.claude/tools/map_retirement.py`, compared with the merge base. Census 2026-12-26: 4,656 uses left in lance-graph | In PR |
-| D-XCPU-R1..R7 | Trees and hash maps leave: cube, `xlog-cube`, dt64 registry, XLOG front end, ported crates, other lance-graph crates, oracles | Queued; R2 is next, before 2F |
+| D-XCPU-R1..R7 | Trees and hash maps leave: cube, `xlog-cube`, dt64 registry, XLOG front end, ported crates, other lance-graph crates, oracles | R2: `xlog-cube` keeps its state in lanes read at the label (xlog #35), 264 to 123 uses, all but two in tests; the row loop's row set and `negated` remain. Others queued |
 | D-XCPU-1G part 1 | Body terminals over caller-owned buffers: `Cube::body_answer_into`, `body_pair_into`, set evaluation inside them; 0 allocations per call | Merged |
 | D-XCPU-1G part 2 | Joins, semijoins, counts and the narrow closure over caller-owned buffers: `support_into`, `bag_count_into`, `join_size_with`, `column_counts_into`, `closure_into`; 0 allocations per call. A semijoin's support reads presence rows | Merged. Open in 1G: `nary_groups`, the prepared view fold, moving callers off the allocating forms, the position-list timing |
 | D-XCPU-1A | The body planner holds `2^k` sets instead of `4^k` states | Merged |
@@ -43,7 +43,9 @@ Plans: `.claude/plans/xlog-cpu-endgame-v1.md` (rules, order), `xlog-cpu-endgame-
 | D-XCPU-2C | `xlog-cube` runs negated atoms inside a body (xlog#29, #30): one free variable as a restriction, two as the body's own projection minus the relation, so no complement is built. `keep` and its query agree. Three free variables stay refused | Merged |
 | D-XCPU-2D | `xlog-cube` counts bindings by no key, one or two (xlog#31). Counts are values, never cube ids: only copying and selecting rules read them. Both `out_degree` rules run; the census has no second evaluator for aggregates, so it lists them as unverified | Merged |
 | D-XCPU-2E | A wide head may leave out body variables: `Cube::materialize_kept_over` (#2516) builds each row once and asks the other variables for one witness; `xlog-cube` uses it (xlog#32). `user_perm` agrees. Census `census-e6729c2.tsv`: 183 agree, 52 refused | Merged |
-| D-XCPU-2F..2I | Admission in `xlog-cube`: typed filters, `is`, `sum`, `min`, `max`; recursion without row sets | Queued |
+| D-XCPU-2I | Recursion over several binary relations stays on presence planes: mutual recursion, two members in one rule, host rows (xlog #37). Two mutually recursive relations over 200 rounds add 3 cube relations instead of 806. Still on the row loop: a negated pair in the recursion, a head naming a variable twice, a wide relation read by another, host rows for a wide member | Merged |
+| D-XCPU-2F | Filters over typed columns (xlog #38, #39): a comparison is made once per id and becomes a set, an order between two columns once per pair of ids and becomes a relation the body joins. All 16 float rows of the census now agree with the naive evaluator; none lost. A comparison of values is refused while a relation that may hold some was put as plain ids | Merged |
+| D-XCPU-2G, 2H | Admission in `xlog-cube`: `is`; `sum`, `min`, `max`, `logsumexp` | Queued |
 | D-XCPU-3A..3C | Typed host intake, CPU `run`, example parity | Queued |
 | D-XCPU-4A..4D | More than 256 ids: bodies, recursion, packed egress, wide recursion | Queued |
 | D-XCPU-5A..5C | Demand: bound aggregate, both-ends reach, counting limit | Queued |
