@@ -480,8 +480,22 @@ def shapes_search():
     no("GridSample", [gx, gvals], 16, tag="nearest mode refused", mode="nearest")
 
 
+def review_fixes():
+    # Review regressions appended at the very end so all earlier RNG draws and cases stay put.
+    # TopK treats -0.0 and +0.0 as numerically equal (ORT verified index 0 tie-break).
+    k1 = np.array([1], I)
+    case("TopK", [np.array([-0.0, 0.0], F), k1], 18, outputs=2, tag="signed zeros neg pos largest 1", sorted=1)
+    case("TopK", [np.array([0.0, -0.0], F), k1], 18, outputs=2, tag="signed zeros pos neg largest 1", sorted=1)
+    case("TopK", [np.array([-0.0, 0.0], F), k1], 18, outputs=2, tag="signed zeros largest 0", sorted=1, largest=0)
+    # pytorch_half_pixel with singleton output axis uses source coordinate 0 (ONNX spec; ORT verified 0).
+    rx1 = np.array([[[[0.0, 10.0, 20.0, 30.0]]]], F)
+    e1 = np.array([], F)
+    case("Resize", [rx1, e1, np.array([1.0, 1.0, 1.0, 0.25], F)], 17, tag="pytorch_half_pixel downsample singleton output",
+         mode="linear", coordinate_transformation_mode="pytorch_half_pixel")
+
+
 if __name__ == "__main__":
-    for part in (unary, several, reductions, shapes, refusals, carriers, normalizations, quantized, shapes_search):
+    for part in (unary, several, reductions, shapes, refusals, carriers, normalizations, quantized, shapes_search, review_fixes):
         part()
     with open("fixtures/ops/single.json", "w") as f:
         json.dump({"ort": ort.__version__, "onnx": onnx.__version__, "cases": CASES}, f, separators=(",", ":"))

@@ -1774,7 +1774,13 @@ fn do_top_k(a: &[&Value], n: &SourceNode) -> Out {
             }
             let flat: Vec<f32> = arr.iter().copied().collect();
             let r = sb::top_k(&flat, arr.shape(), ax, k, largest, |a: f32, b: f32| {
-                a.total_cmp(&b)
+                if a < b {
+                    std::cmp::Ordering::Less
+                } else if a > b {
+                    std::cmp::Ordering::Greater
+                } else {
+                    std::cmp::Ordering::Equal
+                }
             })
             .map_err(|e| runtime(n, format!("{e:?}")))?;
             let v = ArrayD::from_shape_vec(IxDyn(&r.shape), r.values)

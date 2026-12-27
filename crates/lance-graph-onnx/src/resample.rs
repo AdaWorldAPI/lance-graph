@@ -197,7 +197,13 @@ fn axis_plan(
         let c = match coord_mode {
             "asymmetric" => f / denom,
             "half_pixel" => (f + 0.5) / denom - 0.5,
-            "pytorch_half_pixel" => (f + 0.5) / denom - 0.5,
+            "pytorch_half_pixel" => {
+                if out_d == 1 {
+                    0.0
+                } else {
+                    (f + 0.5) / denom - 0.5
+                }
+            }
             "align_corners" => {
                 if out_d <= 1 {
                     0.0
