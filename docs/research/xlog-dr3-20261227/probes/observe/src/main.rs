@@ -291,6 +291,9 @@ fn change(g: &mut Rng, s: &Rel, kind: &str) -> Rel {
 }
 
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("track") {
+        return track();
+    }
     let rounds: u32 = std::env::args()
         .nth(1)
         .and_then(|a| a.parse().ok())
@@ -441,5 +444,123 @@ fn recursion(rounds: u32) {
             alive += u32::from(!less(&kept, &b).is_empty());
         }
         println!("| {kind} | {n} | {moved} | {silent} | **{bad}** | {alive} |");
+    }
+}
+
+/// A moving ring as three relations: where the observer is (T, C), which cells
+/// a centre takes in (C, X), and the field (X, N). Every relation may change.
+/// The joined rows are the body of the rule and are never a relation.
+fn track() {
+    const SIDE: u32 = 6;
+    let cell = |x: u32, y: u32| 40 + SIDE * x + y;
+    let centre = |x: u32, y: u32| 100 + SIDE * x + y;
+    let decl = "pred track(u32, u32). pred near(u32, u32). pred val(u32, u32).\n";
+    let body = "track(T, C), near(C, X), val(X, N).";
+    let total = format!("{decl}load(T, sum(N)) :- {body}");
+    let number = format!("{decl}load(T, count(N)) :- {body}");
+    let names = ["track", "near", "val"];
+    let seen = |src: &str| observe(&parse_program(src).unwrap().rules[0], &names);
+    let (sum, count) = (seen(&total), seen(&number));
+    println!("{}\n", sum.terms.src);
+    let whole = ready(total);
+    println!("| what changes | changes | answer changed | guard silent | silent but changed | wrong from sum and count | wrong from the sum alone |");
+    println!("|---|---|---|---|---|---|---|");
+    for (what, which) in [
+        ("the observer", 1),
+        ("ring membership", 2),
+        ("the field", 4),
+        ("all three at once", 7),
+    ] {
+        let mut g = Rng(0x9e37_79b9_7f4a_7c15);
+        let mut n = [0u32; 6];
+        for _ in 0..1500 {
+            let mut old: State = names.iter().map(|x| (x.to_string(), Rel::new())).collect();
+            for t in 0..5 {
+                old[0].1.push(vec![t, centre(1 + g.n(4), 1 + g.n(4))]);
+            }
+            for x in 0..SIDE {
+                for y in 0..SIDE {
+                    for (i, j) in [
+                        (0, 1),
+                        (0, 5),
+                        (1, 0),
+                        (5, 0),
+                        (1, 1),
+                        (5, 5),
+                        (1, 5),
+                        (5, 1),
+                    ] {
+                        // The eight neighbours, on a torus.
+                        old[1]
+                            .1
+                            .push(vec![centre(x, y), cell((x + i) % SIDE, (y + j) % SIDE)]);
+                    }
+                    // Many cells are calm: a zero is a value, not an absence.
+                    old[2]
+                        .1
+                        .push(vec![cell(x, y), if g.n(3) < 2 { 0 } else { 1 + g.n(9) }]);
+                }
+            }
+            old.iter_mut()
+                .for_each(|r| r.1 = sorted(std::mem::take(&mut r.1)));
+            let mut new = old.clone();
+            if which & 1 > 0 {
+                // One step of the observer, and at times a step it loses.
+                let k = g.n(5) as usize;
+                if g.n(4) == 0 {
+                    new[0].1.remove(k);
+                } else {
+                    new[0].1[k][1] = centre(1 + g.n(4), 1 + g.n(4));
+                }
+            }
+            if which & 2 > 0 {
+                let c = old[0].1[g.n(5) as usize][1];
+                let all = g.n(4) == 0;
+                let mut gone = false;
+                new[1].1.retain(|r| {
+                    let cut = r[0] == c && (all || !gone);
+                    gone |= cut;
+                    !cut
+                });
+                if !all {
+                    new[1].1.push(vec![c, cell(g.n(SIDE), g.n(SIDE))]);
+                }
+            }
+            if which & 4 > 0 {
+                for _ in 0..2 {
+                    let k = g.n(SIDE * SIDE) as usize;
+                    new[2].1[k][1] = g.n(3);
+                }
+            }
+            new.iter_mut()
+                .for_each(|r| r.1 = sorted(std::mem::take(&mut r.1)));
+            if old == new {
+                continue;
+            }
+            n[0] += 1;
+            let full = |s: &State| {
+                let given: Vec<_> = s.iter().map(|(n, r)| (n.clone(), r)).collect();
+                run(&whole, &given, &["load".into()]).remove(0).1
+            };
+            let (before, want) = (full(&old), full(&new));
+            let next = |o: &Observed| {
+                let given: Vec<_> = old.iter().map(|(n, r)| (format!("old_{n}"), r)).collect();
+                let form = split(&run(&o.form, &given, &["form".into()])[0].1);
+                let (d, hit) = difference(o, &o.terms, &old, &new);
+                (add([form, d].concat()), hit)
+            };
+            let ((s, hit), (c, _)) = (next(&sum), next(&count));
+            let of = |k: &Row| s.iter().find(|x| x.0 == *k).map_or(0, |x| x.1 as u32);
+            let both: Rel = c.iter().map(|(k, _)| vec![k[0], of(k)]).collect();
+            n[1] += u32::from(before != want);
+            n[2] += u32::from(!hit);
+            n[3] += u32::from(!hit && before != want);
+            n[4] += u32::from(both != want);
+            n[5] += u32::from(read(&sum, &s) != want);
+        }
+        println!(
+            "| {what} | {} | {} | {} | {} | {} | {} |",
+            n[0], n[1], n[2], n[3], n[4], n[5]
+        );
     }
 }

@@ -17,7 +17,8 @@ A rule that is not a plain count is read through a count, followed by a readout:
 
 | head | kept | readout | continues across a change by |
 |---|---|---|---|
-| `count`, `sum` | the number per key | the number | adding the difference |
+| `count` | the number per key | the number | adding the difference |
+| `sum` | the sum **and the count** per key | the sum, where the count is above zero | adding both differences |
 | a set | bindings per row | above zero | adding, then comparing with zero |
 | `min` (`max` alike, not run) | bindings per key and value | first value above zero | adding, then reading again |
 | a recursive head | the rows only | – | **nothing: fold again when the guard fires** |
@@ -49,6 +50,10 @@ This table is the observation contract Ada asks for. It follows from the rule; n
 This is six small shapes on random maps of 7 nodes and 4 files. It is not a claim about all of XLOG: computed columns,
 `logsumexp`, rules with three or more changing atoms, and several rules for one head were not run. The counting method
 for non-recursive views is known (from memory: Gupta, Mumick and Subrahmanian, 1993; I did not look it up).
+
+**Corrected later the same day:** the first version of this table said a `sum` continues from the sum alone. It does not
+once a value can be zero; see [the frames handoff](../xlog-frames-20261227/README.md), which also runs a rule with three
+changing atoms. The runs below had no zero values.
 
 ## For EXO-666: when to carry only the difference
 

@@ -1,0 +1,23 @@
+pred new_track(u32, u32).
+pred plus_track(u32, u32).
+pred minus_track(u32, u32).
+pred old_near(u32, u32).
+pred new_near(u32, u32).
+pred plus_near(u32, u32).
+pred minus_near(u32, u32).
+pred old_val(u32, u32).
+pred plus_val(u32, u32).
+pred minus_val(u32, u32).
+t0plus(T, sum(N)) :- plus_track(T, C), old_near(C, X), old_val(X, N).
+t0minus(T, sum(N)) :- minus_track(T, C), old_near(C, X), old_val(X, N).
+t1plus(T, sum(N)) :- plus_near(C, X), new_track(T, C), old_val(X, N).
+t1minus(T, sum(N)) :- minus_near(C, X), new_track(T, C), old_val(X, N).
+t2plus(T, sum(N)) :- plus_val(X, N), new_track(T, C), new_near(C, X).
+t2minus(T, sum(N)) :- minus_val(X, N), new_track(T, C), new_near(C, X).
+
+| what changes | changes | answer changed | guard silent | silent but changed | wrong from sum and count | wrong from the sum alone |
+|---|---|---|---|---|---|---|
+| the observer | 1447 | 1395 | 0 | 0 | 0 | 215 |
+| ring membership | 1472 | 950 | 0 | 0 | 0 | 210 |
+| the field | 1393 | 1077 | 314 | 0 | 0 | 166 |
+| all three at once | 1500 | 1485 | 0 | 0 | 0 | 176 |
