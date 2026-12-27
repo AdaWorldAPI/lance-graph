@@ -68,6 +68,27 @@ At 1/10 the encoder stood at the best quality number I allowed (crf −10) and d
 
 **Centre found in the coded field**, median / 95th percentile, km: 8 bits 6 / 50; x265 at 1/10 7 / 32, at 1/40 15 / 55, at 1/100 26 / 138.
 
+## Two answers added on request (exploratory, nothing frozen)
+
+**XLOG's formula** (`e_formula.py`). A slope `g` across a low also moves its minimum, so wavenumber 1 should be `g (r - f'(r)/k)` with the curvature `k` at the centre. One vector per hour for each model, share of the power explained, rings every 0.25 degrees, `k` from half a degree:
+
+| | 0.25 to 1 degree | 1 to 3 | 3 to 8 |
+| -- | -- | -- | -- |
+| made-up round lows: slope / formula | 0.85 / 1.00 | 0.88 / 1.00 | 0.96 / 1.00 |
+| A, 21 lows: slope / formula | 0.92 / 0.92 | 0.88 / 0.87 | 0.93 / 0.93 |
+| B, 5 lows: slope / formula | 0.95 / 0.88 | 0.94 / 0.89 | 0.93 / 0.93 |
+
+The control shows that the test can tell them apart. On these real lows the plain slope does as well or better. The formula assumes a round low; these are not.
+
+**Rounding in a chain of moves** (`e_chain.py`). A wave of 16 cells, 1 % of the field beside it, moved 72 times along the real tracks, BF16 after every move. Error per cell in % of the wave, median (worst) of ten tracks, against the same chain in FP64:
+
+| cubic resampling | own lane | shared lane |
+| -- | -- | -- |
+| rounded after each of 72 moves | 0.7 (1.8) | 57 (81) |
+| moves composed, read and rounded once | 0.2 (0.2) | 16 (17) |
+
+FP32 stays under 0.002 % everywhere. Linear resampling loses 84 % of this wave in any number format. In a shared lane even one reading misses 10 % per cell; the readings of test N5 are better only because they average over thousands of cells.
+
 ## Answers to the codec questions
 
 * **Which codec operation is "one tile, many observers"?** Motion compensation: one decoded reference picture, many blocks, each reading it through its own vector, nobody writing it.

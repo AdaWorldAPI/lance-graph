@@ -1,0 +1,8 @@
+error of the weak wave in % of its size after 72 moves (what is lost to resampling alone is in the FP64 column): median (worst) over ten tracks
+  linear            FP64: rounding, own lane    0.000 (   0.000)  shared with a field 100 times as large    0.000 (   0.000)  | total error, own lane   83.5 (  87.2)
+  linear            FP32: rounding, own lane    0.000 (   0.000)  shared with a field 100 times as large    0.000 (   0.000)  | total error, own lane   83.5 (  87.2)
+  linear            BF16: rounding, own lane    0.106 (   0.223)  shared with a field 100 times as large   38.515 (  69.370)  | total error, own lane   83.5 (  87.1)
+  cubic             FP64: rounding, own lane    0.000 (   0.000)  shared with a field 100 times as large    0.000 (   0.000)  | total error, own lane    0.5 (   0.6)
+  cubic             FP32: rounding, own lane    0.000 (   0.000)  shared with a field 100 times as large    0.001 (   0.001)  | total error, own lane    0.5 (   0.6)
+  cubic             BF16: rounding, own lane    0.709 (   1.772)  shared with a field 100 times as large   57.438 (  81.290)  | total error, own lane    0.8 (   1.5)
+  cubic, read once  BF16: rounding, own lane    0.152 (   0.227)  shared with a field 100 times as large   16.110 (  17.173)  | total error, own lane    0.2 (   0.2)
