@@ -1,0 +1,76 @@
+name: Codecov substrate coverage
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - 'crates/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - '.cargo/**'
+      - '.github/scripts/**'
+      - '.github/workflows/coverage.yml'
+      - 'codecov.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_TERM_COLOR: always
+jobs:
+  substrate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: lance-graph
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: lance-graph
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: AdaWorldAPI/ndarray
+          path: ndarray
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: AdaWorldAPI/OGAR
+          path: OGAR
+          persist-credentials: false
+      - name: Install pinned toolchain and coverage component
+        run: |
+          rustup show
+          rustup component add llvm-tools-preview
+      - uses: rui314/setup-mold@9c9c13bf4c3f1adef0cc596abc155580bcb04444
+      - name: Resolve native flags
+        run: |
+          flags=$(.github/scripts/resolve-native-rustflags.sh -C debuginfo=0)
+          echo "RUSTFLAGS=$flags" >> "$GITHUB_ENV"
+      - name: Install dependencies
+        run: .github/scripts/install-protoc.sh
+      - uses: taiki-e/install-action@cargo-llvm-cov
+      # Deliberately bounded: full workspace instrumentation previously hit
+      # runner disk/linker limits. Existing test workflows remain authoritative.
+      - name: Measure substrate unit and integration coverage
+        run: |
+          cargo llvm-cov --no-report -p lance-graph-contract -p lance-graph-mask-risc -p lance-graph-quack -p lance-graph-dt64 -p lance-graph-xlog
+          cargo llvm-cov report --lcov --output-path lcov.info
+          test -s lcov.info
+      - name: Upload coverage to Codecov
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: codecov/codecov-action@v5
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          working-directory: lance-graph
+          files: lcov.info
+          disable_search: true
+          flags: substrate
+          fail_ci_if_error: true
