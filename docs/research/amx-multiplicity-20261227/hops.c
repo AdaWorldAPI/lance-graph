@@ -19,7 +19,7 @@ static int N,W,maxrow; static u64 *Ar,*Ac; static u8*Ab; static u16*Af; static u
 static u64 s_=88172645463325252ull; static u64 rnd(void){s_^=s_<<13;s_^=s_>>7;s_^=s_<<17;return s_;} static double ru(void){return (rnd()>>11)*0x1p-53;}
 static double now(void){struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);return t.tv_sec*1e9+t.tv_nsec;}
 static void*al(size_t n){void*p=aligned_alloc(64,(n+127)&~63ull);memset(p,0,n);return p;}
-static void cfg(void){u8 c[64]__attribute__((aligned(64)))={1};for(int i=0;i<8;i++){((u16*)(c+16))[i]=64;c[48+i]=16;}_tile_loadconfig(c);}
+static void cfg(void){u8 c[64]__attribute__((aligned(64)))={1};for(int i=0;i<8;i++){((u16*)(c+16))[i]=64;c[48+i]=16;}__asm__ volatile("":::"memory");__asm__ volatile("ldtilecfg %0"::"m"(c));}
 // ---- staging
 static void st_bytes(void){for(int t=0;t<N;t++)for(int w=0;w<N/64;w++)_mm512_store_si512(Ab+(size_t)(t&~15)*N+w*1024+(t&15)*64,_mm512_maskz_set1_epi8(Ar[t*W+w],1));}
 static void st_bf(void){for(int t=0;t<N;t++)for(int w=0;w<N/32;w++)_mm512_store_si512(Af+(size_t)(t&~15)*N+w*512+(t&15)*32,_mm512_maskz_set1_epi16(((u32*)(Ar+t*W))[w],0x3F80));}

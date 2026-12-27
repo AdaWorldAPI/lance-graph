@@ -1,0 +1,35 @@
+refused: world 2 changes (5,571) twice
+refused: world 0 leaves multiplicity -1 at (5,571)
+refused: world 0 leaves multiplicity 257 at (5,571)
+digit sums: a row of 1024 cells at 255 reaches 50200576 of 2147483647; the limit is 65278 such cells
+digits: 2^61 needs 8 of 10; anything from 2^62 on is refused
+exact at every hop, all paths: 1 % present, 0 changes per world             largest count 627201
+exact at every hop, all paths: 1 % present, 1 changes per world             largest count 665884
+exact at every hop, all paths: 1 % present, 64 changes per world            largest count 667429
+exact at every hop, all paths: 1 % present, 1024 changes per world          largest count 604413
+exact at every hop, all paths: 10 % present, 0 changes per world            largest count 2915960839
+exact at every hop, all paths: 10 % present, 1 changes per world            largest count 3071361213
+exact at every hop, all paths: 10 % present, 64 changes per world           largest count 2785748881
+exact at every hop, all paths: 10 % present, 1024 changes per world         largest count 2921982906
+exact at every hop, all paths: 50 % present, 0 changes per world            largest count 1515187789780
+exact at every hop, all paths: 50 % present, 1 changes per world            largest count 1427944713016
+exact at every hop, all paths: 50 % present, 64 changes per world           largest count 1389389783464
+exact at every hop, all paths: 50 % present, 1024 changes per world         largest count 1422135604819
+exact at every hop, all paths: signed start values                          largest count 119269419034
+exact at every hop, all paths: two meeting changes, alone and together      largest count 3019784207
+  hop 1: adding the two single effects is wrong in 0 of 2048 counts (changes directly after each other) and 0 (one unchanged step between)
+  hop 2: adding the two single effects is wrong in 2 of 2048 counts (changes directly after each other) and 0 (one unchanged step between)
+  hop 3: adding the two single effects is wrong in 200 of 2048 counts (changes directly after each other) and 1 (one unchanged step between)
+  hop 4: adding the two single effects is wrong in 2048 of 2048 counts (changes directly after each other) and 102 (one unchanged step between)
+sources: 400 cells, 319 of them stated by two or more of 8 sources
+exact at every hop, all paths: each world withdraws one or two sources      largest count 69839000
+exact at every hop, all paths: source 3 accepted, others keep their meaning largest count 73664020
+exact at every hop, all paths: source 3 accepted, others moved onto it      largest count 71352979
+  control, old change list replayed on the new main: 146 cells would lose source 3 twice; the multiplicity check sees 7 of them, 139 stay silent
+exact at every hop with a step in between: any > 0 (reachability)
+exact at every hop with a step in between: keep only counts from 300 on
+exact at every hop with a step in between: cap at 1000
+  1% occupied: preparation 381.4 us, then 0.55 us per world for one total; 16-world chain 158.5 us; 0 of 1024 checked worlds wrong
+ 10% occupied: preparation 705.9 us, then 0.45 us per world for one total; 16-world chain 248.4 us; 0 of 1024 checked worlds wrong
+ 50% occupied: preparation 3668.1 us, then 0.52 us per world for one total; 16-world chain 262.4 us; 0 of 1024 checked worlds wrong
+6750208 counts compared with the independent reference, none wrong

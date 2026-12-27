@@ -1,0 +1,5 @@
+real map: 3801 edges, 2304 changes over 16 worlds held as 227 entries
+exact at every hop, all paths: sixteen successive accepted states           largest count 520
+real map: 3801 edges, 554 changes over 16 worlds held as 554 entries
+exact at every hop, all paths: each world withdraws one whole file          largest count 520
+778240 counts compared with the independent reference, none wrong
