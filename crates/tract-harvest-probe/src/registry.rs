@@ -1209,7 +1209,7 @@ fn do_where_i32(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
     let mut out = vec![0i32; xs.len()];
     if let (1, Some(&yv)) = (y.len(), y.iter().next()) {
         // Scalar Y: the mask picks X, the rest is the scalar; no Y vector.
-        ndarray::simd::blend_i32_scalar(words, &xs, yv, &mut out);
+        lance_graph_onnx::where_i32_scalar(words, &xs, yv, &mut out);
     } else {
         let ys: Vec<i32> = y.iter().copied().collect();
         if ys.len() != xs.len() {
@@ -1400,7 +1400,7 @@ fn do_concat(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
 fn do_erf(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
     let x = f32_arg(a, 0, n)?;
     let mut out = ArrayD::<f32>::zeros(x.raw_dim());
-    ndarray::hpc::vml::vserf(x.view(), out.view_mut());
+    lance_graph_onnx::bounded::erf_f32(x.view(), out.view_mut());
     Ok(vec![Value::F32(out)])
 }
 
@@ -1469,14 +1469,14 @@ fn compare_broadcast(
 /// wrong-signed range refuses instead of allocating.
 pub const RANGE_CAPACITY: usize = 1 << 16;
 
-fn arith_refusal(n: &SourceNode, e: ndarray::hpc::checked_i64::I64ArithError) -> Refusal {
+fn arith_refusal(n: &SourceNode, e: lance_graph_onnx::I64ArithError) -> Refusal {
     runtime(n, format!("checked int64: {e}"))
 }
 
 fn binary_i64(
     a: &[&Value],
     n: &SourceNode,
-    op: ndarray::hpc::checked_i64::I64Op,
+    op: lance_graph_onnx::I64Op,
 ) -> Result<Vec<Value>, Refusal> {
     let x = i64_arg(a, 0, n)?;
     let y = i64_arg(a, 1, n)?;
@@ -1488,7 +1488,7 @@ fn binary_i64(
     let xs: Vec<i64> = x.iter().copied().collect();
     let ys: Vec<i64> = y.iter().copied().collect();
     let mut out = vec![0i64; shape.iter().product()];
-    ndarray::hpc::checked_i64::checked_binary_i64(op, &xs, &ys, &mut out)
+    lance_graph_onnx::checked_binary_i64(op, &xs, &ys, &mut out)
         .map_err(|e| arith_refusal(n, e))?;
     Ok(vec![Value::I64(
         ArrayD::from_shape_vec(IxDyn(&shape), out).expect("broadcast length"),
@@ -1496,19 +1496,19 @@ fn binary_i64(
 }
 
 fn do_add_i64(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
-    binary_i64(a, n, ndarray::hpc::checked_i64::I64Op::Add)
+    binary_i64(a, n, lance_graph_onnx::I64Op::Add)
 }
 
 fn do_sub_i64(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
-    binary_i64(a, n, ndarray::hpc::checked_i64::I64Op::Sub)
+    binary_i64(a, n, lance_graph_onnx::I64Op::Sub)
 }
 
 fn do_mul_i64(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
-    binary_i64(a, n, ndarray::hpc::checked_i64::I64Op::Mul)
+    binary_i64(a, n, lance_graph_onnx::I64Op::Mul)
 }
 
 fn do_div_i64(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
-    binary_i64(a, n, ndarray::hpc::checked_i64::I64Op::Div)
+    binary_i64(a, n, lance_graph_onnx::I64Op::Div)
 }
 
 fn do_range_i64(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
@@ -1521,8 +1521,8 @@ fn do_range_i64(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
         };
     }
     let mut out = vec![0i64; RANGE_CAPACITY];
-    let len = ndarray::hpc::checked_i64::range_i64(s[0], s[1], s[2], &mut out)
-        .map_err(|e| arith_refusal(n, e))?;
+    let len =
+        lance_graph_onnx::range_i64(s[0], s[1], s[2], &mut out).map_err(|e| arith_refusal(n, e))?;
     out.truncate(len);
     Ok(vec![i64_vector(out)])
 }
@@ -1537,7 +1537,9 @@ fn do_cast_i64_f32(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> 
 /// [`do_matmul_f32_wide`].
 fn do_matmul_f32(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
     matmul_f32_by(
-        |x, y, out| ndarray::simd::matmul_f32_batched(x, y, out).map_err(|e| format!("{e:?}")),
+        |x, y, out| {
+            lance_graph_onnx::nn::matmul_f32_stepwise(x, y, out).map_err(|e| format!("{e:?}"))
+        },
         a,
         n,
     )
@@ -1547,7 +1549,7 @@ fn do_matmul_f32(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
 fn do_matmul_f32_wide(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
     matmul_f32_by(
         |x, y, out| {
-            ndarray::simd::matmul_f32_batched_wide(x, y, out);
+            lance_graph_onnx::nn::matmul_f32(x, y, out);
             Ok(())
         },
         a,
@@ -1611,14 +1613,14 @@ fn do_transpose(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
 fn do_cos(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
     let x = f32_arg(a, 0, n)?;
     let mut out = ArrayD::<f32>::zeros(x.raw_dim());
-    ndarray::hpc::vml::vscos(x.view(), out.view_mut());
+    lance_graph_onnx::bounded::cos_f32(x.view(), out.view_mut());
     Ok(vec![Value::F32(out)])
 }
 
 fn do_sin(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
     let x = f32_arg(a, 0, n)?;
     let mut out = ArrayD::<f32>::zeros(x.raw_dim());
-    ndarray::hpc::vml::vssin(x.view(), out.view_mut());
+    lance_graph_onnx::bounded::sin_f32(x.view(), out.view_mut());
     Ok(vec![Value::F32(out)])
 }
 
@@ -1666,8 +1668,8 @@ fn do_equal_i64(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
     compare_i64(
         a,
         n,
-        ndarray::simd::eq_i64_pair_to_mask,
-        ndarray::simd::eq_i64_to_mask,
+        lance_graph_onnx::equal_i64_pair,
+        lance_graph_onnx::equal_i64,
     )
 }
 
@@ -1675,8 +1677,8 @@ fn do_less_or_equal_i64(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refu
     compare_i64(
         a,
         n,
-        ndarray::simd::le_i64_pair_to_mask,
-        ndarray::simd::le_i64_to_mask,
+        lance_graph_onnx::less_or_equal_i64_pair,
+        lance_graph_onnx::less_or_equal_i64,
     )
 }
 
@@ -1694,10 +1696,10 @@ fn do_where_i64(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
     let xs: Vec<i64> = x.iter().copied().collect();
     let mut out = vec![0i64; xs.len()];
     if let (1, Some(&yv)) = (y.len(), y.iter().next()) {
-        ndarray::simd::blend_i64_scalar(words, &xs, yv, &mut out);
+        lance_graph_onnx::where_i64_scalar(words, &xs, yv, &mut out);
     } else if y.shape() == x.shape() {
         let ys: Vec<i64> = y.iter().copied().collect();
-        ndarray::simd::blend_i64(words, &xs, &ys, &mut out);
+        lance_graph_onnx::where_i64(words, &xs, &ys, &mut out);
     } else {
         return Err(runtime(n, "Y does not broadcast to X"));
     }
@@ -1930,8 +1932,8 @@ fn do_where_f32(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
     let flat = |t: &ArrayD<f32>| t.iter().copied().collect::<Vec<f32>>();
     let mut out = vec![0f32; len];
     match (x.len() == 1, y.len() == 1) {
-        (false, false) => ndarray::simd::blend_f32(words, &flat(x), &flat(y), &mut out),
-        (false, true) => ndarray::simd::blend_f32_scalar(
+        (false, false) => lance_graph_onnx::where_f32(words, &flat(x), &flat(y), &mut out),
+        (false, true) => lance_graph_onnx::where_f32_scalar(
             words,
             &flat(x),
             y.iter().copied().next().unwrap_or(0.0),
@@ -1944,7 +1946,7 @@ fn do_where_f32(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
                     *l &= (1u64 << (len % 64)) - 1;
                 }
             }
-            ndarray::simd::blend_f32_scalar(
+            lance_graph_onnx::where_f32_scalar(
                 &inv,
                 &flat(y),
                 x.iter().copied().next().unwrap_or(0.0),
@@ -1953,7 +1955,7 @@ fn do_where_f32(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
         }
         (true, true) => {
             let xs = vec![x.iter().copied().next().unwrap_or(0.0); len];
-            ndarray::simd::blend_f32_scalar(
+            lance_graph_onnx::where_f32_scalar(
                 words,
                 &xs,
                 y.iter().copied().next().unwrap_or(0.0),
@@ -1990,7 +1992,7 @@ fn do_softmax_last(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> 
         .into_shape_with_order((rows, last))
         .map_err(|e| runtime(n, e.to_string()))?;
     let mut out = ndarray::Array2::<f32>::zeros((rows, last));
-    ndarray::hpc::activations::softmax_axis_f32(x2.view(), out.view_mut(), Axis(1));
+    lance_graph_onnx::bounded::softmax_axis_f32(x2.view(), out.view_mut(), Axis(1));
     let out = out
         .into_shape_with_order(IxDyn(&shape))
         .map_err(|e| runtime(n, e.to_string()))?;
@@ -2025,7 +2027,7 @@ fn do_gather_rows_f32(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusa
         .ok_or_else(|| runtime(n, "indices are not i64"))?;
     let cols = table.ncols();
     let mut out = ndarray::Array2::<f32>::zeros((ids.len(), cols));
-    ndarray::hpc::gather::gather_rows_f32(table, &ids, out.view_mut())
+    lance_graph_onnx::gather_rows_f32(table, &ids, out.view_mut())
         .map_err(|e| runtime(n, format!("{e:?}")))?;
     let mut shape = idx_v.shape();
     shape.push(cols);
@@ -2129,7 +2131,7 @@ fn guard_reduce_sum_i64(v: &NodeView) -> K3 {
 }
 
 fn do_reduce_sum_i64(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
-    use ndarray::hpc::checked_i64::{checked_i64, I64Op};
+    use lance_graph_onnx::{checked_i64, I64Op};
     let mut x = i64_arg(a, 0, n)?.clone();
     let r = x.ndim();
     // Empty axes with `noop_with_empty_axes` absent (default 0; the

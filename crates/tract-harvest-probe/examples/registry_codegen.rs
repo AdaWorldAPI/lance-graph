@@ -50,6 +50,17 @@ fn attrs_literal(rules: &[AttrRule]) -> String {
     format!("&[{}]", items.join(", "))
 }
 
+/// The `lance-graph-onnx` name a generated body calls for a native word. The
+/// word itself stays the field's registered name.
+fn facade(word: &str) -> &'static str {
+    match word {
+        "ndarray::hpc::vml::vsneg" => "lance_graph_onnx::neg_f32",
+        "ndarray::hpc::activations::sigmoid_f32" => "lance_graph_onnx::bounded::sigmoid_f32",
+        "ndarray::simd::not_nan_f32_to_mask" => "lance_graph_onnx::is_nan_f32",
+        _ => panic!("lance-graph-onnx has no name for {word}; add it there first"),
+    }
+}
+
 fn numeric(n: &str, word: &str) -> String {
     match n {
         "exact" => "Numeric::Exact".into(),
@@ -115,9 +126,10 @@ fn main() {
                 let f = format!("do_gen_{lower}_f32");
                 writeln!(
                     fns,
-                    "/// `{op}` f32: `{w}` elementwise.\nfn {f}(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {{\n    let x = f32_arg(a, 0, n)?;\n    let mut out = ArrayD::<f32>::zeros(x.raw_dim());\n    {w}(x.view(), out.view_mut());\n    Ok(vec![Value::F32(out)])\n}}\n",
+                    "/// `{op}` f32: `{w}` elementwise.\nfn {f}(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {{\n    let x = f32_arg(a, 0, n)?;\n    let mut out = ArrayD::<f32>::zeros(x.raw_dim());\n    {call}(x.view(), out.view_mut());\n    Ok(vec![Value::F32(out)])\n}}\n",
                     op = g.op_type,
-                    w = hint.word
+                    w = hint.word,
+                    call = facade(&hint.word)
                 )
                 .unwrap();
                 writeln!(
@@ -133,9 +145,10 @@ fn main() {
                 let f = format!("do_gen_{lower}_f32");
                 writeln!(
                     fns,
-                    "/// `{op}` f32: the complement of `{w}` over the valid bits.\nfn {f}(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {{\n    let x = f32_arg(a, 0, n)?;\n    let xs: Vec<f32> = x.iter().copied().collect();\n    let mut words = vec![0u64; lance_graph_onnx::mask_words(xs.len())];\n    {w}(&xs, &mut words);\n    for w in words.iter_mut() {{\n        *w = !*w;\n    }}\n    if !xs.len().is_multiple_of(64) {{\n        if let Some(last) = words.last_mut() {{\n            *last &= (1u64 << (xs.len() % 64)) - 1;\n        }}\n    }}\n    Ok(vec![Value::Bool {{ shape: x.shape().to_vec(), words }}])\n}}\n",
+                    "/// `{op}` f32: the complement of `{w}` over the valid bits.\nfn {f}(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {{\n    let x = f32_arg(a, 0, n)?;\n    let xs: Vec<f32> = x.iter().copied().collect();\n    let mut words = vec![0u64; lance_graph_onnx::mask_words(xs.len())];\n    {call}(&xs, &mut words);\n    Ok(vec![Value::Bool {{ shape: x.shape().to_vec(), words }}])\n}}\n",
                     op = g.op_type,
-                    w = hint.word
+                    w = hint.word,
+                    call = facade(&hint.word)
                 )
                 .unwrap();
                 writeln!(

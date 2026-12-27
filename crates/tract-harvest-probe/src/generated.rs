@@ -53,7 +53,7 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
 fn do_gen_neg_f32(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
     let x = f32_arg(a, 0, n)?;
     let mut out = ArrayD::<f32>::zeros(x.raw_dim());
-    ndarray::hpc::vml::vsneg(x.view(), out.view_mut());
+    lance_graph_onnx::neg_f32(x.view(), out.view_mut());
     Ok(vec![Value::F32(out)])
 }
 
@@ -62,15 +62,7 @@ fn do_gen_isnan_f32(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal>
     let x = f32_arg(a, 0, n)?;
     let xs: Vec<f32> = x.iter().copied().collect();
     let mut words = vec![0u64; lance_graph_onnx::mask_words(xs.len())];
-    ndarray::simd::not_nan_f32_to_mask(&xs, &mut words);
-    for w in words.iter_mut() {
-        *w = !*w;
-    }
-    if !xs.len().is_multiple_of(64) {
-        if let Some(last) = words.last_mut() {
-            *last &= (1u64 << (xs.len() % 64)) - 1;
-        }
-    }
+    lance_graph_onnx::is_nan_f32(&xs, &mut words);
     Ok(vec![Value::Bool {
         shape: x.shape().to_vec(),
         words,
@@ -81,6 +73,6 @@ fn do_gen_isnan_f32(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal>
 fn do_gen_sigmoid_f32(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
     let x = f32_arg(a, 0, n)?;
     let mut out = ArrayD::<f32>::zeros(x.raw_dim());
-    ndarray::hpc::activations::sigmoid_f32(x.view(), out.view_mut());
+    lance_graph_onnx::bounded::sigmoid_f32(x.view(), out.view_mut());
     Ok(vec![Value::F32(out)])
 }
