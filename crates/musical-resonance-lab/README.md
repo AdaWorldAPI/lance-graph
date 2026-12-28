@@ -83,9 +83,11 @@ python3 scripts/run_mp3_probe.py
   dominates at 32,784 bytes).
 - Unavoidable ambiguity (**REFUSED** attribution): envelopes alone cannot separate
   normal-force/bow-speed changes from prior rosin thermal-shear history.
-- MP3 probe (`results/mp3_probe_summary.json`): offline noncausal analysis of a
-  synthetic two-glide fixture. Dry MP3 control shows small relative-phase slopes;
-  resonant MP3 decoded phase-slope extrema land near 1312.5 and 1359.4 Hz. Our
-  estimator's dry control also exhibits a 1.31x spectral bump near 1365 Hz, so we
-  report measured values and do not claim an exact reproduction of reference
-  amplitude peaks or codec-invariant bowed-string physics.
+- MP3 probe (`results/mp3_probe_summary.json`): offline noncausal cross-spectral
+  analysis of the synthetic two-glide fixture against its quantized PCM16
+  reference, using one shared headroom gain (peak 2.493 -> 0.5) so no samples clip.
+  Dry MP3 transfer H=Y/X stays within 0.65% of unity (negative control). Both dry
+  and resonant MP3 spectra peak near 1365 Hz from vibrato dwell, with resonant
+  peak-over-median contrast 2.481-2.486 vs 1.309-1.312 for dry. Phase-slope extrema seen during
+  an earlier clipped-input run disappeared after headroom correction; we do not
+  claim exact reference amplitude reproduction or codec-invariant phase slopes.

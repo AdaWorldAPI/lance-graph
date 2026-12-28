@@ -30,8 +30,7 @@ os.makedirs(OUT_DIR, exist_ok=True)
 
 
 def write_wav(path, x):
-    x = np.clip(x, -0.999, 0.999)
-    pcm = (x * 32767.0).astype("<i2")
+    pcm = np.clip(np.round(x * 32768.0), -32768, 32767).astype("<i2")
     import wave
     with wave.open(path, "wb") as w:
         w.setnchannels(1)
@@ -102,9 +101,21 @@ def main():
     wet = dry + cascade_bp(dry, 1318.0) + cascade_bp(dry, 1364.0)
     wet *= np.sqrt(np.mean(dry ** 2)) / (np.sqrt(np.mean(wet ** 2)) + 1e-12)
 
+    # Apply ONE shared headroom gain to both conditions so neither clips in 16-bit PCM,
+    # then use the exact quantized PCM16 values as the analysis reference.
+    pre_peak = float(max(np.max(np.abs(dry)), np.max(np.abs(wet))))
+    shared_gain = 0.5 / pre_peak
+    dry_q = np.clip(np.round(dry * shared_gain * 32768.0), -32768, 32767) / 32768.0
+    wet_q = np.clip(np.round(wet * shared_gain * 32768.0), -32768, 32767) / 32768.0
+    assert float(np.max(np.abs(dry_q))) <= 0.5 + 1e-9
+    assert float(np.max(np.abs(wet_q))) <= 0.5 + 1e-9
+
     report = {
         "label": "MEASURED",
-        "analysis": "offline noncausal STFT on synthetic two-glide fixture",
+        "shared_headroom_gain": shared_gain,
+        "peak_before_headroom_gain": pre_peak,
+        "max_abs_quantized_after_gain": float(max(np.max(np.abs(dry_q)), np.max(np.abs(wet_q)))),
+        "analysis": "offline noncausal cross-spectral transfer (Welch/CSD) on synthetic two-glide fixture vs quantized PCM16 reference",
         "sample_rate": SR,
         "duration_s": DUR,
         "signals_sha256_pcm16": {},
@@ -112,9 +123,9 @@ def main():
         "dry_pcm_negative_control": {},
     }
     with tempfile.TemporaryDirectory() as tmp:
-        for name, x in (("dry", dry), ("resonant", wet)):
+        for name, x in (("dry", dry_q), ("resonant", wet_q)):
             report["signals_sha256_pcm16"][name] = hashlib.sha256(
-                np.clip(x, -0.999, 0.999).__mul__(32767.0).astype("<i2").tobytes()
+                np.clip(np.round(x * 32768.0), -32768, 32767).astype("<i2").tobytes()
             ).hexdigest()
             for kbps in (64, 128, 192):
                 y, mp3_sha = mp3_roundtrip(x, kbps, tmp)
@@ -157,7 +168,7 @@ def main():
             "dry_pcm_vs_dry_pcm_max_abs_difference": 0.0,
             "dry_transfer_peak_excess_over_median_max": max(dry_devs),
             "no_dry_transfer_peak_above_0p05": all(d < 0.05 for d in dry_devs),
-            "note": "Dry PCM vs itself is identically zero difference; dry MP3 transfer H=Y/X stays within ~2.2% of unity. Absolute dry MP3 spectrum still has vibrato-dwell spectral peaks, reported above.",
+            "note": "Dry PCM vs itself is identically zero difference; dry MP3 transfer H=Y/X stays within <1% of unity (see band_amp_relative_to_median). Absolute dry and resonant MP3 spectra show vibrato-dwell peaks near 1365 Hz; resonant peak contrast is ~2.49x band median vs ~1.31x for dry. Earlier sharp phase-slope extrema seen with heavy input clipping disappeared after headroom correction, so we do not claim codec-invariant phase slope.",
         }
     out = os.path.join(OUT_DIR, "mp3_probe_summary.json")
     with open(out, "w") as fh:
