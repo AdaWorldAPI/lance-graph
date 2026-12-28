@@ -1,0 +1,513 @@
+//! Motion-compensated reference-frame numerics (H.265 architectural reference
+//! ONLY: reference frames, variable block partitions, fractional displacement,
+//! coarse-to-fine motion estimation, skip and adaptive refresh — NO video
+//! encoder dependency and no codec bitstream). Also material derivative and
+//! bilinear interpolation mass-drift measurements.
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MotionRefusal {
+    ShapeMismatch,
+    BlockSizeZeroOrNonDivisor,
+    OutputTooSmall,
+    InvalidStep,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct MotionEstStats {
+    pub blocks: usize,
+    pub candidate_evaluations: u64,
+    pub pixel_abs_diff_ops: u64,
+    pub fractional_stages: u32,
+}
+
+/// Bilinear sample with edge clamping. Fractional displacement is handled
+/// continuously (not rounded to integer pixel lanes).
+#[must_use]
+pub fn bilinear(frame: &[f64], w: usize, h: usize, x: f64, y: f64) -> f64 {
+    let xc = x.clamp(0.0, (w - 1) as f64);
+    let yc = y.clamp(0.0, (h - 1) as f64);
+    let x0 = xc.floor() as usize;
+    let y0 = yc.floor() as usize;
+    let x1 = (x0 + 1).min(w - 1);
+    let y1 = (y0 + 1).min(h - 1);
+    let fx = xc - x0 as f64;
+    let fy = yc - y0 as f64;
+    let v00 = frame[y0 * w + x0];
+    let v10 = frame[y0 * w + x1];
+    let v01 = frame[y1 * w + x0];
+    let v11 = frame[y1 * w + x1];
+    (1.0 - fy) * ((1.0 - fx) * v00 + fx * v10) + fy * ((1.0 - fx) * v01 + fx * v11)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn subpixel_patch_sad(
+    prev: &[f64],
+    curr: &[f64],
+    w: usize,
+    h: usize,
+    bx0: usize,
+    by0: usize,
+    bs: usize,
+    dx: f64,
+    dy: f64,
+) -> f64 {
+    let mut sad = 0.0;
+    for py in 0..bs {
+        for px in 0..bs {
+            let cx = (bx0 + px) as f64;
+            let cy = (by0 + py) as f64;
+            let pv = bilinear(prev, w, h, cx - dx, cy - dy);
+            sad += (curr[(by0 + py) * w + (bx0 + px)] - pv).abs();
+        }
+    }
+    sad / (bs * bs) as f64
+}
+
+/// Block-matching motion estimation (`curr` vs `prev`) with optional initial
+/// per-block displacement guesses (for coarse-to-fine warm start) and optional
+/// fractional refinement (two stages: +/-0.5 then +/-0.25 pixels).
+///
+/// `u_out` receives `(dx, dy)` displacement per block in interleaved order of
+/// length `2 * nbx * nby`. Displacement convention matches
+/// `R(x) = curr(x) - prev(x - u)`: a parcel moving from `p_prev` to `p_curr`
+/// with `p_curr = p_prev + u` satisfies `prev(x - u)` = old parcel position.
+#[allow(clippy::too_many_arguments)]
+pub fn estimate_blocks_sad(
+    prev: &[f64],
+    curr: &[f64],
+    w: usize,
+    h: usize,
+    bs: usize,
+    search_radius: isize,
+    init_u: Option<&[f64]>,
+    fractional: bool,
+    u_out: &mut [f64],
+) -> Result<MotionEstStats, MotionRefusal> {
+    if prev.len() != w * h
+        || curr.len() != w * h
+        || bs == 0
+        || !w.is_multiple_of(bs)
+        || !h.is_multiple_of(bs)
+    {
+        return Err(MotionRefusal::BlockSizeZeroOrNonDivisor);
+    }
+    let nbx = w / bs;
+    let nby = h / bs;
+    if u_out.len() < 2 * nbx * nby {
+        return Err(MotionRefusal::OutputTooSmall);
+    }
+    if let Some(init) = init_u {
+        if init.len() < 2 * nbx * nby {
+            return Err(MotionRefusal::OutputTooSmall);
+        }
+    }
+    let mut stats = MotionEstStats::default();
+    for by in 0..nby {
+        for bx in 0..nbx {
+            let b_idx = by * nbx + bx;
+            let (cx0, cy0) = match init_u {
+                Some(init) => (init[2 * b_idx], init[2 * b_idx + 1]),
+                None => (0.0, 0.0),
+            };
+            let ix0 = cx0.round() as isize;
+            let iy0 = cy0.round() as isize;
+            let mut best_dx = ix0;
+            let mut best_dy = iy0;
+            let mut best_sad = f64::INFINITY;
+            for dy in (iy0 - search_radius)..=(iy0 + search_radius) {
+                for dx in (ix0 - search_radius)..=(ix0 + search_radius) {
+                    let sad = subpixel_patch_sad(
+                        prev,
+                        curr,
+                        w,
+                        h,
+                        bx * bs,
+                        by * bs,
+                        bs,
+                        dx as f64,
+                        dy as f64,
+                    );
+                    stats.candidate_evaluations += 1;
+                    stats.pixel_abs_diff_ops += (bs * bs) as u64;
+                    if sad < best_sad {
+                        best_sad = sad;
+                        best_dx = dx;
+                        best_dy = dy;
+                    }
+                }
+            }
+            let mut best_fx = best_dx as f64;
+            let mut best_fy = best_dy as f64;
+            if fractional {
+                for step in [0.5, 0.25] {
+                    let mut improved = true;
+                    while improved {
+                        improved = false;
+                        for sy in [-1.0, 0.0, 1.0] {
+                            for sx in [-1.0, 0.0, 1.0] {
+                                if sx == 0.0 && sy == 0.0 {
+                                    continue;
+                                }
+                                let tx = best_fx + sx * step;
+                                let ty = best_fy + sy * step;
+                                let sad = subpixel_patch_sad(
+                                    prev,
+                                    curr,
+                                    w,
+                                    h,
+                                    bx * bs,
+                                    by * bs,
+                                    bs,
+                                    tx,
+                                    ty,
+                                );
+                                stats.candidate_evaluations += 1;
+                                stats.pixel_abs_diff_ops += (bs * bs) as u64;
+                                if sad + 1e-12 < best_sad {
+                                    best_sad = sad;
+                                    best_fx = tx;
+                                    best_fy = ty;
+                                    improved = true;
+                                }
+                            }
+                        }
+                    }
+                    stats.fractional_stages += 1;
+                }
+            }
+            u_out[2 * b_idx] = best_fx;
+            u_out[2 * b_idx + 1] = best_fy;
+            stats.blocks += 1;
+        }
+    }
+    Ok(stats)
+}
+
+/// How block motion vectors are expanded to a per-pixel displacement field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MvInterpolation {
+    BlockConstant,
+    BilinearBlockCenters,
+}
+
+/// Expand compact block MVs `(nbx*nby*2)` into dense per-pixel displacement
+/// arrays `u_x`, `u_y` (`w*h` each) in caller scratch. Also computes the
+/// compact motion-vector storage bytes (`f32` pairs).
+pub fn expand_mvs(
+    block_uv: &[f64],
+    w: usize,
+    h: usize,
+    bs: usize,
+    mode: MvInterpolation,
+    u_x: &mut [f64],
+    u_y: &mut [f64],
+) -> usize {
+    let nbx = w / bs;
+    let nby = h / bs;
+    let center_offset = (bs as f64 - 1.0) * 0.5;
+    for y in 0..h {
+        for x in 0..w {
+            match mode {
+                MvInterpolation::BlockConstant => {
+                    let bi = (y / bs) * nbx + (x / bs);
+                    u_x[y * w + x] = block_uv[2 * bi];
+                    u_y[y * w + x] = block_uv[2 * bi + 1];
+                }
+                MvInterpolation::BilinearBlockCenters => {
+                    let gx = (x as f64 - center_offset) / bs as f64;
+                    let gy = (y as f64 - center_offset) / bs as f64;
+                    let x0 = gx.floor().max(0.0) as usize;
+                    let y0 = gy.floor().max(0.0) as usize;
+                    let x0 = x0.min(nbx - 1);
+                    let y0 = y0.min(nby - 1);
+                    let x1 = (x0 + 1).min(nbx - 1);
+                    let y1 = (y0 + 1).min(nby - 1);
+                    let fx = (gx - x0 as f64).clamp(0.0, 1.0);
+                    let fy = (gy - y0 as f64).clamp(0.0, 1.0);
+                    let get = |bx: usize, by: usize| -> (f64, f64) {
+                        let bi = by * nbx + bx;
+                        (block_uv[2 * bi], block_uv[2 * bi + 1])
+                    };
+                    let (ux00, uy00) = get(x0, y0);
+                    let (ux10, uy10) = get(x1, y0);
+                    let (ux01, uy01) = get(x0, y1);
+                    let (ux11, uy11) = get(x1, y1);
+                    u_x[y * w + x] = (1.0 - fy) * ((1.0 - fx) * ux00 + fx * ux10)
+                        + fy * ((1.0 - fx) * ux01 + fx * ux11);
+                    u_y[y * w + x] = (1.0 - fy) * ((1.0 - fx) * uy00 + fx * uy10)
+                        + fy * ((1.0 - fx) * uy01 + fx * uy11);
+                }
+            }
+        }
+    }
+    // Compact MV carrier: f32 x,y pair per block.
+    nbx * nby * 2 * std::mem::size_of::<f32>()
+}
+
+/// Compute `R(x,t) = F(x,t) - F_prev(x - u(x,t), y - v(x,t))` over full grid.
+#[allow(clippy::too_many_arguments)]
+pub fn residual_field(
+    prev: &[f64],
+    curr: &[f64],
+    u_x: &[f64],
+    u_y: &[f64],
+    w: usize,
+    h: usize,
+    out_r: &mut [f64],
+) -> Result<(), MotionRefusal> {
+    if prev.len() != w * h
+        || curr.len() != w * h
+        || u_x.len() < w * h
+        || u_y.len() < w * h
+        || out_r.len() < w * h
+    {
+        return Err(MotionRefusal::ShapeMismatch);
+    }
+    for y in 0..h {
+        for x in 0..w {
+            let i = y * w + x;
+            out_r[i] = curr[i] - bilinear(prev, w, h, x as f64 - u_x[i], y as f64 - u_y[i]);
+        }
+    }
+    Ok(())
+}
+
+/// RMS residual over interior margin cells and ratio to Eulerian residual
+/// RMS (`curr - prev` at identical coordinates). Also computes a skip-mask
+/// count for residual RMS per block below `skip_rms_threshold` and skip bytes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ResidualComparison {
+    pub rms_motion: f64,
+    pub rms_eulerian: f64,
+    pub ratio_motion_over_eulerian: f64,
+    pub skipped_blocks: usize,
+    pub total_blocks: usize,
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn compare_residuals(
+    prev: &[f64],
+    curr: &[f64],
+    r_motion: &[f64],
+    w: usize,
+    h: usize,
+    margin: usize,
+    bs: usize,
+    skip_rms_threshold: f64,
+) -> ResidualComparison {
+    let mut se_m = 0.0;
+    let mut se_e = 0.0;
+    let mut n: f64 = 0.0;
+    for y in margin..(h - margin) {
+        for x in margin..(w - margin) {
+            let i = y * w + x;
+            se_m += r_motion[i] * r_motion[i];
+            let e = curr[i] - prev[i];
+            se_e += e * e;
+            n += 1.0;
+        }
+    }
+    let rms_m = (se_m / n.max(1.0)).sqrt();
+    let rms_e = (se_e / n.max(1.0)).sqrt();
+    let nbx = (w - 2 * margin) / bs;
+    let nby = (h - 2 * margin) / bs;
+    let mut skipped = 0usize;
+    for by in 0..nby {
+        for bx in 0..nbx {
+            let mut se = 0.0;
+            for py in 0..bs {
+                for px in 0..bs {
+                    let r = r_motion[(margin + by * bs + py) * w + (margin + bx * bs + px)];
+                    se += r * r;
+                }
+            }
+            if (se / (bs * bs) as f64).sqrt() < skip_rms_threshold {
+                skipped += 1;
+            }
+        }
+    }
+    ResidualComparison {
+        rms_motion: rms_m,
+        rms_eulerian: rms_e,
+        ratio_motion_over_eulerian: if rms_e > 1e-15 { rms_m / rms_e } else { 1.0 },
+        skipped_blocks: skipped,
+        total_blocks: nbx * nby,
+    }
+}
+
+/// Downsample 2x2 box filter into caller scratch (`ow = w/2`, `oh = h/2`).
+pub fn downsample2(prev: &[f64], w: usize, h: usize, out: &mut [f64]) -> Result<(), MotionRefusal> {
+    let ow = w / 2;
+    let oh = h / 2;
+    if prev.len() != w * h || out.len() < ow * oh {
+        return Err(MotionRefusal::ShapeMismatch);
+    }
+    for y in 0..oh {
+        for x in 0..ow {
+            out[y * ow + x] = 0.25
+                * (prev[(2 * y) * w + 2 * x]
+                    + prev[(2 * y) * w + 2 * x + 1]
+                    + prev[(2 * y + 1) * w + 2 * x]
+                    + prev[(2 * y + 1) * w + 2 * x + 1]);
+        }
+    }
+    Ok(())
+}
+
+/// Coarse-to-fine block motion estimation: estimates on 2x-downsampled frames
+/// into caller scratch, scales coarse MVs by 2 into `init_fine`, then refines
+/// with fine search of radius `fine_radius`. Reports combined SAD statistics
+/// so arithmetic savings vs exhaustive fine search can be measured directly.
+#[allow(clippy::too_many_arguments)]
+pub fn estimate_multiscale(
+    prev: &[f64],
+    curr: &[f64],
+    w: usize,
+    h: usize,
+    bs_fine: usize,
+    coarse_radius: isize,
+    fine_radius: isize,
+    coarse_prev_scratch: &mut [f64],
+    coarse_curr_scratch: &mut [f64],
+    coarse_uv_scratch: &mut [f64],
+    fine_uv_scratch: &mut [f64],
+    out_uv: &mut [f64],
+    fractional: bool,
+) -> Result<MotionEstStats, MotionRefusal> {
+    let (cw, ch) = (w / 2, h / 2);
+    downsample2(prev, w, h, coarse_prev_scratch)?;
+    downsample2(curr, w, h, coarse_curr_scratch)?;
+    let bs_coarse = bs_fine; // coarse block covers 2*bs_fine fine pixels
+    let s_c = estimate_blocks_sad(
+        &coarse_prev_scratch[..cw * ch],
+        &coarse_curr_scratch[..cw * ch],
+        cw,
+        ch,
+        bs_coarse,
+        coarse_radius,
+        None,
+        false,
+        coarse_uv_scratch,
+    )?;
+    // Coarse block grid (cw/bs_coarse) differs from fine block grid (w/bs_fine).
+    // Use per-fine-block lookup of the coarse block containing its centre.
+    let nbf_x = w / bs_fine;
+    let nbf_y = h / bs_fine;
+    let nbc_x = cw / bs_coarse;
+    for by in 0..nbf_y {
+        for bx in 0..nbf_x {
+            let cx_f = bx as f64 * bs_fine as f64 + (bs_fine as f64 - 1.0) * 0.5;
+            let cbx = ((cx_f * 0.5) as usize / bs_coarse).min(nbc_x - 1);
+            let f_idx = by * nbf_x + bx;
+            let cby = (((by as f64 + 0.5) * bs_fine as f64 * 0.5) as usize / bs_coarse)
+                .min((ch / bs_coarse) - 1);
+            let ci = cby * nbc_x + cbx;
+            fine_uv_scratch[2 * f_idx] = 2.0 * coarse_uv_scratch[2 * ci];
+            fine_uv_scratch[2 * f_idx + 1] = 2.0 * coarse_uv_scratch[2 * ci + 1];
+        }
+    }
+    let s_f = estimate_blocks_sad(
+        prev,
+        curr,
+        w,
+        h,
+        bs_fine,
+        fine_radius,
+        Some(fine_uv_scratch),
+        fractional,
+        out_uv,
+    )?;
+    Ok(MotionEstStats {
+        blocks: s_c.blocks + s_f.blocks,
+        candidate_evaluations: s_c.candidate_evaluations + s_f.candidate_evaluations,
+        pixel_abs_diff_ops: s_c.pixel_abs_diff_ops + s_f.pixel_abs_diff_ops,
+        fractional_stages: s_f.fractional_stages,
+    })
+}
+
+/// Material derivative `DF/Dt = (curr - prev)/dt + vx * dF/dx + vy * dF/dy`
+/// using central spatial differences on the current frame (interior only).
+#[allow(clippy::too_many_arguments)]
+pub fn material_derivative_rms(
+    prev: &[f64],
+    curr: &[f64],
+    vx: f64,
+    vy: f64,
+    w: usize,
+    h: usize,
+    margin: usize,
+    dt: f64,
+) -> Result<(f64, f64), MotionRefusal> {
+    if dt <= 0.0 {
+        return Err(MotionRefusal::InvalidStep);
+    }
+    let mut se_mat = 0.0;
+    let mut se_time = 0.0;
+    let mut n: f64 = 0.0;
+    for y in margin..(h - margin) {
+        for x in margin..(w - margin) {
+            let i = y * w + x;
+            let dtime = (curr[i] - prev[i]) / dt;
+            // Spatial grid spacing is 1 pixel; dt divides ONLY the temporal difference.
+            let fx = (curr[i + 1] - curr[i - 1]) * 0.5;
+            let fy = (curr[i + w] - curr[i - w]) * 0.5;
+            let mat = dtime + vx * fx + vy * fy;
+            se_mat += mat * mat;
+            se_time += dtime * dtime;
+            n += 1.0;
+        }
+    }
+    Ok(((se_mat / n).sqrt(), (se_time / n).sqrt()))
+}
+
+/// Relative L2 norm error between estimated block MVs and block-averaged
+/// ground-truth displacement `(gt_ux, gt_uy)` (`w*h` per-pixel ground truth).
+pub fn velocity_error(
+    block_uv: &[f64],
+    gt_u: &[f64],
+    gt_v: &[f64],
+    w: usize,
+    h: usize,
+    bs: usize,
+    margin: usize,
+) -> (f64, f64) {
+    let nbx = w / bs;
+    let mut sq_err = 0.0;
+    let mut sq_gt = 0.0;
+    let mut nb_eval: f64 = 0.0;
+    let mut max_err = 0.0f64;
+    for by in 0..(h / bs) {
+        for bx in 0..nbx {
+            if bx * bs < margin
+                || (bx + 1) * bs > w - margin
+                || by * bs < margin
+                || (by + 1) * bs > h - margin
+            {
+                continue;
+            }
+            let mut gu = 0.0;
+            let mut gv = 0.0;
+            for py in 0..bs {
+                for px in 0..bs {
+                    let i = (by * bs + py) * w + (bx * bs + px);
+                    gu += gt_u[i];
+                    gv += gt_v[i];
+                }
+            }
+            gu /= (bs * bs) as f64;
+            gv /= (bs * bs) as f64;
+            let bi = by * nbx + bx;
+            let du = block_uv[2 * bi] - gu;
+            let dv = block_uv[2 * bi + 1] - gv;
+            let e2 = du * du + dv * dv;
+            sq_err += e2;
+            sq_gt += gu * gu + gv * gv;
+            max_err = max_err.max(e2.sqrt());
+            nb_eval += 1.0;
+        }
+    }
+    (
+        (sq_err / nb_eval.max(1.0)).sqrt(),
+        (sq_gt / nb_eval.max(1.0)).sqrt(),
+    )
+}
