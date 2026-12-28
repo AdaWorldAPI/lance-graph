@@ -983,14 +983,19 @@ fn do_layer_norm(a: &[&Value], n: &SourceNode) -> Out {
             epsilon_of(n),
         ),
     )?;
-    let mut vals = vec![Value::F32(out.y)];
-    if n.outputs.len() >= 2 {
-        vals.push(Value::F32(out.mean));
-    }
-    if n.outputs.len() >= 3 {
-        vals.push(Value::F32(out.inv_std_dev));
-    }
-    Ok(vals)
+    // Return compact values for named slots only, in logical slot order:
+    // OnnxGraph.outs, plan and fold all skip "" placeholders when pairing.
+    let parts = [
+        Value::F32(out.y),
+        Value::F32(out.mean),
+        Value::F32(out.inv_std_dev),
+    ];
+    Ok(n.outputs
+        .iter()
+        .zip(parts)
+        .filter(|(slot, _)| !slot.is_empty())
+        .map(|(_, v)| v)
+        .collect())
 }
 
 fn do_rms_norm(a: &[&Value], n: &SourceNode) -> Out {
