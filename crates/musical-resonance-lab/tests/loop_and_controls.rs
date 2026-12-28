@@ -117,3 +117,56 @@ fn feedback_beats_open_loop_and_shuffled_and_respects_bounds() {
     assert!(s_true.mean_bow_correction.abs() <= 0.03 + 1e-12);
     assert!(s_true.mean_quality_distance.is_finite() && s_open.mean_quality_distance.is_finite());
 }
+
+#[test]
+fn split_runs_and_checkpoint_resume_match_contiguous_run() {
+    let (model, target) = public_dev_setup();
+    let params = |n_blocks: usize| LoopParams {
+        base_cmd: StrokeCommand {
+            bow_speed: 0.29,
+            ..StrokeCommand::default()
+        },
+        mode: LoopMode::TrueFeedback,
+        intended_quality: [0.1, 0.5, 0.4, -1.6],
+        path: PathKind::DigitalPlaybackTap,
+        block_samples: 240,
+        n_blocks,
+        learning_rate: 0.05,
+        target_bands: target,
+    };
+    let mut inst_full = Instrument::new(48000.0);
+    let mut cl_full = ClosedLoop::new(model, 11);
+    let (full_recs, _) = cl_full.run(&mut inst_full, &params(80));
+
+    let mut inst_split = Instrument::new(48000.0);
+    let mut cl_split = ClosedLoop::new(model, 11);
+    let (a_recs, _) = cl_split.run(&mut inst_split, &params(40));
+    let cp = cl_split.checkpoint(&inst_split);
+    let (b_recs, _) = cl_split.run(&mut inst_split, &params(40));
+
+    assert_eq!(a_recs.len() + b_recs.len(), full_recs.len());
+    for (i, (a, b)) in a_recs
+        .iter()
+        .chain(b_recs.iter())
+        .zip(full_recs.iter())
+        .enumerate()
+    {
+        assert_eq!(a.motor, b.motor, "motor mismatch at block {i}");
+        assert_eq!(
+            a.observed, b.observed,
+            "observed band energy mismatch at block {i}"
+        );
+        assert_eq!(a.predicted, b.predicted, "predicted mismatch at block {i}");
+    }
+    assert_eq!(cl_split.predictor, cl_full.predictor);
+
+    // Rollback from the post-run state back to mid checkpoint must reproduce b_recs exactly.
+    let discarded = cl_split.run(&mut inst_split, &params(30)).0;
+    assert!(!discarded.is_empty());
+    cl_split.restore_checkpoint(&mut inst_split, &cp);
+    let (b2_recs, _) = cl_split.run(&mut inst_split, &params(40));
+    for (x, y) in b_recs.iter().zip(b2_recs.iter()) {
+        assert_eq!(x.observed, y.observed);
+        assert_eq!(x.motor, y.motor);
+    }
+}

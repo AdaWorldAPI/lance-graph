@@ -55,7 +55,7 @@
   "state_and_timing": {
     "rosin_state_bytes": 32, "string_state_bytes": 408, "body_state_bytes": 112, "room_state_bytes": 32784, "observer_state_bytes": 1288, "all_subsystems_snapshot_bytes": 34632, "predictor_bytes": 9224,
     "allocations_in_dsp_block": 0,
-    "block_128": {"deadline_ms": 2.666667, "cold_first_us": 29.06, "warm_p50_us": 28.83, "warm_p95_us": 33.66, "warm_p99_us": 36.14, "warm_max_us": 36.14},
-    "block_256": {"deadline_ms": 5.333333, "cold_first_us": 57.88, "warm_p50_us": 58.05, "warm_p95_us": 61.38, "warm_p99_us": 62.67, "warm_max_us": 62.67}
+    "block_128": {"deadline_ms": 2.666667, "cold_first_us": 28.81, "warm_p50_us": 28.38, "warm_p95_us": 35.14, "warm_p99_us": 39.03, "warm_max_us": 39.03},
+    "block_256": {"deadline_ms": 5.333333, "cold_first_us": 57.78, "warm_p50_us": 56.85, "warm_p95_us": 61.36, "warm_p99_us": 62.72, "warm_max_us": 62.72}
   }
 }
