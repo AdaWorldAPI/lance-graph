@@ -1033,7 +1033,7 @@ mod tests {
                 for sizes in [None, Some(vec![1, 5, 6])] {
                     let sizes_fixed: Vec<i64> = match &sizes {
                         None => Vec::new(),
-                        Some(s) => s.iter().map(|&v| v).collect(),
+                        Some(s) => s.to_vec(),
                     };
                     // Build per-rank sizes matching dims.len()
                     let sr: Vec<i64> = (0..dims.len())
@@ -1107,15 +1107,16 @@ mod tests {
         let tiny_scale = [0.01, 1.0];
         let bad_size = [4i64, 0];
         let short_sc = [1.0f32];
-        let cases: Vec<(
+        type ResizeRefCase<'a> = (
             Vec<f32>,
-            &[usize],
-            Option<&[f32]>,
-            Option<&[i64]>,
-            &str,
-            &str,
-            &str,
-        )> = vec![
+            &'a [usize],
+            Option<&'a [f32]>,
+            Option<&'a [i64]>,
+            &'a str,
+            &'a str,
+            &'a str,
+        );
+        let cases: Vec<ResizeRefCase<'_>> = vec![
             (
                 x.clone(),
                 &[4, 4],
