@@ -1,65 +1,6 @@
-# ECHOLOT FPU9 release test witness log (5 focused integration targets)
-# Command: cargo +1.100.1 test --release --locked --test echolot_w --test echolot_harmonics --test echolot_stream --test echolot_phase_motion --test echolot_wind -- --nocapture
-# Toolchain: rustc 1.100.1 (20ddd0171 2026-11-25)
+Verified on git archive of remote head 06a16a951c30978db2bbca2bd1f681c470727748 (cargo +1.100.1 test --release --locked -- --nocapture)
     Finished `release` profile [optimized + debuginfo] target(s) in 0.02s
-     Running tests/echolot_harmonics.rs (target/release/build/observer-consume-lab/90fa5a4f81656079/out/echolot_harmonics-90fa5a4f81656079)
-
-running 5 tests
-test harmonic_aliasing_and_high_frequency_truncation ... ok
-test harmonic_exact_17_coefficients_at_17_samples ... ok
-WEAK_CHANNEL rmse f64=1.382e-14 bf16_samples=1.414e-3 bf16_coeff_lane=7.769e-7
-test harmonic_repeated_drift_signed_cancellation_and_weak_channel ... ok
-SAMPLING m=64 scheme=UniformCircular err_uniform=4.3566e-16 err_voronoi=6.7518e-16
-SAMPLING m=64 scheme=SunflowerAngle err_uniform=7.9431e-2 err_voronoi=8.3099e-3
-SAMPLING m=64 scheme=LogPolarSpiral err_uniform=6.9617e-1 err_voronoi=2.3832e-1
-SAMPLING m=64 scheme=CartesianShell err_uniform=2.3414e-1 err_voronoi=NaN
-SAMPLING m=256 scheme=UniformCircular err_uniform=3.0582e-16 err_voronoi=1.1879e-15
-test harmonic_rotation_origin_rebase_and_phase_continuity ... ok
-SAMPLING m=256 scheme=SunflowerAngle err_uniform=1.8664e-2 err_voronoi=1.0031e-4
-SAMPLING m=256 scheme=LogPolarSpiral err_uniform=6.8615e-1 err_voronoi=2.1856e-1
-SAMPLING m=256 scheme=CartesianShell err_uniform=1.6389e-1 err_voronoi=NaN
-test harmonic_sampling_uniform_sunflower_logpolar_cartesian ... ok
-
-test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-
-     Running tests/echolot_phase_motion.rs (target/release/build/observer-consume-lab/c40d62284a55bb8f/out/echolot_phase_motion-c40d62284a55bb8f)
-
-running 8 tests
-MAT_DERIV rms_material=1.158e-15 rms_time=0.3500
-test motion_material_derivative_separates_advection_from_intrinsic ... ok
-FRACTIONAL textured rmse_int=0.353553 rmse_frac=0.000e0
-PARTITION e8=0.2913 e4=1.0831 mv_bytes b8=128 b4=512
-FRACTIONAL smooth_low_texture basin-trap rmse=1.0257 (documented aperture ambiguity limit)
-test motion_fractional_translation_integer_control_and_disable_run ... ok
-RING_ORIGIN z1_true=1.012e-16 z1_offset06=0.0013
-test motion_ring_harmonics_misplaced_centre_and_eccentric_phase ... ok
-test phase_17_semantic_worlds_vs_16_physical_tile ... ok
-test phase_baseline_centered_h_control_identity_affine_vs_relu ... ok
-test phase_individual_responses_never_certify_joint_independence ... ok
-PHASE_FD max_first_err=1.988e-9 max_mixed_err=1.099e-8
-test phase_quadrature_null_removal_and_amplitude_blind_phase_detects ... ok
-MULTISCALE ops_ms=29952 ops_ex=173056 (candidate evals 1872 vs 10816)
-REF_CHAIN drift_t9=0.0341 drift_t20=0.0758 keyframe_err_t10=0.0000 max_residual_feedback_err=0.00e0
-test motion_partitions_mv_bytes_multiscale_and_reference_drift ... ok
-
-test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-
-     Running tests/echolot_stream.rs (target/release/build/observer-consume-lab/9e3eb6951d4057b5/out/echolot_stream-9e3eb6951d4057b5)
-
-running 7 tests
-CARRIER kappa_smooth=1.00 kappa_cancel=49.99 abs_err=8.9457e-4 rel_err=4.3438e-2
-test stream_homogeneous_and_shift_invariance_and_changing_query_boundary ... ok
-test stream_carrier_admission_budgets_saturation_and_cancellation_kappa ... ok
-test stream_nonfinite_underflow_signed_zero_and_carrier_semantics ... ok
-test stream_online_matches_oracle_bag_ordinals_and_zero_alloc_contract ... ok
-test stream_top_k_pruning_l1_identity_and_exact_structural_exclusion ... ok
-test stream_two_pass_nonmaterializing_matches_online_and_oracle ... ok
-WITHDRAWAL gap18 output error = 1.609e-9
-test stream_withdrawal_nonmax_max_cancellation_and_reanchor ... ok
-
-test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-
-     Running tests/echolot_w.rs (target/release/build/observer-consume-lab/f9b685f9e42c8a5b/out/echolot_w-f9b685f9e42c8a5b)
+     Running tests/echolot_w.rs (release)
 
 running 8 tests
 test echolot_broadband_delay_and_roundtrip_mode_gate ... ok
@@ -74,28 +15,80 @@ test echolot_tone_periodic_ambiguity_vs_broadband ... ok
 
 test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running tests/echolot_wind.rs (target/release/build/observer-consume-lab/ad985d26752c86f9/out/echolot_wind-ad985d26752c86f9)
+running 5 tests (echolot_harmonics.rs)
+test harmonic_aliasing_and_high_frequency_truncation ... ok
+test harmonic_exact_17_coefficients_at_17_samples ... ok
+WEAK_CHANNEL rmse f64=1.382e-14 bf16_samples=1.414e-3 bf16_coeff_lane=7.769e-7
+test harmonic_repeated_drift_signed_cancellation_and_weak_channel ... ok
+SAMPLING m=64 scheme=UniformCircular err_uniform=4.3566e-16 err_voronoi=6.7518e-16
+SAMPLING m=64 scheme=SunflowerAngle err_uniform=7.9431e-2 err_voronoi=8.3099e-3
+SAMPLING m=64 scheme=LogPolarSpiral err_uniform=6.9617e-1 err_voronoi=2.3832e-1
+SAMPLING m=64 scheme=CartesianShell err_uniform=2.3414e-1 err_voronoi=NaN (Voronoi typed REFUSAL DuplicateAngle in test)
+SAMPLING m=256 scheme=UniformCircular err_uniform=3.0582e-16 err_voronoi=1.1879e-15
+SAMPLING m=256 scheme=SunflowerAngle err_uniform=1.8664e-2 err_voronoi=1.0031e-4
+SAMPLING m=256 scheme=LogPolarSpiral err_uniform=6.8615e-1 err_voronoi=2.1856e-1
+SAMPLING m=256 scheme=CartesianShell err_uniform=1.6389e-1 err_voronoi=NaN
+test harmonic_rotation_origin_rebase_and_phase_continuity ... ok
+test harmonic_sampling_uniform_sunflower_logpolar_cartesian ... ok
 
-running 4 tests
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+
+running 7 tests (echolot_stream.rs)
+CARRIER kappa_smooth=1.00 kappa_cancel=49.99 abs_err=8.9457e-4 rel_err=4.3438e-2
+test stream_homogeneous_and_shift_invariance_and_changing_query_boundary ... ok
+test stream_carrier_admission_budgets_saturation_and_cancellation_kappa ... ok
+test stream_nonfinite_underflow_signed_zero_and_carrier_semantics ... ok
+test stream_online_matches_oracle_bag_ordinals_and_zero_alloc_contract ... ok
+test stream_top_k_pruning_l1_identity_and_exact_structural_exclusion ... ok
+test stream_two_pass_nonmaterializing_matches_online_and_oracle ... ok
+WITHDRAWAL gap18 output error = 1.609e-9
+test stream_withdrawal_nonmax_max_cancellation_and_reanchor ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+
+running 8 tests (echolot_phase_motion.rs)
+MAT_DERIV rms_material=1.158e-15 rms_time=0.3500
+test motion_material_derivative_separates_advection_from_intrinsic ... ok
+FRACTIONAL textured rmse_int=0.353553 rmse_frac=0.000e0
+FRACTIONAL smooth_low_texture basin-trap rmse=1.0257 (documented aperture ambiguity limit)
+PARTITION e8=0.2913 e4=1.0831 mv_bytes b8=128 b4=512
+MULTISCALE ops_ms=29952 ops_ex=173056 (candidate evals 1872 vs 10816)
+REF_CHAIN drift_t9=0.0341 drift_t20=0.0758 keyframe_err_t10=0.0000 max_residual_feedback_err=0.00e0
+test motion_fractional_translation_integer_control_and_disable_run ... ok
+test motion_partitions_mv_bytes_multiscale_and_reference_drift ... ok
+RING_ORIGIN z1_true=1.012e-16 z1_offset06=0.0013
+test phase_17_semantic_worlds_vs_16_physical_tile ... ok
+test motion_ring_harmonics_misplaced_centre_and_eccentric_phase ... ok
+test phase_baseline_centered_h_control_identity_affine_vs_relu ... ok
+test phase_individual_responses_never_certify_joint_independence ... ok
+PHASE_FD max_first_err=1.988e-9 max_mixed_err=1.099e-8
+test phase_quadrature_null_removal_and_amplitude_blind_phase_detects ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+
+running 4 tests (echolot_wind.rs)
 test wind_12_cases_ground_truth_map_and_determinism ... ok
-KETCHUP_MODEL_SCOPED rmse_threshold_rule=1.77044 rmse_fitted_equal_lag_chain=2.27001 rmse_train_mean=2.33068 threshold_est=10.849 rule_beats_chain=true
-test wind_ketchup_release_vs_equal_lag_chain_model_scoped ... ok
 CAUSAL case8 directed tp=1 fp=1 fn=0 inferred=2 delay_err=Some(0)
+KETCHUP_MODEL_SCOPED rmse_threshold_rule=1.77044 rmse_fitted_equal_lag_chain=2.27001 rmse_train_mean=2.33068 threshold_est=10.849 rule_beats_chain=true
+KETCHUP rule BEATS fitted equal-lag chain in this model
+test wind_ketchup_release_vs_equal_lag_chain_model_scoped ... ok
 CAUSAL NEG case=CommonDriverOscillation naive_tp=0 naive_fp=28 naive_inferred=28 | dir_tp=0 dir_fp=0
-WIND case=UniformTranslation vel_rmse=0.9343 gt_rms=1.2530 resid_ratio=0.1107 fcst_pers=0.0928 fcst_glob=0.0137 fcst_loc=0.0097 mv_bytes=512
 CAUSAL NEG case=HiddenForcing naive_tp=0 naive_fp=28 naive_inferred=28 | dir_tp=0 dir_fp=41
+CAUSAL note: ground_truth_observed_causal_edges=0 for common-driver & hidden-forcing; naive inferred=28 all FP (FDR=1.0); directional rule also yields 0 TP and 41 FP on HiddenForcing.
 test wind_causal_metrics_and_passive_coherence_falsification ... ok
+WIND case=UniformTranslation vel_rmse=0.9343 gt_rms=1.2530 resid_ratio=0.1107 fcst_pers=0.0928 fcst_glob=0.0137 fcst_loc=0.0097 mv_bytes=512
 WIND case=RotatingVortex vel_rmse=0.9524 gt_rms=0.8715 resid_ratio=0.1885 fcst_pers=0.0576 fcst_glob=0.0605 fcst_loc=0.0131 mv_bytes=512
-WIND case=ExpandingVortex vel_rmse=0.7539 gt_rms=0.7177 resid_ratio=0.1347 fcst_pers=0.0545 fcst_glob=0.0547 fcst_loc=0.0067 mv_bytes=512
+WIND case=ExpandingVortex vel_rmse=0.7539 gt_rms=0.7177 resid_ratio=0.1384 fcst_pers=0.0545 fcst_glob=0.0550 fcst_loc=0.0073 mv_bytes=512
 WIND case=TranslatingAsymmetricCyclone vel_rmse=1.0832 gt_rms=2.4050 resid_ratio=0.0960 fcst_pers=0.2334 fcst_glob=0.0839 fcst_loc=0.0287 mv_bytes=512
-WIND case=TwoInteractingVortices vel_rmse=0.7762 gt_rms=0.6477 resid_ratio=0.4113 fcst_pers=0.0172 fcst_glob=0.0174 fcst_loc=0.0094 mv_bytes=512
+WIND case=TwoInteractingVortices vel_rmse=0.7762 gt_rms=0.6477 resid_ratio=0.4113 fcst_pers=0.0172 fcst_glob=0.0177 fcst_loc=0.0094 mv_bytes=512
 WIND case=LayeredShearFlow vel_rmse=1.2086 gt_rms=0.7099 resid_ratio=0.3014 fcst_pers=0.0524 fcst_glob=0.0564 fcst_loc=0.0205 mv_bytes=512
 WIND case=CommonDriverOscillation vel_rmse=3.4788 gt_rms=0.0000 resid_ratio=0.7797 fcst_pers=0.3050 fcst_glob=0.3129 fcst_loc=0.3132 mv_bytes=512
 WIND case=DelayedResponse vel_rmse=2.6795 gt_rms=0.0000 resid_ratio=0.7667 fcst_pers=0.2462 fcst_glob=0.2526 fcst_loc=0.2657 mv_bytes=512
 WIND case=HiddenForcing vel_rmse=2.9097 gt_rms=0.0000 resid_ratio=0.6694 fcst_pers=0.3148 fcst_glob=0.3324 fcst_loc=0.3302 mv_bytes=512
 WIND case=AbruptNonlinearRelease vel_rmse=2.7553 gt_rms=0.0000 resid_ratio=0.7325 fcst_pers=1.8874 fcst_glob=1.7162 fcst_loc=2.4714 mv_bytes=512
-WIND case=StandingWave vel_rmse=2.2626 gt_rms=0.0000 resid_ratio=0.8812 fcst_pers=0.1989 fcst_glob=0.2144 fcst_loc=0.2690 mv_bytes=512
+WIND case=StandingWave vel_rmse=2.2626 gt_rms=0.0000 resid_ratio=0.8812 fcst_pers=0.1989 fcst_glob=0.2144 fcst_loc=0.2691 mv_bytes=512
 WIND case=MissingAndNoisy vel_rmse=2.6593 gt_rms=0.9849 resid_ratio=0.7629 fcst_pers=0.2171 fcst_glob=0.1865 fcst_loc=0.1823 mv_bytes=512
 test wind_motion_residual_and_forecast_metrics_all_12_cases ... ok
 
-test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+TOTAL ECHOLOT TESTS: 32 passed, 0 failed (5 targets). Full crate debug and release suites also 0 failed.
