@@ -320,6 +320,16 @@ pub fn attention_f32(
     let s_len = checked_area(sq, skv)?;
     let y_tile_len = checked_area(sq, dv)?;
     let out_len = checked_area(b, checked_area(hq, checked_area(sq, dv)?)?)?;
+    if b == 0 || hq == 0 {
+        // No query head will run: skip ALL per-head scratch allocations,
+        // matching the baseline's inner per-head buffers on an empty batch.
+        let y = vec![0.0f32; out_len];
+        return if rank4 {
+            Ok((y, vec![b, hq, sq, dv]))
+        } else {
+            Ok((y, vec![b, sq, hq * dv]))
+        };
+    }
     let mut q_buf = vec![0.0f32; q_len];
     let mut kt_buf = vec![0.0f32; kt_len];
     let mut v_buf = vec![0.0f32; v_len];
@@ -328,15 +338,6 @@ pub fn attention_f32(
     let mut y_buf = vec![0.0f32; y_tile_len];
     let mut all_masked = vec![false; sq];
     let mut y = vec![0.0f32; out_len];
-    if b == 0 || hq == 0 {
-        // No query head will run: skip the per-head tile scratch entirely,
-        // as the baseline's inner per-head buffers did for an empty batch.
-        return if rank4 {
-            Ok((y, vec![b, hq, sq, dv]))
-        } else {
-            Ok((y, vec![b, sq, hq * dv]))
-        };
-    }
 
     for bb in 0..b {
         for kh in 0..hkv {

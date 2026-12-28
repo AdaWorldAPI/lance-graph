@@ -100,7 +100,7 @@ static GLOBAL: Witness = Witness;
 /// bytes excluding ONLY the returned output Vec's own allocation, replaying
 /// the allocation log so pre-output transients are measured while they are
 /// alive rather than hidden by subtracting output bytes from a later peak.
-fn measure_aux(f: impl FnOnce() -> Vec<f32>) -> (usize, usize, usize, usize, usize) {
+fn measure_aux(f: impl FnOnce() -> Vec<f32>) -> (usize, usize, usize, usize, usize, usize) {
     EV_N.store(0, Ordering::SeqCst);
     let l0 = LIVE.load(Ordering::SeqCst);
     PEAK.store(l0, Ordering::SeqCst);
@@ -125,16 +125,45 @@ fn measure_aux(f: impl FnOnce() -> Vec<f32>) -> (usize, usize, usize, usize, usi
         })
         .unwrap_or(usize::MAX);
     let mut aux_peak = 0isize;
+    let mut aux_cum = 0usize;
     for (i, slot) in EV_DELTA.iter().enumerate().take(n) {
         let d = slot.load(Ordering::SeqCst);
         cur += d;
+        if d > 0 && i != out_idx {
+            aux_cum += d as usize;
+        }
         let out_seen = i >= out_idx;
         let aux_now = cur - if out_seen { out_bytes as isize } else { 0 };
         if aux_now > aux_peak {
             aux_peak = aux_now;
         }
     }
-    (aux_peak.max(0) as usize, peak_delta, allocs, cum, out_bytes)
+    (
+        aux_peak.max(0) as usize,
+        aux_cum,
+        peak_delta,
+        allocs,
+        cum,
+        out_bytes,
+    )
+}
+
+/// Shared acceptance predicate for auxiliary memory witnesses: peak bounded
+/// and flat from G=1, AND cumulative non-output allocated bytes flat from G=1
+/// (so small pre-scratch transients hidden under the scratch peak still fail).
+fn witness_ok(
+    aux_peak: usize,
+    aux_cum: usize,
+    cap: usize,
+    base_g1: Option<(usize, usize)>,
+) -> bool {
+    if aux_peak > cap {
+        return false;
+    }
+    match base_g1 {
+        Some((bp, bc)) => aux_peak <= bp + 4096 && aux_cum <= bc + 64,
+        None => true,
+    }
 }
 
 #[test]
@@ -144,7 +173,7 @@ fn gqa_auxiliary_memory_is_independent_of_group_factor() {
     let kv_pack_bound = hkv * skv * (dk + dv) * 4;
 
     let mut json_rows = Vec::new();
-    let mut prev_aux_bound: Option<usize> = None;
+    let mut base_g1: Option<(usize, usize)> = None;
     for g in [1usize, 2, 4, 8, 16, 32] {
         let hq = hkv * g;
         let q: Vec<f32> = (0..b * hq * sq * dk)
@@ -182,7 +211,7 @@ fn gqa_auxiliary_memory_is_independent_of_group_factor() {
         assert_eq!(warm.len(), b * hq * sq * dv);
         drop(warm);
 
-        let (aux_peak, peak_delta, allocs, cum_bytes, out_bytes) = measure_aux(|| run().0);
+        let (aux_peak, aux_cum, peak_delta, allocs, cum_bytes, out_bytes) = measure_aux(|| run().0);
         assert_eq!(out_bytes, b * hq * sq * dv * 4);
         assert!(
             allocs <= 16,
@@ -203,20 +232,17 @@ fn gqa_auxiliary_memory_is_independent_of_group_factor() {
         }
         let elapsed = t0.elapsed();
 
+        let cap = kv_pack_bound + 2 * sq * skv * 4 + sq * (dk + dv) * 4 + 65536;
         assert!(
-            aux_peak <= kv_pack_bound + 2 * sq * skv * 4 + sq * (dk + dv) * 4 + 65536,
-            "aux peak {aux_peak} too large at G={g}"
+            witness_ok(aux_peak, aux_cum, cap, base_g1),
+            "aux memory not flat from G=1 at G={g}: peak={aux_peak} cum_aux={aux_cum} base={base_g1:?} cap={cap}"
         );
-        if let Some(prev) = prev_aux_bound {
-            assert!(
-                aux_peak <= prev + 4096,
-                "aux peak grew with G: {prev} -> {aux_peak}"
-            );
+        if base_g1.is_none() {
+            base_g1 = Some((aux_peak, aux_cum));
         }
-        prev_aux_bound = Some(aux_peak);
         let avoidable_kv_expansion = (g - 1) * source_kv_bytes;
         json_rows.push(format!(
-            "{{\"G\":{g},\"Hq\":{hq},\"source_kv_bytes\":{source_kv_bytes},\"avoidable_kv_expansion_bytes\":{avoidable_kv_expansion},\"output_bytes\":{out_bytes},\"peak_live_delta_bytes\":{peak_delta},\"aux_peak_upper_bytes\":{aux_peak},\"alloc_count\":{allocs},\"cum_alloc_bytes\":{cum_bytes},\"best_warm_ns\":{best_ns},\"total_3_ns\":{}}}",
+            "{{\"G\":{g},\"Hq\":{hq},\"source_kv_bytes\":{source_kv_bytes},\"avoidable_kv_expansion_bytes\":{avoidable_kv_expansion},\"output_bytes\":{out_bytes},\"peak_live_delta_bytes\":{peak_delta},\"aux_peak_upper_bytes\":{aux_peak},\"aux_cum_alloc_bytes\":{aux_cum},\"alloc_count\":{allocs},\"cum_alloc_bytes\":{cum_bytes},\"best_warm_ns\":{best_ns},\"total_3_ns\":{}}}",
             elapsed.as_nanos()
         ));
         println!(
@@ -225,21 +251,72 @@ fn gqa_auxiliary_memory_is_independent_of_group_factor() {
         );
     }
 
-    // Can-it-fire falsifier: an output-sized G-dependent transient allocated and
-    // freed BEFORE the output exists must be caught by measure_aux (whereas
-    // peak - out_bytes would subtract the later output from an earlier peak).
+    // Empty-batch witness: huge logical transform dims with b=0 allocate no
+    // scratch buffers at all (at most the 4-element shape Vec).
+    let (e_aux, e_cum, _, e_allocs, e_cbytes, _) = measure_aux(|| {
+        attention_f32(
+            &[],
+            &[0, 8, 4096, 128],
+            &[],
+            &[0, 1, 4096, 128],
+            &[],
+            &[0, 1, 4096, 128],
+            Some(8),
+            Some(1),
+            None,
+            false,
+            None,
+        )
+        .unwrap()
+        .0
+    });
+    let _ = e_cbytes;
+    assert!(
+        e_aux <= 64 && e_cum <= 64 && e_allocs <= 1,
+        "empty batch allocated scratch: aux={e_aux} cum_aux={e_cum} allocs={e_allocs}"
+    );
+
+    // Can-it-fire A (large pre-output transient): must fail witness_ok via peak or cum.
     let fake_out_bytes = b * (hkv * 32) * sq * dv * 4;
-    let (fake_aux, fake_peak, _, _, _) = measure_aux(|| {
+    let (fake_aux, fake_cum, _, _, _, _) = measure_aux(|| {
         let transient = vec![0.0f32; fake_out_bytes / 4];
         std::hint::black_box(&transient);
         drop(transient);
         vec![0.0f32; fake_out_bytes / 4]
     });
+    let cap = kv_pack_bound + 2 * sq * skv * 4 + sq * (dk + dv) * 4 + 65536;
+    assert!(!witness_ok(fake_aux, fake_cum, cap, base_g1));
+
+    // Can-it-fire B: small G-dependent transient (1024*G B) allocated and freed
+    // BEFORE a ~172 KB scratch block is allocated and kept live. Instantaneous
+    // peak never rises, but cumulative aux bytes grow with G and must fail the
+    // shared witness_ok predicate at G=32.
+    let mut small_peak = 0usize;
+    let mut small_base = None;
+    let mut rejected_small = false;
+    for g in [1usize, 2, 4, 8, 16, 32] {
+        let (sp, sc, _, _, _, _) = measure_aux(|| {
+            let trans = vec![0u8; 1024 * g];
+            std::hint::black_box(&trans);
+            drop(trans);
+            let scratch = vec![0u8; 172_048];
+            std::hint::black_box(&scratch);
+            let out = vec![0.0f32; fake_out_bytes / 4];
+            drop(scratch);
+            out
+        });
+        small_peak = small_peak.max(sp);
+        if small_base.is_none() {
+            small_base = Some((sp, sc));
+        }
+        if !witness_ok(sp, sc, cap.max(sp), small_base) {
+            rejected_small = true;
+        }
+    }
     assert!(
-        fake_aux >= fake_out_bytes && fake_peak >= fake_out_bytes,
-        "falsifier failed to detect pre-output transient: aux={fake_aux} out={fake_out_bytes}"
+        rejected_small && small_peak > 0,
+        "small G-dependent pre-scratch transient not rejected"
     );
-    println!("GQA_WITNESS_FALSIFIER pre_output_transient_bytes={fake_out_bytes} measured_aux={fake_aux} DETECTED");
 
     if let Ok(path) = std::env::var("GQA_WITNESS_JSON") {
         std::fs::write(path, format!("[\n{}\n]\n", json_rows.join(",\n"))).unwrap();
