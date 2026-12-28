@@ -1,0 +1,81 @@
+{
+  "label": "MEASURED",
+  "shared_headroom_gain": 0.2005778033986714,
+  "peak_before_headroom_gain": 2.492798263455865,
+  "max_abs_quantized_after_gain": 0.5,
+  "analysis": "offline noncausal cross-spectral transfer (Welch/CSD) on synthetic two-glide fixture vs quantized PCM16 reference",
+  "sample_rate": 48000,
+  "duration_s": 3.0,
+  "signals_sha256_pcm16": {
+    "dry": "392163163659c9c0b6d71315bdfa3abc031c61d9ed037e665427df24ab59c2a2",
+    "resonant": "7bc490d1ea296426f9101096fb256ee235789bab1ef3a7941b9d9d7cee166ca9"
+  },
+  "conditions": {
+    "dry_mp3_64k": {
+      "output_spectrum_amplitude_peak_hz": 1365.234375,
+      "output_spectrum_peak_over_band_median": 1.3090958955030367,
+      "mp3_sha256": "a1cae7ab002474629c26e5396f171d9ba8e9d46f7e2042fdaea3554d2ed4b6d4",
+      "band_amp_peak_hz": 1324.21875,
+      "band_amp_relative_to_median": 1.0064925173220813,
+      "steepest_relative_phase_slope_hz": 1394.53125,
+      "steepest_relative_phase_slope_rad_per_hz": -0.0005828263388178778,
+      "median_abs_h_in_band": 0.9483176034525543
+    },
+    "dry_mp3_128k": {
+      "output_spectrum_amplitude_peak_hz": 1365.234375,
+      "output_spectrum_peak_over_band_median": 1.3117750979036957,
+      "mp3_sha256": "78520e8c803a095d27b3ac9bfdfde7e6302090af0c8e1243000d29560abdd47b",
+      "band_amp_peak_hz": 1271.484375,
+      "band_amp_relative_to_median": 1.0004097762477828,
+      "steepest_relative_phase_slope_hz": 1388.671875,
+      "steepest_relative_phase_slope_rad_per_hz": -7.807868052509505e-05,
+      "median_abs_h_in_band": 0.9500504898503532
+    },
+    "dry_mp3_192k": {
+      "output_spectrum_amplitude_peak_hz": 1365.234375,
+      "output_spectrum_peak_over_band_median": 1.3117146357723501,
+      "mp3_sha256": "5b79d6ce357595204cec194072e0ae829fb992a8e0028f36d6be5bb2d2496e5e",
+      "band_amp_peak_hz": 1376.953125,
+      "band_amp_relative_to_median": 1.000400452820528,
+      "steepest_relative_phase_slope_hz": 1271.484375,
+      "steepest_relative_phase_slope_rad_per_hz": -3.645410908774752e-05,
+      "median_abs_h_in_band": 0.9699531407436246
+    },
+    "resonant_mp3_64k": {
+      "output_spectrum_amplitude_peak_hz": 1365.234375,
+      "output_spectrum_peak_over_band_median": 2.4809181508741305,
+      "mp3_sha256": "7fa125ab51b1a6a5015350f000d8136a5a2a660fd38de7a0825652d00cde6a76",
+      "band_amp_peak_hz": 1335.9375,
+      "band_amp_relative_to_median": 1.0121366454281444,
+      "steepest_relative_phase_slope_hz": 1406.25,
+      "steepest_relative_phase_slope_rad_per_hz": -0.001563403806270748,
+      "median_abs_h_in_band": 0.9502230372580793
+    },
+    "resonant_mp3_128k": {
+      "output_spectrum_amplitude_peak_hz": 1365.234375,
+      "output_spectrum_peak_over_band_median": 2.4863011423103325,
+      "mp3_sha256": "0dece6e2f341cd60389b78f8234fa76c123bc87ff93f87b2e4fa4609e299673a",
+      "band_amp_peak_hz": 1289.0625,
+      "band_amp_relative_to_median": 1.0005762256627726,
+      "steepest_relative_phase_slope_hz": 1335.9375,
+      "steepest_relative_phase_slope_rad_per_hz": -9.261856836648822e-05,
+      "median_abs_h_in_band": 0.9500313827009739
+    },
+    "resonant_mp3_192k": {
+      "output_spectrum_amplitude_peak_hz": 1365.234375,
+      "output_spectrum_peak_over_band_median": 2.485763156392648,
+      "mp3_sha256": "f9bbb67cee740f669e2cf972eb74bfe129c76adce9caf1500449ddd1e3b023db",
+      "band_amp_peak_hz": 1341.796875,
+      "band_amp_relative_to_median": 1.000162499129672,
+      "steepest_relative_phase_slope_hz": 1388.671875,
+      "steepest_relative_phase_slope_rad_per_hz": -2.7505623912997775e-05,
+      "median_abs_h_in_band": 0.9700015952370851
+    }
+  },
+  "dry_pcm_negative_control": {
+    "dry_pcm_vs_dry_pcm_max_abs_difference": 0.0,
+    "dry_transfer_peak_excess_over_median_max": 0.006492517322081337,
+    "no_dry_transfer_peak_above_0p05": true,
+    "note": "Dry PCM vs itself is identically zero difference; dry MP3 transfer H=Y/X stays within <1% of unity (see band_amp_relative_to_median). Absolute dry and resonant MP3 spectra show vibrato-dwell peaks near 1365 Hz; resonant peak contrast is ~2.49x band median vs ~1.31x for dry. Earlier sharp phase-slope extrema seen with heavy input clipping disappeared after headroom correction, so we do not claim codec-invariant phase slope."
+  }
+}

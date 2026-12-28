@@ -1,0 +1,72 @@
+# source_idx	source_id	anchor_id	label	melodic_motions	harmonic_bias
+0	anger_clean_no	anger_clean	Anger (clean no, no apology)	repeated note,short fall	['mixolydian', 'hard_stop']
+1	anger_controlled_cut	danger_sleek	Anger (controlled cut, precise)	short motif repeat,minor third drop	['minor', 'staccato_hits']
+2	anger_righteous_heat	triumph_earned	Anger (righteous heat, moral)	ascending fourth,5->1	['dorian', 'anthemic_drive']
+3	awe_sacred_light	transcendent_still	Awe (sacred light through dust)	stepwise ascent,upper register linger	['lydian_or_dorian', 'plagal_glow']
+4	awe_vast_open_sky	transcendent_still	Awe (vast open sky)	wide intervals,slow ascent	['lydian_hint', 'open_fifths']
+5	desire_tender_request	devotion_soft	Desire (tender request, not demand)	4->3,2->1	['borrowed_iv', 'plagal_close']
+6	desire_want_with_teeth	danger_sleek	Desire (want with teeth)	6->b6,tritone touch	['chromatic_mediant', 'tritone_color']
+7	devotion_bold_yes	happy_defiant	Devotion (bold yes, no bargaining)	3->5,5->1 (lift),2->3	['ionian', 'authentic_repetition', 'hook_forward']
+8	devotion_forgive_and_hold_line	anger_clean	Devotion (forgive, and still hold the line)	4->3,6->5,2->1 (soft)	['borrowed_iv', 'deceptive_then_plagal']
+9	devotion_gentle_guardian	calm_safe	Devotion (gentle guardian)	3->2->1,5->6 (small lift)	['ionian', 'plagal', 'soft_authentic']
+9	devotion_gentle_guardian	devotion_soft	Devotion (gentle guardian)	3->2->1,5->6 (small lift)	['ionian', 'plagal', 'soft_authentic']
+10	devotion_jealous_prayer	danger_sleek	Devotion (jealous prayer)	m2 friction (6->b6),chromatic approach to 5,4->b3	['dorian_shadow', 'secondary_dominants', 'suspensions']
+11	devotion_last_train_home	longing_open	Devotion (last train home)	3->2,2->1,6->5	['vi_IV_I_V', 'soft_cadence', 'nostalgic_voicings']
+11	devotion_last_train_home	nostalgia_glow	Devotion (last train home)	3->2,2->1,6->5	['vi_IV_I_V', 'soft_cadence', 'nostalgic_voicings']
+12	devotion_sacrament_of_ordinary	devotion_soft	Devotion (sacrament of the ordinary)	stepwise,6->5,4->3	['dorian_soft', 'plagal', 'pedal_optional']
+12	devotion_sacrament_of_ordinary	transcendent_still	Devotion (sacrament of the ordinary)	stepwise,6->5,4->3	['dorian_soft', 'plagal', 'pedal_optional']
+13	devotion_shelter_in_public	happy_simple	Devotion (shelter in public)	1->2->3,4 held,2->1	['mixolydian_or_ionian', 'call_response', 'plagal_lift']
+13	devotion_shelter_in_public	joy_survived	Devotion (shelter in public)	1->2->3,4 held,2->1	['mixolydian_or_ionian', 'call_response', 'plagal_lift']
+14	devotion_stay_when_ugly	devotion_soft	Devotion (staying when it’s ugly)	6->5,4 held->3,2->1 (soft)	['ionian_with_borrowed_iv', 'plagal_pull', 'delayed_authentic']
+15	devotion_unconditional_soft	calm_safe	Devotion (unconditional, soft voice)	3->2->1,6->5	['ionian', 'plagal', 'gentle_voiceleading']
+15	devotion_unconditional_soft	devotion_soft	Devotion (unconditional, soft voice)	3->2->1,6->5	['ionian', 'plagal', 'gentle_voiceleading']
+16	devotion_unseen_labor	sad_private	Devotion (unseen labor)	narrow hover,b6->5	['aeolian', 'avoid_authentic', 'pedal']
+17	devotion_vigil	sad_private	Devotion (vigil through the night)	1 narrow hover,b6->5,4 held	['aeolian', 'pedal', 'avoid_authentic']
+18	devotion_worship_without_church	joy_survived	Devotion (worship without church)	1->2->b3,4 held,6 natural (dorian glow)	['dorian', 'pedal', 'plagal_gravity']
+19	endurance_ritual_breathing	joy_survived	Ritual endurance (breathing anyway)	1->2->b3,4 held,6 natural	['dorian', 'pedal', 'plagal_gravity']
+20	grief_private_weight	sad_private	Grief (private weight, no audience)	descending steps,b6->5	['aeolian', 'avoid_authentic']
+21	grief_sacred_mourning	joy_survived	Grief (sacred mourning, held)	1->2->b3,4 held	['dorian', 'plagal_gravity']
+22	grief_unfinished_sentence	sad_private	Grief (unfinished sentence)	4 held,avoid 2->1	['suspensions', 'avoid_authentic']
+23	innocence_before_knowing	nostalgia_glow	Innocence (before knowing)	pentatonic steps	['pentatonic_major', 'static_harmony']
+24	innocence_first_light	happy_simple	Innocence (first light through curtains)	stepwise ascent,small leaps	['ionian', 'open_voicings']
+25	innocence_unquestioned_trust	calm_safe	Innocence (unquestioned trust)	3->2->1,6->5	['ionian_soft', 'plagal_close']
+26	integration_soft_arrival	transcendent_still	Integration (soft arrival, no banner)	stepwise descent,gentle return	['plagal_close', 'modal_static']
+27	integration_whole_with_scar	joy_survived	Integration (whole, scar visible)	arched phrase,return to tonic altered	['modal_mix', 'authentic_without_triumph']
+27	integration_whole_with_scar	triumph_earned	Integration (whole, scar visible)	arched phrase,return to tonic altered	['modal_mix', 'authentic_without_triumph']
+28	liberation_bare_spine	happy_defiant	Liberation (bare spine, no armor)	3->5,5->1	['ionian', 'authentic_repetition']
+29	longing_bright_edge	longing_open	Longing (bright edge, not despair)	2->3,3->5,6->5	['ionian_with_borrowed_iv', 'deceptive_then_lift']
+30	longing_choir_ache	joy_survived	Longing (choir ache, communal)	1->2->b3,4 held,6 natural	['dorian', 'plagal_gravity', 'open_voicings']
+31	longing_clean_hurt	sad_private	Longing (clean hurt, no drama)	3->2,2->1 (soft),6->5	['aeolian', 'soft_plagal_close', 'sparse_voicings']
+32	longing_hollow_room	sad_private	Longing (hollow room after laughter)	descending steps,3->2,b6->5	['aeolian', 'avoid_authentic', 'pedal_optional']
+33	longing_knife_softly	danger_sleek	Longing (knife softly, smiling)	6->b6,4->3,chromatic approach	['chromatic_mediant_optional', 'borrowed_iv', 'deceptive']
+34	longing_moonlit_pull	danger_sleek	Longing (moonlit pull, inevitable)	chromatic approach to 3 or 5,6->5,m2 sigh	['secondary_dominants', 'suspensions', 'dorian_shadow_optional']
+35	longing_open_hands	longing_open	Longing (open hands, no demand)	6->5,4 held->3,2->1 (late)	['borrowed_iv', 'deceptive_cadence', 'suspended_hook']
+36	longing_phone_in_hand	sad_private	Longing (phone in hand, not sent)	m2 friction,3->2,avoid landing	['aeolian', 'suspensions', 'avoid_authentic']
+37	longing_prayer_disguised	joy_survived	Longing (prayer disguised as pop)	1->2->b3,4 held,6 natural	['dorian', 'plagal_gravity', 'open_voicings']
+38	longing_snowglobe_memory	nostalgia_glow	Longing (snowglobe memory, perfect and sealed)	stepwise,3->2,6->5	['vi_IV_I_V', 'soft_cadence', 'open_intervals']
+39	longing_train_window	nostalgia_glow	Longing (train window, lights passing)	descending steps,6->5,3->2	['vi_IV_I_V', 'soft_cadence', 'nostalgic_voicings']
+40	longing_warm_regret	nostalgia_glow	Longing (warm regret, forgiving self)	4->3,3->2,6->5	['vi_IV_I_V', 'plagal_close', 'nostalgic_voicings']
+41	loss_control_silent_panic	sad_private	Loss of Control (silent panic)	tight tremolo	['static_dissonance']
+42	play_childlike_energy	happy_simple	Play (childlike energy, not childish)	pentatonic jumps,call-response	['pentatonic_major', 'anthemic_light']
+43	play_light_feet	happy_simple	Play (light feet, quick turns)	quick skips,call-response	['mixolydian', 'rhythmic_hits']
+44	power_commanding_voice	happy_defiant	Power (commanding voice, fills room)	octave reach,strong cadence	['ionian', 'authentic_repetition']
+45	power_crowned_after_cost	triumph_earned	Power (crowned after cost)	ascending fifth,hold at apex	['dorian_to_major_lift', 'anthemic']
+46	power_dangerous_calm	danger_sleek	Power (dangerous calm)	narrow range,chromatic undercurrent	['pedal', 'chromatic_shadow']
+47	repair_bandage_kindness	calm_safe	Repair (bandage kindness)	3->2->1,6->5	['ionian_soft', 'plagal_close']
+48	risk_blind_trust	devotion_soft	Risk (blind trust)	gentle leap,soft landing	['modal_lift', 'plagal_support']
+49	stillness_safe_void	transcendent_still	Stillness (safe void)	none or drone	['pedal_only']
+50	trust_shared_weight	devotion_soft	Trust (shared weight)	parallel motion	['duet_voicing']
+
+# anchors: anchor_idx	anchor_id	calibration_song_count
+@0	happy_simple	3
+@1	happy_defiant	3
+@2	joy_survived	3
+@3	sad_private	3
+@4	anger_clean	3
+@5	longing_open	3
+@6	transcendent_still	3
+@7	devotion_soft	3
+@8	danger_sleek	3
+@9	nostalgia_glow	3
+@10	triumph_earned	3
+@11	calm_safe	3
