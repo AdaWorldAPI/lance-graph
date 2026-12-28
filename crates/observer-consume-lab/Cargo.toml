@@ -1,0 +1,19 @@
+[package]
+name = "observer-consume-lab"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.99.0"
+publish = false
+description = "RESEARCH LAB (KIMI-FPU9-OBSERVER-CONSUMPTION-02): read-only borrowed numerical consumer adapter, validity falsifiers, capability evidence, Worlds16 and local-interaction witnesses over existing ndarray and lance-graph-dt64 primitives. No production API, no relational representation, no persistent counts."
+
+# Own workspace, like dr-select-k-lab: nothing here enters the root build.
+[workspace]
+
+[dependencies]
+lance-graph-contract = { path = "../lance-graph-contract" }
+lance-graph-dt64 = { path = "../lance-graph-dt64" }
+lance-graph-mask-risc = { path = "../lance-graph-mask-risc" }
+ndarray = { git = "https://github.com/AdaWorldAPI/ndarray", branch = "master", default-features = false, features = ["std"] }
+
+[profile.release]
+debug = 1
