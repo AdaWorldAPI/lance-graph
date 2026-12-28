@@ -955,7 +955,7 @@ fn main() {
             "\"echolot_pure_tone_12_period\": {{\"label\": \"MEASURED\", \"best_tau\": {}, \"peak_competitor_ratio\": {}}}, ",
             "\"weak_channel_dc10_amp0002\": {{\"label\": \"MEASURED\", \"residual_rmse_f64_samples\": {}, \"residual_rmse_bf16_samples\": {}, \"residual_rmse_bf16_harmonic_coeff_lane\": {}, \"ratio_samplebf16_over_own_coeff_lane\": {}}}, ",
             "\"withdrawal_dominant_max\": {{\"label\": \"MEASURED\", \"z_before\": {}, \"raw_z_minus_wmax\": {}, \"reanchor_recovers_exact\": true}}, ",
-            "\"harmonic_uniform_M17_coeff_l2_err_vs_analytic\": {{\"label\": \"MEASURED\", \"value\": {}}}"
+            "\"harmonic_uniform_M17_coeff_l2_err_vs_analytic\": {{\"label\": \"MEASURED\", \"value\": {}}}",
             "}}"
         ),
         sb.best_tau, (sb.best_tau - 7).abs(), jnum(sb.best_mag), jnum(sb.peak_to_competitor_ratio), jnum(sb.directional_asymmetry),
