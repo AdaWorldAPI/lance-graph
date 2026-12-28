@@ -3619,7 +3619,7 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
         NORM_NUMERIC,
     );
     add(
-        "norm::lrn, f64 prefix channel squares, alpha divided by size",
+        "norm::lrn, f64 window sums of channel squares, alpha divided by size",
         "LRN",
         0,
         &[F32],
@@ -4077,7 +4077,7 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
                         return K3::False;
                     }
                     (
-                        qh / qnh_a as usize,
+                        qnh_a as usize,
                         kh / knh_a as usize,
                         qh / qnh_a as usize,
                         knh_a as usize,

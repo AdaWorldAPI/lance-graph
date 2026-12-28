@@ -747,8 +747,25 @@ def recurrent_optional():
     case("GRU", [xs, gw3, gr3], 14, tag="optional Y only", out_names=["g_seq"])
     case("GRU", [xs, gw3, gr3], 14, tag="optional empty Y with Y_h", out_names=["", "g_h"])
 
+
+def range_and_head_fixes():
+    # Appended last, no RNG draws, so all earlier cases stay unchanged.
+    # Scale has X's last dimension: with a broadcast scale ONNX Runtime 1.32 takes
+    # another path, squares in double and gives 1 where the ONNX text gives 0.
+    case("RMSNormalization", [np.array([[1e20, 1e20], [1e18, 1e18]], F), np.ones(2, F)], 23, tag="square overflows f32", axis=-1)
+    case("GroupNormalization", [np.array([[[-1, 1]]], F), np.array([1e8], F), np.array([-1e8], F)], 21, tag="epsilon rounds away in f32", num_groups=1, epsilon=1e-8)
+    # Head size 2 is no multiple of the 3 KV heads, but the head counts match.
+    q = (np.arange(12, dtype=F) / 12).reshape(1, 2, 6)
+    case("Attention", [q, q, q], 23, tag="3d packed head size not a multiple of heads", q_num_heads=3, kv_num_heads=3)
+    # 3 query heads over 2 KV heads do not divide, though the head size 2 does.
+    k = (np.arange(8, dtype=F) / 8).reshape(1, 2, 4)
+    case("Attention", [q, k, k], 23, tag="3d packed heads not divisible refused", refused=True, q_num_heads=3, kv_num_heads=2)
+    # LRN with a large channel outside the window has no case here: ONNX Runtime
+    # 1.32 gives inf for it. The unit test in lance-graph-onnx covers it.
+
+
 if __name__ == "__main__":
-    for part in (unary, several, reductions, shapes, refusals, carriers, normalizations, quantized, shapes_search, review_fixes, signal, attention, recurrent, recurrent_optional):
+    for part in (unary, several, reductions, shapes, refusals, carriers, normalizations, quantized, shapes_search, review_fixes, signal, attention, recurrent, recurrent_optional, range_and_head_fixes):
         part()
     with open("fixtures/ops/single.json", "w") as f:
         json.dump({"ort": ort.__version__, "onnx": onnx.__version__, "cases": CASES}, f, separators=(",", ":"))

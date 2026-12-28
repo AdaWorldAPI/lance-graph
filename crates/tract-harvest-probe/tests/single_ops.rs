@@ -166,7 +166,13 @@ fn every_operator_matches_onnx_runtime() {
         seen[usize::from(ran.field)] = true;
         // Here ONNX Runtime is up to 1.5e-6 from the exact value.
         let coarse = name == "Gelu tanh" || name.starts_with("Swish");
-        let off = if coarse { 1.5e-6 } else { 1.2e-7 };
+        // Here -0.387 (scaled) and 0.5 (bias) cancel: 4 ULP of the 0.5.
+        let cancels = name == "GroupNormalization opset 21 per channel";
+        let off = match (coarse, cancels) {
+            (true, _) => 1.5e-6,
+            (_, true) => 2.4e-7,
+            _ => 1.2e-7,
+        };
         let close = |g: f32, w: f32| match ran.numeric {
             Numeric::Exact => ulps(g, w) == 0,
             Numeric::Bounded(_) => ulps(g, w) <= 4 || (g - w).abs() <= off,
@@ -208,7 +214,8 @@ fn what_is_not_covered_is_refused() {
     // the positive case "LSTM Y and Y_h without Y_c" now that ONNX optional
     // output omission (["Y", "Y_h"]) is admitted per schema. No other refusal
     // was removed or relaxed (sequence_lens, layout, dtype etc. all remain).
-    assert_eq!(cases.len(), 87);
+    // Plus one: packed Attention whose KV heads do not divide the query heads.
+    assert_eq!(cases.len(), 88);
     for case in cases {
         let name = case["name"].as_str().unwrap();
         match run(&model(case), &case["inputs"]) {

@@ -4,8 +4,9 @@
 //! values; precision parameters for other stashes are refused by the field.
 //!
 //! Numeric contract: row moments accumulate in f64 and are narrowed once to
-//! f32; stage-two scale/bias arithmetic is f32 (`Norm*` fields are `Bounded` in
-//! the probe, not bit-exact to any specific floating-point summation order).
+//! f32; everything after that (epsilon, root, scale, bias) is f32, as are the
+//! squares of `RMSNormalization` (`Norm*` fields are `Bounded` in the probe, not
+//! bit-exact to any specific floating-point summation order).
 
 use ndarray::{ArrayD, ArrayViewD, IxDyn};
 
@@ -136,7 +137,10 @@ pub fn layer_normalization(
 }
 
 /// `RMSNormalization` (opset 23 text): no mean subtraction, `epsilon` inside
-/// the root, `Scale` unidirectionally broadcastable to `X`.
+/// the root, `Scale` unidirectionally broadcastable to `X`. The squares are f32
+/// (`stash_type = 1`): where one overflows, the row's root is infinite and its
+/// finite elements become 0. ONNX Runtime 1.32 does the same when `Scale` has
+/// the normalized shape; for a broadcast `Scale` it squares in double.
 pub fn rms_normalization(
     x: ArrayViewD<'_, f32>,
     scale: ArrayViewD<'_, f32>,
@@ -153,8 +157,8 @@ pub fn rms_normalization(
     let sc = broadcast_flat(scale, x.shape())?;
     let mut y = Vec::with_capacity(xs.len());
     for row in xs.chunks_exact(inner) {
-        let sum_sq: f64 = row.iter().map(|&v| f64::from(v) * f64::from(v)).sum();
-        let rms = ((sum_sq / inner as f64 + f64::from(epsilon)).sqrt()) as f32;
+        let sum_sq: f64 = row.iter().map(|&v| f64::from(v * v)).sum();
+        let rms = ((sum_sq / inner as f64) as f32 + epsilon).sqrt();
         for &v in row {
             y.push(v / rms);
         }
@@ -267,12 +271,10 @@ pub fn group_normalization(
             let base = (ni * c + gi * cpg) * s;
             let (mean, var) = mean_var_f64(&xs[base..base + seg]);
             let mean32 = mean as f32;
-            let var_eps = f64::from(var as f32) + f64::from(epsilon);
+            let std32 = (var as f32 + epsilon).sqrt();
             for off in 0..seg {
                 let ch = gi * cpg + off / s;
-                let v = f64::from(xs[base + off]) - f64::from(mean32);
-                out[base + off] =
-                    (f64::from(sc_ch[ch]) * v / var_eps.sqrt() + f64::from(bc_ch[ch])) as f32;
+                out[base + off] = (xs[base + off] - mean32) / std32 * sc_ch[ch] + bc_ch[ch];
             }
         }
     }
@@ -322,7 +324,9 @@ pub fn mean_variance_normalization(
 
 /// `LRN` (opset 13 text): channels on axis 1, window `floor((size-1)/2)`
 /// channels before and `ceil((size-1)/2)` after, `alpha` divided by `size`,
-/// `Y = X / (bias + (alpha/size) * square_sum)^beta`.
+/// `Y = X / (bias + (alpha/size) * square_sum)^beta`. Each `square_sum` adds its
+/// own window: a difference of running sums would lose channels much smaller than
+/// one before the window.
 pub fn lrn(
     x: ArrayViewD<'_, f32>,
     size: usize,
@@ -350,19 +354,18 @@ pub fn lrn(
     }
     let before = (size - 1) / 2;
     let after = size / 2;
-    let mut pref = vec![0.0f64; c + 1];
+    let mut squares = vec![0.0f64; c];
     let a_over_size = alpha / size as f32;
     for ni in 0..n {
         for pos in 0..s {
-            pref[0] = 0.0;
-            for ci in 0..c {
+            for (ci, sq) in squares.iter_mut().enumerate() {
                 let v = f64::from(xs[(ni * c + ci) * s + pos]);
-                pref[ci + 1] = pref[ci] + v * v;
+                *sq = v * v;
             }
             for ci in 0..c {
                 let lo = ci.saturating_sub(before);
                 let hi = (ci + after + 1).min(c);
-                let sum32 = (pref[hi] - pref[lo]) as f32;
+                let sum32 = squares[lo..hi].iter().sum::<f64>() as f32;
                 let idx = (ni * c + ci) * s + pos;
                 let denom = (bias + a_over_size * sum32).powf(beta);
                 out[idx] = xs[idx] / denom;
@@ -509,5 +512,47 @@ mod tests {
             }
         }
         assert!(lrn(x.view(), 0, 0.0001, 0.75, 1.0).is_err());
+    }
+
+    #[test]
+    fn lrn_window_sum_survives_a_much_larger_channel_outside_the_window() {
+        let x = array![[[1e10f32], [1.0], [1.0]]].into_dyn();
+        // Size 1: each channel sees only itself, so the last two are 1 / (1 + 1).
+        let y = lrn(x.view(), 1, 1.0, 1.0, 1.0).unwrap();
+        close(y[[0, 1, 0]], 0.5);
+        close(y[[0, 2, 0]], 0.5);
+        // Size 3: the middle window does hold the large channel, the last does not.
+        let y = lrn(x.view(), 3, 3.0, 1.0, 1.0).unwrap();
+        assert!(y[[0, 1, 0]] < 1e-19, "{y:?}");
+        close(y[[0, 2, 0]], 1.0 / 3.0);
+        // A window wider than the tensor covers every channel.
+        let small = array![[[1.0f32], [2.0], [3.0]]].into_dyn();
+        let y = lrn(small.view(), 99, 99.0, 1.0, 1.0).unwrap();
+        close(y[[0, 0, 0]], 1.0 / 15.0);
+        close(y[[0, 2, 0]], 3.0 / 15.0);
+    }
+
+    #[test]
+    fn rms_squares_in_f32_so_an_overflowing_square_gives_zero() {
+        let sc = array![1.0f32].into_dyn();
+        let big = array![1e20f32, 1e20].into_dyn();
+        let y = rms_normalization(big.view(), sc.view(), -1, 1e-5).unwrap();
+        assert_eq!(y.iter().copied().collect::<Vec<_>>(), [0.0, 0.0]);
+        // Large, but its square still fits in f32: normalized as usual.
+        let fits = array![1e18f32, 1e18].into_dyn();
+        let y = rms_normalization(fits.view(), sc.view(), -1, 1e-5).unwrap();
+        close(y[[0]], 1.0);
+    }
+
+    #[test]
+    fn group_norm_rounds_variance_plus_epsilon_and_applies_scale_and_bias_in_f32() {
+        let x = array![[[-1.0f32, 1.0]]].into_dyn();
+        let (sc, b) = (array![1e8f32].into_dyn(), array![-1e8f32].into_dyn());
+        // The variance is 1 and 1 + 1e-8 rounds to 1 in f32, so scale and bias cancel.
+        for per_channel in [false, true] {
+            let y =
+                group_normalization(x.view(), sc.view(), b.view(), 1, 1e-8, per_channel).unwrap();
+            assert_eq!(y.iter().copied().collect::<Vec<_>>(), [-2e8, 0.0]);
+        }
     }
 }
