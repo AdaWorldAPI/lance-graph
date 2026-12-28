@@ -45,7 +45,7 @@ fn mode1_complete_worlds_exact_limbs_and_refusals() {
     }
     // Sanitize proposed world edits to cells that stay in 0..=255 before admit();
     // admit() itself refusing raw invalid proposals is tested in negative controls below.
-    let mut merged = merge_world_edits(n, &raw_edits);
+    let mut merged = merge_world_edits(n, &raw_edits).unwrap();
     for q in 0..WORLDS {
         merged[q].retain(|&(r, c, d)| {
             let v = i64::from(base[r * n + c]) + i64::from(d);
@@ -72,7 +72,7 @@ fn mode1_complete_worlds_exact_limbs_and_refusals() {
     let mut state_ub = 1i128;
     for h in 0..4 {
         state_ub = admit_worlds(&base, n, &merged, limbs, state_ub).unwrap();
-        mode1_hop(&base, n, &merged, &mut planes, limbs, h, false);
+        mode1_hop(&base, n, &merged, &mut planes, limbs, h, false).unwrap();
         for q in 0..WORLDS {
             for r in 0..n {
                 assert_eq!(
@@ -94,7 +94,7 @@ fn mode1_complete_worlds_exact_limbs_and_refusals() {
     }
     let mut wrong = 0usize;
     for h in 0..4 {
-        mode1_hop(&base, n, &merged, &mut bad_planes, limbs, h, true);
+        mode1_hop(&base, n, &merged, &mut bad_planes, limbs, h, true).unwrap();
         for q in 0..WORLDS {
             for r in 0..n {
                 if decode_column(&bad_planes, r, q) != oracles[q][h + 1][r] {
@@ -335,4 +335,89 @@ fn propagate_operator(a: &[i64], x0: &[i64], n: usize, hops: usize) -> Vec<i64> 
         x = mat_vec(a, n, &x);
     }
     x
+}
+
+#[test]
+fn codex_review_carry_limb_growth_and_merge_overflow_regressions() {
+    // Regression 1 (P2 carry): multi-limb carry must emit ALL carry limbs, not
+    // just `carry as u8`. base=255 everywhere, initial state 255 in limb 0:
+    // hop sum = 2 * 255 * 255 = 130,050 -> limbs [2, 252, 1] (64,514 was old bug).
+    let n = 2usize;
+    let base = vec![255u8; n * n];
+    let merged: [Vec<(usize, usize, i32)>; WORLDS] = Default::default();
+    let limbs = 6usize;
+    assert_eq!(
+        admit_worlds(&base, n, &merged, limbs, 255).unwrap(),
+        130_050
+    );
+    let mut planes = vec![vec![255u8; n * WORLDS]];
+    mode1_hop(&base, n, &merged, &mut planes, limbs, 0, false).unwrap();
+    assert_eq!(planes.len(), 3);
+    for q in 0..WORLDS {
+        for r in 0..n {
+            assert_eq!(decode_column(&planes, r, q), 130_050);
+        }
+    }
+
+    // Overflow beyond admitted limbs_held is refused rather than dropping carry.
+    let mut tight_planes = vec![vec![255u8; n * WORLDS]];
+    assert!(matches!(
+        mode1_hop(&base, n, &merged, &mut tight_planes, 2, 0, false),
+        Err(LimbRefusal::DigitCapacity { held: 2, .. })
+    ));
+
+    // Regression 2 (P2 merge): [i32::MAX, i32::MAX, 2] merged in i32 wraps to 0
+    // in release and would admit a zero cell; i64 merge refuses typed instead.
+    let bad = [
+        Edit {
+            row: 0,
+            col: 0,
+            delta: i32::MAX,
+            world_mask: 1,
+        },
+        Edit {
+            row: 0,
+            col: 0,
+            delta: i32::MAX,
+            world_mask: 1,
+        },
+        Edit {
+            row: 0,
+            col: 0,
+            delta: 2,
+            world_mask: 1,
+        },
+    ];
+    assert_eq!(
+        merge_world_edits(2, &bad),
+        Err(LimbRefusal::MergedDeltaOverflow {
+            world: 0,
+            row: 0,
+            col: 0,
+            value: 4_294_967_296,
+        })
+    );
+
+    // Signed cancellation past i32 extremes narrows cleanly to exact i32 result.
+    let cancel = [
+        Edit {
+            row: 0,
+            col: 0,
+            delta: i32::MAX,
+            world_mask: 1,
+        },
+        Edit {
+            row: 0,
+            col: 0,
+            delta: i32::MIN,
+            world_mask: 1,
+        },
+        Edit {
+            row: 0,
+            col: 0,
+            delta: 1,
+            world_mask: 1,
+        },
+    ];
+    assert_eq!(merge_world_edits(2, &cancel).unwrap()[0], vec![(0, 0, 0)]);
 }

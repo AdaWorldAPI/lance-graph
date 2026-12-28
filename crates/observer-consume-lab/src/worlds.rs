@@ -7,6 +7,9 @@
 pub const WORLDS: usize = 16;
 pub const SUBSETS: usize = 1 << WORLDS;
 
+/// Per-world sorted unique `(row, col, summed_delta)` lists.
+pub type MergedEdits = [Vec<(usize, usize, i32)>; WORLDS];
+
 // ---------------------------------------------------------------------------
 // Mode 1: complete worlds in columns, exact base-256 two's-complement limbs
 // ---------------------------------------------------------------------------
@@ -41,35 +44,50 @@ pub enum LimbRefusal {
         held: usize,
     },
     TotalBoundExceeded,
+    MergedDeltaOverflow {
+        world: usize,
+        row: usize,
+        col: usize,
+        value: i64,
+    },
 }
 
 /// Merge edits that meet on the same (row, col) of the same world.
 /// Returns per-world sorted unique `(row, col, summed_delta)` lists.
-pub fn merge_world_edits(n: usize, edits: &[Edit]) -> [Vec<(usize, usize, i32)>; WORLDS] {
-    let mut per_world: [Vec<(usize, usize, i32)>; WORLDS] = Default::default();
+pub fn merge_world_edits(n: usize, edits: &[Edit]) -> Result<MergedEdits, LimbRefusal> {
+    let mut per_world: [Vec<(usize, usize, i64)>; WORLDS] = Default::default();
     for e in edits {
         for q in 0..WORLDS {
             if e.world_mask & (1 << q) != 0 {
-                per_world[q].push((e.row, e.col, e.delta));
+                per_world[q].push((e.row, e.col, i64::from(e.delta)));
             }
         }
     }
     let _ = n;
-    for list in per_world.iter_mut() {
+    let mut out: [Vec<(usize, usize, i32)>; WORLDS] = Default::default();
+    for (q, list) in per_world.iter_mut().enumerate() {
         list.sort_unstable_by_key(|&(r, c, _)| (r, c));
-        let mut merged: Vec<(usize, usize, i32)> = Vec::with_capacity(list.len());
+        let mut merged64: Vec<(usize, usize, i64)> = Vec::with_capacity(list.len());
         for (r, c, d) in list.drain(..) {
-            if let Some(last) = merged.last_mut() {
+            if let Some(last) = merged64.last_mut() {
                 if last.0 == r && last.1 == c {
-                    last.2 += d;
+                    last.2 += d; // i64 cannot overflow for any Vec-length sum of i32 deltas
                     continue;
                 }
             }
-            merged.push((r, c, d));
+            merged64.push((r, c, d));
         }
-        *list = merged;
+        for (r, c, sum) in merged64 {
+            let narrowed = i32::try_from(sum).map_err(|_| LimbRefusal::MergedDeltaOverflow {
+                world: q,
+                row: r,
+                col: c,
+                value: sum,
+            })?;
+            out[q].push((r, c, narrowed));
+        }
     }
-    per_world
+    Ok(out)
 }
 
 /// Digit limbs needed to represent `ub`, matching `worlds.c` `need()`.
@@ -164,7 +182,7 @@ pub fn mode1_hop(
     limbs_held: usize,
     hop_index: usize,
     skip_d_on_hop0: bool,
-) {
+) -> Result<(), LimbRefusal> {
     let cur_l = state_planes.len();
     // Partial digit sums per plane (i64 accumulation, checked against admit() i32 bounds).
     let mut sums: Vec<Vec<i64>> = (0..cur_l).map(|_| vec![0i64; n * WORLDS]).collect();
@@ -193,7 +211,6 @@ pub fn mode1_hop(
             }
         }
     }
-    let _ = limbs_held;
     let mut carry = vec![0i64; n * WORLDS];
     for p in 0..cur_l {
         for idx in 0..n * WORLDS {
@@ -203,10 +220,26 @@ pub fn mode1_hop(
             state_planes[p][idx] = digit;
         }
     }
-    // If top carry requires another limb (already checked by admit's ub bound), grow.
-    if carry.iter().any(|&c| c != 0) && cur_l < limbs_held {
-        state_planes.push(carry.iter().map(|&c| c as u8).collect());
+    // Emit EVERY remaining carry limb (not just its lowest byte), bounded by limbs_held.
+    let mut p = cur_l;
+    while carry.iter().any(|&c| c != 0) && p < limbs_held {
+        let mut next_carry = vec![0i64; n * WORLDS];
+        let mut plane = vec![0u8; n * WORLDS];
+        for idx in 0..n * WORLDS {
+            plane[idx] = carry[idx].rem_euclid(256) as u8;
+            next_carry[idx] = carry[idx].div_euclid(256);
+        }
+        state_planes.push(plane);
+        carry = next_carry;
+        p += 1;
     }
+    if carry.iter().any(|&c| c != 0) {
+        return Err(LimbRefusal::DigitCapacity {
+            needed: p + 1,
+            held: limbs_held,
+        });
+    }
+    Ok(())
 }
 
 /// Independent plain-i64 oracle for world `q` over 4 hops, sharing no limb code.
