@@ -39,46 +39,6 @@ pub fn bilinear(frame: &[f64], w: usize, h: usize, x: f64, y: f64) -> f64 {
     (1.0 - fy) * ((1.0 - fx) * v00 + fx * v10) + fy * ((1.0 - fx) * v01 + fx * v11)
 }
 
-#[inline]
-#[allow(clippy::too_many_arguments)]
-fn integer_patch_sad(
-    prev: &[f64],
-    curr: &[f64],
-    w: usize,
-    h: usize,
-    bx0: usize,
-    by0: usize,
-    bs: usize,
-    dx: isize,
-    dy: isize,
-) -> f64 {
-    // Mean SAD per VALID overlapping pixel: no arbitrary boundary penalty and
-    // identical scale to subpixel_patch_sad (bilinear at integer coords equals
-    // exact pixel reads).
-    let mut sum = 0.0;
-    let mut n = 0usize;
-    for py in 0..bs {
-        let py_src = (by0 + py) as isize - dy;
-        if py_src < 0 || py_src >= h as isize {
-            continue;
-        }
-        for px in 0..bs {
-            let px_src = (bx0 + px) as isize - dx;
-            if px_src < 0 || px_src >= w as isize {
-                continue;
-            }
-            sum += (curr[(by0 + py) * w + (bx0 + px)]
-                - prev[py_src as usize * w + px_src as usize])
-                .abs();
-            n += 1;
-        }
-    }
-    if n == 0 {
-        return f64::INFINITY;
-    }
-    sum / n as f64
-}
-
 #[allow(clippy::too_many_arguments)]
 fn subpixel_patch_sad(
     prev: &[f64],
@@ -156,7 +116,17 @@ pub fn estimate_blocks_sad(
             let mut best_sad = f64::INFINITY;
             for dy in (iy0 - search_radius)..=(iy0 + search_radius) {
                 for dx in (ix0 - search_radius)..=(ix0 + search_radius) {
-                    let sad = integer_patch_sad(prev, curr, w, h, bx * bs, by * bs, bs, dx, dy);
+                    let sad = subpixel_patch_sad(
+                        prev,
+                        curr,
+                        w,
+                        h,
+                        bx * bs,
+                        by * bs,
+                        bs,
+                        dx as f64,
+                        dy as f64,
+                    );
                     stats.candidate_evaluations += 1;
                     stats.pixel_abs_diff_ops += (bs * bs) as u64;
                     if sad < best_sad {
@@ -478,8 +448,9 @@ pub fn material_derivative_rms(
         for x in margin..(w - margin) {
             let i = y * w + x;
             let dtime = (curr[i] - prev[i]) / dt;
-            let fx = (curr[i + 1] - curr[i - 1]) / (2.0 * dt);
-            let fy = (curr[i + w] - curr[i - w]) / (2.0 * dt);
+            // Spatial grid spacing is 1 pixel; dt divides ONLY the temporal difference.
+            let fx = (curr[i + 1] - curr[i - 1]) * 0.5;
+            let fy = (curr[i + w] - curr[i - w]) * 0.5;
             let mat = dtime + vx * fx + vy * fy;
             se_mat += mat * mat;
             se_time += dtime * dtime;

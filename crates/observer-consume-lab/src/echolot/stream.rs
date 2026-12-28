@@ -392,7 +392,9 @@ where
 /// Approximate top-K pruning strictly over a caller-supplied slice of
 /// ALREADY-AUTHORIZED logits (`logits` = logits of eligible ordinals only).
 /// Writes pruned, renormalized weights and returns `(L1_error, dropped_mass)`.
-/// Exact identity for renormalized top-K truncation: `L1_error = 2 * dropped_mass`.
+/// Exact identity for non-empty renormalized top-K truncation (`k >= 1`): `L1_error = 2 * dropped_mass`.
+/// For `k == 0` (and non-empty `logits`) renormalization is undefined: returns the
+/// explicit empty-selection pair `(1.0, 1.0)` (L1 to all-zero weights, dropped mass) without panicking.
 pub fn prune_top_k_l1(
     logits: &[f64],
     k: usize,
@@ -406,6 +408,10 @@ pub fn prune_top_k_l1(
     exact_scratch[..n].copy_from_slice(&weights_out[..n]);
     if k_eff == n {
         return (0.0, 0.0);
+    }
+    if k_eff == 0 {
+        weights_out[..n].fill(0.0);
+        return (1.0, 1.0);
     }
     // Insertion into caller-provided top-k index buffer (no heap allocation).
     let mut filled = 0usize;
