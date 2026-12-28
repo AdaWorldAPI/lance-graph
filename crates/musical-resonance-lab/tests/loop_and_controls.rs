@@ -1,0 +1,119 @@
+use musical_resonance_lab::instrument::{Instrument, StrokeCommand};
+use musical_resonance_lab::predict::NextResponsePredictor;
+use musical_resonance_lab::replay::{ClosedLoop, LoopMode, LoopParams};
+use musical_resonance_lab::room::PathKind;
+
+fn public_dev_setup() -> (NextResponsePredictor, [f64; 32]) {
+    let bs = 240;
+    let mut train = Vec::new();
+    for r in 0..8 {
+        let mut inst = Instrument::new(48000.0);
+        let bow = 0.27 + 0.015 * r as f64;
+        let base = StrokeCommand {
+            bow_speed: bow,
+            pressure_scale: 1.0,
+            ..StrokeCommand::default()
+        };
+        let mut prev = [0.0f64; 32];
+        let mut sc = vec![0.0; bs];
+        for b in 0..60 {
+            let motor = [
+                bow * (1.0 + 0.12 * (0.37 * (b as f64 + r as f64 * 3.0)).sin()),
+                1.0,
+                0.13,
+            ];
+            let s = inst.process_dsp_block(
+                &StrokeCommand {
+                    bow_speed: motor[0],
+                    ..base
+                },
+                b * bs,
+                bs,
+                PathKind::DigitalPlaybackTap,
+                &mut sc,
+            );
+            train.push((
+                NextResponsePredictor::features(&prev, &motor),
+                s.band_energy_mean,
+            ));
+            prev = s.band_energy_mean;
+        }
+    }
+    let m = NextResponsePredictor::fit_ridge(&train, 1e-4);
+    let mut target = [0.0; 32];
+    let mut ri = Instrument::new(48000.0);
+    let rc = StrokeCommand {
+        bow_speed: 0.34,
+        ..StrokeCommand::default()
+    };
+    let mut sc = vec![0.0; bs];
+    for b in 0..40 {
+        let s = ri.process_dsp_block(&rc, b * bs, bs, PathKind::DigitalPlaybackTap, &mut sc);
+        for k in 0..32 {
+            target[k] += s.band_energy_mean[k] / 40.0;
+        }
+    }
+    (m, target)
+}
+
+fn tail_rel(recs: &[musical_resonance_lab::replay::ReplayRecord]) -> f64 {
+    let tail = &recs[recs.len() - 40..];
+    let se: f64 = tail.iter().map(|r| r.sensory_error.powi(2)).sum::<f64>() / tail.len() as f64;
+    let so: f64 = tail
+        .iter()
+        .map(|r| r.observed.iter().map(|v| v * v).sum::<f64>() / 32.0)
+        .sum::<f64>()
+        / tail.len() as f64;
+    (se / so).sqrt()
+}
+
+#[test]
+fn feedback_beats_open_loop_and_shuffled_and_respects_bounds() {
+    let (model, target) = public_dev_setup();
+    let run_mode = |m: LoopMode| {
+        let mut inst = Instrument::new(48000.0);
+        let mut cl = ClosedLoop::new(model, 5);
+        let p = LoopParams {
+            base_cmd: StrokeCommand {
+                bow_speed: 0.29,
+                ..StrokeCommand::default()
+            },
+            mode: m,
+            intended_quality: [0.1, 0.5, 0.4, -1.6],
+            path: PathKind::DigitalPlaybackTap,
+            block_samples: 240,
+            n_blocks: 160,
+            learning_rate: 0.05,
+            target_bands: target,
+        };
+        cl.run(&mut inst, &p)
+    };
+    let (r_true, s_true) = run_mode(LoopMode::TrueFeedback);
+    let (r_open, s_open) = run_mode(LoopMode::OpenLoop);
+    let (r_shuf, _) = run_mode(LoopMode::ShuffledFeedback);
+    for r in &r_true {
+        assert_eq!(
+            r.end_sample - r.start_sample,
+            240,
+            "comparison interval must equal prediction horizon"
+        );
+    }
+    let e_true = tail_rel(&r_true);
+    let e_open = tail_rel(&r_open);
+    let e_shuf = tail_rel(&r_shuf);
+    assert!(
+        e_true < e_open,
+        "true feedback {e_true} should beat open loop {e_open}"
+    );
+    assert!(
+        e_shuf > e_open,
+        "shuffled feedback {e_shuf} should degrade relative to open loop {e_open}"
+    );
+    let ratio = s_true.mean_output_rms / s_open.mean_output_rms;
+    assert!(
+        (0.9..1.1).contains(&ratio),
+        "level constraint ratio {ratio}"
+    );
+    assert!(s_true.mean_bow_correction.abs() <= 0.03 + 1e-12);
+    assert!(s_true.mean_quality_distance.is_finite() && s_open.mean_quality_distance.is_finite());
+}
