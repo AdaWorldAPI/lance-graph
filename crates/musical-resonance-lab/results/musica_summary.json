@@ -7,8 +7,10 @@
     "target_pcm_sha256_cold": "e1fe91576210a773e532ac2eab6973305f20a63c4a572068e0232e24ede1ad25",
     "target_pcm_sha256_warm": "fa0b94b5d71bb51b87736cc52adbc7eea92e02d711d70dbb789381c07fd3c3c6",
     "target_pcm_sha256_identical_across_observer_variants": true,
+    "qB_trace_pair_target_pcm_identical": true,
     "warm_rosin_temp_before_target": 3.216533,
     "cold_rosin_temp_before_target": 0.0,
+    "onset_peak_cold": 0.000017, "onset_peak_warm": 0.000011,
     "l1_energy_diff_A_warm_minus_cold_observer_reset": 0.001556,
     "l1_tail_energy_diff_B_cold_ringdown": 0.00000000,
     "l1_tail_energy_diff_B_warm_ringdown": 0.00000002,
@@ -53,7 +55,7 @@
   "state_and_timing": {
     "rosin_state_bytes": 32, "string_state_bytes": 408, "body_state_bytes": 112, "room_state_bytes": 32784, "observer_state_bytes": 1288, "all_subsystems_snapshot_bytes": 34632, "predictor_bytes": 9224,
     "allocations_in_dsp_block": 0,
-    "block_128": {"deadline_ms": 2.666667, "cold_first_us": 28.33, "warm_p50_us": 28.04, "warm_p95_us": 28.16, "warm_p99_us": 33.70, "warm_max_us": 33.70},
-    "block_256": {"deadline_ms": 5.333333, "cold_first_us": 56.99, "warm_p50_us": 56.03, "warm_p95_us": 61.05, "warm_p99_us": 62.58, "warm_max_us": 62.58}
+    "block_128": {"deadline_ms": 2.666667, "cold_first_us": 29.06, "warm_p50_us": 28.83, "warm_p95_us": 33.66, "warm_p99_us": 36.14, "warm_max_us": 36.14},
+    "block_256": {"deadline_ms": 5.333333, "cold_first_us": 57.88, "warm_p50_us": 58.05, "warm_p95_us": 61.38, "warm_p99_us": 62.67, "warm_max_us": 62.67}
   }
 }
