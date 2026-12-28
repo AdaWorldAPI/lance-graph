@@ -151,6 +151,7 @@ pub fn conv_transpose_f32(
 
 /// Per-axis resampling plan `(source index 0, source index 1, weight 1)` for
 /// linear mode; for nearest `index` holds the chosen clamped source index.
+#[derive(Debug, Clone)]
 enum AxisTable {
     Nearest(Vec<usize>),
     Linear {
@@ -299,8 +300,333 @@ fn apply_axis(
     (out, out_dims)
 }
 
+/// Execution strategy for comparing Resize physical lifetimes.
+///
+/// Linear C and D preserve exact intermediate f32 rounding (`v0*cw + v1*w`
+/// per stage) and apply to rank 2; for other ranks they fall back to B
+/// (`BorrowedConventional`), reported by [`ResizeRecipe::is_fallback`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResizeExecution {
+    /// A. Conventional materialization: `x.to_vec()` plus per-stage `Vec`s.
+    ConventionalMaterialized,
+    /// B. Borrowed input with conventional stages (production linear path).
+    BorrowedConventional,
+    /// C. Bounded single-row intermediate retention (rank 2 linear): one
+    /// reusable intermediate row is computed once and consumed immediately.
+    BoundedRowRetention,
+    /// D. Demand-driven recomputation (rank 2 linear): per output element,
+    /// only the needed preceding-stage values are recomputed from borrowed
+    /// `x` in f32 locals; no intermediate row Vec exists at all.
+    DemandRecomputation,
+}
+
+/// A prepared, scale- and layout-bound coordinate recipe over a shape.
+///
+/// Validity context: bound at `prepare` time to `(dims, scales, sizes, mode,
+/// coord_mode, nearest_mode)`. Reusing a recipe on a buffer whose length does
+/// not equal `dims` product is a typed `Refusal::Length`; changing scales or
+/// coordinate modes requires preparing a new recipe (no in-place mutation).
+#[derive(Debug, Clone)]
+pub struct ResizeRecipe {
+    dims: Vec<usize>,
+    out_dims: Vec<usize>,
+    plans: Vec<AxisTable>,
+    nearest: bool,
+}
+
+impl ResizeRecipe {
+    /// Validate parameters and build per-axis coordinate tables once.
+    pub fn prepare(
+        dims: &[usize],
+        scales: Option<&[f32]>,
+        sizes: Option<&[i64]>,
+        mode: &str,
+        coord_mode: &str,
+        nearest_mode: &str,
+    ) -> Result<Self, Refusal> {
+        if dims.is_empty() {
+            return Err(Refusal::Length {
+                what: "Resize input",
+                expected: 0,
+                got: 0,
+            });
+        }
+        if let Some(s) = scales {
+            if s.len() != dims.len() {
+                return Err(Refusal::Length {
+                    what: "Resize scales",
+                    expected: dims.len(),
+                    got: s.len(),
+                });
+            }
+        }
+        if let Some(sz) = sizes {
+            if sz.len() != dims.len() {
+                return Err(Refusal::Length {
+                    what: "Resize sizes",
+                    expected: dims.len(),
+                    got: sz.len(),
+                });
+            }
+        }
+        let mut out_dims = dims.to_vec();
+        let mut plans = Vec::with_capacity(dims.len());
+        for axis in 0..dims.len() {
+            let in_d = out_dims[axis];
+            let sa = scales.map(|s| s[axis]);
+            let sz = sizes.map(|s| s[axis]);
+            let (out_d, plan) = axis_plan(in_d, sa, sz, coord_mode, mode, nearest_mode)?;
+            out_dims[axis] = out_d;
+            plans.push(plan);
+        }
+        Ok(Self {
+            dims: dims.to_vec(),
+            out_dims,
+            plans,
+            nearest: mode == "nearest",
+        })
+    }
+
+    pub fn dims(&self) -> &[usize] {
+        &self.dims
+    }
+
+    pub fn out_dims(&self) -> &[usize] {
+        &self.out_dims
+    }
+
+    pub fn is_linear(&self) -> bool {
+        !self.nearest
+    }
+
+    /// Whether executing `strategy` falls back to B rather than running its
+    /// own strategy path.
+    pub fn is_fallback(&self, strategy: ResizeExecution) -> bool {
+        match strategy {
+            ResizeExecution::ConventionalMaterialized | ResizeExecution::BorrowedConventional => {
+                false
+            }
+            ResizeExecution::BoundedRowRetention | ResizeExecution::DemandRecomputation => {
+                !self.nearest && self.dims.len() != 2
+            }
+        }
+    }
+
+    /// Execute over borrowed `x` (never copied unless strategy A is chosen).
+    pub fn execute(
+        &self,
+        x: &[f32],
+        strategy: ResizeExecution,
+    ) -> Result<(Vec<f32>, Vec<usize>), Refusal> {
+        if x.len() != self.dims.iter().product::<usize>() {
+            return Err(Refusal::Length {
+                what: "Resize input",
+                expected: self.dims.iter().product(),
+                got: x.len(),
+            });
+        }
+        if self.nearest {
+            if strategy == ResizeExecution::ConventionalMaterialized {
+                return self.conventional(x);
+            }
+            return self.nearest_direct(x);
+        }
+        match strategy {
+            ResizeExecution::ConventionalMaterialized => self.conventional(x),
+            ResizeExecution::BorrowedConventional => self.borrowed_conventional(x),
+            ResizeExecution::BoundedRowRetention if self.dims.len() == 2 => self.row_retained(x),
+            ResizeExecution::DemandRecomputation if self.dims.len() == 2 => {
+                self.demand_recompute(x)
+            }
+            _ => self.borrowed_conventional(x),
+        }
+    }
+
+    fn conventional(&self, x: &[f32]) -> Result<(Vec<f32>, Vec<usize>), Refusal> {
+        let mut cur = x.to_vec();
+        let mut cur_dims = self.dims.clone();
+        for (axis, plan) in self.plans.iter().enumerate() {
+            let (next, nd) = apply_axis(&cur, &cur_dims, axis, self.out_dims[axis], plan);
+            cur = next;
+            cur_dims = nd;
+        }
+        Ok((cur, self.out_dims.clone()))
+    }
+
+    fn nearest_direct(&self, x: &[f32]) -> Result<(Vec<f32>, Vec<usize>), Refusal> {
+        let rank = self.dims.len();
+        let out_last = self.out_dims[rank - 1];
+        let out_elems: usize = self.out_dims.iter().product();
+        let mut y = vec![0.0f32; out_elems];
+        let AxisTable::Nearest(last_idx) = &self.plans[rank - 1] else {
+            return Err(Refusal::ZeroParameter("Resize mode"));
+        };
+        if rank == 1 {
+            for (j, &si) in last_idx.iter().enumerate() {
+                y[j] = x[si];
+            }
+            return Ok((y, self.out_dims.clone()));
+        }
+        let mut src_strides = vec![1usize; rank];
+        for d in (0..rank - 1).rev() {
+            src_strides[d] = src_strides[d + 1] * self.dims[d + 1];
+        }
+        let outer = out_elems / out_last;
+        // Odometer over non-last output coordinates: integer carry only per
+        // outer row, zero per-element division/modulo in the inner loop.
+        let mut coord = vec![0usize; rank - 1];
+        for o in 0..outer {
+            if o > 0 {
+                for d in (0..rank - 1).rev() {
+                    coord[d] += 1;
+                    if coord[d] < self.out_dims[d] {
+                        break;
+                    }
+                    coord[d] = 0;
+                }
+            }
+            let mut base = 0usize;
+            for d in 0..rank - 1 {
+                if let AxisTable::Nearest(idx_d) = &self.plans[d] {
+                    base += idx_d[coord[d]] * src_strides[d];
+                }
+            }
+            let dst = o * out_last;
+            for (j, &si) in last_idx.iter().enumerate() {
+                y[dst + j] = x[base + si];
+            }
+        }
+        Ok((y, self.out_dims.clone()))
+    }
+
+    fn borrowed_conventional(&self, x: &[f32]) -> Result<(Vec<f32>, Vec<usize>), Refusal> {
+        let rank = self.dims.len();
+        let inner0: usize = self.dims[1..].iter().product();
+        let mut cur = vec![0.0f32; self.out_dims[0] * inner0];
+        stage0_linear_into(x, &self.plans[0], inner0, &mut cur);
+        if rank == 1 {
+            return Ok((cur, self.out_dims.clone()));
+        }
+        let mut cur_dims = self.dims.clone();
+        cur_dims[0] = self.out_dims[0];
+        for axis in 1..rank {
+            let (next, nd) = apply_axis(
+                &cur,
+                &cur_dims,
+                axis,
+                self.out_dims[axis],
+                &self.plans[axis],
+            );
+            cur = next;
+            cur_dims = nd;
+        }
+        Ok((cur, self.out_dims.clone()))
+    }
+
+    fn row_retained(&self, x: &[f32]) -> Result<(Vec<f32>, Vec<usize>), Refusal> {
+        let (out_h, out_w) = (self.out_dims[0], self.out_dims[1]);
+        let in_w = self.dims[1];
+        let (r0, c1) = (&self.plans[0], &self.plans[1]);
+        let (
+            AxisTable::Linear {
+                i0: ri0,
+                i1: ri1,
+                w1: rw,
+            },
+            AxisTable::Linear {
+                i0: ci0,
+                i1: ci1,
+                w1: cw,
+            },
+        ) = (r0, c1)
+        else {
+            return Err(Refusal::ZeroParameter("Resize mode"));
+        };
+        let mut out = vec![0.0f32; out_h * out_w];
+        // One reusable intermediate row; each intermediate element is computed
+        // exactly once and consumed by row-local stage 1 before row advances.
+        let mut row = vec![0.0f32; in_w];
+        for r in 0..out_h {
+            let (s0, s1, rwt) = (ri0[r] * in_w, ri1[r] * in_w, rw[r]);
+            let rcw = 1.0 - rwt;
+            for j in 0..in_w {
+                row[j] = x[s0 + j] * rcw + x[s1 + j] * rwt;
+            }
+            let dst = r * out_w;
+            for k in 0..out_w {
+                let w = cw[k];
+                let ccw = 1.0 - w;
+                out[dst + k] = row[ci0[k]] * ccw + row[ci1[k]] * w;
+            }
+        }
+        Ok((out, self.out_dims.clone()))
+    }
+
+    fn demand_recompute(&self, x: &[f32]) -> Result<(Vec<f32>, Vec<usize>), Refusal> {
+        let (out_h, out_w) = (self.out_dims[0], self.out_dims[1]);
+        let in_w = self.dims[1];
+        let (
+            AxisTable::Linear {
+                i0: ri0,
+                i1: ri1,
+                w1: rw,
+            },
+            AxisTable::Linear {
+                i0: ci0,
+                i1: ci1,
+                w1: cw,
+            },
+        ) = (&self.plans[0], &self.plans[1])
+        else {
+            return Err(Refusal::ZeroParameter("Resize mode"));
+        };
+        let mut out = vec![0.0f32; out_h * out_w];
+        // Zero intermediate row buffer: per demanded output element, recompute
+        // only the two needed preceding-stage values in f32 locals.
+        for r in 0..out_h {
+            let (s0, s1, rwt) = (ri0[r] * in_w, ri1[r] * in_w, rw[r]);
+            let rcw = 1.0 - rwt;
+            let dst = r * out_w;
+            for k in 0..out_w {
+                let (ja, jb) = (ci0[k], ci1[k]);
+                let m0 = x[s0 + ja] * rcw + x[s1 + ja] * rwt;
+                let m1 = x[s0 + jb] * rcw + x[s1 + jb] * rwt;
+                let w = cw[k];
+                let ccw = 1.0 - w;
+                out[dst + k] = m0 * ccw + m1 * w;
+            }
+        }
+        Ok((out, self.out_dims.clone()))
+    }
+}
+
+/// Stage 0 of linear separable Resize from borrowed `x` directly into `dst`
+/// (`outer == 1` for axis 0). Identical per-element f32 expression to
+/// `apply_axis` Linear.
+fn stage0_linear_into(x: &[f32], table: &AxisTable, inner: usize, dst: &mut [f32]) {
+    let AxisTable::Linear { i0, i1, w1 } = table else {
+        unreachable!("stage0_linear_into called on non-linear table");
+    };
+    let out_d = i0.len();
+    for t in 0..out_d {
+        let s0 = i0[t] * inner;
+        let s1 = i1[t] * inner;
+        let o = t * inner;
+        let w = w1[t];
+        let cw = 1.0 - w;
+        for j in 0..inner {
+            dst[o + j] = x[s0 + j] * cw + x[s1 + j] * w;
+        }
+    }
+}
+
 /// Separable `Resize` (one table per axis applied axis by axis). `scales` is a
 /// per-axis slice of length `dims.len()`; `sizes` (if given) overrides `scales`.
+///
+/// Nearest borrows `x` and writes final `y` by coordinate address without
+/// materializing an input copy or per-axis intermediates. Linear uses
+/// `ResizeExecution::BorrowedConventional` (conventional per-stage f32
+/// rounding and order; only the initial `x.to_vec()` copy is removed).
 pub fn resize_f32(
     x: &[f32],
     dims: &[usize],
@@ -317,35 +643,8 @@ pub fn resize_f32(
             got: x.len(),
         });
     }
-    if let Some(s) = scales {
-        if s.len() != dims.len() {
-            return Err(Refusal::Length {
-                what: "Resize scales",
-                expected: dims.len(),
-                got: s.len(),
-            });
-        }
-    }
-    if let Some(sz) = sizes {
-        if sz.len() != dims.len() {
-            return Err(Refusal::Length {
-                what: "Resize sizes",
-                expected: dims.len(),
-                got: sz.len(),
-            });
-        }
-    }
-    let mut cur = x.to_vec();
-    let mut cur_dims = dims.to_vec();
-    for axis in 0..dims.len() {
-        let sa = scales.map(|s| s[axis]);
-        let sz = sizes.map(|s| s[axis]);
-        let (out_d, plan) = axis_plan(cur_dims[axis], sa, sz, coord_mode, mode, nearest_mode)?;
-        let (next, nd) = apply_axis(&cur, &cur_dims, axis, out_d, &plan);
-        cur = next;
-        cur_dims = nd;
-    }
-    Ok((cur, cur_dims))
+    let recipe = ResizeRecipe::prepare(dims, scales, sizes, mode, coord_mode, nearest_mode)?;
+    recipe.execute(x, ResizeExecution::BorrowedConventional)
 }
 
 fn keys_cubic(distance: f64) -> f64 {
@@ -461,6 +760,107 @@ pub fn grid_sample_f32(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Exact IEEE value bits for non-NaN (preserves -0/+0 sign and Inf), NaN
+    /// position parity without pinning LLVM-commutable NaN payload/sign bits.
+    fn assert_value_bits(u: f32, v: f32, ctx: &str) {
+        if u.is_nan() || v.is_nan() {
+            assert!(u.is_nan() && v.is_nan(), "NaN position mismatch: {ctx}");
+        } else {
+            assert_eq!(u.to_bits(), v.to_bits(), "value bits mismatch: {ctx}");
+        }
+    }
+
+    /// Apply one axis table to a contiguous row-major tensor of shape `dims`.
+    fn apply_axis_ref(
+        cur: &[f32],
+        dims: &[usize],
+        axis: usize,
+        out_d: usize,
+        table: &AxisTable,
+    ) -> (Vec<f32>, Vec<usize>) {
+        let outer: usize = dims[..axis].iter().product();
+        let in_d = dims[axis];
+        let inner: usize = dims[axis + 1..].iter().product();
+        let mut out_dims = dims.to_vec();
+        out_dims[axis] = out_d;
+        let mut out = vec![0.0f32; outer * out_d * inner];
+        match table {
+            AxisTable::Nearest(idx) => {
+                for o in 0..outer {
+                    for (t, &it) in idx.iter().enumerate() {
+                        let src = (o * in_d + it) * inner;
+                        let dst = (o * out_d + t) * inner;
+                        out[dst..dst + inner].copy_from_slice(&cur[src..src + inner]);
+                    }
+                }
+            }
+            AxisTable::Linear { i0, i1, w1 } => {
+                for o in 0..outer {
+                    for t in 0..out_d {
+                        let s0 = (o * in_d + i0[t]) * inner;
+                        let s1 = (o * in_d + i1[t]) * inner;
+                        let dst = (o * out_d + t) * inner;
+                        let w = w1[t];
+                        let cw = 1.0 - w;
+                        for j in 0..inner {
+                            out[dst + j] = cur[s0 + j] * cw + cur[s1 + j] * w;
+                        }
+                    }
+                }
+            }
+        }
+        (out, out_dims)
+    }
+
+    /// Separable `Resize` (one table per axis applied axis by axis). `scales` is a
+    /// per-axis slice of length `dims.len()`; `sizes` (if given) overrides `scales`.
+    fn resize_f32_ref(
+        x: &[f32],
+        dims: &[usize],
+        scales: Option<&[f32]>,
+        sizes: Option<&[i64]>,
+        mode: &str,
+        coord_mode: &str,
+        nearest_mode: &str,
+    ) -> Result<(Vec<f32>, Vec<usize>), Refusal> {
+        if dims.iter().product::<usize>() != x.len() || dims.is_empty() {
+            return Err(Refusal::Length {
+                what: "Resize input",
+                expected: dims.iter().product(),
+                got: x.len(),
+            });
+        }
+        if let Some(s) = scales {
+            if s.len() != dims.len() {
+                return Err(Refusal::Length {
+                    what: "Resize scales",
+                    expected: dims.len(),
+                    got: s.len(),
+                });
+            }
+        }
+        if let Some(sz) = sizes {
+            if sz.len() != dims.len() {
+                return Err(Refusal::Length {
+                    what: "Resize sizes",
+                    expected: dims.len(),
+                    got: sz.len(),
+                });
+            }
+        }
+        let mut cur = x.to_vec();
+        let mut cur_dims = dims.to_vec();
+        for axis in 0..dims.len() {
+            let sa = scales.map(|s| s[axis]);
+            let sz = sizes.map(|s| s[axis]);
+            let (out_d, plan) = axis_plan(cur_dims[axis], sa, sz, coord_mode, mode, nearest_mode)?;
+            let (next, nd) = apply_axis_ref(&cur, &cur_dims, axis, out_d, &plan);
+            cur = next;
+            cur_dims = nd;
+        }
+        Ok((cur, cur_dims))
+    }
 
     #[test]
     fn conv_transpose_impulse_matches_scatter_and_output_shape_auto_pads() {
@@ -594,5 +994,329 @@ mod tests {
         )
         .unwrap();
         assert!((yc[0] - 7.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn resize_direct_matches_baseline_bitwise_including_ieee_edges() {
+        let special = [
+            0.0f32,
+            -0.0,
+            1.0,
+            -2.5,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            f32::NAN,
+            0.125,
+            -7.0,
+            3.5,
+            9.0,
+            -0.0,
+            4.0,
+            1e-30,
+            -1e30,
+            2.0,
+        ];
+        for dims in [vec![16usize], vec![4, 4], vec![4, 4, 2]] {
+            // Fill a length matching product with special pattern
+            let n: usize = dims.iter().product();
+            let x: Vec<f32> = (0..n).map(|i| special[i % special.len()]).collect();
+            for (mode, cm, nm) in [
+                ("nearest", "asymmetric", "round_prefer_floor"),
+                ("nearest", "half_pixel", "round_prefer_ceil"),
+                ("nearest", "pytorch_half_pixel", "floor"),
+                ("nearest", "align_corners", "ceil"),
+                ("linear", "asymmetric", "floor"),
+                ("linear", "half_pixel", "ceil"),
+                ("linear", "pytorch_half_pixel", "floor"),
+                ("linear", "align_corners", "round_prefer_floor"),
+            ] {
+                for sizes in [None, Some(vec![1, 5, 6])] {
+                    let sizes_fixed: Vec<i64> = match &sizes {
+                        None => Vec::new(),
+                        Some(s) => s.to_vec(),
+                    };
+                    // Build per-rank sizes matching dims.len()
+                    let sr: Vec<i64> = (0..dims.len())
+                        .map(|i| {
+                            if sizes.is_some() {
+                                sizes_fixed[i % 3]
+                            } else {
+                                0
+                            }
+                        })
+                        .collect();
+                    let sz_opt = if sizes.is_some() {
+                        Some(sr.as_slice())
+                    } else {
+                        None
+                    };
+                    let sc_vec = vec![2.0f32; dims.len()];
+                    let sc_opt = if sizes.is_none() {
+                        Some(sc_vec.as_slice())
+                    } else {
+                        None
+                    };
+                    for nm_final in [nm] {
+                        let a = resize_f32(&x, &dims, sc_opt, sz_opt, mode, cm, nm_final).unwrap();
+                        let b =
+                            resize_f32_ref(&x, &dims, sc_opt, sz_opt, mode, cm, nm_final).unwrap();
+                        assert_eq!(a.1, b.1);
+                        assert_eq!(a.0.len(), b.0.len());
+                        for (i, (u, v)) in a.0.iter().zip(b.0.iter()).enumerate() {
+                            assert_value_bits(
+                                *u,
+                                *v,
+                                &format!("mode={mode} cm={cm} dims={dims:?} i={i}"),
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        // pytorch_half_pixel out_d == 1 singleton coordinate 0 (#2535 witness)
+        let x = [10.0f32, 20.0, 30.0];
+        let (y, d) = resize_f32(
+            &x,
+            &[3],
+            None,
+            Some(&[1]),
+            "nearest",
+            "pytorch_half_pixel",
+            "floor",
+        )
+        .unwrap();
+        let (yr, _) = resize_f32_ref(
+            &x,
+            &[3],
+            None,
+            Some(&[1]),
+            "nearest",
+            "pytorch_half_pixel",
+            "floor",
+        )
+        .unwrap();
+        assert_eq!(d, vec![1]);
+        assert_eq!(y, yr);
+        assert_eq!(y, vec![10.0]);
+    }
+
+    #[test]
+    fn resize_refusal_parity_and_borrowed_identity() {
+        let x = vec![1.0f32; 16];
+        let bad_scale = [f32::NAN, 1.0];
+        let tiny_scale = [0.01, 1.0];
+        let bad_size = [4i64, 0];
+        let short_sc = [1.0f32];
+        type ResizeRefCase<'a> = (
+            Vec<f32>,
+            &'a [usize],
+            Option<&'a [f32]>,
+            Option<&'a [i64]>,
+            &'a str,
+            &'a str,
+            &'a str,
+        );
+        let cases: Vec<ResizeRefCase<'_>> = vec![
+            (
+                x.clone(),
+                &[4, 4],
+                None,
+                Some(&bad_size),
+                "nearest",
+                "asymmetric",
+                "floor",
+            ),
+            (
+                x.clone(),
+                &[4, 4],
+                Some(&bad_scale),
+                None,
+                "linear",
+                "asymmetric",
+                "floor",
+            ),
+            (
+                x.clone(),
+                &[4, 4],
+                Some(&short_sc),
+                None,
+                "linear",
+                "asymmetric",
+                "floor",
+            ),
+            (
+                x[..15].to_vec(),
+                &[4, 4],
+                None,
+                None,
+                "linear",
+                "asymmetric",
+                "floor",
+            ),
+            (
+                x.clone(),
+                &[4, 4],
+                None,
+                None,
+                "linear",
+                "bad_mode",
+                "floor",
+            ),
+            (
+                x.clone(),
+                &[4, 4],
+                None,
+                None,
+                "nearest",
+                "asymmetric",
+                "bad_nm",
+            ),
+            (
+                x.clone(),
+                &[4, 4],
+                Some(&tiny_scale),
+                None,
+                "linear",
+                "asymmetric",
+                "floor",
+            ),
+        ];
+        for (xx, dd, sc, sz, m, cm, nm) in cases {
+            let got = resize_f32(&xx, dd, sc, sz, m, cm, nm);
+            let reference = resize_f32_ref(&xx, dd, sc, sz, m, cm, nm);
+            assert!(got.is_err(), "expected refusal for {m} {cm}");
+            assert_eq!(got.unwrap_err(), reference.unwrap_err());
+        }
+        // Identity nearest returns owned copy preserving signed zero bits.
+        let xs = [0.0f32, -0.0, 3.0, -3.0];
+        let (yi, si) = resize_f32(
+            &xs,
+            &[2, 2],
+            Some(&[1.0, 1.0]),
+            None,
+            "nearest",
+            "asymmetric",
+            "floor",
+        )
+        .unwrap();
+        assert_eq!(si, vec![2, 2]);
+        assert!(yi[1].is_sign_negative() && yi[0].is_sign_positive());
+    }
+
+    #[test]
+    fn resize_strategies_abcd_and_recipe_reuse_match_baseline_bitwise() {
+        let special = [
+            0.0f32,
+            -0.0,
+            1.0,
+            -2.5,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            f32::NAN,
+            0.125,
+            -7.0,
+            3.5,
+            9.0,
+            -0.0,
+            4.0,
+            1e-30,
+            -1e30,
+            2.0,
+            6.25,
+            -0.75,
+        ];
+        let strategies = [
+            ResizeExecution::ConventionalMaterialized,
+            ResizeExecution::BorrowedConventional,
+            ResizeExecution::BoundedRowRetention,
+            ResizeExecution::DemandRecomputation,
+        ];
+        for dims in [
+            vec![64usize],
+            vec![48, 40],
+            vec![32, 64],
+            vec![8, 6, 5],
+            vec![2, 3, 4, 5],
+        ] {
+            let n: usize = dims.iter().product();
+            let x1: Vec<f32> = (0..n).map(|i| special[i % special.len()]).collect();
+            let x2: Vec<f32> = (0..n).map(|i| (i as f32) * 0.25 - 3.0).collect();
+            for mode in ["nearest", "linear"] {
+                for cm in [
+                    "asymmetric",
+                    "half_pixel",
+                    "pytorch_half_pixel",
+                    "align_corners",
+                ] {
+                    let sz1: Vec<i64> = dims.iter().map(|&d| ((d * 3) / 2).max(1) as i64).collect();
+
+                    let recipe =
+                        ResizeRecipe::prepare(&dims, None, Some(&sz1), mode, cm, "ceil").unwrap();
+                    assert_eq!(recipe.out_dims().len(), dims.len());
+                    for st in strategies {
+                        if recipe.is_fallback(st) {
+                            assert!(
+                                matches!(
+                                    st,
+                                    ResizeExecution::BoundedRowRetention
+                                        | ResizeExecution::DemandRecomputation
+                                ) && mode == "linear"
+                                    && dims.len() != 2
+                            );
+                        }
+                        let a = recipe.execute(&x1, st).unwrap();
+                        let b = resize_f32(&x1, &dims, None, Some(&sz1), mode, cm, "ceil").unwrap();
+                        let r =
+                            resize_f32_ref(&x1, &dims, None, Some(&sz1), mode, cm, "ceil").unwrap();
+                        assert_eq!(a.1, r.1, "{mode} {cm} {dims:?} {st:?}");
+                        for (i, (u, v)) in a.0.iter().zip(r.0.iter()).enumerate() {
+                            assert_value_bits(
+                                *u,
+                                *v,
+                                &format!("bits {mode} {cm} {dims:?} {st:?} idx {i}"),
+                            );
+                        }
+                        for (u, v) in a.0.iter().zip(b.0.iter()) {
+                            assert_value_bits(*u, *v, "production vs strategy");
+                        }
+                    }
+                    // Same recipe borrowed over a different resident buffer.
+                    let b2 = recipe
+                        .execute(&x2, ResizeExecution::BorrowedConventional)
+                        .unwrap();
+                    let r2 =
+                        resize_f32_ref(&x2, &dims, None, Some(&sz1), mode, cm, "ceil").unwrap();
+                    assert_eq!(b2.0.len(), r2.0.len());
+                    for (u, v) in b2.0.iter().zip(r2.0.iter()) {
+                        assert_value_bits(*u, *v, "recipe reuse x2");
+                    }
+                }
+            }
+        }
+        // Borrowed recipe wrong-buffer-length refusal (no panic).
+        let recipe = ResizeRecipe::prepare(
+            &[4, 4],
+            None,
+            Some(&[8, 8]),
+            "linear",
+            "half_pixel",
+            "floor",
+        )
+        .unwrap();
+        assert_eq!(
+            recipe
+                .execute(&[0.0f32; 15], ResizeExecution::DemandRecomputation)
+                .unwrap_err(),
+            resize_f32(
+                &[0.0f32; 15],
+                &[4, 4],
+                None,
+                Some(&[8, 8]),
+                "linear",
+                "half_pixel",
+                "floor"
+            )
+            .unwrap_err()
+        );
     }
 }
