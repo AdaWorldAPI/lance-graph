@@ -234,6 +234,11 @@ pub fn dft_f32(
     let lane_dims: Vec<usize> = (0..rank).filter(|&d| d != ax && d != rank - 1).collect();
     let lane_shape: Vec<usize> = lane_dims.iter().map(|&d| x_dims[d]).collect();
     let n_lanes: usize = lane_shape.iter().product::<usize>();
+    if n_lanes == 0 {
+        // Empty batch / outer dimension: no transform lanes will run, so do
+        // not reserve the reusable DFT workspace or lane buffer for nothing.
+        return Ok((out, oshape));
+    }
 
     let mut ws = DftWorkspace::prepare(n);
     let mut lane_buf = vec![(0.0f64, 0.0f64); n];
@@ -700,5 +705,15 @@ mod tests {
             stft_baseline_ref(&sig2[..31], [1, 32, 1], 1, None, Some(4), true).unwrap_err(),
         ];
         assert_eq!(cases, refs);
+    }
+
+    #[test]
+    fn dft_f32_empty_lanes_return_empty_without_large_workspace() {
+        let (out, shape) = dft_f32(&[], &[0, 1_048_576, 1], 1, None, false, false).unwrap();
+        assert!(out.is_empty());
+        assert_eq!(shape, vec![0, 1_048_576, 2]);
+        let (out2, shape2) = dft_f32(&[], &[3, 0, 2], 0, None, false, false).unwrap();
+        assert!(out2.is_empty());
+        assert_eq!(shape2, vec![3, 0, 2]);
     }
 }
