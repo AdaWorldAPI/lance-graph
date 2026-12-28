@@ -983,14 +983,19 @@ fn do_layer_norm(a: &[&Value], n: &SourceNode) -> Out {
             epsilon_of(n),
         ),
     )?;
-    let mut vals = vec![Value::F32(out.y)];
-    if n.outputs.len() >= 2 {
-        vals.push(Value::F32(out.mean));
-    }
-    if n.outputs.len() >= 3 {
-        vals.push(Value::F32(out.inv_std_dev));
-    }
-    Ok(vals)
+    // Return compact values for named slots only, in logical slot order:
+    // OnnxGraph.outs, plan and fold all skip "" placeholders when pairing.
+    let parts = [
+        Value::F32(out.y),
+        Value::F32(out.mean),
+        Value::F32(out.inv_std_dev),
+    ];
+    Ok(n.outputs
+        .iter()
+        .zip(parts)
+        .filter(|(slot, _)| !slot.is_empty())
+        .map(|(_, v)| v)
+        .collect())
 }
 
 fn do_rms_norm(a: &[&Value], n: &SourceNode) -> Out {
@@ -4232,8 +4237,11 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
     fn guard_recurrent_common(v: &NodeView, kind: u8) -> K3 {
         let n = v.node;
         let want_out = if kind == 2 { 3 } else { 2 };
-        if n.outputs.len() != want_out
-            || n.outputs.iter().any(String::is_empty)
+        // Optional outputs may be omitted as "" at any logical slot or by a
+        // shorter trailing list, provided at least one output remains named.
+        // Slot identity is the position, never the output tensor string.
+        if !(1..=want_out).contains(&n.outputs.len())
+            || n.outputs.iter().all(String::is_empty)
             || !has_input(n, 0)
             || !has_input(n, 1)
             || !has_input(n, 2)
@@ -4296,9 +4304,20 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
         guard_recurrent_common(v, 2)
     }
 
-    fn pack_rec(n: &SourceNode, outs: Vec<rc::RecTensor>) -> Out {
-        let mut vals = Vec::with_capacity(outs.len());
-        for (flat, shape) in outs {
+    fn rec_demand(n: &SourceNode, want_out: usize) -> rc::RecurrentDemand {
+        rc::RecurrentDemand {
+            sequence: n.outputs.first().is_some_and(|o| !o.is_empty()),
+            final_hidden: n.outputs.get(1).is_some_and(|o| !o.is_empty()),
+            final_cell: want_out == 3 && n.outputs.get(2).is_some_and(|o| !o.is_empty()),
+        }
+    }
+
+    /// Pack only demanded named parts in logical slot order (Y, Y_h, Y_c).
+    /// The number of returned values equals the number of non-empty output
+    /// names, which `OnnxGraph.outs`, `plan` and `fold` all zip non-emptily.
+    fn pack_rec_flat(n: &SourceNode, tensors: Vec<rc::RecTensor>) -> Out {
+        let mut vals = Vec::with_capacity(tensors.len());
+        for (flat, shape) in tensors {
             vals.push(Value::F32(
                 ArrayD::from_shape_vec(IxDyn(&shape), flat)
                     .map_err(|_| runtime(n, "recurrent output shape"))?,
@@ -4323,7 +4342,7 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
         };
         let outs = norm_res(
             n,
-            rc::rnn_f32(
+            rc::rnn_f32_demand(
                 &xf,
                 xv.shape(),
                 &wf,
@@ -4335,9 +4354,20 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
                 hs,
                 text(n, "direction", "forward"),
                 float(n, "clip"),
-            ),
+                rec_demand(n, 2),
+            )
+            .map(|p| {
+                let mut v = Vec::with_capacity(2);
+                if let Some(t) = p.sequence {
+                    v.push(t);
+                }
+                if let Some(t) = p.final_hidden {
+                    v.push(t);
+                }
+                v
+            }),
         )?;
-        pack_rec(n, outs)
+        pack_rec_flat(n, outs)
     }
 
     fn do_gru(a: &[&Value], n: &SourceNode) -> Out {
@@ -4356,7 +4386,7 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
         };
         let outs = norm_res(
             n,
-            rc::gru_f32(
+            rc::gru_f32_demand(
                 &xf,
                 xv.shape(),
                 &wf,
@@ -4369,9 +4399,20 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
                 text(n, "direction", "forward"),
                 float(n, "clip"),
                 int_attr(n, "linear_before_reset", 0) != 0,
-            ),
+                rec_demand(n, 2),
+            )
+            .map(|p| {
+                let mut v = Vec::with_capacity(2);
+                if let Some(t) = p.sequence {
+                    v.push(t);
+                }
+                if let Some(t) = p.final_hidden {
+                    v.push(t);
+                }
+                v
+            }),
         )?;
-        pack_rec(n, outs)
+        pack_rec_flat(n, outs)
     }
 
     fn do_lstm(a: &[&Value], n: &SourceNode) -> Out {
@@ -4392,7 +4433,7 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
         };
         let outs = norm_res(
             n,
-            rc::lstm_f32(
+            rc::lstm_f32_demand(
                 &xf,
                 xv.shape(),
                 &wf,
@@ -4406,9 +4447,23 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
                 hs,
                 text(n, "direction", "forward"),
                 float(n, "clip"),
-            ),
+                rec_demand(n, 3),
+            )
+            .map(|p| {
+                let mut v = Vec::with_capacity(3);
+                if let Some(t) = p.sequence {
+                    v.push(t);
+                }
+                if let Some(t) = p.final_hidden {
+                    v.push(t);
+                }
+                if let Some(t) = p.final_cell {
+                    v.push(t);
+                }
+                v
+            }),
         )?;
-        pack_rec(n, outs)
+        pack_rec_flat(n, outs)
     }
 
     add(

@@ -18,7 +18,7 @@ F, I, J, B = np.float32, np.int64, np.int32, np.bool_
 CASES = []
 
 
-def case(op, inputs, opset=13, outputs=1, consts=(), tag="", refused=False, **attrs):
+def case(op, inputs, opset=13, outputs=1, consts=(), tag="", refused=False, out_names=None, **attrs):
     """`inputs`: arrays, or None for one left out. `consts`: positions given as initializers.
     `refused`: valid ONNX that the probe must not run."""
     feeds, inits, names = {}, [], []
@@ -30,11 +30,13 @@ def case(op, inputs, opset=13, outputs=1, consts=(), tag="", refused=False, **at
                 inits.append(nh.from_array(v, f"x{i}"))
             else:
                 feeds[f"x{i}"] = v
-    outs = [f"y{i}" for i in range(outputs)]
+    outs = [f"y{i}" for i in range(outputs)] if out_names is None else list(out_names)
+    named_outs = [o for o in outs if o]
     node = h.make_node(op, names, outs, name="n", **attrs)
-    # Output types come from inference; shapes stay open.
+    # Output types come from inference; shapes stay open. Empty optional-output
+    # slots name no tensor and appear neither in graph outputs nor ORT results.
     vis = [h.make_tensor_value_info(k, h.np_dtype_to_tensor_dtype(v.dtype), v.shape) for k, v in feeds.items()]
-    graph = h.make_graph([node], op, vis, [onnx.ValueInfoProto(name=o) for o in outs], inits)
+    graph = h.make_graph([node], op, vis, [onnx.ValueInfoProto(name=o) for o in named_outs], inits)
     model = h.make_model(graph, opset_imports=[h.make_opsetid("", opset)], ir_version=8)
     typed = onnx.shape_inference.infer_shapes(model, strict_mode=False)
     onnx.checker.check_model(typed)
@@ -51,7 +53,7 @@ def case(op, inputs, opset=13, outputs=1, consts=(), tag="", refused=False, **at
         ys, oracle = ReferenceEvaluator(typed).run(None, feeds), "reference"
     CASES.append({"name": op + (f" {tag}" if tag else ""), "oracle": oracle, "model": raw.hex(),
                   "inputs": {k: enc(v) for k, v in feeds.items()},
-                  "outputs": {k: enc(np.asarray(v)) for k, v in zip(outs, ys)}})
+                  "outputs": {k: enc(np.asarray(v)) for k, v in zip(named_outs, ys)}})
 
 
 def enc(a):
@@ -721,11 +723,32 @@ def recurrent():
     no("RNN", [x, w1, r1], 22, tag="opset 22 refused", outputs=2)
     no("GRU", [x, gw1, gr1], 14, tag="linear_before_reset 2 refused", outputs=2, linear_before_reset=2)
     no("LSTM", [x, lw1, lr1], 14, tag="input_forget 1 refused", outputs=3, input_forget=1)
-    no("LSTM", [x, lw1, lr1], 14, tag="missing Y_c output refused", outputs=2)
+    case("LSTM", [x, lw1, lr1], 14, tag="Y and Y_h without Y_c", outputs=2)
 
+
+
+def recurrent_optional():
+    # Appended last so all earlier RNG draws and case byte strings stay unchanged.
+    S2, B2, I2, H2 = 4, 2, 3, 3
+    xs = rng.normal(size=(S2, B2, I2)).astype(F)
+    wl = (rng.normal(size=(1, 4 * H2, I2)) * 0.3).astype(F)
+    rl = (rng.normal(size=(1, 4 * H2, H2)) * 0.3).astype(F)
+    w_r = (rng.normal(size=(1, H2, I2)) * 0.3).astype(F)
+    r_r = (rng.normal(size=(1, H2, H2)) * 0.3).astype(F)
+    for mask in [(1,1,1), (1,1,0), (1,0,1), (1,0,0), (0,1,1), (0,1,0), (0,0,1)]:
+        label = f"demand {mask[0]}{mask[1]}{mask[2]}"
+        names3 = ["seq" if mask[0] else "", "hid" if mask[1] else "", "cell" if mask[2] else ""]
+        case("LSTM", [xs, wl, rl], 14, tag=f"optional {label}", out_names=names3)
+    case("RNN", [xs, w_r, r_r], 14, tag="optional Y only", out_names=["only_seq"])
+    case("RNN", [xs, w_r, r_r], 14, tag="optional empty Y with Y_h", out_names=["", "only_h"])
+    case("RNN", [xs, w_r, r_r], 14, tag="slot 0 name is arbitrary", out_names=["tensor_named_like_h"])
+    gw3 = (rng.normal(size=(1, 3 * H2, I2)) * 0.3).astype(F)
+    gr3 = (rng.normal(size=(1, 3 * H2, H2)) * 0.3).astype(F)
+    case("GRU", [xs, gw3, gr3], 14, tag="optional Y only", out_names=["g_seq"])
+    case("GRU", [xs, gw3, gr3], 14, tag="optional empty Y with Y_h", out_names=["", "g_h"])
 
 if __name__ == "__main__":
-    for part in (unary, several, reductions, shapes, refusals, carriers, normalizations, quantized, shapes_search, review_fixes, signal, attention, recurrent):
+    for part in (unary, several, reductions, shapes, refusals, carriers, normalizations, quantized, shapes_search, review_fixes, signal, attention, recurrent, recurrent_optional):
         part()
     with open("fixtures/ops/single.json", "w") as f:
         json.dump({"ort": ort.__version__, "onnx": onnx.__version__, "cases": CASES}, f, separators=(",", ":"))

@@ -257,7 +257,7 @@ pub fn fold(src: &SourceInventory, facts: &HashMap<String, Fact>, registry: &Reg
                 }
             };
             if let Some(vals) = vals {
-                for (o, v) in node.outputs.iter().zip(vals) {
+                for (o, v) in node.outputs.iter().filter(|o| !o.is_empty()).zip(vals) {
                     known.insert(o.clone(), v.clone());
                     out.values.insert(o.clone(), v);
                 }

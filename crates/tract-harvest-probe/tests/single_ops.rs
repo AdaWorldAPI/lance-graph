@@ -204,7 +204,11 @@ fn every_operator_matches_onnx_runtime() {
 fn what_is_not_covered_is_refused() {
     let all = manifest();
     let cases: Vec<_> = all.iter().filter(|c| c["oracle"] == "refused").collect();
-    assert_eq!(cases.len(), 88);
+    // 87 rather than 88: "LSTM missing Y_c output refused" was converted to
+    // the positive case "LSTM Y and Y_h without Y_c" now that ONNX optional
+    // output omission (["Y", "Y_h"]) is admitted per schema. No other refusal
+    // was removed or relaxed (sequence_lens, layout, dtype etc. all remain).
+    assert_eq!(cases.len(), 87);
     for case in cases {
         let name = case["name"].as_str().unwrap();
         match run(&model(case), &case["inputs"]) {

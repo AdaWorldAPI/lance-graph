@@ -117,7 +117,8 @@ pub struct OnnxGraph {
     pub do_: Tiled,
     /// Ordered arguments per node (`None`: an omitted optional input).
     pub args: Vec<Vec<Option<usize>>>,
-    /// Ordered outputs per node.
+    /// Non-empty output name properties per node, in logical slot order
+    /// (empty optional-output placeholders name no value and are skipped).
     pub outs: Vec<Vec<usize>>,
     /// Facts per Property position.
     pub facts: Vec<Fact>,
@@ -176,6 +177,7 @@ impl OnnxGraph {
             outs.push(
                 node.outputs
                     .iter()
+                    .filter(|s| !s.is_empty())
                     .map(|s| intern(s, &mut props))
                     .collect::<Vec<_>>(),
             );
