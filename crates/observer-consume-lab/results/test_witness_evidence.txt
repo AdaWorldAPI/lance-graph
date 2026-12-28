@@ -1,0 +1,11 @@
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+F1_EVIDENCE union_support=7 joint_table_entries=128 factorized_entries=24 full_scan_comparisons=524288 scan_ns=356821
+F4_EVIDENCE global_support_k=7 baseline_dep_k=6 frozen_factor_wrong=16384
+F7_EVIDENCE global_certificate_comparisons=458759 wrong_under_k0_factor=16384
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+WORLDS_E_EVIDENCE prep_ns=15071 combine_all_65536_ns=38460 exhaustive_oracle_65536_checks_ns=71762943 boundary_mismatches=0 per_basis_g_sum_wrong=65536 in_loop_relu_wrong=65536 operator_perturbation_wrong=65519/65519
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
