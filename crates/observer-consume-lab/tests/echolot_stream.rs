@@ -29,6 +29,8 @@ fn max_abs_diff(a: &[f64], b: &[f64]) -> f64 {
     a.iter()
         .zip(b.iter())
         .map(|(x, y)| (x - y).abs())
+        // `f64::max` would drop a NaN.
+        .inspect(|d| assert!(d.is_finite(), "{a:?} vs {b:?}"))
         .fold(0.0, f64::max)
 }
 

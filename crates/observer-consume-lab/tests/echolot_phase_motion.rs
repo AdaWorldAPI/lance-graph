@@ -173,7 +173,9 @@ fn phase_quadrature_null_removal_and_amplitude_blind_phase_detects() {
             &mut fd,
         );
         for r in 0..2 {
-            max_fd1 = max_fd1.max((fd[r] - first[r][i]).abs());
+            let e = (fd[r] - first[r][i]).abs();
+            assert!(e.is_finite());
+            max_fd1 = max_fd1.max(e);
         }
         for j in 0..4 {
             let mut fdm = [0.0; 2];
@@ -188,7 +190,9 @@ fn phase_quadrature_null_removal_and_amplitude_blind_phase_detects() {
                 &mut fdm,
             );
             for r in 0..2 {
-                max_fd2 = max_fd2.max((fdm[r] - second[r][i][j]).abs());
+                let e = (fdm[r] - second[r][i][j]).abs();
+                assert!(e.is_finite());
+                max_fd2 = max_fd2.max(e);
             }
         }
     }

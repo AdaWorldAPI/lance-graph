@@ -49,7 +49,7 @@ pub fn encode_harmonics(
         Some(w) => w.iter().sum(),
         None => n as f64,
     };
-    if !sum_w.is_finite() || sum_w.abs() <= 1e-15 {
+    if !sum_w.is_finite() || sum_w <= 0.0 {
         return Err(HarmRefusal::NonPositiveOrZeroTotalWeight);
     }
     let mut zr = [0.0f64; N_HARMONICS + 1];
@@ -115,7 +115,8 @@ pub fn wrap_angle(x: f64) -> f64 {
 
 /// Periodic Voronoi quadrature weights for non-uniformly spaced angles with
 /// zero heap allocations. `order_scratch` (length >= n) holds an index
-/// permutation sorted by wrapped angle. Weights sum to `2*PI`.
+/// permutation sorted by wrapped angle. Weights sum to `2*PI`; a single angle
+/// gets all of it.
 pub fn voronoi_periodic_weights_noalloc(
     thetas: &[f64],
     weights_out: &mut [f64],
@@ -139,6 +140,10 @@ pub fn voronoi_periodic_weights_noalloc(
             .partial_cmp(&wrap_angle(thetas[b]))
             .unwrap_or(std::cmp::Ordering::Equal)
     });
+    if n == 1 {
+        weights_out[0] = TAU;
+        return Ok(());
+    }
     let ang = |pos: usize| -> f64 { wrap_angle(thetas[order_scratch[pos]]) };
     for pos in 0..n {
         let next = (pos + 1) % n;
@@ -241,13 +246,14 @@ pub fn fill_sampling_angles(scheme: SamplingScheme, out: &mut [f64]) {
 }
 
 /// Exact `Z_k` layout for a field built from `dc + sum [a_k cos(k theta) + b_k sin(k theta)]`.
+/// Terms with the same `k` add up.
 pub fn analytic_coeffs(dc: f64, terms: &[(usize, f64, f64)]) -> [f64; N_REAL_COEFFS] {
     let mut c = [0.0f64; N_REAL_COEFFS];
     c[0] = dc;
     for &(k, a, b) in terms {
         if (1..=N_HARMONICS).contains(&k) {
-            c[2 * k - 1] = 0.5 * a;
-            c[2 * k] = -0.5 * b;
+            c[2 * k - 1] += 0.5 * a;
+            c[2 * k] -= 0.5 * b;
         }
     }
     c
@@ -263,7 +269,8 @@ pub fn coeffs_l2_diff(a: &[f64; N_REAL_COEFFS], b: &[f64; N_REAL_COEFFS]) -> f64
 }
 
 /// Max absolute reconstruction error of `coeffs` vs an arbitrary reference
-/// evaluator on a dense uniform test ring (test/evaluation helper).
+/// evaluator on a dense uniform test ring (test/evaluation helper). NaN if any
+/// error is NaN, so that no accuracy bound accepts it.
 pub fn max_reconstruction_err<F: Fn(f64) -> f64>(
     coeffs: &[f64; N_REAL_COEFFS],
     grid: usize,
@@ -273,9 +280,60 @@ pub fn max_reconstruction_err<F: Fn(f64) -> f64>(
     for j in 0..grid {
         let t = TAU * (j as f64) / (grid as f64);
         let e = (reconstruct(t, coeffs) - field(t)).abs();
+        if e.is_nan() {
+            return f64::NAN;
+        }
         if e > worst {
             worst = e;
         }
     }
     worst
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_sign_of_the_total_weight_matters() {
+        let th: [f64; 17] = std::array::from_fn(|j| TAU * j as f64 / 17.0);
+        let v = th.map(|t| 2.0 + t.cos());
+        let encode = |w: f64| {
+            let mut out = [0.0; N_REAL_COEFFS];
+            encode_harmonics(&th, &v, Some(&[w; 17]), &mut out).map(|()| out)
+        };
+        let one = encode(1.0).unwrap();
+        for w in [1e-18, 1e-300, 1e18] {
+            assert!(coeffs_l2_diff(&encode(w).unwrap(), &one) < 1e-14, "{w}");
+        }
+        for w in [0.0, -1.0] {
+            assert_eq!(encode(w), Err(HarmRefusal::NonPositiveOrZeroTotalWeight));
+        }
+    }
+
+    #[test]
+    fn one_node_gets_the_whole_circle_and_two_equal_ones_are_refused() {
+        let mut w = [0.0];
+        voronoi_periodic_weights_noalloc(&[1.0], &mut w, &mut [0]).unwrap();
+        assert_eq!(w, [TAU]);
+        let r = voronoi_periodic_weights_noalloc(&[1.0, 1.0 + TAU], &mut [0.0; 2], &mut [0; 2]);
+        assert_eq!(r, Err(HarmRefusal::DuplicateAngle));
+    }
+
+    #[test]
+    fn repeated_terms_add_up() {
+        let two = analytic_coeffs(0.5, &[(1, 1.0, 4.0), (1, 2.0, -1.0), (3, 1.0, 0.0)]);
+        assert_eq!(two, analytic_coeffs(0.5, &[(1, 3.0, 3.0), (3, 1.0, 0.0)]));
+        assert_eq!(two[1..3], [1.5, -1.5]);
+    }
+
+    #[test]
+    fn a_nan_error_is_not_reported_as_zero() {
+        let zero = [0.0; N_REAL_COEFFS];
+        assert!(max_reconstruction_err(&zero, 8, |_| f64::NAN).is_nan());
+        assert!(
+            max_reconstruction_err(&zero, 8, |t| if t > 3.0 { f64::NAN } else { 1.0 }).is_nan()
+        );
+        assert_eq!(max_reconstruction_err(&zero, 8, |_| -1.0), 1.0);
+    }
 }

@@ -79,6 +79,10 @@ impl ReceptiveSummary {
 
     /// Classify with explicit thresholds: `silence_tol` on absolute `sum(T)`
     /// (in declared mass units) and `rel_tol` on relative ratios.
+    ///
+    /// Without a net imbalance, `l1_d / sum(T)` decides: up to `rel_tol` the
+    /// lobes overlap (`BalancedHighExchange`), up to twice that they are
+    /// `AngularlyShiftedExchange`, beyond it `OpposingDisplacedLobes`.
     pub fn classify(&self, silence_tol: f64, rel_tol: f64) -> CircularRegime {
         if self.missing > 0 {
             return CircularRegime::IncompleteMissingObservations;
@@ -101,7 +105,7 @@ impl ReceptiveSummary {
                 CircularRegime::OutgoingDominance
             };
         }
-        CircularRegime::BalancedHighExchange
+        CircularRegime::AngularlyShiftedExchange
     }
 }
 
@@ -253,3 +257,34 @@ pub fn wrap_tau(x: f64) -> f64 {
 
 /// Half of `PI` helper used in fixtures.
 pub const HALF_PI: f64 = PI * 0.5;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cancellation_bands_have_one_label_each() {
+        let label = |l1_rel: f64, imbalance: f64| {
+            ReceptiveSummary {
+                lanes: 4,
+                missing: 0,
+                m_in: 1.0,
+                m_out: 1.0,
+                l1_d: 2.0 * l1_rel,
+                sum_d: 2.0 * imbalance,
+                sum_t: 2.0,
+                resultant_phase_in: 0.0,
+                resultant_phase_out: 0.0,
+                resultant_mag_in: 0.0,
+                resultant_mag_out: 0.0,
+            }
+            .classify(1e-9, 0.125)
+        };
+        assert_eq!(label(0.125, 0.0), CircularRegime::BalancedHighExchange);
+        assert_eq!(label(0.1875, 0.0), CircularRegime::AngularlyShiftedExchange);
+        assert_eq!(label(0.25, 0.0), CircularRegime::AngularlyShiftedExchange);
+        assert_eq!(label(0.26, 0.0), CircularRegime::OpposingDisplacedLobes);
+        assert_eq!(label(0.1875, 0.1875), CircularRegime::IncomingDominance);
+        assert_eq!(label(0.1875, -0.1875), CircularRegime::OutgoingDominance);
+    }
+}

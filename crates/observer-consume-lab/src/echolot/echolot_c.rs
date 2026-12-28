@@ -89,7 +89,8 @@ pub struct CoherenceSummary {
     pub peak_to_competitor_ratio: f64,
     pub competitor_tau: i32,
     /// Absolute difference in best lag estimated on first vs second half
-    /// of the overlapping time window (window stability measure).
+    /// of the overlapping time window (window stability measure), or `-1.0`
+    /// when either half has no valid lag.
     pub half_window_lag_diff: f64,
     pub zero_energy_lags: usize,
     pub insufficient_overlap_lags: usize,
@@ -108,12 +109,32 @@ fn present_at(present: &[bool], idx: isize, n: usize) -> Option<usize> {
     }
 }
 
+/// The power of two that brings the largest present component into `[1, 2)`.
+/// Scaling by it rounds nothing (subnormal results aside) and keeps the squared
+/// sums in range; coherence does not depend on it.
+fn unit_scale(z: &[ComplexSample], present: &[bool]) -> f64 {
+    let largest = z
+        .iter()
+        .zip(present)
+        .filter(|&(_, &p)| p)
+        .fold(0.0f64, |m, (s, _)| m.max(s.re.abs()).max(s.im.abs()));
+    if largest == 0.0 {
+        return 1.0;
+    }
+    // Within the exponents whose reciprocal is finite and normal.
+    2f64.powi(-(largest.log2().floor() as i32).clamp(-1000, 1000))
+}
+
+/// `(re, im, magnitude, overlap)` of the coherence at `tau`, or the overlap alone
+/// when no pair is shared or one side has no energy there. `scale` holds the
+/// [`unit_scale`] of `x` and of `y`.
 fn coherence_at(
     x: &[ComplexSample],
     y: &[ComplexSample],
     present: &[bool],
+    scale: (f64, f64),
     tau: i32,
-) -> (f64, f64, f64, usize) {
+) -> (Option<(f64, f64, f64)>, usize) {
     let n = x.len() as isize;
     let mut s_re = 0.0;
     let mut s_im = 0.0;
@@ -125,8 +146,12 @@ fn coherence_at(
             present_at(present, t, n as usize),
             present_at(present, t + tau as isize, n as usize),
         ) {
-            let xs = x[i0];
-            let ys = y[i1];
+            let by = |z: ComplexSample, k: f64| ComplexSample {
+                re: z.re * k,
+                im: z.im * k,
+            };
+            let xs = by(x[i0], scale.0);
+            let ys = by(y[i1], scale.1);
             let (cr, ci) = xs.conj_mul(ys);
             s_re += cr;
             s_im += ci;
@@ -136,38 +161,32 @@ fn coherence_at(
         }
     }
     if overlap == 0 || ex == 0.0 || ey == 0.0 {
-        return (0.0, 0.0, 0.0, overlap);
+        return (None, overlap);
     }
     let denom = (ex * ey).sqrt();
-    (
-        s_re / denom,
-        s_im / denom,
-        (s_re * s_re + s_im * s_im).sqrt() / denom,
-        overlap,
-    )
+    let mag = (s_re * s_re + s_im * s_im).sqrt() / denom;
+    (Some((s_re / denom, s_im / denom, mag)), overlap)
 }
 
+/// The lag with the largest magnitude, if any lag has enough overlap and energy.
 fn best_lag_in_range(
     x: &[ComplexSample],
     y: &[ComplexSample],
     present: &[bool],
+    scale: (f64, f64),
     lags: &[i32],
     min_overlap: usize,
-) -> (i32, f64) {
-    let mut best_tau = lags.first().copied().unwrap_or(0);
-    let mut best_mag = -1.0f64;
+) -> Option<i32> {
+    let mut best: Option<(i32, f64)> = None;
     for &tau in lags {
-        let (_, _, mag, overlap) = coherence_at(x, y, present, tau);
-        if overlap >= min_overlap && mag > best_mag {
-            best_mag = mag;
-            best_tau = tau;
+        let (Some((_, _, mag)), overlap) = coherence_at(x, y, present, scale, tau) else {
+            continue;
+        };
+        if overlap >= min_overlap && best.is_none_or(|(_, m)| mag > m) {
+            best = Some((tau, mag));
         }
     }
-    if best_mag < 0.0 {
-        (0, 0.0)
-    } else {
-        (best_tau, best_mag)
-    }
+    best.map(|(tau, _)| tau)
 }
 
 /// Compute `C_ij(tau)` for each requested lag into caller-owned `out`.
@@ -208,6 +227,7 @@ pub fn lagged_coherence(
         }
     }
 
+    let scale = (unit_scale(x, present), unit_scale(y, present));
     let mut best_idx: Option<usize> = None;
     let mut best_mag = -1.0f64;
     let mut pos_best = 0.0f64;
@@ -216,29 +236,10 @@ pub fn lagged_coherence(
     let mut insufficient = 0usize;
 
     for (idx, &tau) in lags.iter().enumerate() {
-        let (cr, ci, mag, overlap) = coherence_at(x, y, present, tau);
+        let (coherence, overlap) = coherence_at(x, y, present, scale, tau);
         let valid_overlap = overlap >= min_overlap;
-        // `coherence_at` returns mag = 0 when either overlap energy is zero
-        // OR overlap is zero. Distinguish zero-energy from nonzero-signal
-        // cancellation (anti-phase signals can have nonzero mag at lag 0, but
-        // could cross zero at another lag): check energies directly.
-        let mut both_energized = false;
-        if overlap > 0 {
-            let n = x.len() as isize;
-            let mut ex = 0.0;
-            let mut ey = 0.0;
-            for t in 0..n {
-                if let (Some(a), Some(b)) = (
-                    present_at(present, t, n as usize),
-                    present_at(present, t + tau as isize, n as usize),
-                ) {
-                    ex += x[a].norm_sq();
-                    ey += y[b].norm_sq();
-                }
-            }
-            both_energized = ex > 0.0 && ey > 0.0;
-        }
-        let is_valid = valid_overlap && both_energized;
+        let is_valid = valid_overlap && coherence.is_some();
+        let (cr, ci, mag) = coherence.unwrap_or_default();
         if !valid_overlap {
             insufficient += 1;
         } else if !is_valid {
@@ -273,7 +274,7 @@ pub fn lagged_coherence(
             unexplained_energy: 1.0,
             peak_to_competitor_ratio: 0.0,
             competitor_tau: 0,
-            half_window_lag_diff: 0.0,
+            half_window_lag_diff: -1.0,
             zero_energy_lags,
             insufficient_overlap_lags: insufficient,
         });
@@ -298,11 +299,20 @@ pub fn lagged_coherence(
     let n = x.len();
     let half = n / 2;
     let lag_diff = if half >= min_overlap && n - half >= min_overlap {
-        let (t1, _) =
-            best_lag_in_range(&x[..half], &y[..half], &present[..half], lags, min_overlap);
-        let (t2, _) =
-            best_lag_in_range(&x[half..], &y[half..], &present[half..], lags, min_overlap);
-        (t1 - t2).unsigned_abs() as f64
+        let best = |r: std::ops::Range<usize>| {
+            best_lag_in_range(
+                &x[r.clone()],
+                &y[r.clone()],
+                &present[r],
+                scale,
+                lags,
+                min_overlap,
+            )
+        };
+        match (best(0..half), best(half..n)) {
+            (Some(t1), Some(t2)) => f64::from((t1 - t2).unsigned_abs()),
+            _ => -1.0,
+        }
     } else {
         -1.0
     };
@@ -314,8 +324,8 @@ pub fn lagged_coherence(
         directional_asymmetry: if best_tau == 0 {
             0.0
         } else {
-            let (_, _, mirror_mag, _) = coherence_at(x, y, present, -best_tau);
-            out[bi].mag - mirror_mag
+            let mirror = coherence_at(x, y, present, scale, -best_tau).0;
+            out[bi].mag - mirror.map_or(0.0, |(_, _, mag)| mag)
         },
         unexplained_energy: (1.0 - out[bi].mag * out[bi].mag).max(0.0),
         peak_to_competitor_ratio: peak_ratio,
@@ -341,4 +351,66 @@ pub fn round_trip_distance(
         return Err(EchoRefusal::InvalidVelocityOrDelay);
     }
     Ok(velocity * delay_s / 2.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tone(n: usize, amp: f64) -> Vec<ComplexSample> {
+        (0..n)
+            .map(|t| ComplexSample::from_polar(amp, 0.3 * (t * t) as f64))
+            .collect()
+    }
+
+    /// The summary and the entry at the best lag, over lags -3..=3.
+    fn run(x: &[ComplexSample], y: &[ComplexSample]) -> (CoherenceSummary, Vec<LagCoherence>) {
+        let lags: Vec<i32> = (-3..=3).collect();
+        let mut out = vec![LagCoherence::default(); lags.len()];
+        let s = lagged_coherence(x, y, &vec![true; x.len()], &lags, 4, 0, &mut out).unwrap();
+        (s, out)
+    }
+
+    #[test]
+    fn coherence_does_not_depend_on_the_amplitude() {
+        let (x, y) = (tone(32, 1.0), tone(32, 1.0));
+        let want = run(&x, &y);
+        assert_eq!(want.0.best_tau, 0);
+        assert!((want.0.best_mag - 1.0).abs() < 1e-12);
+        // Powers of two scale the samples exactly, so the results are equal.
+        for e in [-900, -300, 300, 900] {
+            let by = |z: &[ComplexSample], k: f64| -> Vec<ComplexSample> {
+                z.iter()
+                    .map(|s| ComplexSample {
+                        re: s.re * k,
+                        im: s.im * k,
+                    })
+                    .collect()
+            };
+            assert_eq!(
+                run(&by(&x, 2f64.powi(e)), &by(&y, 2f64.powi(-e))),
+                want,
+                "2^{e}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_half_without_a_valid_lag_gives_no_stability() {
+        let z = [ComplexSample { re: 1.0, im: 0.0 }; 8];
+        let diff = |lag: i32| {
+            let mut out = [LagCoherence::default()];
+            let s = lagged_coherence(&z, &z, &[true; 8], &[lag], 2, 0, &mut out).unwrap();
+            assert!(out[0].valid);
+            s.half_window_lag_diff
+        };
+        assert_eq!(diff(4), -1.0); // four samples per half share no pair at lag 4
+        assert_eq!(diff(1), 0.0);
+        // Enough overlap, but no energy in the second half.
+        let mut half = z;
+        half[4..].fill(ComplexSample::default());
+        let mut out = [LagCoherence::default()];
+        let s = lagged_coherence(&half, &half, &[true; 8], &[0], 2, 0, &mut out).unwrap();
+        assert_eq!((s.best_tau, s.half_window_lag_diff), (0, -1.0));
+    }
 }

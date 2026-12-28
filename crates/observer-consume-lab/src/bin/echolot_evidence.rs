@@ -170,7 +170,7 @@ fn wind_row(case: WindCase) -> CaseRow {
         );
         for y in 0..h {
             for x in 0..w {
-                let (gu, gv) = ground_truth_velocity(case, x as f64, y as f64, t - 1);
+                let (gu, gv) = ground_truth_arrival_velocity(case, x as f64, y as f64, t - 1);
                 gt_u[y * w + x] = gu;
                 gt_v[y * w + x] = gv;
             }
@@ -348,10 +348,15 @@ fn main() {
     ));
 
     // 2. Re-anchor replay after max withdrawal vs full fold.
+    let top = (0..positions.len())
+        .max_by(|&a, &b| score_fn(positions[a]).total_cmp(&score_fn(positions[b])))
+        .unwrap();
+    let mut survivors = positions.to_vec();
+    survivors.remove(top);
     let (med_ra, al_ra, cold_ra) = bench(|| {
         let mut nb = [0.0; 8];
         let mut st = OnlineState::new(&mut nb);
-        fold_positions(&positions[1..], n_rows, &values, v_len, &mut st, score_fn).unwrap();
+        fold_positions(&survivors, n_rows, &values, v_len, &mut st, score_fn).unwrap();
         std::hint::black_box(st.z);
     });
     push_krow(mk_row(
@@ -516,10 +521,6 @@ fn main() {
     let mut cuv = vec![0.0; 2 * 16];
     let mut fuv = vec![0.0; 2 * 64];
     let mut muv = vec![0.0; 2 * 64];
-    let s_ms_meas = estimate_multiscale(
-        &f0, &f1, w, h, 4, 4, 1, &mut cp, &mut cc, &mut cuv, &mut fuv, &mut muv, true,
-    )
-    .unwrap();
     let (med_ms, al_ms, cold_ms) = bench(|| {
         estimate_multiscale(
             &f0, &f1, w, h, 4, 4, 1, &mut cp, &mut cc, &mut cuv, &mut fuv, &mut muv, true,
@@ -529,7 +530,14 @@ fn main() {
     let (med_ex, _, _) = bench(|| {
         estimate_blocks_sad(&f0, &f1, w, h, 4, 6, None, true, &mut uv_out).unwrap();
     });
-    push_krow(mk_row("motion.estimate_multiscale_32x32_bs4_frac", med_ms, cold_ms, al_ms, 0, 2 * 16 * 16 + 2 * 16 * 8 + 4 * 64 * 8, &format!(", \"candidate_evals_multiscale\": {}, \"candidate_evals_exhaustive_search_radius6\": {}, \"median_exhaustive_ns\": {med_ex}", s_ms_meas.candidate_evaluations, 64 * 13 * 13)));
+    // After the timings, so that the cold run above really is the first.
+    let s_ms_meas = estimate_multiscale(
+        &f0, &f1, w, h, 4, 4, 1, &mut cp, &mut cc, &mut cuv, &mut fuv, &mut muv, true,
+    )
+    .unwrap();
+    let s_ex = estimate_blocks_sad(&f0, &f1, w, h, 4, 6, None, true, &mut uv_out).unwrap();
+    let ms_bytes = [&cp, &cc, &cuv, &fuv, &muv].map(|b| std::mem::size_of_val(&b[..]));
+    push_krow(mk_row("motion.estimate_multiscale_32x32_bs4_frac", med_ms, cold_ms, al_ms, 0, ms_bytes.iter().sum(), &format!(", \"candidate_evals_multiscale\": {}, \"candidate_evals_exhaustive_search_radius6\": {}, \"median_exhaustive_ns\": {med_ex}", s_ms_meas.candidate_evaluations, s_ex.candidate_evaluations)));
 
     // 6. Signed360 receptive fold.
     let th36: Vec<f64> = (0..36).map(|k| TAU * k as f64 / 36.0).collect();
@@ -571,7 +579,7 @@ fn main() {
         al_ph,
         17 * 8,
         16 * 8,
-        ", \"semantic_worlds\": 17, \"physical_tile_width\": 16, \"kernel_invocations\": 2",
+        ", \"semantic_worlds\": 17, \"physical_tile_width\": 16, \"logical_batches\": 2, \"delta_fn_calls\": 17",
     ));
 
     // 8. Real packed BF16 tile GEMM via ndarray SIMD dispatch (shared packed B vs repack).
@@ -584,13 +592,20 @@ fn main() {
         .map(|i| to_bf16(((i * 5 % 11) as f32 - 5.0) * 0.125))
         .collect();
     let mut c_tile = vec![0.0f32; 256];
-    let (ns_gemm16, gemm_al, cold_gemm) = bench(|| {
+    let t0 = Instant::now();
+    bf16_tile_gemm_16x16_packed(&a_bf, &b_packed, &mut c_tile);
+    let cold_gemm = t0.elapsed().as_nanos();
+    let (ns_gemm16, gemm_al, _) = bench(|| {
         for _ in 0..16 {
             c_tile.fill(0.0);
             bf16_tile_gemm_16x16_packed(&a_bf, &b_packed, &mut c_tile);
         }
     });
-    let (ns_repack16, repack_al, cold_repack) = bench(|| {
+    let t0 = Instant::now();
+    b_packed.pack_from(&b_u16);
+    bf16_tile_gemm_16x16_packed(&a_bf, &b_packed, &mut c_tile);
+    let cold_repack = t0.elapsed().as_nanos();
+    let (ns_repack16, repack_al, _) = bench(|| {
         for _ in 0..16 {
             b_packed.pack_from(&b_u16);
             c_tile.fill(0.0);
@@ -600,7 +615,7 @@ fn main() {
     push_krow(mk_row(
         "simd.bf16_tile_gemm_16x16_shared_packed_per_pass",
         ns_gemm16 / 16,
-        cold_gemm / 16,
+        cold_gemm,
         AllocDelta {
             allocs: gemm_al.allocs / 16,
             reallocs: gemm_al.reallocs / 16,
@@ -616,7 +631,7 @@ fn main() {
     push_krow(mk_row(
         "simd.bf16_tile_gemm_16x16_repack_per_pass",
         ns_repack16 / 16,
-        cold_repack / 16,
+        cold_repack,
         AllocDelta {
             allocs: repack_al.allocs / 16,
             reallocs: repack_al.reallocs / 16,
@@ -827,6 +842,7 @@ fn main() {
         a.iter()
             .zip(b.iter())
             .map(|(x, y)| (x - y).abs())
+            .inspect(|d| assert!(d.is_finite(), "{a:?} vs {b:?}"))
             .fold(0.0, f64::max)
     };
     let c_s_err = err_diff(&cs_k9, &cs_ex);
@@ -975,7 +991,7 @@ fn main() {
     ));
     secs.push(concat!(
         "  \"labelled_conclusions\": [\n",
-        "    {\"label\": \"MEASURED\", \"claim\": \"Online (m,Z,N) ordinal fold and two-pass non-materializing fold are 0-heap-alloc and match f64 reference softmax within 1e-12 including repeated bag ordinals; on the measured dot/trig logit closures both non-materializing variants cost MORE wall time (online N4096 ~96 us, two-pass ~107 us, materializing Vec ~73 us with 3 allocs) — they buy bounded O(d) resident state (104 B vs O(N) weights+logits) and 0 allocations, not a universal wall-clock speedup\"},\n",
+        "    {\"label\": \"MEASURED\", \"claim\": \"Online (m,Z,N) ordinal fold and two-pass non-materializing fold are 0-heap-alloc and match f64 reference softmax within 1e-12 including repeated bag ordinals; the times are in the stream.* rows of kernel_benchmarks and depend on the machine; the materializing Vec needs 3 allocs. The non-materializing variants are not a general speedup; they buy bounded O(d) resident state (104 B vs O(N) weights+logits) and 0 allocations\"},\n",
         "    {\"label\": \"DERIVED\", \"claim\": \"For renormalized top-K truncation inside already-authorized ordinals L1 error equals 2*dropped_mass identically (verified numerically to <1e-12)\"},\n",
         "    {\"label\": \"FALSIFIED\", \"claim\": \"Passive phase or lag coherence alone identifies causal edges: common-driver and hidden-forcing negative controls yield false discovery rate 1.0; pure 12-sample tone gives peak/competitor ratio ~1\"},\n",
         "    {\"label\": \"FALSIFIED\", \"claim\": \"Individual Boolean removal or amplitude responses certify joint independence: AND gate at origin gives zero individual responses with mixed derivative chi_12=1; quadrature null is blind to removal and amplitude yet phase perturbation responds\"},\n",

@@ -103,7 +103,7 @@ fn run_wind_motion_case(case: WindCase) -> CaseMotionSummary {
         let mut gt_v = vec![0.0; w * h];
         for y in 0..h {
             for x in 0..w {
-                let (gu, gv) = ground_truth_velocity(case, x as f64, y as f64, t - 1);
+                let (gu, gv) = ground_truth_arrival_velocity(case, x as f64, y as f64, t - 1);
                 gt_u[y * w + x] = gu;
                 gt_v[y * w + x] = gv;
             }

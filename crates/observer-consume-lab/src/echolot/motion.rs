@@ -10,6 +10,8 @@ pub enum MotionRefusal {
     BlockSizeZeroOrNonDivisor,
     OutputTooSmall,
     InvalidStep,
+    /// The margin leaves no cell, or no neighbor for a central difference.
+    InvalidMargin,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -275,6 +277,8 @@ pub fn residual_field(
 /// RMS residual over interior margin cells and ratio to Eulerian residual
 /// RMS (`curr - prev` at identical coordinates). Also computes a skip-mask
 /// count for residual RMS per block below `skip_rms_threshold` and skip bytes.
+/// The ratio is 1 when both residuals are zero and infinite when only the
+/// Eulerian one is.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ResidualComparison {
     pub rms_motion: f64,
@@ -329,7 +333,11 @@ pub fn compare_residuals(
     ResidualComparison {
         rms_motion: rms_m,
         rms_eulerian: rms_e,
-        ratio_motion_over_eulerian: if rms_e > 1e-15 { rms_m / rms_e } else { 1.0 },
+        ratio_motion_over_eulerian: match (rms_m > 1e-15, rms_e > 1e-15) {
+            (_, true) => rms_m / rms_e,
+            (true, false) => f64::INFINITY,
+            (false, false) => 1.0,
+        },
         skipped_blocks: skipped,
         total_blocks: nbx * nby,
     }
@@ -374,6 +382,9 @@ pub fn estimate_multiscale(
     out_uv: &mut [f64],
     fractional: bool,
 ) -> Result<MotionEstStats, MotionRefusal> {
+    if bs_fine == 0 || fine_uv_scratch.len() < 2 * (w / bs_fine) * (h / bs_fine) {
+        return Err(MotionRefusal::OutputTooSmall);
+    }
     let (cw, ch) = (w / 2, h / 2);
     downsample2(prev, w, h, coarse_prev_scratch)?;
     downsample2(curr, w, h, coarse_curr_scratch)?;
@@ -427,6 +438,8 @@ pub fn estimate_multiscale(
 
 /// Material derivative `DF/Dt = (curr - prev)/dt + vx * dF/dx + vy * dF/dy`
 /// using central spatial differences on the current frame (interior only).
+/// Returns `(RMS of DF/Dt, RMS of the temporal term)`. The margin must be at
+/// least 1 and leave at least one cell.
 #[allow(clippy::too_many_arguments)]
 pub fn material_derivative_rms(
     prev: &[f64],
@@ -440,6 +453,12 @@ pub fn material_derivative_rms(
 ) -> Result<(f64, f64), MotionRefusal> {
     if dt <= 0.0 {
         return Err(MotionRefusal::InvalidStep);
+    }
+    if prev.len() != w * h || curr.len() != w * h {
+        return Err(MotionRefusal::ShapeMismatch);
+    }
+    if margin == 0 || margin >= w.min(h).div_ceil(2) {
+        return Err(MotionRefusal::InvalidMargin);
     }
     let mut se_mat = 0.0;
     let mut se_time = 0.0;
@@ -460,8 +479,9 @@ pub fn material_derivative_rms(
     Ok(((se_mat / n).sqrt(), (se_time / n).sqrt()))
 }
 
-/// Relative L2 norm error between estimated block MVs and block-averaged
-/// ground-truth displacement `(gt_ux, gt_uy)` (`w*h` per-pixel ground truth).
+/// `(RMS vector error, RMS ground-truth magnitude)` of block MVs against the
+/// block-averaged ground truth `(gt_u, gt_v)` (`w*h`, per pixel of the CURRENT
+/// frame, as the block MVs are). Divide the two for a relative error.
 pub fn velocity_error(
     block_uv: &[f64],
     gt_u: &[f64],
@@ -510,4 +530,72 @@ pub fn velocity_error(
         (sq_err / nb_eval.max(1.0)).sqrt(),
         (sq_gt / nb_eval.max(1.0)).sqrt(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ramp(w: usize, h: usize) -> Vec<f64> {
+        (0..w * h).map(|i| (i % w) as f64).collect()
+    }
+
+    #[test]
+    fn material_derivative_needs_neighbors_and_a_cell() {
+        let f = ramp(5, 4);
+        let run = |margin| material_derivative_rms(&f, &f, 2.0, 0.0, 5, 4, margin, 1.0);
+        for margin in [0, 2, 3, usize::MAX] {
+            assert_eq!(run(margin), Err(MotionRefusal::InvalidMargin), "{margin}");
+        }
+        assert_eq!(run(1), Ok((2.0, 0.0)));
+        let short = material_derivative_rms(&f[1..], &f, 2.0, 0.0, 5, 4, 1, 1.0);
+        assert_eq!(short, Err(MotionRefusal::ShapeMismatch));
+    }
+
+    #[test]
+    fn multiscale_checks_the_fine_scratch_first() {
+        let f = ramp(8, 8);
+        let run = |len: usize| {
+            let (mut cp, mut cc, mut cuv) = ([0.0; 16], [0.0; 16], [0.0; 8]);
+            let mut out = [0.0; 32];
+            estimate_multiscale(
+                &f,
+                &f,
+                8,
+                8,
+                2,
+                1,
+                1,
+                &mut cp,
+                &mut cc,
+                &mut cuv,
+                &mut vec![0.0; len],
+                &mut out,
+                false,
+            )
+            .map(|s| s.blocks)
+        };
+        assert_eq!(run(0), Err(MotionRefusal::OutputTooSmall));
+        assert_eq!(run(31), Err(MotionRefusal::OutputTooSmall));
+        assert_eq!(run(32), Ok(4 + 16));
+    }
+
+    #[test]
+    fn residual_ratio_tells_zero_over_zero_from_worse() {
+        let ratio = |prev: f64, r: f64| {
+            compare_residuals(&[prev; 16], &[1.0; 16], &[r; 16], 4, 4, 1, 1, 0.1)
+                .ratio_motion_over_eulerian
+        };
+        assert_eq!(ratio(1.0, 0.0), 1.0);
+        assert_eq!(ratio(1.0, 0.5), f64::INFINITY);
+        assert_eq!(ratio(0.0, 0.5), 0.5);
+        assert_eq!(ratio(0.0, 0.0), 0.0);
+    }
+
+    #[test]
+    fn velocity_error_is_two_absolute_rms_values() {
+        let (gu, gv) = (vec![2.0; 64], vec![0.0; 64]);
+        let uv: Vec<f64> = [3.0, 0.0].repeat(16);
+        assert_eq!(velocity_error(&uv, &gu, &gv, 8, 8, 2, 0), (1.0, 2.0));
+    }
 }
