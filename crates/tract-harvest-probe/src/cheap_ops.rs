@@ -3608,7 +3608,7 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
         NORM_NUMERIC,
     );
     add(
-        "norm::mean_variance_normalization, ReduceFn f64 sums, ORT sqrt(var)",
+        "norm::mean_variance_normalization, ReduceFn f64 sums, sqrt(var) + 1e-9",
         "MeanVarianceNormalization",
         0,
         &[F32],
@@ -3884,7 +3884,7 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
     // ── attention operators (step 5) ─────────────────────────────────────────────
 
     const ATT_NUMERIC: Numeric = Numeric::Bounded(
-    "f64 dot products via nn::matmul_f32 and bounded softmax narrowed once to f32, f64 RoPE products; within 4 ULP or 1.2e-7 of oracle",
+    "f64 dot products, scores scaled in f64, and bounded softmax narrowed once to f32, f64 RoPE products; within 4 ULP or 1.2e-7 of oracle",
 );
 
     fn known_dim(d: &Dim) -> Option<usize> {
@@ -4198,7 +4198,7 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
         ATT_NUMERIC,
     );
     add(
-        "attention::attention_f32, nn::matmul_f32 and bounded softmax, mask additive or bool keep",
+        "attention::attention_f32, gemm_f32_wide scores and bounded softmax, mask additive or bool keep",
         "Attention",
         0,
         &[F32],
