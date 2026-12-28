@@ -1,5 +1,5 @@
 //! `RotaryEmbedding` (opset 23) and scaled-dot-product `Attention` (opset 23),
-//! composing `nn::matmul_f32` and `bounded::softmax_axis_f32`. Layouts per ONNX
+//! composing `ndarray::simd::gemm_f32_wide`, `nn::matmul_f32` and `bounded::softmax_axis_f32`. Layouts per ONNX
 //! spec: 4-D inputs are `[batch, num_heads, sequence, head_size]`; 3-D inputs
 //! are `[batch, sequence, hidden]` reshaped and transposed to 4-D.
 
@@ -360,7 +360,7 @@ pub fn attention_f32(
                     v_buf[j * dv + d] = v[src];
                 }
             }
-            let kt3 = ArrayView3::from_shape((1, dk, skv), kt_buf.as_slice())
+            let kt2 = ArrayView2::from_shape((dk, skv), kt_buf.as_slice())
                 .map_err(|_| Refusal::EmptyReduction)?;
             let v3 = ArrayView3::from_shape((1, skv, dv), v_buf.as_slice())
                 .map_err(|_| Refusal::EmptyReduction)?;
@@ -377,16 +377,12 @@ pub fn attention_f32(
                         q_buf[i * dq + d] = q[src];
                     }
                 }
-                let q3 = ArrayView3::from_shape((1, sq, dq), q_buf.as_slice())
+                let q2 = ArrayView2::from_shape((sq, dq), q_buf.as_slice())
                     .map_err(|_| Refusal::EmptyReduction)?;
-                {
-                    let mut s3 = ArrayViewMut3::from_shape((1, sq, skv), scores_buf.as_mut_slice())
-                        .map_err(|_| Refusal::EmptyReduction)?;
-                    nn::matmul_f32(q3, kt3.view(), s3.view_mut());
-                }
-                for v in &mut scores_buf {
-                    *v *= sc;
-                }
+                // Scaled in f64 and narrowed once: `Q K^T` alone may exceed f32.
+                let s2 = ArrayViewMut2::from_shape((sq, skv), scores_buf.as_mut_slice())
+                    .map_err(|_| Refusal::EmptyReduction)?;
+                ndarray::simd::gemm_f32_wide(sc, q2, kt2, 0.0, None, s2);
                 if let Some(m) = &mask {
                     for ii in 0..sq {
                         for jj in 0..skv {
@@ -620,14 +616,14 @@ mod tests {
             }
         }
         let mut scores = Array3::<f32>::zeros((pairs, sq, skv));
-        nn::matmul_f32(q_arr.view(), kt_arr.view(), scores.view_mut());
         let sc = scale.unwrap_or_else(|| 1.0 / (dq as f32).sqrt());
+        for (p, out) in scores.outer_iter_mut().enumerate() {
+            let (q, kt) = (q_arr.index_axis(Axis(0), p), kt_arr.index_axis(Axis(0), p));
+            ndarray::simd::gemm_f32_wide(sc, q, kt, 0.0, None, out);
+        }
 
         let rows = pairs * sq;
         let mut flat_scores: Vec<f32> = scores.iter().copied().collect();
-        for v in &mut flat_scores {
-            *v *= sc;
-        }
         if let Some(m) = &mask {
             if m.shape.is_empty() || m.shape.len() > 4 {
                 return Err(Refusal::Rank {
@@ -767,6 +763,27 @@ mod tests {
         for (a, b) in yi.iter().zip([-2.0, 1.0, -4.0, 3.0]) {
             assert!((a - b).abs() < 1e-5);
         }
+    }
+
+    #[test]
+    fn attention_scales_before_the_scores_are_narrowed() {
+        // Q K^T is 1e40, no f32; times the scale it is 1e20.
+        let s = [1usize, 1, 1, 1];
+        let (y, _) = attention_f32(
+            &[1e20],
+            &s,
+            &[1e20, 0.0],
+            &[1, 1, 2, 1],
+            &[2.0, 4.0],
+            &[1, 1, 2, 1],
+            None,
+            None,
+            Some(1e-20),
+            false,
+            None,
+        )
+        .unwrap();
+        assert_eq!(y, [2.0]);
     }
 
     #[test]

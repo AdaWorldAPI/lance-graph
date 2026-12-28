@@ -747,8 +747,24 @@ def recurrent_optional():
     case("GRU", [xs, gw3, gr3], 14, tag="optional Y only", out_names=["g_seq"])
     case("GRU", [xs, gw3, gr3], 14, tag="optional empty Y with Y_h", out_names=["", "g_h"])
 
+
+def packed_heads():
+    # Appended last, no RNG draws, so all earlier cases stay unchanged.
+    # Head size 2 is no multiple of the 3 KV heads, but the head counts match.
+    q = (np.arange(12, dtype=F) / 12).reshape(1, 2, 6)
+    case("Attention", [q, q, q], 23, tag="3d packed head size not a multiple of heads", q_num_heads=3, kv_num_heads=3)
+    # 3 query heads over 2 KV heads do not divide, though the head size 2 does.
+    k = (np.arange(8, dtype=F) / 8).reshape(1, 2, 4)
+    case("Attention", [q, k, k], 23, tag="3d packed heads not divisible refused", refused=True, q_num_heads=3, kv_num_heads=2)
+    # No case here where this crate rounds once and ONNX Runtime 1.32 does not:
+    # LRN with a large channel outside the window (inf there), RMSNormalization
+    # and Attention scores above the f32 range, GroupNormalization with an epsilon
+    # below 2^-24, MeanVarianceNormalization without variance. The unit tests in
+    # lance-graph-onnx cover them.
+
+
 if __name__ == "__main__":
-    for part in (unary, several, reductions, shapes, refusals, carriers, normalizations, quantized, shapes_search, review_fixes, signal, attention, recurrent, recurrent_optional):
+    for part in (unary, several, reductions, shapes, refusals, carriers, normalizations, quantized, shapes_search, review_fixes, signal, attention, recurrent, recurrent_optional, packed_heads):
         part()
     with open("fixtures/ops/single.json", "w") as f:
         json.dump({"ort": ort.__version__, "onnx": onnx.__version__, "cases": CASES}, f, separators=(",", ":"))

@@ -3,9 +3,12 @@
 //! broadcasting. `lance-graph-onnx` callers pass `stash_type = 1` (`tensor(float)`)
 //! values; precision parameters for other stashes are refused by the field.
 //!
-//! Numeric contract: row moments accumulate in f64 and are narrowed once to
-//! f32; stage-two scale/bias arithmetic is f32 (`Norm*` fields are `Bounded` in
-//! the probe, not bit-exact to any specific floating-point summation order).
+//! Numeric contract: row moments accumulate in f64. `RMSNormalization` and
+//! `GroupNormalization` stay in f64 through epsilon, root, scale and bias and
+//! round to f32 once, at the end; the others narrow the moments and do stage two
+//! in f32. The ONNX text rounds every step to f32, so results differ from it
+//! where such a step overflows or cancels (`Norm*` fields are `Bounded` in the
+//! probe, not bit-exact to any specific floating-point summation order).
 
 use ndarray::{ArrayD, ArrayViewD, IxDyn};
 
@@ -136,7 +139,10 @@ pub fn layer_normalization(
 }
 
 /// `RMSNormalization` (opset 23 text): no mean subtraction, `epsilon` inside
-/// the root, `Scale` unidirectionally broadcastable to `X`.
+/// the root, `Scale` unidirectionally broadcastable to `X`. Computed in f64 and
+/// rounded once, so a square above the f32 range still normalizes: `[1e20, 1e20]`
+/// gives `[1, 1]`. ONNX Runtime 1.32 agrees for a broadcast `Scale`; for one of
+/// the normalized shape it squares in f32, as the ONNX text does, and gives 0.
 pub fn rms_normalization(
     x: ArrayViewD<'_, f32>,
     scale: ArrayViewD<'_, f32>,
@@ -154,14 +160,10 @@ pub fn rms_normalization(
     let mut y = Vec::with_capacity(xs.len());
     for row in xs.chunks_exact(inner) {
         let sum_sq: f64 = row.iter().map(|&v| f64::from(v) * f64::from(v)).sum();
-        let rms = ((sum_sq / inner as f64 + f64::from(epsilon)).sqrt()) as f32;
+        let rms = (sum_sq / inner as f64 + f64::from(epsilon)).sqrt();
         for &v in row {
-            y.push(v / rms);
+            y.push((f64::from(v) / rms * f64::from(sc[y.len()])) as f32);
         }
-    }
-    // Apply Scale after X / RMS, elementwise over the broadcast scale.
-    for (i, v) in y.iter_mut().enumerate() {
-        *v *= sc[i];
     }
     output_array(x.shape(), y)
 }
@@ -266,24 +268,22 @@ pub fn group_normalization(
         for gi in 0..num_groups {
             let base = (ni * c + gi * cpg) * s;
             let (mean, var) = mean_var_f64(&xs[base..base + seg]);
-            let mean32 = mean as f32;
-            let var_eps = f64::from(var as f32) + f64::from(epsilon);
+            let std = (var + f64::from(epsilon)).sqrt();
             for off in 0..seg {
                 let ch = gi * cpg + off / s;
-                let v = f64::from(xs[base + off]) - f64::from(mean32);
-                out[base + off] =
-                    (f64::from(sc_ch[ch]) * v / var_eps.sqrt() + f64::from(bc_ch[ch])) as f32;
+                let v = (f64::from(xs[base + off]) - mean) / std;
+                out[base + off] = (v * f64::from(sc_ch[ch]) + f64::from(bc_ch[ch])) as f32;
             }
         }
     }
     output_array(x.shape(), out)
 }
 
-/// `MeanVarianceNormalization` as executed by ONNX Runtime: per-`axes`
-/// arithmetic mean and population variance, `Y = (X - mean) / sqrt(variance)`
-/// with no additive epsilon (zero variance gives `0/0 = NaN`, matching ORT 1.32
-/// rather than the v13 prose's `sqrt(var) + 1e-9`). `ReduceFn` sums in f64 and
-/// narrows once. Empty or duplicate axes refuse.
+/// `MeanVarianceNormalization`: per-`axes` arithmetic mean and population
+/// variance, `Y = (X - mean) / (sqrt(variance) + 1e-9)` as in the ONNX function
+/// body. Input without variance gives 0; ONNX Runtime 1.32 leaves the 1e-9 out
+/// and gives `0/0 = NaN`. `ReduceFn` sums in f64 and narrows once. Empty or
+/// duplicate axes refuse.
 pub fn mean_variance_normalization(
     x: ArrayViewD<'_, f32>,
     axes: &[i64],
@@ -315,14 +315,16 @@ pub fn mean_variance_normalization(
         .iter()
         .zip(&mv)
         .zip(&sv)
-        .map(|((&v, &m), &variance)| (v - m) / variance.sqrt())
+        .map(|((&v, &m), &variance)| (v - m) / (variance.sqrt() + 1e-9))
         .collect();
     output_array(x.shape(), out)
 }
 
 /// `LRN` (opset 13 text): channels on axis 1, window `floor((size-1)/2)`
 /// channels before and `ceil((size-1)/2)` after, `alpha` divided by `size`,
-/// `Y = X / (bias + (alpha/size) * square_sum)^beta`.
+/// `Y = X / (bias + (alpha/size) * square_sum)^beta`. Each `square_sum` adds its
+/// own window: a difference of running sums would lose channels much smaller than
+/// one before the window.
 pub fn lrn(
     x: ArrayViewD<'_, f32>,
     size: usize,
@@ -350,19 +352,18 @@ pub fn lrn(
     }
     let before = (size - 1) / 2;
     let after = size / 2;
-    let mut pref = vec![0.0f64; c + 1];
+    let mut squares = vec![0.0f64; c];
     let a_over_size = alpha / size as f32;
     for ni in 0..n {
         for pos in 0..s {
-            pref[0] = 0.0;
-            for ci in 0..c {
+            for (ci, sq) in squares.iter_mut().enumerate() {
                 let v = f64::from(xs[(ni * c + ci) * s + pos]);
-                pref[ci + 1] = pref[ci] + v * v;
+                *sq = v * v;
             }
             for ci in 0..c {
                 let lo = ci.saturating_sub(before);
                 let hi = (ci + after + 1).min(c);
-                let sum32 = (pref[hi] - pref[lo]) as f32;
+                let sum32 = squares[lo..hi].iter().sum::<f64>() as f32;
                 let idx = (ni * c + ci) * s + pos;
                 let denom = (bias + a_over_size * sum32).powf(beta);
                 out[idx] = xs[idx] / denom;
@@ -466,7 +467,7 @@ mod tests {
     }
 
     #[test]
-    fn mvn_has_no_epsilon_and_matches_plain_per_element_formula() {
+    fn mvn_matches_the_onnx_text_and_is_zero_without_variance() {
         let x = array![[[[1.0, 2.0, 3.0, 4.0]]]].into_dyn();
         let y = mean_variance_normalization(x.view(), &[0, 2, 3]).unwrap();
         let m = 2.5f32;
@@ -476,10 +477,11 @@ mod tests {
         }
         let const_x = array![[[[7.0, 7.0]]]].into_dyn();
         let cy = mean_variance_normalization(const_x.view(), &[0, 2, 3]).unwrap();
-        assert!(
-            cy.iter().all(|v| v.is_nan()),
-            "ORT gives NaN on zero variance: {cy:?}"
-        );
+        assert_eq!(cy.iter().copied().collect::<Vec<_>>(), [0.0, 0.0]);
+        // Only missing variance is defined away: a NaN in the input stays one.
+        let nan_x = array![[[[7.0, f32::NAN]]]].into_dyn();
+        let ny = mean_variance_normalization(nan_x.view(), &[0, 2, 3]).unwrap();
+        assert!(ny.iter().all(|v| v.is_nan()), "{ny:?}");
         assert!(mean_variance_normalization(x.view(), &[]).is_err());
     }
 
@@ -509,5 +511,52 @@ mod tests {
             }
         }
         assert!(lrn(x.view(), 0, 0.0001, 0.75, 1.0).is_err());
+    }
+
+    #[test]
+    fn lrn_window_sum_survives_a_much_larger_channel_outside_the_window() {
+        let x = array![[[1e10f32], [1.0], [1.0]]].into_dyn();
+        // Size 1: each channel sees only itself, so the last two are 1 / (1 + 1).
+        let y = lrn(x.view(), 1, 1.0, 1.0, 1.0).unwrap();
+        close(y[[0, 1, 0]], 0.5);
+        close(y[[0, 2, 0]], 0.5);
+        // Size 3: the middle window does hold the large channel, the last does not.
+        let y = lrn(x.view(), 3, 3.0, 1.0, 1.0).unwrap();
+        assert!(y[[0, 1, 0]] < 1e-19, "{y:?}");
+        close(y[[0, 2, 0]], 1.0 / 3.0);
+        // A window wider than the tensor covers every channel.
+        let small = array![[[1.0f32], [2.0], [3.0]]].into_dyn();
+        let y = lrn(small.view(), 99, 99.0, 1.0, 1.0).unwrap();
+        close(y[[0, 0, 0]], 1.0 / 15.0);
+        close(y[[0, 2, 0]], 3.0 / 15.0);
+    }
+
+    #[test]
+    fn rms_keeps_a_square_that_overflows_f32() {
+        // 1e20 squared is no f32; rounded once at the end, the row is still 1, 1.
+        for v in [1e18f32, 1e20, -3e38] {
+            let x = array![v, v].into_dyn();
+            for sc in [array![1.0f32].into_dyn(), array![1.0f32, 1.0].into_dyn()] {
+                let y = rms_normalization(x.view(), sc.view(), -1, 1e-5).unwrap();
+                assert_eq!(y.iter().copied().collect::<Vec<_>>(), [v.signum(); 2]);
+            }
+        }
+        // A scale brings a large quotient back into range before the rounding.
+        let x = array![1e-30f32, 0.0].into_dyn();
+        let sc = array![1e20f32, 1.0].into_dyn();
+        let y = rms_normalization(x.view(), sc.view(), -1, 1e-20).unwrap();
+        close(y[[0]], 1.0);
+    }
+
+    #[test]
+    fn group_norm_rounds_only_the_result() {
+        let x = array![[[-1.0f32, 1.0]]].into_dyn();
+        let (sc, b) = (array![1e8f32].into_dyn(), array![-1e8f32].into_dyn());
+        // 1e8 / sqrt(1 + 1e-8) - 1e8 is -0.5 to eight digits.
+        for per_channel in [false, true] {
+            let y =
+                group_normalization(x.view(), sc.view(), b.view(), 1, 1e-8, per_channel).unwrap();
+            close(y[[0, 0, 1]], -0.5);
+        }
     }
 }
