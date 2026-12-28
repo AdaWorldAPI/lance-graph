@@ -58,6 +58,7 @@ pub struct LoopCheckpoint {
     pub instrument: SubsystemSnapshots,
     pub predictor: NextResponsePredictor,
     pub bow_correction: f64,
+    pub prev_band_energy: [f64; N_BANDS],
     pub block_idx: usize,
     pub context_id: u64,
     pub history_count: usize,
@@ -93,6 +94,8 @@ pub struct ClosedLoop {
     pub history_count: usize,
     pub context_id: u64,
     pub block_idx: usize,
+    pub prev_band_energy: [f64; N_BANDS],
+    pub bow_correction: f64,
     pub seed: u64,
 }
 
@@ -104,15 +107,18 @@ impl ClosedLoop {
             history_count: 0,
             context_id: 0,
             block_idx: 0,
+            prev_band_energy: [0.0; N_BANDS],
+            bow_correction: 0.0,
             seed,
         }
     }
 
-    pub fn checkpoint(&self, inst: &Instrument, bow_correction: f64) -> LoopCheckpoint {
+    pub fn checkpoint(&self, inst: &Instrument) -> LoopCheckpoint {
         LoopCheckpoint {
             instrument: inst.snapshot_subsystems(),
             predictor: self.predictor.snapshot(),
-            bow_correction,
+            bow_correction: self.bow_correction,
+            prev_band_energy: self.prev_band_energy,
             block_idx: self.block_idx,
             context_id: self.context_id,
             history_count: self.history_count,
@@ -120,14 +126,15 @@ impl ClosedLoop {
         }
     }
 
-    pub fn restore_checkpoint(&mut self, inst: &mut Instrument, cp: &LoopCheckpoint) -> f64 {
+    pub fn restore_checkpoint(&mut self, inst: &mut Instrument, cp: &LoopCheckpoint) {
         inst.restore_subsystems(&cp.instrument);
         self.predictor.restore(&cp.predictor);
         self.block_idx = cp.block_idx;
         self.context_id = cp.context_id;
         self.history_count = cp.history_count;
         self.history = cp.history;
-        cp.bow_correction
+        self.bow_correction = cp.bow_correction;
+        self.prev_band_energy = cp.prev_band_energy;
     }
 
     /// Replay log integrity: recompute sensory error from stored predicted/observed pairs.
@@ -135,8 +142,8 @@ impl ClosedLoop {
         sensory_error(&rec.predicted, &rec.observed)
     }
 
-    /// Runs a sequence of blocks. When `warm_up_open_loop` is true, runs without feedback first.
-    /// Returns per-block sensory errors and quality distances plus summary metrics.
+    /// Runs blocks continuing from this loop's persistent continuation state (previous
+    /// band energy, bow correction, global block index). Checkpoints capture that same state.
     pub fn run(
         &mut self,
         inst: &mut Instrument,
@@ -151,9 +158,7 @@ impl ClosedLoop {
         let learning_rate = params.learning_rate;
         let target_bands = params.target_bands;
         let mut pcm_scratch = vec![0.0; block_samples];
-        let mut prev_band_energy = [0.0; N_BANDS];
         let mut records = Vec::with_capacity(n_blocks);
-        let mut bow_correction = 0.0;
         let mut sum_err = 0.0;
         let mut sum_q = 0.0;
         let mut sum_rms = 0.0;
@@ -161,23 +166,25 @@ impl ClosedLoop {
         let mut sum_onset = 0.0;
         let mut onset_cnt = 0usize;
 
-        for b in 0..n_blocks {
-            if mode == LoopMode::ResetMemory && b % 8 == 0 {
+        for _ in 0..n_blocks {
+            let global_step = self.block_idx;
+            if mode == LoopMode::ResetMemory && global_step.is_multiple_of(8) {
                 self.predictor.reset();
             }
             // Motor command at block start t: bow speed, pressure, contact point, plus bounded correction.
             let correction = match mode {
                 LoopMode::OpenLoop => 0.0,
-                _ => bow_correction,
+                _ => self.bow_correction,
             };
             let applied_bow = (base_cmd.bow_speed * (1.0 + correction)).max(0.0);
-            let phrase = 1.0 + 0.12 * (0.37 * (b as f64 + self.context_id as f64 * 3.0)).sin();
+            let phrase =
+                1.0 + 0.12 * (0.37 * (global_step as f64 + self.context_id as f64 * 3.0)).sin();
             let motor = [
                 applied_bow * phrase,
                 base_cmd.pressure_scale,
                 inst.rosin.params.contact_point,
             ];
-            let band_env_input = prev_band_energy;
+            let band_env_input = self.prev_band_energy;
             let predicted = self.predictor.predict(&band_env_input, &motor);
 
             let start_sample = inst.clock_sample;
@@ -187,14 +194,14 @@ impl ClosedLoop {
             };
             let summary = inst.process_dsp_block(
                 &block_cmd,
-                b * block_samples,
+                global_step * block_samples,
                 block_samples,
                 path,
                 &mut pcm_scratch,
             );
             let end_sample = inst.clock_sample;
 
-            prev_band_energy = summary.band_energy_mean;
+            self.prev_band_energy = summary.band_energy_mean;
             let err = sensory_error(&predicted, &summary.band_energy_mean);
             let proxy = quality_proxy(&summary);
             let qdist = l2(&proxy, &intended_quality);
@@ -225,7 +232,7 @@ impl ClosedLoop {
                 LoopMode::OpenLoop => {}
                 LoopMode::Frozen => {
                     // Weights frozen, but bounded motor correction toward target profile still runs.
-                    bow_correction =
+                    self.bow_correction =
                         motor_correction_for_target(&self.predictor, &rec.predicted, &target_bands);
                 }
                 LoopMode::TrueFeedback | LoopMode::ResetMemory => {
@@ -234,7 +241,7 @@ impl ClosedLoop {
                     let features = NextResponsePredictor::features(&band_env_input, &motor);
                     self.predictor
                         .online_update(&features, &residual, learning_rate, 0.05);
-                    bow_correction =
+                    self.bow_correction =
                         motor_correction_for_target(&self.predictor, &rec.predicted, &target_bands);
                 }
                 LoopMode::ShuffledFeedback => {
@@ -248,7 +255,7 @@ impl ClosedLoop {
                         let features = NextResponsePredictor::features(&band_env_input, &motor);
                         self.predictor
                             .online_update(&features, &residual, learning_rate, 0.05);
-                        bow_correction = motor_correction_for_target(
+                        self.bow_correction = motor_correction_for_target(
                             &self.predictor,
                             &rec.predicted,
                             &target_bands,
@@ -257,7 +264,7 @@ impl ClosedLoop {
                 }
                 LoopMode::SilentMemory => {
                     // Memory advances (history written) but carries zero effective residual.
-                    bow_correction = 0.0;
+                    self.bow_correction = 0.0;
                 }
             }
 
