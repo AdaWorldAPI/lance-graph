@@ -1352,6 +1352,9 @@ const BIND_VARIANTS: &[&str] = &[
     "lstm_full",
     "lstm_skip",
     "matmul",
+    // Unregistered custom-domain node keeps the `unrouted` branch exercised
+    // now that the LSTM signature matches lstm_full/lstm_skip.
+    "neg_domain",
     "rope",
     "shape_fold",
     "shape_i64",
@@ -1445,11 +1448,11 @@ fn fields_label_shared_algebra_addresses() {
     let reg = registry();
     // 76 hand-written fields (59, 13 for the PaddleOCR line recognizer,
     // `Gemm`, `MatMul`, `Pow` of version 10, `Einsum` of version 11), the generated ones (plan §0.10)
-    // and the 147 of version 12, the 120 carrier fields of version 13, 6 normalizations of version 14, and 13 quantized fields of version 15.
-    assert_eq!(reg.regs.len(), 368);
+    // and the 147 of version 12, the 120 carrier fields of version 13, 6 normalizations of version 14, and 13 quantized fields of version 15, 13 fields of version 16, 6 signal fields of version 17 and 2 attention fields of version 18 and 3 recurrent fields of version 19.
+    assert_eq!(reg.regs.len(), 392);
     assert_eq!(
         tract_harvest_probe::registry::hand_written().regs.len(),
-        362
+        386
     );
     assert!(reg.methods.len() < reg.regs.len(), "{}", reg.methods.len());
     for r in &reg.regs {
