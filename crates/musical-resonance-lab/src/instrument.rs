@@ -4,7 +4,7 @@
 use crate::body::{BodyState, ResonantBody};
 use crate::observer::{AuditoryObserver, ObserverFrame, ObserverPathLabel, ObserverState};
 use crate::room::{PathKind, PathProvenance, RoomPath, RoomState};
-use crate::rosin::{RosinContact, RosinParams, RosinState};
+use crate::rosin::{ContactSolver, FrictionModel, RosinContact, RosinParams, RosinState};
 use crate::string::{BowedString, StringParams, StringState};
 
 #[derive(Clone, Copy, Debug)]
@@ -46,14 +46,44 @@ pub struct Instrument {
     pub observer: AuditoryObserver,
     pub clock_sample: u64,
     pub sample_rate: f64,
+    pub solver: ContactSolver,
+    pub friction_model: FrictionModel,
+    pub last_bow_point_speed: f64,
 }
 
 impl Instrument {
+    /// Default public candidate instrument: implicit static-bound contact solver
+    /// and shape-changing friction hypothesis (memoryless and scalar-gain models
+    /// remain selectable controls via `with_contact_config`).
     pub fn new(sample_rate: f64) -> Self {
+        Self::with_contact_config(
+            sample_rate,
+            ContactSolver::ImplicitFrictionBound,
+            FrictionModel::ShapeChanging,
+        )
+    }
+
+    /// Exact `74dd6b1` mechanics configuration (explicit sign switch, scalar gain).
+    pub fn legacy(sample_rate: f64) -> Self {
+        Self::with_contact_config(
+            sample_rate,
+            ContactSolver::ExplicitSignSwitch,
+            FrictionModel::LegacyScalarGain,
+        )
+    }
+
+    pub fn with_contact_config(
+        sample_rate: f64,
+        solver: ContactSolver,
+        friction_model: FrictionModel,
+    ) -> Self {
+        let rosin = RosinContact::new(RosinParams::default());
+        let beta = rosin.params.contact_point;
         Self {
-            rosin: RosinContact::new(RosinParams::default()),
+            rosin,
             string: BowedString::new(StringParams {
                 sample_rate,
+                contact_point: beta,
                 ..StringParams::default()
             }),
             body: ResonantBody::new(sample_rate),
@@ -61,7 +91,15 @@ impl Instrument {
             observer: AuditoryObserver::new(sample_rate),
             clock_sample: 0,
             sample_rate,
+            solver,
+            friction_model,
+            last_bow_point_speed: 0.0,
         }
+    }
+
+    pub fn set_contact_point(&mut self, beta: f64) {
+        self.rosin.params.contact_point = beta;
+        self.string.set_contact_point(beta);
     }
 
     pub fn snapshot_subsystems(&self) -> SubsystemSnapshots {
@@ -133,13 +171,41 @@ impl Instrument {
         pressure_scale: f64,
         path: PathKind,
     ) -> (f64, f64) {
-        let friction = self.rosin.step(
-            bow_speed_cmd,
-            self.string.state.bow_point_velocity,
-            pressure_scale,
-            1.0 / self.sample_rate,
-        );
-        let bridge = self.string.step(friction, bow_speed_cmd);
+        let dt = 1.0 / self.sample_rate;
+        let (friction, bridge) = match self.solver {
+            ContactSolver::ExplicitSignSwitch => {
+                let f = self.rosin.step(
+                    bow_speed_cmd,
+                    self.string.state.bow_point_velocity,
+                    pressure_scale,
+                    dt,
+                );
+                let b = self.string.step(f, bow_speed_cmd);
+                self.last_bow_point_speed = self.string.state.bow_point_velocity;
+                (f, b)
+            }
+            ContactSolver::ImplicitFrictionBound => {
+                if self.string.params.contact_point.to_bits()
+                    != self.rosin.params.contact_point.to_bits()
+                {
+                    self.string
+                        .set_contact_point(self.rosin.params.contact_point);
+                }
+                let plan = self.string.prepare_implicit(dt);
+                let y_total = plan.y_modal_contact + self.string.params.residual_admittance;
+                let out = self.rosin.solve_implicit(
+                    bow_speed_cmd,
+                    plan.v_free_contact,
+                    y_total,
+                    pressure_scale,
+                    dt,
+                    self.friction_model,
+                );
+                let b = self.string.finish_implicit(&plan, out.friction_force);
+                self.last_bow_point_speed = bow_speed_cmd - out.slip_velocity;
+                (out.friction_force, b)
+            }
+        };
         let body_out = self.body.step(bridge);
         let (pcm, _prov) = self.room.observe(body_out, path);
         (pcm, friction)
@@ -208,6 +274,8 @@ use crate::observer::N_BANDS;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BlockSummary {
     pub band_energy_mean: [f64; N_BANDS],
+    pub adapted_band_energy_mean: [f64; N_BANDS],
+    pub valid_mask: u32,
     pub band_envelope_mean: [f64; N_BANDS],
     pub rms: f64,
     pub first_strong_onset_offset: i64,
@@ -229,6 +297,8 @@ impl Instrument {
             PathKind::MicrophoneRoom => ObserverPathLabel::MicrophoneRoom,
         };
         let mut band_e = [0.0; N_BANDS];
+        let mut adapt_e = [0.0; N_BANDS];
+        let mut valid_mask = 0u32;
         let mut env_e = [0.0; N_BANDS];
         let mut sq = 0.0;
 
@@ -246,8 +316,10 @@ impl Instrument {
             let f = self.observer.step(pcm, self.clock_sample, label);
             for b in 0..N_BANDS {
                 band_e[b] += f.band_energy[b];
+                adapt_e[b] += f.adapted_band_energy[b];
                 env_e[b] += f.envelope[b];
             }
+            valid_mask |= f.valid_mask;
             self.clock_sample += 1;
         }
         let mut peak = 0.0_f64;
@@ -266,10 +338,13 @@ impl Instrument {
         let inv = if count > 0 { 1.0 / count as f64 } else { 0.0 };
         for b in 0..N_BANDS {
             band_e[b] *= inv;
+            adapt_e[b] *= inv;
             env_e[b] *= inv;
         }
         BlockSummary {
             band_energy_mean: band_e,
+            adapted_band_energy_mean: adapt_e,
+            valid_mask,
             band_envelope_mean: env_e,
             rms: (sq * inv).sqrt(),
             first_strong_onset_offset: first_onset,
