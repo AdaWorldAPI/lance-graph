@@ -598,7 +598,7 @@ fn main() {
         target_bands,
     };
     cl_rb.run(&mut inst_rb, &rb_params);
-    let cp = cl_rb.checkpoint(&inst_rb, 0.0);
+    let cp = cl_rb.checkpoint(&inst_rb);
     let run_segment = |inst: &mut Instrument, cl: &mut ClosedLoop| -> (String, f64) {
         let p = LoopParams {
             n_blocks: 30,
@@ -613,8 +613,9 @@ fn main() {
     };
     let (hash1, rev1) = run_segment(&mut inst_rb, &mut cl_rb);
     let saved_corr = cl_rb.block_idx;
-    let restored_corr = cl_rb.restore_checkpoint(&mut inst_rb, &cp);
-    assert!(saved_corr > 0 && restored_corr == 0.0);
+    cl_rb.restore_checkpoint(&mut inst_rb, &cp);
+    assert_eq!(cl_rb.block_idx, cp.block_idx);
+    assert!(saved_corr > 0);
     let (hash2, rev2) = run_segment(&mut inst_rb, &mut cl_rb);
     let rollback_identical = hash1 == hash2 && rev1 == rev2;
 
