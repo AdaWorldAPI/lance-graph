@@ -91,3 +91,99 @@ pub fn meaning_at_historical_frame(
     frames.issued(frame)?;
     Ok(codes.key(frame, space, code)?.clone())
 }
+
+#[cfg(test)]
+mod unit_tests {
+    use super::*;
+    use lance_graph_dt64::dr::FrameRevisions;
+
+    fn store() -> FrameStore {
+        FrameStore::new(FrameRevisions {
+            source: 1,
+            relation_map: 2,
+            coordinates: 3,
+        })
+    }
+
+    #[test]
+    fn check_with_guards_accepts_matching_focus_and_scope() {
+        let fs = store();
+        let f = fs.seal();
+        let w = ValidityWitness {
+            frames: &fs,
+            frame: &f,
+            code_frame: &f,
+        };
+        assert_eq!(
+            w.check_with_guards(
+                Focus { revision: 5 },
+                Scope { id: 9 },
+                (Focus { revision: 5 }, Scope { id: 9 })
+            ),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn check_with_guards_refuses_changed_focus() {
+        let fs = store();
+        let f = fs.seal();
+        let w = ValidityWitness {
+            frames: &fs,
+            frame: &f,
+            code_frame: &f,
+        };
+        assert_eq!(
+            w.check_with_guards(
+                Focus { revision: 5 },
+                Scope { id: 9 },
+                (Focus { revision: 6 }, Scope { id: 9 })
+            ),
+            Err(ValidityRefusal::Guard(GuardRefusal::FocusChanged))
+        );
+    }
+
+    #[test]
+    fn check_with_guards_refuses_changed_scope() {
+        let fs = store();
+        let f = fs.seal();
+        let w = ValidityWitness {
+            frames: &fs,
+            frame: &f,
+            code_frame: &f,
+        };
+        assert_eq!(
+            w.check_with_guards(
+                Focus { revision: 5 },
+                Scope { id: 9 },
+                (Focus { revision: 5 }, Scope { id: 10 })
+            ),
+            Err(ValidityRefusal::Guard(GuardRefusal::ScopeChanged))
+        );
+    }
+
+    #[test]
+    fn check_with_guards_refuses_stale_code_frame_even_when_data_frame_current() {
+        let mut fs = store();
+        let old = fs.seal();
+        fs.advance(FrameRevisions {
+            source: 2,
+            relation_map: 2,
+            coordinates: 3,
+        });
+        let current = fs.seal();
+        let w = ValidityWitness {
+            frames: &fs,
+            frame: &current,
+            code_frame: &old,
+        };
+        assert_eq!(
+            w.check_with_guards(
+                Focus { revision: 5 },
+                Scope { id: 9 },
+                (Focus { revision: 5 }, Scope { id: 9 })
+            ),
+            Err(ValidityRefusal::Frame(FrameRefusal::SourceChanged))
+        );
+    }
+}

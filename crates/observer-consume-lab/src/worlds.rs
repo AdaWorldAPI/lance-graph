@@ -116,19 +116,21 @@ pub fn admit_worlds(
 ) -> Result<i128, LimbRefusal> {
     let mut max_abs_row = 0i128;
     for q in 0..WORLDS {
-        // Rebuild D_q from unique entries; caller can also pass unmerged to test refusal.
-        for idx in 0..per_world[q].len() {
-            if idx > 0 {
-                let (r0, c0, _) = per_world[q][idx - 1];
-                let (r1, c1, _) = per_world[q][idx];
-                if (r0, c0) == (r1, c1) {
-                    return Err(LimbRefusal::DuplicateUnmergedEdit {
-                        world: q,
-                        row: r1,
-                        col: c1,
-                    });
-                }
-            }
+        // Refuse duplicate source-event coordinate entries anywhere in the edit
+        // list, including NON-ADJACENT duplicates. This is distinct from repeated
+        // ordinal addressing in a borrowed `positions` bag (which folds legally
+        // by occurrence): here two separate delta entries on the same (row, col)
+        // passed unmerged to admit_worlds must either be deliberately combined
+        // via merge_world_edits first or refused as unverified double-application.
+        let mut coord_keys: Vec<(usize, usize)> =
+            per_world[q].iter().map(|&(r, c, _)| (r, c)).collect();
+        coord_keys.sort_unstable();
+        if let Some(pair) = coord_keys.windows(2).find(|w| w[0] == w[1]) {
+            return Err(LimbRefusal::DuplicateUnmergedEdit {
+                world: q,
+                row: pair[0].0,
+                col: pair[0].1,
+            });
         }
         let mut dmat = vec![0i64; n * n];
         for &(r, c, d) in &per_world[q] {
@@ -454,5 +456,75 @@ pub fn relu_threshold(z: i64) -> i64 {
 
 /// Saturating nonlinearity (clip to [0, 120] after shift).
 pub fn saturate(z: i64) -> i64 {
-    (z + 50).clamp(0, 120)
+    z.saturating_add(50).clamp(0, 120)
+}
+
+#[cfg(test)]
+mod unit_tests {
+    use super::*;
+
+    #[test]
+    fn saturate_prevents_overflow_at_i64_extremes_and_clip_boundaries() {
+        assert_eq!(saturate(i64::MIN), 0);
+        assert_eq!(saturate(i64::MAX), 120);
+        assert_eq!(saturate(i64::MIN + 100), 0);
+        assert_eq!(saturate(i64::MAX - 100), 120);
+        assert_eq!(saturate(-51), 0);
+        assert_eq!(saturate(-50), 0);
+        assert_eq!(saturate(-49), 1);
+        assert_eq!(saturate(69), 119);
+        assert_eq!(saturate(70), 120);
+        assert_eq!(saturate(71), 120);
+    }
+
+    #[test]
+    fn relu_threshold_literal_boundaries_are_non_identity() {
+        assert_eq!(relu_threshold(i64::MIN), 0);
+        assert_eq!(relu_threshold(-5), 0);
+        assert_eq!(relu_threshold(29), 0);
+        assert_eq!(relu_threshold(30), 0);
+        assert_eq!(relu_threshold(31), 1);
+        assert_eq!(relu_threshold(45), 15);
+    }
+
+    #[test]
+    fn nonadjacent_duplicate_source_events_refused_unlike_bag_positions() {
+        let base = [0u8; 4];
+        let mut per_world: [Vec<(usize, usize, i32)>; WORLDS] = Default::default();
+        // Non-adjacent duplicate (0,0) separated by (0,1) — CodeRabbit exact case.
+        per_world[0] = vec![(0, 0, 1), (0, 1, 1), (0, 0, -1)];
+        assert_eq!(
+            admit_worlds(&base, 2, &per_world, 4, 1),
+            Err(LimbRefusal::DuplicateUnmergedEdit {
+                world: 0,
+                row: 0,
+                col: 0,
+            })
+        );
+        // Deliberate merge_world_edits consolidation combines the two source events
+        // into one summed coordinate delta (1 + (-1) = 0) and is then admitted.
+        let raw = [
+            Edit {
+                row: 0,
+                col: 0,
+                delta: 1,
+                world_mask: 1,
+            },
+            Edit {
+                row: 0,
+                col: 1,
+                delta: 1,
+                world_mask: 1,
+            },
+            Edit {
+                row: 0,
+                col: 0,
+                delta: -1,
+                world_mask: 1,
+            },
+        ];
+        let merged = merge_world_edits(2, &raw).unwrap();
+        assert_eq!(merged[0], vec![(0, 0, 0), (0, 1, 1)]);
+        assert_eq!(admit_worlds(&base, 2, &merged, 4, 1).unwrap(), 1);
+    }
 }

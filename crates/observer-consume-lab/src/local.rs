@@ -86,3 +86,61 @@ pub fn build_local_table(eval: &dyn Fn(u16) -> i64, support: &[usize]) -> Vec<i6
 pub fn local_lookup(table: &[i64], support: &[usize], w: u16) -> i64 {
     table[compress(w, support)]
 }
+
+#[cfg(test)]
+mod unit_tests {
+    use super::*;
+
+    #[test]
+    fn constant_function_has_empty_support_and_full_scan_comparisons() {
+        let table = [42i64; SUBSETS];
+        let (support, comparisons) = exact_support(&table);
+        assert!(support.is_empty());
+        // Early exit never triggers for constant F: WORLDS * (SUBSETS / 2) checks.
+        assert_eq!(comparisons, (WORLDS * (SUBSETS / 2)) as u64);
+        let (full_support, full_cmp) = exact_support_full_scan(&table);
+        assert!(full_support.is_empty());
+        assert_eq!(full_cmp, 524_288);
+    }
+
+    #[test]
+    fn empty_support_table_and_lookup_round_trip() {
+        let support: Vec<usize> = Vec::new();
+        assert_eq!(compress(0b1010_1010, &support), 0);
+        assert_eq!(expand(0, &support), 0);
+        let table = build_local_table(&|w| i64::from(w) + 7, &support);
+        assert_eq!(table.len(), 1);
+        for w in [0u16, 1, 1234, u16::MAX] {
+            assert_eq!(local_lookup(&table, &support, w), 7);
+        }
+    }
+
+    #[test]
+    fn projection_round_trips_including_bit_15() {
+        for support in [vec![15usize], vec![0usize, 15, 3], vec![15, 0, 7, 1]] {
+            let k = support.len();
+            for local_idx in 0..(1usize << k) {
+                let w = expand(local_idx, &support);
+                assert_eq!(compress(w, &support), local_idx);
+                assert_eq!(
+                    (w >> 15) & 1,
+                    if support.contains(&15)
+                        && (local_idx >> support.iter().position(|&p| p == 15).unwrap()) & 1 != 0
+                    {
+                        1
+                    } else {
+                        0
+                    }
+                );
+            }
+            // Global mask projection: expanding compressed mask restores exactly the bits in support.
+            for w in [0u16, 1, 0x8000, u16::MAX, 0x9245, 0x8001] {
+                let local = compress(w, &support);
+                let projected = expand(local, &support);
+                assert_eq!(compress(projected, &support), local);
+                let expected_mask: u16 = support.iter().fold(0u16, |acc, &p| acc | (1u16 << p));
+                assert_eq!(projected, w & expected_mask);
+            }
+        }
+    }
+}
