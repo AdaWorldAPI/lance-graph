@@ -328,6 +328,15 @@ pub fn attention_f32(
     let mut y_buf = vec![0.0f32; y_tile_len];
     let mut all_masked = vec![false; sq];
     let mut y = vec![0.0f32; out_len];
+    if b == 0 || hq == 0 {
+        // No query head will run: skip the per-head tile scratch entirely,
+        // as the baseline's inner per-head buffers did for an empty batch.
+        return if rank4 {
+            Ok((y, vec![b, hq, sq, dv]))
+        } else {
+            Ok((y, vec![b, sq, hq * dv]))
+        };
+    }
 
     for bb in 0..b {
         for kh in 0..hkv {
@@ -1192,5 +1201,32 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(r_new, r_ref);
+    }
+
+    #[test]
+    fn attention_f32_empty_batch_skips_scratch_and_matches_reference() {
+        for rank4 in [true, false] {
+            let (qsh, ksh, vsh) = if rank4 {
+                (vec![0, 8, 16, 64], vec![0, 1, 16, 64], vec![0, 1, 16, 64])
+            } else {
+                (vec![0, 16, 512], vec![0, 16, 64], vec![0, 16, 64])
+            };
+            let args = (
+                &[][..],
+                qsh.as_slice(),
+                &[][..],
+                ksh.as_slice(),
+                &[][..],
+                vsh.as_slice(),
+            );
+            let (q, qs, k, ks, v, vs) = args;
+            let a =
+                attention_f32(q, qs, k, ks, v, vs, Some(8), Some(1), None, false, None).unwrap();
+            let b = attention_f32_ref(q, qs, k, ks, v, vs, Some(8), Some(1), None, false, None)
+                .unwrap();
+            assert_eq!(a.1, b.1);
+            assert_eq!(a.0, b.0);
+            assert!(a.0.is_empty());
+        }
     }
 }
