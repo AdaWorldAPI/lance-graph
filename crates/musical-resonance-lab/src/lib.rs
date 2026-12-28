@@ -7,6 +7,7 @@
 //! is HYPOTHESIZED; learned residuals are never interpreted as human feeling.
 
 pub mod body;
+pub mod curve;
 pub mod instrument;
 pub mod observer;
 pub mod predict;
@@ -16,3 +17,4 @@ pub mod rosin;
 pub mod sha256;
 pub mod string;
 pub mod wav;
+pub mod worlds;
