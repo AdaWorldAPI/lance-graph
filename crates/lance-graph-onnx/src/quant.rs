@@ -604,6 +604,10 @@ pub fn conv_integer_core(
 }
 
 /// `QLinearMatMul` (scalar scales and zero points, 2-D matrices).
+///
+/// The multiplier and the accumulator are f32, as in ONNX Runtime. While the
+/// product of the input scales is a normal f32, the four roundings stay within
+/// `2^-21` relative, so a code is at most one step from the exact real result.
 #[allow(clippy::too_many_arguments)]
 pub fn qlinear_matmul(
     a: &[i32],
@@ -655,6 +659,10 @@ pub fn qlinear_matmul(
 /// `QLinearConv` requantization from the integer accumulator and optional i32
 /// bias. Bias (at scale `xs * ws`) is added to the integer accumulator BEFORE
 /// multiplying by `(xs * ws) / ys`, then rounded ties-to-even, then `+ y_zp`.
+///
+/// The multiplier and the accumulator are f32, as in ONNX Runtime. While the
+/// product of the input scales is a normal f32, the four roundings stay within
+/// `2^-21` relative, so a code is at most one step from the exact real result.
 #[allow(clippy::too_many_arguments)]
 pub fn qlinear_conv_requant(
     acc: &[i32],
@@ -1105,5 +1113,73 @@ mod tests {
             Codes::U8(arr) => assert_eq!(arr.iter().next().copied(), Some(64)),
             Codes::I8(_) => panic!("expected u8"),
         }
+    }
+
+    /// Codes of one accumulator row, and the same codes computed in f64.
+    fn requant_pair(acc: &[i32], xs: f32, ws: f32, ys: f32) -> (Vec<i32>, Vec<i32>, Vec<f64>) {
+        let got = qlinear_conv_requant(
+            acc,
+            [1, 1, 1, acc.len()],
+            None,
+            xs,
+            &[ws],
+            EightBit::U8,
+            3,
+            ys,
+        )
+        .unwrap();
+        let got = match got {
+            Codes::U8(a) => a.iter().map(|&c| c as i32).collect(),
+            Codes::I8(a) => a.iter().map(|&c| c as i32).collect(),
+        };
+        let real: Vec<f64> = acc
+            .iter()
+            .map(|&v| v as f64 * (xs as f64 * ws as f64) / ys as f64)
+            .collect();
+        let want = real
+            .iter()
+            .map(|r| (r.round_ties_even() + 3.0).clamp(0.0, 255.0) as i32)
+            .collect();
+        (got, want, real)
+    }
+
+    #[test]
+    fn f32_requantization_is_at_most_one_code_from_the_exact_result() {
+        let mut state = 0x9E37_79B9_7F4A_7C15u64;
+        let mut next = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        let mut off_by_one = 0usize;
+        for _ in 0..4000 {
+            let mant = |r: u64| 1.0 + (r >> 41) as f32 / (1u32 << 23) as f32;
+            let (xs, ws) = (mant(next()) * 0.01, mant(next()) * 0.01);
+            // Accumulators next to a rounding tie, where a difference can occur.
+            let ys = xs * ws * 2f32.powi(14 + (next() % 7) as i32) * mant(next());
+            let step = ys as f64 / (xs as f64 * ws as f64);
+            let acc: Vec<i32> = (0..64)
+                .map(|k| ((k as f64 * 4.0 + 0.5) * step) as i32 + (next() % 3) as i32 - 1)
+                .collect();
+            let (got, want, real) = requant_pair(&acc, xs, ws, ys);
+            for ((g, w), r) in got.iter().zip(&want).zip(&real) {
+                assert!((g - w).abs() <= 1, "{g} {w} {r}");
+                if g != w {
+                    off_by_one += 1;
+                    let to_tie = ((r - r.floor()) - 0.5).abs();
+                    assert!(to_tie <= r.abs() * 2f64.powi(-21), "{r}");
+                }
+            }
+        }
+        assert!(off_by_one > 0, "the inputs must reach the difference");
+    }
+
+    #[test]
+    fn a_subnormal_scale_product_is_outside_the_one_code_bound() {
+        // 1.4 * 2^-149 rounds to 2^-149, so the multiplier loses 0.4.
+        let (xs, ws, ys) = (2f32.powi(-75) * 1.4, 2f32.powi(-74), f32::from_bits(1));
+        let (got, want, _) = requant_pair(&[100], xs, ws, ys);
+        assert_eq!((got[0], want[0]), (103, 143));
     }
 }
