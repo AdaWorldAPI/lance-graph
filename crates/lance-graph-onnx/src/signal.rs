@@ -104,38 +104,68 @@ pub fn mel_weight_matrix_f32(
     Ok((out, [rows, cols]))
 }
 
-/// Complex 1-D transform on interleaved `(re, im)` pairs, length `n`. Uses
-/// `ndarray`'s f64 FFT for power-of-two `n` (inverse divides by `n`) and a
-/// direct f64 DFT sum otherwise.
-fn dft_complex(input: &[(f64, f64)], n: usize, inverse: bool) -> Vec<(f64, f64)> {
-    if n.is_power_of_two() {
-        let mut buf = vec![0.0f64; 2 * n];
-        for (i, &(re, im)) in input.iter().take(n).enumerate() {
-            buf[2 * i] = re;
-            buf[2 * i + 1] = im;
+/// Reusable O(n) workspace for 1-D complex transforms. Prepare once and run
+/// any number of transforms without further heap allocation.
+struct DftWorkspace {
+    n: usize,
+    input: Vec<(f64, f64)>,
+    buf: Vec<f64>,
+    out: Vec<(f64, f64)>,
+}
+
+impl DftWorkspace {
+    fn prepare(n: usize) -> Self {
+        Self {
+            n,
+            input: vec![(0.0, 0.0); n],
+            buf: if n.is_power_of_two() {
+                vec![0.0; 2 * n]
+            } else {
+                Vec::new()
+            },
+            out: vec![(0.0, 0.0); n],
         }
-        if inverse {
-            ifft_f64(&mut buf, n);
-        } else {
-            fft_f64(&mut buf, n);
+    }
+
+    /// Fill `input` once from `src`, then run the exact baseline FFT (powers
+    /// of two via `fft_f64`/`ifft_f64`) or direct f64 DFT sum into `self.out`.
+    fn transform_into(
+        &mut self,
+        inverse: bool,
+        mut src: impl FnMut(usize) -> (f64, f64),
+    ) -> &[(f64, f64)] {
+        for (i, slot) in self.input.iter_mut().enumerate() {
+            *slot = src(i);
         }
-        (0..n).map(|i| (buf[2 * i], buf[2 * i + 1])).collect()
-    } else {
-        let sign = if inverse { TAU } else { -TAU };
-        let scale = if inverse { 1.0 / n as f64 } else { 1.0 };
-        let mut out = vec![(0.0f64, 0.0f64); n];
-        for (k, slot) in out.iter_mut().enumerate() {
-            let mut re = 0.0;
-            let mut im = 0.0;
-            for (t, &(ar, ai)) in input.iter().enumerate().take(n) {
-                let th = sign * (k * t) as f64 / n as f64;
-                let (c, s) = (th.cos(), th.sin());
-                re += ar * c - ai * s;
-                im += ar * s + ai * c;
+        if self.n.is_power_of_two() {
+            for i in 0..self.n {
+                self.buf[2 * i] = self.input[i].0;
+                self.buf[2 * i + 1] = self.input[i].1;
             }
-            *slot = (re * scale, im * scale);
+            if inverse {
+                ifft_f64(&mut self.buf, self.n);
+            } else {
+                fft_f64(&mut self.buf, self.n);
+            }
+            for i in 0..self.n {
+                self.out[i] = (self.buf[2 * i], self.buf[2 * i + 1]);
+            }
+        } else {
+            let sign = if inverse { TAU } else { -TAU };
+            let scale = if inverse { 1.0 / self.n as f64 } else { 1.0 };
+            for k in 0..self.n {
+                let mut re = 0.0;
+                let mut im = 0.0;
+                for (t, &(ar, ai)) in self.input.iter().enumerate().take(self.n) {
+                    let th = sign * (k * t) as f64 / self.n as f64;
+                    let (c, s) = (th.cos(), th.sin());
+                    re += ar * c - ai * s;
+                    im += ar * s + ai * c;
+                }
+                self.out[k] = (re * scale, im * scale);
+            }
         }
-        out
+        &self.out[..self.n]
     }
 }
 
@@ -204,7 +234,14 @@ pub fn dft_f32(
     let lane_dims: Vec<usize> = (0..rank).filter(|&d| d != ax && d != rank - 1).collect();
     let lane_shape: Vec<usize> = lane_dims.iter().map(|&d| x_dims[d]).collect();
     let n_lanes: usize = lane_shape.iter().product::<usize>();
+    if n_lanes == 0 {
+        // Empty batch / outer dimension: no transform lanes will run, so do
+        // not reserve the reusable DFT workspace or lane buffer for nothing.
+        return Ok((out, oshape));
+    }
 
+    let mut ws = DftWorkspace::prepare(n);
+    let mut lane_buf = vec![(0.0f64, 0.0f64); n];
     for li in 0..n_lanes {
         let mut in_base = 0usize;
         let mut out_base = 0usize;
@@ -222,8 +259,11 @@ pub fn dft_f32(
             in_base += coord * istr[d];
             out_base += coord * ostr[d];
         }
-        let mut lane = vec![(0.0f64, 0.0f64); n];
+        let lane = &mut lane_buf[..];
         if !inverse || !onesided {
+            for slot in lane.iter_mut() {
+                *slot = (0.0, 0.0);
+            }
             for (t, slot) in lane.iter_mut().enumerate().take(n.min(in_n)) {
                 let p = in_base + t * istr[ax];
                 let re = f64::from(x[p]);
@@ -234,7 +274,7 @@ pub fn dft_f32(
                 };
                 *slot = (re, im);
             }
-            let res = dft_complex(&lane, n, inverse);
+            let res = ws.transform_into(inverse, |i| lane[i]);
             for (k, pair) in res.iter().enumerate().take(out_ax_len) {
                 let o = out_base + k * ostr[ax];
                 out[o] = pair.0 as f32;
@@ -257,7 +297,9 @@ pub fn dft_f32(
                 let src = n - k;
                 lane[k] = (lane[src].0, -lane[src].1);
             }
-            let sig = dft_complex(&lane, n, true);
+            // Copy Hermitian-completed spectrum into the workspace via a
+            // producer over lane (lane is filled before transform).
+            let sig = ws.transform_into(true, |i| lane[i]);
             for (t, pair) in sig.iter().enumerate().take(out_ax_len) {
                 let o = out_base + t * ostr[ax];
                 out[o] = pair.0 as f32;
@@ -294,38 +336,140 @@ pub fn stft_f32(
             what: "STFT frame_length vs signal length",
         });
     }
-    let win: Vec<f32> = match window {
-        Some(w) if w.len() == flen => w.to_vec(),
-        Some(w) => {
+    if let Some(w) = window {
+        if w.len() != flen {
             return Err(Refusal::Length {
                 what: "STFT window length vs frame_length",
                 expected: flen,
                 got: w.len(),
-            })
+            });
         }
-        None => vec![1.0; flen],
-    };
+    }
     let n_frames = 1 + (t - flen) / hop;
-    // Intermediate real signal tensor [B, n_frames, frame_length, 1]: axis 2 is
-    // frame time and last axis 1 is the real-only complex component.
-    let mut frames = vec![0.0f32; b * n_frames * flen];
+    let bins = if onesided { flen / 2 + 1 } else { flen };
+    // Ordinal addressing: frame (b, f) is only the coordinate offset
+    // batch*T + f*hop into the resident signal; no [B, N, F] frames tensor
+    // and no ones vector for the default rectangular window are allocated.
+    let out_elems = b
+        .checked_mul(n_frames)
+        .and_then(|v| v.checked_mul(bins))
+        .and_then(|v| v.checked_mul(2))
+        .ok_or(Refusal::Window {
+            extent: flen,
+            padded: t,
+            what: "STFT output dimension overflow",
+        })?;
+    let mut out = vec![0.0f32; out_elems];
+    let mut ws = DftWorkspace::prepare(flen);
     for batch in 0..b {
         for f in 0..n_frames {
-            for i in 0..flen {
-                let src = (batch * t) + f * hop + i;
-                frames[((batch * n_frames + f) * flen) + i] = signal[src] * win[i];
+            let src_base = batch * t + f * hop;
+            // f32 source * f32 window -> f32 product -> widen to f64 once.
+            let res = ws.transform_into(false, |i| {
+                let sample = signal[src_base + i];
+                let prod_f32 = match window {
+                    Some(w) => sample * w[i],
+                    None => sample,
+                };
+                (f64::from(prod_f32), 0.0)
+            });
+            let frame_out = ((batch * n_frames + f) * bins) * 2;
+            for (k, pair) in res.iter().enumerate().take(bins) {
+                let o = frame_out + 2 * k;
+                out[o] = pair.0 as f32;
+                out[o + 1] = pair.1 as f32;
             }
         }
     }
-    let (vals, od) = dft_f32(&frames, &[b, n_frames, flen, 1], 2, None, false, onesided)?;
-    let bins = if onesided { flen / 2 + 1 } else { flen };
-    debug_assert_eq!(od, vec![b, n_frames, bins, 2]);
-    Ok((vals, od))
+    Ok((out, vec![b, n_frames, bins, 2]))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn stft_baseline_ref(
+        signal: &[f32],
+        s_dims: [usize; 3],
+        hop: usize,
+        window: Option<&[f32]>,
+        frame_length: Option<usize>,
+        onesided: bool,
+    ) -> Result<(Vec<f32>, Vec<usize>), Refusal> {
+        let [b, t, one] = s_dims;
+        if one != 1 || signal.len() != b * t || t == 0 || b == 0 {
+            return Err(Refusal::InnerDimension { lhs: one, rhs: 1 });
+        }
+        let flen = frame_length
+            .or_else(|| window.map(<[f32]>::len))
+            .unwrap_or(t);
+        if hop == 0 || flen == 0 || flen > t {
+            return Err(Refusal::Window {
+                extent: flen,
+                padded: t,
+                what: "STFT frame_length vs signal length",
+            });
+        }
+        let win: Vec<f32> = match window {
+            Some(w) if w.len() == flen => w.to_vec(),
+            Some(w) => {
+                return Err(Refusal::Length {
+                    what: "STFT window length vs frame_length",
+                    expected: flen,
+                    got: w.len(),
+                })
+            }
+            None => vec![1.0; flen],
+        };
+        let n_frames = 1 + (t - flen) / hop;
+        let mut frames = vec![0.0f32; b * n_frames * flen];
+        for batch in 0..b {
+            for f in 0..n_frames {
+                for i in 0..flen {
+                    frames[((batch * n_frames + f) * flen) + i] =
+                        signal[batch * t + f * hop + i] * win[i];
+                }
+            }
+        }
+        // Independent baseline DFT per frame using the exact original f64 arithmetic.
+        let bins = if onesided { flen / 2 + 1 } else { flen };
+        let mut out = vec![0.0f32; b * n_frames * bins * 2];
+        for m in 0..b * n_frames {
+            let mut lane = vec![(0.0f64, 0.0f64); flen];
+            for (i, slot) in lane.iter_mut().enumerate() {
+                *slot = (f64::from(frames[m * flen + i]), 0.0);
+            }
+            let res: Vec<(f64, f64)> = if flen.is_power_of_two() {
+                let mut buf = vec![0.0f64; 2 * flen];
+                for i in 0..flen {
+                    buf[2 * i] = lane[i].0;
+                    buf[2 * i + 1] = lane[i].1;
+                }
+                fft_f64(&mut buf, flen);
+                (0..flen).map(|i| (buf[2 * i], buf[2 * i + 1])).collect()
+            } else {
+                let sign = -TAU;
+                let mut outc = vec![(0.0f64, 0.0f64); flen];
+                for (k, slot) in outc.iter_mut().enumerate() {
+                    let (mut re, mut im) = (0.0, 0.0);
+                    for (t, &(ar, ai)) in lane.iter().take(flen).enumerate() {
+                        let th = sign * (k * t) as f64 / flen as f64;
+                        let (c, s) = (th.cos(), th.sin());
+                        re += ar * c - ai * s;
+                        im += ar * s + ai * c;
+                    }
+                    *slot = (re, im);
+                }
+                outc
+            };
+            for (k, pair) in res.iter().enumerate().take(bins) {
+                let o = (m * bins + k) * 2;
+                out[o] = pair.0 as f32;
+                out[o + 1] = pair.1 as f32;
+            }
+        }
+        Ok((out, vec![b, n_frames, bins, 2]))
+    }
 
     #[test]
     fn windows_periodic_denominators_and_hamming_legacy_coefficients() {
@@ -476,5 +620,100 @@ mod tests {
         let (uout, ushape) = dft_f32(&[1.0f32; 8], &[8, 1], 0, None, false, false).unwrap();
         assert_eq!(ushape, vec![8, 2]);
         assert_eq!(uout.len(), 16);
+    }
+
+    #[test]
+    fn stft_ordinal_matches_baseline_bitwise_matrix() {
+        let mut seed = 123456789u64;
+        let mut next = || {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (((seed >> 33) as f32) / 2147483648.0) * 2.0 - 1.0
+        };
+        for (t, flen, hop) in [
+            (16usize, 4usize, 1usize),
+            (17, 4, 3),
+            (32, 16, 4),
+            (40, 16, 32),
+            (29, 7, 3),
+            (35, 15, 8),
+            (20, 20, 7),
+            (31, 31, 5),
+        ] {
+            for b in [1usize, 3] {
+                let sig: Vec<f32> = (0..b * t).map(|_| next()).collect();
+                let wvec: Vec<f32> = (0..flen).map(|i| ((i * 7) as f32 * 0.13).sin()).collect();
+                for win in [None, Some(wvec.as_slice())] {
+                    for onesided in [true, false] {
+                        let (got, gd) =
+                            stft_f32(&sig, [b, t, 1], hop, win, Some(flen), onesided).unwrap();
+                        let (exp, ed) =
+                            stft_baseline_ref(&sig, [b, t, 1], hop, win, Some(flen), onesided)
+                                .unwrap();
+                        assert_eq!(gd, ed);
+                        assert_eq!(got.len(), exp.len());
+                        for (i, (a, c)) in got.iter().zip(exp.iter()).enumerate() {
+                            assert_eq!(
+                                a.to_bits(),
+                                c.to_bits(),
+                                "t={t} flen={flen} hop={hop} i={i}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        // Default frame_length = window length, and default = T when both absent.
+        let sig: Vec<f32> = (0..19).map(|i| i as f32 * 0.25 - 2.0).collect();
+        let w: Vec<f32> = (0..6).map(|i| i as f32 + 0.5).collect();
+        for (fl, win) in [(None, Some(w.as_slice())), (None, None)] {
+            let (got, gd) = stft_f32(&sig, [1, 19, 1], 3, win, fl, true).unwrap();
+            let (exp, ed) = stft_baseline_ref(&sig, [1, 19, 1], 3, win, fl, true).unwrap();
+            assert_eq!(gd, ed);
+            assert!(got
+                .iter()
+                .zip(exp.iter())
+                .all(|(a, b)| a.to_bits() == b.to_bits()));
+        }
+    }
+
+    #[test]
+    fn stft_occurrence_multiplicity_and_refusals_preserved() {
+        // Overlapping windows repeat source samples by coordinate, never deduplicated.
+        let sig = [1.0f32, 2.0, 3.0, 4.0, 5.0, 6.0];
+        let (y, d) = stft_f32(&sig, [1, 6, 1], 1, None, Some(3), false).unwrap();
+        assert_eq!(d, vec![1, 4, 3, 2]);
+        // DC bin of frames starting at 0,1,2,3: 6, 9, 12, 15 -> four distinct frame occurrences.
+        let dc: Vec<f32> = (0..4).map(|f| y[(f * 3) * 2]).collect();
+        assert_eq!(dc, vec![6.0, 9.0, 12.0, 15.0]);
+
+        let sig2 = vec![0.0f32; 32];
+        let wshort = vec![1.0f32; 3];
+        let cases = [
+            stft_f32(&sig2, [1, 32, 1], 0, None, Some(4), true).unwrap_err(),
+            stft_f32(&sig2, [1, 32, 1], 1, None, Some(33), true).unwrap_err(),
+            stft_f32(&sig2, [1, 32, 1], 1, Some(&wshort), Some(4), true).unwrap_err(),
+            stft_f32(&sig2, [1, 32, 2], 1, None, Some(4), true).unwrap_err(),
+            stft_f32(&sig2[..31], [1, 32, 1], 1, None, Some(4), true).unwrap_err(),
+        ];
+        let refs = [
+            stft_baseline_ref(&sig2, [1, 32, 1], 0, None, Some(4), true).unwrap_err(),
+            stft_baseline_ref(&sig2, [1, 32, 1], 1, None, Some(33), true).unwrap_err(),
+            stft_baseline_ref(&sig2, [1, 32, 1], 1, Some(&wshort), Some(4), true).unwrap_err(),
+            stft_baseline_ref(&sig2, [1, 32, 2], 1, None, Some(4), true).unwrap_err(),
+            stft_baseline_ref(&sig2[..31], [1, 32, 1], 1, None, Some(4), true).unwrap_err(),
+        ];
+        assert_eq!(cases, refs);
+    }
+
+    #[test]
+    fn dft_f32_empty_lanes_return_empty_without_large_workspace() {
+        let (out, shape) = dft_f32(&[], &[0, 1_048_576, 1], 1, None, false, false).unwrap();
+        assert!(out.is_empty());
+        assert_eq!(shape, vec![0, 1_048_576, 2]);
+        let (out2, shape2) = dft_f32(&[], &[3, 0, 2], 0, None, false, false).unwrap();
+        assert!(out2.is_empty());
+        assert_eq!(shape2, vec![3, 0, 2]);
     }
 }
