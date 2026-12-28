@@ -1,0 +1,288 @@
+{
+  "schema": "musical_resonance.crosswalk_meta/1",
+  "label": "DERIVED from EXTERNALLY SUPPLIED public fixtures",
+  "provenance": {
+    "merged_219_git_blob_sha1": "2ebe6454618e1a590e928b53116cb65f4a96c264",
+    "other_dims_git_blob_sha1_reported": "7579623d18e327b24419ea72005b6ee0369ae582",
+    "label": "DERIVED from EXTERNALLY SUPPLIED public fixtures"
+  },
+  "pcs_axes": [
+    "valence",
+    "arousal",
+    "dominance",
+    "warmth",
+    "brightness",
+    "tension",
+    "clarity",
+    "social",
+    "nostalgia",
+    "sacredness",
+    "desire",
+    "grief",
+    "awe",
+    "shame",
+    "hope",
+    "edge",
+    "resolution_hunger"
+  ],
+  "counts": {
+    "merged_states": 219,
+    "other_dim_records": 103,
+    "distinct_sources": 51,
+    "directed_links": 57,
+    "anchors": 12,
+    "unlinked_merged_states": 168
+  },
+  "note": "The 12 anchor IDs live only in OTHER_DIMS (zero ID overlap with the 219 MERGED IDs). Explicit neighbors of MERGED records matched only against those 12 anchor IDs. Calibration songs remain text metadata in the private/external source and are not committed.",
+  "anchors": [
+    {
+      "id": "happy_simple",
+      "calibration_song_count": 3,
+      "harmonic_profile": {
+        "mode_bias": [
+          "ionian",
+          "mixolydian"
+        ],
+        "cadence_bias": [
+          "authentic"
+        ],
+        "rhythm_bias": [
+          "steady",
+          "danceable"
+        ],
+        "melodic_bias": [
+          "stepwise_up",
+          "short_leaps"
+        ]
+      }
+    },
+    {
+      "id": "happy_defiant",
+      "calibration_song_count": 3,
+      "harmonic_profile": {
+        "mode_bias": [
+          "ionian"
+        ],
+        "cadence_bias": [
+          "authentic",
+          "repeated_arrival"
+        ],
+        "rhythm_bias": [
+          "anthemic_lift"
+        ],
+        "melodic_bias": [
+          "ascending_arcs",
+          "octave_reach"
+        ]
+      }
+    },
+    {
+      "id": "joy_survived",
+      "calibration_song_count": 3,
+      "harmonic_profile": {
+        "mode_bias": [
+          "dorian",
+          "aeolian_plus_raised6"
+        ],
+        "cadence_bias": [
+          "softened",
+          "delayed"
+        ],
+        "rhythm_bias": [
+          "processional",
+          "long_breath"
+        ],
+        "melodic_bias": [
+          "arched",
+          "minor6_color"
+        ]
+      }
+    },
+    {
+      "id": "sad_private",
+      "calibration_song_count": 3,
+      "harmonic_profile": {
+        "mode_bias": [
+          "aeolian"
+        ],
+        "cadence_bias": [
+          "avoided",
+          "plagal_soft"
+        ],
+        "rhythm_bias": [
+          "slow",
+          "spacious"
+        ],
+        "melodic_bias": [
+          "descending_steps",
+          "hovering_tones"
+        ]
+      }
+    },
+    {
+      "id": "anger_clean",
+      "calibration_song_count": 3,
+      "harmonic_profile": {
+        "mode_bias": [
+          "aeolian",
+          "mixolydian"
+        ],
+        "cadence_bias": [
+          "hard_stop",
+          "direct"
+        ],
+        "rhythm_bias": [
+          "staccato_motifs"
+        ],
+        "melodic_bias": [
+          "short_cells",
+          "repeated_note"
+        ]
+      }
+    },
+    {
+      "id": "longing_open",
+      "calibration_song_count": 3,
+      "harmonic_profile": {
+        "mode_bias": [
+          "ionian_with_borrowed_iv",
+          "aeolian_with_major_lifts"
+        ],
+        "cadence_bias": [
+          "suspended",
+          "deceptive"
+        ],
+        "rhythm_bias": [
+          "slow_lift"
+        ],
+        "melodic_bias": [
+          "ascending_then_fall",
+          "held_4"
+        ]
+      }
+    },
+    {
+      "id": "transcendent_still",
+      "calibration_song_count": 3,
+      "harmonic_profile": {
+        "mode_bias": [
+          "dorian",
+          "lydian",
+          "modal_static"
+        ],
+        "cadence_bias": [
+          "none"
+        ],
+        "rhythm_bias": [
+          "floating"
+        ],
+        "melodic_bias": [
+          "hover",
+          "narrow_range_then_open"
+        ]
+      }
+    },
+    {
+      "id": "devotion_soft",
+      "calibration_song_count": 3,
+      "harmonic_profile": {
+        "mode_bias": [
+          "ionian",
+          "doowop"
+        ],
+        "cadence_bias": [
+          "plagal",
+          "authentic_soft"
+        ],
+        "rhythm_bias": [
+          "gentle_groove"
+        ],
+        "melodic_bias": [
+          "stepwise",
+          "thirds"
+        ]
+      }
+    },
+    {
+      "id": "danger_sleek",
+      "calibration_song_count": 3,
+      "harmonic_profile": {
+        "mode_bias": [
+          "dorian",
+          "chromatic_jazz"
+        ],
+        "cadence_bias": [
+          "tritone_sub",
+          "half_cadence_tease"
+        ],
+        "rhythm_bias": [
+          "syncopation"
+        ],
+        "melodic_bias": [
+          "chromatic_approach",
+          "tritone_color"
+        ]
+      }
+    },
+    {
+      "id": "nostalgia_glow",
+      "calibration_song_count": 3,
+      "harmonic_profile": {
+        "mode_bias": [
+          "vi_IV_I_V",
+          "ionian_with_borrowing"
+        ],
+        "cadence_bias": [
+          "soft"
+        ],
+        "rhythm_bias": [
+          "midtempo_sway"
+        ],
+        "melodic_bias": [
+          "thirds_sixths",
+          "gentle_fall"
+        ]
+      }
+    },
+    {
+      "id": "triumph_earned",
+      "calibration_song_count": 3,
+      "harmonic_profile": {
+        "mode_bias": [
+          "dorian_to_major_lift",
+          "minor_to_parallel_major"
+        ],
+        "cadence_bias": [
+          "delayed_then_authentic"
+        ],
+        "rhythm_bias": [
+          "anthemic"
+        ],
+        "melodic_bias": [
+          "wide_leaps_then_hold"
+        ]
+      }
+    },
+    {
+      "id": "calm_safe",
+      "calibration_song_count": 3,
+      "harmonic_profile": {
+        "mode_bias": [
+          "ionian",
+          "lydian_soft"
+        ],
+        "cadence_bias": [
+          "plagal"
+        ],
+        "rhythm_bias": [
+          "slow_even"
+        ],
+        "melodic_bias": [
+          "stepwise",
+          "narrow_range"
+        ]
+      }
+    }
+  ],
+  "data_file": "crosswalk.tsv (link rows: source_idx, source_id, anchor_id, label, melodic_motions, harmonic_bias; trailing @-rows give anchor song counts)"
+}

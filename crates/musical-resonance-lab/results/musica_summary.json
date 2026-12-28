@@ -1,0 +1,59 @@
+{
+  "schema": "musical_resonance.evidence/1",
+  "labels": {"crosswalk": "DERIVED from EXTERNALLY SUPPLIED public fixtures", "mechanics": "DERIVED modal surrogate", "rosin_thermal_shear_memory": "HYPOTHESIZED", "dev_learning": "MEASURED on synthetic public development strokes (not blind validation)", "quality_proxy": "DERIVED acoustic correlates, not human feeling"},
+  "crosswalk": {"links": 57, "distinct_sources": 51, "anchors": 12, "joy_survived_incoming": 7, "unlinked_merged_states": 168, "tsv_sha256": "09dd4e02c63c65b847c7bf830f5c9814aabd4ad21fcd3962c9503317c69ee447"},
+  "memory_2x2": {
+    "repeat_identical": true,
+    "target_pcm_sha256_cold": "e1fe91576210a773e532ac2eab6973305f20a63c4a572068e0232e24ede1ad25",
+    "target_pcm_sha256_warm": "fa0b94b5d71bb51b87736cc52adbc7eea92e02d711d70dbb789381c07fd3c3c6",
+    "target_pcm_sha256_identical_across_observer_variants": true,
+    "warm_rosin_temp_before_target": 3.216533,
+    "cold_rosin_temp_before_target": 0.0,
+    "l1_energy_diff_A_warm_minus_cold_observer_reset": 0.001556,
+    "l1_tail_energy_diff_B_cold_ringdown": 0.00000000,
+    "l1_tail_energy_diff_B_warm_ringdown": 0.00000002,
+    "l1_early_50ms_energy_diff_B_cold": 0.000000,
+    "l1_early_50ms_energy_diff_B_warm": 0.000118,
+    "l1_adapt_diff_B_warm": 0.226336,
+    "interaction_l1": 0.000000,
+    "uncontrolled_mechanics_carried_energy": 7.9499,
+    "controlled_mechanics_carried_target_string_energy": 0.8895,
+    "mean_envelope_rel_diff_cold_observer_carried_vs_reset": 0.000000,
+    "mean_envelope_rel_diff_warm_observer_carried_vs_reset": 0.001604
+  },
+  "question_b_byte_identical_target_pcm": {
+    "target_slice_identical_cold_and_warm_mechanics": true,
+    "note": "Target segment PCM bytes identical whenever mechanics are reset to identical state; full-context recordings differ only in precursor context."
+  },
+  "files": { "questionA_rosin_memory_controlled_mechanics": {"rms_A": 0.07207683, "rms_B": 0.04842376, "listen_gain_A": 1.387408, "listen_gain_B": 2.065102, "sha256_pcm_A": "e1fe91576210a773e532ac2eab6973305f20a63c4a572068e0232e24ede1ad25", "sha256_pcm_B": "fa0b94b5d71bb51b87736cc52adbc7eea92e02d711d70dbb789381c07fd3c3c6", "sha256_wav_A_f32": "8c51980868317b80e654341e660d4bb29bdffd142e76a4ab8dbf6b3bfbbc75d1", "sha256_wav_B_f32": "a58054d2fe60e7c1c39a3e7f37c3bf9d54cfd024afb17fca66a0a183ef998211"}, "questionB_cold_vs_warm_context_full": {"rms_A": 0.03223374, "rms_B": 0.13403090, "listen_gain_A": 3.102340, "listen_gain_B": 0.746097, "sha256_pcm_A": "6e5e366e8be92d79a9563b8f9c212a0518b6004a52cc8a8c60638f4a5c856f82", "sha256_pcm_B": "de386c3c812f1508e307b25f61db6dd55b5a4e45fb9d5a022999a55ea0d73122", "sha256_wav_A_f32": "4d81da1930395d05b6436ebdebb223fc3ebfa4c8512efe9a418090ef4a6c1998", "sha256_wav_B_f32": "6c0205c8a917322f3ee795f04abee4c876a7cbbc5fa011b96ba585733b37c03f"}, "traces_sha256": {"qA_cold": "0944fc9e3327b66f6cc27d6969deb34c8dffcbe6b5c80c61a748555485578483", "qA_warm": "385a05f9840d72109b9e739e49537da3a611339cbe109c4036a9094e2b53b079", "qB_carried": "7ce306f48d1d59b880c324ada31b6fa6132c473511d7661c79d7fc8d099df40c", "qB_reset": "385a05f9840d72109b9e739e49537da3a611339cbe109c4036a9094e2b53b079"} },
+  "unavoidable_ambiguity": {
+    "matched_candidate_bow_speed": 0.28960,
+    "matched_candidate_normal_force": 0.78,
+    "reference_bow_speed": 0.32,
+    "reference_normal_force": 0.9,
+    "observer_envelope_rel_diff": 0.066703,
+    "attribution_verdict": "REFUSED: observer band envelopes alone cannot separate normal-force / bow-speed change from prior rosin thermal-shear history"
+  },
+  "learning_loop": {
+    "frozen_observer_q": 10.0,
+    "observer_level_reference": 1.0,
+    "dev_fit_relative_rmse": 0.118922,
+    "open_loop_rms_reference": 0.108509,
+    "open_loop_onset_reference": 4.1100,
+    "rollback_identical": true,
+    "modes": {
+"TrueFeedback": {"mean_sensory_error": 0.000067656, "tail_relative_rmse": 0.105231, "mean_quality_distance": 1.144365, "mean_output_rms": 0.107740, "rms_ratio_vs_open_loop": 0.992909, "mean_bow_correction": -0.026623, "mean_onset_offset": 4.5000},
+"Frozen": {"mean_sensory_error": 0.000115558, "tail_relative_rmse": 0.180899, "mean_quality_distance": 1.146442, "mean_output_rms": 0.106578, "rms_ratio_vs_open_loop": 0.982207, "mean_bow_correction": -0.028555, "mean_onset_offset": 3.2550},
+"OpenLoop": {"mean_sensory_error": 0.000106385, "tail_relative_rmse": 0.177315, "mean_quality_distance": 1.148094, "mean_output_rms": 0.108509, "rms_ratio_vs_open_loop": 1.000000, "mean_bow_correction": 0.000000, "mean_onset_offset": 4.1100},
+"ShuffledFeedback": {"mean_sensory_error": 0.000358359, "tail_relative_rmse": 1.010687, "mean_quality_distance": 1.127687, "mean_output_rms": 0.108962, "rms_ratio_vs_open_loop": 1.004179, "mean_bow_correction": -0.018867, "mean_onset_offset": 4.1550},
+"ResetMemory": {"mean_sensory_error": 0.000306532, "tail_relative_rmse": 0.536723, "mean_quality_distance": 1.153730, "mean_output_rms": 0.107040, "rms_ratio_vs_open_loop": 0.986461, "mean_bow_correction": -0.022092, "mean_onset_offset": 4.0100},
+"SilentMemory": {"mean_sensory_error": 0.000106385, "tail_relative_rmse": 0.177315, "mean_quality_distance": 1.148094, "mean_output_rms": 0.108509, "rms_ratio_vs_open_loop": 1.000000, "mean_bow_correction": 0.000000, "mean_onset_offset": 4.1100}
+    }
+  },
+  "state_and_timing": {
+    "rosin_state_bytes": 32, "string_state_bytes": 408, "body_state_bytes": 112, "room_state_bytes": 32784, "observer_state_bytes": 1288, "all_subsystems_snapshot_bytes": 34632, "predictor_bytes": 9224,
+    "allocations_in_dsp_block": 0,
+    "block_128": {"deadline_ms": 2.666667, "cold_first_us": 28.33, "warm_p50_us": 28.04, "warm_p95_us": 28.16, "warm_p99_us": 33.70, "warm_max_us": 33.70},
+    "block_256": {"deadline_ms": 5.333333, "cold_first_us": 56.99, "warm_p50_us": 56.03, "warm_p95_us": 61.05, "warm_p99_us": 62.58, "warm_max_us": 62.58}
+  }
+}

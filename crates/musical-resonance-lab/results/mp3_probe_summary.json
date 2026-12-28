@@ -1,0 +1,78 @@
+{
+  "label": "MEASURED",
+  "analysis": "offline noncausal STFT on synthetic two-glide fixture",
+  "sample_rate": 48000,
+  "duration_s": 3.0,
+  "signals_sha256_pcm16": {
+    "dry": "483d76f5a1d0baec9f7ee8ec63cae365231a302bbc68a1e5cafcda40ebc68c6d",
+    "resonant": "2e77dc90a14188fcabc089a6cb6fd70d0447104bffeec772d6a741acc6f9f4eb"
+  },
+  "conditions": {
+    "dry_mp3_64k": {
+      "output_spectrum_amplitude_peak_hz": 1365.234375,
+      "output_spectrum_peak_over_band_median": 1.313563889866328,
+      "mp3_sha256": "df7042bbd2095a15740dda84a57de0ec8dc8aeb065656686c4c00dfa4fed1761",
+      "band_amp_peak_hz": 1353.515625,
+      "band_amp_relative_to_median": 1.0216115856292851,
+      "steepest_relative_phase_slope_hz": 1330.078125,
+      "steepest_relative_phase_slope_rad_per_hz": -0.002552108623358544,
+      "median_abs_h_in_band": 0.6280059571081349
+    },
+    "dry_mp3_128k": {
+      "output_spectrum_amplitude_peak_hz": 1365.234375,
+      "output_spectrum_peak_over_band_median": 1.3106562220882094,
+      "mp3_sha256": "65b74981bb1cda458d7f5e9c7cdec9000a9cc98c5becaf79993785b395f3144c",
+      "band_amp_peak_hz": 1376.953125,
+      "band_amp_relative_to_median": 1.007173659790793,
+      "steepest_relative_phase_slope_hz": 1289.0625,
+      "steepest_relative_phase_slope_rad_per_hz": -0.0005990355035714108,
+      "median_abs_h_in_band": 0.6334133116913058
+    },
+    "dry_mp3_192k": {
+      "output_spectrum_amplitude_peak_hz": 1365.234375,
+      "output_spectrum_peak_over_band_median": 1.3115597847774416,
+      "mp3_sha256": "c3a6bf060c29f24dc7ed6d5f91f5dcae78f1363bda44b525126466e8bfad5bb5",
+      "band_amp_peak_hz": 1406.25,
+      "band_amp_relative_to_median": 1.0019990720098007,
+      "steepest_relative_phase_slope_hz": 1324.21875,
+      "steepest_relative_phase_slope_rad_per_hz": -0.0004545131750409285,
+      "median_abs_h_in_band": 0.6479996119318303
+    },
+    "resonant_mp3_64k": {
+      "output_spectrum_amplitude_peak_hz": 1365.234375,
+      "output_spectrum_peak_over_band_median": 2.3694380587593944,
+      "mp3_sha256": "1ea6a2baabd234ed7f2499823205a4556eed8dcc325c1adb33d7f75bbf070fe3",
+      "band_amp_peak_hz": 1382.8125,
+      "band_amp_relative_to_median": 1.0498926944125648,
+      "steepest_relative_phase_slope_hz": 1359.375,
+      "steepest_relative_phase_slope_rad_per_hz": -0.002411550800898247,
+      "median_abs_h_in_band": 0.62762251546297
+    },
+    "resonant_mp3_128k": {
+      "output_spectrum_amplitude_peak_hz": 1365.234375,
+      "output_spectrum_peak_over_band_median": 2.369360469968461,
+      "mp3_sha256": "484e7398d3cd63db94f0001cd51f5801dd83daadaad7520779af47a808139bbe",
+      "band_amp_peak_hz": 1341.796875,
+      "band_amp_relative_to_median": 1.0307162307283877,
+      "steepest_relative_phase_slope_hz": 1312.5,
+      "steepest_relative_phase_slope_rad_per_hz": -0.002044368197691316,
+      "median_abs_h_in_band": 0.6368181312149388
+    },
+    "resonant_mp3_192k": {
+      "output_spectrum_amplitude_peak_hz": 1365.234375,
+      "output_spectrum_peak_over_band_median": 2.377938629679377,
+      "mp3_sha256": "266f14ffb35cbf9c113d1024095074cf93f5aa181c6ba964ee412d00b99c4bba",
+      "band_amp_peak_hz": 1341.796875,
+      "band_amp_relative_to_median": 1.0245992963223196,
+      "steepest_relative_phase_slope_hz": 1312.5,
+      "steepest_relative_phase_slope_rad_per_hz": -0.002070776294073881,
+      "median_abs_h_in_band": 0.6504711064909303
+    }
+  },
+  "dry_pcm_negative_control": {
+    "dry_pcm_vs_dry_pcm_max_abs_difference": 0.0,
+    "dry_transfer_peak_excess_over_median_max": 0.021611585629285113,
+    "no_dry_transfer_peak_above_0p05": true,
+    "note": "Dry PCM vs itself is identically zero difference; dry MP3 transfer H=Y/X stays within ~2.2% of unity. Absolute dry MP3 spectrum still has vibrato-dwell spectral peaks, reported above."
+  }
+}
