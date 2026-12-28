@@ -3,7 +3,7 @@
 
 use lance_graph_dt64::dr::{
     CodeRead, CodeSpaceId, CodeTable, Focus, FrameRefusal, FrameRevisions, FrameStore,
-    GuardRefusal, Scope, ValueKey,
+    GuardRefusal, MapTable, Scope, ValueKey,
 };
 use observer_consume_lab::validity::{meaning_at_historical_frame, ValidityWitness};
 use observer_consume_lab::{ConsumeRefusal, CurrentRead, LaneView, PresenceSemantics};
@@ -243,4 +243,131 @@ fn guards_separate_focus_and_authorization_scope_from_frame_identity() {
         Err(ConsumeRefusal::Guard(GuardRefusal::ScopeChanged))
     );
     assert_eq!(fs.check(&frame), Ok(()));
+}
+
+#[test]
+fn map_table_advance_codes_preserves_positions_but_invalidates_semantic_identity() {
+    // Exact `MapTable::advance_codes` path (not direct CodeTable::advance): bumps
+    // `revisions().source` by 1 while `coordinates` and numeric positions stay put.
+    let mut table = MapTable::new(5, 3);
+    let mut codes = CodeTable::<u32>::new(table.frames());
+    let space = CodeSpaceId {
+        class: 0x0D2A_0002,
+        property: "status".into(),
+    };
+    table
+        .advance_codes(
+            &mut codes,
+            vec![(
+                space.clone(),
+                vec![
+                    (ValueKey("shipped".into()), 10),
+                    (ValueKey("paid".into()), 20),
+                ],
+            )],
+        )
+        .unwrap();
+
+    let f0 = table.seal();
+    let revs0 = table.revisions();
+    let positions = [0u32, 0]; // structural positions over code lane [10, 10]
+    let lane_codes = [10i32, 20, 10];
+    let lane = LaneView {
+        values: &lane_codes,
+        presence: Some(&[0b111]),
+        presence_semantics: PresenceSemantics::EpistemicBit,
+    };
+    assert_eq!(
+        observer_consume_lab::sum_ordinals_direct(
+            &lane,
+            &positions,
+            &CurrentRead {
+                frames: table.frames(),
+                under: &f0,
+            },
+        )
+        .unwrap(),
+        20
+    );
+
+    // Permute code meanings via MapTable::advance_codes.
+    table
+        .advance_codes(
+            &mut codes,
+            vec![(
+                space.clone(),
+                vec![
+                    (ValueKey("shipped".into()), 20),
+                    (ValueKey("paid".into()), 10),
+                ],
+            )],
+        )
+        .unwrap();
+
+    let revs1 = table.revisions();
+    assert_eq!(revs1.source, revs0.source + 1);
+    assert_eq!(revs1.coordinates, revs0.coordinates);
+    assert_eq!(revs1.relation_map, revs0.relation_map);
+    assert_eq!(positions, [0u32, 0]); // structural ordinals untouched
+    assert_eq!(table.frames().check(&f0), Err(FrameRefusal::SourceChanged));
+
+    // Fresh current seal folds the SAME numeric sum 20, yet code 10 means "paid".
+    let f1 = table.seal();
+    assert_eq!(
+        observer_consume_lab::sum_ordinals_direct(
+            &lane,
+            &positions,
+            &CurrentRead {
+                frames: table.frames(),
+                under: &f1,
+            },
+        )
+        .unwrap(),
+        20
+    );
+    assert_eq!(codes.key(&f1, &space, 10).unwrap().0, "paid");
+
+    // Neither a fully stale witness NOR mixed fresh-under / stale-code_frame
+    // (or stale-under / fresh-code_frame) passes current semantic identity.
+    for (data_f, code_f) in [(&f0, &f0), (&f1, &f0), (&f0, &f1)] {
+        let w = ValidityWitness {
+            frames: table.frames(),
+            frame: data_f,
+            code_frame: code_f,
+        };
+        assert!(matches!(
+            w.check(),
+            Err(observer_consume_lab::validity::ValidityRefusal::Frame(
+                FrameRefusal::SourceChanged
+            ))
+        ));
+        assert!(w.meaning_now(&codes, &space, 10).is_err());
+    }
+
+    // Historical code meaning is reachable ONLY by explicit historical replay.
+    assert_eq!(
+        meaning_at_historical_frame(table.frames(), &codes, &f0, &space, 10)
+            .unwrap()
+            .0,
+        "shipped"
+    );
+
+    // Atomic refusal on MapTable::advance_codes: non-bijection leaves BOTH
+    // revisions and current code meaning and frame currency untouched.
+    let err = table
+        .advance_codes(
+            &mut codes,
+            vec![(
+                space.clone(),
+                vec![
+                    (ValueKey("shipped".into()), 10),
+                    (ValueKey("paid".into()), 10), // duplicate code 10
+                ],
+            )],
+        )
+        .unwrap_err();
+    assert_eq!(err, CodeRead::Duplicate);
+    assert_eq!(table.revisions(), revs1);
+    assert_eq!(table.frames().check(&f1), Ok(()));
+    assert_eq!(codes.key(&f1, &space, 10).unwrap().0, "paid");
 }
