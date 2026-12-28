@@ -732,7 +732,7 @@ fn main() {
     "repeat_identical": @REPEAT@,
     "target_pcm_sha256_cold": "@PCM_C@",
     "target_pcm_sha256_warm": "@PCM_W@",
-    "target_pcm_sha256_identical_across_observer_variants": true,
+    "target_pcm_sha256_identical_across_observer_variants": @QB_TID@,
     "qB_trace_pair_target_pcm_identical": @QB_TID@,
     "warm_rosin_temp_before_target": @WARM_T@,
     "cold_rosin_temp_before_target": 0.0,
@@ -753,7 +753,7 @@ fn main() {
     "target_slice_identical_cold_and_warm_mechanics": @QBTID@,
     "note": "Target segment PCM bytes identical whenever mechanics are reset to identical state; full-context recordings differ only in precursor context."
   },
-  "files": { @F1@, @F2@, "traces_sha256": {"qA_cold": "@T1@", "qA_warm": "@T2@", "qB_carried": "@T3@", "qB_reset": "@T4@"}, "warm_trace_target_pcm_hashes_f64": @THASH@ },
+  "files": { "pair_a_level_matched": @F1@, "pair_b_shared_gain_listening": @F2@, "traces_sha256": {"qA_cold": "@T1@", "qA_warm": "@T2@", "qB_carried": "@T3@", "qB_reset": "@T4@"}, "warm_trace_target_pcm_hashes_f64": @THASH@ },
   "unavoidable_ambiguity": {
     "matched_candidate_bow_speed": @AMB_BOW@,
     "matched_candidate_normal_force": 0.78,
