@@ -110,7 +110,11 @@ fn main() {
         .split_whitespace()
         .any(|f| f == "amx_bf16" || f == "amx_tile");
     let has_avx512_bf16 = flags.split_whitespace().any(|f| f == "avx512_bf16");
-    let hw = format!("{model}; avx512_bf16={has_avx512_bf16}; amx={has_amx}; cores_visible=2");
+    let cores_label = match std::thread::available_parallelism() {
+        Ok(n) => format!("cores_visible={}", n.get()),
+        Err(_) => "cores_visible=unknown".to_string(),
+    };
+    let hw = format!("{model}; avx512_bf16={has_avx512_bf16}; amx={has_amx}; {cores_label}");
 
     let mut rows: Vec<Row> = Vec::new();
 
@@ -406,7 +410,10 @@ fn main() {
                 acc += av * bv;
             }
             let got = c_out[r * 16 + col];
-            max_err = max_err.max((got - acc).abs());
+            let err = checked_finite_abs_err(got, acc).unwrap_or_else(|| {
+                panic!("non-finite BF16 GEMM result at ({r}, {col}): got={got}, expected={acc}")
+            });
+            max_err = max_err.max(err);
         }
     }
     assert!(
@@ -421,6 +428,56 @@ fn main() {
         rows.push(Row { json: format!(
             "{{\"capability\":\"amx.int8_limbs_and_tdpbf16ps_native\",\"semantic_carrier_identity\":\"exact_ordinal_plane\",\"physical_availability\":\"unavailable_on_this_cpu\",\"hardware\":\"{}\",\"measured_execution_ns\":null,\"notes\":\"no AMX tile instructions on AMD EPYC sandbox; prior Intel AMX timings from #2524 remain unmeasured here and are NOT hardcoded as gates\"}}",
             esc(&hw)
+        )});
+    }
+
+    // Measured count paths (back the README 0-allocation claim with committed JSON rows):
+    // count_set_at over a borrowed position list and execute_sel(SelFold::CountSet).
+    {
+        use lance_graph_mask_risc::ir::{LaneRef, Planes};
+        use lance_graph_mask_risc::sel::{execute_sel, SelFold};
+        use lance_graph_mask_risc::value::Value;
+        let count_pos: Vec<u32> = perm[..1024].to_vec();
+        let mut count_mask = vec![0u64; words];
+        for (i, w) in count_mask.iter_mut().enumerate() {
+            *w = if i % 2 == 0 { u64::MAX } else { 0 };
+        }
+        let expected_set_hits = count_pos
+            .iter()
+            .filter(|&&p| (count_mask[p as usize / 64] >> (p % 64)) & 1 != 0)
+            .count() as u64;
+        let (cs_ns, cs_al) = bench(|| {
+            let c = ndarray::simd::count_set_at(&count_mask, n_rows, &count_pos).unwrap();
+            std::hint::black_box(c);
+        });
+        assert_eq!(
+            ndarray::simd::count_set_at(&count_mask, n_rows, &count_pos).unwrap() as u64,
+            expected_set_hits
+        );
+        let lanes: [LaneRef<'_>; 0] = [];
+        let masks: [&[u64]; 1] = [&count_mask];
+        let planes = Planes {
+            n_rows,
+            masks: &masks,
+            lanes: &lanes,
+        };
+        let (sel_ns, sel_al) = bench(|| {
+            let v = execute_sel(SelFold::CountSet { plane: 0 }, &planes, &count_pos).unwrap();
+            std::hint::black_box(v);
+        });
+        assert_eq!(
+            execute_sel(SelFold::CountSet { plane: 0 }, &planes, &count_pos),
+            Ok(Value::Count(expected_set_hits as usize))
+        );
+        assert_eq!(cs_al.allocs, 0);
+        assert_eq!(sel_al.allocs, 0);
+        rows.push(Row { json: format!(
+            "{{\"capability\":\"ndarray.count_set_at_ordinals\",\"semantic_carrier_identity\":\"exact_ordinal_plane\",\"physical_availability\":\"available\",\"domain\":\"positions_list_with_mask\",\"position_count\":1024,\"marginal_resident_bytes\":0,\"scratch_capacity_bytes\":0,\"fresh_alloc_calls\":{},\"fresh_alloc_bytes\":{},\"measured_execution_ns\":{}}}",
+            cs_al.allocs, cs_al.bytes, cs_ns
+        )});
+        rows.push(Row { json: format!(
+            "{{\"capability\":\"mask_risc.execute_sel_count_set\",\"semantic_carrier_identity\":\"exact_ordinal_plane\",\"physical_availability\":\"available\",\"domain\":\"positions_list_with_mask\",\"position_count\":1024,\"marginal_resident_bytes\":0,\"scratch_capacity_bytes\":0,\"fresh_alloc_calls\":{},\"fresh_alloc_bytes\":{},\"measured_execution_ns\":{}}}",
+            sel_al.allocs, sel_al.bytes, sel_ns
         )});
     }
 
@@ -507,7 +564,7 @@ fn main() {
     });
 
     let json = format!(
-        "{{\n  \"schema\": \"kimi/observer-consume-capability-evidence-v1\",\n  \"hardware\": \"{}\",\n  \"pinned_lance_graph\": \"f7ee3858deaaebf5d3469ed88ac62f830d009974 (working tree plus additive crate)\",\n  \"pinned_ndarray_resolved\": \"{}\",\n  \"method\": \"median of 31 warm-cache runs; allocation deltas measured via wrapping global allocator around single calls; scratch preallocated outside timed region unless labelled packing cost\",\n  \"capabilities\": [\n{}\n  ],\n  \"worlds16_cost_separation\": {{\"basis_prep_ns\":{},\"basis_prep_alloc_calls\":{},\"combine_all_65536_ns\":{},\"combine_all_alloc_calls\":{},\"exhaustive_scalar_oracle_all_65536_ns\":{},\"requested_observation\": [{}]}},\n  \"local_interaction_cost_separation\": {{\"exhaustive_consumer_eval_all_65536_ns\":{},\"exact_pairwise_dependency_scan_ns\":{},\"scan_alloc_calls\":{},\"local_table_2pow6_build_ns\":{},\"local_table_build_alloc_calls\":{},\"direct_consumer_all_65536_queries_ns\":{},\"local_table_lookup_all_65536_queries_ns\":{},\"note\":\"for one-shot black-box probes the exhaustive dependency certificate costs 65536 F evaluations itself; it pays only amortized over many queries or replaced by structural demand analysis (XLOG Magic Sets / causal restriction) with our certificate as verifier\"}}\n}}\n",
+        "{{\n  \"schema\": \"kimi/observer-consume-capability-evidence-v1\",\n  \"hardware\": \"{}\",\n  \"pinned_lance_graph\": \"f7ee3858deaaebf5d3469ed88ac62f830d009974 (working tree plus additive crate)\",\n  \"pinned_ndarray_resolved\": \"{}\",\n  \"method\": \"median of 31 warm-cache runs EXCEPT explicitly labelled single-run timings: basis_prep_ns, exhaustive_scalar_oracle_all_65536_ns, exhaustive_consumer_eval_all_65536_ns (all carry single_run_*_timing=true and are NOT medians) and already-labelled packing_once_ns; allocation deltas measured via wrapping global allocator around single calls; scratch preallocated outside timed region\",\n  \"capabilities\": [\n{}\n  ],\n  \"worlds16_cost_separation\": {{\"basis_prep_ns\":{},\"single_run_basis_prep_timing\":true,\"basis_prep_alloc_calls\":{},\"combine_all_65536_ns\":{},\"combine_all_alloc_calls\":{},\"exhaustive_scalar_oracle_all_65536_ns\":{},\"single_run_exhaustive_scalar_oracle_timing\":true,\"requested_observation\": [{}]}},\n  \"local_interaction_cost_separation\": {{\"exhaustive_consumer_eval_all_65536_ns\":{},\"single_run_exhaustive_consumer_eval_timing\":true,\"exact_pairwise_dependency_scan_ns\":{},\"scan_alloc_calls\":{},\"local_table_2pow6_build_ns\":{},\"local_table_build_alloc_calls\":{},\"direct_consumer_all_65536_queries_ns\":{},\"local_table_lookup_all_65536_queries_ns\":{},\"note\":\"for one-shot black-box probes the exhaustive dependency certificate costs 65536 F evaluations itself; it pays only amortized over many queries or replaced by structural demand analysis (XLOG Magic Sets / causal restriction) with our certificate as verifier\"}}\n}}\n",
         esc(&hw),
         "a25a1744c6da2e43e3da5b521d8a5c2e56e5031c",
         rows.iter().map(|r| format!("    {}", r.json)).collect::<Vec<_>>().join(",\n"),
@@ -539,5 +596,30 @@ fn make_epistemic_lane<'a>(values: &'a [i32], plane: &'a [u64]) -> LaneView<'a> 
         values,
         presence: Some(plane),
         presence_semantics: PresenceSemantics::EpistemicBit,
+    }
+}
+
+fn checked_finite_abs_err(got: f32, expected: f32) -> Option<f32> {
+    let err = (got - expected).abs();
+    if got.is_finite() && err.is_finite() {
+        Some(err)
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+mod unit_tests {
+    use super::checked_finite_abs_err;
+
+    #[test]
+    fn non_finite_gemm_outputs_are_rejected_not_ignored_by_f32_max() {
+        assert_eq!(checked_finite_abs_err(2.0, 1.5), Some(0.5));
+        assert_eq!(checked_finite_abs_err(f32::NAN, 1.0), None);
+        assert_eq!(checked_finite_abs_err(f32::INFINITY, 1.0), None);
+        assert_eq!(checked_finite_abs_err(f32::NEG_INFINITY, -1.0), None);
+        assert_eq!(checked_finite_abs_err(1.0, f32::NAN), None);
+        // Demonstrate the trap itself: f32::max alone ignores NaN on Rust.
+        assert_eq!(0.0f32.max(f32::NAN), 0.0);
     }
 }

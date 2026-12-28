@@ -1,11 +1,102 @@
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+   Compiling observer-consume-lab v0.1.0 (/tmp/lg/crates/observer-consume-lab)
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.24s
+     Running unittests src/lib.rs (target/release/build/observer-consume-lab/02450df05b5b4083/out/observer_consume_lab-02450df05b5b4083)
+
+running 10 tests
+test local::unit_tests::constant_function_has_empty_support_and_full_scan_comparisons ... ok
+test local::unit_tests::empty_support_table_and_lookup_round_trip ... ok
+test validity::unit_tests::check_with_guards_accepts_matching_focus_and_scope ... ok
+test validity::unit_tests::check_with_guards_refuses_changed_focus ... ok
+test validity::unit_tests::check_with_guards_refuses_changed_scope ... ok
+test validity::unit_tests::check_with_guards_refuses_stale_code_frame_even_when_data_frame_current ... ok
+test worlds::unit_tests::nonadjacent_duplicate_source_events_refused_unlike_bag_positions ... ok
+test worlds::unit_tests::relu_threshold_literal_boundaries_are_non_identity ... ok
+test worlds::unit_tests::saturate_prevents_overflow_at_i64_extremes_and_clip_boundaries ... ok
+test local::unit_tests::projection_round_trips_including_bit_15 ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/evidence.rs (target/release/build/observer-consume-lab/5a0a9e2696c399ce/out/evidence-5a0a9e2696c399ce)
+
+running 1 test
+test unit_tests::non_finite_gemm_outputs_are_rejected_not_ignored_by_f32_max ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/adapter_c.rs (target/release/build/observer-consume-lab/d0b5035e4dfd223a/out/adapter_c-d0b5035e4dfd223a)
+
+running 12 tests
+test a_scalar_oracle_parity_and_dirty_tail_refusals ... ok
+test c1_one_participant_multiple_observers ... ok
+test c2_independent_participants_same_resident_value ... ok
+test c3_identical_presence_different_observer_masks ... ok
+test c4_identical_observer_mask_different_participant_acceptance ... ok
+test c5_equal_totals_different_withdrawal_and_origin ... ok
+test c6_repeated_positions_exo507_exact_fixture_and_bagfold_separation ... ok
+test c7_240_participating_coordinates_8_owners_nonuniform ... ok
+test c8_property_derived_and_implicit_cartesian_plus_cross_side_counterexample ... ok
+test c9_partial_participation_without_source_mutation_via_production_binding ... ok
+test lane_codec_polarity_raw_popcount_miscounts_negative_values ... ok
+test production_binding_refuses_stale_borrow_after_source_accept_and_selection_faults ... ok
+
 test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-F1_EVIDENCE union_support=7 joint_table_entries=128 factorized_entries=24 full_scan_comparisons=524288 scan_ns=356821
+
+     Running tests/local_f.rs (target/release/build/observer-consume-lab/bce48c09f1f26772/out/local_f-bce48c09f1f26772)
+
+running 7 tests
+test f2_overlapping_causal_subsets_pair_and_downstream_h ... ok
+F1_EVIDENCE union_support=7 joint_table_entries=128 factorized_entries=24 full_scan_comparisons=524288 scan_ns=349350
+test f1_independent_local_decisions_keep_unrelated_dimensions_factorized ... ok
+test f3_threshold_saturation_relu_and_observer_invisible_cause ... ok
+test f5_shared_resource_contention_refuses_to_shrink ... ok
 F4_EVIDENCE global_support_k=7 baseline_dep_k=6 frozen_factor_wrong=16384
+test f4_feedback_and_decisions_changing_subsequent_dependencies_plus_frozen_negative_control ... ok
 F7_EVIDENCE global_certificate_comparisons=458759 wrong_under_k0_factor=16384
+test f7_negative_control_baseline_sensitivity_misses_and_interaction_and_magic_sets_note ... ok
+test f6_observer_change_and_intervention_dependent_connectivity_invalidate_stale_subsets ... ok
+
 test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
-test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-WORLDS_E_EVIDENCE prep_ns=15071 combine_all_65536_ns=38460 exhaustive_oracle_65536_checks_ns=71762943 boundary_mismatches=0 per_basis_g_sum_wrong=65536 in_loop_relu_wrong=65536 operator_perturbation_wrong=65519/65519
-test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/validity_b.rs (target/release/build/observer-consume-lab/14bf2310943c32ec/out/validity_b-14bf2310943c32ec)
+
+running 5 tests
+test foreign_owner_reseal_and_structural_generations_are_distinct ... ok
+test code_table_refusals_are_atomic_and_external_dictionary_bypass_is_a_gap ... ok
+test guards_separate_focus_and_authorization_scope_from_frame_identity ... ok
+test map_table_advance_codes_preserves_positions_but_invalidates_semantic_identity ... ok
+test stable_positions_with_changed_code_meaning_and_explicit_historical_replay ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/worlds_e.rs (target/release/build/observer-consume-lab/17d29b32850906f3/out/worlds_e-17d29b32850906f3)
+
+running 5 tests
+test codex_review_carry_limb_growth_and_merge_overflow_regressions ... ok
+test mode1_complete_worlds_exact_limbs_and_refusals ... ok
+test nonlinear_boundary_step_exact_when_columns_hold_complete_worlds ... ok
+NONLINEAR_CONTROL_EVIDENCE id_wrong=0 affine_wrong=0 relu_additive_wrong=62270 sat_additive_wrong=22533 overlapping_shared_cause_wrong=32027
+test nonlinear_superposition_baseline_once_affine_controls_and_nonlinear_witnesses ... ok
+WORLDS_E_EVIDENCE prep_ns=17240 combine_all_65536_ns=41250 exhaustive_oracle_65536_checks_ns=71343785 boundary_mismatches=0 in_loop_relu_wrong=65536 operator_perturbation_wrong=65519/65519
+test mode2_sixteen_basis_causes_sixty_five_thousand_subsets_and_boundaries ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+
+   Doc-tests observer_consume_lab
+
+running 1 test
+error[E0502]: cannot borrow `fs` as mutable because it is also borrowed as immutable
+  --> src/lib.rs:72:1
+   |
+71 | let witness = CurrentRead { frames: &fs, under: &f };
+   |                                     --- immutable borrow occurs here
+72 | fs.advance(FrameRevisions { source: 2, relation_map: 1, coordinates: 1 });
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ mutable borrow occurs here
+73 | let _ = witness.check();
+   |         ------- immutable borrow later used here
+
+error: aborting due to 1 previous error
+
+For more information about this error, try `rustc --explain E0502`.
+test src/lib.rs - CurrentRead (line 65) - compile fail ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s

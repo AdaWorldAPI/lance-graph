@@ -211,7 +211,6 @@ fn mode2_sixteen_basis_causes_sixty_five_thousand_subsets_and_boundaries() {
     let mut mismatches_linear = 0usize;
     let mut mismatches_boundary_relu = 0usize;
     let mut mismatches_boundary_sat = 0usize;
-    let mut per_basis_relu_sum_wrong = 0usize;
     for w in 0..SUBSETS {
         let w16 = w as u16;
         let oracle_z = basis.oracle_world(w16, false, None);
@@ -228,27 +227,12 @@ fn mode2_sixteen_basis_causes_sixty_five_thousand_subsets_and_boundaries() {
         if basis.observe(w16, saturate) != saturate(oracle_z) {
             mismatches_boundary_sat += 1;
         }
-        // Negative control: summing g of each basis response instead of g of sum.
-        let mut sum_g = 0i64;
-        let mut bits = w16;
-        while bits != 0 {
-            let m = bits.trailing_zeros() as usize;
-            sum_g += relu_threshold(basis.responses[m]);
-            bits &= bits - 1;
-        }
-        if sum_g != relu_threshold(oracle_z) {
-            per_basis_relu_sum_wrong += 1;
-        }
     }
     let exhaustive_oracle_and_checks_ns = t2.elapsed().as_nanos();
 
     assert_eq!(mismatches_linear, 0);
     assert_eq!(mismatches_boundary_relu, 0);
     assert_eq!(mismatches_boundary_sat, 0);
-    assert!(
-        per_basis_relu_sum_wrong > 10_000,
-        "per-basis nonlinearity sum must fail broadly"
-    );
 
     // NEGATIVE CONTROL B: IN-LOOP nonlinearity invalidates precomputed linear basis reuse.
     let mut in_loop_mismatches = 0usize;
@@ -324,8 +308,8 @@ fn mode2_sixteen_basis_causes_sixty_five_thousand_subsets_and_boundaries() {
     );
 
     eprintln!(
-        "WORLDS_E_EVIDENCE prep_ns={} combine_all_65536_ns={} exhaustive_oracle_65536_checks_ns={} boundary_mismatches=0 per_basis_g_sum_wrong={} in_loop_relu_wrong={} operator_perturbation_wrong={}/{}",
-        prep_ns, combine_all_ns, exhaustive_oracle_and_checks_ns, per_basis_relu_sum_wrong, in_loop_mismatches, operator_mismatches, multi_cause_checks
+        "WORLDS_E_EVIDENCE prep_ns={} combine_all_65536_ns={} exhaustive_oracle_65536_checks_ns={} boundary_mismatches=0 in_loop_relu_wrong={} operator_perturbation_wrong={}/{}",
+        prep_ns, combine_all_ns, exhaustive_oracle_and_checks_ns, in_loop_mismatches, operator_mismatches, multi_cause_checks
     );
 }
 
@@ -420,4 +404,160 @@ fn codex_review_carry_limb_growth_and_merge_overflow_regressions() {
         },
     ];
     assert_eq!(merge_world_edits(2, &cancel).unwrap()[0], vec![(0, 0, 0)]);
+}
+
+/// Baseline-centered per-cause nonlinear addition:
+///   H(w) = g(b) + sum_{m in w} [ g(b + r_m) - g(b) ].
+/// The shared baseline b is included exactly once; identity and ALL affine maps
+/// g(z) = a*z + c are preserved for every subset size, while genuine nonlinear
+/// responses separate H(w) from g(z(w)) on interacting/overlapping causes.
+fn baseline_centered_additive(
+    g: &dyn Fn(i64) -> i64,
+    baseline: i64,
+    responses: &[i64; WORLDS],
+    w: u16,
+) -> i64 {
+    let mut acc = g(baseline);
+    for (m, &r_m) in responses.iter().enumerate() {
+        if w & (1u16 << m) != 0 {
+            acc += g(baseline + r_m) - g(baseline);
+        }
+    }
+    acc
+}
+
+#[test]
+fn nonlinear_superposition_baseline_once_affine_controls_and_nonlinear_witnesses() {
+    // Near-threshold fixture (nonzero baseline 10, responses spanning both ReLU
+    // threshold 30 and saturation knees -50 / +70). Construct BasisCauses so
+    // oracle_world independently propagates baseline + causes (n=1, A=[1]).
+    let b: i64 = 10;
+    let responses: [i64; WORLDS] = [
+        35, -15, 40, -30, 25, -45, 20, -10, 50, -60, 15, -25, 5, -5, 30, -40,
+    ];
+    let basis = BasisCauses {
+        n: 1,
+        hops: 1,
+        a: vec![1],
+        base_x0: vec![b],
+        impulse: responses.iter().map(|&r| vec![r]).collect(),
+        impulse_hop: vec![0; WORLDS],
+        obs: vec![1],
+        baseline: b,
+        responses,
+    };
+    assert_ne!(basis.baseline, 0);
+
+    let g_id = |z: i64| z;
+    let g_affine = |z: i64| 3 * z - 17; // nontrivial slope AND nonzero offset
+    let mut id_wrong = 0usize;
+    let mut aff_wrong = 0usize;
+    let mut relu_wrong = 0usize;
+    let mut relu_single_wrong = 0usize;
+    let mut relu_multi_wrong = 0usize;
+    let mut sat_wrong = 0usize;
+    let mut sat_single_wrong = 0usize;
+    let mut sat_multi_wrong = 0usize;
+    let mut relu_nonidentity_subsets = 0usize;
+    let mut sat_nonidentity_subsets = 0usize;
+    let mut overlapping_pair_shared_cause_mismatches = 0usize;
+
+    for w in 0..SUBSETS {
+        let w16 = w as u16;
+        let oz = basis.oracle_world(w16, false, None);
+        assert_eq!(oz, basis.combine(w16), "independent oracle vs linear sum");
+
+        if baseline_centered_additive(&g_id, b, &responses, w16) != oz {
+            id_wrong += 1;
+        }
+        if baseline_centered_additive(&g_affine, b, &responses, w16) != g_affine(oz) {
+            aff_wrong += 1;
+        }
+        let hr = baseline_centered_additive(&relu_threshold, b, &responses, w16);
+        let tr = relu_threshold(oz);
+        if hr != tr {
+            relu_wrong += 1;
+            if w16.count_ones() == 1 {
+                relu_single_wrong += 1;
+            }
+            if w16.count_ones() >= 2 {
+                relu_multi_wrong += 1;
+            }
+        }
+        let hs = baseline_centered_additive(&saturate, b, &responses, w16);
+        let ts = saturate(oz);
+        if hs != ts {
+            sat_wrong += 1;
+            if w16.count_ones() == 1 {
+                sat_single_wrong += 1;
+            }
+            if w16.count_ones() >= 2 {
+                sat_multi_wrong += 1;
+            }
+        }
+        if tr != oz {
+            relu_nonidentity_subsets += 1;
+        }
+        if ts != oz {
+            sat_nonidentity_subsets += 1;
+        }
+
+        // Overlapping causes sharing cause 0 (bit 0 set with popcount >= 2):
+        // nonlinear interaction under shared-cause overlap must also fail broadly.
+        if (w16 & 1) != 0 && w16.count_ones() >= 2 && hr != tr {
+            overlapping_pair_shared_cause_mismatches += 1;
+        }
+    }
+
+    // Identity and affine positive controls: ZERO mismatches over all 65,536 worlds,
+    // despite nonzero baseline and overlapping cause combinations.
+    assert_eq!(id_wrong, 0);
+    assert_eq!(aff_wrong, 0);
+
+    // Genuine nonlinear separating witnesses (exact verified counts on this fixture).
+    assert_eq!(relu_wrong, 62_270);
+    assert_eq!(relu_single_wrong, 0);
+    assert_eq!(relu_multi_wrong, 62_270);
+    assert_eq!(sat_wrong, 22_533);
+    assert_eq!(sat_single_wrong, 0);
+    assert_eq!(sat_multi_wrong, 22_533);
+    assert_eq!(relu_nonidentity_subsets, 63_575);
+    assert_eq!(sat_nonidentity_subsets, 65_096);
+    assert!(overlapping_pair_shared_cause_mismatches > 0);
+
+    // Concrete hand-computed separating witness on causes {0, 2} (r0=35, r2=40, b=10):
+    // joint z = 85 -> relu(85)=55; additive H = relu(10)+[relu(45)-relu(10)]+[relu(50)-relu(10)] = 0+15+20 = 35.
+    let w_pair: u16 = (1 << 0) | (1 << 2);
+    assert_eq!(relu_threshold(85), 55);
+    assert_eq!(
+        baseline_centered_additive(&relu_threshold, b, &responses, w_pair),
+        35
+    );
+    assert_eq!(basis.oracle_world(w_pair, false, None), 85);
+
+    // Literal boundary checks independent of production helpers (identity swap fails).
+    for &(z, expected) in &[
+        (i64::MIN, 0i64),
+        (-5, 0),
+        (29, 0),
+        (30, 0),
+        (31, 1),
+        (45, 15),
+    ] {
+        assert_eq!(relu_threshold(z), expected);
+    }
+    for &(z, expected) in &[
+        (i64::MIN, 0i64),
+        (i64::MAX, 120),
+        (-50, 0),
+        (-49, 1),
+        (69, 119),
+        (70, 120),
+    ] {
+        assert_eq!(saturate(z), expected);
+    }
+    eprintln!(
+        "NONLINEAR_CONTROL_EVIDENCE id_wrong={} affine_wrong={} relu_additive_wrong={} sat_additive_wrong={} overlapping_shared_cause_wrong={}",
+        id_wrong, aff_wrong, relu_wrong, sat_wrong, overlapping_pair_shared_cause_mismatches
+    );
 }
