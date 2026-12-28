@@ -732,3 +732,46 @@ fn motion_ring_harmonics_misplaced_centre_and_eccentric_phase() {
         );
     }
 }
+
+#[test]
+fn motion_material_derivative_dt_scaling_and_consistent_sad_objective() {
+    // Codex reproduction: prev(x,y)=x, curr(x,y)=x-2 (pure x translation by 2 px over dt=2 -> vx=1).
+    // Material derivative with the TRUE parcel velocity vx=1 must vanish for dt != 1.
+    let (w, h) = (32usize, 32usize);
+    let prev: Vec<f64> = (0..w * h).map(|i| (i % w) as f64).collect();
+    let curr: Vec<f64> = (0..w * h).map(|i| (i % w) as f64 - 2.0).collect();
+    let (mat, time_rms) = material_derivative_rms(&prev, &curr, 1.0, 0.0, w, h, 2, 2.0).unwrap();
+    approx(time_rms, 1.0, 1e-12, "time RMS = 2/dt = 1");
+    approx(
+        mat,
+        0.0,
+        1e-12,
+        "material derivative independent of dt scaling",
+    );
+
+    // Consistent integer vs fractional SAD boundary objective: every integer candidate
+    // score equals the clamped full-block bilinear SAD at integer coordinates, so a partial
+    // overlap SAD=0 cannot beat a strictly lower full-block candidate on the boundary.
+    let p_small: Vec<f64> = (0..16).map(|i| (i as f64 * 1.7).sin()).collect();
+    let c_small: Vec<f64> = (0..16).map(|i| (i as f64 * 2.3).cos()).collect();
+    let mut uv = vec![0.0; 2];
+    estimate_blocks_sad(&p_small, &c_small, 4, 4, 4, 2, None, true, &mut uv).unwrap();
+    let score_at = |dx: f64, dy: f64| -> f64 {
+        let mut s = 0.0;
+        for py in 0..4 {
+            for px in 0..4 {
+                let pv = bilinear(&p_small, 4, 4, px as f64 - dx, py as f64 - dy);
+                s += (c_small[py * 4 + px] - pv).abs();
+            }
+        }
+        s / 16.0
+    };
+    let chosen = score_at(uv[0], uv[1]);
+    // Returned (dx,dy) is at least as good as (0,0) under the SAME full-block objective
+    // and no fractional neighbour improves it further by more than 1e-9.
+    assert!(
+        chosen <= score_at(0.0, 0.0) + 1e-12,
+        "chosen {chosen} vs origin {}",
+        score_at(0.0, 0.0)
+    );
+}

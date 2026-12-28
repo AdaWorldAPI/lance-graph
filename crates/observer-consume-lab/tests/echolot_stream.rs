@@ -445,6 +445,15 @@ fn stream_top_k_pruning_l1_identity_and_exact_structural_exclusion() {
         .flat_map(|&p| vals[2 * p as usize..2 * p as usize + 2].to_vec())
         .collect();
     assert!(max_abs_diff(&out, &reference_effect(&ol, &ov, 2)) < 1e-13);
+
+    // Zero top-K budget with non-empty logits must not underflow `k_eff - 1`;
+    // explicit empty-selection pair (1.0, 1.0) and zeroed weights.
+    let mut keep0 = [0usize; 1];
+    let mut w0 = [7.0f64; 32];
+    let mut ex0 = [0.0f64; 32];
+    let (l1_0, drop_0) = prune_top_k_l1(&logits, 0, &mut keep0, &mut w0, &mut ex0);
+    assert_eq!((l1_0, drop_0), (1.0, 1.0));
+    assert!(w0.iter().all(|&x| x == 0.0));
 }
 
 #[test]
