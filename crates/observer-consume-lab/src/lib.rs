@@ -4,6 +4,7 @@
 //! or caller-owned scratch. Nothing here builds a relation, converts a bag of
 //! positions into a mask, stores reciprocal edges or persists a count.
 
+pub mod echolot;
 pub mod local;
 pub mod validity;
 pub mod worlds;
