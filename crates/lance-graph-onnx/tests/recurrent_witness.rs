@@ -75,7 +75,7 @@ fn recurrent_aux_memory_and_alloc_count_flat_in_s_for_final_demand() {
     let mut report = Vec::new();
     let mut prev_final_aux = None;
     let mut prev_full_aux = None;
-    let mut final_allocs_set = std::collections::BTreeSet::new();
+    let mut prev_final_allocs = None;
     for s in [1usize, 2, 7, 31, 60, 256, 1024] {
         let x = vec![0.1f32; s * b * input];
         // Warm full + final
@@ -180,7 +180,13 @@ fn recurrent_aux_memory_and_alloc_count_flat_in_s_for_final_demand() {
         assert_eq!(y_bytes, s * nd * b * hd * 4);
         drop(full);
         let full_aux = PEAK.load(Ordering::SeqCst) - l0f - (y_bytes + nd * b * hd * 4 * 2); // subtract Y + Y_h + Y_c
-        final_allocs_set.insert(final_allocs);
+        if let Some(pa) = prev_final_allocs {
+            assert_eq!(
+                final_allocs, pa,
+                "final-only alloc count must not grow with S: {final_allocs} vs {pa}"
+            );
+        }
+        prev_final_allocs = Some(final_allocs);
         if let Some(pa) = prev_final_aux {
             assert_eq!(
                 final_aux, pa,
@@ -197,11 +203,6 @@ fn recurrent_aux_memory_and_alloc_count_flat_in_s_for_final_demand() {
         prev_full_aux = Some(full_aux);
         report.push(format!("{{\"S\":{s},\"y_bytes\":{y_bytes},\"final_only_aux_peak_bytes\":{final_aux},\"final_only_alloc_count\":{final_allocs},\"full_aux_peak_excl_outputs_bytes\":{full_aux}}}"));
     }
-    assert_eq!(
-        final_allocs_set.len(),
-        1,
-        "final-only alloc count must not grow with S: {final_allocs_set:?}"
-    );
     if let Ok(path) = std::env::var("REC_WITNESS_JSON") {
         std::fs::write(path, format!("[\n{}\n]\n", report.join(",\n"))).unwrap();
     }
