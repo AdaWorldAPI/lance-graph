@@ -340,12 +340,7 @@ mod tests {
                     &["c", "x64", "y"],
                     vec![],
                 ),
-                node(
-                    "/layers.3/attn/BitShift",
-                    "BitShift",
-                    &["x", "shape"],
-                    vec![],
-                ),
+                node("/layers.3/attn/Scan", "Scan", &["x", "shape"], vec![]),
                 node(
                     "r",
                     "Reshape",
@@ -374,8 +369,7 @@ mod tests {
         .collect();
         let consts: HashSet<&str> = ["shape"].into_iter().collect();
         let tract: BTreeSet<String> = ["Where", "Reshape"].iter().map(|s| s.to_string()).collect();
-        let hints =
-            parse_hints("BitShift\tf32\tndarray::ArrayBase::broadcast\tview\texact\n").unwrap();
+        let hints = parse_hints("Scan\tf32\tndarray::ArrayBase::broadcast\tview\texact\n").unwrap();
         let reg = registry();
         let f = triage(&src, &facts, &consts, &reg, &tract, &hints);
         let got: Vec<(&str, &str, Option<DType>)> = f
@@ -386,7 +380,7 @@ mod tests {
             got,
             vec![
                 ("Where", "dtype", Some(DType::F64)),
-                ("BitShift", "op", Some(DType::F32)),
+                ("Scan", "op", Some(DType::F32)),
                 ("Reshape", "attr", Some(DType::F32)),
             ]
         );
