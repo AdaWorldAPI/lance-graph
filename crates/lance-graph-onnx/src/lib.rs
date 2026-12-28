@@ -133,6 +133,7 @@ pub mod norm;
 pub mod quant;
 pub mod recurrent;
 pub mod resample;
+pub mod scan;
 pub mod select_bits;
 pub mod signal;
 
