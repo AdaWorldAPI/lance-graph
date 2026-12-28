@@ -111,6 +111,7 @@ def main():
     assert float(np.max(np.abs(wet_q))) <= 0.5 + 1e-9
 
     report = {
+        "transfer_vs_flatness_note": "transfer_gain_median_abs_h (~0.95-0.97) measures overall level transfer of MP3 relative to reference (below unity: codec lowers level); spectral_flatness_* measures spread of |H| around its own band median and is NOT closeness to unity gain. Earlier conflation is separated here.",
         "label": "MEASURED",
         "shared_headroom_gain": shared_gain,
         "peak_before_headroom_gain": pre_peak,
@@ -157,7 +158,16 @@ def main():
                     "steepest_relative_phase_slope_hz": float(fb[peak_slope_idx]),
                     "steepest_relative_phase_slope_rad_per_hz": float(slope[peak_slope_idx]),
                     "median_abs_h_in_band": med_amp,
+                    "transfer_gain_median_abs_h": med_amp,
+                    "spectral_flatness_max_rel_dev_around_median": float(np.max(np.abs(ab / med_amp - 1.0))),
+                    "spectral_flatness_std_around_median": float(np.std(ab / med_amp)),
                 }
+                copy_dir = os.environ.get("MUSICA_MP3_COPY_DIR")
+                if copy_dir:
+                    os.makedirs(copy_dir, exist_ok=True)
+                    mp3_path = os.path.join(tmp, f"c{kbps}.mp3")
+                    import shutil
+                    shutil.copyfile(mp3_path, os.path.join(copy_dir, f"{name}_{kbps}k.mp3"))
                 report["conditions"][f"{name}_mp3_{kbps}k"] = entry
         # Negative control: dry PCM directly against itself (no codec)
         dry_devs = [
