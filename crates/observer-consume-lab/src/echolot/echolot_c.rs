@@ -1,0 +1,344 @@
+//! Lagged complex cross-correlation (`Echolot`) kernels over borrowed signal
+//! slices and caller scratch, with explicit missing-sample, zero-energy and
+//! observation-mode separation.
+
+/// A complex sample (`z = a * exp(i*phi)`).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct ComplexSample {
+    pub re: f64,
+    pub im: f64,
+}
+
+impl ComplexSample {
+    #[must_use]
+    pub fn from_polar(a: f64, phi: f64) -> Self {
+        Self {
+            re: a * phi.cos(),
+            im: a * phi.sin(),
+        }
+    }
+
+    #[must_use]
+    pub fn conj_mul(self, other: Self) -> (f64, f64) {
+        // conj(x) * y = (xr*yr + xi*yi, xr*yi - xi*yr)
+        (
+            self.re * other.re + self.im * other.im,
+            self.re * other.im - self.im * other.re,
+        )
+    }
+
+    #[must_use]
+    pub fn norm_sq(self) -> f64 {
+        self.re * self.re + self.im * self.im
+    }
+}
+
+/// Four observation modes that must never be conflated. Only active emitted
+/// round-trip probes license the `distance = velocity * delay / 2` formula.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EchoMode {
+    PassiveAmbient,
+    KnownExternalExcitation,
+    ActiveProbeRoundTrip,
+    CounterfactualComputation,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EchoRefusal {
+    LengthMismatch,
+    NonFiniteSample { index: usize },
+    OutputLengthTooShort { needed: usize, got: usize },
+    NonPositiveMinOverlap,
+    RoundTripRequiresActiveProbe,
+    InvalidVelocityOrDelay,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LagCoherence {
+    pub tau: i32,
+    pub mag: f64,
+    pub phase_rad: f64,
+    pub overlap: usize,
+    pub valid: bool,
+}
+
+impl Default for LagCoherence {
+    fn default() -> Self {
+        Self {
+            tau: 0,
+            mag: 0.0,
+            phase_rad: 0.0,
+            overlap: 0,
+            valid: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CoherenceSummary {
+    pub best_tau: i32,
+    pub best_mag: f64,
+    pub rel_phase: f64,
+    /// Coherence magnitude at best lag `tau*` minus magnitude at mirror lag
+    /// `-tau*` (`0` when `tau* == 0`). Contrast with max-over-all-positive vs
+    /// max-over-all-negative lags, which picks up unrelated side-lobes.
+    pub directional_asymmetry: f64,
+    pub unexplained_energy: f64,
+    /// Ratio of best magnitude to the strongest competing peak outside
+    /// `guard_samples` of the best lag (1.0 = pure periodic ambiguity).
+    pub peak_to_competitor_ratio: f64,
+    pub competitor_tau: i32,
+    /// Absolute difference in best lag estimated on first vs second half
+    /// of the overlapping time window (window stability measure).
+    pub half_window_lag_diff: f64,
+    pub zero_energy_lags: usize,
+    pub insufficient_overlap_lags: usize,
+}
+
+#[inline]
+fn present_at(present: &[bool], idx: isize, n: usize) -> Option<usize> {
+    if idx < 0 || idx >= n as isize {
+        return None;
+    }
+    let u = idx as usize;
+    if present[u] {
+        Some(u)
+    } else {
+        None
+    }
+}
+
+fn coherence_at(
+    x: &[ComplexSample],
+    y: &[ComplexSample],
+    present: &[bool],
+    tau: i32,
+) -> (f64, f64, f64, usize) {
+    let n = x.len() as isize;
+    let mut s_re = 0.0;
+    let mut s_im = 0.0;
+    let mut ex = 0.0;
+    let mut ey = 0.0;
+    let mut overlap = 0usize;
+    for t in 0..n {
+        if let (Some(i0), Some(i1)) = (
+            present_at(present, t, n as usize),
+            present_at(present, t + tau as isize, n as usize),
+        ) {
+            let xs = x[i0];
+            let ys = y[i1];
+            let (cr, ci) = xs.conj_mul(ys);
+            s_re += cr;
+            s_im += ci;
+            ex += xs.norm_sq();
+            ey += ys.norm_sq();
+            overlap += 1;
+        }
+    }
+    if overlap == 0 || ex == 0.0 || ey == 0.0 {
+        return (0.0, 0.0, 0.0, overlap);
+    }
+    let denom = (ex * ey).sqrt();
+    (
+        s_re / denom,
+        s_im / denom,
+        (s_re * s_re + s_im * s_im).sqrt() / denom,
+        overlap,
+    )
+}
+
+fn best_lag_in_range(
+    x: &[ComplexSample],
+    y: &[ComplexSample],
+    present: &[bool],
+    lags: &[i32],
+    min_overlap: usize,
+) -> (i32, f64) {
+    let mut best_tau = lags.first().copied().unwrap_or(0);
+    let mut best_mag = -1.0f64;
+    for &tau in lags {
+        let (_, _, mag, overlap) = coherence_at(x, y, present, tau);
+        if overlap >= min_overlap && mag > best_mag {
+            best_mag = mag;
+            best_tau = tau;
+        }
+    }
+    if best_mag < 0.0 {
+        (0, 0.0)
+    } else {
+        (best_tau, best_mag)
+    }
+}
+
+/// Compute `C_ij(tau)` for each requested lag into caller-owned `out`.
+///
+/// Overlapping pairs require BOTH endpoints present (`present[t]` and
+/// `present[t + tau]`). Cauchy-Schwarz over the shared overlap guarantees
+/// `mag <= 1`. Zero-energy or insufficient-overlap lags are marked
+/// `valid = false` with `mag = 0` (never NaN and never treated as evidence of
+/// independence). Pure phase coherence at a peak is correlation only.
+pub fn lagged_coherence(
+    x: &[ComplexSample],
+    y: &[ComplexSample],
+    present: &[bool],
+    lags: &[i32],
+    min_overlap: usize,
+    guard_samples: i32,
+    out: &mut [LagCoherence],
+) -> Result<CoherenceSummary, EchoRefusal> {
+    if x.len() != y.len() || x.len() != present.len() {
+        return Err(EchoRefusal::LengthMismatch);
+    }
+    if out.len() < lags.len() {
+        return Err(EchoRefusal::OutputLengthTooShort {
+            needed: lags.len(),
+            got: out.len(),
+        });
+    }
+    if min_overlap == 0 {
+        return Err(EchoRefusal::NonPositiveMinOverlap);
+    }
+    for (i, &p) in present.iter().enumerate() {
+        if p && (!x[i].re.is_finite()
+            || !x[i].im.is_finite()
+            || !y[i].re.is_finite()
+            || !y[i].im.is_finite())
+        {
+            return Err(EchoRefusal::NonFiniteSample { index: i });
+        }
+    }
+
+    let mut best_idx: Option<usize> = None;
+    let mut best_mag = -1.0f64;
+    let mut pos_best = 0.0f64;
+    let mut neg_best = 0.0f64;
+    let mut zero_energy_lags = 0usize;
+    let mut insufficient = 0usize;
+
+    for (idx, &tau) in lags.iter().enumerate() {
+        let (cr, ci, mag, overlap) = coherence_at(x, y, present, tau);
+        let valid_overlap = overlap >= min_overlap;
+        // `coherence_at` returns mag = 0 when either overlap energy is zero
+        // OR overlap is zero. Distinguish zero-energy from nonzero-signal
+        // cancellation (anti-phase signals can have nonzero mag at lag 0, but
+        // could cross zero at another lag): check energies directly.
+        let mut both_energized = false;
+        if overlap > 0 {
+            let n = x.len() as isize;
+            let mut ex = 0.0;
+            let mut ey = 0.0;
+            for t in 0..n {
+                if let (Some(a), Some(b)) = (
+                    present_at(present, t, n as usize),
+                    present_at(present, t + tau as isize, n as usize),
+                ) {
+                    ex += x[a].norm_sq();
+                    ey += y[b].norm_sq();
+                }
+            }
+            both_energized = ex > 0.0 && ey > 0.0;
+        }
+        let is_valid = valid_overlap && both_energized;
+        if !valid_overlap {
+            insufficient += 1;
+        } else if !is_valid {
+            zero_energy_lags += 1;
+        }
+        out[idx] = LagCoherence {
+            tau,
+            mag: if is_valid { mag } else { 0.0 },
+            phase_rad: if is_valid { ci.atan2(cr) } else { 0.0 },
+            overlap,
+            valid: is_valid,
+        };
+        if is_valid {
+            if tau > 0 {
+                pos_best = pos_best.max(mag);
+            } else if tau < 0 {
+                neg_best = neg_best.max(mag);
+            }
+            if mag > best_mag {
+                best_mag = mag;
+                best_idx = Some(idx);
+            }
+        }
+    }
+
+    let Some(bi) = best_idx else {
+        return Ok(CoherenceSummary {
+            best_tau: 0,
+            best_mag: 0.0,
+            rel_phase: 0.0,
+            directional_asymmetry: pos_best - neg_best,
+            unexplained_energy: 1.0,
+            peak_to_competitor_ratio: 0.0,
+            competitor_tau: 0,
+            half_window_lag_diff: 0.0,
+            zero_energy_lags,
+            insufficient_overlap_lags: insufficient,
+        });
+    };
+
+    let best_tau = out[bi].tau;
+    let mut comp_mag = 0.0f64;
+    let mut comp_tau = best_tau;
+    for entry in out.iter().take(lags.len()) {
+        if entry.valid && (entry.tau - best_tau).abs() > guard_samples && entry.mag > comp_mag {
+            comp_mag = entry.mag;
+            comp_tau = entry.tau;
+        }
+    }
+    let peak_ratio = if comp_mag > 0.0 {
+        out[bi].mag / comp_mag
+    } else {
+        f64::INFINITY
+    };
+
+    // Window-split stability: compare best lag on each half of the samples.
+    let n = x.len();
+    let half = n / 2;
+    let lag_diff = if half >= min_overlap && n - half >= min_overlap {
+        let (t1, _) =
+            best_lag_in_range(&x[..half], &y[..half], &present[..half], lags, min_overlap);
+        let (t2, _) =
+            best_lag_in_range(&x[half..], &y[half..], &present[half..], lags, min_overlap);
+        (t1 - t2).unsigned_abs() as f64
+    } else {
+        -1.0
+    };
+
+    Ok(CoherenceSummary {
+        best_tau,
+        best_mag: out[bi].mag,
+        rel_phase: out[bi].phase_rad,
+        directional_asymmetry: if best_tau == 0 {
+            0.0
+        } else {
+            let (_, _, mirror_mag, _) = coherence_at(x, y, present, -best_tau);
+            out[bi].mag - mirror_mag
+        },
+        unexplained_energy: (1.0 - out[bi].mag * out[bi].mag).max(0.0),
+        peak_to_competitor_ratio: peak_ratio,
+        competitor_tau: comp_tau,
+        half_window_lag_diff: lag_diff,
+        zero_energy_lags,
+        insufficient_overlap_lags: insufficient,
+    })
+}
+
+/// Compute range ONLY for an active emitted round-trip probe:
+/// `distance = velocity * delay_s / 2`. Passive, externally-driven and
+/// counterfactual modes are explicitly refused.
+pub fn round_trip_distance(
+    mode: EchoMode,
+    velocity: f64,
+    delay_s: f64,
+) -> Result<f64, EchoRefusal> {
+    if mode != EchoMode::ActiveProbeRoundTrip {
+        return Err(EchoRefusal::RoundTripRequiresActiveProbe);
+    }
+    if !velocity.is_finite() || velocity <= 0.0 || !delay_s.is_finite() || delay_s <= 0.0 {
+        return Err(EchoRefusal::InvalidVelocityOrDelay);
+    }
+    Ok(velocity * delay_s / 2.0)
+}
