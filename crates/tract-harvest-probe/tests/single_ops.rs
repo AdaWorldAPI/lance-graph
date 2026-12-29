@@ -231,7 +231,6 @@ fn every_operator_gives_the_same_at_newer_opsets() {
     use tract_onnx::pb::ModelProto;
     let mut bad = vec![];
     let (mut same, mut invalid) = (0, 0);
-    let mut ended = std::collections::BTreeSet::new();
     for case in manifest().iter().filter(|c| c["oracle"] != "refused") {
         let name = case["name"].as_str().unwrap();
         let base = run(&model(case), &case["inputs"]).unwrap();
@@ -243,22 +242,31 @@ fn every_operator_gives_the_same_at_newer_opsets() {
         let old = node.op_type.starts_with("Reduce")
             && node.op_type != "ReduceSum"
             && node.attribute.iter().any(|a| a.name == "axes");
+        let ends = match node.op_type.as_str() {
+            "DFT" => 19,
+            "Scatter" => 10,
+            _ => 28,
+        };
         // The versions at which most operators were registered again.
         for opset in [18, 19, 21, 23, 25, 28].into_iter().filter(|&v| v > made) {
             m.opset_import[0].version = opset;
             match run(&m.encode_to_vec(), &case["inputs"]) {
                 Err(Refusal::Frontend(_)) if old => invalid += 1,
-                Ok(r) if !old && r.field == base.field && same_bits(&r.out, &base.out) => same += 1,
-                Ok(r) => bad.push(format!("{name} at {opset}: field {}", r.field)),
-                Err(Refusal::Opset { .. }) => {
-                    ended.insert(name.split(' ').next().unwrap().to_string());
+                Ok(r)
+                    if opset <= ends
+                        && !old
+                        && r.field == base.field
+                        && same_bits(&r.out, &base.out) =>
+                {
+                    same += 1
                 }
+                Ok(r) => bad.push(format!("{name} at {opset}: field {}", r.field)),
+                Err(Refusal::Opset { .. }) if opset > ends => {}
                 Err(e) => bad.push(format!("{name} at {opset}: {e:?}")),
             }
         }
     }
     assert!(bad.is_empty(), "\n{}", bad.join("\n"));
-    assert_eq!(ended.into_iter().collect::<Vec<_>>(), ["DFT", "Scatter"]);
     assert!(same > 2500 && invalid > 0, "{same} same, {invalid} invalid");
 }
 
