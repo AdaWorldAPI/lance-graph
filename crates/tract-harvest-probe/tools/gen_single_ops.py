@@ -911,8 +911,32 @@ def automatic_padding():
     no("ConvTranspose", [whole(1, 2, 3, 3), whole(2, 1, 2, 2)], 13, tag="SAME_UPPER kernel 2 stride 3 refused", strides=[3, 3], auto_pad="SAME_UPPER")
 
 
+def one_and_three_axes():
+    # Appended last with its own generator, so all earlier cases stay unchanged.
+    # Whole numbers: ONNX Runtime's f32 convolutions round at every step.
+    own = np.random.default_rng(20270102)
+    U8, I8 = np.uint8, np.int8
+    whole = lambda *s: own.integers(-20, 21, s).astype(F)
+    codes = lambda t, *s: own.integers(np.iinfo(t).min, np.iinfo(t).max + 1, s).astype(t)
+    small = lambda *s: own.integers(-20, 21, s).astype(I8)
+    # Extents, kernels, strides, dilations and pads differ on every axis.
+    for name, x, k, s, d, p, up in (
+        ("1-D", [9], [3], [2], [2], [1, 2], [4]),
+        ("3-D", [7, 6, 5], [2, 3, 1], [2, 1, 3], [3, 1, 2], [1, 2, 0, 0, 1, 1], [3, 2, 4]),
+    ):
+        case("Conv", [whole(2, 4, *x), whole(6, 2, *k), whole(6)], 13, consts=(1, 2), tag=name + " group 2", group=2, strides=s, dilations=d, pads=p)
+        case("Conv", [whole(2, 4, *x), whole(3, 4, *k)], 13, consts=(1,), tag=name + " defaults")
+        case("Conv", [whole(1, 4, *x), whole(4, 1, *k)], 13, consts=(1,), tag=name + " depthwise SAME_LOWER", group=4, strides=[2] * len(x), auto_pad="SAME_LOWER")
+        case("ConvInteger", [codes(U8, 2, 4, *x), codes(I8, 6, 2, *k), U8(99), I8(-3)], 13, consts=(2, 3), tag=name + " zero points", group=2, strides=s, dilations=d, pads=p)
+        case("QLinearConv", [codes(U8, 2, 4, *x), F(0.02), U8(120), small(6, 2, *k), F([0.05, 0.1, 0.2, 0.1, 0.05, 0.1]), np.zeros(6, I8), F(0.1), U8(130), own.integers(-500, 500, 6).astype(J)], 13, consts=(1, 2, 3, 4, 5, 6, 7, 8), tag=name + " per channel, bias", group=2, strides=s, dilations=d, pads=p)
+        case("ConvTranspose", [whole(2, 4, *up), whole(4, 3, *k), whole(6)], 13, tag=name + " group 2", group=2, strides=s, dilations=d, pads=p, output_padding=[int(max(q) > 1) for q in zip(s, d)])
+        case("ConvTranspose", [whole(1, 2, *up), whole(2, 3, *[4] * len(x))], 13, tag=name + " SAME_UPPER", strides=[2] * len(x), auto_pad="SAME_UPPER")
+        case("ConvTranspose", [whole(1, 2, *up), whole(2, 3, *[3] * len(x))], 13, tag=name + " output_shape", strides=[2] * len(x), output_shape=[2 * u for u in up])
+    case("Conv", [whole(1, 1, 3, 3, 3, 3), whole(1, 1, 2, 2, 2, 2)], 13, consts=(1,), tag="4-D refused", refused=True)
+
+
 if __name__ == "__main__":
-    for part in (unary, several, reductions, shapes, refusals, carriers, normalizations, quantized, shapes_search, review_fixes, signal, attention, recurrent, recurrent_optional, packed_heads, quantized_edges, batched_matmul, newer_opsets, qlinear_matmul_rows_and_columns, any_axis, automatic_padding):
+    for part in (unary, several, reductions, shapes, refusals, carriers, normalizations, quantized, shapes_search, review_fixes, signal, attention, recurrent, recurrent_optional, packed_heads, quantized_edges, batched_matmul, newer_opsets, qlinear_matmul_rows_and_columns, any_axis, automatic_padding, one_and_three_axes):
         part()
     with open("fixtures/ops/single.json", "w") as f:
         json.dump({"ort": ort.__version__, "onnx": onnx.__version__, "cases": CASES}, f, separators=(",", ":"))

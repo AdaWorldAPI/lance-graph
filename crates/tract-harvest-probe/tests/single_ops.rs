@@ -215,7 +215,8 @@ fn what_is_not_covered_is_refused() {
     // Plus two: QLinearMatMul with parameters of another shape.
     // Plus three: Gather outside the axis (twice) and a mean of no elements.
     // Minus the four with auto_pad, plus two paddings that contradict ONNX or itself.
-    assert_eq!(cases.len(), 92);
+    // Plus one: a convolution over four spatial axes.
+    assert_eq!(cases.len(), 93);
     for case in cases {
         let name = case["name"].as_str().unwrap();
         match run(&model(case), &case["inputs"]) {
@@ -283,4 +284,38 @@ fn same_bits(a: &[(String, Value)], b: &[(String, Value)]) -> bool {
             }
             (x, y) => Some(x) == y,
         })
+}
+
+/// The integer convolutions run without knowing the spatial size in advance.
+#[test]
+fn an_integer_convolution_takes_a_size_known_only_at_run_time() {
+    use prost::Message;
+    use tract_onnx::pb::{tensor_shape_proto::dimension, type_proto, ModelProto};
+    let cases = manifest();
+    for name in [
+        "ConvInteger 1-D zero points",
+        "ConvInteger 3-D zero points",
+        "QLinearConv 1-D per channel, bias",
+        "ConvInteger SAME_UPPER",
+    ] {
+        let case = cases.iter().find(|c| c["name"] == name).unwrap();
+        let base = run(&model(case), &case["inputs"]).unwrap();
+        let mut m = ModelProto::decode(&*model(case)).unwrap();
+        let graph = m.graph.as_mut().unwrap();
+        let input = graph.input[0].r#type.as_mut().unwrap();
+        let Some(type_proto::Value::TensorType(t)) = &mut input.value else {
+            panic!("{name}: no tensor type");
+        };
+        let last = t.shape.as_mut().unwrap().dim.last_mut().unwrap();
+        last.value = Some(dimension::Value::DimParam("L".into()));
+        // Shapes inferred from the fixed size.
+        graph.value_info.clear();
+        let out = graph.output[0].r#type.as_mut().unwrap();
+        if let Some(type_proto::Value::TensorType(t)) = &mut out.value {
+            t.shape = None;
+        }
+        let got =
+            run(&m.encode_to_vec(), &case["inputs"]).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        assert!(same_bits(&got.out, &base.out), "{name}");
+    }
 }

@@ -6,46 +6,73 @@
 use crate::nn::AutoPad;
 use crate::Refusal;
 
+/// `ConvTranspose` attributes, one value per spatial axis.
 #[derive(Debug, Clone)]
 pub struct ConvTransposeSpec {
     pub groups: usize,
     pub auto_pad: AutoPad,
-    pub pads: [usize; 4], // top, left, bottom, right (ignored when output_shape is set)
-    pub strides: [usize; 2],
-    pub dilations: [usize; 2],
-    pub kernel: [usize; 2],
-    pub output_padding: [usize; 2],
-    /// Spatial-only output shape `[OH, OW]` per ONNX spec (batch/channel not included).
-    pub output_shape: Option<[usize; 2]>,
+    /// All starts, then all ends. Ignored when `output_shape` is set.
+    pub pads: Vec<usize>,
+    pub strides: Vec<usize>,
+    pub dilations: Vec<usize>,
+    pub kernel: Vec<usize>,
+    pub output_padding: Vec<usize>,
+    /// Spatial axes only (batch and channel not included).
+    pub output_shape: Option<Vec<usize>>,
 }
 
-/// 2-D NCHW `ConvTranspose`, weights OIHW in `[C, M/group, kH, kW]`, bias `[M]`.
-/// Computed as the scatter adjoint of direct convolution: input `(ni, ci, iy, ix)`
-/// times `W[ci, m_loc, ky, kx]` adds into output `(ni, g*mg + m_loc, iy*sh + ky*dh - pt, ix*sw + kx*dw - pl)`.
+/// `ConvTranspose` with one to three spatial axes: `x [N, C, ..]`, weights
+/// `[C, M/group, ..]`, bias `[M]`. Computed as the scatter adjoint of the direct
+/// convolution: input `(n, c, i)` times `W[c, m, k]` adds into output
+/// `(n, g * mg + m, i * stride + k * dilation - pad)`, per spatial axis.
 pub fn conv_transpose_f32(
     x: &[f32],
-    x_dims: [usize; 4],
+    x_dims: &[usize],
     w: &[f32],
-    w_dims: [usize; 4],
+    w_dims: &[usize],
     bias: Option<&[f32]>,
     spec: &ConvTransposeSpec,
-) -> Result<(Vec<f32>, [usize; 4]), Refusal> {
-    let [n, c, ih, iw] = x_dims;
-    let [wc, mg, kh, kw] = w_dims;
-    if x.len() != n * c * ih * iw || w.len() != wc * mg * kh * kw {
-        return Err(Refusal::Length {
-            what: "ConvTranspose buffer",
-            expected: n * c * ih * iw,
-            got: x.len(),
-        });
+) -> Result<(Vec<f32>, Vec<usize>), Refusal> {
+    let axes = x_dims.len().saturating_sub(2);
+    for (what, expected, got) in [
+        (
+            "ConvTranspose spatial axes, at most 3",
+            axes.clamp(1, 3),
+            axes,
+        ),
+        ("ConvTranspose weight rank", x_dims.len(), w_dims.len()),
+        ("ConvTranspose pads", 2 * axes, spec.pads.len()),
+        ("ConvTranspose strides", axes, spec.strides.len()),
+        ("ConvTranspose dilations", axes, spec.dilations.len()),
+        ("ConvTranspose kernel", axes, spec.kernel.len()),
+        (
+            "ConvTranspose output_padding",
+            axes,
+            spec.output_padding.len(),
+        ),
+        (
+            "ConvTranspose output_shape",
+            axes,
+            spec.output_shape.as_ref().map_or(axes, Vec::len),
+        ),
+        ("ConvTranspose input", x_dims.iter().product(), x.len()),
+        ("ConvTranspose weight", w_dims.iter().product(), w.len()),
+    ] {
+        if expected != got {
+            return Err(Refusal::Length {
+                what,
+                expected,
+                got,
+            });
+        }
     }
+    let (n, c, wc, mg) = (x_dims[0], x_dims[1], w_dims[0], w_dims[1]);
     let m_total = mg * spec.groups;
     if spec.groups == 0
         || c % spec.groups != 0
         || wc != c
         || mg == 0
-        || kh != spec.kernel[0]
-        || kw != spec.kernel[1]
+        || w_dims[2..] != spec.kernel[..]
     {
         return Err(Refusal::Group {
             group: spec.groups,
@@ -63,114 +90,112 @@ pub fn conv_transpose_f32(
             });
         }
     }
-    let (sh, sw) = (spec.strides[0], spec.strides[1]);
-    let (dh, dw) = (spec.dilations[0], spec.dilations[1]);
-    if sh == 0 || sw == 0 || dh == 0 || dw == 0 || kh == 0 || kw == 0 {
-        return Err(Refusal::ZeroParameter(
-            "ConvTranspose stride/dilation/kernel",
-        ));
-    }
-    let eff_h = (dh * (kh - 1) + 1) as i64;
-    let eff_w = (dw * (kw - 1) + 1) as i64;
-    let oph = spec.output_padding[0] as i64;
-    let opw = spec.output_padding[1] as i64;
-    if oph >= sh.max(dh) as i64 || opw >= sw.max(dw) as i64 {
-        return Err(Refusal::ZeroParameter("ConvTranspose output_padding"));
+    // Nothing takes `pads` together with `auto_pad`.
+    if spec.output_shape.is_none()
+        && spec.auto_pad != AutoPad::NotSet
+        && spec.pads.iter().any(|&p| p != 0)
+    {
+        return Err(Refusal::ZeroParameter("ConvTranspose pads with auto_pad"));
     }
 
-    // Without padding.
-    let full = [
-        (sh * ih.saturating_sub(1)) as i64 + oph + eff_h,
-        (sw * iw.saturating_sub(1)) as i64 + opw + eff_w,
-    ];
-    let same = match spec.auto_pad {
-        AutoPad::NotSet => None,
-        // Nothing takes `pads` together with `auto_pad`.
-        _ if spec.output_shape.is_none() && spec.pads != [0; 4] => {
-            return Err(Refusal::ZeroParameter("ConvTranspose pads with auto_pad"))
+    // Axes that are not there have one element, kernel 1 and no padding.
+    let missing = 3 - axes;
+    let (mut input, mut kernel, mut out) = ([1usize; 3], [1usize; 3], [1usize; 3]);
+    let (mut stride, mut dilation, mut start) = ([1usize; 3], [1usize; 3], [0i64; 3]);
+    for a in 0..axes {
+        let (i, k) = (x_dims[2 + a], w_dims[2 + a]);
+        let (s, d, extra) = (spec.strides[a], spec.dilations[a], spec.output_padding[a]);
+        if s == 0 || d == 0 || k == 0 || i == 0 {
+            return Err(Refusal::ZeroParameter(
+                "ConvTranspose input/stride/dilation/kernel",
+            ));
         }
-        AutoPad::Valid => None,
-        AutoPad::SameUpper | AutoPad::SameLower => Some([ih * sh, iw * sw]),
-    };
-    let (oh, ow, pt, pl): (i64, i64, i64, i64) = if let Some(out) = spec.output_shape.or(same) {
-        if out.contains(&0) {
-            return Err(Refusal::ZeroParameter("ConvTranspose output_shape"));
+        if extra >= s.max(d) {
+            return Err(Refusal::ZeroParameter("ConvTranspose output_padding"));
         }
-        let mut start = [0i64; 2];
-        for d in 0..2 {
-            let total = full[d] - out[d] as i64;
+        // Without padding.
+        let full = s * (i - 1) + extra + d * (k - 1) + 1;
+        let same = matches!(spec.auto_pad, AutoPad::SameUpper | AutoPad::SameLower);
+        let wanted = match &spec.output_shape {
+            Some(shape) => Some(shape[a]),
             // A kernel narrower than its stride does not reach `input * stride`.
             // ONNX's text asks for that shape, its shape inference and ONNX
             // Runtime for the smaller one.
-            if total < 0 && spec.output_shape.is_none() {
+            None if same && i * s > full => {
                 return Err(Refusal::Window {
-                    extent: out[d],
-                    padded: full[d] as usize,
+                    extent: i * s,
+                    padded: full,
                     what: "ConvTranspose SAME with a kernel narrower than its stride",
                 });
             }
+            None => same.then_some(i * s),
+        };
+        let (size, begin) = match wanted {
+            Some(0) => return Err(Refusal::ZeroParameter("ConvTranspose output_shape")),
             // An output larger than `full` grows at the end only.
-            start[d] = spec.auto_pad.split(total.max(0) as usize).0 as i64;
-        }
-        (out[0] as i64, out[1] as i64, start[0], start[1])
-    } else {
-        (
-            full[0] - (spec.pads[0] + spec.pads[2]) as i64,
-            full[1] - (spec.pads[1] + spec.pads[3]) as i64,
-            spec.pads[0] as i64,
-            spec.pads[1] as i64,
-        )
-    };
-    if oh <= 0 || ow <= 0 {
-        return Err(Refusal::Window {
-            extent: eff_h.max(eff_w) as usize,
-            padded: oh.max(ow) as usize,
-            what: "ConvTranspose non-positive output extent",
-        });
-    }
-    let (oh, ow) = (oh as usize, ow as usize);
-    let mut out = vec![0.0f32; n * m_total * oh * ow];
-    if let Some(b) = bias {
-        for ni in 0..n {
-            for (mch, &bv) in b.iter().enumerate() {
-                let base = (ni * m_total + mch) * oh * ow;
-                out[base..base + oh * ow].fill(bv);
+            Some(o) => (o, spec.auto_pad.split(full.saturating_sub(o)).0),
+            None => {
+                let (b, e) = (spec.pads[a], spec.pads[a + axes]);
+                (full.saturating_sub(b + e), b)
             }
+        };
+        if size == 0 {
+            return Err(Refusal::Window {
+                extent: full,
+                padded: 0,
+                what: "ConvTranspose non-positive output extent",
+            });
+        }
+        let at = missing + a;
+        (input[at], kernel[at], out[at]) = (i, k, size);
+        (stride[at], dilation[at], start[at]) = (s, d, begin as i64);
+    }
+
+    let (cells, taps) = (
+        out.iter().product::<usize>(),
+        kernel.iter().product::<usize>(),
+    );
+    let mut y = vec![0.0f32; n * m_total * cells];
+    if let Some(b) = bias {
+        for (block, &bv) in y.chunks_exact_mut(cells).zip(b.iter().cycle()) {
+            block.fill(bv);
         }
     }
-    let cg = c / spec.groups;
-    for ni in 0..n {
-        for ci in 0..c {
-            let g = ci / cg;
-            for iy in 0..ih {
-                for ix in 0..iw {
-                    let v = x[((ni * c + ci) * ih + iy) * iw + ix];
-                    if v == 0.0 {
-                        continue;
-                    }
-                    for mloc in 0..mg {
-                        let mch = g * mg + mloc;
-                        for ky in 0..kh {
-                            let oy = (iy * sh + ky * dh) as i64 - pt;
-                            if oy < 0 || oy >= oh as i64 {
-                                continue;
-                            }
-                            for kx in 0..kw {
-                                let ox = (ix * sw + kx * dw) as i64 - pl;
-                                if ox < 0 || ox >= ow as i64 {
-                                    continue;
-                                }
-                                let wv = w[((ci * mg + mloc) * kh + ky) * kw + kx];
-                                out[((ni * m_total + mch) * oh + oy as usize) * ow
-                                    + ox as usize] += v * wv;
-                            }
+    // Where input `i` and kernel element `k` land on axis `a`.
+    let land = |a: usize, i: usize, k: usize| {
+        let o = (i * stride[a] + k * dilation[a]) as i64 - start[a];
+        usize::try_from(o).ok().filter(|&o| o < out[a])
+    };
+    let (points, cg) = (input.iter().product::<usize>(), c / spec.groups);
+    for (at, &v) in x.iter().enumerate() {
+        if v == 0.0 {
+            continue;
+        }
+        let (rest, i2) = (at / input[2], at % input[2]);
+        let (rest, i1) = (rest / input[1], rest % input[1]);
+        let (rest, i0) = (rest / input[0], rest % input[0]);
+        debug_assert_eq!(rest, at / points);
+        let (ni, ci) = (rest / c, rest % c);
+        for m in 0..mg {
+            let block = (ni * m_total + ci / cg * mg + m) * cells;
+            let filter = &w[(ci * mg + m) * taps..][..taps];
+            for k0 in 0..kernel[0] {
+                let Some(o0) = land(0, i0, k0) else { continue };
+                for k1 in 0..kernel[1] {
+                    let Some(o1) = land(1, i1, k1) else { continue };
+                    let row = &filter[(k0 * kernel[1] + k1) * kernel[2]..][..kernel[2]];
+                    let line = block + (o0 * out[1] + o1) * out[2];
+                    for (k2, &wv) in row.iter().enumerate() {
+                        if let Some(o2) = land(2, i2, k2) {
+                            y[line + o2] += v * wv;
                         }
                     }
                 }
             }
         }
     }
-    Ok((out, [n, m_total, oh, ow]))
+    let shape = [&[n, m_total], &out[missing..]].concat();
+    Ok((y, shape))
 }
 
 /// Per-axis resampling plan `(source index 0, source index 1, weight 1)` for
@@ -893,40 +918,40 @@ mod tests {
         let spec = ConvTransposeSpec {
             groups: 1,
             auto_pad: AutoPad::NotSet,
-            pads: [0; 4],
-            strides: [1, 1],
-            dilations: [1, 1],
-            kernel: [3, 3],
-            output_padding: [0, 0],
+            pads: vec![0; 4],
+            strides: vec![1, 1],
+            dilations: vec![1, 1],
+            kernel: vec![3, 3],
+            output_padding: vec![0, 0],
             output_shape: None,
         };
         let (y, dims) =
-            conv_transpose_f32(&x, [1, 1, 3, 3], &w, [1, 1, 3, 3], None, &spec).unwrap();
+            conv_transpose_f32(&x, &[1, 1, 3, 3], &w, &[1, 1, 3, 3], None, &spec).unwrap();
         assert_eq!(dims, [1, 1, 5, 5]);
         assert_eq!(&y[..4], &[1.0, 3.0, 6.0, 5.0]);
 
         let spec7 = ConvTransposeSpec {
-            strides: [2, 2],
-            pads: [1, 1, 1, 1],
-            output_shape: Some([7, 7]),
+            strides: vec![2, 2],
+            pads: vec![1, 1, 1, 1],
+            output_shape: Some(vec![7, 7]),
             ..spec.clone()
         };
         let (y7, d7) =
-            conv_transpose_f32(&x, [1, 1, 3, 3], &w, [1, 1, 3, 3], None, &spec7).unwrap();
+            conv_transpose_f32(&x, &[1, 1, 3, 3], &w, &[1, 1, 3, 3], None, &spec7).unwrap();
         assert_eq!(d7, [1, 1, 7, 7]);
         assert_eq!(&y7[..4], &[1.0, 2.0, 4.0, 2.0]);
 
         let spec4 = ConvTransposeSpec {
-            strides: [2, 2],
-            pads: [0; 4],
-            output_shape: Some([4, 4]),
+            strides: vec![2, 2],
+            pads: vec![0; 4],
+            output_shape: Some(vec![4, 4]),
             ..spec.clone()
         };
         let (y4, _) = conv_transpose_f32(
             &[1.0f32; 4],
-            [1, 1, 2, 2],
+            &[1, 1, 2, 2],
             &[1.0f32; 9],
-            [1, 1, 3, 3],
+            &[1, 1, 3, 3],
             None,
             &spec4,
         )
@@ -935,15 +960,15 @@ mod tests {
         assert_eq!(&y4[..4], &[1.0, 2.0, 1.0, 1.0]);
 
         // One more than the kernel reaches: the output starts where it did.
-        let grown = |out: Option<[usize; 2]>| {
+        let grown = |out: Option<Vec<usize>>| {
             let spec = ConvTransposeSpec {
-                strides: [2, 2],
+                strides: vec![2, 2],
                 output_shape: out,
                 ..spec.clone()
             };
-            conv_transpose_f32(&x, [1, 1, 3, 3], &w, [1, 1, 3, 3], None, &spec).unwrap()
+            conv_transpose_f32(&x, &[1, 1, 3, 3], &w, &[1, 1, 3, 3], None, &spec).unwrap()
         };
-        let ((y8, d8), (y7, _)) = (grown(Some([8, 8])), grown(None));
+        let ((y8, d8), (y7, _)) = (grown(Some(vec![8, 8])), grown(None));
         assert_eq!(d8, [1, 1, 8, 8]);
         assert_eq!(&y8[..7], &y7[..7]);
         assert_eq!(y8[7], 0.0);
@@ -951,10 +976,10 @@ mod tests {
         // SAME with a kernel of 3 and a stride of 4.
         let narrow = ConvTransposeSpec {
             auto_pad: AutoPad::SameUpper,
-            strides: [4, 1],
+            strides: vec![4, 1],
             ..spec
         };
-        assert!(conv_transpose_f32(&x, [1, 1, 3, 3], &w, [1, 1, 3, 3], None, &narrow).is_err());
+        assert!(conv_transpose_f32(&x, &[1, 1, 3, 3], &w, &[1, 1, 3, 3], None, &narrow).is_err());
     }
 
     #[test]

@@ -310,27 +310,34 @@ impl AutoPad {
         }
     }
 
-    /// The padding `[top, left, bottom, right]` of windows that span `span`
-    /// elements (`dilation * (kernel - 1) + 1`) over `extent`.
+    /// The padding, all starts and then all ends, of windows that span `span`
+    /// elements (`dilation * (kernel - 1) + 1`) over `extent`. One value per
+    /// spatial axis, twice as many in `explicit`.
     ///
     /// A window narrower than its stride can need less than none. That is no
     /// padding, as in the ONNX text and its reference evaluator; ONNX Runtime
     /// 1.32 crops the input instead, or refuses the model.
     pub fn pads(
         self,
-        explicit: [usize; 4],
-        extent: [usize; 2],
-        span: [usize; 2],
-        stride: [usize; 2],
-    ) -> Result<[usize; 4], Refusal> {
+        explicit: &[usize],
+        extent: &[usize],
+        span: &[usize],
+        stride: &[usize],
+    ) -> Result<Vec<usize>, Refusal> {
+        let axes = extent.len();
+        length("pads", 2 * axes, explicit.len())?;
+        length("window spans", axes, span.len())?;
+        length("strides", axes, stride.len())?;
         match self {
-            Self::NotSet => return Ok(explicit),
-            _ if explicit != [0; 4] => return Err(Refusal::ZeroParameter("pads with auto_pad")),
-            Self::Valid => return Ok(explicit),
+            Self::NotSet => return Ok(explicit.to_vec()),
+            _ if explicit.iter().any(|&p| p != 0) => {
+                return Err(Refusal::ZeroParameter("pads with auto_pad"))
+            }
+            Self::Valid => return Ok(explicit.to_vec()),
             _ => {}
         }
-        let mut pads = [0; 4];
-        for d in 0..2 {
+        let mut pads = vec![0; 2 * axes];
+        for d in 0..axes {
             if stride[d] == 0 {
                 return Err(Refusal::ZeroParameter("stride"));
             }
@@ -339,7 +346,7 @@ impl AutoPad {
             }
             let last = (extent[d].div_ceil(stride[d]) - 1) * stride[d];
             let total = (last + span[d]).saturating_sub(extent[d]);
-            (pads[d], pads[d + 2]) = self.split(total);
+            (pads[d], pads[d + axes]) = self.split(total);
         }
         Ok(pads)
     }
@@ -1457,8 +1464,12 @@ mod tests {
         use AutoPad::{NotSet, SameLower, SameUpper, Valid};
         // Extent 5, window 4, stride 1: three elements, the odd one last or first.
         let one = |mode: AutoPad, n, span, s| {
-            let p = mode.pads([0; 4], [n, 1], [span, 1], [s, 1]).unwrap();
+            let p = mode.pads(&[0; 4], &[n, 1], &[span, 1], &[s, 1]).unwrap();
             assert_eq!((p[1], p[3]), (0, 0));
+            assert_eq!(
+                mode.pads(&[0; 2], &[n], &[span], &[s]).unwrap(),
+                [p[0], p[2]]
+            );
             (p[0], p[2])
         };
         assert_eq!(one(SameUpper, 5, 4, 1), (1, 2));
@@ -1476,14 +1487,11 @@ mod tests {
                 assert!(a.abs_diff(b) <= 1);
             }
         }
-        assert_eq!(
-            NotSet.pads([1, 2, 3, 4], [5; 2], [3; 2], [1; 2]),
-            Ok([1, 2, 3, 4])
-        );
-        assert!(Valid.pads([1, 0, 0, 0], [5; 2], [3; 2], [1; 2]).is_err());
-        assert!(SameUpper
-            .pads([0, 0, 0, 1], [5; 2], [3; 2], [1; 2])
-            .is_err());
+        let pads = |mode: AutoPad, p: &[usize]| mode.pads(p, &[5; 2], &[3; 2], &[1; 2]);
+        assert_eq!(pads(NotSet, &[1, 2, 3, 4]).unwrap(), [1, 2, 3, 4]);
+        assert!(pads(Valid, &[1, 0, 0, 0]).is_err());
+        assert!(pads(SameUpper, &[0, 0, 0, 1]).is_err());
+        assert!(pads(SameUpper, &[0, 0]).is_err());
         assert_eq!(AutoPad::parse("SAME"), None);
     }
 }

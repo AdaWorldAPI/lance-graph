@@ -866,7 +866,7 @@ pub fn qlinear_matmul(
 #[allow(clippy::too_many_arguments)]
 pub fn qlinear_conv_requant(
     acc: &[i32],
-    out_dims: [usize; 4],
+    out_dims: &[usize], // [N, M, ..]
     bias: Option<&[i32]>,
     xs: f32,
     ws: &[f32], // scalar (len 1) or per output channel (len M)
@@ -874,8 +874,14 @@ pub fn qlinear_conv_requant(
     zpy: i32,
     ys: f32,
 ) -> Result<Codes, Refusal> {
-    check_data_len(acc.len(), &out_dims, "conv accumulator")?;
-    let m = out_dims[1];
+    check_data_len(acc.len(), out_dims, "conv accumulator")?;
+    let &[_, m, ref spatial @ ..] = out_dims else {
+        return Err(Refusal::Rank {
+            what: "conv accumulator",
+            expected: 4,
+            got: out_dims.len(),
+        });
+    };
     if let Some(b) = bias {
         if b.len() != m {
             return Err(Refusal::Length {
@@ -912,7 +918,7 @@ pub fn qlinear_conv_requant(
         mults.push(m);
     }
     let (lo, hi) = yk.bounds();
-    let spatial = (out_dims[2] * out_dims[3]).max(1);
+    let spatial = spatial.iter().product::<usize>().max(1);
     let mut out = Vec::with_capacity(acc.len());
     for (i, &a) in acc.iter().enumerate() {
         let ch = (i / spatial) % m;
@@ -925,7 +931,7 @@ pub fn qlinear_conv_requant(
         out.push(q.clamp(lo, hi) as i32);
     }
     Ok(codes_to_output(
-        ArrayD::from_shape_vec(IxDyn(&out_dims), out).map_err(|_| Refusal::EmptyReduction)?,
+        ArrayD::from_shape_vec(IxDyn(out_dims), out).map_err(|_| Refusal::EmptyReduction)?,
         yk,
     ))
 }
@@ -1607,7 +1613,7 @@ mod tests {
         .is_err());
         assert!(qlinear_conv_requant(
             &[1],
-            [1, 1, 1, 1],
+            &[1, 1, 1, 1],
             None,
             1e20,
             &[1e20],
@@ -1617,7 +1623,7 @@ mod tests {
         )
         .is_err());
         // Finite multiplier with zero accumulator yields y_zero_point (7), never NaN-cast 0.
-        let ok = qlinear_conv_requant(&[0], [1, 1, 1, 1], None, 1.0, &[1.0], EightBit::U8, 7, 1.0)
+        let ok = qlinear_conv_requant(&[0], &[1, 1, 1, 1], None, 1.0, &[1.0], EightBit::U8, 7, 1.0)
             .unwrap();
         match ok {
             Codes::U8(a) => assert_eq!(a.iter().next().copied(), Some(7)),
@@ -1660,7 +1666,7 @@ mod tests {
     fn requant_pair(acc: &[i32], xs: f32, ws: f32, ys: f32) -> (Vec<i32>, Vec<i32>, Vec<f64>) {
         let got = qlinear_conv_requant(
             acc,
-            [1, 1, 1, acc.len()],
+            &[1, 1, 1, acc.len()],
             None,
             xs,
             &[ws],

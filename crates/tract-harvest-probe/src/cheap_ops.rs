@@ -1031,8 +1031,9 @@ fn do_compress(a: &[&Value], n: &SourceNode) -> Out {
 }
 
 /// One of ONNX's `auto_pad` values, and not together with `pads`.
-fn auto_pad_ok(n: &SourceNode) -> bool {
-    pads_2d(n, [1; 2], [1; 2], [1; 2]).is_ok()
+fn auto_pad_ok(n: &SourceNode, axes: usize) -> bool {
+    let ones = vec![1; axes];
+    window_pads(n, &ones, &ones, &ones).is_ok()
 }
 
 /// 2-D, `pads` or `auto_pad`, no dilation, one output.
@@ -1057,7 +1058,7 @@ fn guard_max_pool(v: &NodeView) -> K3 {
         && two("kernel_shape", 2, 1)
         && two("strides", 2, 1)
         && two("pads", 4, 0)
-        && auto_pad_ok(n);
+        && auto_pad_ok(n, 2);
     if ok {
         K3::True
     } else {
@@ -1078,7 +1079,9 @@ fn do_max_pool(a: &[&Value], n: &SourceNode) -> Out {
     ) else {
         return Err(runtime(n, "not a 2-D pool"));
     };
-    let pads = pads_2d(n, [dims[2], dims[3]], window, stride)?;
+    let pads = window_pads(n, &dims[2..], &window, &stride)?
+        .try_into()
+        .map_err(|_| runtime(n, "pads"))?;
     let spec = nn::MaxPool2d {
         layout: nn::Layout::Nchw,
         window,
@@ -1377,58 +1380,6 @@ fn opt_codes_in(a: &[&Value], i: usize, n: &SourceNode) -> Result<Option<Vec<i32
     }
 }
 
-fn conv_attrs_ok(n: &SourceNode) -> bool {
-    let list_ok = |name: &str, len: usize, min: i64| match n.attr(name) {
-        None => true,
-        Some(Attr::Ints(v)) => v.len() == len && v.iter().all(|&d| d >= min),
-        _ => false,
-    };
-    auto_pad(n).is_some()
-        && int_attr(n, "group", 1) > 0
-        && list_ok("pads", 4, 0)
-        && list_ok("strides", 2, 1)
-        && list_ok("dilations", 2, 1)
-        && list_ok("kernel_shape", 2, 1)
-}
-
-fn conv_int_spec(
-    n: &SourceNode,
-    x_shape: [usize; 4],
-    w_shape: &[usize],
-) -> Result<quant::IntConvSpec, Refusal> {
-    if w_shape.len() != 4 {
-        return Err(runtime(n, "integer conv weights must be rank 4"));
-    }
-    let list = |name: &str, def: Vec<usize>| -> Vec<usize> {
-        match n.attr(name) {
-            Some(Attr::Ints(v)) => v.iter().map(|&d| d as usize).collect(),
-            _ => def,
-        }
-    };
-    let strides: [usize; 2] = list("strides", vec![1; 2])
-        .try_into()
-        .map_err(|_| runtime(n, "strides"))?;
-    let dilations: [usize; 2] = list("dilations", vec![1; 2])
-        .try_into()
-        .map_err(|_| runtime(n, "dilations"))?;
-    let kernel: [usize; 2] = list("kernel_shape", vec![w_shape[2], w_shape[3]])
-        .try_into()
-        .map_err(|_| runtime(n, "kernel_shape"))?;
-    let group = int_attr(n, "group", 1);
-    if group <= 0 || !conv_attrs_ok(n) {
-        return Err(runtime(n, "invalid integer conv attributes"));
-    }
-    let span = |d: usize| (dilations[d] * kernel[d].saturating_sub(1)).saturating_add(1);
-    let pads = pads_2d(n, [x_shape[2], x_shape[3]], [span(0), span(1)], strides)?;
-    Ok(quant::IntConvSpec {
-        groups: group as usize,
-        pads,
-        strides,
-        dilations,
-        kernel,
-    })
-}
-
 fn arg_dtype(v: &NodeView, i: usize) -> Option<DType> {
     v.args.get(i).copied().flatten().and_then(|f| f.dtype)
 }
@@ -1707,14 +1658,42 @@ fn do_matmul_integer(a: &[&Value], n: &SourceNode) -> Out {
     Ok(vec![Value::I32(y)])
 }
 
+/// The attributes and shapes of an integer convolution. Dimensions that are not
+/// known yet do not stop it: the kernel checks them again.
+fn conv_shapes_k3(n: &SourceNode, x: &[Dim], w: &[Dim]) -> K3 {
+    if !(3..=5).contains(&x.len()) || w.len() != x.len() {
+        return K3::False;
+    }
+    let known = |s: &[Dim]| -> Option<Vec<usize>> {
+        s.iter()
+            .map(|d| match d {
+                Dim::Known(d) => Some(*d),
+                Dim::Symbol(_) => None,
+            })
+            .collect()
+    };
+    let axes = x.len() - 2;
+    let ok = match (known(&x[1..]), known(w)) {
+        (Some(rest), Some(w)) => conv_spec(n, &[&[1], rest.as_slice()].concat(), &w).is_ok(),
+        _ => {
+            let list = |name| list_attr(n, name, axes, 1).is_some_and(|v| !v.contains(&0));
+            int_attr(n, "group", 1) > 0
+                && auto_pad_ok(n, axes)
+                && list("strides")
+                && list("dilations")
+                && list("kernel_shape")
+        }
+    };
+    if ok {
+        K3::True
+    } else {
+        K3::False
+    }
+}
+
 fn guard_conv_integer(v: &NodeView) -> K3 {
     let n = v.node;
-    if n.outputs.iter().skip(1).any(|o| !o.is_empty())
-        || !has_input(n, 0)
-        || !has_input(n, 1)
-        || !conv_attrs_ok(n)
-        || !auto_pad_ok(n)
-    {
+    if n.outputs.iter().skip(1).any(|o| !o.is_empty()) || !has_input(n, 0) || !has_input(n, 1) {
         return K3::False;
     }
     for i in [0usize, 1] {
@@ -1736,24 +1715,15 @@ fn guard_conv_integer(v: &NodeView) -> K3 {
     let (Some(x), Some(w)) = (arg_shape(v, 0), arg_shape(v, 1)) else {
         return K3::Unknown;
     };
-    if x.len() != 4 || w.len() != 4 {
-        return K3::False;
-    }
-    K3::True
+    conv_shapes_k3(n, x, w)
 }
 
 fn do_conv_integer(a: &[&Value], n: &SourceNode) -> Out {
     let xv = arg(a, 0, n)?;
     let wv = arg(a, 1, n)?;
-    let x_dims: [usize; 4] = xv
-        .shape()
-        .try_into()
-        .map_err(|_| runtime(n, "x must be rank 4"))?;
-    let w_dims: [usize; 4] = wv
-        .shape()
-        .try_into()
-        .map_err(|_| runtime(n, "w must be rank 4"))?;
-    let spec = conv_int_spec(n, x_dims, &w_dims)?;
+    let x_dims = xv.shape();
+    let w_dims = wv.shape();
+    let spec = conv_spec(n, &x_dims, &w_dims)?;
     let zx = if has_input(n, 2) {
         scalar_code_in(a, 2, n)?
     } else {
@@ -1762,16 +1732,16 @@ fn do_conv_integer(a: &[&Value], n: &SourceNode) -> Out {
     let zw = opt_codes_in(a, 3, n)?.unwrap_or_else(|| vec![0]);
     let (acc, od) = norm_res(
         n,
-        quant::conv_integer_core(
+        lance_graph_onnx::spatial::conv_integer(
+            &spec,
             &codes_vec(xv, n)?,
-            x_dims,
+            &x_dims,
             code_kind(xv, n)?,
             &codes_vec(wv, n)?,
-            w_dims,
+            &w_dims,
             code_kind(wv, n)?,
             zx,
             &zw,
-            &spec,
         ),
     )?;
     let y =
@@ -1898,11 +1868,7 @@ fn do_qlinear_matmul(a: &[&Value], n: &SourceNode) -> Out {
 
 fn guard_qlinear_conv(v: &NodeView) -> K3 {
     let n = v.node;
-    if n.outputs.iter().skip(1).any(|o| !o.is_empty())
-        || !(0..8).all(|i| has_input(n, i))
-        || !conv_attrs_ok(n)
-        || !auto_pad_ok(n)
-    {
+    if n.outputs.iter().skip(1).any(|o| !o.is_empty()) || !(0..8).all(|i| has_input(n, i)) {
         return K3::False;
     }
     for i in [0usize, 3, 7] {
@@ -1935,25 +1901,16 @@ fn guard_qlinear_conv(v: &NodeView) -> K3 {
     let (Some(x), Some(w)) = (arg_shape(v, 0), arg_shape(v, 3)) else {
         return K3::Unknown;
     };
-    if x.len() != 4 || w.len() != 4 {
-        return K3::False;
-    }
-    K3::True
+    conv_shapes_k3(n, x, w)
 }
 
 fn do_qlinear_conv(a: &[&Value], n: &SourceNode) -> Out {
     let xv = arg(a, 0, n)?;
     let wv = arg(a, 3, n)?;
-    let x_dims: [usize; 4] = xv
-        .shape()
-        .try_into()
-        .map_err(|_| runtime(n, "x must be rank 4"))?;
-    let w_dims: [usize; 4] = wv
-        .shape()
-        .try_into()
-        .map_err(|_| runtime(n, "w must be rank 4"))?;
+    let x_dims = xv.shape();
+    let w_dims = wv.shape();
     let m = w_dims[0];
-    let spec = conv_int_spec(n, x_dims, &w_dims)?;
+    let spec = conv_spec(n, &x_dims, &w_dims)?;
     let zx = scalar_code_in(a, 2, n)?;
     let zw = codes_vec(arg(a, 5, n)?, n)?;
     let yk = code_kind(arg(a, 7, n)?, n)?;
@@ -1974,21 +1931,21 @@ fn do_qlinear_conv(a: &[&Value], n: &SourceNode) -> Out {
     };
     let (acc, od) = norm_res(
         n,
-        quant::conv_integer_core(
+        lance_graph_onnx::spatial::conv_integer(
+            &spec,
             &codes_vec(xv, n)?,
-            x_dims,
+            &x_dims,
             code_kind(xv, n)?,
             &codes_vec(wv, n)?,
-            w_dims,
+            &w_dims,
             code_kind(wv, n)?,
             zx,
             &zw,
-            &spec,
         ),
     )?;
     let y = quant::qlinear_conv_requant(
         &acc,
-        od,
+        &od,
         bias.as_deref(),
         scalar_f32_in(a, 1, n)?,
         &ws,
@@ -2341,30 +2298,9 @@ fn do_nms(a: &[&Value], n: &SourceNode) -> Out {
 }
 
 fn ct_attrs_ok(n: &SourceNode, w_shape: &[usize]) -> bool {
-    let ok_list = |name: &str, len: usize, min: i64| match n.attr(name) {
-        None => true,
-        Some(Attr::Ints(v)) => v.len() == len && v.iter().all(|&x| x >= min),
-        _ => false,
-    };
-    // With an `output_shape`, ONNX ignores `pads`, whatever `auto_pad` says.
-    conv_attrs_ok(n)
-        && (n.attr("output_shape").is_some() || auto_pad_ok(n))
-        && ok_list("output_padding", 2, 0)
-        && match n.attr("output_shape") {
-            None => true,
-            Some(Attr::Ints(v)) => v.len() == 2 && v.iter().all(|&d| d > 0),
-            _ => false,
-        }
-        && match n.attr("kernel_shape") {
-            None => w_shape.len() == 4,
-            Some(Attr::Ints(v)) => {
-                w_shape.len() == 4
-                    && v.len() == 2
-                    && v[0] as usize == w_shape[2]
-                    && v[1] as usize == w_shape[3]
-            }
-            _ => false,
-        }
+    ct_spec(n, w_shape).is_ok()
+        // With an `output_shape`, ONNX ignores `pads`, whatever `auto_pad` says.
+        && (n.attr("output_shape").is_some() || auto_pad_ok(n, w_shape.len() - 2))
 }
 
 fn guard_conv_transpose(v: &NodeView) -> K3 {
@@ -2389,7 +2325,7 @@ fn guard_conv_transpose(v: &NodeView) -> K3 {
     let (Some(xs), Some(ws)) = (arg_shape(v, 0), arg_shape(v, 1)) else {
         return K3::Unknown;
     };
-    if xs.len() != 4 || ws.len() != 4 {
+    if !(3..=5).contains(&xs.len()) || ws.len() != xs.len() {
         return K3::False;
     }
     if ws.iter().all(|d| matches!(d, Dim::Known(_))) {
@@ -2411,53 +2347,40 @@ fn guard_conv_transpose(v: &NodeView) -> K3 {
 }
 
 fn ct_spec(n: &SourceNode, w_shape: &[usize]) -> Result<rs::ConvTransposeSpec, Refusal> {
-    if w_shape.len() != 4 || !ct_attrs_ok(n, w_shape) {
-        return Err(runtime(
-            n,
-            "invalid ConvTranspose attributes or weight rank",
-        ));
+    if !(3..=5).contains(&w_shape.len()) {
+        return Err(runtime(n, "not a 1-D, 2-D or 3-D ConvTranspose"));
     }
-    let list = |name: &str, def: Vec<usize>| -> Vec<usize> {
-        match n.attr(name) {
-            Some(Attr::Ints(v)) => v.iter().map(|&x| x as usize).collect(),
-            _ => def,
-        }
+    let kernel = w_shape[2..].to_vec();
+    let axes = kernel.len();
+    let list = |name: &str, len: usize, default: usize| {
+        list_attr(n, name, len, default).ok_or_else(|| runtime(n, format!("malformed {name}")))
     };
-    let pads: [usize; 4] = list("pads", vec![0; 4])
-        .try_into()
-        .map_err(|_| runtime(n, "pads"))?;
-    let strides: [usize; 2] = list("strides", vec![1; 2])
-        .try_into()
-        .map_err(|_| runtime(n, "strides"))?;
-    let dilations: [usize; 2] = list("dilations", vec![1; 2])
-        .try_into()
-        .map_err(|_| runtime(n, "dilations"))?;
-    let kernel: [usize; 2] = list("kernel_shape", vec![w_shape[2], w_shape[3]])
-        .try_into()
-        .map_err(|_| runtime(n, "kernel_shape"))?;
-    let output_padding: [usize; 2] = list("output_padding", vec![0; 2])
-        .try_into()
-        .map_err(|_| runtime(n, "output_padding"))?;
+    let (strides, dilations) = (list("strides", axes, 1)?, list("dilations", axes, 1)?);
+    if strides.contains(&0)
+        || dilations.contains(&0)
+        || kernel.contains(&0)
+        || (n.attr("kernel_shape").is_some() && list("kernel_shape", axes, 1)? != kernel)
+    {
+        return Err(runtime(n, "malformed strides, dilations or kernel_shape"));
+    }
     let output_shape = match n.attr("output_shape") {
-        Some(Attr::Ints(v)) => {
-            let a: [usize; 2] = v
-                .iter()
-                .map(|&x| x as usize)
-                .collect::<Vec<_>>()
-                .try_into()
-                .map_err(|_| runtime(n, "output_shape"))?;
-            Some(a)
-        }
-        _ => None,
+        None => None,
+        Some(_) => Some(list("output_shape", axes, 1)?),
     };
+    if output_shape.as_ref().is_some_and(|s| s.contains(&0)) {
+        return Err(runtime(n, "empty output_shape"));
+    }
     Ok(rs::ConvTransposeSpec {
-        groups: int_attr(n, "group", 1) as usize,
+        groups: usize::try_from(int_attr(n, "group", 1))
+            .ok()
+            .filter(|&g| g > 0)
+            .ok_or_else(|| runtime(n, "group below 1"))?,
         auto_pad: auto_pad(n).ok_or_else(|| runtime(n, "auto_pad"))?,
-        pads,
+        pads: list("pads", 2 * axes, 0)?,
         strides,
         dilations,
         kernel,
-        output_padding,
+        output_padding: list("output_padding", axes, 0)?,
         output_shape,
     })
 }
@@ -2465,9 +2388,7 @@ fn ct_spec(n: &SourceNode, w_shape: &[usize]) -> Result<rs::ConvTransposeSpec, R
 fn do_conv_transpose(a: &[&Value], n: &SourceNode) -> Out {
     let xv = f32_arg(a, 0, n)?;
     let wv = f32_arg(a, 1, n)?;
-    let xd: [usize; 4] = xv.shape().try_into().map_err(|_| runtime(n, "x rank 4"))?;
-    let wd: [usize; 4] = wv.shape().try_into().map_err(|_| runtime(n, "w rank 4"))?;
-    let spec = ct_spec(n, &wd)?;
+    let spec = ct_spec(n, wv.shape())?;
     let bias = if has_input(n, 2) {
         Some(f32_arg(a, 2, n)?)
     } else {
@@ -2478,9 +2399,9 @@ fn do_conv_transpose(a: &[&Value], n: &SourceNode) -> Out {
         n,
         rs::conv_transpose_f32(
             &xv.iter().copied().collect::<Vec<_>>(),
-            xd,
+            xv.shape(),
             &wv.iter().copied().collect::<Vec<_>>(),
-            wd,
+            wv.shape(),
             bvec.as_deref(),
             &spec,
         ),

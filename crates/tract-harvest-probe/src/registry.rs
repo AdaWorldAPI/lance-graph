@@ -2502,19 +2502,86 @@ fn do_global_avg_pool(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusa
     Ok(vec![Value::F32(out)])
 }
 
-/// The padding `[top, left, bottom, right]` of a 2-D convolution or pool, from
-/// `pads` or `auto_pad`. `span` is `dilation * (kernel - 1) + 1`.
-pub(crate) fn pads_2d(
+/// The padding of a convolution or pool, all starts and then all ends, from
+/// `pads` or `auto_pad`. `span` is `dilation * (kernel - 1) + 1`; one value per
+/// spatial axis.
+pub(crate) fn window_pads(
     n: &SourceNode,
-    extent: [usize; 2],
-    span: [usize; 2],
-    stride: [usize; 2],
-) -> Result<[usize; 4], Refusal> {
-    let explicit = ints_attr(n, "pads", [0usize; 4]).ok_or_else(|| runtime(n, "malformed pads"))?;
+    extent: &[usize],
+    span: &[usize],
+    stride: &[usize],
+) -> Result<Vec<usize>, Refusal> {
+    let explicit =
+        list_attr(n, "pads", 2 * extent.len(), 0).ok_or_else(|| runtime(n, "malformed pads"))?;
     auto_pad(n)
         .ok_or_else(|| runtime(n, "malformed auto_pad"))?
-        .pads(explicit, extent, span, stride)
+        .pads(&explicit, extent, span, stride)
         .map_err(|e| runtime(n, format!("{e:?}")))
+}
+
+/// A list of `len` values, `default` if the node has none, `None` if it has
+/// another length or a negative value.
+pub(crate) fn list_attr(
+    n: &SourceNode,
+    name: &str,
+    len: usize,
+    default: usize,
+) -> Option<Vec<usize>> {
+    match n.attr(name) {
+        None => Some(vec![default; len]),
+        Some(Attr::Ints(v)) if v.len() == len => {
+            v.iter().map(|&x| usize::try_from(x).ok()).collect()
+        }
+        Some(_) => None,
+    }
+}
+
+/// The attributes of a convolution of `x [N, C, ..]` by `w [M, C/group, ..]`
+/// with one to three spatial axes, refused unless every axis has a window.
+pub(crate) fn conv_spec(
+    n: &SourceNode,
+    x: &[usize],
+    w: &[usize],
+) -> Result<lance_graph_onnx::spatial::ConvSpec, Refusal> {
+    if !(3..=5).contains(&x.len()) || w.len() != x.len() {
+        return Err(runtime(n, "not a 1-D, 2-D or 3-D convolution"));
+    }
+    let (extent, kernel) = (&x[2..], &w[2..]);
+    let axes = extent.len();
+    let groups = usize::try_from(int_attr(n, "group", 1)).unwrap_or(0);
+    if groups == 0
+        || !w[0].is_multiple_of(groups)
+        || !x[1].is_multiple_of(groups)
+        || x[1] / groups != w[1]
+    {
+        return Err(runtime(n, "channels, group and weight do not agree"));
+    }
+    let list = |name: &str| {
+        list_attr(n, name, axes, 1)
+            .filter(|v| !v.contains(&0))
+            .ok_or_else(|| runtime(n, format!("malformed {name}")))
+    };
+    let (strides, dilations) = (list("strides")?, list("dilations")?);
+    if kernel.contains(&0) || (n.attr("kernel_shape").is_some() && list("kernel_shape")? != kernel)
+    {
+        return Err(runtime(n, "kernel_shape differs from the weight"));
+    }
+    let span: Vec<usize> = kernel
+        .iter()
+        .zip(&dilations)
+        .map(|(k, d)| d * (k - 1) + 1)
+        .collect();
+    let pads = window_pads(n, extent, &span, &strides)?;
+    for a in 0..axes {
+        window_count(extent[a], pads[a] + pads[a + axes], span[a], strides[a])
+            .ok_or_else(|| runtime(n, "no window fits"))?;
+    }
+    Ok(lance_graph_onnx::spatial::ConvSpec {
+        groups,
+        strides,
+        dilations,
+        pads,
+    })
 }
 
 /// The node's `auto_pad`, `None` if it is not one of ONNX's four.
@@ -2560,7 +2627,7 @@ fn guard_avg_pool2d(v: &NodeView) -> K3 {
     let (Dim::Known(h), Dim::Known(w)) = (&xs[2], &xs[3]) else {
         return K3::Unknown;
     };
-    let Ok(p) = pads_2d(v.node, [*h, *w], k, s) else {
+    let Ok(p) = window_pads(v.node, &[*h, *w], &k, &s) else {
         return K3::False;
     };
     if window_count(*h, p[0] + p[2], k[0], s[0]).is_some()
@@ -2582,7 +2649,7 @@ fn do_avg_pool2d(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
     }
     let (k, s, cip) = pool_params(n).ok_or_else(|| runtime(n, "malformed pooling attributes"))?;
     let (nb, c, h, w) = (x.shape()[0], x.shape()[1], x.shape()[2], x.shape()[3]);
-    let p = pads_2d(n, [h, w], k, s)?;
+    let p = window_pads(n, &[h, w], &k, &s)?;
     let oh =
         window_count(h, p[0] + p[2], k[0], s[0]).ok_or_else(|| runtime(n, "no window in H"))?;
     let ow =
@@ -2624,154 +2691,68 @@ fn do_avg_pool2d(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
     Ok(vec![Value::F32(out)])
 }
 
-/// 2-D `Conv`: X of known rank 4 `[N, C, H, W]`, a constant weight
-/// `[M, C/group, kH, kW]`, an optional constant bias `[M]`, positive strides
-/// and dilations, non-negative pads, and at least one output position.
-fn guard_conv2d(v: &NodeView) -> K3 {
+/// `Conv` with one to three spatial axes: X `[N, C, ..]` of known rank, a
+/// constant weight `[M, C/group, ..]`, an optional constant bias `[M]`, and at
+/// least one output position ([`conv_spec`]).
+fn guard_conv(v: &NodeView) -> K3 {
     if !(2..=3).contains(&v.node.inputs.len()) {
         return K3::False;
     }
     let Some(xs) = arg_shape(v, 0) else {
         return K3::Unknown;
     };
-    if xs.len() != 4 {
+    if !(3..=5).contains(&xs.len()) {
         return K3::False;
     }
-    let Some(wt) = v.consts.get(1).copied().flatten() else {
-        return K3::Unknown;
+    let wt = match v.consts.get(1).copied().flatten() {
+        Some(Value::F32(w)) => w,
+        Some(_) => return K3::False,
+        None => return K3::Unknown,
     };
-    let Value::F32(wt) = wt else {
-        return K3::False;
-    };
-    let ws = wt.shape();
-    if ws.len() != 4 {
-        return K3::False;
-    }
-    let group = int_attr(v.node, "group", 1);
-    let Ok(group) = usize::try_from(group) else {
-        return K3::False;
-    };
-    if group == 0 || ws[0] % group != 0 {
-        return K3::False;
-    }
-    let (Some(strides), Some(dil)) = (
-        ints_attr(v.node, "strides", [1usize; 2]),
-        ints_attr(v.node, "dilations", [1usize; 2]),
-    ) else {
-        return K3::False;
-    };
-    if strides.contains(&0) || dil.contains(&0) || ws[2] == 0 || ws[3] == 0 {
-        return K3::False;
-    }
-    match ints_attr(v.node, "kernel_shape", [ws[2], ws[3]]) {
-        Some(k) if k == [ws[2], ws[3]] => {}
-        _ => return K3::False,
-    }
     if v.node.inputs.get(2).is_some_and(|s| !s.is_empty()) {
         match v.consts.get(2).copied().flatten() {
-            Some(Value::F32(b)) if b.shape() == [ws[0]] => {}
+            Some(Value::F32(b)) if b.shape() == [wt.len_of(ndarray::Axis(0))] => {}
             Some(_) => return K3::False,
             None => return K3::Unknown,
         }
     }
-    let (Dim::Known(c), Dim::Known(h), Dim::Known(w)) = (&xs[1], &xs[2], &xs[3]) else {
+    // The batch does not matter, every other dimension does.
+    let known = |d: &Dim| match d {
+        Dim::Known(d) => Some(*d),
+        Dim::Symbol(_) => None,
+    };
+    let Some(rest) = xs[1..].iter().map(known).collect::<Option<Vec<_>>>() else {
         return K3::Unknown;
     };
-    if c % group != 0 || c / group != ws[1] {
-        return K3::False;
-    }
-    let span = |k: usize, d: usize| d * (k - 1) + 1;
-    let spans = [span(ws[2], dil[0]), span(ws[3], dil[1])];
-    let Ok(pads) = pads_2d(v.node, [*h, *w], spans, strides) else {
-        return K3::False;
-    };
-    if window_count(*h, pads[0] + pads[2], span(ws[2], dil[0]), strides[0]).is_some()
-        && window_count(*w, pads[1] + pads[3], span(ws[3], dil[1]), strides[1]).is_some()
-    {
+    if conv_spec(v.node, &[&[1], rest.as_slice()].concat(), wt.shape()).is_ok() {
         K3::True
     } else {
         K3::False
     }
 }
 
-/// 2-D `Conv` by `lance_graph_onnx::nn::conv2d` (NCHW / OIHW, `group`,
-/// dilations, `pads` or `auto_pad`): every product exact in f64, f64
-/// `ndarray::simd::add_mul_f64` accumulation, the bias added in f64, one
-/// narrowing to f32. Replaces the f32 im2col + sgemm path, which rounded at
-/// every accumulation step.
-fn do_conv2d_f32(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
-    let x = f32_arg(a, 0, n)?;
-    let wt = f32_arg(a, 1, n)?;
-    let bias = if a.len() > 2 {
-        Some(f32_arg(a, 2, n)?)
-    } else {
-        None
+/// `Conv` by `lance_graph_onnx::spatial::conv_f32` (`group`, dilations, `pads`
+/// or `auto_pad`): every product exact in f64, f64 `ndarray::simd::add_mul_f64`
+/// accumulation, the bias added in f64, one narrowing to f32. Replaces the f32
+/// im2col + sgemm path, which rounded at every accumulation step.
+fn do_conv_f32(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
+    let (x, w) = (f32_arg(a, 0, n)?, f32_arg(a, 1, n)?);
+    let spec = conv_spec(n, x.shape(), w.shape())?;
+    let bias = match a.get(2) {
+        Some(_) => Some(f32_arg(a, 2, n)?.iter().copied().collect::<Vec<f32>>()),
+        None => None,
     };
-    if x.ndim() != 4 || wt.ndim() != 4 {
-        return Err(runtime(n, "Conv needs rank 4 input and weight"));
-    }
-    let (nb, c, h, w) = (x.shape()[0], x.shape()[1], x.shape()[2], x.shape()[3]);
-    let (m, cg, kh, kw) = (wt.shape()[0], wt.shape()[1], wt.shape()[2], wt.shape()[3]);
-    let group = usize::try_from(int_attr(n, "group", 1))
-        .ok()
-        .filter(|&g| g >= 1)
-        .ok_or_else(|| runtime(n, "group below 1"))?;
-    if c % group != 0 || m % group != 0 || cg * group != c || kh == 0 || kw == 0 {
-        return Err(runtime(n, "channels, group and weight do not agree"));
-    }
-    let strides =
-        ints_attr(n, "strides", [1usize; 2]).ok_or_else(|| runtime(n, "malformed strides"))?;
-    let dil =
-        ints_attr(n, "dilations", [1usize; 2]).ok_or_else(|| runtime(n, "malformed dilations"))?;
-    if strides.contains(&0) || dil.contains(&0) {
-        return Err(runtime(n, "zero stride or dilation"));
-    }
-    let spans = [dil[0] * (kh - 1) + 1, dil[1] * (kw - 1) + 1];
-    let pads = pads_2d(n, [h, w], spans, strides)?;
-    match ints_attr(n, "kernel_shape", [kh, kw]) {
-        Some(k) if k == [kh, kw] => {}
-        _ => return Err(runtime(n, "kernel_shape differs from the weight")),
-    }
-    if let Some(b) = bias {
-        if b.shape() != [m] {
-            return Err(runtime(n, "bias shape differs from [M]"));
-        }
-    }
-    let oh = window_count(h, pads[0] + pads[2], dil[0] * (kh - 1) + 1, strides[0])
-        .ok_or_else(|| runtime(n, "no output row"))?;
-    let ow = window_count(w, pads[1] + pads[3], dil[1] * (kw - 1) + 1, strides[1])
-        .ok_or_else(|| runtime(n, "no output column"))?;
-    let _ = (oh, ow);
-    let xs = x.as_standard_layout();
-    let xf = xs
-        .as_slice()
-        .ok_or_else(|| runtime(n, "input is not contiguous"))?;
-    let ws = wt.as_standard_layout();
-    let wf = ws
-        .as_slice()
-        .ok_or_else(|| runtime(n, "weight is not contiguous"))?;
-    let bs = bias.map(|b| b.as_standard_layout().into_owned());
-    let bslice = bs
-        .as_ref()
-        .map(|b| b.as_slice().expect("owned standard layout"));
-    let spec = lance_graph_onnx::nn::Conv2d {
-        layout: lance_graph_onnx::nn::Layout::Nchw,
-        filter: lance_graph_onnx::nn::FilterLayout::Oihw,
-        group,
-        stride: strides,
-        dilation: dil,
-        pads: [pads[0], pads[1], pads[2], pads[3]],
-        activation: lance_graph_onnx::nn::Activation::None,
-    };
-    let out = lance_graph_onnx::nn::conv2d(
+    let (xs, ws) = (x.as_standard_layout(), w.as_standard_layout());
+    let (y, dims) = lance_graph_onnx::spatial::conv_f32(
         &spec,
-        xf,
-        [nb, c, h, w],
-        lance_graph_onnx::nn::Floats::F32(wf),
-        [m, cg, kh, kw],
-        bslice.map(lance_graph_onnx::nn::Floats::F32),
+        xs.as_slice().expect("standard layout"),
+        x.shape(),
+        ws.as_slice().expect("standard layout"),
+        w.shape(),
+        bias.as_deref(),
     )?;
-    Ok(vec![Value::F32(lance_graph_onnx::nn::to_array(out))])
+    let y = ArrayD::from_shape_vec(IxDyn(&dims), y).map_err(|e| runtime(n, e.to_string()))?;
+    Ok(vec![Value::F32(y)])
 }
 
 /// The `Gemm` attributes; any non-zero `transA`/`transB` transposes.
@@ -3646,7 +3627,7 @@ fn first_drafts() -> Vec<(Method, Registration)> {
             Bounded("float sum order")),
         reg!("2-D average pooling, ceil_mode 0", "AveragePool", Some(0), F32, AVG_POOL_ATTRS, guard_avg_pool2d, do_avg_pool2d,
             Bounded("float sum order")),
-        reg!("nn::conv2d NCHW/OIHW: exact f64 products, add_mul_f64 sum, one narrowing", "Conv", Some(0), F32, CONV_ATTRS, guard_conv2d, do_conv2d_f32,
+        reg!("nn::conv2d NCHW/OIHW: exact f64 products, add_mul_f64 sum, one narrowing", "Conv", Some(0), F32, CONV_ATTRS, guard_conv, do_conv_f32,
             Bounded("f64 sums: error at most about (k+1)*2^-53 * (sum|a*b| + |bias|), then one f32 narrowing")),
     ]
 }
@@ -4800,20 +4781,20 @@ mod tests {
             2,
             vec![("pads".into(), Attr::Ints(vec![1, 1, 1, 1]))],
         );
-        let out = do_conv2d_f32(&[&x, &w], &padded).unwrap();
+        let out = do_conv_f32(&[&x, &w], &padded).unwrap();
         assert_eq!(out[0].shape(), vec![1, 1, 3, 3]);
         let y = fvals(&out[0]);
         assert_eq!(y[4], 45.0, "centre sees all nine");
         assert_eq!(y[0], 12.0, "corner sees 1 + 2 + 4 + 5");
         let bare = node("Conv", 2, vec![]);
-        let out = do_conv2d_f32(&[&x, &w], &bare).unwrap();
+        let out = do_conv_f32(&[&x, &w], &bare).unwrap();
         assert_eq!(out[0].shape(), vec![1, 1, 1, 1]);
         assert_eq!(fvals(&out[0]), [45.0]);
         // Guard: TRUE for the matching weight, FALSE when its channel count
         // does not match the input's.
         let fx = known_fact(&[1, 1, 3, 3]);
         let g = |wt: &Value| {
-            guard_conv2d(&NodeView {
+            guard_conv(&NodeView {
                 node: &padded,
                 args: vec![Some(&fx), None],
                 consts: vec![None, Some(wt)],
@@ -4830,7 +4811,7 @@ mod tests {
         let w = pv(&[2, 1, 1, 1], vec![2.0, 3.0]);
         let b = pv(&[2], vec![10.0, 20.0]);
         let n = node("Conv", 3, vec![("group".into(), Attr::Int(2))]);
-        let out = do_conv2d_f32(&[&x, &w, &b], &n).unwrap();
+        let out = do_conv_f32(&[&x, &w, &b], &n).unwrap();
         assert_eq!(out[0].shape(), vec![1, 2, 2, 2]);
         assert_eq!(
             fvals(&out[0]),
@@ -4839,7 +4820,7 @@ mod tests {
         // Without `group` the same weight does not fit two input channels.
         let fx = known_fact(&[1, 2, 2, 2]);
         let g = |n: &SourceNode| {
-            guard_conv2d(&NodeView {
+            guard_conv(&NodeView {
                 node: n,
                 args: vec![Some(&fx), None, None],
                 consts: vec![None, Some(&w), Some(&b)],
