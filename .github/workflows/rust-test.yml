@@ -522,7 +522,7 @@ jobs:
           cargo clippy --manifest-path crates/causal-edge/Cargo.toml --all-targets -- -D warnings
           cargo clippy --manifest-path crates/causal-edge/Cargo.toml --all-targets --no-default-features -- -D warnings
       # bgz-tensor: workspace-EXCLUDED metric-algebraic codec crate (deps the
-      # ndarray sibling checked out above + in-repo holograph). None of the
+      # ndarray sibling checked out above). None of the
       # steps above reach it, so its 207 lib tests — including the V3
       # `morton_cascade` Fisher-z compute (E-MORTON-CASCADE-V3-1) — only ever
       # ran on a developer machine. A green CI that never built the new module

@@ -101,7 +101,7 @@ lance-graph-planner = { path = "../lance-graph-planner", optional = true }
 # Counterfactual (Pearl rung 3) for the `reasoning` consumer facade. Folded in
 # behind the SAME `planner` feature deliberately: a consumer reaching the
 # reasoning seam should add ONE dependency, not two, and `lance-graph-cognitive`
-# is light (ndarray + holograph + contract, all already in this tree).
+# is light (ndarray + contract, both already in this tree).
 lance-graph-cognitive = { path = "../lance-graph-cognitive", optional = true }
 
 # bgz17: palette semiring codec (0 deps, 121 tests)

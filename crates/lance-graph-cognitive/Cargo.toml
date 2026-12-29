@@ -16,7 +16,6 @@ lance-graph or bgz-tensor. Feature-gated to keep the dependency tree lean.
 [dependencies]
 # Foundation
 ndarray = { path = "../../../ndarray", default-features = false, features = ["std"] }
-holograph = { path = "../holograph", default-features = false }
 lance-graph-contract = { path = "../lance-graph-contract" }
 
 # Serialization (optional, for persistence)
