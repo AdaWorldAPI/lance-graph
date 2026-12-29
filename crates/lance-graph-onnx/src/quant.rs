@@ -155,18 +155,18 @@ fn axis_params(
     })
 }
 
-/// Clamp to the code range. NaN takes the lowest code, as in ONNX Runtime; a
-/// plain cast would give 0, which is the middle of the i8 range.
-fn saturate(q: f32, lo: f32, hi: f32) -> i32 {
-    if q.is_nan() {
-        lo as i32
-    } else {
-        q.clamp(lo, hi) as i32
-    }
+/// `clamp(round_ties_even(q) + zp)`. NaN is the substrate's `-0` (Codec9:
+/// presence 0, magnitude 0), so it takes the code of zero, the zero point, and
+/// no code of a real value. ONNX leaves NaN open; ONNX Runtime 1.32 gives the
+/// lowest code, a real extreme.
+fn code(q: f32, zp: f32, lo: f32, hi: f32) -> i32 {
+    let q = if q.is_nan() { -0.0 } else { q };
+    (q.round_ties_even() + zp).clamp(lo, hi) as i32
 }
 
 /// Quantize `x` to u8 or i8 codes (`y = saturate(round_ties_even(x / scale) + zp)`).
-/// ONNX leaves NaN open; it gives the lowest code here.
+/// NaN gives the zero point, see [`code`]. An 8-bit ONNX code cannot say "missing";
+/// Codec9 can.
 /// Returns widened i32 codes, narrowed by [`codes_to_output`].
 pub fn quantize_linear(
     x: ArrayViewD<'_, f32>,
@@ -211,8 +211,7 @@ pub fn quantize_linear(
                 sidx += sc * strides[d];
             }
             let z = zp.as_ref().map_or(0.0, |z| z[sidx] as f32);
-            let q = (v / sv[sidx]).round_ties_even() + z;
-            codes.push(saturate(q, lo, hi));
+            codes.push(code(v / sv[sidx], z, lo, hi));
         }
         return ArrayD::from_shape_vec(IxDyn(x.shape()), codes)
             .map_err(|_| Refusal::EmptyReduction);
@@ -236,8 +235,7 @@ pub fn quantize_linear(
         } else {
             (i / inner.max(1)) % sc.dim.max(1)
         };
-        let q = (v / sc.scale[idx]).round_ties_even() + sc.zp[idx] as f32;
-        codes.push(saturate(q, lo, hi));
+        codes.push(code(v / sc.scale[idx], sc.zp[idx] as f32, lo, hi));
     }
     ArrayD::from_shape_vec(IxDyn(x.shape()), codes).map_err(|_| Refusal::EmptyReduction)
 }
@@ -902,25 +900,25 @@ mod tests {
     }
 
     #[test]
-    fn nan_quantizes_to_the_lowest_code() {
+    fn nan_quantizes_like_negative_zero_to_the_zero_point() {
         let codes = |zp: Option<Vec<i32>>, s: ArrayD<f32>, block: usize, out: EightBit| {
             let x = array![f32::NAN, -f32::NAN, 1.0, f32::INFINITY].into_dyn();
             let y = quantize_linear(x.view(), s.view(), zp, 0, block, out).unwrap();
             y.into_iter().collect::<Vec<_>>()
         };
         let one = || array![1.0f32].into_dyn();
-        // ORT 1.32 gives these codes for a scalar scale.
-        assert_eq!(codes(None, one(), 0, EightBit::I8), [-128, -128, 1, 127]);
+        // ORT 1.32 gives the lowest code, -128 or 0, for NaN.
+        assert_eq!(codes(None, one(), 0, EightBit::I8), [0, 0, 1, 127]);
         assert_eq!(
             codes(Some(vec![-5]), one(), 0, EightBit::I8),
-            [-128, -128, -4, 127]
+            [-5, -5, -4, 127]
         );
-        assert_eq!(codes(Some(vec![7]), one(), 0, EightBit::U8), [0, 0, 8, 255]);
+        assert_eq!(codes(Some(vec![7]), one(), 0, EightBit::U8), [7, 7, 8, 255]);
         // Per axis and per block.
         let four = array![1.0f32, 1.0, 1.0, 1.0].into_dyn();
-        assert_eq!(codes(None, four, 0, EightBit::I8), [-128, -128, 1, 127]);
+        assert_eq!(codes(None, four, 0, EightBit::I8), [0, 0, 1, 127]);
         let two = array![1.0f32, 1.0].into_dyn();
-        assert_eq!(codes(None, two, 2, EightBit::I8), [-128, -128, 1, 127]);
+        assert_eq!(codes(None, two, 2, EightBit::I8), [0, 0, 1, 127]);
     }
 
     #[test]
