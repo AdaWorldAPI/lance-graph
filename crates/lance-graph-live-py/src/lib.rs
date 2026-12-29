@@ -8,6 +8,8 @@
 //! numpy.asarray(t.lane("id"))   # the resident lane, not a copy
 //! duckdb.sql("...")             # over t.arrow(live="live")
 //! t.sql("SELECT ip, count(*) FROM signin GROUP BY ip")
+//! with serve([t]) as server:    # for psql, psycopg, asyncpg, pg8000
+//!     psycopg.connect(host="127.0.0.1", port=server.port, user="me")
 //! ```
 //!
 //! Nothing is decided here: conditions are Quack's, answers are the table's,
@@ -16,6 +18,7 @@
 mod arrow;
 mod ask;
 mod lend;
+mod serve;
 mod text;
 
 use std::sync::{Arc, MutexGuard};
@@ -389,6 +392,8 @@ fn lance_graph_live(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<ArrowTable>()?;
     m.add_class::<ask::ColName>()?;
     m.add_class::<Condition>()?;
+    m.add_class::<serve::Server>()?;
     m.add_function(wrap_pyfunction!(ask::col, m)?)?;
+    m.add_function(wrap_pyfunction!(serve::serve, m)?)?;
     Ok(())
 }

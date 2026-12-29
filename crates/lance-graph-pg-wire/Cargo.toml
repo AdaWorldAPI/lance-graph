@@ -1,0 +1,15 @@
+[package]
+name = "lance-graph-pg-wire"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.99.0"
+publish = false
+license = "Apache-2.0"
+description = "PostgreSQL's protocol 3.0 over live intake tables: simple and prepared queries, text and binary values, read only, loopback only. Statements are lance-graph-sql-quack's; no evaluator, no runtime, no dependency for the protocol."
+
+[dependencies]
+lance-graph-contract = { path = "../lance-graph-contract" }
+lance-graph-intake = { path = "../lance-graph-intake" }
+lance-graph-pg-row = { path = "../lance-graph-pg-row" }
+lance-graph-quack = { path = "../lance-graph-quack" }
+lance-graph-sql-quack = { path = "../lance-graph-sql-quack" }

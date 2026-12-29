@@ -227,6 +227,8 @@ jobs:
         run: cargo fmt --manifest-path crates/lance-graph-cypher-quack/Cargo.toml -- --check
       - name: Rustfmt lance-graph-sql-quack
         run: cargo fmt --manifest-path crates/lance-graph-sql-quack/Cargo.toml -- --check
+      - name: Rustfmt lance-graph-pg-wire
+        run: cargo fmt --manifest-path crates/lance-graph-pg-wire/Cargo.toml -- --check
       - name: Rustfmt lance-graph-ontology (previously ungated)
         run: cargo fmt --manifest-path crates/lance-graph-ontology/Cargo.toml -- --check
       - name: Rustfmt lance-graph-rbac (previously ungated)

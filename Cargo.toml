@@ -51,6 +51,7 @@ members = [
     "crates/lance-graph-cypher-quack",
     # SQL text over one live intake table → Quack drafts, with typed refusals.
     "crates/lance-graph-sql-quack",
+    "crates/lance-graph-pg-wire",
     "crates/lance-graph-lane-fold",
     # Z8RUN capstone: the ReportPlan / zero-copy pivot layer Quack and z8run
     # both lower into (no second evaluator; lowers INTO lance-graph-quack).

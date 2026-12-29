@@ -1,5 +1,7 @@
 //! Syntax tree → [`Statement`]. Every struct is taken apart without `..`.
 
+use std::cell::RefCell;
+
 use lance_graph_quack::bind::{table, Literal, Op, Predicate};
 use sqlparser::ast::{
     self, BinaryOperator, Expr, FunctionArg, FunctionArgExpr, FunctionArguments, GroupByExpr,
@@ -11,7 +13,7 @@ use sqlparser::keywords::Keyword;
 use sqlparser::parser::Parser;
 use sqlparser::tokenizer::{Token, TokenWithSpan, Tokenizer};
 
-use crate::{Item, Output, Refusal, Statement};
+use crate::{Compared, Item, Output, Prepared, Refusal, Statement};
 
 /// `AND`s and `OR`s of one text. A chain of them is a tree as deep as it is
 /// long, and dropping it recurses.
@@ -76,6 +78,23 @@ fn absent(there: bool, what: &str) -> Out<()> {
 /// Column names and literal types are the table's to judge, in
 /// [`Statement::run`].
 pub fn parse(text: &str, params: &[Literal]) -> Out<Statement> {
+    read(text, Some(params)).map(|(statement, _)| statement)
+}
+
+/// Read one `SELECT` whose parameters have no values yet.
+pub fn prepare(text: &str) -> Out<Prepared> {
+    let (shape, parameters) = read(text, None)?;
+    let text = text.to_owned();
+    Ok(Prepared {
+        text,
+        shape,
+        parameters,
+    })
+}
+
+/// The statement, and what its parameters are compared with, in text order. Without
+/// values, a parameter stands as 0.
+fn read(text: &str, params: Option<&[Literal]>) -> Out<(Statement, Vec<Compared>)> {
     let syntax = |e: String| Refusal::Syntax(e);
     absent(text.contains('\0'), "a zero byte")?;
     let dialect = PostgreSqlDialect {};
@@ -194,7 +213,7 @@ fn lenient(tokens: &[TokenWithSpan]) -> Out<()> {
     )
 }
 
-fn query(q: ast::Query, params: &[Literal]) -> Out<Statement> {
+fn query(q: ast::Query, params: Option<&[Literal]>) -> Out<(Statement, Vec<Compared>)> {
     let ast::Query {
         with,
         body,
@@ -221,7 +240,7 @@ fn query(q: ast::Query, params: &[Literal]) -> Out<Statement> {
     }
 }
 
-fn select(s: ast::Select, params: &[Literal]) -> Out<Statement> {
+fn select(s: ast::Select, params: Option<&[Literal]>) -> Out<(Statement, Vec<Compared>)> {
     let ast::Select {
         select_token: _,
         // `/*+ … */`, a comment to PostgreSQL.
@@ -266,8 +285,12 @@ fn select(s: ast::Select, params: &[Literal]) -> Out<Statement> {
     absent(foreign, "a clause PostgreSQL does not have")?;
 
     let (name, called) = source(from)?;
-    let scope = Scope { called, params };
-    let mut draft = table(name);
+    let scope = Scope {
+        called,
+        params,
+        compared: RefCell::default(),
+    };
+    let mut draft = table(name.clone());
     if let Some(c) = selection {
         draft = draft.where_(scope.condition(&c)?);
     }
@@ -317,7 +340,12 @@ fn select(s: ast::Select, params: &[Literal]) -> Out<Statement> {
             Output::Count(counts.into_iter().map(|(_, name)| name).collect())
         }
     };
-    Ok(Statement { draft, output })
+    let statement = Statement {
+        table: name,
+        draft,
+        output,
+    };
+    Ok((statement, scope.compared.into_inner()))
 }
 
 /// The one table: its name, and what columns may be qualified with.
@@ -410,13 +438,16 @@ enum Shown {
 
 struct Scope<'p> {
     called: String,
-    params: &'p [Literal],
+    params: Option<&'p [Literal]>,
+    /// The tests with a parameter, in text order.
+    compared: RefCell<Vec<Compared>>,
 }
 
 /// One side of a comparison.
 enum Side {
     Column(String),
-    Value(Literal),
+    /// With `n` when it is `$n`.
+    Value(Literal, Option<usize>),
 }
 
 impl Scope<'_> {
@@ -448,7 +479,8 @@ impl Scope<'_> {
             Expr::Value(v) => &v.value,
             _ => return no(format!("the expression {e}")),
         };
-        Ok(Side::Value(match value {
+        let mut parameter = None;
+        let literal = match value {
             Value::Number(n, false) => match format!("{sign}{n}").parse() {
                 Ok(n) => Literal::Int(n),
                 Err(_) => return no(format!("the number {n}")),
@@ -462,18 +494,38 @@ impl Scope<'_> {
                 let Some(n) = n.filter(|n| *n > 0) else {
                     return no(format!("the parameter {p}"));
                 };
-                let given = self.params.get(n - 1);
-                given.cloned().ok_or(Refusal::MissingParameter(n))?
+                parameter = Some(n);
+                match self.params {
+                    None => Literal::Int(0),
+                    Some(given) => {
+                        let given = given.get(n - 1);
+                        given.cloned().ok_or(Refusal::MissingParameter(n))?
+                    }
+                }
             }
             _ => return no(format!("the literal {e}")),
-        }))
+        };
+        Ok(Side::Value(literal, parameter))
+    }
+
+    /// `column <op> value`.
+    fn test(&self, column: &str, op: Op, value: Literal, parameter: Option<usize>) -> Predicate {
+        self.met(column, vec![parameter]);
+        Predicate::cmp(column, op, value)
+    }
+
+    fn met(&self, column: &str, with: Vec<Option<usize>>) {
+        if with.iter().any(Option::is_some) {
+            let column = column.to_owned();
+            self.compared.borrow_mut().push(Compared { column, with });
+        }
     }
 
     fn compare(&self, left: &Expr, op: Op, right: &Expr) -> Out<Predicate> {
         Ok(match (self.side(left)?, self.side(right)?) {
             (Side::Column(a), Side::Column(b)) => Predicate::cmp_field(&a, op, &b),
-            (Side::Column(a), Side::Value(v)) => Predicate::cmp(&a, op, v),
-            (Side::Value(v), Side::Column(a)) => {
+            (Side::Column(a), Side::Value(v, n)) => self.test(&a, op, v, n),
+            (Side::Value(v, n), Side::Column(a)) => {
                 let turned = match op {
                     Op::Lt => Op::Gt,
                     Op::Le => Op::Ge,
@@ -481,9 +533,9 @@ impl Scope<'_> {
                     Op::Ge => Op::Le,
                     same => same,
                 };
-                Predicate::cmp(&a, turned, v)
+                self.test(&a, turned, v, n)
             }
-            (Side::Value(_), Side::Value(_)) => return no("a comparison without a column"),
+            (Side::Value(..), Side::Value(..)) => return no("a comparison without a column"),
         })
     }
 
@@ -516,11 +568,17 @@ impl Scope<'_> {
                 negated,
             } => {
                 let column = self.tested(expr)?;
+                let mut with = Vec::new();
                 let any = list.iter().map(|e| match self.side(e)? {
-                    Side::Value(v) => Ok(Predicate::cmp(&column, Op::Eq, v)),
+                    Side::Value(v, n) => {
+                        with.push(n);
+                        Ok(Predicate::cmp(&column, Op::Eq, v))
+                    }
                     Side::Column(c) => Ok(Predicate::cmp_field(&column, Op::Eq, &c)),
                 });
-                match Predicate::any(any.collect::<Out<Vec<_>>>()?) {
+                let any = any.collect::<Out<Vec<_>>>()?;
+                self.met(&column, with);
+                match Predicate::any(any) {
                     Some(p) => not(*negated, p),
                     None => return no("an empty IN list"),
                 }
@@ -544,7 +602,7 @@ impl Scope<'_> {
             } => {
                 let column = self.tested(expr)?;
                 match self.side(pattern)? {
-                    Side::Value(p) => not(*negated, Predicate::cmp(&column, Op::Like, p)),
+                    Side::Value(p, n) => not(*negated, self.test(&column, Op::Like, p, n)),
                     Side::Column(_) => return no("LIKE a column"),
                 }
             }
@@ -563,11 +621,12 @@ impl Scope<'_> {
             if op != of {
                 break;
             }
-            parts.push(self.condition(right)?);
+            parts.push(right.as_ref());
             e = left;
         }
-        parts.push(self.condition(e)?);
-        parts.reverse();
+        parts.push(e);
+        let parts = parts.into_iter().rev().map(|e| self.condition(e));
+        let parts = parts.collect::<Out<Vec<_>>>()?;
         let all = match of {
             BinaryOperator::And => Predicate::all(parts),
             _ => Predicate::any(parts),

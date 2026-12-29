@@ -1,9 +1,12 @@
 //! A statement asked of a table. Every answer is one call of the table's.
 
-use lance_graph_intake::{IntakeRefusal, Table};
+use lance_graph_intake::{BoundQuery, IntakeRefusal, Table};
 use lance_graph_pg_row::sink::CellSink;
 
 use crate::{Item, Output, Refusal, Statement};
+
+/// PostgreSQL's MaxTupleAttributeNumber: the most entries of a select list.
+const WIDEST: usize = 1664;
 
 /// A column of the answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -16,6 +19,7 @@ pub struct Column {
 impl Statement {
     /// The answer's columns, known before anything runs.
     pub fn columns(&self, t: &Table) -> Result<Vec<Column>, Refusal> {
+        self.narrow(t)?;
         let of = |k: usize, name: &str| Column {
             name: name.to_owned(),
             ty: t.shape()[k].col.ty.gdesc(),
@@ -40,13 +44,56 @@ impl Statement {
         })
     }
 
+    /// Counted with every `*` written out, before anything is made of it.
+    fn narrow(&self, t: &Table) -> Result<(), Refusal> {
+        let entries: usize = match &self.output {
+            Output::Rows(items) => {
+                let of = |i: &Item| match i {
+                    Item::All => t.shape().len(),
+                    Item::Column { .. } => 1,
+                };
+                items.iter().map(of).sum()
+            }
+            Output::Count(names) => names.len(),
+            // PostgreSQL adds a key that is not shown to the list.
+            Output::Groups { items, .. } => {
+                items.len() + usize::from(!items.iter().any(|(_, is_key)| *is_key))
+            }
+        };
+        if entries > WIDEST {
+            let why = format!("more than {WIDEST} columns in an answer");
+            return Err(Refusal::Unsupported(why));
+        }
+        Ok(())
+    }
+
+    /// Whether `t` answers this statement. Reads no row.
+    pub fn check(&self, t: &Table) -> Result<(), Refusal> {
+        self.columns(t)?;
+        self.bind(t).map(|_| ())
+    }
+
+    fn bind(&self, t: &Table) -> Result<(BoundQuery, usize), Refusal> {
+        self.narrow(t)?;
+        let q = t.bind(&self.draft)?;
+        let slots = match &self.output {
+            Output::Groups { key, .. } => {
+                index(t, key)?;
+                t.group_slots(key)
+                    .ok_or_else(|| IntakeRefusal::GroupKey(key.clone()))?
+            }
+            _ => 0,
+        };
+        Ok((q, slots))
+    }
+
     /// Bind the statement and write its answer into `sink`, cells as
     /// PostgreSQL prints them. Returns the rows written. Rows come in no
     /// promised order.
     ///
     /// Names and literals are refused before anything is written.
     pub fn run(&self, t: &Table, sink: &mut impl CellSink) -> Result<usize, Refusal> {
-        let q = t.bind(&self.draft)?;
+        let (q, slots) = self.bind(t)?;
         match &self.output {
             Output::Rows(items) => {
                 let picks = picks(t, items)?.into_iter().map(|(k, _)| k).collect();
@@ -66,10 +113,6 @@ impl Statement {
                 Ok(1)
             }
             Output::Groups { key, items } => {
-                index(t, key)?;
-                let slots = t
-                    .group_slots(key)
-                    .ok_or_else(|| IntakeRefusal::GroupKey(key.clone()))?;
                 let mut counts = vec![0i64; slots];
                 t.count_by_bound(key, &q, &mut counts)?;
                 let mut rows = 0;

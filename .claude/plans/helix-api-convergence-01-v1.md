@@ -25,7 +25,7 @@ SCOPE: every API below. Existing issues are reused and linked; their scope does 
 |---|---|---|---|
 | D-HAC-0 | SQL parity of Quack on live tables | EXO-489 (claims, results), EXO-126, EXO-342 | first witness |
 | D-HAC-1 | DuckDB API | EXO-671 | lab crate `duckdb-selvec-compat`: three C API functions, a verdict for all 546 (`harness/census.py`); DuckDB reads live lanes through Arrow |
-| D-HAC-2 | PostgreSQL external API | EXO-672; rows are EXO-371 | row values and their spelling; what four clients send (`pg-parity-harness/clients.py`); no wire protocol |
+| D-HAC-2 | PostgreSQL external API | EXO-672; rows are EXO-371 | row values and their spelling; what four clients send (`pg-parity-harness/clients.py`); SQL text (`lance-graph-sql-quack`); a server for protocol 3.0 (`lance-graph-pg-wire`) |
 | D-HAC-3 | Python bindings, external conformance harness | EXO-673 | `lance-graph-live-py` (live tables), `lance-graph-python` (DataFusion path only), `pg-parity-harness` |
 | D-HAC-4 | NumPy | EXO-674 | lanes and planes borrowed, read-only |
 | D-HAC-5 | PyTorch | EXO-675; operator names are EXO-152 | reads a copy, judges counts |
@@ -60,8 +60,14 @@ presence planes:
 - **DECISION: SQL text goes through `lance-graph-sql-quack`** into Quack's `Draft`. Owner's
   go, 2026-12-29. What it answers, PostgreSQL answers the same; everything else is refused by
   name. BASIS: board entry `E-SQL-TEXT-INTO-QUACK`.
+- **DECISION: live tables have their own small PostgreSQL server, `lance-graph-pg-wire`.**
+  Owner's go, 2026-12-29. Standard library only, read only, this machine only, since nobody is
+  asked for a password. The earlier "no pgwire" notes are about other crates (callcenter,
+  foundry) and stand. REVISIT WHEN another machine has to connect: that needs passwords and TLS.
+  BASIS: board entry `E-POSTGRESQL-CLIENTS-ON-LIVE-TABLES`.
 
 ## OPEN
 
-- No PostgreSQL server and no C entry point calls the text front end yet.
+- No C entry point calls the text front end yet.
+- The server knows no catalog; JDBC, ODBC and BI tools were not tried.
 - DuckDB's Python relational API has no census.

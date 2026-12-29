@@ -35,11 +35,11 @@
 mod lower;
 mod run;
 
-pub use lower::parse;
+pub use lower::{parse, prepare};
 pub use run::Column;
 
-use lance_graph_intake::IntakeRefusal;
-use lance_graph_quack::bind::Draft;
+use lance_graph_intake::{IntakeRefusal, Table};
+use lance_graph_quack::bind::{Draft, Literal};
 
 /// Why a text was not answered.
 #[derive(Debug, Clone, PartialEq)]
@@ -76,8 +76,48 @@ impl From<IntakeRefusal> for Refusal {
 /// One `SELECT`, still in names: [`Statement::run`] binds it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Statement {
+    table: String,
     draft: Draft,
     output: Output,
+}
+
+/// One `SELECT` whose parameters have no values yet.
+#[derive(Debug, Clone)]
+pub struct Prepared {
+    text: String,
+    shape: Statement,
+    parameters: Vec<Compared>,
+}
+
+/// A column and what it is tested against, when a parameter is among it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Compared {
+    pub column: String,
+    /// `Some(n)` for `$n`, `None` for a literal. More than one for `IN`,
+    /// where columns in the list are left out.
+    pub with: Vec<Option<usize>>,
+}
+
+impl Prepared {
+    /// The table it asks, as PostgreSQL stores the name.
+    pub fn table(&self) -> &str {
+        &self.shape.table
+    }
+
+    /// The answer's columns.
+    pub fn columns(&self, t: &Table) -> Result<Vec<Column>, Refusal> {
+        self.shape.columns(t)
+    }
+
+    /// What the parameters are compared with, in text order.
+    pub fn parameters(&self) -> &[Compared] {
+        &self.parameters
+    }
+
+    /// The statement with `$1` as `params[0]`.
+    pub fn statement(&self, params: &[Literal]) -> Result<Statement, Refusal> {
+        parse(&self.text, params)
+    }
 }
 
 impl Statement {
