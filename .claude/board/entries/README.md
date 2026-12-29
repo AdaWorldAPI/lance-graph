@@ -25,7 +25,7 @@ index row, (3) no duplicate entry id. Checks 1 and 2 are deliberately
 opposite directions; the stranding this convention prevents shows up in
 exactly one of them, never both.
 
-859 entries, 2026-08-06 .. 2026-12-29.
+860 entries, 2026-08-06 .. 2026-12-29.
 
 | date | entry id | finding | file |
 |---|---|---|---|
@@ -40,6 +40,7 @@ exactly one of them, never both.
 | 2026-12-29 | `D-XHG-2` |  | [2026-12-29-evidence-call.md](2026-12-29-evidence-call.md) |
 | 2026-12-29 | `E-EVENT-ROWS-PARITY` | generated queries over a live table agree with PostgreSQL, DuckDB, DataFusion and OpenObserve; what Quack refuses is listed | [2026-12-29-event-rows-parity-harness.md](2026-12-29-event-rows-parity-harness.md) |
 | 2026-12-29 | `E-COUNT-BY-EVENT-ROWS` | a semijoin counted per user is one filter pass over the event rows; ten queries agree with PostgreSQL and OpenObserve | [2026-12-29-count-by-over-event-rows.md](2026-12-29-count-by-over-event-rows.md) |
+| 2026-12-29 | `conversation-on-the-cube` |  | [2026-12-29-conversation-on-the-cube.md](2026-12-29-conversation-on-the-cube.md) |
 | 2026-12-27 | `xlog-typed-filters` |  | [2026-12-27-xlog-typed-filters.md](2026-12-27-xlog-typed-filters.md) |
 | 2026-12-27 | `xlog-computed-and-aggregated` |  | [2026-12-27-xlog-computed-and-aggregated.md](2026-12-27-xlog-computed-and-aggregated.md) |
 | 2026-12-27 | `D-64K-RERUN-0` |  | [2026-12-27-64k-mailboxes-think-concurrently-rerun.md](2026-12-27-64k-mailboxes-think-concurrently-rerun.md) |
