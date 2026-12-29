@@ -213,7 +213,8 @@ fn what_is_not_covered_is_refused() {
     // Plus one: MatMulInteger with a vector.
     // Minus nine that opset 19 and newer now cover, plus seven it does not.
     // Plus two: QLinearMatMul with parameters of another shape.
-    assert_eq!(cases.len(), 91);
+    // Minus the four with auto_pad, plus two paddings that contradict ONNX or itself.
+    assert_eq!(cases.len(), 89);
     for case in cases {
         let name = case["name"].as_str().unwrap();
         match run(&model(case), &case["inputs"]) {

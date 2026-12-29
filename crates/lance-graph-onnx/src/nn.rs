@@ -275,10 +275,80 @@ fn act_shape(layout: Layout, [n, c, h, w]: [usize; 4]) -> Vec<usize> {
     }
 }
 
+// ── automatic padding ──────────────────────────────────────────────────────
+
+/// ONNX `auto_pad`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AutoPad {
+    /// The explicit `pads`.
+    NotSet,
+    /// `ceil(extent / stride)` windows, an odd element of padding at the end.
+    SameUpper,
+    /// The same, with the odd element at the start.
+    SameLower,
+    /// No padding.
+    Valid,
+}
+
+impl AutoPad {
+    pub fn parse(name: &str) -> Option<Self> {
+        Some(match name {
+            "NOTSET" => Self::NotSet,
+            "SAME_UPPER" => Self::SameUpper,
+            "SAME_LOWER" => Self::SameLower,
+            "VALID" => Self::Valid,
+            _ => return None,
+        })
+    }
+
+    /// `total` elements of padding as `(start, end)`.
+    pub(crate) fn split(self, total: usize) -> (usize, usize) {
+        let less = total / 2;
+        match self {
+            Self::SameUpper => (less, total - less),
+            _ => (total - less, less),
+        }
+    }
+
+    /// The padding `[top, left, bottom, right]` of windows that span `span`
+    /// elements (`dilation * (kernel - 1) + 1`) over `extent`.
+    ///
+    /// A window narrower than its stride can need less than none. That is no
+    /// padding, as in the ONNX text and its reference evaluator; ONNX Runtime
+    /// 1.32 crops the input instead, or refuses the model.
+    pub fn pads(
+        self,
+        explicit: [usize; 4],
+        extent: [usize; 2],
+        span: [usize; 2],
+        stride: [usize; 2],
+    ) -> Result<[usize; 4], Refusal> {
+        match self {
+            Self::NotSet => return Ok(explicit),
+            _ if explicit != [0; 4] => return Err(Refusal::ZeroParameter("pads with auto_pad")),
+            Self::Valid => return Ok(explicit),
+            _ => {}
+        }
+        let mut pads = [0; 4];
+        for d in 0..2 {
+            if stride[d] == 0 {
+                return Err(Refusal::ZeroParameter("stride"));
+            }
+            if extent[d] == 0 {
+                continue; // no window at all
+            }
+            let last = (extent[d].div_ceil(stride[d]) - 1) * stride[d];
+            let total = (last + span[d]).saturating_sub(extent[d]);
+            (pads[d], pads[d + 2]) = self.split(total);
+        }
+        Ok(pads)
+    }
+}
+
 // ── convolution ────────────────────────────────────────────────────────────
 
 /// Convolution attributes. `pads = [top, left, bottom, right]`; the frontends
-/// compute SAME/VALID and ONNX `auto_pad` into it.
+/// compute SAME/VALID into it, ONNX `auto_pad` by [`AutoPad::pads`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Conv2d {
     pub layout: Layout,
@@ -1380,5 +1450,40 @@ mod tests {
             unreachable!()
         };
         assert_eq!(nhwc_to_nchw(&a.data, [n, c, oh, ow]), b.data);
+    }
+
+    #[test]
+    fn same_padding_gives_every_stride_one_window() {
+        use AutoPad::{NotSet, SameLower, SameUpper, Valid};
+        // Extent 5, window 4, stride 1: three elements, the odd one last or first.
+        let one = |mode: AutoPad, n, span, s| {
+            let p = mode.pads([0; 4], [n, 1], [span, 1], [s, 1]).unwrap();
+            assert_eq!((p[1], p[3]), (0, 0));
+            (p[0], p[2])
+        };
+        assert_eq!(one(SameUpper, 5, 4, 1), (1, 2));
+        assert_eq!(one(SameLower, 5, 4, 1), (2, 1));
+        assert_eq!(one(Valid, 5, 4, 1), (0, 0));
+        // A window narrower than its stride never crops.
+        assert_eq!(one(SameUpper, 7, 1, 4), (0, 0));
+        assert_eq!(one(SameUpper, 0, 3, 2), (0, 0));
+        for (n, span, s) in
+            (1..12).flat_map(|n| (1..6).flat_map(move |span| (1..6).map(move |s| (n, span, s))))
+        {
+            for mode in [SameUpper, SameLower] {
+                let (a, b) = one(mode, n, span, s);
+                assert_eq!((n + a + b - span) / s + 1, n.div_ceil(s), "{n} {span} {s}");
+                assert!(a.abs_diff(b) <= 1);
+            }
+        }
+        assert_eq!(
+            NotSet.pads([1, 2, 3, 4], [5; 2], [3; 2], [1; 2]),
+            Ok([1, 2, 3, 4])
+        );
+        assert!(Valid.pads([1, 0, 0, 0], [5; 2], [3; 2], [1; 2]).is_err());
+        assert!(SameUpper
+            .pads([0, 0, 0, 1], [5; 2], [3; 2], [1; 2])
+            .is_err());
+        assert_eq!(AutoPad::parse("SAME"), None);
     }
 }

@@ -3,11 +3,13 @@
 //! Coordinate transforms and interpolation kernels are the ONNX formulas;
 //! `cubic_coeff_a` for GridSample cubic is `-0.75`.
 
+use crate::nn::AutoPad;
 use crate::Refusal;
 
 #[derive(Debug, Clone)]
 pub struct ConvTransposeSpec {
     pub groups: usize,
+    pub auto_pad: AutoPad,
     pub pads: [usize; 4], // top, left, bottom, right (ignored when output_shape is set)
     pub strides: [usize; 2],
     pub dilations: [usize; 2],
@@ -76,26 +78,48 @@ pub fn conv_transpose_f32(
         return Err(Refusal::ZeroParameter("ConvTranspose output_padding"));
     }
 
-    let (oh, ow, pt, pl): (i64, i64, i64, i64) = if let Some([ohs, ows]) = spec.output_shape {
-        if ohs == 0 || ows == 0 {
+    // Without padding.
+    let full = [
+        (sh * ih.saturating_sub(1)) as i64 + oph + eff_h,
+        (sw * iw.saturating_sub(1)) as i64 + opw + eff_w,
+    ];
+    let same = match spec.auto_pad {
+        AutoPad::NotSet => None,
+        // Nothing takes `pads` together with `auto_pad`.
+        _ if spec.output_shape.is_none() && spec.pads != [0; 4] => {
+            return Err(Refusal::ZeroParameter("ConvTranspose pads with auto_pad"))
+        }
+        AutoPad::Valid => None,
+        AutoPad::SameUpper | AutoPad::SameLower => Some([ih * sh, iw * sw]),
+    };
+    let (oh, ow, pt, pl): (i64, i64, i64, i64) = if let Some(out) = spec.output_shape.or(same) {
+        if out.contains(&0) {
             return Err(Refusal::ZeroParameter("ConvTranspose output_shape"));
         }
-        // ONNX: output_shape given -> pads ignored and auto-generated; for
-        // NOTSET (not SAME_UPPER) pad_start = total - total/2, pad_end = total/2.
-        let total_h = (sh as i64) * (ih as i64 - 1) + oph + eff_h - ohs as i64;
-        let total_w = (sw as i64) * (iw as i64 - 1) + opw + eff_w - ows as i64;
-        (
-            ohs as i64,
-            ows as i64,
-            total_h - total_h / 2,
-            total_w - total_w / 2,
-        )
+        let mut start = [0i64; 2];
+        for d in 0..2 {
+            let total = full[d] - out[d] as i64;
+            // A kernel narrower than its stride does not reach `input * stride`.
+            // ONNX's text asks for that shape, its shape inference and ONNX
+            // Runtime for the smaller one.
+            if total < 0 && spec.output_shape.is_none() {
+                return Err(Refusal::Window {
+                    extent: out[d],
+                    padded: full[d] as usize,
+                    what: "ConvTranspose SAME with a kernel narrower than its stride",
+                });
+            }
+            // An output larger than `full` grows at the end only.
+            start[d] = spec.auto_pad.split(total.max(0) as usize).0 as i64;
+        }
+        (out[0] as i64, out[1] as i64, start[0], start[1])
     } else {
-        let oh0 =
-            (sh as i64) * (ih as i64 - 1) + oph + eff_h - (spec.pads[0] + spec.pads[2]) as i64;
-        let ow0 =
-            (sw as i64) * (iw as i64 - 1) + opw + eff_w - (spec.pads[1] + spec.pads[3]) as i64;
-        (oh0, ow0, spec.pads[0] as i64, spec.pads[1] as i64)
+        (
+            full[0] - (spec.pads[0] + spec.pads[2]) as i64,
+            full[1] - (spec.pads[1] + spec.pads[3]) as i64,
+            spec.pads[0] as i64,
+            spec.pads[1] as i64,
+        )
     };
     if oh <= 0 || ow <= 0 {
         return Err(Refusal::Window {
@@ -868,6 +892,7 @@ mod tests {
         let w: Vec<f32> = (1..=9u8).map(f32::from).collect();
         let spec = ConvTransposeSpec {
             groups: 1,
+            auto_pad: AutoPad::NotSet,
             pads: [0; 4],
             strides: [1, 1],
             dilations: [1, 1],
@@ -895,7 +920,7 @@ mod tests {
             strides: [2, 2],
             pads: [0; 4],
             output_shape: Some([4, 4]),
-            ..spec
+            ..spec.clone()
         };
         let (y4, _) = conv_transpose_f32(
             &[1.0f32; 4],
@@ -908,6 +933,28 @@ mod tests {
         .unwrap();
         // ORT odd total_padding=1 gave row0 [1, 2, 1, 1].
         assert_eq!(&y4[..4], &[1.0, 2.0, 1.0, 1.0]);
+
+        // One more than the kernel reaches: the output starts where it did.
+        let grown = |out: Option<[usize; 2]>| {
+            let spec = ConvTransposeSpec {
+                strides: [2, 2],
+                output_shape: out,
+                ..spec.clone()
+            };
+            conv_transpose_f32(&x, [1, 1, 3, 3], &w, [1, 1, 3, 3], None, &spec).unwrap()
+        };
+        let ((y8, d8), (y7, _)) = (grown(Some([8, 8])), grown(None));
+        assert_eq!(d8, [1, 1, 8, 8]);
+        assert_eq!(&y8[..7], &y7[..7]);
+        assert_eq!(y8[7], 0.0);
+
+        // SAME with a kernel of 3 and a stride of 4.
+        let narrow = ConvTransposeSpec {
+            auto_pad: AutoPad::SameUpper,
+            strides: [4, 1],
+            ..spec
+        };
+        assert!(conv_transpose_f32(&x, [1, 1, 3, 3], &w, [1, 1, 3, 3], None, &narrow).is_err());
     }
 
     #[test]

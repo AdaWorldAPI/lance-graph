@@ -2502,14 +2502,38 @@ fn do_global_avg_pool(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusa
     Ok(vec![Value::F32(out)])
 }
 
-/// The 2-D pooling parameters: kernel, strides, pads `[top, left, bottom,
-/// right]` and `count_include_pad`. `None` if any is malformed.
-type PoolParams = ([usize; 2], [usize; 2], [usize; 4], bool);
+/// The padding `[top, left, bottom, right]` of a 2-D convolution or pool, from
+/// `pads` or `auto_pad`. `span` is `dilation * (kernel - 1) + 1`.
+pub(crate) fn pads_2d(
+    n: &SourceNode,
+    extent: [usize; 2],
+    span: [usize; 2],
+    stride: [usize; 2],
+) -> Result<[usize; 4], Refusal> {
+    let explicit = ints_attr(n, "pads", [0usize; 4]).ok_or_else(|| runtime(n, "malformed pads"))?;
+    auto_pad(n)
+        .ok_or_else(|| runtime(n, "malformed auto_pad"))?
+        .pads(explicit, extent, span, stride)
+        .map_err(|e| runtime(n, format!("{e:?}")))
+}
+
+/// The node's `auto_pad`, `None` if it is not one of ONNX's four.
+pub(crate) fn auto_pad(n: &SourceNode) -> Option<lance_graph_onnx::nn::AutoPad> {
+    use lance_graph_onnx::nn::AutoPad;
+    match n.attr("auto_pad") {
+        None => Some(AutoPad::NotSet),
+        Some(Attr::Str(s)) => AutoPad::parse(s),
+        Some(_) => None,
+    }
+}
+
+/// The 2-D pooling parameters: kernel, strides and `count_include_pad`. `None`
+/// if any is malformed.
+type PoolParams = ([usize; 2], [usize; 2], bool);
 
 fn pool_params(n: &SourceNode) -> Option<PoolParams> {
     let kernel = ints_attr(n, "kernel_shape", [0usize; 2])?;
     let strides = ints_attr(n, "strides", [1usize; 2])?;
-    let pads = ints_attr(n, "pads", [0usize; 4])?;
     if n.attr("kernel_shape").is_none() || kernel.contains(&0) || strides.contains(&0) {
         return None;
     }
@@ -2518,7 +2542,7 @@ fn pool_params(n: &SourceNode) -> Option<PoolParams> {
         Some(Attr::Int(1)) => true,
         Some(_) => return None,
     };
-    Some((kernel, strides, pads, cip))
+    Some((kernel, strides, cip))
 }
 
 /// 2-D `AveragePool`: X of known rank 4, well-formed parameters and at least
@@ -2530,11 +2554,14 @@ fn guard_avg_pool2d(v: &NodeView) -> K3 {
     if xs.len() != 4 {
         return K3::False;
     }
-    let Some((k, s, p, _)) = pool_params(v.node) else {
+    let Some((k, s, _)) = pool_params(v.node) else {
         return K3::False;
     };
     let (Dim::Known(h), Dim::Known(w)) = (&xs[2], &xs[3]) else {
         return K3::Unknown;
+    };
+    let Ok(p) = pads_2d(v.node, [*h, *w], k, s) else {
+        return K3::False;
     };
     if window_count(*h, p[0] + p[2], k[0], s[0]).is_some()
         && window_count(*w, p[1] + p[3], k[1], s[1]).is_some()
@@ -2553,9 +2580,9 @@ fn do_avg_pool2d(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
     if x.ndim() != 4 {
         return Err(runtime(n, "input is not rank 4"));
     }
-    let (k, s, p, cip) =
-        pool_params(n).ok_or_else(|| runtime(n, "malformed pooling attributes"))?;
+    let (k, s, cip) = pool_params(n).ok_or_else(|| runtime(n, "malformed pooling attributes"))?;
     let (nb, c, h, w) = (x.shape()[0], x.shape()[1], x.shape()[2], x.shape()[3]);
+    let p = pads_2d(n, [h, w], k, s)?;
     let oh =
         window_count(h, p[0] + p[2], k[0], s[0]).ok_or_else(|| runtime(n, "no window in H"))?;
     let ow =
@@ -2627,10 +2654,9 @@ fn guard_conv2d(v: &NodeView) -> K3 {
     if group == 0 || ws[0] % group != 0 {
         return K3::False;
     }
-    let (Some(strides), Some(dil), Some(pads)) = (
+    let (Some(strides), Some(dil)) = (
         ints_attr(v.node, "strides", [1usize; 2]),
         ints_attr(v.node, "dilations", [1usize; 2]),
-        ints_attr(v.node, "pads", [0usize; 4]),
     ) else {
         return K3::False;
     };
@@ -2655,6 +2681,10 @@ fn guard_conv2d(v: &NodeView) -> K3 {
         return K3::False;
     }
     let span = |k: usize, d: usize| d * (k - 1) + 1;
+    let spans = [span(ws[2], dil[0]), span(ws[3], dil[1])];
+    let Ok(pads) = pads_2d(v.node, [*h, *w], spans, strides) else {
+        return K3::False;
+    };
     if window_count(*h, pads[0] + pads[2], span(ws[2], dil[0]), strides[0]).is_some()
         && window_count(*w, pads[1] + pads[3], span(ws[3], dil[1]), strides[1]).is_some()
     {
@@ -2665,7 +2695,7 @@ fn guard_conv2d(v: &NodeView) -> K3 {
 }
 
 /// 2-D `Conv` by `lance_graph_onnx::nn::conv2d` (NCHW / OIHW, `group`,
-/// dilations, explicit pads): every product exact in f64, f64
+/// dilations, `pads` or `auto_pad`): every product exact in f64, f64
 /// `ndarray::simd::add_mul_f64` accumulation, the bias added in f64, one
 /// narrowing to f32. Replaces the f32 im2col + sgemm path, which rounded at
 /// every accumulation step.
@@ -2693,10 +2723,11 @@ fn do_conv2d_f32(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refusal> {
         ints_attr(n, "strides", [1usize; 2]).ok_or_else(|| runtime(n, "malformed strides"))?;
     let dil =
         ints_attr(n, "dilations", [1usize; 2]).ok_or_else(|| runtime(n, "malformed dilations"))?;
-    let pads = ints_attr(n, "pads", [0usize; 4]).ok_or_else(|| runtime(n, "malformed pads"))?;
     if strides.contains(&0) || dil.contains(&0) {
         return Err(runtime(n, "zero stride or dilation"));
     }
+    let spans = [dil[0] * (kh - 1) + 1, dil[1] * (kw - 1) + 1];
+    let pads = pads_2d(n, [h, w], spans, strides)?;
     match ints_attr(n, "kernel_shape", [kh, kw]) {
         Some(k) if k == [kh, kw] => {}
         _ => return Err(runtime(n, "kernel_shape differs from the weight")),
@@ -2919,6 +2950,11 @@ const BATCHNORM_ATTRS: &[AttrRule] = &[
 ];
 const AVG_POOL_ATTRS: &[AttrRule] = &[
     AttrRule {
+        name: "auto_pad",
+        value: None,
+        default: Some(0),
+    },
+    AttrRule {
         name: "kernel_shape",
         value: None,
         default: None,
@@ -2945,6 +2981,11 @@ const AVG_POOL_ATTRS: &[AttrRule] = &[
     },
 ];
 const CONV_ATTRS: &[AttrRule] = &[
+    AttrRule {
+        name: "auto_pad",
+        value: None,
+        default: Some(0),
+    },
     AttrRule {
         name: "kernel_shape",
         value: None,

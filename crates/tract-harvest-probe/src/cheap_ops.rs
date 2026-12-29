@@ -895,7 +895,12 @@ fn do_compress(a: &[&Value], n: &SourceNode) -> Out {
     ])
 }
 
-/// 2-D, symmetric or explicit pads, no dilation, one output.
+/// One of ONNX's `auto_pad` values, and not together with `pads`.
+fn auto_pad_ok(n: &SourceNode) -> bool {
+    pads_2d(n, [1; 2], [1; 2], [1; 2]).is_ok()
+}
+
+/// 2-D, `pads` or `auto_pad`, no dilation, one output.
 fn guard_max_pool(v: &NodeView) -> K3 {
     let n = v.node;
     let ones = |name: &str| match n.attr(name) {
@@ -917,7 +922,7 @@ fn guard_max_pool(v: &NodeView) -> K3 {
         && two("kernel_shape", 2, 1)
         && two("strides", 2, 1)
         && two("pads", 4, 0)
-        && text(n, "auto_pad", "NOTSET") == "NOTSET";
+        && auto_pad_ok(n);
     if ok {
         K3::True
     } else {
@@ -931,14 +936,14 @@ fn do_max_pool(a: &[&Value], n: &SourceNode) -> Out {
         _ => default,
     };
     let x = f32_arg(a, 0, n)?;
-    let (Ok(dims), Ok(window), Ok(stride), Ok(pads)) = (
+    let (Ok(dims), Ok(window), Ok(stride)) = (
         <[usize; 4]>::try_from(x.shape()),
         <[usize; 2]>::try_from(get("kernel_shape", vec![])),
         <[usize; 2]>::try_from(get("strides", vec![1; 2])),
-        <[usize; 4]>::try_from(get("pads", vec![0; 4])),
     ) else {
         return Err(runtime(n, "not a 2-D pool"));
     };
+    let pads = pads_2d(n, [dims[2], dims[3]], window, stride)?;
     let spec = nn::MaxPool2d {
         layout: nn::Layout::Nchw,
         window,
@@ -1243,7 +1248,7 @@ fn conv_attrs_ok(n: &SourceNode) -> bool {
         Some(Attr::Ints(v)) => v.len() == len && v.iter().all(|&d| d >= min),
         _ => false,
     };
-    text(n, "auto_pad", "NOTSET") == "NOTSET"
+    auto_pad(n).is_some()
         && int_attr(n, "group", 1) > 0
         && list_ok("pads", 4, 0)
         && list_ok("strides", 2, 1)
@@ -1251,7 +1256,11 @@ fn conv_attrs_ok(n: &SourceNode) -> bool {
         && list_ok("kernel_shape", 2, 1)
 }
 
-fn conv_int_spec(n: &SourceNode, w_shape: &[usize]) -> Result<quant::IntConvSpec, Refusal> {
+fn conv_int_spec(
+    n: &SourceNode,
+    x_shape: [usize; 4],
+    w_shape: &[usize],
+) -> Result<quant::IntConvSpec, Refusal> {
     if w_shape.len() != 4 {
         return Err(runtime(n, "integer conv weights must be rank 4"));
     }
@@ -1261,9 +1270,6 @@ fn conv_int_spec(n: &SourceNode, w_shape: &[usize]) -> Result<quant::IntConvSpec
             _ => def,
         }
     };
-    let pads: [usize; 4] = list("pads", vec![0; 4])
-        .try_into()
-        .map_err(|_| runtime(n, "pads"))?;
     let strides: [usize; 2] = list("strides", vec![1; 2])
         .try_into()
         .map_err(|_| runtime(n, "strides"))?;
@@ -1277,6 +1283,8 @@ fn conv_int_spec(n: &SourceNode, w_shape: &[usize]) -> Result<quant::IntConvSpec
     if group <= 0 || !conv_attrs_ok(n) {
         return Err(runtime(n, "invalid integer conv attributes"));
     }
+    let span = |d: usize| (dilations[d] * kernel[d].saturating_sub(1)).saturating_add(1);
+    let pads = pads_2d(n, [x_shape[2], x_shape[3]], [span(0), span(1)], strides)?;
     Ok(quant::IntConvSpec {
         groups: group as usize,
         pads,
@@ -1570,6 +1578,7 @@ fn guard_conv_integer(v: &NodeView) -> K3 {
         || !has_input(n, 0)
         || !has_input(n, 1)
         || !conv_attrs_ok(n)
+        || !auto_pad_ok(n)
     {
         return K3::False;
     }
@@ -1609,7 +1618,7 @@ fn do_conv_integer(a: &[&Value], n: &SourceNode) -> Out {
         .shape()
         .try_into()
         .map_err(|_| runtime(n, "w must be rank 4"))?;
-    let spec = conv_int_spec(n, &w_dims)?;
+    let spec = conv_int_spec(n, x_dims, &w_dims)?;
     let zx = if has_input(n, 2) {
         scalar_code_in(a, 2, n)?
     } else {
@@ -1757,6 +1766,7 @@ fn guard_qlinear_conv(v: &NodeView) -> K3 {
     if n.outputs.iter().skip(1).any(|o| !o.is_empty())
         || !(0..8).all(|i| has_input(n, i))
         || !conv_attrs_ok(n)
+        || !auto_pad_ok(n)
     {
         return K3::False;
     }
@@ -1808,7 +1818,7 @@ fn do_qlinear_conv(a: &[&Value], n: &SourceNode) -> Out {
         .try_into()
         .map_err(|_| runtime(n, "w must be rank 4"))?;
     let m = w_dims[0];
-    let spec = conv_int_spec(n, &w_dims)?;
+    let spec = conv_int_spec(n, x_dims, &w_dims)?;
     let zx = scalar_code_in(a, 2, n)?;
     let zw = codes_vec(arg(a, 5, n)?, n)?;
     let yk = code_kind(arg(a, 7, n)?, n)?;
@@ -2201,7 +2211,9 @@ fn ct_attrs_ok(n: &SourceNode, w_shape: &[usize]) -> bool {
         Some(Attr::Ints(v)) => v.len() == len && v.iter().all(|&x| x >= min),
         _ => false,
     };
+    // With an `output_shape`, ONNX ignores `pads`, whatever `auto_pad` says.
     conv_attrs_ok(n)
+        && (n.attr("output_shape").is_some() || auto_pad_ok(n))
         && ok_list("output_padding", 2, 0)
         && match n.attr("output_shape") {
             None => true,
@@ -2305,6 +2317,7 @@ fn ct_spec(n: &SourceNode, w_shape: &[usize]) -> Result<rs::ConvTransposeSpec, R
     };
     Ok(rs::ConvTransposeSpec {
         groups: int_attr(n, "group", 1) as usize,
+        auto_pad: auto_pad(n).ok_or_else(|| runtime(n, "auto_pad"))?,
         pads,
         strides,
         dilations,

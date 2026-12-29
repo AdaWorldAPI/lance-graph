@@ -212,7 +212,7 @@ def refusals():
     no("Dropout", [x, F(0.5), np.True_], outputs=2, consts=(1, 2), tag="training")
     no("Pad", [x, vec(0, 0, 1, 1, 0, 0, 1, 1)], consts=(1,), tag="reflect", mode="reflect")
     no("Pad", [x, vec(0, 0, -1, 0, 0, 0, 0, 0)], consts=(1,), tag="negative")
-    no("MaxPool", [x], tag="dilation", kernel_shape=[2, 2], dilations=[2, 2]); no("MaxPool", [x], tag="same", kernel_shape=[2, 2], auto_pad="SAME_UPPER")
+    no("MaxPool", [x], tag="dilation", kernel_shape=[2, 2], dilations=[2, 2]); case("MaxPool", [x], tag="same", kernel_shape=[2, 2], auto_pad="SAME_UPPER")
     no("MaxPool", [x], tag="ceil", kernel_shape=[2, 2], ceil_mode=1); no("MaxPool", [x], tag="indices", outputs=2, kernel_shape=[2, 2])
     no("MaxPool", [rand(1, 2, 9)], tag="1-D", kernel_shape=[3])
     no("GlobalLpPool", [x], tag="p 3", p=3)
@@ -401,8 +401,8 @@ def quantized():
        tag="non scalar a_scale refused", consts=(1, 2, 4, 5, 6, 7))
     no("QLinearMatMul", [am[:2], f32s(0.1), np.array([0, 1], U8), bu[:, :2], f32s(0.1), u8s(0), f32s(0.1), u8s(0)], 13,
        tag="non scalar a_zero_point refused", consts=(1, 2, 4, 5, 6, 7))
-    no("ConvInteger", [xc, wu], 13, tag="auto_pad SAME_UPPER refused", group=2, auto_pad="SAME_UPPER")
-    no("QLinearConv", [xcv, f32s(0.05), u8s(4), wcv, f32s(0.1), i8s(0), f32s(0.2), u8s(9)], 13, tag="auto_pad SAME_LOWER refused", group=1, auto_pad="SAME_LOWER")
+    case("ConvInteger", [xc, wu], 13, tag="auto_pad SAME_UPPER", group=2, auto_pad="SAME_UPPER")
+    case("QLinearConv", [xcv, f32s(0.05), u8s(4), wcv, f32s(0.1), i8s(0), f32s(0.2), u8s(9)], 13, tag="auto_pad SAME_LOWER", group=1, auto_pad="SAME_LOWER")
     case("DequantizeLinear", [np.array([1, 2], U8), f32s(0.5)], 19, tag="opset 19 dequantize")
     no("QuantizeLinear", [xb, np.array([0.5, 1.0], F)], 13, tag="axis out of range per axis refused", axis=5)
 
@@ -474,7 +474,7 @@ def shapes_search():
     no("Scatter", [sd, sidx, su], 10, tag="axis out of range refused", axis=5)
     no("BitShift", [np.array([1, 2], U8), np.array([1, 2], U8)], 13, tag="direction sideways refused", direction="SIDEWAYS")
     no("NonMaxSuppression", [b, sc], 13, tag="center_point_box 1 refused", center_point_box=1)
-    no("ConvTranspose", [ctx, ctw], 13, tag="auto_pad SAME_UPPER refused", auto_pad="SAME_UPPER")
+    case("ConvTranspose", [ctx, ctw], 13, tag="auto_pad SAME_UPPER", auto_pad="SAME_UPPER")
     no("Resize", [rx, e, np.array([1, 1, 1.5, 1.5], F)], 13, tag="cubic mode refused", mode="cubic")
     no("Resize", [rx, e, np.array([1, 1, 1.5, 1.5], F)], 13, tag="tf_crop_and_resize coord refused", coordinate_transformation_mode="tf_crop_and_resize")
     no("Resize", [rx, e, np.array([1, 1, 1.5, 1.5], F)], 18, tag="opset 18 antialias refused", antialias=0)
@@ -847,8 +847,41 @@ def qlinear_matmul_rows_and_columns():
     qmm((5, 7), (7, 6), y=(5,), tag="y_scale as a vector refused", refused=True)
 
 
+def automatic_padding():
+    # Appended last with its own generator, so all earlier cases stay unchanged.
+    # Even kernels and extents, so that the padding is odd and its side shows.
+    own = np.random.default_rng(20270101)
+    U8, I8 = np.uint8, np.int8
+    # Whole numbers: ONNX Runtime's f32 convolutions round at every step.
+    whole = lambda *s: own.integers(-20, 21, s).astype(F)
+    codes = lambda t, *s: own.integers(np.iinfo(t).min, np.iinfo(t).max + 1, s).astype(t)
+    x, w = whole(2, 4, 7, 6), whole(6, 2, 4, 3)
+    small = own.integers(-20, 21, (6, 2, 4, 3)).astype(I8)
+    for mode in ("SAME_UPPER", "SAME_LOWER", "VALID"):
+        k = dict(auto_pad=mode)
+        case("Conv", [x, w, whole(6)], 13, consts=(1, 2), tag=mode, group=2, strides=[2, 1], **k)
+        case("MaxPool", [x], 13, tag=mode, kernel_shape=[4, 3], strides=[2, 2], **k)
+        case("AveragePool", [x], 13, tag=mode, kernel_shape=[4, 3], strides=[2, 2], **k)
+        case("AveragePool", [x], 13, tag=mode + " count_include_pad", kernel_shape=[4, 3], strides=[2, 2], count_include_pad=1, **k)
+        case("ConvInteger", [codes(U8, 2, 4, 7, 6), codes(I8, 6, 2, 4, 3), U8(99)], 13, consts=(2,), tag=mode, group=2, strides=[2, 1], **k)
+        case("QLinearConv", [codes(U8, 2, 4, 7, 6), F(0.02), U8(120), small, F(0.05), I8(0), F(0.05), U8(130)], 13, consts=(1, 2, 3, 4, 5, 6, 7), tag=mode, group=2, strides=[2, 1], **k)
+        case("ConvTranspose", [whole(1, 2, 3, 4), whole(2, 3, 5, 4)], 13, tag=mode, strides=[2, 1], **k)
+        case("ConvTranspose", [whole(1, 2, 3, 4), whole(2, 3, 4, 4)], 13, tag=mode + " output_shape", strides=[2, 1], output_shape=[7, 6], **k)
+    # A kernel of 1 with stride 2 asks for no padding.
+    case("Conv", [x, whole(3, 4, 1, 1)], 13, consts=(1,), tag="SAME_UPPER kernel 1 stride 2", strides=[2, 2], auto_pad="SAME_UPPER")
+    case("Conv", [x, whole(3, 4, 3, 3)], 13, consts=(1,), tag="VALID dilation 2", dilations=[2, 2], auto_pad="VALID")
+    case("ConvTranspose", [whole(1, 2, 3, 3), whole(2, 1, 3, 3)], 13, tag="output_shape one larger", strides=[2, 2], output_shape=[8, 8])
+    # ONNX Runtime refuses SAME with a dilation: these are from the reference evaluator.
+    case("Conv", [x, whole(3, 4, 2, 3)], 13, consts=(1,), tag="SAME_UPPER dilation 3 and 2", strides=[2, 1], dilations=[3, 2], auto_pad="SAME_UPPER")
+    case("Conv", [x, whole(3, 4, 2, 3)], 13, consts=(1,), tag="SAME_LOWER dilation 3 and 2", strides=[2, 1], dilations=[3, 2], auto_pad="SAME_LOWER")
+    case("ConvInteger", [codes(U8, 1, 4, 7, 6), codes(I8, 3, 4, 2, 3), U8(99)], 13, consts=(2,), tag="SAME_UPPER dilation 3 and 2", strides=[2, 1], dilations=[3, 2], auto_pad="SAME_UPPER")
+    no = lambda op, inputs, *a, **k: case(op, inputs, *a, refused=True, **k)
+    no("Conv", [x, whole(3, 4, 3, 3)], 13, consts=(1,), tag="pads with auto_pad refused", pads=[1, 1, 1, 1], auto_pad="SAME_UPPER")
+    no("ConvTranspose", [whole(1, 2, 3, 3), whole(2, 1, 2, 2)], 13, tag="SAME_UPPER kernel 2 stride 3 refused", strides=[3, 3], auto_pad="SAME_UPPER")
+
+
 if __name__ == "__main__":
-    for part in (unary, several, reductions, shapes, refusals, carriers, normalizations, quantized, shapes_search, review_fixes, signal, attention, recurrent, recurrent_optional, packed_heads, quantized_edges, batched_matmul, newer_opsets, qlinear_matmul_rows_and_columns):
+    for part in (unary, several, reductions, shapes, refusals, carriers, normalizations, quantized, shapes_search, review_fixes, signal, attention, recurrent, recurrent_optional, packed_heads, quantized_edges, batched_matmul, newer_opsets, qlinear_matmul_rows_and_columns, automatic_padding):
         part()
     with open("fixtures/ops/single.json", "w") as f:
         json.dump({"ort": ort.__version__, "onnx": onnx.__version__, "cases": CASES}, f, separators=(",", ":"))
