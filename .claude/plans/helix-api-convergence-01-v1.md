@@ -19,15 +19,15 @@ SCOPE: every API below. Existing issues are reused and linked; their scope does 
 
 ## Targets
 
-| target | issue | exists today |
-|---|---|---|
-| SQL parity of Quack on live tables | EXO-489 (claims, results), EXO-126, EXO-342 | first witness |
-| DuckDB API | EXO-671 | lab crate `duckdb-selvec-compat`: three C API functions |
-| PostgreSQL external API | EXO-672; rows are EXO-371 | row values and their spelling; no wire protocol |
-| Python bindings, external conformance harness | EXO-673 | `lance-graph-python` (DataFusion path only), `pg-parity-harness` |
-| NumPy | EXO-674 | nothing |
-| PyTorch | EXO-675; operator names are EXO-152 | nothing |
-| capability ledger | EXO-676; the Databricks surface is EXO-465 | first rows from the parity cases |
+| D-id | target | issue | exists today |
+|---|---|---|---|
+| D-HAC-0 | SQL parity of Quack on live tables | EXO-489 (claims, results), EXO-126, EXO-342 | first witness |
+| D-HAC-1 | DuckDB API | EXO-671 | lab crate `duckdb-selvec-compat`: three C API functions |
+| D-HAC-2 | PostgreSQL external API | EXO-672; rows are EXO-371 | row values and their spelling; no wire protocol |
+| D-HAC-3 | Python bindings, external conformance harness | EXO-673 | `lance-graph-python` (DataFusion path only), `pg-parity-harness` |
+| D-HAC-4 | NumPy | EXO-674 | nothing |
+| D-HAC-5 | PyTorch | EXO-675; operator names are EXO-152 | nothing |
+| D-HAC-6 | capability ledger | EXO-676; the Databricks surface is EXO-465 | first rows from the parity cases |
 
 ## The first witness
 

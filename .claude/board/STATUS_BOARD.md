@@ -1,3 +1,17 @@
+## D-HAC: HELIX-API-CONVERGENCE-01, one meaning across external APIs (2026-12-29)
+
+Plan: `.claude/plans/helix-api-convergence-01-v1.md`. Umbrella: EXO-670.
+
+| D-id | Deliverable | Status |
+|---|---|---|
+| D-HAC-0 | One bound predicate answers rows, counts and counts per group on a live intake table (EXO-489) | In PR |
+| D-HAC-1 | DuckDB API (EXO-671) | Queued |
+| D-HAC-2 | PostgreSQL external API (EXO-672) | Queued |
+| D-HAC-3 | Python bindings and external conformance harness (EXO-673) | Queued |
+| D-HAC-4 | NumPy (EXO-674) | Queued |
+| D-HAC-5 | PyTorch (EXO-675) | Queued |
+| D-HAC-6 | Capability ledger (EXO-676) | Queued |
+
 ## D-CDF: Cypher planning without DataFusion (2026-12-26)
 
 Plan: `.claude/plans/cypher-df-free-planning-step2-v1.md`. Step 1 (the front end is `lance-graph-cypher`) merged as #2497.
