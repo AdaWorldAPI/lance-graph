@@ -238,24 +238,62 @@ fn space(c: char) -> bool {
     matches!(c, ' ' | '\t'..='\r')
 }
 
-/// Decimal digits with a sign. PostgreSQL also reads `0x1F` and `1_000`.
+/// Read as PostgreSQL 16 reads it: `-7`, `0x1F`, `0o17`, `0b11`, `1_000`.
+/// It reports the first thing wrong from the left, so a number that is already
+/// too large is out of range whatever follows it.
 fn integer(oid: u32, text: &str) -> Out<Literal> {
-    let (ty, low, high) = match oid {
-        INT2 => ("smallint", i16::MIN.into(), i16::MAX.into()),
-        INT4 => ("integer", i32::MIN.into(), i32::MAX.into()),
-        _ => ("bigint", i64::MIN, i64::MAX),
+    let (ty, bits) = match oid {
+        INT2 => ("smallint", 16),
+        INT4 => ("integer", 32),
+        _ => ("bigint", 64),
     };
-    let word = text.trim_matches(space);
-    let digits = word.strip_prefix(['-', '+']).unwrap_or(word);
-    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+    let invalid = || {
         let why = format!("invalid input syntax for type {ty}: \"{text}\"");
-        return refuse("22P02", why);
+        refuse("22P02", why)
+    };
+    let too_large = || {
+        let why = format!("value \"{text}\" is out of range for type {ty}");
+        refuse("22003", why)
+    };
+    let word = text.trim_start_matches(space);
+    let negative = word.starts_with('-');
+    let word = word.strip_prefix(['-', '+']).unwrap_or(word);
+    let (base, digits) = match word.as_bytes() {
+        [b'0', b'x' | b'X', ..] => (16, &word[2..]),
+        [b'0', b'o' | b'O', ..] => (8, &word[2..]),
+        [b'0', b'b' | b'B', ..] => (2, &word[2..]),
+        _ => (10, word),
+    };
+    // As far from zero as the type goes, on the negative side.
+    let most = 1u64 << (bits - 1);
+    let mut n = 0u64;
+    let mut rest = digits.chars().peekable();
+    let mut any = false;
+    while let Some(&c) = rest.peek() {
+        if let Some(digit) = c.to_digit(base) {
+            if n > most / u64::from(base) {
+                return too_large();
+            }
+            n = n * u64::from(base) + u64::from(digit);
+        } else if c == '_' && (any || base != 10) {
+            // Only between digits, or after the `0x`.
+            let mut after = rest.clone();
+            after.next();
+            if !after.next().is_some_and(|c| c.is_digit(base)) {
+                return invalid();
+            }
+        } else {
+            break;
+        }
+        any = true;
+        rest.next();
     }
-    match word.parse::<i64>() {
-        Ok(n) if (low..=high).contains(&n) => Ok(Literal::Int(n)),
-        _ => refuse(
-            "22003",
-            format!("value \"{text}\" is out of range for type {ty}"),
-        ),
+    if !any || !rest.all(space) {
+        return invalid();
     }
+    if n > most - u64::from(!negative) {
+        return too_large();
+    }
+    let n = n as i64;
+    Ok(Literal::Int(if negative { n.wrapping_neg() } else { n }))
 }
