@@ -2,7 +2,7 @@
 //!
 //! Optional crate. Not required by core lance-graph or bgz-tensor.
 //! Imported from AdaWorldAPI/ladybug-rs, adapted to use ndarray +
-//! holograph + lance-graph-contract as foundations instead of
+//! lance-graph-contract as foundations instead of
 //! ladybug-rs's own core types.
 //!
 //! # Modules
@@ -16,7 +16,7 @@
 //!
 //! These modules were imported from ladybug-rs and may reference
 //! `crate::core::Fingerprint` or other ladybug-rs types. They need
-//! adaptation passes to wire to ndarray/holograph types. Modules that
+//! adaptation passes to wire to ndarray types. Modules that
 //! don't compile yet are behind `#[cfg(feature = "wip")]` — the
 //! Cargo.toml exposes them as opt-in until adaptation is complete.
 
@@ -33,20 +33,6 @@ pub const FINGERPRINT_BYTES: usize = 2_048;
 
 /// Re-export ndarray's const-generic Fingerprint as the canonical type.
 pub type Fingerprint = ndarray::hpc::fingerprint::Fingerprint<256>;
-
-/// Bridge: convert holograph BitpackedVector → ndarray Fingerprint<256>.
-pub fn bitpacked_to_fingerprint(bv: &holograph::bitpack::BitpackedVector) -> Fingerprint {
-    let words = bv.words();
-    let mut fp_words = [0u64; 256];
-    let n = words.len().min(256);
-    fp_words[..n].copy_from_slice(&words[..n]);
-    Fingerprint::from_words(fp_words)
-}
-
-/// Bridge: convert ndarray Fingerprint<256> → holograph BitpackedVector.
-pub fn fingerprint_to_bitpacked(fp: &Fingerprint) -> holograph::bitpack::BitpackedVector {
-    holograph::bitpack::BitpackedVector::from_words(*fp.as_raw())
-}
 
 /// Dense embedding vector (ladybug-rs compat).
 pub type Embedding = Vec<f32>;
@@ -128,7 +114,7 @@ pub mod core {
 }
 
 // Modules imported from ladybug-rs (adaptation needed)
-// These are source-imported, not yet fully wired to ndarray/holograph.
+// These are source-imported, not yet fully wired to ndarray.
 // Compile-gating happens at the module level — each mod.rs controls
 // what's publicly exposed.
 

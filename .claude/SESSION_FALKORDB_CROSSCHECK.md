@@ -7,8 +7,8 @@
 
 **Context:** FalkorDB is the only Rust graph database with GraphBLAS semiring algebra.
 They are rewriting their C engine in Rust (`falkordb-rs-next-gen`). Their architecture
-descends from RedisGraph, which we also transcoded into lance-graph via HoloGraph.
-We share DNA. We need to know what they solved, what they got wrong, and what we
+descends from RedisGraph. HoloGraph (`crates/holograph`) is our own implementation of the
+same published algorithms, not a port of RedisGraph's source (`crates/holograph/README.md`). We need to know what they solved, what they got wrong, and what we
 can learn to make lance-graph the permissively-licensed successor that captures
 Kuzu's orphaned users AND FalkorDB's SSPL-blocked users.
 

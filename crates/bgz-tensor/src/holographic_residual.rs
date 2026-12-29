@@ -5,9 +5,8 @@
 //! superposition. XOR-query with the row's fingerprint retrieves the
 //! specific correction.
 //!
-//! Phase 2 (holograph crate): uses slot encoding from
-//! AdaWorldAPI/RedisGraph/holograph to bind phase AND magnitude
-//! into separate recoverable slots:
+//! Phase 2: slot encoding binds phase AND magnitude into separate
+//! recoverable slots:
 //!   Memory = Base ⊕ (SlotPhase ⊕ sign_pattern) ⊕ (SlotMag ⊕ quant_magnitude)
 //!   Retrieve phase: XOR out SlotPhase key → get sign correction
 //!   Retrieve magnitude: XOR out SlotMag key → get scale correction
@@ -294,32 +293,23 @@ mod tests {
     }
 
     #[test]
-    fn holograph_slot_binding() {
-        use holograph::bitpack::BitpackedVector;
+    fn slot_binding_recovers_the_phase() {
+        let vector = |seed: u64| -> Vec<u64> {
+            (1..=256)
+                .map(|i| (seed ^ i).wrapping_mul(0x9E37_79B9_7F4A_7C15))
+                .collect()
+        };
+        let (phase_slot, mag_slot, row_key) = (vector(0x1111), vector(0x2222), vector(0x4242));
+        let (phase, mag) = (vector(0xAAAA), vector(0xBBBB));
 
-        // Verify XOR slot binding works for phase+magnitude recovery
-        let phase_slot = BitpackedVector::random(0x1111);
-        let mag_slot = BitpackedVector::random(0x2222);
-        let row_key = BitpackedVector::random(0x4242);
-        let phase_val = BitpackedVector::random(0xAAAA);
-        let mag_val = BitpackedVector::random(0xBBBB);
+        // memory = row_key ⊕ (phase_slot ⊕ phase) ⊕ (mag_slot ⊕ mag)
+        let mag_bound = xor_bind(&mag_slot, &mag);
+        let both = xor_bind(&xor_bind(&phase_slot, &phase), &mag_bound);
+        let memory = xor_bind(&row_key, &both);
+        assert_ne!(memory, phase);
 
-        // Bind: memory = row_key ⊕ (phase_slot ⊕ phase_val) ⊕ (mag_slot ⊕ mag_val)
-        let phase_bound = phase_slot.xor(&phase_val);
-        let mag_bound = mag_slot.xor(&mag_val);
-        let combined = row_key.xor(&phase_bound.xor(&mag_bound));
-
-        // Retrieve phase: combined ⊕ row_key ⊕ mag_bound ⊕ phase_slot → phase_val
-        let step1 = combined.xor(&row_key);
-        let step2 = step1.xor(&mag_bound);
-        let retrieved_phase = step2.xor(&phase_slot);
-
-        // XOR is exact (no bundling noise in single-entry case)
-        let diff = phase_val.xor(&retrieved_phase);
-        assert_eq!(
-            diff.popcount(),
-            0,
-            "slot retrieval should be exact without bundling"
-        );
+        let unkeyed = xor_bind(&memory, &row_key);
+        let phase_bound = xor_bind(&unkeyed, &mag_bound);
+        assert_eq!(xor_bind(&phase_bound, &phase_slot), phase);
     }
 }

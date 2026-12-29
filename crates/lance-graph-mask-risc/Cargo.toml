@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.99.0"
 publish = false
+license = "Apache-2.0"
 description = "The one mask-RISC evaluator/fuser above ndarray::simd — a plan describes, the executor borrows resident planes, ndarray computes, the caller owns every byte. Consumed by lgj-abi's plan_eval and by the DuckDB-derived vector-execution probes."
 
 # `ndarray` is the T1 facade every op delegates to — the SAME coordinates the
