@@ -257,6 +257,9 @@ jobs:
         run: cargo test --manifest-path crates/lance-graph-cypher/Cargo.toml
       - name: Run cypher-quack tests
         run: cargo test --manifest-path crates/lance-graph-cypher-quack/Cargo.toml
+      # SQL text → Quack drafts. Agreement with PostgreSQL is live-py.yml.
+      - name: Run sql-quack tests
+        run: cargo test --manifest-path crates/lance-graph-sql-quack/Cargo.toml
       # lance-graph-dt64 and lance-graph-xlog are workspace members whose tests
       # no workflow ran: same reason as the mask-risc and quack lines above.
       # dt64: bind_store + dr integration tests; xlog: conformance, cube, lens

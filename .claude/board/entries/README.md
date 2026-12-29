@@ -29,6 +29,7 @@ exactly one of them, never both.
 
 | date | entry id | finding | file |
 |---|---|---|---|
+| 2026-12-29 | `E-SQL-TEXT-INTO-QUACK` | SQL text over a live table becomes a Quack draft; what it answers, PostgreSQL answers the same, also for damaged texts and every key word; the rest is refused by name | [2026-12-29-sql-text-into-quack.md](2026-12-29-sql-text-into-quack.md) |
 | 2026-12-29 | `E-O2-CLOSED-WINDOW-1` | a closed hour goes from OpenObserve to lanes and back; the result cache hides late events | [2026-12-29-openobserve-closed-window-loop.md](2026-12-29-openobserve-closed-window-loop.md) |
 | 2026-12-29 | `onnx-contributed-operators` |  | [2026-12-29-onnx-contributed-operators.md](2026-12-29-onnx-contributed-operators.md) |
 | 2026-12-29 | `E-ONE-BOUND-PREDICATE` | One bound predicate on a live table answers rows, counts and counts per group; a count folds straight to its number. 1,868 of 1,904 generated cases equal PostgreSQL, none differ, and only nine named features are refused. | [2026-12-29-one-bound-predicate.md](2026-12-29-one-bound-predicate.md) |

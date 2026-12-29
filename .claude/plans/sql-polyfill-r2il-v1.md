@@ -164,9 +164,11 @@ It follows the 2026-09-05 lance-graph ruling that planning moves to
   call, and a corrected `interpret.rs` doc (it says the engine refuses
   `PROC_DEF`; the dialect receives it). Until then a "procedure body" is the
   inlined call sequence.
-- **OPEN: SQL text parser.** DataFusion is in its grace period, so its parser
-  is not the route. Candidates: a standalone parser crate, or a declared-query
-  schema that needs no text parser for the compile-time mode. Decided in W6.
+- **DECISION (2026-12-29): `sqlparser` on its own parses SQL text**, in
+  `lance-graph-sql-quack`, which lowers to quack's `Draft`. SCOPE: ad-hoc text over
+  one intake table. BASIS: it needs no DataFusion, and quack stays the one spelling:
+  when W5 routes quack through the procedures, text follows unchanged. OPEN: the
+  Java membrane (W6) and declared queries.
 - **OPEN: the SAP cost comparison.** "Orders of magnitude cheaper than SAP" is
   a hypothesis until W3/W4 are measured against a stated reference workload.
 

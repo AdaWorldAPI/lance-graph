@@ -17,7 +17,7 @@ pub struct ColName(String);
 pub struct Condition(pub Predicate);
 
 /// `bool` before `int`: a Python `bool` is an `int`.
-fn literal(value: &Bound<'_, PyAny>) -> PyResult<Literal> {
+pub fn literal(value: &Bound<'_, PyAny>) -> PyResult<Literal> {
     if let Ok(b) = value.cast::<PyBool>() {
         Ok(Literal::Bool(b.is_true()))
     } else if value.is_instance_of::<PyInt>() {
@@ -70,15 +70,11 @@ impl ColName {
     /// `IN (values)`. SQL has no empty list, and a NULL in it makes `NOT IN`
     /// never true; both are refused.
     fn isin(&self, values: Vec<Bound<'_, PyAny>>) -> PyResult<Condition> {
-        let mut any: Option<Predicate> = None;
-        for v in &values {
-            let one = Predicate::cmp(&self.0, Op::Eq, literal(v)?);
-            any = Some(match any {
-                Some(p) => p.or(one),
-                None => one,
-            });
-        }
-        any.map(Condition)
+        let each = values
+            .iter()
+            .map(|v| Ok(Predicate::cmp(&self.0, Op::Eq, literal(v)?)));
+        Predicate::any(each.collect::<PyResult<_>>()?)
+            .map(Condition)
             .ok_or_else(|| PyValueError::new_err("isin needs at least one value"))
     }
 }

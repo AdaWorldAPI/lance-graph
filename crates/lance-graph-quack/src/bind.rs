@@ -308,6 +308,21 @@ impl Predicate {
     pub fn or(self, other: Predicate) -> Self {
         Predicate(Node::Any(vec![self, other]))
     }
+    /// Every one of `parts`, in one flat `AND`; `None` without any.
+    pub fn all(parts: Vec<Predicate>) -> Option<Self> {
+        Self::junction(parts, Node::All)
+    }
+    /// At least one of `parts`, in one flat `OR` (SQL's `IN`); `None` without
+    /// any.
+    pub fn any(parts: Vec<Predicate>) -> Option<Self> {
+        Self::junction(parts, Node::Any)
+    }
+    fn junction(mut parts: Vec<Predicate>, of: fn(Vec<Predicate>) -> Node) -> Option<Self> {
+        match parts.len() {
+            0 | 1 => parts.pop(),
+            _ => Some(Predicate(of(parts))),
+        }
+    }
     /// `NOT self`: UNKNOWN stays UNKNOWN, so a row whose tested field is
     /// NULL is kept by neither a comparison nor its negation.
     pub fn negate(self) -> Self {
@@ -1126,6 +1141,21 @@ mod tests {
         execute_into, materialize_rows, words_for, Foreign, LaneRef, Out, Planes, Scratch, Value,
     };
     use std::cell::Cell;
+
+    /// FAILS IF: a list of predicates loses one, its order or its junction, or
+    /// one alone is wrapped.
+    #[test]
+    fn a_list_of_predicates_is_one_flat_junction() {
+        let p = |n: i64| Predicate::cmp("a", Op::Eq, n);
+        assert_eq!(Predicate::all(vec![]), None);
+        assert_eq!(Predicate::any(vec![]), None);
+        assert_eq!(Predicate::all(vec![p(1)]), Some(p(1)));
+        assert_eq!(Predicate::any(vec![p(1)]), Some(p(1)));
+        assert_eq!(Predicate::all(vec![p(1), p(2)]), Some(p(1).and(p(2))));
+        assert_eq!(Predicate::any(vec![p(1), p(2)]), Some(p(1).or(p(2))));
+        let three = Predicate(Node::Any(vec![p(1), p(2), p(3)]));
+        assert_eq!(Predicate::any(vec![p(1), p(2), p(3)]), Some(three));
+    }
 
     /// FAILS IF: a dropped comparison changes any truth value, for a NULL
     /// field or under NOT, or one that alone says UNKNOWN is dropped.

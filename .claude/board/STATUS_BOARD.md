@@ -5,12 +5,12 @@ Plan: `.claude/plans/helix-api-convergence-01-v1.md`. Umbrella: EXO-670.
 | D-id | Deliverable | Status |
 |---|---|---|
 | D-HAC-0 | One bound predicate answers rows, counts and counts per group on a live intake table (EXO-489) | Shipped (#2564) |
-| D-HAC-1 | DuckDB API (EXO-671): C API census, live lanes read through Arrow | In PR |
-| D-HAC-2 | PostgreSQL external API (EXO-672): what four clients send; a server needs a SQL front end first | In PR |
-| D-HAC-3 | Python bindings and external conformance harness (EXO-673): `lance-graph-live-py` | In PR |
-| D-HAC-4 | NumPy (EXO-674): lanes borrowed, read-only | In PR |
-| D-HAC-5 | PyTorch (EXO-675): a copy; judge of counts | In PR |
-| D-HAC-6 | Capability ledger (EXO-676), checked by a test | In PR |
+| D-HAC-1 | DuckDB API (EXO-671): C API census, live lanes read through Arrow (#2565). Python relational API census open | In progress |
+| D-HAC-2 | PostgreSQL external API (EXO-672): what four clients send (#2565); SQL text into Quack, `lance-graph-sql-quack` | In PR |
+| D-HAC-3 | Python bindings and external conformance harness (EXO-673): `lance-graph-live-py` | Shipped (#2565) |
+| D-HAC-4 | NumPy (EXO-674): lanes borrowed, read-only | Shipped (#2565) |
+| D-HAC-5 | PyTorch (EXO-675): a copy; judge of counts | Shipped (#2565) |
+| D-HAC-6 | Capability ledger (EXO-676), checked by a test | Shipped (#2565) |
 
 ## D-CDF: Cypher planning without DataFusion (2026-12-26)
 
@@ -1276,7 +1276,7 @@ Plan: `.claude/plans/sql-polyfill-r2il-v1.md`.
 | **D-SQLP-3** | Benchmark: direct ndarray vs hand-built `Program` vs interpreted procedure | Queued | interpreted ≤ 1.05× hand-built at 65,536 and 1M rows (pre-registered) |
 | **D-SQLP-4** | Build-time generator: declared procedure → Rust with const-generic opcodes | Queued, gated on D-SQLP-3 | ≤ 1.05× direct ndarray; no interpreter dispatch in the hot loop |
 | **D-SQLP-5** | quack, `plan_eval`, SAP binder lower through the procedures | Queued, gated on D-SQLP-3 | byte-identical `mask_risc::Program` for every pinned case; lance-graph-java first gets a `Program`-level test (today's `lowering_convergence` compares row counts); quack's `sql_null_3vl.rs` cases pass through the procedure path per mode (`MinI32`/`MaxI32` cases after W7 `MIN`/`MAX`) |
-| **D-SQLP-6** | lance-graph-java `sql()` membrane (one Panama call, value records); parser decision | Queued | `ApiSurfaceTest`; no row-proportional Java allocation; `AllTests` on JDK 28 |
+| **D-SQLP-6** | lance-graph-java `sql()` membrane (one Panama call, value records); parser decided 2026-12-29: `sqlparser` in `lance-graph-sql-quack` | Queued | `ApiSurfaceTest`; no row-proportional Java allocation; `AllTests` on JDK 28 |
 | **D-SQLP-7** | Backlog: refused fold opcodes and i64/f64/decimal/date lanes (mask-risc first); scalar `IntAdd` (`FoldDialect` only); NULL predicate extensions (literals, `COALESCE`/`NULLIF` in predicates) | Queued (per item) | population items: parity on every realization row; scalar items: scalar test, `Addr`/`Addr` refusal kept |
 | **D-SQLP-8** | Mint `0xC400` / `0xC401` in `ogar-vocab` | Queued (OGAR request) | provisional notes replaced; no persisted GUID before |
 

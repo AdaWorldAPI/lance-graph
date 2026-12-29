@@ -11,7 +11,7 @@ script named here exists and that no row claims more than it shows.
 
 Paths: `live/` is `crates/lance-graph-live-py/tests/`, `intake/` is
 `crates/lance-graph-intake/`, `duck/` is `crates/duckdb-selvec-compat/`, `pg/` is
-`crates/pg-parity-harness/`.
+`crates/pg-parity-harness/`, `sql/` is `crates/lance-graph-sql-quack/`.
 
 | capability | reached from | judged by | state | evidence |
 |---|---|---|---|---|
@@ -19,10 +19,14 @@ Paths: `live/` is `crates/lance-graph-live-py/tests/`, `intake/` is
 | a value the column never held | Rust, Python | PostgreSQL, DuckDB, DataFusion | agreed | `live/test_conformance.py::test_the_cases_ask_something` |
 | `COUNT(*)`, and per value of a text column | Rust, Python | PostgreSQL, DuckDB, DataFusion, NumPy, PyTorch | agreed | `live/test_conformance.py::test_arrays_agree` |
 | row positions | Rust, Python | PostgreSQL, DuckDB, DataFusion | agreed | `live/test_conformance.py::test_postgresql_agrees` |
+| SQL text: `SELECT` over one table, `WHERE`, `COUNT`, `GROUP BY` one text column | Rust, Python | PostgreSQL | agreed | `live/test_sql.py::test_generated_text` |
+| SQL text with words dropped, doubled, swapped or put in | Rust, Python | PostgreSQL | agreed | `live/test_sql.py::test_damaged_text` |
+| each PostgreSQL key word as a name in SQL text | Rust, Python | PostgreSQL | agreed | `live/test_sql.py::test_every_key_word_as_a_name` |
 | DuckDB runs its own SQL over live lanes | Arrow C stream | DuckDB | agreed | `live/test_conformance.py::test_duckdb_reads_the_lanes_and_agrees` |
 | DataFusion runs its own SQL over live lanes | Arrow C stream | DataFusion | agreed | `live/test_conformance.py::test_datafusion_reads_the_lanes_and_agrees` |
 | NumPy reads a lane without a copy | buffer protocol | NumPy | agreed | `live/test_live.py::test_a_lane_is_the_tables_own_memory_and_read_only` |
 | three SelectionVector functions | DuckDB C API | DuckDB | agreed | `duck/harness/run.sh` |
+| SQL text outside of that: 43 forms | Rust, Python | | refused | `sql/tests/text.rs::what_is_not_answered_is_refused_by_name` |
 | changing a table while a lane is borrowed | Python, Arrow | | refused | `live/test_live.py::test_the_table_does_not_change_while_a_lane_is_out` |
 | a bare array with missing values or deleted rows | NumPy, Arrow | | refused | `live/test_live.py::test_a_missing_value_or_a_deleted_row_is_never_handed_over_bare` |
 | a stale query; ranges over text; NULL inside `IN` | Python | | refused | `live/test_live.py::test_what_has_no_meaning_is_refused` |
@@ -41,7 +45,7 @@ function and fails on one that has none.
 |---|---|---|
 | same | 3 | our function under DuckDB's name |
 | lend | 11 | the Arrow exchange: DuckDB reads our lanes. Shown from Python; the C calls are untried |
-| text | 63 | query, prepare, bind: need SQL as text |
+| text | 63 | query, prepare, bind: take SQL as text, which `lance-graph-sql-quack` now reads for one table; no C function calls it |
 | shape | 204 | results, vectors and values in DuckDB's own memory layout |
 | engine | 265 | drive or extend DuckDB itself. Refused: a second executor |
 
@@ -63,7 +67,8 @@ without and one with a parameter.
   sends eight catalog queries. JDBC, ODBC and BI tools were not recorded.
 - No client states the parameter's type: the server infers it from `ip = $1` and says so.
 - asyncpg prepares even a plain query, and wants results in binary.
-- So the protocol is small. What is missing is the step before it: SQL text into Quack.
+- So the protocol is small. The step before it exists since `E-SQL-TEXT-INTO-QUACK`: SQL text into Quack.
+  A server is not built. psycopg would also need `BEGIN` and `COMMIT` answered.
 
 ## Differences found outside
 

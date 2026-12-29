@@ -57,8 +57,11 @@ presence planes:
 - **DECISION: PyTorch copies.** It has no read-only tensor, so one that shares a lane could
   write into it.
 
+- **DECISION: SQL text goes through `lance-graph-sql-quack`** into Quack's `Draft`. Owner's
+  go, 2026-12-29. What it answers, PostgreSQL answers the same; everything else is refused by
+  name. BASIS: board entry `E-SQL-TEXT-INTO-QUACK`.
+
 ## OPEN
 
-- SQL as text has no way into Quack. DuckDB's `query` and `prepare` functions and every
-  PostgreSQL client need one. The SQL front end is planned in `sql-polyfill-r2il-v1.md`; a
-  second one here would be a second spelling of the same query. Owner decision.
+- No PostgreSQL server and no C entry point calls the text front end yet.
+- DuckDB's Python relational API has no census.

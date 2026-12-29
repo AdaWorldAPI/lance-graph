@@ -27,5 +27,6 @@ lance-graph-intake = { path = "../lance-graph-intake" }
 lance-graph-mask-risc = { path = "../lance-graph-mask-risc" }
 lance-graph-pg-row = { path = "../lance-graph-pg-row" }
 lance-graph-quack = { path = "../lance-graph-quack" }
+lance-graph-sql-quack = { path = "../lance-graph-sql-quack" }
 # abi3 from 3.11: the first stable ABI with the buffer protocol.
 pyo3 = { version = "0.29", features = ["extension-module", "abi3-py311"] }

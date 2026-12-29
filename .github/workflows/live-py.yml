@@ -7,6 +7,7 @@ on:
       - "crates/lance-graph-intake/**"
       - "crates/lance-graph-pg-row/**"
       - "crates/lance-graph-quack/**"
+      - "crates/lance-graph-sql-quack/**"
       - "crates/lance-graph-mask-risc/**"
       - "crates/lance-graph-dt64/**"
       - "crates/pg-parity-harness/clients.py"

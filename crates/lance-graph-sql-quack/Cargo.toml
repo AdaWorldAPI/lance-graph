@@ -1,0 +1,19 @@
+[package]
+name = "lance-graph-sql-quack"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.99.0"
+publish = false
+license = "Apache-2.0"
+description = "SQL text over one live intake table, turned into a Quack draft: SELECT, WHERE, COUNT and GROUP BY as PostgreSQL reads them, and a named refusal for everything else. No evaluator and no DataFusion."
+
+[dependencies]
+lance-graph-intake = { path = "../lance-graph-intake" }
+lance-graph-pg-row = { path = "../lance-graph-pg-row" }
+lance-graph-quack = { path = "../lance-graph-quack" }
+# The parser DataFusion uses, on its own. Without `recursive-protection`, which
+# grows the stack: nesting is refused past a fixed depth here.
+sqlparser = { version = "0.62", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+lance-graph-contract = { path = "../lance-graph-contract" }
