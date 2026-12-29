@@ -164,9 +164,13 @@ fn every_operator_matches_onnx_runtime() {
             }
         };
         seen[usize::from(ran.field)] = true;
-        // Here ONNX Runtime is up to 1.5e-6 from the exact value.
-        let coarse = name == "Gelu tanh" || name.starts_with("Swish");
-        let off = if coarse { 1.5e-6 } else { 1.2e-7 };
+        // Here ONNX Runtime is that far from the exact value.
+        let off = match name.split(' ').next() {
+            _ if name == "Gelu tanh" => 1.5e-6,
+            Some("Swish") => 1.5e-6,
+            Some("GroupQueryAttention" | "MultiHeadAttention") => 5e-7,
+            _ => 1.2e-7,
+        };
         let close = |g: f32, w: f32| match ran.numeric {
             Numeric::Exact => ulps(g, w) == 0,
             Numeric::Bounded(_) => ulps(g, w) <= 4 || (g - w).abs() <= off,
@@ -216,7 +220,8 @@ fn what_is_not_covered_is_refused() {
     // Plus three: Gather outside the axis (twice) and a mean of no elements.
     // Minus the four with auto_pad, plus two paddings that contradict ONNX or itself.
     // Plus one: a convolution over four spatial axes.
-    assert_eq!(cases.len(), 93);
+    // Plus fifteen: what the contributed operators do not take.
+    assert_eq!(cases.len(), 108);
     for case in cases {
         let name = case["name"].as_str().unwrap();
         match run(&model(case), &case["inputs"]) {

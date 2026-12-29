@@ -18,7 +18,7 @@ use crate::value::{DType, Value};
 type Out = Result<Vec<Value>, Refusal>;
 
 /// Input `i` of the node. `a` holds only the inputs that are given.
-fn arg<'a>(a: &[&'a Value], i: usize, n: &SourceNode) -> Result<&'a Value, Refusal> {
+pub(crate) fn arg<'a>(a: &[&'a Value], i: usize, n: &SourceNode) -> Result<&'a Value, Refusal> {
     let before = (0..i).filter(|&j| has_input(n, j)).count();
     a.get(before)
         .copied()
@@ -26,7 +26,7 @@ fn arg<'a>(a: &[&'a Value], i: usize, n: &SourceNode) -> Result<&'a Value, Refus
         .ok_or_else(|| runtime(n, format!("no argument {i}")))
 }
 
-fn float(n: &SourceNode, name: &str) -> Option<f32> {
+pub(crate) fn float(n: &SourceNode, name: &str) -> Option<f32> {
     match n.attr(name) {
         Some(Attr::Float(v)) => Some(*v),
         _ => None,
@@ -73,6 +73,7 @@ macro_rules! any_type {
                 let $x = &unpack_bools(v).ok_or_else(|| runtime($n, "bad bool tensor"))?;
                 pack_bools(&fits($n, $body)?)
             }
+            Value::U4 { .. } => return Err(runtime($n, "no uint4 here")),
         }
     };
 }
@@ -879,7 +880,9 @@ fn do_pad(a: &[&Value], n: &SourceNode) -> Out {
         Value::I8(x) => pad!(x, I8),
         Value::U32(x) => pad!(x, U32),
         Value::U64(x) => pad!(x, U64),
-        Value::Bool { .. } => return Err(runtime(n, "no bool Pad")),
+        Value::Bool { .. } | Value::U4 { .. } => {
+            return Err(runtime(n, format!("no {:?} Pad", v.dtype())))
+        }
     }])
 }
 
@@ -1101,11 +1104,14 @@ const NORM_NUMERIC: Numeric = Numeric::Bounded(
     "f64 moment sums and final narrowing; within 4 ULP or 1.2e-7 of ORT 1.32 in tests",
 );
 
-fn norm_res<T>(n: &SourceNode, r: Result<T, lance_graph_onnx::Refusal>) -> Result<T, Refusal> {
+pub(crate) fn norm_res<T>(
+    n: &SourceNode,
+    r: Result<T, lance_graph_onnx::Refusal>,
+) -> Result<T, Refusal> {
     r.map_err(|e| runtime(n, format!("{e:?}")))
 }
 
-fn epsilon_of(n: &SourceNode) -> f32 {
+pub(crate) fn epsilon_of(n: &SourceNode) -> f32 {
     float(n, "epsilon").unwrap_or(1e-5)
 }
 
@@ -1380,7 +1386,7 @@ fn opt_codes_in(a: &[&Value], i: usize, n: &SourceNode) -> Result<Option<Vec<i32
     }
 }
 
-fn arg_dtype(v: &NodeView, i: usize) -> Option<DType> {
+pub(crate) fn arg_dtype(v: &NodeView, i: usize) -> Option<DType> {
     v.args.get(i).copied().flatten().and_then(|f| f.dtype)
 }
 
@@ -2817,7 +2823,7 @@ fn do_stft(a: &[&Value], n: &SourceNode) -> Out {
 // ── the fields ──────────────────────────────────────────────────────────────
 
 /// Any value, absent allowed: the DO reads it.
-const fn free(name: &'static str) -> AttrRule {
+pub(crate) const fn free(name: &'static str) -> AttrRule {
     AttrRule {
         name,
         value: None,
@@ -2825,7 +2831,7 @@ const fn free(name: &'static str) -> AttrRule {
     }
 }
 
-const fn must(name: &'static str) -> AttrRule {
+pub(crate) const fn must(name: &'static str) -> AttrRule {
     AttrRule {
         name,
         value: None,
@@ -2833,7 +2839,7 @@ const fn must(name: &'static str) -> AttrRule {
     }
 }
 
-const fn only(name: &'static str, value: i64, default: i64) -> AttrRule {
+pub(crate) const fn only(name: &'static str, value: i64, default: i64) -> AttrRule {
     AttrRule {
         name,
         value: Some(value),

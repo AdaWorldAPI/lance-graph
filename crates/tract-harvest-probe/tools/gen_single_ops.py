@@ -18,13 +18,17 @@ F, I, J, B = np.float32, np.int64, np.int32, np.bool_
 CASES = []
 
 
-def case(op, inputs, opset=13, outputs=1, consts=(), tag="", refused=False, out_names=None, **attrs):
+def case(op, inputs, opset=13, outputs=1, consts=(), tag="", refused=False, out_names=None, contrib=False, **attrs):
     """`inputs`: arrays, or None for one left out. `consts`: positions given as initializers.
-    `refused`: valid ONNX that the probe must not run."""
+    `refused`: valid ONNX that the probe must not run. `contrib`: an operator only ONNX Runtime
+    defines, which the onnx package can neither check nor type."""
     feeds, inits, names = {}, [], []
     for i, v in enumerate(inputs):
         names.append("" if v is None else f"x{i}")
-        if v is not None:
+        if isinstance(v, onnx.TensorProto):  # a type numpy does not have
+            v.name = f"x{i}"
+            inits.append(v)
+        elif v is not None:
             v = np.asarray(v)
             if i in consts:
                 inits.append(nh.from_array(v, f"x{i}"))
@@ -32,14 +36,20 @@ def case(op, inputs, opset=13, outputs=1, consts=(), tag="", refused=False, out_
                 feeds[f"x{i}"] = v
     outs = [f"y{i}" for i in range(outputs)] if out_names is None else list(out_names)
     named_outs = [o for o in outs if o]
-    node = h.make_node(op, names, outs, name="n", **attrs)
+    # ONNX Runtime keeps this one in the default domain.
+    domain = "com.microsoft" if contrib and op != "SimplifiedLayerNormalization" else None
+    node = h.make_node(op, names, outs, name="n", domain=domain, **attrs)
     # Output types come from inference; shapes stay open. Empty optional-output
     # slots name no tensor and appear neither in graph outputs nor ORT results.
     vis = [h.make_tensor_value_info(k, h.np_dtype_to_tensor_dtype(v.dtype), v.shape) for k, v in feeds.items()]
     graph = h.make_graph([node], op, vis, [onnx.ValueInfoProto(name=o) for o in named_outs], inits)
-    model = h.make_model(graph, opset_imports=[h.make_opsetid("", opset)], ir_version=8)
-    typed = onnx.shape_inference.infer_shapes(model, strict_mode=False)
-    onnx.checker.check_model(typed)
+    versions = [h.make_opsetid("", opset)] + ([h.make_opsetid(domain, 1)] if domain else [])
+    model = h.make_model(graph, opset_imports=versions, ir_version=10 if contrib else 8)
+    typed = model if contrib else onnx.shape_inference.infer_shapes(model, strict_mode=False)
+    if contrib:
+        ort.InferenceSession(typed.SerializeToString())
+    else:
+        onnx.checker.check_model(typed)
     raw = typed.SerializeToString()
     if refused:
         CASES.append({"name": f"{op} {tag}", "oracle": "refused", "model": raw.hex(), "inputs": {k: enc(v) for k, v in feeds.items()}})
@@ -50,6 +60,8 @@ def case(op, inputs, opset=13, outputs=1, consts=(), tag="", refused=False, out_
         opts.log_severity_level = 4
         ys, oracle = ort.InferenceSession(raw, opts).run(None, feeds), "ort"
     except Exception:
+        if contrib:
+            raise
         ys, oracle = ReferenceEvaluator(typed).run(None, feeds), "reference"
     CASES.append({"name": op + (f" {tag}" if tag else ""), "oracle": oracle, "model": raw.hex(),
                   "inputs": {k: enc(v) for k, v in feeds.items()},
@@ -935,8 +947,79 @@ def one_and_three_axes():
     case("Conv", [whole(1, 1, 3, 3, 3, 3), whole(1, 1, 2, 2, 2, 2)], 13, consts=(1,), tag="4-D refused", refused=True)
 
 
+def contributed():
+    # Appended last with its own generator, so all earlier cases stay unchanged.
+    own = np.random.default_rng(20270103)
+    U8 = np.uint8
+    one = lambda op, inputs, **k: case(op, inputs, 21, contrib=True, **k)
+    no = lambda op, inputs, **k: one(op, inputs, refused=True, **k)
+    real = lambda *s: own.standard_normal(s).astype(F)
+    # Whole numbers and powers of two: ONNX Runtime's sums are f32 at every step.
+    whole = lambda *s: own.integers(-9, 10, s).astype(F)
+    step = lambda *s: own.choice(np.array([0.25, 0.5, 1, 2, -1], F), s)
+    code = lambda *s: own.integers(0, 256, s).astype(U8)
+
+    # 70 columns in blocks of 32 are three blocks, the last one not full.
+    a, b, sc, zp = whole(2, 3, 70), code(50, 3, 16), step(50, 3), code(50, 2)
+    k = dict(K=70, N=50, bits=4, block_size=32)
+    one("MatMulNBits", [a, b, sc, zp], consts=(1, 2, 3), tag="zero points", **k)
+    one("MatMulNBits", [a[0], b, sc], consts=(1, 2), tag="no zero points", accuracy_level=1, **k)
+    one("MatMulNBits", [whole(1, 64), code(200, 4, 8), step(800)], consts=(1, 2), tag="block 16, flat scales", K=64, N=200, block_size=16)
+    no("MatMulNBits", [a, code(50, 3, 32), sc], consts=(1, 2), tag="8 bits refused", K=70, N=50, bits=8, block_size=32)
+    no("MatMulNBits", [a, b, sc, None, None, whole(50)], consts=(1, 2, 5), tag="bias refused", **k)
+    no("MatMulNBits", [a, b, sc, whole(50, 3)], consts=(1, 2, 3), tag="f32 zero points refused", **k)
+
+    def four(t, *s):
+        # 21 is uint4, 22 int4: two to a byte, the earlier one low.
+        v = own.integers(0, 16, int(np.prod(s)) + 1).astype(U8)[: int(np.prod(s))]
+        v = np.append(v, np.zeros(len(v) % 2, U8))
+        return onnx.TensorProto(data_type=t, dims=s, raw_data=(v[::2] | v[1::2] << 4).tobytes())
+
+    # An odd number of columns: every second row starts within a byte.
+    k = dict(block_size=16, gather_axis=0, quantize_axis=1)
+    one("GatherBlockQuantized", [four(21, 7, 37), I([[6, 0, -7], [1, -1, 3]]), real(7, 3), four(21, 7, 3)], consts=(2,), tag="zero points", **k)
+    one("GatherBlockQuantized", [four(21, 7, 37), J([5, 1]), real(7, 3)], consts=(2,), tag="i32, no zero points", **k)
+    one("GatherBlockQuantized", [four(21, 4, 130), I(2), real(4, 2)], consts=(2,), tag="defaults")
+    no("GatherBlockQuantized", [four(22, 7, 37), I([5, 1]), real(7, 3)], consts=(2,), tag="int4 refused", **k)
+    no("GatherBlockQuantized", [four(21, 7, 32), I([5, 1]), real(1, 32)], consts=(2,), tag="blocks down the columns refused", block_size=16, gather_axis=1, quantize_axis=0)
+    no("GatherBlockQuantized", [four(21, 7, 37), I([7]), real(7, 3)], consts=(2,), tag="outside refused", **k)
+
+    x = real(2, 3, 8)
+    one("SimplifiedLayerNormalization", [x, real(8)], consts=(1,), tag="defaults")
+    one("SimplifiedLayerNormalization", [x, real(3, 8)], consts=(1,), tag="axis 1", axis=1, epsilon=0.25, stash_type=1)
+    no("SimplifiedLayerNormalization", [x, real(8)], consts=(1,), tag="deviation refused", outputs=2)
+    # So small that the default epsilon decides.
+    skip = lambda f=1.0, **k: one("SkipSimplifiedLayerNormalization", [x * F(f), real(2, 3, 8) * F(f), real(8)], consts=(2,), **k)
+    skip(tag="epsilon", epsilon=1e-6)
+    skip(1e-6, tag="default epsilon")
+    skip(tag="with the sum", epsilon=1e-6, out_names=["y0", "", "", "y3"])
+    no("SkipSimplifiedLayerNormalization", [x, x, real(8), real(8)], consts=(2, 3), tag="bias refused")
+
+    # ONNX Runtime wants a head size that is a multiple of 16 here.
+    q, kv = real(2, 3, 64), lambda n: real(2, n, 32)
+    count = lambda *v: np.array(v, J)
+    turn = [np.cos(real(9, 8)), np.sin(real(9, 8))]
+    k = dict(outputs=3, num_heads=4, kv_num_heads=2)
+    one("GroupQueryAttention", [q, kv(3), kv(3), None, None, count(2, 2), J(3)], tag="no cache", **k)
+    # ... and one row at a time where several tokens meet a cache.
+    row = [q[:1], real(1, 3, 32), real(1, 3, 32), real(1, 2, 4, 16), real(1, 2, 4, 16), count(6), J(7)]
+    one("GroupQueryAttention", row + turn, tag="cache and rotary", do_rotary=1, scale=0.3, local_window_size=-1, softcap=0.0, **k)
+    one("GroupQueryAttention", row + turn, tag="interleaved", do_rotary=1, rotary_interleaved=1, **k)
+    one("GroupQueryAttention", [q[:, :1], kv(1), kv(1), real(2, 2, 4, 16), real(2, 2, 4, 16), count(4, 4), J(5)] + turn, tag="one token", do_rotary=1, **k)
+    no("GroupQueryAttention", [q, kv(3), kv(3), None, None, count(2, 1), J(3)], tag="padded row refused", **k)
+    no("GroupQueryAttention", [q, kv(3), kv(3), real(2, 2, 9, 16), real(2, 2, 9, 16), count(2, 2), J(3)], tag="spare room refused", **k)
+    no("GroupQueryAttention", [q, kv(3), kv(3), None, None, count(2, 2), J(3)], tag="window refused", local_window_size=2, **k)
+    no("GroupQueryAttention", [q, kv(3), kv(3), None, None, count(2, 2), J(3), None, None, None, real(2, 1, 3, 3)], tag="attention bias refused", **k)
+    no("GroupQueryAttention", [q, kv(3), kv(3), None, None, count(2, 2), J(3)], tag="softcap refused", softcap=2.0, **k)
+
+    one("MultiHeadAttention", [q, real(2, 5, 64), real(2, 5, 64)], tag="defaults", num_heads=4)
+    one("MultiHeadAttention", [q, q, q], tag="scale", num_heads=8, scale=0.125)
+    no("MultiHeadAttention", [q, q, q, real(192)], tag="bias refused", num_heads=4)
+    no("MultiHeadAttention", [q, q, q, None, None, real(2, 4, 3, 3)], tag="attention bias refused", num_heads=4)
+
+
 if __name__ == "__main__":
-    for part in (unary, several, reductions, shapes, refusals, carriers, normalizations, quantized, shapes_search, review_fixes, signal, attention, recurrent, recurrent_optional, packed_heads, quantized_edges, batched_matmul, newer_opsets, qlinear_matmul_rows_and_columns, any_axis, automatic_padding, one_and_three_axes):
+    for part in (unary, several, reductions, shapes, refusals, carriers, normalizations, quantized, shapes_search, review_fixes, signal, attention, recurrent, recurrent_optional, packed_heads, quantized_edges, batched_matmul, newer_opsets, qlinear_matmul_rows_and_columns, any_axis, automatic_padding, one_and_three_axes, contributed):
         part()
     with open("fixtures/ops/single.json", "w") as f:
         json.dump({"ort": ort.__version__, "onnx": onnx.__version__, "cases": CASES}, f, separators=(",", ":"))
