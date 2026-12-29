@@ -6,7 +6,7 @@ Plan: `.claude/plans/helix-api-convergence-01-v1.md`. Umbrella: EXO-670.
 |---|---|---|
 | D-HAC-0 | One bound predicate answers rows, counts and counts per group on a live intake table (EXO-489) | Shipped (#2564) |
 | D-HAC-1 | DuckDB API (EXO-671): C API census, live lanes read through Arrow (#2565). Python relational API census open | In progress |
-| D-HAC-2 | PostgreSQL external API (EXO-672): what four clients send (#2565); SQL text into Quack, `lance-graph-sql-quack` | In PR |
+| D-HAC-2 | PostgreSQL external API (EXO-672): what four clients send (#2565); SQL text into Quack, `lance-graph-sql-quack` (#2567); a server, `lance-graph-pg-wire` | In PR |
 | D-HAC-3 | Python bindings and external conformance harness (EXO-673): `lance-graph-live-py` | Shipped (#2565) |
 | D-HAC-4 | NumPy (EXO-674): lanes borrowed, read-only | Shipped (#2565) |
 | D-HAC-5 | PyTorch (EXO-675): a copy; judge of counts | Shipped (#2565) |

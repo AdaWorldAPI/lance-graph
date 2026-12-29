@@ -260,6 +260,8 @@ jobs:
       # SQL text → Quack drafts. Agreement with PostgreSQL is live-py.yml.
       - name: Run sql-quack tests
         run: cargo test --manifest-path crates/lance-graph-sql-quack/Cargo.toml
+      - name: Run pg-wire tests
+        run: cargo test --manifest-path crates/lance-graph-pg-wire/Cargo.toml
       # lance-graph-dt64 and lance-graph-xlog are workspace members whose tests
       # no workflow ran: same reason as the mask-risc and quack lines above.
       # dt64: bind_store + dr integration tests; xlog: conformance, cube, lens

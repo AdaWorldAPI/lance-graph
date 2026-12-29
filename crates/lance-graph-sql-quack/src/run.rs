@@ -1,6 +1,6 @@
 //! A statement asked of a table. Every answer is one call of the table's.
 
-use lance_graph_intake::{IntakeRefusal, Table};
+use lance_graph_intake::{BoundQuery, IntakeRefusal, Table};
 use lance_graph_pg_row::sink::CellSink;
 
 use crate::{Item, Output, Refusal, Statement};
@@ -40,13 +40,32 @@ impl Statement {
         })
     }
 
+    /// Whether `t` answers this statement. Reads no row.
+    pub fn check(&self, t: &Table) -> Result<(), Refusal> {
+        self.columns(t)?;
+        self.bind(t).map(|_| ())
+    }
+
+    fn bind(&self, t: &Table) -> Result<(BoundQuery, usize), Refusal> {
+        let q = t.bind(&self.draft)?;
+        let slots = match &self.output {
+            Output::Groups { key, .. } => {
+                index(t, key)?;
+                t.group_slots(key)
+                    .ok_or_else(|| IntakeRefusal::GroupKey(key.clone()))?
+            }
+            _ => 0,
+        };
+        Ok((q, slots))
+    }
+
     /// Bind the statement and write its answer into `sink`, cells as
     /// PostgreSQL prints them. Returns the rows written. Rows come in no
     /// promised order.
     ///
     /// Names and literals are refused before anything is written.
     pub fn run(&self, t: &Table, sink: &mut impl CellSink) -> Result<usize, Refusal> {
-        let q = t.bind(&self.draft)?;
+        let (q, slots) = self.bind(t)?;
         match &self.output {
             Output::Rows(items) => {
                 let picks = picks(t, items)?.into_iter().map(|(k, _)| k).collect();
@@ -66,10 +85,6 @@ impl Statement {
                 Ok(1)
             }
             Output::Groups { key, items } => {
-                index(t, key)?;
-                let slots = t
-                    .group_slots(key)
-                    .ok_or_else(|| IntakeRefusal::GroupKey(key.clone()))?;
                 let mut counts = vec![0i64; slots];
                 t.count_by_bound(key, &q, &mut counts)?;
                 let mut rows = 0;

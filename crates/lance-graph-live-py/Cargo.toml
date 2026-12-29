@@ -25,6 +25,7 @@ arrow-schema = "59"
 lance-graph-contract = { path = "../lance-graph-contract" }
 lance-graph-intake = { path = "../lance-graph-intake" }
 lance-graph-mask-risc = { path = "../lance-graph-mask-risc" }
+lance-graph-pg-wire = { path = "../lance-graph-pg-wire" }
 lance-graph-pg-row = { path = "../lance-graph-pg-row" }
 lance-graph-quack = { path = "../lance-graph-quack" }
 lance-graph-sql-quack = { path = "../lance-graph-sql-quack" }

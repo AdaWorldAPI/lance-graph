@@ -4,7 +4,7 @@
 use lance_graph_intake::{ColumnConfig, IntakeRefusal, ShapeConfig, Table};
 use lance_graph_pg_row::sink::{CellSink, CollectRows};
 use lance_graph_quack::bind::{table, Literal, Op, Predicate};
-use lance_graph_sql_quack::{parse, Refusal};
+use lance_graph_sql_quack::{parse, prepare, Refusal};
 
 fn people(empty_is_absent: bool) -> Table {
     let mut config = ShapeConfig::default();
@@ -189,6 +189,65 @@ fn what_is_not_answered_is_refused_by_name() {
     let missing = missing.expect_err("no $2");
     assert_eq!(missing, Refusal::MissingParameter(2));
     assert_eq!(missing.to_string(), "no value for parameter $2");
+}
+
+/// FAILS IF: a prepared text means something else than the same text read with
+/// its values, or does not say what its parameters are compared with.
+#[test]
+fn a_prepared_text_takes_its_values_later() {
+    let t = people(false);
+    let text = "SELECT id FROM people WHERE city IN ($2, 'Rom', $1, city) AND $3 < age OR ok = $1";
+    let read = prepare(text).expect(text);
+    assert_eq!(read.table(), "people");
+    let columns = read.columns(&t).expect("columns");
+    assert_eq!(
+        (columns[0].name.as_str(), columns[0].ty.as_str()),
+        ("id", "integer")
+    );
+    let met: Vec<_> = read
+        .parameters()
+        .iter()
+        .map(|c| (c.column.as_str(), c.with.clone()))
+        .collect();
+    let list = vec![Some(2), None, Some(1)];
+    assert_eq!(
+        met,
+        [
+            ("city", list),
+            ("age", vec![Some(3)]),
+            ("ok", vec![Some(1)])
+        ]
+    );
+    assert!(prepare("SELECT id FROM people WHERE id IN (1, 2)")
+        .expect("reads")
+        .parameters()
+        .is_empty());
+
+    let text = "SELECT id FROM people WHERE city = $1 AND age > $2";
+    let read = prepare(text).expect(text);
+    for (city, age) in [("Bonn", 0i64), ("Bonn", -9), ("Köln", 0)] {
+        let values = [Literal::from(city), Literal::Int(age)];
+        let later = read.statement(&values).expect("values");
+        assert_eq!(later, parse(text, &values).expect(text));
+        assert_eq!(later.check(&t), Ok(()));
+    }
+    let short = read.statement(&[Literal::from("Bonn")]);
+    assert_eq!(short.err(), Some(Refusal::MissingParameter(2)));
+    // Checking finds what running would refuse.
+    let wrong = read
+        .statement(&[Literal::Int(1), Literal::Int(1)])
+        .expect("values");
+    assert!(matches!(wrong.check(&t), Err(Refusal::Table(_))));
+    for text in [
+        "SELECT nope FROM people",
+        "SELECT id, count(*) FROM people GROUP BY id",
+    ] {
+        let refused = parse(text, &[]).expect(text).check(&t);
+        assert!(
+            matches!(refused, Err(Refusal::Table(_))),
+            "{text}: {refused:?}"
+        );
+    }
 }
 
 struct Never;
