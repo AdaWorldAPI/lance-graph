@@ -765,7 +765,8 @@ pub enum ReplayError {
 }
 
 /// Rebuild a table from every sealed cycle in `sink`, re-applying each
-/// advance at its own route version. Every landing must be on behalf of
+/// advance at its own route version, in version order whatever order the
+/// store returns the cycles in. Every landing must be on behalf of
 /// `owner`. `clock` becomes the restored table's clock.
 pub async fn restore<S: SealedImages>(
     sink: &S,
@@ -773,6 +774,8 @@ pub async fn restore<S: SealedImages>(
     clock: VersionClock,
 ) -> Result<Restored, RestoreError> {
     let landings = sink.scan_sealed(None).await.map_err(RestoreError::Read)?;
+    // Replay order is the cycle id (the route version), not the stored order:
+    // a compaction can put old cycles behind young ones.
     let mut cycles: Vec<u64> = Vec::new();
     let mut next_position = 0;
     for l in &landings {
@@ -783,10 +786,10 @@ pub async fn restore<S: SealedImages>(
             }));
         }
         next_position = next_position.max(l.slot.stream_position + 1);
-        if cycles.last() != Some(&l.cycle.0) {
-            cycles.push(l.cycle.0);
-        }
+        cycles.push(l.cycle.0);
     }
+    cycles.sort_unstable();
+    cycles.dedup();
     let mut images = Vec::with_capacity(cycles.len());
     for &c in &cycles {
         let image = sink
