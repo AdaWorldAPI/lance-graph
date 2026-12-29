@@ -85,6 +85,9 @@ exclude = [
     "crates/lance-graph-glove-parity",
     # Python bindings (upstream-inherited, opt-in via --manifest-path)
     "crates/lance-graph-python",
+    # Python bindings of a live intake table, without DataFusion or Lance.
+    # `maturin build --manifest-path crates/lance-graph-live-py/Cargo.toml`
+    "crates/lance-graph-live-py",
     "crates/lance-graph-codec-research",
     "crates/bgz17",
     "crates/deepnsm",
