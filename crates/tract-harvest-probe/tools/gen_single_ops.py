@@ -1022,6 +1022,9 @@ def contributed():
         one("GroupQueryAttention", row + turn, tag="half a turn" + ", interleaved" * i, do_rotary=1, rotary_interleaved=i, **k)
     no("GroupQueryAttention", [q, kv(3), real(2, 3, 16), None, None, count(2, 2), J(3)], tag="narrower value refused", **k)
     no("MultiHeadAttention", [q, real(2, 5, 64), real(2, 5, 32)], tag="narrower value refused", num_heads=4)
+    # A 127 in every block makes the rounding of A to 8 bits exact.
+    ones = whole(3, 70); ones[:, ::32] = 127
+    one("MatMulNBits", [ones, b, sc, zp], consts=(1, 2, 3), tag="A in 8 bits", accuracy_level=4, K=70, N=50, bits=4, block_size=32)
 
 
 if __name__ == "__main__":

@@ -4,6 +4,8 @@
 //! `lance_graph_onnx::contrib`; here are the attributes, the inputs the fields
 //! take, and what they refuse.
 
+use std::borrow::Cow;
+
 use lance_graph_onnx::contrib::{self as c, Blocks4, Rotary};
 use tract_onnx::pb;
 
@@ -70,9 +72,16 @@ fn block_size(n: &SourceNode, default: i64) -> Option<usize> {
     (b >= 16 && b.is_power_of_two()).then_some(b)
 }
 
-fn floats(a: &[&Value], i: usize, n: &SourceNode) -> Result<Vec<f32>, Refusal> {
-    let v = arg(a, i, n)?.f32s();
-    v.ok_or_else(|| runtime(n, format!("argument {i} is not f32")))
+/// The elements in order, where they are if the tensor is laid out that way.
+fn flat<T: Clone>(x: &ndarray::ArrayD<T>) -> Cow<'_, [T]> {
+    match x.as_slice() {
+        Some(x) => x.into(),
+        None => x.iter().cloned().collect(),
+    }
+}
+
+fn floats<'a>(a: &[&'a Value], i: usize, n: &SourceNode) -> Result<Cow<'a, [f32]>, Refusal> {
+    Ok(flat(f32_of(a, i, n)?))
 }
 
 fn f32_of<'a>(
@@ -105,9 +114,9 @@ fn guard_matmul_nbits(v: &NodeView) -> K3 {
     ])
 }
 
-fn bytes(a: &[&Value], i: usize, n: &SourceNode) -> Result<Vec<u8>, Refusal> {
+fn bytes<'a>(a: &[&'a Value], i: usize, n: &SourceNode) -> Result<Cow<'a, [u8]>, Refusal> {
     match arg(a, i, n)? {
-        Value::U8(x) => Ok(x.iter().copied().collect()),
+        Value::U8(x) => Ok(flat(x)),
         v => Err(runtime(n, format!("argument {i} is {:?}", v.dtype()))),
     }
 }
@@ -119,9 +128,12 @@ fn do_matmul_nbits(a: &[&Value], n: &SourceNode) -> Out {
     let block = block_size(n, 0).ok_or_else(|| runtime(n, "block_size"))?;
     let (rows, cols) = (count(n, "N"), count(n, "K"));
     let w = Blocks4::padded(rows, cols, block, &codes, &scales, zeros.as_deref());
-    let y = norm_res(n, w).and_then(|w| {
+    let y = norm_res(n, w.map_err(Into::into)).and_then(|w| {
         let x = f32_of(a, 0, n)?;
-        norm_res(n, c::matmul_4bits(x.view(), w))
+        norm_res(
+            n,
+            c::matmul_4bits(x.view(), w, int_attr(n, "accuracy_level", 0)),
+        )
     })?;
     Ok(vec![Value::F32(y)])
 }
@@ -163,7 +175,8 @@ fn do_gather_4bits(a: &[&Value], n: &SourceNode) -> Out {
     let zeros = zeros.map(|(_, b)| &b[..]);
     let block = block_size(n, 128).ok_or_else(|| runtime(n, "block_size"))?;
     let w = Blocks4::packed(rows, cols, block, codes, &scales, zeros);
-    let y = norm_res(n, w).and_then(|w| norm_res(n, c::gather_rows_4bits(w, indices.view())))?;
+    let y = norm_res(n, w.map_err(Into::into))
+        .and_then(|w| norm_res(n, c::gather_rows_4bits(w, indices.view())))?;
     Ok(vec![Value::F32(y)])
 }
 
@@ -347,7 +360,7 @@ fn do_group_query(a: &[&Value], n: &SourceNode) -> Out {
 // ── the fields ──────────────────────────────────────────────────────────────
 
 const PRODUCT: Numeric = Numeric::Bounded(
-    "weights rounded once to f32, then f64 sums: error at most about k*2^-53 * sum|a*b|, one narrowing",
+    "f32 sums in 16 lanes: error at most about (k/16+8)*2^-24 * sum|a*b|, plus 1/254 of a block's largest |A| per factor at accuracy_level 4",
 );
 const NORM: Numeric = Numeric::Bounded("f64 moment sum, root and scale, one narrowing");
 const ATTENTION: Numeric =
@@ -380,7 +393,7 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
     vec![
         field!(
             "com.microsoft",
-            "contrib::matmul_4bits, four bits, zero points packed or 8",
+            "simd::matmul_blocks4_f32, _i8 where accuracy_level is 4",
             "MatMulNBits",
             0,
             &[
@@ -388,7 +401,7 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
                 must("N"),
                 must("block_size"),
                 only("bits", 4, 4),
-                // How exactly A must at least be computed: here in f32.
+                // How exactly A must at least be computed: 4 allows 8 bits.
                 free("accuracy_level"),
                 only("weight_prepacked", 0, 0),
             ],
