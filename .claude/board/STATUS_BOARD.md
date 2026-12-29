@@ -4,13 +4,13 @@ Plan: `.claude/plans/helix-api-convergence-01-v1.md`. Umbrella: EXO-670.
 
 | D-id | Deliverable | Status |
 |---|---|---|
-| D-HAC-0 | One bound predicate answers rows, counts and counts per group on a live intake table (EXO-489) | In PR |
-| D-HAC-1 | DuckDB API (EXO-671) | Queued |
-| D-HAC-2 | PostgreSQL external API (EXO-672) | Queued |
-| D-HAC-3 | Python bindings and external conformance harness (EXO-673) | Queued |
-| D-HAC-4 | NumPy (EXO-674) | Queued |
-| D-HAC-5 | PyTorch (EXO-675) | Queued |
-| D-HAC-6 | Capability ledger (EXO-676) | Queued |
+| D-HAC-0 | One bound predicate answers rows, counts and counts per group on a live intake table (EXO-489) | Shipped (#2564) |
+| D-HAC-1 | DuckDB API (EXO-671): C API census, live lanes read through Arrow | In PR |
+| D-HAC-2 | PostgreSQL external API (EXO-672): what four clients send; a server needs a SQL front end first | In PR |
+| D-HAC-3 | Python bindings and external conformance harness (EXO-673): `lance-graph-live-py` | In PR |
+| D-HAC-4 | NumPy (EXO-674): lanes borrowed, read-only | In PR |
+| D-HAC-5 | PyTorch (EXO-675): a copy; judge of counts | In PR |
+| D-HAC-6 | Capability ledger (EXO-676), checked by a test | In PR |
 
 ## D-CDF: Cypher planning without DataFusion (2026-12-26)
 
