@@ -5,6 +5,9 @@ use lance_graph_pg_row::sink::CellSink;
 
 use crate::{Item, Output, Refusal, Statement};
 
+/// PostgreSQL's MaxTupleAttributeNumber: the most entries of a select list.
+const WIDEST: usize = 1664;
+
 /// A column of the answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Column {
@@ -16,6 +19,7 @@ pub struct Column {
 impl Statement {
     /// The answer's columns, known before anything runs.
     pub fn columns(&self, t: &Table) -> Result<Vec<Column>, Refusal> {
+        self.narrow(t)?;
         let of = |k: usize, name: &str| Column {
             name: name.to_owned(),
             ty: t.shape()[k].col.ty.gdesc(),
@@ -40,6 +44,29 @@ impl Statement {
         })
     }
 
+    /// Counted with every `*` written out, before anything is made of it.
+    fn narrow(&self, t: &Table) -> Result<(), Refusal> {
+        let entries: usize = match &self.output {
+            Output::Rows(items) => {
+                let of = |i: &Item| match i {
+                    Item::All => t.shape().len(),
+                    Item::Column { .. } => 1,
+                };
+                items.iter().map(of).sum()
+            }
+            Output::Count(names) => names.len(),
+            // PostgreSQL adds a key that is not shown to the list.
+            Output::Groups { items, .. } => {
+                items.len() + usize::from(!items.iter().any(|(_, is_key)| *is_key))
+            }
+        };
+        if entries > WIDEST {
+            let why = format!("more than {WIDEST} columns in an answer");
+            return Err(Refusal::Unsupported(why));
+        }
+        Ok(())
+    }
+
     /// Whether `t` answers this statement. Reads no row.
     pub fn check(&self, t: &Table) -> Result<(), Refusal> {
         self.columns(t)?;
@@ -47,6 +74,7 @@ impl Statement {
     }
 
     fn bind(&self, t: &Table) -> Result<(BoundQuery, usize), Refusal> {
+        self.narrow(t)?;
         let q = t.bind(&self.draft)?;
         let slots = match &self.output {
             Output::Groups { key, .. } => {

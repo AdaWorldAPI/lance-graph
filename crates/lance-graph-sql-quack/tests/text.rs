@@ -387,3 +387,27 @@ fn long_and_deep_texts() {
         .join()
         .expect("no overflow");
 }
+
+/// FAILS IF: an answer is wider than PostgreSQL's 1664 columns, or a `*` or a
+/// key that is not shown is left out of the count.
+#[test]
+fn an_answer_is_as_wide_as_postgresqls() {
+    let t = people(false);
+    let list = |entry: &str, n: usize| vec![entry; n].join(", ");
+    for (widest, wider) in [
+        (list("id", 1664), list("id", 1665)),
+        // Four columns each.
+        (list("*", 416), list("*", 417)),
+        (list("count(*)", 1664), list("count(*)", 1665)),
+    ] {
+        assert!(ask(&t, &format!("SELECT {widest} FROM people")).is_ok());
+        let wider = parse(&format!("SELECT {wider} FROM people"), &[]).expect("parses");
+        let refused = |e| matches!(e, Refusal::Unsupported(why) if why.contains("1664"));
+        assert!(refused(wider.columns(&t).unwrap_err()));
+        assert!(refused(wider.check(&t).unwrap_err()));
+        assert!(refused(wider.run(&t, &mut CollectRows::new()).unwrap_err()));
+    }
+    let by = |n| format!("SELECT {} FROM people GROUP BY city", list("count(*)", n));
+    assert!(ask(&t, &by(1663)).is_ok());
+    assert!(ask(&t, &by(1664)).is_err());
+}

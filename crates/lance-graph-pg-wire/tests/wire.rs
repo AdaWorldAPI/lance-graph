@@ -228,6 +228,7 @@ fn transactions_portals_and_pages() {
     let sync = || packet(b"S", b"");
     let all = "SELECT id FROM people";
     let one = "SELECT id FROM people WHERE id = $1";
+    let wide = format!("SELECT {}id FROM people", "id, ".repeat(65535));
     for (said, answer) in [
         (
             vec![
@@ -315,6 +316,9 @@ fn transactions_portals_and_pages() {
             "1E0A000Z",
         ),
         (vec![query(one)], "E42P02Z"),
+        // The protocol counts columns in 16 bits; PostgreSQL stops at 1664.
+        (vec![query(&wide)], "E0A000Z"),
+        (vec![parse("", &wide), sync()], "E0A000Z"),
         (
             vec![query("SELECT id FROM people WHERE id = $1 OR city = $1")],
             "E42P02Z",

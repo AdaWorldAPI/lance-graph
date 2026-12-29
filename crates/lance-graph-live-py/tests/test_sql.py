@@ -259,6 +259,26 @@ def test_every_key_word_as_a_name(pg):
     assert not wrong, f"{len(wrong)}: {wrong[:40]}"
 
 
+def test_as_wide_as_postgresql_and_no_wider(tables, pg):
+    t = tables[0]["t"]
+    six = len(COLUMNS)
+    for n, answered in ((1664, True), (1665, False), (65536, False)):
+        some, left = divmod(n, six)
+        for text in (
+            f"SELECT {', '.join(['id'] * n)} FROM t",
+            f"SELECT {', '.join(['*'] * some + ['id'] * left)} FROM t",
+            f"SELECT {', '.join(['count(*)'] * n)} FROM t",
+            f"SELECT {', '.join(['ip'] + ['count(*)'] * (n - 1))} FROM t GROUP BY ip",
+            f"SELECT {', '.join(['count(*)'] * (n - 1))} FROM t GROUP BY ip",
+        ):
+            got, theirs = ours(t, text), pg.ask(text)
+            assert (theirs is not None) == answered, text[:40]
+            if answered:
+                same(text[:40], got, theirs)
+            else:
+                assert "1664 columns" in got, text[:40]
+
+
 def test_days_are_python_dates(pg):
     columns = [("id", "integer"), ("d", "date"), ("seen", "timestamp")]
     rows = [
