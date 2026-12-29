@@ -90,7 +90,7 @@ fn main() {
     let facts = fold::with_initializer_facts(&src, &fs.merged());
     let reg = hand_written();
     let folded = fold::fold(&src, &facts, &reg);
-    let constants = plan::constant_values(&src, &folded.values);
+    let constants = plan::constant_inputs(&src, &folded);
     let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     let (tract_files, _nd) = sources::load(crate_dir);
     let tix = tract_index::index(&tract_files);

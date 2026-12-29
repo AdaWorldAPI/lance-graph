@@ -112,17 +112,17 @@ fn rank(f: &Fact) -> Option<usize> {
 }
 
 /// Triage every node `registry` does not bind. `constants` is
-/// [`crate::plan::constant_values`]: a guard may read them.
+/// [`crate::plan::constant_inputs`]: a guard may read them.
 pub fn triage(
     src: &SourceInventory,
     facts: &HashMap<String, Fact>,
-    constants: &HashMap<&str, &Value>,
+    constants: &[Vec<Option<&Value>>],
     registry: &Registry,
     frontend_ops: &BTreeSet<String>,
     hints: &[NativeHint],
 ) -> Vec<Finding> {
     let mut out = Vec::new();
-    for (n, node) in src.nodes.iter().enumerate() {
+    for (n, (node, consts)) in src.nodes.iter().zip(constants).enumerate() {
         let args: Vec<Option<&Fact>> = node.inputs.iter().map(|i| facts.get(i)).collect();
         let refused = match registry.lookup(node, &args) {
             None => None,
@@ -130,11 +130,7 @@ pub fn triage(
                 let view = NodeView {
                     node,
                     args: args.clone(),
-                    consts: node
-                        .inputs
-                        .iter()
-                        .map(|i| constants.get(i.as_str()).copied())
-                        .collect(),
+                    consts: consts.clone(),
                 };
                 if (reg.when)(&view) == K3::True {
                     continue;
@@ -158,13 +154,10 @@ pub fn triage(
             .collect();
         let value_dtype = match refused.or(same_op.first().copied()) {
             Some(r) => signature_dtype(node, &args, r.dtype_arg),
-            None => node
-                .inputs
-                .iter()
-                .zip(&args)
-                .find(|(i, _)| !constants.contains_key(i.as_str()))
-                .or_else(|| node.inputs.iter().zip(&args).next())
-                .and_then(|(_, f)| f.and_then(|f| f.dtype)),
+            None => {
+                let at = consts.iter().position(Option::is_none).unwrap_or(0);
+                args.get(at).copied().flatten().and_then(|f| f.dtype)
+            }
         };
         let gap = if let Some(reg) = refused {
             Gap::When { guard: reg.guard }
@@ -188,12 +181,12 @@ pub fn triage(
         let arg_profile = node
             .inputs
             .iter()
-            .zip(&args)
+            .zip(args.iter().zip(consts))
             .filter(|(i, _)| !i.is_empty())
-            .map(|(i, f)| Arg {
+            .map(|(_, (f, constant))| Arg {
                 dtype: f.and_then(|f| f.dtype),
                 rank: f.and_then(rank),
-                constant: constants.contains_key(i.as_str()),
+                constant: constant.is_some(),
             })
             .collect();
         let hint_rows = hints
@@ -218,8 +211,9 @@ pub fn triage(
     out
 }
 
-/// Findings grouped by `(op type, value dtype, gap kind)`, a when gap by its guard, each with its node
-/// count and roles (role → count), largest group first.
+/// Findings grouped by `(op type, value dtype, gap kind)`, a when gap by its
+/// guard, each with its node count and roles (role → count), largest group
+/// first.
 pub fn groups(findings: &[Finding]) -> Vec<Group> {
     let mut by: BTreeMap<(String, String, &'static str), Group> = BTreeMap::new();
     for f in findings {
@@ -332,13 +326,23 @@ mod tests {
         }
     }
 
-    /// The three gap kinds on one graph, plus a bound node that is not
+    /// The four gap kinds on one graph, plus bound nodes that are not
     /// reported: Where with f64 values is a dtype gap (keyed on argument 1,
     /// not the bool condition), BitShift is a missing op, Reshape with
     /// `allowzero = 1` is an attribute gap, and Add f32 binds. Chosen so the
-    /// registry growing does not close them.
+    /// registry growing does not close them. `Gather` binds with an index
+    /// inside the dimension and is a when gap with one outside it, and only
+    /// the constant tells the two apart.
     #[test]
-    fn classifies_dtype_attr_and_op_gaps() {
+    fn classifies_dtype_attr_op_and_when_gaps() {
+        let gather = |i| {
+            node(
+                i,
+                "Gather",
+                &["x", "i"],
+                vec![("axis".into(), Attr::Int(1))],
+            )
+        };
         let src = SourceInventory {
             nodes: vec![
                 node(
@@ -355,6 +359,8 @@ mod tests {
                     vec![("allowzero".into(), Attr::Int(1))],
                 ),
                 node("a", "Add", &["x", "x"], vec![]),
+                gather("inside"),
+                gather("outside"),
             ],
             inputs: vec!["c".into(), "x".into(), "y".into()],
             model_sha256: String::new(),
@@ -370,12 +376,21 @@ mod tests {
             ("y", fact(DType::F64, &[2, 3])),
             ("x64", fact(DType::F64, &[2, 3])),
             ("shape", fact(DType::I64, &[1])),
+            ("i", fact(DType::I64, &[1])),
         ]
         .into_iter()
         .map(|(k, v)| (k.to_string(), v))
         .collect();
-        let six = Value::I64(ndarray::arr1(&[6]).into_dyn());
-        let consts: HashMap<&str, &Value> = [("shape", &six)].into_iter().collect();
+        let one = |v| Value::I64(ndarray::arr1(&[v]).into_dyn());
+        let (six, inside, outside) = (one(6), one(-3), one(3));
+        let consts = [
+            vec![None, None, None],
+            vec![None, Some(&six)],
+            vec![None, Some(&six)],
+            vec![None, None],
+            vec![None, Some(&inside)],
+            vec![None, Some(&outside)],
+        ];
         let tract: BTreeSet<String> = ["Where", "Reshape"].iter().map(|s| s.to_string()).collect();
         let hints = parse_hints("Scan\tf32\tndarray::ArrayBase::broadcast\tview\texact\n").unwrap();
         let reg = registry();
@@ -390,6 +405,7 @@ mod tests {
                 ("Where", "dtype", Some(DType::F64)),
                 ("Scan", "op", Some(DType::F32)),
                 ("Reshape", "attr", Some(DType::F32)),
+                ("Gather", "when", Some(DType::F32)),
             ]
         );
         assert_eq!(f[0].role, "/layers.N/attn/Where");
@@ -399,43 +415,10 @@ mod tests {
         assert!(f[2].args[1].constant && !f[2].args[0].constant);
         assert_eq!(f[2].args[0].rank, Some(2));
         let g = groups(&f);
-        assert_eq!(g.len(), 3);
-    }
-
-    /// A node whose field refuses it is not bound: `Gather` with an index
-    /// inside the dimension is, one with an index outside it is not, and the
-    /// constant is what tells them apart.
-    #[test]
-    fn a_refusing_guard_is_a_gap() {
-        let gather = |i| node(i, "Gather", &["x", i], vec![("axis".into(), Attr::Int(1))]);
-        let src = SourceInventory {
-            nodes: vec![gather("inside"), gather("outside")],
-            inputs: vec!["x".into()],
-            model_sha256: String::new(),
-            inlined: vec![],
-            ir_version: 8,
-            opsets: vec![],
-            initializers: vec![],
-            outputs: vec![],
-        };
-        let facts: HashMap<String, Fact> = [
-            ("x", fact(DType::F32, &[2, 3])),
-            ("inside", fact(DType::I64, &[1])),
-            ("outside", fact(DType::I64, &[1])),
-        ]
-        .into_iter()
-        .map(|(k, v)| (k.to_string(), v))
-        .collect();
-        let index = |i| Value::I64(ndarray::arr1(&[i]).into_dyn());
-        let (inside, outside) = (index(-3), index(3));
-        let consts = [("inside", &inside), ("outside", &outside)].into();
-        let f = triage(&src, &facts, &consts, &registry(), &BTreeSet::new(), &[]);
-        assert_eq!(f.len(), 1);
-        assert_eq!(f[0].name, "outside");
-        assert_eq!(f[0].value_dtype, Some(DType::F32));
+        assert_eq!(g.len(), 4);
+        assert_eq!(f[3].name, "outside");
         let guard = "guard_gather_f32";
-        assert_eq!(f[0].gap, Gap::When { guard });
-        assert_eq!(groups(&f)[0].gap.kind(), "when");
+        assert_eq!(f[3].gap, Gap::When { guard });
     }
 
     #[test]

@@ -35,7 +35,7 @@ fn main() {
     let facts = fold::with_initializer_facts(&src, &fs.merged());
     let reg = registry();
     let folded = fold::fold(&src, &facts, &reg);
-    let constants = plan::constant_values(&src, &folded.values);
+    let constants = plan::constant_inputs(&src, &folded);
 
     let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     let lock = std::fs::read_to_string(crate_dir.join("Cargo.lock")).unwrap_or_default();
