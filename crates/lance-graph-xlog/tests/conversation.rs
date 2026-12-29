@@ -20,6 +20,9 @@
 //!
 //! The reference is loops over the pairs. It is compared at the cube's
 //! coordinates, mask with mask.
+//!
+//! Every id here takes one of a tile's 256 names. `conversation_tile.rs` asks
+//! the same over 65,536 turns.
 
 use lance_graph_dt64::dr::{LocalMap, MapTable, TileId, Width};
 use lance_graph_xlog::cube::{Atom, Cube, PairAnswer, Restrict, SetExpr, SetId};
