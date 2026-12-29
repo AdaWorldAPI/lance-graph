@@ -109,15 +109,10 @@ fn present_at(present: &[bool], idx: isize, n: usize) -> Option<usize> {
     }
 }
 
-/// The power of two that brings the largest present component into `[1, 2)`.
-/// Scaling by it rounds nothing (subnormal results aside) and keeps the squared
-/// sums in range; coherence does not depend on it.
-fn unit_scale(z: &[ComplexSample], present: &[bool]) -> f64 {
-    let largest = z
-        .iter()
-        .zip(present)
-        .filter(|&(_, &p)| p)
-        .fold(0.0f64, |m, (s, _)| m.max(s.re.abs()).max(s.im.abs()));
+/// The power of two that brings `largest` into `[1, 2)`. Scaling by it rounds
+/// nothing (subnormal results aside) and keeps the squared sums in range;
+/// coherence does not depend on it.
+fn unit_scale(largest: f64) -> f64 {
     if largest == 0.0 {
         return 1.0;
     }
@@ -125,40 +120,44 @@ fn unit_scale(z: &[ComplexSample], present: &[bool]) -> f64 {
     2f64.powi(-(largest.log2().floor() as i32).clamp(-1000, 1000))
 }
 
-/// `(re, im, magnitude, overlap)` of the coherence at `tau`, or the overlap alone
-/// when no pair is shared or one side has no energy there. `scale` holds the
-/// [`unit_scale`] of `x` and of `y`.
+/// `(re, im, magnitude)` of the coherence at `tau`, with the overlap. `None`
+/// when no pair is shared or one side has no energy there. Only the pairs of
+/// this overlap set the scale, so a large sample outside it has no effect.
 fn coherence_at(
     x: &[ComplexSample],
     y: &[ComplexSample],
     present: &[bool],
-    scale: (f64, f64),
     tau: i32,
 ) -> (Option<(f64, f64, f64)>, usize) {
-    let n = x.len() as isize;
-    let mut s_re = 0.0;
-    let mut s_im = 0.0;
-    let mut ex = 0.0;
-    let mut ey = 0.0;
+    let n = x.len();
+    let pairs = || {
+        (0..n as isize).filter_map(|t| {
+            let i0 = present_at(present, t, n)?;
+            let i1 = present_at(present, t + tau as isize, n)?;
+            Some((x[i0], y[i1]))
+        })
+    };
+    let larger = |m: f64, z: ComplexSample| m.max(z.re.abs()).max(z.im.abs());
+    let (mut max_x, mut max_y) = (0.0f64, 0.0f64);
     let mut overlap = 0usize;
-    for t in 0..n {
-        if let (Some(i0), Some(i1)) = (
-            present_at(present, t, n as usize),
-            present_at(present, t + tau as isize, n as usize),
-        ) {
-            let by = |z: ComplexSample, k: f64| ComplexSample {
-                re: z.re * k,
-                im: z.im * k,
-            };
-            let xs = by(x[i0], scale.0);
-            let ys = by(y[i1], scale.1);
-            let (cr, ci) = xs.conj_mul(ys);
-            s_re += cr;
-            s_im += ci;
-            ex += xs.norm_sq();
-            ey += ys.norm_sq();
-            overlap += 1;
-        }
+    for (xs, ys) in pairs() {
+        max_x = larger(max_x, xs);
+        max_y = larger(max_y, ys);
+        overlap += 1;
+    }
+    let (kx, ky) = (unit_scale(max_x), unit_scale(max_y));
+    let by = |z: ComplexSample, k: f64| ComplexSample {
+        re: z.re * k,
+        im: z.im * k,
+    };
+    let (mut s_re, mut s_im, mut ex, mut ey) = (0.0, 0.0, 0.0, 0.0);
+    for (xs, ys) in pairs() {
+        let (xs, ys) = (by(xs, kx), by(ys, ky));
+        let (cr, ci) = xs.conj_mul(ys);
+        s_re += cr;
+        s_im += ci;
+        ex += xs.norm_sq();
+        ey += ys.norm_sq();
     }
     if overlap == 0 || ex == 0.0 || ey == 0.0 {
         return (None, overlap);
@@ -173,13 +172,12 @@ fn best_lag_in_range(
     x: &[ComplexSample],
     y: &[ComplexSample],
     present: &[bool],
-    scale: (f64, f64),
     lags: &[i32],
     min_overlap: usize,
 ) -> Option<i32> {
     let mut best: Option<(i32, f64)> = None;
     for &tau in lags {
-        let (Some((_, _, mag)), overlap) = coherence_at(x, y, present, scale, tau) else {
+        let (Some((_, _, mag)), overlap) = coherence_at(x, y, present, tau) else {
             continue;
         };
         if overlap >= min_overlap && best.is_none_or(|(_, m)| mag > m) {
@@ -227,7 +225,6 @@ pub fn lagged_coherence(
         }
     }
 
-    let scale = (unit_scale(x, present), unit_scale(y, present));
     let mut best_idx: Option<usize> = None;
     let mut best_mag = -1.0f64;
     let mut pos_best = 0.0f64;
@@ -236,7 +233,7 @@ pub fn lagged_coherence(
     let mut insufficient = 0usize;
 
     for (idx, &tau) in lags.iter().enumerate() {
-        let (coherence, overlap) = coherence_at(x, y, present, scale, tau);
+        let (coherence, overlap) = coherence_at(x, y, present, tau);
         let valid_overlap = overlap >= min_overlap;
         let is_valid = valid_overlap && coherence.is_some();
         let (cr, ci, mag) = coherence.unwrap_or_default();
@@ -300,14 +297,7 @@ pub fn lagged_coherence(
     let half = n / 2;
     let lag_diff = if half >= min_overlap && n - half >= min_overlap {
         let best = |r: std::ops::Range<usize>| {
-            best_lag_in_range(
-                &x[r.clone()],
-                &y[r.clone()],
-                &present[r],
-                scale,
-                lags,
-                min_overlap,
-            )
+            best_lag_in_range(&x[r.clone()], &y[r.clone()], &present[r], lags, min_overlap)
         };
         match (best(0..half), best(half..n)) {
             (Some(t1), Some(t2)) => f64::from((t1 - t2).unsigned_abs()),
@@ -324,7 +314,7 @@ pub fn lagged_coherence(
         directional_asymmetry: if best_tau == 0 {
             0.0
         } else {
-            let mirror = coherence_at(x, y, present, scale, -best_tau).0;
+            let mirror = coherence_at(x, y, present, -best_tau).0;
             out[bi].mag - mirror.map_or(0.0, |(_, _, mag)| mag)
         },
         unexplained_energy: (1.0 - out[bi].mag * out[bi].mag).max(0.0),
@@ -393,6 +383,18 @@ mod tests {
                 "2^{e}"
             );
         }
+    }
+
+    #[test]
+    fn a_large_sample_outside_the_overlap_has_no_effect() {
+        let mut x = [ComplexSample { re: 1.0, im: 0.0 }; 8];
+        let mut y = x;
+        x[7].re = 1e100;
+        y[0].re = 1e100;
+        let mut out = [LagCoherence::default()];
+        let s = lagged_coherence(&x, &y, &[true; 8], &[1], 2, 0, &mut out).unwrap();
+        assert!(out[0].valid);
+        assert_eq!((s.best_tau, s.best_mag, s.rel_phase), (1, 1.0, 0.0));
     }
 
     #[test]
