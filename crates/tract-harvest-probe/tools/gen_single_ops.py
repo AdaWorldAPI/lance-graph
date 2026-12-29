@@ -778,6 +778,8 @@ def any_axis():
     i1, i2 = np.array([2, 0, -1, 2], I), np.array([[1, -3], [0, 2]], I)
     case("Gather", [x[..., 0, 0], i2], tag="rows of a matrix")
     case("Gather", [x, i2], tag="axis 0 rank 4")
+    case("Gather", [x[..., 0, 0], i1], tag="columns of a matrix", axis=1)
+    case("Gather", [x, np.array([[1, 0, 2], [2, 2, -3]], I)], tag="axis 1, 2 x 3 indices", axis=1)
     case("Gather", [x, i1], consts=(1,), tag="axis 1", axis=1)
     case("Gather", [x, np.array(-2, I)], consts=(1,), tag="scalar index drops the axis", axis=2)
     case("Gather", [x, i2.astype(J)], tag="last axis, i32", axis=-2)
