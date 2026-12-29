@@ -180,38 +180,19 @@ pub fn quantize_linear(
     let xv: Vec<f32> = x.iter().copied().collect();
     let mut codes = Vec::with_capacity(x.len());
     if block_size > 0 {
-        let shape = x.shape();
-        let ax = axis_index(axis, shape.len())?;
-        let blocks = shape[ax].div_ceil(block_size);
-        let mut want = shape.to_vec();
-        want[ax] = blocks;
-        let got = scale.len();
-        check_data_len(got, &want, "block scale")?;
-        if zp.as_ref().is_some_and(|z| z.len() != got) {
-            return Err(Refusal::Length {
-                what: "block zero point",
-                expected: got,
-                got: zp.as_ref().map_or(0, Vec::len),
-            });
-        }
         let sv: Vec<f32> = scale.iter().copied().collect();
-        if sv.iter().any(|s| !s.is_finite() || *s <= 0.0) {
-            return Err(Refusal::ZeroParameter("scale"));
-        }
-        let mut strides = vec![1usize; shape.len()];
-        for d in (0..shape.len().saturating_sub(1)).rev() {
-            strides[d] = strides[d + 1] * want[d + 1];
-        }
+        let at = block_params(
+            &sv,
+            scale.shape(),
+            zp.as_deref(),
+            x.shape(),
+            axis,
+            block_size,
+        )?;
         for (i, &v) in xv.iter().enumerate() {
-            let mut sidx = 0usize;
-            for d in 0..shape.len() {
-                let d_inner = shape[d + 1..].iter().product::<usize>();
-                let cd = (i / d_inner) % shape[d];
-                let sc = if d == ax { cd / block_size } else { cd };
-                sidx += sc * strides[d];
-            }
-            let z = zp.as_ref().map_or(0.0, |z| z[sidx] as f32);
-            codes.push(code(v / sv[sidx], z, lo, hi));
+            let k = at.index(i);
+            let z = zp.as_ref().map_or(0.0, |z| z[k] as f32);
+            codes.push(code(v / sv[k], z, lo, hi));
         }
         return ArrayD::from_shape_vec(IxDyn(x.shape()), codes)
             .map_err(|_| Refusal::EmptyReduction);
@@ -240,8 +221,60 @@ pub fn quantize_linear(
     ArrayD::from_shape_vec(IxDyn(x.shape()), codes).map_err(|_| Refusal::EmptyReduction)
 }
 
+/// Which scale an element takes when `axis` is quantized in blocks.
+struct Blocks {
+    /// Elements below `axis`.
+    inner: usize,
+    /// Length of `axis`.
+    dim: usize,
+    /// Elements of `axis` that share a scale; the last block may be shorter.
+    size: usize,
+}
+
+impl Blocks {
+    fn index(&self, i: usize) -> usize {
+        let (row, below) = (i / self.inner, i % self.inner);
+        let blocks = self.dim.div_ceil(self.size);
+        ((row / self.dim) * blocks + (row % self.dim) / self.size) * self.inner + below
+    }
+}
+
+/// `scale` and `zp` have `x`'s shape, with `axis` counted in blocks.
+fn block_params(
+    scale: &[f32],
+    scale_shape: &[usize],
+    zp: Option<&[i32]>,
+    shape: &[usize],
+    axis: i64,
+    size: usize,
+) -> Result<Blocks, Refusal> {
+    let ax = axis_index(axis, shape.len())?;
+    let mut want = shape.to_vec();
+    want[ax] = shape[ax].div_ceil(size);
+    if scale_shape != want {
+        return Err(Refusal::Broadcast {
+            lhs: scale_shape.to_vec(),
+            rhs: want,
+        });
+    }
+    check_data_len(scale.len(), &want, "block scale")?;
+    if let Some(z) = zp {
+        check_data_len(z.len(), &want, "block zero point")?;
+    }
+    if scale.iter().any(|s| !s.is_finite() || *s <= 0.0) {
+        return Err(Refusal::ZeroParameter("scale"));
+    }
+    Ok(Blocks {
+        inner: shape[ax + 1..].iter().product(),
+        dim: shape[ax],
+        size,
+    })
+}
+
 /// Dequantize codes (`u8`, `i8` or `int32` widened to i32): `(x - zp) * scale`
 /// subtracting in i64 (exact for i32 codes and zero points) and multiplying once in f32.
+/// With a `block_size` other than 0, `scale` and `zp` have `x`'s shape, with
+/// `axis` counted in blocks.
 pub fn dequantize_linear(
     x: &[i32],
     x_shape: &[usize],
@@ -249,8 +282,19 @@ pub fn dequantize_linear(
     scale_shape: &[usize],
     zp: Option<Vec<i32>>,
     axis: i64,
+    block_size: usize,
 ) -> Result<ArrayD<f32>, Refusal> {
     check_data_len(x.len(), x_shape, "dequantize x")?;
+    let one = |v: i32, zp: i32, scale: f32| ((i64::from(v) - i64::from(zp)) as f32) * scale;
+    if block_size > 0 {
+        let at = block_params(scale, scale_shape, zp.as_deref(), x_shape, axis, block_size)?;
+        let out = x.iter().enumerate().map(|(i, &v)| {
+            let k = at.index(i);
+            one(v, zp.as_ref().map_or(0, |z| z[k]), scale[k])
+        });
+        return ArrayD::from_shape_vec(IxDyn(x_shape), out.collect())
+            .map_err(|_| Refusal::EmptyReduction);
+    }
     let params = axis_params(scale, scale_shape, zp, x_shape, axis)?;
     let ax = if params.scalar {
         0
@@ -272,7 +316,7 @@ pub fn dequantize_linear(
             } else {
                 (i / inner) % params.dim.max(1)
             };
-            ((i64::from(v) - i64::from(params.zp[idx])) as f32) * params.scale[idx]
+            one(v, params.zp[idx], params.scale[idx])
         })
         .collect();
     ArrayD::from_shape_vec(IxDyn(x_shape), out).map_err(|_| Refusal::EmptyReduction)
@@ -1178,10 +1222,11 @@ mod tests {
 
     #[test]
     fn dequantize_scalar_axis_and_int32_zero_point() {
-        let y = dequantize_linear(&[10, 20], &[2], &[0.5], &[], Some(vec![5]), 1).unwrap();
+        let y = dequantize_linear(&[10, 20], &[2], &[0.5], &[], Some(vec![5]), 1, 0).unwrap();
         assert_eq!(y.iter().copied().collect::<Vec<_>>(), vec![2.5, 7.5]);
         let xa = [1i32, 2, 3, 4];
-        let ya = dequantize_linear(&xa, &[2, 2], &[0.5, 2.0], &[2], Some(vec![1, 0]), 1).unwrap();
+        let ya =
+            dequantize_linear(&xa, &[2, 2], &[0.5, 2.0], &[2], Some(vec![1, 0]), 1, 0).unwrap();
         assert_eq!(
             ya.iter().copied().collect::<Vec<_>>(),
             vec![0.0, 4.0, 1.0, 8.0]
@@ -1267,11 +1312,11 @@ mod tests {
             Err(Refusal::AxisOutOfRange { .. })
         ));
         assert!(matches!(
-            dequantize_linear(&[2], &[], &[], &[0], None, 0),
+            dequantize_linear(&[2], &[], &[], &[0], None, 0, 0),
             Err(Refusal::AxisOutOfRange { .. })
         ));
         // i32::MIN - 1 must not wrap positive.
-        let d = dequantize_linear(&[i32::MIN], &[1], &[1.0], &[], Some(vec![1]), 1).unwrap();
+        let d = dequantize_linear(&[i32::MIN], &[1], &[1.0], &[], Some(vec![1]), 1, 0).unwrap();
         let dv = *d.iter().next().unwrap();
         assert!(dv < 0.0 && (dv + 2_147_483_648.0).abs() < 512.0, "{dv}");
     }
@@ -1474,5 +1519,27 @@ mod tests {
         let (xs, ws, ys) = (2f32.powi(-75) * 1.4, 2f32.powi(-74), f32::from_bits(1));
         let (got, want, _) = requant_pair(&[100], xs, ws, ys);
         assert_eq!((got[0], want[0]), (103, 143));
+    }
+
+    #[test]
+    fn blocks_share_a_scale_and_a_wrong_shape_is_refused() {
+        // 2 x 3, blocks of 2 on axis 1: the third column has its own scale.
+        let x = [10, 20, 30, 40, 50, 60];
+        let scale = [1.0, 0.5, 2.0, 0.25];
+        let zp = || Some(vec![1, 2, 3, 4]);
+        let y = dequantize_linear(&x, &[2, 3], &scale, &[2, 2], zp(), -1, 2).unwrap();
+        assert_eq!(
+            y.iter().copied().collect::<Vec<_>>(),
+            [9.0, 19.0, 14.0, 74.0, 94.0, 14.0]
+        );
+        let s = ndarray::arr2(&[[1.0f32, 0.5], [2.0, 0.25]]).into_dyn();
+        let back = quantize_linear(y.view(), s.view(), zp(), 1, 2, EightBit::U8).unwrap();
+        assert_eq!(back.iter().copied().collect::<Vec<_>>(), x);
+        // The same four scales in another shape.
+        assert!(dequantize_linear(&x, &[2, 3], &scale, &[4], zp(), 1, 2).is_err());
+        assert!(dequantize_linear(&x, &[2, 3], &scale, &[1, 4], zp(), 1, 2).is_err());
+        let flat = s.into_shape_with_order(IxDyn(&[4])).unwrap();
+        assert!(quantize_linear(y.view(), flat.view(), zp(), 1, 2, EightBit::U8).is_err());
+        assert!(dequantize_linear(&x, &[2, 3], &scale, &[2, 2], Some(vec![1]), 1, 2).is_err());
     }
 }

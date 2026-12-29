@@ -325,7 +325,7 @@ def normalizations():
     no("LayerNormalization", [x, s_last], 17, tag="stash_type f16 refused", stash_type=10)
     no("LayerNormalization", [x, np.ones(5, F)], 17, tag="scale shape mismatch refused", axis=-1)
     no("InstanceNormalization", [inst, np.ones(2, F), np.zeros(3, F)], 13, tag="scale length wrong refused")
-    no("GroupNormalization", [gx, np.ones(4, F), np.zeros(4, F)], 22, num_groups=2, tag="opset 22 outside admitted 21 refused")
+    case("GroupNormalization", [gx, np.ones(4, F), np.zeros(4, F)], 22, num_groups=2, tag="opset 22")
     no("LRN", [m], 13, tag="size 0 refused", size=0)
 
 def quantized():
@@ -395,15 +395,15 @@ def quantized():
 
     # Valid ONNX the probe refuses on explicit boundaries.
     no = lambda op, inputs, *a, **k: case(op, inputs, *a, refused=True, **k)
-    no("QuantizeLinear", [x, f32s(1.0)], 19, tag="opset 19 saturate attribute refused", saturate=1)
-    no("QuantizeLinear", [xb, np.ones((2, 2), F)], 21, tag="opset 21 block_size refused", block_size=2, axis=1)
+    case("QuantizeLinear", [x, f32s(1.0)], 19, tag="opset 19 saturate attribute", saturate=1)
+    case("QuantizeLinear", [xb, np.ones((2, 2), F)], 21, tag="opset 21 block_size", block_size=2, axis=1)
     no("QLinearMatMul", [am[:2], np.array([0.1, 0.2], F), u8s(0), bu[:, :2], f32s(0.1), u8s(0), f32s(0.1), u8s(0)], 13,
        tag="non scalar a_scale refused", consts=(1, 2, 4, 5, 6, 7))
     no("QLinearMatMul", [am[:2], f32s(0.1), np.array([0, 1], U8), bu[:, :2], f32s(0.1), u8s(0), f32s(0.1), u8s(0)], 13,
        tag="non scalar a_zero_point refused", consts=(1, 2, 4, 5, 6, 7))
     no("ConvInteger", [xc, wu], 13, tag="auto_pad SAME_UPPER refused", group=2, auto_pad="SAME_UPPER")
     no("QLinearConv", [xcv, f32s(0.05), u8s(4), wcv, f32s(0.1), i8s(0), f32s(0.2), u8s(9)], 13, tag="auto_pad SAME_LOWER refused", group=1, auto_pad="SAME_LOWER")
-    no("DequantizeLinear", [np.array([1, 2], U8), f32s(0.5)], 19, tag="opset 19 dequantize refused")
+    case("DequantizeLinear", [np.array([1, 2], U8), f32s(0.5)], 19, tag="opset 19 dequantize")
     no("QuantizeLinear", [xb, np.array([0.5, 1.0], F)], 13, tag="axis out of range per axis refused", axis=5)
 
 def shapes_search():
@@ -594,15 +594,15 @@ def signal():
     no("HannWindow", [np.array(8, I)], 17, tag="output_datatype float16 refused", output_datatype=10)
     no("HammingWindow", [np.array(8, I)], 17, tag="periodic 2 refused", periodic=2)
     no("BlackmanWindow", [np.array(8, J)], 17, tag="int32 size refused")
-    no("HannWindow", [np.array(8, I)], 19, tag="opset 19 window refused")
+    case_sig("HannWindow", [np.array(8, I)], 19, tag="opset 19 window")
     no("MelWeightMatrix", [np.array(8, I), np.array(64, I), np.array(16000, I), np.array(20.0, F), np.array(4000.0, F)], 17,
        tag="mel output_datatype float64 refused", output_datatype=11)
-    no("DFT", [imp8], 19, tag="dft opset 19 refused")
+    case("DFT", [imp8], 19, tag="dft opset 19")
     no("DFT", [imp8], 17, tag="dft axis on complex pair axis refused", axis=-1)
     no("DFT", [imp8], 17, tag="dft inverse 2 refused", inverse=2)
     no("STFT", [s_sig.reshape(32, 1), np.array(4, I)], 17, tag="stft 2d signal rank refused", consts=(1,))
     no("STFT", [s_sig, np.array(8, I)], 17, tag="stft onesided 2 refused", onesided=2, consts=(1,))
-    no("STFT", [s_sig, np.array(8, I)], 19, tag="stft opset 19 refused", consts=(1,))
+    case("STFT", [s_sig, np.array(8, I)], 19, tag="stft opset 19", consts=(1,))
 
 
 def attention():
@@ -638,7 +638,7 @@ def attention():
     case("RotaryEmbedding", [x4, c4, s4], 23, tag="interleaved 2 refused", refused=True, interleaved=2)
     case_sig("RotaryEmbedding", [x3, c5, s5], 23, refused=True, tag="3d without num_heads refused")
     case("RotaryEmbedding", [x4, cq, sq], 23, tag="odd rotary_embedding_dim refused", refused=True, rotary_embedding_dim=3)
-    case("RotaryEmbedding", [x4, c4, s4], 24, tag="opset 24 refused", refused=True)
+    case("RotaryEmbedding", [x4, c4, s4], 24, tag="opset 24")
 
     q4 = rng.normal(size=(1, 2, 4, 8)).astype(F)
     k4 = rng.normal(size=(1, 2, 4, 8)).astype(F)
@@ -720,7 +720,7 @@ def recurrent():
     no("RNN", [x, w1, r1, None, np.full((Bn,), S, np.int32)], 14, tag="sequence_lens refused", outputs=2)
     no("RNN", [np.transpose(x, (1, 0, 2)).copy(), w1, r1], 14, tag="layout 1 refused", outputs=2, layout=1)
     no("RNN", [x, w1, r1], 14, tag="custom activations refused", outputs=2, activations=["Relu"])
-    no("RNN", [x, w1, r1], 22, tag="opset 22 refused", outputs=2)
+    case("RNN", [x, w1, r1], 22, tag="opset 22", outputs=2)
     no("GRU", [x, gw1, gr1], 14, tag="linear_before_reset 2 refused", outputs=2, linear_before_reset=2)
     no("LSTM", [x, lw1, lr1], 14, tag="input_forget 1 refused", outputs=3, input_forget=1)
     case("LSTM", [x, lw1, lr1], 14, tag="Y and Y_h without Y_c", outputs=2)
@@ -790,8 +790,39 @@ def batched_matmul():
     qmm(codes(U8, 2, 1, 5, 7), U8(130), codes(U8, 3, 7, 6), U8(125), U8(99), 0.06, tag="4-D by 3-D, batches broadcast")
 
 
+def newer_opsets():
+    # Appended last with its own generator, so all earlier cases stay unchanged.
+    own = np.random.default_rng(20261230)
+    U8, I8 = np.uint8, np.int8
+    x = own.normal(size=(2, 5, 3)).astype(F) * 40
+    s2 = own.uniform(0.1, 0.5, (2, 3, 3)).astype(F)
+    z2 = own.integers(-20, 20, (2, 3, 3)).astype(I8)
+    case("QuantizeLinear", [x, s2, z2], 21, tag="blocks of 2, last one short", axis=1, block_size=2)
+    case("QuantizeLinear", [x, s2], 23, tag="blocks, output_dtype i8, precision f32", axis=-2, block_size=2, output_dtype=3, precision=1)
+    case("QuantizeLinear", [x, F(0.4), I8(5)], 25, tag="output_dtype as the zero point", output_dtype=3)
+    q = own.integers(0, 256, (2, 5, 3)).astype(U8)
+    case("DequantizeLinear", [q, s2, own.integers(0, 256, (2, 3, 3)).astype(U8)], 21, tag="blocks of 2, last one short", axis=1, block_size=2)
+    case("DequantizeLinear", [q, s2], 23, tag="blocks no zp, output_dtype f32", axis=-2, block_size=2, output_dtype=1)
+    q0 = own.integers(-128, 128, (5, 4)).astype(I8)
+    case("DequantizeLinear", [q0, own.uniform(0.1, 0.5, (2, 4)).astype(F), own.integers(-9, 9, (2, 4)).astype(I8)], 21, tag="blocks on axis 0", axis=0, block_size=3)
+    case("Cast", [F([1.5, -2, 0])], 19, tag="to i32 with saturate", to=6, saturate=0)
+    case("CastLike", [F([1.5, -2, 0]), J([0])], 24, tag="saturate and round_mode", saturate=1, round_mode="up")
+    case("Resize", [own.normal(size=(1, 1, 4, 4)).astype(F), None, F([1, 1, 2, 1.5])], 19, tag="opset 19 linear", mode="linear")
+    # In eighths: elsewhere ONNX Runtime's f32 cubic is up to 9e-7 from the exact value.
+    case("GridSample", [own.normal(size=(1, 1, 4, 4)).astype(F), (own.integers(-10, 11, (1, 3, 3, 2)) / 8).astype(F)], 22, tag="opset 22 cubic", mode="cubic")
+    case("Attention", [own.normal(size=(1, 2, 3, 4)).astype(F)] * 3, 24, tag="opset 24", is_causal=1)
+    no = lambda op, inputs, *a, **k: case(op, inputs, *a, refused=True, **k)
+    no("QuantizeLinear", [x, F(0.4)], 21, tag="output_dtype u16 refused", output_dtype=4)
+    no("AveragePool", [own.normal(size=(1, 1, 6, 6)).astype(F)], 19, tag="dilations 2 refused", kernel_shape=[2, 2], dilations=[2, 2])
+    no("Resize", [own.normal(size=(1, 1, 4, 4)).astype(F), None, F([1, 1, 2, 2])], 19, tag="half_pixel_symmetric refused", mode="linear", coordinate_transformation_mode="half_pixel_symmetric")
+    no("DFT", [own.normal(size=(1, 6, 1)).astype(F)], 20, tag="opset 20 axis as input refused")
+    no("Attention", [own.normal(size=(1, 2, 3, 4)).astype(F)] * 3 + [None, None, None, np.array([2], I)], 24, tag="nonpad_kv_seqlen refused")
+    no("Attention", [own.normal(size=(1, 2, 3, 4)).astype(F)] * 3, 25, tag="left_window_size refused", left_window_size=1)
+    case_sig("DFT", [own.normal(size=(1, 6, 1)).astype(F)], 20, tag="opset 20 of a constant refused", consts=(0,), refused=True)
+
+
 if __name__ == "__main__":
-    for part in (unary, several, reductions, shapes, refusals, carriers, normalizations, quantized, shapes_search, review_fixes, signal, attention, recurrent, recurrent_optional, packed_heads, quantized_edges, batched_matmul):
+    for part in (unary, several, reductions, shapes, refusals, carriers, normalizations, quantized, shapes_search, review_fixes, signal, attention, recurrent, recurrent_optional, packed_heads, quantized_edges, batched_matmul, newer_opsets):
         part()
     with open("fixtures/ops/single.json", "w") as f:
         json.dump({"ort": ort.__version__, "onnx": onnx.__version__, "cases": CASES}, f, separators=(",", ":"))

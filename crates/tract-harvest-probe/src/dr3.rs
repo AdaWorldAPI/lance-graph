@@ -557,7 +557,8 @@ pub fn tract_fact_sources(
 ) -> Result<FactSources, Refusal> {
     let src = SourceInventory::from_bytes(bytes).map_err(|e| Refusal::Frontend(e.to_string()))?;
     let onnx = tract_onnx::onnx();
-    let proto = onnx.proto_model_for_read(&mut &*bytes).map_err(fe)?;
+    let mut proto = onnx.proto_model_for_read(&mut &*bytes).map_err(fe)?;
+    type_as_casts(&mut proto);
     fact_sources_of(&src, onnx.model_for_proto_model(&proto).map_err(fe)?, pins)
 }
 
@@ -569,7 +570,58 @@ pub fn tract_fact_sources_path(
     let bytes = std::fs::read(path).map_err(|e| Refusal::Frontend(e.to_string()))?;
     let src = SourceInventory::from_bytes(&bytes).map_err(|e| Refusal::Frontend(e.to_string()))?;
     let onnx = tract_onnx::onnx().with_lazy_external_data(true);
-    fact_sources_of(&src, onnx.model_for_path(path).map_err(fe)?, pins)
+    let mut proto = onnx.proto_model_for_path(path).map_err(fe)?;
+    type_as_casts(&mut proto);
+    let dir = path.parent().and_then(|d| d.to_str());
+    let parsed = onnx.parse(&proto, dir).map_err(fe)?;
+    if !parsed.unresolved_inputs.is_empty() {
+        return Err(Refusal::Frontend(format!(
+            "unresolved inputs: {:?}",
+            parsed.unresolved_inputs
+        )));
+    }
+    fact_sources_of(&src, parsed.model, pins)
+}
+
+/// Tract refuses `block_size` and does not read `output_dtype`. It is only
+/// asked for types here, and a (de)quantized tensor has the shape of its input
+/// and the type of a cast, so its copy of the model gets that cast instead.
+/// The [`SourceInventory`] the plan is made from keeps the real node.
+fn type_as_casts(model: &mut tract_onnx::pb::ModelProto) {
+    use tract_onnx::pb::{attribute_proto::AttributeType, AttributeProto};
+    for node in model.graph.iter_mut().flat_map(|g| &mut g.node) {
+        let int = |name: &str| {
+            node.attribute
+                .iter()
+                .find(|a| a.name == name)
+                .map_or(0, |a| a.i)
+        };
+        let (block, dtype) = (int("block_size"), int("output_dtype"));
+        let ours = node.domain.is_empty() || node.domain == "ai.onnx";
+        if !ours || (block == 0 && dtype == 0) || node.input.len() < 2 {
+            continue;
+        }
+        // The input whose type the output has, when no `output_dtype` says it.
+        let (like, unset) = match node.op_type.as_str() {
+            "QuantizeLinear" => (node.input.get(2).filter(|z| !z.is_empty()), 2),
+            "DequantizeLinear" => (node.input.get(1), 1),
+            _ => continue,
+        };
+        let to = if dtype == 0 { unset } else { dtype };
+        let like = like.filter(|_| dtype == 0).cloned();
+        node.input.truncate(1);
+        node.attribute.clear();
+        node.op_type = if like.is_some() { "CastLike" } else { "Cast" }.into();
+        match like {
+            Some(like) => node.input.push(like),
+            None => node.attribute.push(AttributeProto {
+                name: "to".into(),
+                i: to,
+                r#type: AttributeType::Int as i32,
+                ..Default::default()
+            }),
+        }
+    }
 }
 
 fn outlet_of<F, O>(m: &Graph<F, O>, o: OutletId) -> (Option<String>, Outlet)

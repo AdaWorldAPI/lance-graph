@@ -211,7 +211,8 @@ fn what_is_not_covered_is_refused() {
     // Plus one: packed Attention whose KV heads do not divide the query heads.
     // Plus two: DynamicQuantizeLinear ranges whose scale is 0 or infinite in f32.
     // Plus one: MatMulInteger with a vector.
-    assert_eq!(cases.len(), 91);
+    // Minus nine that opset 19 and newer now cover, plus seven it does not.
+    assert_eq!(cases.len(), 89);
     for case in cases {
         let name = case["name"].as_str().unwrap();
         match run(&model(case), &case["inputs"]) {
@@ -219,4 +220,56 @@ fn what_is_not_covered_is_refused() {
             Err(e) => eprintln!("{name}: {e:?}"),
         }
     }
+}
+
+/// A newer opset number changes nothing for a model that uses nothing new:
+/// Tract's front end still reads it and the same field gives the same bits.
+/// That ONNX means the same by it is `tools/check_newer_opsets.py`.
+#[test]
+fn every_operator_gives_the_same_at_newer_opsets() {
+    use prost::Message;
+    use tract_onnx::pb::ModelProto;
+    let mut bad = vec![];
+    let (mut same, mut invalid) = (0, 0);
+    let mut ended = std::collections::BTreeSet::new();
+    for case in manifest().iter().filter(|c| c["oracle"] != "refused") {
+        let name = case["name"].as_str().unwrap();
+        let base = run(&model(case), &case["inputs"]).unwrap();
+        let mut m = ModelProto::decode(&*model(case)).unwrap();
+        // Shapes and types in the file came from the older version.
+        let made = m.opset_import[0].version;
+        // From 18 on a reduction takes its axes as an input only.
+        let node = &m.graph.as_ref().unwrap().node[0];
+        let old = node.op_type.starts_with("Reduce")
+            && node.op_type != "ReduceSum"
+            && node.attribute.iter().any(|a| a.name == "axes");
+        // The versions at which most operators were registered again.
+        for opset in [18, 19, 21, 23, 25, 28].into_iter().filter(|&v| v > made) {
+            m.opset_import[0].version = opset;
+            match run(&m.encode_to_vec(), &case["inputs"]) {
+                Err(Refusal::Frontend(_)) if old => invalid += 1,
+                Ok(r) if !old && r.field == base.field && same_bits(&r.out, &base.out) => same += 1,
+                Ok(r) => bad.push(format!("{name} at {opset}: field {}", r.field)),
+                Err(Refusal::Opset { .. }) => {
+                    ended.insert(name.split(' ').next().unwrap().to_string());
+                }
+                Err(e) => bad.push(format!("{name} at {opset}: {e:?}")),
+            }
+        }
+    }
+    assert!(bad.is_empty(), "\n{}", bad.join("\n"));
+    assert_eq!(ended.into_iter().collect::<Vec<_>>(), ["DFT", "Scatter"]);
+    assert!(same > 2500 && invalid > 0, "{same} same, {invalid} invalid");
+}
+
+fn same_bits(a: &[(String, Value)], b: &[(String, Value)]) -> bool {
+    // A plan gives its outputs in no fixed order.
+    let named = |n: &str| b.iter().find(|(m, _)| m == n).map(|(_, v)| v);
+    a.len() == b.len()
+        && a.iter().all(|(n, x)| match (x, named(n)) {
+            (Value::F32(x), Some(Value::F32(y))) => {
+                x.shape() == y.shape() && x.iter().zip(y).all(|(x, y)| x.to_bits() == y.to_bits())
+            }
+            (x, y) => Some(x) == y,
+        })
 }

@@ -2972,18 +2972,43 @@ const CONV_ATTRS: &[AttrRule] = &[
     },
 ];
 
-pub(crate) const OPSETS: RangeInclusive<i64> = 13..=18;
+/// The newest opset a field admits. Every registered operator was compared from
+/// 13 to 28 with ONNX Runtime 1.32: up to here the later versions only add
+/// types, attributes or inputs, and a field refuses those it does not list.
+/// Fields whose operator changed meaning end earlier (`DFT` 20, `Scatter` 11).
+pub(crate) const NEWEST: i64 = 28;
+pub(crate) const OPSETS: RangeInclusive<i64> = 13..=NEWEST;
 pub(crate) const NO_ATTRS: &[AttrRule] = &[];
-const CAST_TO_F32: &[AttrRule] = &[AttrRule {
-    name: "to",
-    value: Some(1),
-    default: None,
-}];
-const CAST_TO_BOOL: &[AttrRule] = &[AttrRule {
-    name: "to",
-    value: Some(9),
-    default: None,
-}];
+/// `Cast`'s `saturate` (19) and `round_mode` (24) only change casts to 8-bit
+/// floats, and no field gives one.
+pub(crate) const FLOAT8_SATURATE: AttrRule = AttrRule {
+    name: "saturate",
+    value: None,
+    default: Some(1),
+};
+pub(crate) const FLOAT8_ROUND_MODE: AttrRule = AttrRule {
+    name: "round_mode",
+    value: None,
+    default: Some(0),
+};
+const CAST_TO_F32: &[AttrRule] = &[
+    AttrRule {
+        name: "to",
+        value: Some(1),
+        default: None,
+    },
+    FLOAT8_SATURATE,
+    FLOAT8_ROUND_MODE,
+];
+const CAST_TO_BOOL: &[AttrRule] = &[
+    AttrRule {
+        name: "to",
+        value: Some(9),
+        default: None,
+    },
+    FLOAT8_SATURATE,
+    FLOAT8_ROUND_MODE,
+];
 /// `perm` is any list; its guard checks it is a permutation. The default
 /// `-1` only marks the attribute optional (absent means reversed axes); no
 /// body reads it.
@@ -2992,11 +3017,15 @@ pub(crate) const TRANSPOSE_PERM: &[AttrRule] = &[AttrRule {
     value: None,
     default: Some(-1),
 }];
-const CAST_TO_I64: &[AttrRule] = &[AttrRule {
-    name: "to",
-    value: Some(7),
-    default: None,
-}];
+const CAST_TO_I64: &[AttrRule] = &[
+    AttrRule {
+        name: "to",
+        value: Some(7),
+        default: None,
+    },
+    FLOAT8_SATURATE,
+    FLOAT8_ROUND_MODE,
+];
 const KEEPDIMS_1: &[AttrRule] = &[AttrRule {
     name: "keepdims",
     value: Some(1),
