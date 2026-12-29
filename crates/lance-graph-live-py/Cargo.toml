@@ -1,0 +1,31 @@
+# Python bindings of a live intake table. NOT a workspace member; nothing
+# depends on it. Separate from `lance-graph-python`, which binds the
+# DataFusion path: this one links neither DataFusion nor Lance.
+#   maturin build --manifest-path crates/lance-graph-live-py/Cargo.toml
+#   python -m pytest crates/lance-graph-live-py/tests
+[package]
+name = "lance-graph-live-py"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.99.0"
+publish = false
+license = "Apache-2.0"
+description = "A live intake table from Python: bound predicates, counts folded in place, and lanes lent to NumPy, PyTorch and Arrow consumers without a copy."
+
+[workspace]
+
+[lib]
+name = "lance_graph_live"
+crate-type = ["cdylib"]
+
+[dependencies]
+arrow-array = { version = "59", features = ["ffi"] }
+arrow-buffer = "59"
+arrow-schema = "59"
+lance-graph-contract = { path = "../lance-graph-contract" }
+lance-graph-intake = { path = "../lance-graph-intake" }
+lance-graph-mask-risc = { path = "../lance-graph-mask-risc" }
+lance-graph-pg-row = { path = "../lance-graph-pg-row" }
+lance-graph-quack = { path = "../lance-graph-quack" }
+# abi3 from 3.11: the first stable ABI with the buffer protocol.
+pyo3 = { version = "0.29", features = ["extension-module", "abi3-py311"] }

@@ -1,0 +1,12 @@
+[project]
+name = "lance-graph-live"
+version = "0.1.0"
+description = "A live lance-graph table from Python"
+requires-python = ">=3.11"
+
+[project.optional-dependencies]
+tests = ["pytest", "numpy", "pyarrow", "duckdb", "datafusion", "torch"]
+
+[build-system]
+requires = ["maturin>=1.4"]
+build-backend = "maturin"

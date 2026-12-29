@@ -1,0 +1,8 @@
+--extra-index-url https://download.pytorch.org/whl/cpu
+datafusion==56.0.0
+duckdb==2.0.1
+numpy==2.5.5
+psycopg[binary]==3.3.11
+pyarrow==27.0.0
+pytest==9.2.0
+torch==2.16.0+cpu

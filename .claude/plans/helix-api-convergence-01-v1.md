@@ -2,6 +2,8 @@
 
 **Status:** DEFINITION, opened by the owner 2026-12-29. Umbrella: EXO-670. It authorizes no
 implementation of its own. First witness IMPLEMENTED: board entry `E-ONE-BOUND-PREDICATE`.
+Second: `E-LIVE-LANES-FROM-PYTHON`. What is shared, refused and open, row by row:
+`.claude/knowledge/api-capability-ledger.md`.
 
 **DECISION (owner, 2026-12-29).** "Unify predicate semantics, not row materialization." The goal is
 "shared semantics across different external APIs without forcing shared materialization strategies".
@@ -22,12 +24,12 @@ SCOPE: every API below. Existing issues are reused and linked; their scope does 
 | D-id | target | issue | exists today |
 |---|---|---|---|
 | D-HAC-0 | SQL parity of Quack on live tables | EXO-489 (claims, results), EXO-126, EXO-342 | first witness |
-| D-HAC-1 | DuckDB API | EXO-671 | lab crate `duckdb-selvec-compat`: three C API functions |
-| D-HAC-2 | PostgreSQL external API | EXO-672; rows are EXO-371 | row values and their spelling; no wire protocol |
-| D-HAC-3 | Python bindings, external conformance harness | EXO-673 | `lance-graph-python` (DataFusion path only), `pg-parity-harness` |
-| D-HAC-4 | NumPy | EXO-674 | nothing |
-| D-HAC-5 | PyTorch | EXO-675; operator names are EXO-152 | nothing |
-| D-HAC-6 | capability ledger | EXO-676; the Databricks surface is EXO-465 | first rows from the parity cases |
+| D-HAC-1 | DuckDB API | EXO-671 | lab crate `duckdb-selvec-compat`: three C API functions, a verdict for all 546 (`harness/census.py`); DuckDB reads live lanes through Arrow |
+| D-HAC-2 | PostgreSQL external API | EXO-672; rows are EXO-371 | row values and their spelling; what four clients send (`pg-parity-harness/clients.py`); no wire protocol |
+| D-HAC-3 | Python bindings, external conformance harness | EXO-673 | `lance-graph-live-py` (live tables), `lance-graph-python` (DataFusion path only), `pg-parity-harness` |
+| D-HAC-4 | NumPy | EXO-674 | lanes and planes borrowed, read-only |
+| D-HAC-5 | PyTorch | EXO-675; operator names are EXO-152 | reads a copy, judges counts |
+| D-HAC-6 | capability ledger | EXO-676; the Databricks surface is EXO-465 | the ledger, checked by a test |
 
 ## The first witness
 
@@ -40,7 +42,23 @@ presence planes:
 | `count_bound` | one number | nothing per row |
 | `count_by_bound` | one number per group | the caller's group slots |
 
+## Settled 2026-12-29
+
+- **DECISION: a live table is reached from Python through its own thin crate,
+  `lance-graph-live-py`.** BASIS: `lance-graph-python` binds the DataFusion path and links
+  DataFusion and Tokio; a live table needs neither.
+- **DECISION: a borrowed lane blocks change, it does not go stale.** While a lane is out,
+  `append` and `delete` are refused with `BufferError`, as Python's `bytearray` refuses to
+  resize while exported. BASIS: NumPy cannot be told that memory moved. REVISIT WHEN a writer
+  may not wait for a reader.
+- **DECISION: absence leaves beside the values, or the values do not leave.** The presence
+  and live planes are lent as bits. A bare array is refused once a value is missing or a row
+  is deleted. Arrow has a place for both: a validity bitmap, and a named boolean column.
+- **DECISION: PyTorch copies.** It has no read-only tensor, so one that shares a lane could
+  write into it.
+
 ## OPEN
 
-- Whether a live table is reached from Python through the existing crate or a thin new one (EXO-673).
-- How long a borrowed lane may live outside its frame, and how a missing value leaves with it (EXO-674).
+- SQL as text has no way into Quack. DuckDB's `query` and `prepare` functions and every
+  PostgreSQL client need one. The SQL front end is planned in `sql-polyfill-r2il-v1.md`; a
+  second one here would be a second spelling of the same query. Owner decision.
