@@ -1,4 +1,4 @@
-"""python e_video.py [A|B] n: window and n-th strongest low, one line of json; N6 (lossless x265, fixed window against a window that follows) and N7 (lossy x265 and a weak wave, against mode residuals with their own scale at equal bits)"""
+"""python e_video.py [A|B] n: window and n-th strongest low, one line of json; N6 (lossless x265, fixed window against a window that follows) and N7 (lossy x265 and a weak wave, against mode residuals with their own scale, both searched for the same size; e_video_sum.py marks where they miss it)"""
 import json, pickle, subprocess, sys; from common import *
 H = 96; Q = .04; rng = np.random.default_rng(3); W = sys.argv[1]; NR = int(sys.argv[2])
 def enc(v, par):                                      # v: integers 0..4095 [t, H, H]
@@ -12,7 +12,7 @@ def cut(t, i, j):                                     # H x H cells, centre at (
     return map_coordinates(SP[t], [y, x], order=3, prefilter=False, mode='nearest') if i % 1 or j % 1 else padded(p[t])[np.clip(y.astype(int), 0, 240), x.astype(int)].astype(float)
 for depth, a in pickle.load(open(f'data/{W}_tracks.pkl', 'rb'))[NR:NR+1]:
     c = np.clip(a[:, 3], H//2, 240 - H//2); mid = len(a) // 2; ts = a[:, 0].astype(int); j = np.unwrap(a[:, 4], period=1440); j -= 1440 * np.floor(j[mid] / 1440)
-    assert H//2 - PAD <= j.min() and j.max() <= 1440 + PAD - H//2 - 1, 'track leaves the padded field'
+    assert H//2 - PAD <= j.min() and j.max() <= 1440 + PAD - H//2, 'track leaves the padded field'
     fix = np.array([cut(t, round(c[mid]), round(j[mid])) for t in ts]); fol = np.array([cut(t, round(y), round(x)) for t, y, x in zip(ts, c, j)]); sub = np.array([cut(t, y, x) for t, y, x in zip(ts, c, j)])
     o = rng.permutation(len(a)); tu = np.array([np.rot90(f, k) for f, k in zip(fol, rng.integers(0, 4, len(a)))]); L = 'lossless=1'
     b = [len(enc(q(v), L)) / len(a) for v in (fix, fol, sub, fix[o], fol[o], tu)]; assert (dec(enc(q(fol), L)) == q(fol)).all(); N6.append([depth] + b)

@@ -58,7 +58,7 @@ int main(int c, char **v) {
   if (c > 1) { FILE *f = fopen(v[1], "r"); if (!f) DIE("no %s\n", v[1]); static char ln_[1 << 20]; int state = 0, used = 0, hard = 0;
     while (fgets(ln_, sizeof ln_, f)) { char k = ln_[0]; char *p = strtok(ln_ + 1, " \n"); if (k == 'R') { for (; p; p = strtok(0, " \n")) { if (nr == 256) DIE("too many roots\n"); char *q; long r = strtol(p, &q, 10); if (q == p || *q || r < 0 || r >= N) DIE("bad root %s\n", p); root[nr++] = (int)r; } if (nr > 128) nr = 128; nr = nr / 16 * 16; continue; } if (k != 'I' && k != 'C') continue; if (!p) continue;
       static int w[N][N]; nc = 0; static int seen[1 << 14], ns; ns = 0;
-      for (; p; p = strtok(0, " \n")) { int file, i, j; char sg; if (sscanf(p, "%c%d:%d:%d", &sg, &file, &i, &j) != 4 || i < 0 || j < 0 || i >= N || j >= N) DIE("cannot read %s\n", p); w[j][i] += sg == '-' ? -1 : 1; seen[ns++] = j * N + i; }
+      for (; p; p = strtok(0, " \n")) { int file, i, j; char sg; if (sscanf(p, "%c%9d:%9d:%9d", &sg, &file, &i, &j) != 4 || i < 0 || j < 0 || i >= N || j >= N) DIE("cannot read %s\n", p); w[j][i] += sg == '-' ? -1 : 1; seen[ns++] = j * N + i; }
       if (k == 'I') { while (ns) { int x = seen[--ns]; if (w[x / N][x % N]) A[x / N][x % N] = w[x / N][x % N], w[x / N][x % N] = 0; } stage(); lists(); keep(root, nr); continue; }
       state++; while (ns) { int x = seen[--ns]; if (w[x / N][x % N]) { ch[nc++] = (Ch){x % N, x / N, w[x / N][x % N]}; A[x / N][x % N] += w[x / N][x % N]; w[x / N][x % N] = 0; } }
       if (!nc) continue; used++; if (nc > hard) hard = nc; stage(); lists(); maxrow(); run(root, nr, 1, 1); keep(root, nr); }
