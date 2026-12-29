@@ -56,7 +56,7 @@
 //!
 //! [`Frame`]: lance_graph_dt64::dr::Frame
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 
 use lance_graph::graph::cycle_sink::LanceCycleWriter;
 use lance_graph_contract::collapse_gate::MailboxId;
@@ -776,7 +776,7 @@ pub async fn restore<S: SealedImages>(
     let landings = sink.scan_sealed(None).await.map_err(RestoreError::Read)?;
     // Replay order is the cycle id (the route version), not the stored order:
     // a compaction can put old cycles behind young ones.
-    let mut cycles: BTreeSet<u64> = BTreeSet::new();
+    let mut cycles: Vec<u64> = Vec::new();
     let mut next_position = 0;
     for l in &landings {
         if l.slot.owner != owner {
@@ -786,8 +786,10 @@ pub async fn restore<S: SealedImages>(
             }));
         }
         next_position = next_position.max(l.slot.stream_position + 1);
-        cycles.insert(l.cycle.0);
+        cycles.push(l.cycle.0);
     }
+    cycles.sort_unstable();
+    cycles.dedup();
     let mut images = Vec::with_capacity(cycles.len());
     for &c in &cycles {
         let image = sink
