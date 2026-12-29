@@ -1018,6 +1018,20 @@ impl Table {
         Some((k, self.code_counts[k] as usize + 1))
     }
 
+    /// The index of the text column `out` is to be grouped by.
+    pub(crate) fn group_key(&self, column: &str, out: &[i64]) -> Result<usize, IntakeRefusal> {
+        let (k, need) = self
+            .text_groups(column)
+            .ok_or_else(|| IntakeRefusal::GroupKey(column.to_owned()))?;
+        if out.len() != need {
+            return Err(IntakeRefusal::GroupSlots {
+                need,
+                have: out.len(),
+            });
+        }
+        Ok(k)
+    }
+
     /// `COUNT(*)` of the live rows `filter` holds for, per value of text
     /// column `column`: `out[code]`, and `out[0]` for the rows without a
     /// value (SQL's NULL group). The filter runs once, whatever the number of
@@ -1035,15 +1049,7 @@ impl Table {
         filter: &lance_graph_quack::Filter,
         out: &mut [i64],
     ) -> Result<(), IntakeRefusal> {
-        let (k, need) = self
-            .text_groups(column)
-            .ok_or_else(|| IntakeRefusal::GroupKey(column.to_owned()))?;
-        if out.len() != need {
-            return Err(IntakeRefusal::GroupSlots {
-                need,
-                have: out.len(),
-            });
-        }
+        let k = self.group_key(column, out)?;
         let texts = self.texts();
         let specs = self.specs(&texts);
         let reader = self.reader(&specs)?;

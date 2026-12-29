@@ -1,3 +1,8 @@
+## 2026-12-29 — HELIX-API-CONVERGENCE-01: one meaning across external APIs, each with its own form → `.claude/plans/helix-api-convergence-01-v1.md`
+
+**Status:** DEFINITION (owner, EXO-670). Targets: DuckDB, PostgreSQL clients, Python, NumPy, PyTorch, a capability ledger (EXO-671..676); existing issues keep their scope. First witness implemented: one bound predicate answers rows, counts and counts per group on a live table.
+**Confidence:** the witness is compared with PostgreSQL on 1,904 generated cases; the other targets are named, not started.
+
 ## 2026-12-26 — Cypher planning without DataFusion, step 3: conditions on joined tables, then top-k → `.claude/plans/cypher-df-free-planning-step3-v1.md`
 
 **Status:** D-CDF-3A IMPLEMENTED: a `WHERE` or property map on any node of one hop or two, read as vector compares over lanes and presence planes at the edge's own row, through Quack's `bind::Draft`; no gather, no new op. D-CDF-3B (top-k) has its open questions listed, no design.

@@ -28,11 +28,11 @@
 
 use lance_graph_contract::pg_row::{AbsentAs, LaneEncoding};
 use lance_graph_dt64::dr::Frame;
-use lance_graph_pg_row::{bound_validity, BOUND_LIVE};
+use lance_graph_pg_row::{bound_validity, PgRowRefusal, Reader, BOUND_LIVE};
 use lance_graph_quack::bind::{
     BindError, Binder, BoundField, CodeWitness, Draft, FieldKind, Pattern, TableId, TypedQuery,
 };
-use lance_graph_quack::{Col, Mask};
+use lance_graph_quack::{Agg, Col, Filter, Mask, Query};
 
 use crate::{positions_of, IntakeRefusal, SelectionRef, Table};
 
@@ -75,20 +75,7 @@ impl Table {
     /// A query bound by another table, or before an append or a delete, is
     /// refused as [`IntakeRefusal::Stale`] and must be bound again.
     pub fn select_bound(&mut self, q: &BoundQuery) -> Result<SelectionRef, IntakeRefusal> {
-        self.owner
-            .table
-            .frames()
-            .check(&q.frame)
-            .map_err(|_| IntakeRefusal::Stale)?;
-        let query = q.typed.admit(self).map_err(IntakeRefusal::Bind)?.clone();
-        let positions = {
-            let texts = self.texts();
-            let specs = self.specs(&texts);
-            let reader = self.reader(&specs)?;
-            self.predicate_runs.set(self.predicate_runs.get() + 1);
-            let kept = self.with_validity(&reader, |v| reader.keep_bound(&query, v))?;
-            positions_of(&kept)
-        };
+        let positions = self.positions_bound(q)?;
         self.keep_positions(positions)
     }
 
@@ -96,18 +83,65 @@ impl Table {
     /// a selection: the read half of [`Table::select_bound`] for a reader that
     /// only looks (`&self`). The query must be current, as for `select_bound`.
     pub fn positions_bound(&self, q: &BoundQuery) -> Result<Vec<u32>, IntakeRefusal> {
+        let kept = self.run_bound(q, |reader, query, v| reader.keep_bound(query, v))?;
+        Ok(positions_of(&kept))
+    }
+
+    /// `COUNT(*)` of the live rows a bound query's predicate holds for. The
+    /// predicate is the one [`Table::positions_bound`] runs, folded to the
+    /// number itself: no mask, no positions, no selection.
+    ///
+    /// The query asks for rows or for a count. `count_of(field)` counts as
+    /// SQL's `COUNT(field)`: only rows with a value. One that sums a field is
+    /// refused. It must be current, as for `select_bound`.
+    pub fn count_bound(&self, q: &BoundQuery) -> Result<usize, IntakeRefusal> {
+        self.run_bound(q, |reader, query, v| {
+            reader.count_bound(predicate(query)?, v)
+        })
+    }
+
+    /// `COUNT(*)` of the live rows a bound query's predicate holds for, per
+    /// value of text column `column`: [`Table::count_by`], with the same
+    /// slots and refusals, for the predicate [`Table::positions_bound`] runs.
+    pub fn count_by_bound(
+        &self,
+        column: &str,
+        q: &BoundQuery,
+        out: &mut [i64],
+    ) -> Result<(), IntakeRefusal> {
+        let k = self.group_key(column, out)?;
+        self.run_bound(q, |reader, query, v| {
+            reader.count_groups_bound(predicate(query)?, k, v, out)
+        })
+    }
+
+    /// Admit a bound query and run it once under this table's planes.
+    fn run_bound<R>(
+        &self,
+        q: &BoundQuery,
+        f: impl FnOnce(&Reader<'_, '_>, &Query, &[&[u64]]) -> Result<R, PgRowRefusal>,
+    ) -> Result<R, IntakeRefusal> {
         self.owner
             .table
             .frames()
             .check(&q.frame)
             .map_err(|_| IntakeRefusal::Stale)?;
-        let query = q.typed.admit(self).map_err(IntakeRefusal::Bind)?.clone();
+        let query = q.typed.admit(self).map_err(IntakeRefusal::Bind)?;
         let texts = self.texts();
         let specs = self.specs(&texts);
         let reader = self.reader(&specs)?;
         self.predicate_runs.set(self.predicate_runs.get() + 1);
-        let kept = self.with_validity(&reader, |v| reader.keep_bound(&query, v))?;
-        Ok(positions_of(&kept))
+        self.with_validity(&reader, |v| f(&reader, query, v))
+    }
+}
+
+/// The predicate of a query that asks for rows or for a count. The filter of
+/// `COUNT(field)` already holds the test for a value. No other aggregate is a
+/// number of rows.
+fn predicate(query: &Query) -> Result<&Filter, PgRowRefusal> {
+    match query.agg {
+        Agg::Rows | Agg::Count => Ok(&query.filter),
+        _ => Err(PgRowRefusal::FilterNotAdmitted("bound query folds a field")),
     }
 }
 
@@ -142,6 +176,14 @@ impl Binder for Table {
     fn code(&self, table: TableId, field: Col, literal: &str) -> Option<u32> {
         let k = self.column_of(table, field)?;
         self.literal_code(&self.owner.frame, k, literal)
+    }
+
+    /// The code after the last one issued. An append can issue it, and moves
+    /// the frame every [`BoundQuery`] is checked against.
+    fn vacant_code(&self, table: TableId, field: Col) -> Option<u32> {
+        let k = self.column_of(table, field)?;
+        self.spaces.get(k)?.as_ref()?;
+        self.code_counts[k].checked_add(1)
     }
 
     fn codes_matching(&self, table: TableId, field: Col, pattern: &Pattern) -> Option<Vec<u32>> {

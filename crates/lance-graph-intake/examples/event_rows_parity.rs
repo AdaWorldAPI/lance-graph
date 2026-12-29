@@ -17,18 +17,53 @@
 //! 0: a SKIP is not a pass. `<new-out-dir>` receives the rows, the cases with
 //! PostgreSQL's answers, and the times of a fixed set of queries;
 //! `event_rows_engines.py` gives the same to DuckDB, DataFusion and
-//! OpenObserve. `EVENT_ROWS_BREAK=bag|null|dead` answers wrongly on purpose
-//! (repeats dropped, NULL kept, deleted rows kept); each must be caught.
+//! OpenObserve. `EVENT_ROWS_BREAK=bag|null|dead|unknown` answers wrongly on
+//! purpose (repeats dropped, NULL kept, deleted rows kept, a comparison with a
+//! value the column never held FALSE even for NULL); each must be caught.
+//!
+//! Every case is answered through one bound predicate. Where the numeric
+//! `Filter` can spell it too, `count_where` and `count_by` must agree.
 
+use std::alloc::{GlobalAlloc, Layout, System};
 use std::fmt::Write as _;
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::time::Instant;
 
 use lance_graph_contract::pg_row::{AbsentAs, LaneEncoding, PgType};
-use lance_graph_intake::{ColumnConfig, IntakeRefusal, ShapeConfig, Table};
+
+use lance_graph_intake::{BoundQuery, ColumnConfig, IntakeRefusal, ShapeConfig, Table};
 use lance_graph_quack::bind::{table, BindError, Op, Predicate};
 use lance_graph_quack::{Cmp, Col, Filter};
 use pg_parity_harness::{check, text, Answer, Case, Cell, Order, Pg, Refusal, Report, Row, Rows};
+
+/// Counts what each benchmarked query allocates.
+struct Counting;
+static ALLOCS: AtomicU64 = AtomicU64::new(0);
+static BYTES: AtomicU64 = AtomicU64::new(0);
+// SAFETY: every call goes to `System` unchanged; the counters allocate nothing.
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        ALLOCS.fetch_add(1, Relaxed);
+        BYTES.fetch_add(layout.size() as u64, Relaxed);
+        System.alloc(layout)
+    }
+    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        ALLOCS.fetch_add(1, Relaxed);
+        BYTES.fetch_add(layout.size() as u64, Relaxed);
+        System.alloc_zeroed(layout)
+    }
+    unsafe fn realloc(&self, at: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        ALLOCS.fetch_add(1, Relaxed);
+        BYTES.fetch_add(size as u64, Relaxed);
+        System.realloc(at, layout, size)
+    }
+    unsafe fn dealloc(&self, at: *mut u8, layout: Layout) {
+        System.dealloc(at, layout);
+    }
+}
+#[global_allocator]
+static COUNTING: Counting = Counting;
 
 const COLUMNS: [&str; 7] = ["id", "usr", "ip", "app", "code", "ms", "ok"];
 const TEXTS: [&str; 3] = ["usr", "ip", "app"];
@@ -173,11 +208,18 @@ impl Quack {
         Filter::in_u32(col(column), codes)
     }
 
+    /// The one binding every answer to `p` runs.
+    fn bound(&self, p: &P) -> Result<BoundQuery, Refused> {
+        let p = if self.broken == "unknown" {
+            p.collapsed(self).predicate()
+        } else {
+            p.predicate()
+        };
+        self.table.bind(&table("s").where_(p)).map_err(refused)
+    }
+
     fn ids(&self, p: &P) -> Result<Vec<Row>, Refused> {
-        let q = self
-            .table
-            .bind(&table("s").where_(p.predicate()))
-            .map_err(refused)?;
+        let q = self.bound(p)?;
         let at = self.table.positions_bound(&q).map_err(refused)?;
         let mut rows: Vec<Row> = at
             .into_iter()
@@ -194,6 +236,15 @@ impl Quack {
         let mut out = vec![0; slots];
         self.table
             .count_by(column, filter, &mut out)
+            .map_err(refused)?;
+        Ok(out)
+    }
+
+    fn by_bound(&self, column: &str, p: &P) -> Result<Vec<i64>, Refused> {
+        let slots = self.table.group_slots(column).expect("a text column");
+        let mut out = vec![0; slots];
+        self.table
+            .count_by_bound(column, &self.bound(p)?, &mut out)
             .map_err(refused)?;
         Ok(out)
     }
@@ -337,6 +388,23 @@ impl P {
             P::And(a, b) => a.predicate().and(b.predicate()),
             P::Or(a, b) => a.predicate().or(b.predicate()),
             P::Not(a) => a.predicate().negate(),
+        }
+    }
+
+    /// FALSE, even for NULL, wherever a value the column never held is
+    /// compared: wrong on purpose.
+    fn collapsed(&self, q: &Quack) -> P {
+        let or = |a, b| P::Or(Box::new(a), Box::new(b));
+        match self {
+            P::Text(c, true, v) if q.code(c, v).is_none() => P::Int("id", Op::Lt, i32::MIN),
+            P::In(c, vs) => {
+                let one = |v: &String| P::Text(c, true, v.clone()).collapsed(q);
+                vs[1..].iter().fold(one(&vs[0]), |all, v| or(all, one(v)))
+            }
+            P::And(a, b) => P::And(Box::new(a.collapsed(q)), Box::new(b.collapsed(q))),
+            P::Or(a, b) => or(a.collapsed(q), b.collapsed(q)),
+            P::Not(a) => P::Not(Box::new(a.collapsed(q))),
+            other => other.clone(),
         }
     }
 
@@ -548,6 +616,7 @@ fn main() -> ExitCode {
         check(&pg, &mut report, &case, || ours);
     };
 
+    let mut both = 0;
     for i in 0..cases {
         let p = P::random(&mut rng, 3);
         let w = p.sql();
@@ -563,7 +632,13 @@ fn main() -> ExitCode {
         );
         let filter = p.filter(&q);
         if i % 2 == 0 {
-            let n = filter.and_then(|f| q.table.count_where(&f).map_err(refused));
+            let n = q
+                .bound(&p)
+                .and_then(|b| q.table.count_bound(&b).map_err(refused));
+            if let Ok(f) = filter {
+                both += 1;
+                assert_eq!(q.table.count_where(&f).map_err(refused), n, "{w}");
+            }
             ask(
                 &format!("count {i}"),
                 &format!("SELECT count(*) AS n FROM s WHERE {w}"),
@@ -571,7 +646,11 @@ fn main() -> ExitCode {
             );
         } else {
             let c = rng.of(&TEXTS);
-            let by = filter.and_then(|f| q.by(c, &f));
+            let by = q.by_bound(c, &p);
+            if let Ok(f) = filter {
+                both += 1;
+                assert_eq!(q.by(c, &f), by, "{w}");
+            }
             ask(
                 &format!("group {i}"),
                 &format!("SELECT {c} AS k, count(*) AS n FROM s WHERE {w} GROUP BY {c}"),
@@ -619,7 +698,38 @@ fn main() -> ExitCode {
         .collect::<Vec<_>>()
         .join(", ");
     let semi = || q.any_of("ip", &list);
-    let bench: [(&str, String, &dyn Fn()); 8] = [
+    let listed = |more: usize| {
+        let seen = list.iter().map(|v| (*v).to_owned());
+        P::In(
+            "ip",
+            seen.chain((0..more).map(|i| format!("gone-{i}"))).collect(),
+        )
+    };
+    let (few, many) = (listed(0), listed(1_000));
+    let ready = q.bound(&few).expect("bind");
+    let absent = P::Null("usr", true);
+    let like = |v: &str| P::Like("ip", v.to_owned());
+    let (some, all_ips) = (like("ip-1%"), like("%"));
+    let count = |p: &P| {
+        let b = q.bound(p).expect("bind");
+        std::hint::black_box(q.table.count_bound(&b).expect("count"));
+    };
+    let counted = |p: &P| format!("SELECT count(*) AS n FROM s WHERE {}", p.sql());
+    let bench: [(&str, String, &dyn Fn()); 16] = [
+        ("count, list of IPs, bound", counted(&few), &|| count(&few)),
+        ("count, list of IPs, bound before", counted(&few), &|| {
+            std::hint::black_box(q.table.count_bound(&ready).expect("count"));
+        }),
+        ("positions, list of IPs, bound before", format!("SELECT id AS k FROM s WHERE {}", few.sql()), &|| {
+            std::hint::black_box(q.table.positions_bound(&ready).expect("positions"));
+        }),
+        ("count, list and 1,000 unknown IPs, bound", counted(&many), &|| count(&many)),
+        ("count, user IS NULL, bound", counted(&absent), &|| count(&absent)),
+        ("count, IP LIKE 'ip-1%', bound", counted(&some), &|| count(&some)),
+        ("count, IP LIKE '%', bound", counted(&all_ips), &|| count(&all_ips)),
+        ("semijoin by user, bound", format!("SELECT usr AS k, count(*) AS n FROM s WHERE {} GROUP BY usr", few.sql()), &|| {
+            std::hint::black_box(q.by_bound("usr", &few).map(|by| q.spelled("usr", &by)).expect("by"));
+        }),
         ("count, list of IPs", format!("SELECT count(*) AS n FROM s WHERE ip IN ({quoted_list})"), &|| {
             std::hint::black_box(q.table.count_where(&semi()).expect("count"));
         }),
@@ -649,6 +759,13 @@ fn main() -> ExitCode {
     let mut times = String::new();
     for (name, sql, run) in bench {
         let ours = median_us(run);
+        let before = (ALLOCS.load(Relaxed), BYTES.load(Relaxed));
+        run();
+        println!(
+            "{name}: {ours:.0} us, {} allocations, {} bytes",
+            ALLOCS.load(Relaxed) - before.0,
+            BYTES.load(Relaxed) - before.1
+        );
         let explain = format!("EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON) {sql}");
         let mut theirs: Vec<f64> = (0..5)
             .filter_map(|_| {
@@ -678,6 +795,7 @@ fn main() -> ExitCode {
         live.iter().filter(|l| **l).count()
     );
     println!("{}", report.summary());
+    println!("{both} counts also answered by the numeric filter, equal");
     for (name, outcome) in report.outcomes() {
         if let pg_parity_harness::Outcome::Fail(diff) = outcome {
             println!("FAIL {name}: {diff}");

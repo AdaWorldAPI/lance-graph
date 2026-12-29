@@ -459,14 +459,7 @@ impl<'s, 'c> Reader<'s, 'c> {
         validity: &[&[u64]],
         out: &mut [i64],
     ) -> Result<(), PgRowRefusal> {
-        let key = u16::try_from(column)
-            .ok()
-            .filter(|_| column < self.cols.len())
-            .ok_or(PgRowRefusal::FilterNotAdmitted("column out of range"))?;
-        let agg = Agg::GroupReduce {
-            key: GroupAddr::Local(Col(key)),
-            agg: GroupAgg::Count,
-        };
+        let agg = self.group_count(column)?;
         match self.run_where(filter, agg, Out::I64(out), Some(validity))? {
             Value::GroupReduced => Ok(()),
             _ => Err(PgRowRefusal::Bag("GroupReduce returned no groups")),
@@ -487,7 +480,61 @@ impl<'s, 'c> Reader<'s, 'c> {
         if query.agg != Agg::Rows {
             return Err(PgRowRefusal::FilterNotAdmitted("bound query is not Rows"));
         }
-        admit_bound(&query.filter, self.cols.len())?;
+        let mut keep = vec![0u64; words_for(self.rows)];
+        match self.run_bound(&query.filter, Agg::Rows, Out::Mask(&mut keep), validity)? {
+            Value::Mask(_) => Ok(keep),
+            _ => Err(PgRowRefusal::Bag("Keep returned no mask")),
+        }
+    }
+
+    /// `COUNT(*)` of the rows a bound predicate holds for: the predicate of
+    /// [`Reader::keep_bound`], folded to one number. No mask and no position
+    /// is written. `filter` is the bound query's own.
+    pub fn count_bound(&self, filter: &Filter, validity: &[&[u64]]) -> Result<usize, PgRowRefusal> {
+        match self.run_bound(filter, Agg::Count, Out::None, validity)? {
+            Value::Count(n) => Ok(n),
+            _ => Err(PgRowRefusal::Bag("Count returned no count")),
+        }
+    }
+
+    /// [`Reader::count_groups_valid`] for the predicate of
+    /// [`Reader::keep_bound`].
+    pub fn count_groups_bound(
+        &self,
+        filter: &Filter,
+        column: usize,
+        validity: &[&[u64]],
+        out: &mut [i64],
+    ) -> Result<(), PgRowRefusal> {
+        let agg = self.group_count(column)?;
+        match self.run_bound(filter, agg, Out::I64(out), validity)? {
+            Value::GroupReduced => Ok(()),
+            _ => Err(PgRowRefusal::Bag("GroupReduce returned no groups")),
+        }
+    }
+
+    /// `COUNT(*)` per value of `column`.
+    fn group_count(&self, column: usize) -> Result<Agg, PgRowRefusal> {
+        let key = u16::try_from(column)
+            .ok()
+            .filter(|_| column < self.cols.len())
+            .ok_or(PgRowRefusal::FilterNotAdmitted("column out of range"))?;
+        Ok(Agg::GroupReduce {
+            key: GroupAddr::Local(Col(key)),
+            agg: GroupAgg::Count,
+        })
+    }
+
+    /// One bound predicate under any aggregate. The aggregate is the only
+    /// thing that differs between a row list, a count and a count per group.
+    fn run_bound(
+        &self,
+        filter: &Filter,
+        agg: Agg,
+        out: Out<'_>,
+        validity: &[&[u64]],
+    ) -> Result<Value, PgRowRefusal> {
+        admit_bound(filter, self.cols.len())?;
         let words = words_for(self.rows);
         if validity.len() != self.cols.len() || validity.iter().any(|p| p.len() < words) {
             return Err(PgRowRefusal::Span {
@@ -499,19 +546,15 @@ impl<'s, 'c> Reader<'s, 'c> {
         masks.push(self.live);
         masks.extend(validity.iter().copied());
         let q = Query {
-            filter: Filter::and([Filter::plane(BOUND_LIVE), query.filter.clone()]),
-            agg: Agg::Rows,
+            filter: Filter::and([Filter::plane(BOUND_LIVE), filter.clone()]),
+            agg,
         };
         let planes = Planes {
             n_rows: self.rows,
             masks: &masks,
             lanes: &lanes,
         };
-        let mut keep = vec![0u64; words];
-        match run(&q, &planes, Out::Mask(&mut keep))? {
-            Value::Mask(_) => Ok(keep),
-            _ => Err(PgRowRefusal::Bag("Keep returned no mask")),
-        }
+        run(&q, &planes, out)
     }
 
     /// Every column's validity plane (presence OR value != 0), one mask-risc
