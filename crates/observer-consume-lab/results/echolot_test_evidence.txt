@@ -1,28 +1,32 @@
-Verified on clean commit 4768544269109ef93bfcf8866ede5904bc152d42 (cargo +1.100.1 test --release --locked -- --nocapture)
-    Finished `release` profile [optimized] target(s) in 5.62s
+Verified on clean commit 6d6043977dd5cb4d1f5997c51e84bcfac30a0ac2 (cargo +1.100.1 test --release --locked -- --nocapture)
+    Finished `release` profile [optimized] target(s) in 7.88s
      Running unittests src/lib.rs (target/release/build/observer-consume-lab/2f26f148df8cc2e0/out/observer_consume_lab-2f26f148df8cc2e0)
 
-running 31 tests
+running 35 tests
 test echolot::circ_harm::tests::a_nan_error_is_not_reported_as_zero ... ok
 test echolot::circ_harm::tests::one_node_gets_the_whole_circle_and_two_equal_ones_are_refused ... ok
+test echolot::circ_harm::tests::repeated_terms_add_up ... ok
 test echolot::circ_harm::tests::only_the_sign_of_the_total_weight_matters ... ok
 test echolot::echolot_c::tests::a_half_without_a_valid_lag_gives_no_stability ... ok
 test echolot::echolot_c::tests::a_large_sample_outside_the_overlap_has_no_effect ... ok
-test echolot::motion::tests::material_derivative_needs_neighbors_and_a_cell ... ok
 test echolot::echolot_c::tests::coherence_does_not_depend_on_the_amplitude ... ok
+test echolot::motion::tests::bilinear_presence_ignores_corners_without_weight ... ok
+test echolot::motion::tests::masked_residuals_skip_invalid_cells ... ok
+test echolot::motion::tests::material_derivative_needs_neighbors_and_a_cell ... ok
 test echolot::motion::tests::multiscale_checks_the_fine_scratch_first ... ok
-test echolot::circ_harm::tests::repeated_terms_add_up ... ok
 test echolot::motion::tests::residual_ratio_tells_zero_over_zero_from_worse ... ok
 test echolot::motion::tests::velocity_error_is_two_absolute_rms_values ... ok
 test echolot::phase::tests::sweep_reports_two_batches_and_calls_the_kernel_per_world ... ok
 test echolot::signed360_num::tests::cancellation_bands_have_one_label_each ... ok
-test echolot::stream::tests::a_length_refusal_reports_the_buffer_that_is_wrong ... ok
 test echolot::stream::tests::an_overflowing_numerator_is_refused_and_the_state_kept ... ok
 test echolot::stream::tests::bf16_rounding_keeps_nan ... ok
-test echolot::stream::tests::carriers_name_the_row_count_the_rail_and_check_the_scale ... ok
+test echolot::stream::tests::a_length_refusal_reports_the_buffer_that_is_wrong ... ok
+test echolot::stream::tests::bf16_rounds_once ... ok
 test echolot::stream::tests::withdrawal_reanchors_when_the_survivor_was_rounded_away ... ok
-test echolot::wind::tests::arrival_and_departure_differ_for_a_rotation ... ok
+test echolot::stream::tests::carriers_name_the_row_count_the_rail_and_check_the_scale ... ok
+test echolot::motion::tests::missing_cells_do_not_influence_the_motion ... ok
 test echolot::wind::tests::only_the_missing_case_hides_cells_and_always_the_same_ones ... ok
+test echolot::wind::tests::arrival_and_departure_differ_for_a_rotation ... ok
 test local::unit_tests::empty_support_table_and_lookup_round_trip ... ok
 test local::unit_tests::projection_round_trips_including_bit_15 ... ok
 test validity::unit_tests::check_with_guards_accepts_matching_focus_and_scope ... ok
@@ -35,7 +39,7 @@ test worlds::unit_tests::saturate_prevents_overflow_at_i64_extremes_and_clip_bou
 test local::unit_tests::constant_function_has_empty_support_and_full_scan_comparisons ... ok
 test echolot::wind::tests::arrival_velocity_inverts_the_parcel_map ... ok
 
-test result: ok. 31 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 35 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
      Running unittests src/bin/echolot_evidence.rs (target/release/build/observer-consume-lab/d24ee1ff7e909a12/out/echolot_evidence-d24ee1ff7e909a12)
 
@@ -53,17 +57,17 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
      Running tests/adapter_c.rs (target/release/build/observer-consume-lab/8da6635bd261c442/out/adapter_c-8da6635bd261c442)
 
 running 12 tests
-test c1_one_participant_multiple_observers ... ok
-test c2_independent_participants_same_resident_value ... ok
-test a_scalar_oracle_parity_and_dirty_tail_refusals ... ok
-test c4_identical_observer_mask_different_participant_acceptance ... ok
 test c3_identical_presence_different_observer_masks ... ok
+test c2_independent_participants_same_resident_value ... ok
+test c1_one_participant_multiple_observers ... ok
+test c4_identical_observer_mask_different_participant_acceptance ... ok
 test c5_equal_totals_different_withdrawal_and_origin ... ok
+test a_scalar_oracle_parity_and_dirty_tail_refusals ... ok
 test c6_repeated_positions_exo507_exact_fixture_and_bagfold_separation ... ok
 test c7_240_participating_coordinates_8_owners_nonuniform ... ok
 test c8_property_derived_and_implicit_cartesian_plus_cross_side_counterexample ... ok
-test lane_codec_polarity_raw_popcount_miscounts_negative_values ... ok
 test c9_partial_participation_without_source_mutation_via_production_binding ... ok
+test lane_codec_polarity_raw_popcount_miscounts_negative_values ... ok
 test production_binding_refuses_stale_borrow_after_source_accept_and_selection_faults ... ok
 
 test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
@@ -71,8 +75,8 @@ test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fin
      Running tests/echolot_harmonics.rs (target/release/build/observer-consume-lab/e550437df548017f/out/echolot_harmonics-e550437df548017f)
 
 running 5 tests
-test harmonic_exact_17_coefficients_at_17_samples ... ok
 test harmonic_aliasing_and_high_frequency_truncation ... ok
+test harmonic_exact_17_coefficients_at_17_samples ... ok
 test harmonic_rotation_origin_rebase_and_phase_continuity ... ok
 SAMPLING m=64 scheme=UniformCircular err_uniform=4.3566e-16 err_voronoi=6.7518e-16
 SAMPLING m=64 scheme=SunflowerAngle err_uniform=7.9431e-2 err_voronoi=8.3099e-3
@@ -92,19 +96,19 @@ test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
 running 9 tests
 MAT_DERIV rms_material=1.158e-15 rms_time=0.3500
+test motion_material_derivative_dt_scaling_and_consistent_sad_objective ... ok
 test motion_material_derivative_separates_advection_from_intrinsic ... ok
 RING_ORIGIN z1_true=1.012e-16 z1_offset06=0.0013
-test motion_ring_harmonics_misplaced_centre_and_eccentric_phase ... ok
+FRACTIONAL textured rmse_int=0.353553 rmse_frac=0.000e0
+PARTITION e8=0.2913 e4=1.0831 mv_bytes b8=128 b4=512
 test phase_17_semantic_worlds_vs_16_physical_tile ... ok
-test motion_material_derivative_dt_scaling_and_consistent_sad_objective ... ok
+test motion_ring_harmonics_misplaced_centre_and_eccentric_phase ... ok
+FRACTIONAL smooth_low_texture basin-trap rmse=1.0257 (documented aperture ambiguity limit)
 test phase_baseline_centered_h_control_identity_affine_vs_relu ... ok
 test phase_individual_responses_never_certify_joint_independence ... ok
+test motion_fractional_translation_integer_control_and_disable_run ... ok
 PHASE_FD max_first_err=1.988e-9 max_mixed_err=1.099e-8
 test phase_quadrature_null_removal_and_amplitude_blind_phase_detects ... ok
-PARTITION e8=0.2913 e4=1.0831 mv_bytes b8=128 b4=512
-FRACTIONAL textured rmse_int=0.353553 rmse_frac=0.000e0
-FRACTIONAL smooth_low_texture basin-trap rmse=1.0257 (documented aperture ambiguity limit)
-test motion_fractional_translation_integer_control_and_disable_run ... ok
 MULTISCALE ops_ms=29952 ops_ex=173056 (candidate evals 1872 vs 10816)
 REF_CHAIN drift_t9=0.0341 drift_t20=0.0758 keyframe_err_t10=0.0000 max_residual_feedback_err=0.00e0
 test motion_partitions_mv_bytes_multiscale_and_reference_drift ... ok
@@ -115,14 +119,14 @@ test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
 running 7 tests
 CARRIER kappa_smooth=1.00 kappa_cancel=49.99 abs_err=8.9457e-4 rel_err=4.3438e-2
-test stream_online_matches_oracle_bag_ordinals_and_zero_alloc_contract ... ok
 test stream_homogeneous_and_shift_invariance_and_changing_query_boundary ... ok
-test stream_carrier_admission_budgets_saturation_and_cancellation_kappa ... ok
-WITHDRAWAL gap18 output error = 1.609e-9
 test stream_nonfinite_underflow_signed_zero_and_carrier_semantics ... ok
-test stream_withdrawal_nonmax_max_cancellation_and_reanchor ... ok
+test stream_carrier_admission_budgets_saturation_and_cancellation_kappa ... ok
+test stream_online_matches_oracle_bag_ordinals_and_zero_alloc_contract ... ok
 test stream_top_k_pruning_l1_identity_and_exact_structural_exclusion ... ok
 test stream_two_pass_nonmaterializing_matches_online_and_oracle ... ok
+WITHDRAWAL gap18 output error = 1.609e-9
+test stream_withdrawal_nonmax_max_cancellation_and_reanchor ... ok
 
 test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
@@ -148,8 +152,8 @@ KETCHUP_MODEL_SCOPED rmse_threshold_rule=1.77044 rmse_fitted_equal_lag_chain=2.2
 test wind_ketchup_release_vs_equal_lag_chain_model_scoped ... ok
 test wind_12_cases_ground_truth_map_and_determinism ... ok
 CAUSAL case8 directed tp=1 fp=1 fn=0 inferred=2 delay_err=Some(0)
-WIND case=UniformTranslation vel_rmse=0.9343 gt_rms=1.2530 resid_ratio=0.0844 fcst_pers=0.0928 fcst_glob=0.0114 fcst_loc=0.0088 mv_bytes=512
 CAUSAL NEG case=CommonDriverOscillation naive_tp=0 naive_fp=28 naive_inferred=28 | dir_tp=0 dir_fp=0
+WIND case=UniformTranslation vel_rmse=0.9343 gt_rms=1.2530 resid_ratio=0.0844 fcst_pers=0.0928 fcst_glob=0.0114 fcst_loc=0.0088 mv_bytes=512
 CAUSAL NEG case=HiddenForcing naive_tp=0 naive_fp=28 naive_inferred=28 | dir_tp=0 dir_fp=41
 test wind_causal_metrics_and_passive_coherence_falsification ... ok
 WIND case=RotatingVortex vel_rmse=0.9532 gt_rms=0.8715 resid_ratio=0.1883 fcst_pers=0.0576 fcst_glob=0.0613 fcst_loc=0.0131 mv_bytes=512
@@ -162,34 +166,34 @@ WIND case=DelayedResponse vel_rmse=2.6795 gt_rms=0.0000 resid_ratio=0.7674 fcst_
 WIND case=HiddenForcing vel_rmse=2.9097 gt_rms=0.0000 resid_ratio=0.6694 fcst_pers=0.3148 fcst_glob=0.3281 fcst_loc=0.3304 mv_bytes=512
 WIND case=AbruptNonlinearRelease vel_rmse=2.7553 gt_rms=0.0000 resid_ratio=0.7325 fcst_pers=1.8874 fcst_glob=1.7231 fcst_loc=2.4797 mv_bytes=512
 WIND case=StandingWave vel_rmse=2.2626 gt_rms=0.0000 resid_ratio=0.8630 fcst_pers=0.1989 fcst_glob=0.2028 fcst_loc=0.2684 mv_bytes=512
-WIND case=MissingAndNoisy vel_rmse=2.6593 gt_rms=0.9849 resid_ratio=0.7597 fcst_pers=0.2171 fcst_glob=0.1814 fcst_loc=0.1818 mv_bytes=512
+WIND case=MissingAndNoisy vel_rmse=2.6123 gt_rms=0.9849 resid_ratio=0.7713 fcst_pers=0.2153 fcst_glob=0.1805 fcst_loc=0.1854 mv_bytes=512
 test wind_motion_residual_and_forecast_metrics_all_12_cases ... ok
 
-test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.60s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.84s
 
      Running tests/local_f.rs (target/release/build/observer-consume-lab/1cdb034508f20a51/out/local_f-1cdb034508f20a51)
 
 running 7 tests
-F1_EVIDENCE union_support=7 joint_table_entries=128 factorized_entries=24 full_scan_comparisons=524288 scan_ns=693990
 test f2_overlapping_causal_subsets_pair_and_downstream_h ... ok
+F1_EVIDENCE union_support=7 joint_table_entries=128 factorized_entries=24 full_scan_comparisons=524288 scan_ns=643753
 test f1_independent_local_decisions_keep_unrelated_dimensions_factorized ... ok
-test f3_threshold_saturation_relu_and_observer_invisible_cause ... ok
 test f5_shared_resource_contention_refuses_to_shrink ... ok
+test f3_threshold_saturation_relu_and_observer_invisible_cause ... ok
 F7_EVIDENCE global_certificate_comparisons=458759 wrong_under_k0_factor=16384
 test f7_negative_control_baseline_sensitivity_misses_and_interaction_and_magic_sets_note ... ok
 F4_EVIDENCE global_support_k=7 baseline_dep_k=6 frozen_factor_wrong=16384
 test f4_feedback_and_decisions_changing_subsequent_dependencies_plus_frozen_negative_control ... ok
 test f6_observer_change_and_intervention_dependent_connectivity_invalidate_stale_subsets ... ok
 
-test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 
      Running tests/validity_b.rs (target/release/build/observer-consume-lab/ad93f31ba967bf2b/out/validity_b-ad93f31ba967bf2b)
 
 running 5 tests
-test code_table_refusals_are_atomic_and_external_dictionary_bypass_is_a_gap ... ok
 test map_table_advance_codes_preserves_positions_but_invalidates_semantic_identity ... ok
-test foreign_owner_reseal_and_structural_generations_are_distinct ... ok
+test code_table_refusals_are_atomic_and_external_dictionary_bypass_is_a_gap ... ok
 test guards_separate_focus_and_authorization_scope_from_frame_identity ... ok
+test foreign_owner_reseal_and_structural_generations_are_distinct ... ok
 test stable_positions_with_changed_code_meaning_and_explicit_historical_replay ... ok
 
 test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
@@ -202,7 +206,7 @@ test nonlinear_boundary_step_exact_when_columns_hold_complete_worlds ... ok
 test mode1_complete_worlds_exact_limbs_and_refusals ... ok
 NONLINEAR_CONTROL_EVIDENCE id_wrong=0 affine_wrong=0 relu_additive_wrong=62270 sat_additive_wrong=22533 overlapping_shared_cause_wrong=32027
 test nonlinear_superposition_baseline_once_affine_controls_and_nonlinear_witnesses ... ok
-WORLDS_E_EVIDENCE prep_ns=22022 combine_all_65536_ns=87278 exhaustive_oracle_65536_checks_ns=118071423 boundary_mismatches=0 in_loop_relu_wrong=65536 operator_perturbation_wrong=65519/65519
+WORLDS_E_EVIDENCE prep_ns=20779 combine_all_65536_ns=83530 exhaustive_oracle_65536_checks_ns=119125530 boundary_mismatches=0 in_loop_relu_wrong=65536 operator_perturbation_wrong=65519/65519
 test mode2_sixteen_basis_causes_sixty_five_thousand_subsets_and_boundaries ... ok
 
 test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.38s
