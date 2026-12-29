@@ -21,6 +21,7 @@
 //! (repeats dropped, NULL kept, deleted rows kept); each must be caught.
 
 use std::fmt::Write as _;
+use std::process::ExitCode;
 use std::time::Instant;
 
 use lance_graph_contract::pg_row::{AbsentAs, LaneEncoding, PgType};
@@ -455,14 +456,17 @@ fn median_us(mut f: impl FnMut()) -> f64 {
     took[took.len() / 2]
 }
 
-fn main() {
+fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let dir = args.first().expect("a new output directory").clone();
     let number = |i: usize, or: usize| args.get(i).map_or(or, |a| a.parse().expect("a number"));
     let (rows, cases, seed) = (number(1, 20_000), number(2, 300), number(3, 7));
     let pg = match Pg::connect() {
         Ok(pg) => pg,
-        Err(skip) => return println!("SKIP: {}", skip.0),
+        Err(skip) => {
+            println!("SKIP: {}", skip.0);
+            return ExitCode::SUCCESS;
+        }
     };
     std::fs::create_dir(&dir).expect("a new output directory");
     let mut rng = Rng(seed as u64 * 2 + 1);
@@ -696,5 +700,6 @@ fn main() {
     {
         println!("first unnamed refusal, {name}: {}", r.detail);
     }
-    std::process::exit(i32::from(report.counts().1 > 0));
+    // Returned, not `process::exit`: dropping `pg` removes its scratch schema.
+    ExitCode::from(u8::from(report.counts().1 > 0))
 }
