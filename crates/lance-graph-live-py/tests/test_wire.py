@@ -366,6 +366,34 @@ def test_every_type_in_both_formats(servers):
             assert Counter(k for k, _ in ours)[b"D"] == 3
 
 
+def test_every_spelling_of_an_integer(servers):
+    """Bounds, bases, underscores and spaces; and what is wrong with a text."""
+    rng = random.Random(SEED + 4)
+    lines = [Line(to) for to in servers]
+    met = Counter()
+    for _ in range(CASES * 12):
+        oid = rng.choice(list(NUMBERS))
+        if rng.random() < 0.5:
+            bits = rng.choice([4, 8, 15, 16, 31, 32, 63, 64])
+            n = 2**bits + rng.randrange(-2, 3)
+            text = rng.choice(["{:d}", "{:_d}", "0x{:x}", "0X{:_X}", "0o{:o}", "0b{:b}"]).format(n)
+            text = rng.choice(["", "-", "+", " -"]) + text + rng.choice(["", "", " ", "z", "_"])
+        else:
+            text = "".join(rng.choice("0019xXobaF__-+ \n") for _ in range(rng.randrange(1, 7)))
+        data = parse("", "SELECT count(*) FROM t WHERE id < $1", [oid])
+        data += bind("", "", [text.encode()]) + execute("") + SYNC
+        theirs, ours = (seen(line.ask(data)) for line in lines)
+        if refused(ours):
+            # Read, but no value of an integer column.
+            assert oid == 20 and all(k != b"E" for k, _ in theirs), (oid, text)
+            continue
+        assert ours == theirs, (oid, text)
+        met[ours[1] if ours[1][0] == b"E" else b"2"] += 1
+    for line in lines:
+        line.close()
+    assert len(met) == 3 and min(met.values()) > CASES // 4, met
+
+
 def test_a_page_at_a_time(servers):
     data = parse("", "SELECT id FROM t WHERE id < 8") + bind("", "", [])
     data += execute("", 2) + execute("", 3) + execute("", 1) + execute("", 9) + execute("") + SYNC

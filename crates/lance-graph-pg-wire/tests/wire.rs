@@ -328,6 +328,41 @@ fn transactions_portals_and_pages() {
     }
 }
 
+/// FAILS IF: an integer is read otherwise than PostgreSQL 16 reads it. Four
+/// people have the ids 1 to 4.
+#[test]
+fn an_integer_as_postgresql_reads_it() {
+    let t = people(4);
+    for (text, answer) in [
+        ("3", "12DDCZ"),
+        (" +0x3 ", "12DDCZ"),
+        ("0B1_1", "12DDCZ"),
+        ("0o_3", "12DDCZ"),
+        ("1_000", "12DDDDCZ"),
+        ("-1", "12CZ"),
+        ("-2147483648", "12CZ"),
+        ("0x7fff_ffff", "12DDDDCZ"),
+        ("2147483648", "1E22003Z"),
+        ("-0x80000001", "1E22003Z"),
+        ("99999999999z", "1E22003Z"),
+        ("", "1E22P02Z"),
+        ("0x", "1E22P02Z"),
+        ("_1", "1E22P02Z"),
+        ("1__0", "1E22P02Z"),
+        ("1_", "1E22P02Z"),
+        ("0b2", "1E22P02Z"),
+        ("- 1", "1E22P02Z"),
+    ] {
+        let said = [
+            parse("", "SELECT id FROM people WHERE id < $1"),
+            bind("", "", &[Some(text)]),
+            execute("", 0),
+            packet(b"S", b""),
+        ];
+        assert_eq!(after_start(&said, &t), answer, "{text:?}");
+    }
+}
+
 /// Another table under the same name each time it is asked for.
 struct Replaced(Mutex<usize>);
 
