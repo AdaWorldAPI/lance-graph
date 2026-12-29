@@ -91,7 +91,8 @@ impl Table {
     /// predicate is the one [`Table::positions_bound`] runs, folded to the
     /// number itself: no mask, no positions, no selection.
     ///
-    /// The query asks for rows or for their count; one that folds a field is
+    /// The query asks for rows or for a count. `count_of(field)` counts as
+    /// SQL's `COUNT(field)`: only rows with a value. One that sums a field is
     /// refused. It must be current, as for `select_bound`.
     pub fn count_bound(&self, q: &BoundQuery) -> Result<usize, IntakeRefusal> {
         self.run_bound(q, |reader, query, v| {
@@ -134,8 +135,9 @@ impl Table {
     }
 }
 
-/// The predicate of a query that asks for rows or for their count. Any other
-/// aggregate has gates of its own in the filter.
+/// The predicate of a query that asks for rows or for a count. The filter of
+/// `COUNT(field)` already holds the test for a value. No other aggregate is a
+/// number of rows.
 fn predicate(query: &Query) -> Result<&Filter, PgRowRefusal> {
     match query.agg {
         Agg::Rows | Agg::Count => Ok(&query.filter),

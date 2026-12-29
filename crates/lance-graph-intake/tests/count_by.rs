@@ -293,7 +293,20 @@ fn a_bound_count_is_tied_to_its_version_and_shape() {
     let q = t.bind(&new).expect("bind");
     assert_eq!(t.count_bound(&q), Ok(1));
 
-    // `count()` is the same predicate; a fold of a field is not.
+    // `COUNT(ip)`: the predicate and a value in `ip`, alone and per user.
+    let ips = t.bind(&from("signin").count_of("ip")).expect("bind");
+    let with_ip = |p: Option<usize>| i64::from(p.is_some());
+    let brand_new = 1;
+    let want: i64 = ev.iter().map(|(_, p)| with_ip(*p)).sum::<i64>() + brand_new;
+    assert_eq!(t.count_bound(&ips), Ok(want as usize));
+    let mut per_user = vec![0; t.group_slots("usr").expect("text")];
+    t.count_by_bound("usr", &ips, &mut per_user)
+        .expect("groups");
+    let mut by = plain(&t, &ev, with_ip);
+    by[0] += brand_new;
+    assert_eq!(per_user, by);
+
+    // `count()` is the same predicate; a sum of a field is not.
     let q = t.bind(&new.clone().count()).expect("bind");
     assert_eq!(t.count_bound(&q), Ok(1));
     let sum = t.bind(&new.sum("id")).expect("bind");

@@ -7,8 +7,8 @@
 **What changed**
 
 - `Table::count_bound` and `Table::count_by_bound` run the predicate of `positions_bound` under another aggregate. Nothing per row is written: no mask, no positions, no selection. `IS NULL` is a read of the presence plane.
-- A binder may name a **vacant code**, the one after the last code issued. A literal the domain never held binds to it, and the existing three-valued rewrite does the rest: `=` is FALSE and `<>` TRUE where there is a value, both UNKNOWN where there is none. Only the intake `Table` names one; every other binder still refuses.
-- Beside another comparison of the same field in the same `AND` / `OR`, a comparison with the vacant code changes no truth value and is dropped at bind time. The last one stays, because it alone says UNKNOWN.
+- A binder may name a **vacant code**, the one after the last code issued. Under `=` and `<>`, a literal the domain never held binds to it, and the existing three-valued rewrite does the rest: `=` is FALSE and `<>` TRUE where there is a value, both UNKNOWN where there is none. Only the intake `Table` names one; every other binder still refuses.
+- Beside another comparison of the same field, `= vacant` in an `OR` and `<> vacant` in an `AND` change no truth value and are dropped at bind time. The last one stays, because it alone says UNKNOWN.
 - `LIKE` was already resolved to dictionary codes at bind time (EXO-342). A pattern that covers more than half of the dictionary now binds to the codes it does not cover.
 
 **Parity.** The same four data sets and seeds as before.
