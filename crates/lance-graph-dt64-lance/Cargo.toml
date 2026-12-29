@@ -43,5 +43,7 @@ disable-nightly-compare = []
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
 tempfile = "3"
+# Tests compact the store to change the order it returns cycles in.
+lance = { version = "15.*", default-features = false }
 # Tests take a real owner binding from an intake table.
 lance-graph-intake = { path = "../lance-graph-intake" }
