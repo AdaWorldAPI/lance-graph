@@ -53,6 +53,10 @@ fn ontology_view(reg: &OntologyRegistry) -> RegistryClassView<'_> {
             FieldRef::new("amount_total", "amount"),
         ],
     );
+    registry_view(reg, view)
+}
+
+fn registry_view(reg: &OntologyRegistry, view: ObjectView) -> RegistryClassView<'_> {
     let mut views = HashMap::new();
     views.insert(classid_concept(classid()), view);
     RegistryClassView::new(reg, views)
@@ -228,7 +232,6 @@ fn a_vrl_recipe_runs_over_lanes_bound_through_the_ontology() {
     .is_err());
 }
 
-
 // A deliberately small, manually translated fixture from OTel semantic
 // conventions v1.37.0 (model/{client,server,http,user}/registry.yaml).
 // This is an HTTP sign-in observation projection, not an upstream definition
@@ -280,12 +283,7 @@ fn otel_view<'a>(reg: &'a OntologyRegistry, ttl: &str) -> RegistryClassView<'a> 
         })
         .collect();
     reg.append_mapping(proposal).unwrap();
-    let mut views = HashMap::new();
-    views.insert(
-        classid_concept(classid()),
-        ObjectView::new(DisplayTemplate::Detail, fields),
-    );
-    RegistryClassView::new(reg, views)
+    registry_view(reg, ObjectView::new(DisplayTemplate::Detail, fields))
 }
 
 #[test]
@@ -383,8 +381,12 @@ fn otel_turtle_basis_replays_and_vrl_folds_the_present_lanes() {
     assert_eq!(recipe.count_unknown(&w).unwrap(), 1);
 
     // Both positions 0 and 1 hold zero; only position 0 is present.
-    let zero = Recipe::compile("if .properties.client_port.value != 0 { abort }", &cv, concept)
-        .unwrap();
+    let zero = Recipe::compile(
+        "if .properties.client_port.value != 0 { abort }",
+        &cv,
+        concept,
+    )
+    .unwrap();
     assert_eq!(zero.count(&w).unwrap(), 1);
     assert_eq!(zero.count_unknown(&w).unwrap(), 1);
 
