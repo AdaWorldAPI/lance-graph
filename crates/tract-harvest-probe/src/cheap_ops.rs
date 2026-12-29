@@ -1663,26 +1663,77 @@ fn guard_qmm(v: &NodeView) -> K3 {
             Some(_) => return K3::False,
             None => return K3::Unknown,
         }
-        let k = scalar_shape_k3(arg_shape(v, i));
-        if k != K3::True {
-            return k;
-        }
-    }
-    for i in [2usize, 5] {
-        let k = scalar_shape_k3(arg_shape(v, i));
-        if k != K3::True {
-            return k;
-        }
     }
     let (Some(a), Some(b)) = (arg_shape(v, 0), arg_shape(v, 3)) else {
         return K3::Unknown;
     };
-    matmul_shapes_k3(a, b)
+    let shapes = matmul_shapes_k3(a, b);
+    if shapes == K3::False {
+        return shapes;
+    }
+    let (ra, rb) = (a.len(), b.len());
+    let one = Dim::Known(1);
+    // The shape with 1 at position `at`: a value per row or per column.
+    let with_one = |s: &[Dim], at: usize| {
+        let mut s = s.to_vec();
+        s[at] = one.clone();
+        s
+    };
+    // The product's shape. Where a leading dimension is not decided yet, the
+    // plan is not made either.
+    let rank = ra.max(rb);
+    let lead = |s: &[Dim], d: usize| (d + s.len()).checked_sub(rank).map(|i| s[i].clone());
+    let mut y: Vec<Dim> = (0..rank - 2)
+        .map(|d| match (lead(a, d), lead(b, d)) {
+            (Some(x), Some(y)) if x == one => y,
+            (Some(x), _) => x,
+            (None, y) => y.unwrap_or(Dim::Known(1)),
+        })
+        .collect();
+    y.extend([a[ra - 2].clone(), b[rb - 1].clone()]);
+    let all = [
+        q_param_k3(v, 1, &[vec![a[ra - 2].clone()], with_one(a, ra - 1)]),
+        q_param_k3(v, 4, &[vec![b[rb - 1].clone()], with_one(b, rb - 2)]),
+        q_param_k3(v, 6, &[with_one(&y, rank - 1), with_one(&y, rank - 2)]),
+        shapes,
+    ];
+    if all.contains(&K3::False) {
+        K3::False
+    } else if all.contains(&K3::Unknown) {
+        K3::Unknown
+    } else {
+        K3::True
+    }
+}
+
+/// A scale at input `i` and the zero point after it: one value each, or both of
+/// the same one of `shapes`.
+fn q_param_k3(v: &NodeView, i: usize, shapes: &[Vec<Dim>]) -> K3 {
+    let (Some(s), Some(z)) = (arg_shape(v, i), arg_shape(v, i + 1)) else {
+        return K3::Unknown;
+    };
+    let known = |s: &[Dim]| s.iter().all(|d| matches!(d, Dim::Known(_)));
+    let single = |s: &[Dim]| s.iter().all(|d| *d == Dim::Known(1));
+    if (single(s) && single(z)) || (s == z && shapes.contains(s)) {
+        K3::True
+    } else if known(s) && known(z) && shapes.iter().all(|s| known(s)) {
+        K3::False
+    } else {
+        K3::Unknown
+    }
 }
 
 fn do_qlinear_matmul(a: &[&Value], n: &SourceNode) -> Out {
     let (x, w) = (arg(a, 0, n)?, arg(a, 3, n)?);
     let out_kind = code_kind(arg(a, 7, n)?, n)?;
+    let scale = |i: usize| match arg(a, i, n)? {
+        Value::F32(s) => Ok((s.shape().to_vec(), s.iter().copied().collect())),
+        _ => Err(runtime(n, "a scale is not f32")),
+    };
+    let zero_point = |i: usize| -> Result<quant::ZeroPoint, Refusal> {
+        let z = arg(a, i, n)?;
+        Ok((z.shape(), codes_vec(z, n)?))
+    };
     let c = quant::qlinear_matmul(
         &codes_vec(x, n)?,
         &x.shape(),
@@ -1690,12 +1741,12 @@ fn do_qlinear_matmul(a: &[&Value], n: &SourceNode) -> Out {
         &w.shape(),
         code_kind(x, n)?,
         code_kind(w, n)?,
-        scalar_f32_in(a, 1, n)?,
-        scalar_code_in(a, 2, n)?,
-        scalar_f32_in(a, 4, n)?,
-        scalar_code_in(a, 5, n)?,
-        scalar_f32_in(a, 6, n)?,
-        scalar_code_in(a, 7, n)?,
+        scale(1)?,
+        zero_point(2)?,
+        scale(4)?,
+        zero_point(5)?,
+        scale(6)?,
+        zero_point(7)?,
         out_kind,
     );
     Ok(vec![codes_value(norm_res(n, c)?)])
