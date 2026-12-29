@@ -1456,22 +1456,46 @@ fn guard_mm_integer(v: &NodeView) -> K3 {
     let (Some(a), Some(b)) = (arg_shape(v, 0), arg_shape(v, 1)) else {
         return K3::Unknown;
     };
-    if a.len() != 2 || b.len() != 2 {
+    if a.len() < 2 || b.len() < 2 {
         return K3::False;
     }
-    match (&a[1], &b[0]) {
-        (Dim::Known(ka), Dim::Known(kb)) if ka != kb => K3::False,
-        (Dim::Known(_), Dim::Known(_)) => K3::True,
+    // The inner dimension is equal; the leading ones broadcast.
+    let (la, lb) = (&a[..a.len() - 2], &b[..b.len() - 2]);
+    let inner = match (&a[a.len() - 1], &b[b.len() - 2]) {
+        (Dim::Known(ka), Dim::Known(kb)) if ka == kb => K3::True,
+        (Dim::Known(_), Dim::Known(_)) => K3::False,
         _ => K3::Unknown,
-    }
+    };
+    let lead = la.iter().rev().zip(lb.iter().rev()).map(|pair| match pair {
+        (Dim::Known(1), _) | (_, Dim::Known(1)) => K3::True,
+        (Dim::Known(x), Dim::Known(y)) if x == y => K3::True,
+        (Dim::Known(_), Dim::Known(_)) => K3::False,
+        _ => K3::Unknown,
+    });
+    lead.fold(inner, |all, one| match (all, one) {
+        (K3::False, _) | (_, K3::False) => K3::False,
+        (K3::Unknown, _) | (_, K3::Unknown) => K3::Unknown,
+        _ => K3::True,
+    })
 }
 
 fn do_matmul_integer(a: &[&Value], n: &SourceNode) -> Out {
-    let (ad, av, ak) = codes_2d(arg(a, 0, n)?, n)?;
-    let (bd, bv, bk) = codes_2d(arg(a, 1, n)?, n)?;
-    let zpa = opt_codes_in(a, 2, n)?;
-    let zpb = opt_codes_in(a, 3, n)?;
-    let y = norm_res(n, quant::matmul_integer(&av, ad, ak, &bv, bd, bk, zpa, zpb))?;
+    let (x, w) = (arg(a, 0, n)?, arg(a, 1, n)?);
+    let zero_point = |i: usize| -> Result<Option<quant::ZeroPoint>, Refusal> {
+        let codes = opt_codes_in(a, i, n)?;
+        codes.map(|z| Ok((arg(a, i, n)?.shape(), z))).transpose()
+    };
+    let y = quant::matmul_integer_nd(
+        &codes_vec(x, n)?,
+        &x.shape(),
+        code_kind(x, n)?,
+        &codes_vec(w, n)?,
+        &w.shape(),
+        code_kind(w, n)?,
+        zero_point(2)?,
+        zero_point(3)?,
+    );
+    let y = norm_res(n, y)?;
     Ok(vec![Value::I32(y)])
 }
 
@@ -3665,7 +3689,7 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
         Q_SCALE_NUMERIC,
     );
     add(
-        "quant::matmul_integer, corrected integer gemm_i8, wrapping i32",
+        "quant::matmul_integer_nd, batched corrected integer gemm_i8, wrapping i32",
         "MatMulInteger",
         0,
         &[U8, I8],

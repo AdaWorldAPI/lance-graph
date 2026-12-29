@@ -322,19 +322,6 @@ pub fn dynamic_quantize_linear(x: ArrayViewD<'_, f32>) -> Result<(ArrayD<u8>, f3
     ))
 }
 
-fn zp_vec(zp: Option<Vec<i32>>, len: usize, what: &'static str) -> Result<Vec<i32>, Refusal> {
-    match zp {
-        None => Ok(vec![0; len]),
-        Some(z) if z.len() == 1 => Ok(vec![z[0]; len]),
-        Some(z) if z.len() == len => Ok(z),
-        Some(z) => Err(Refusal::Length {
-            what,
-            expected: len,
-            got: z.len(),
-        }),
-    }
-}
-
 /// Zero-point-corrected 2-D `u8 x i8 -> i32` integer product through
 /// `ndarray::backend::gemm_i8` (`a_u8` is `M x K` row-major, `b_i8` is `K x N`
 /// row-major, already in the machine domains). `za_eff` (length M or 1) and
@@ -413,8 +400,8 @@ fn shift_z(z: i32, kind: EightBit, is_a: bool) -> i32 {
     }
 }
 
-/// `MatMulInteger` 2-D: `A [M, K]` and `B [K, N]` each `u8` or `i8` (given as
-/// widened i32 codes plus their code type). Returns exact wrapping i32 codes.
+/// [`matmul_integer_nd`] for two matrices, `A [M, K]` and `B [K, N]`; a zero
+/// point holds one code, or one per row of `A` or column of `B`.
 #[allow(clippy::too_many_arguments)]
 pub fn matmul_integer(
     a: &[i32],
@@ -426,23 +413,135 @@ pub fn matmul_integer(
     zpa: Option<Vec<i32>>,
     zpb: Option<Vec<i32>>,
 ) -> Result<ArrayD<i32>, Refusal> {
-    check_data_len(a.len(), &a_dims, "matmul a")?;
-    check_data_len(b.len(), &b_dims, "matmul b")?;
-    if a_dims[1] != b_dims[0] {
-        return Err(Refusal::InnerDimension {
-            lhs: a_dims[1],
-            rhs: b_dims[0],
-        });
+    let vector = |z: Option<Vec<i32>>| z.map(|z| (vec![z.len()], z));
+    let (zpa, zpb) = (vector(zpa), vector(zpb));
+    matmul_integer_nd(a, &a_dims, a_kind, b, &b_dims, b_kind, zpa, zpb)
+}
+
+/// A zero point as ONNX passes it: its shape and its codes.
+pub type ZeroPoint = (Vec<usize>, Vec<i32>);
+
+/// The effective zero points of all `batches` matrices, `len` each. ONNX allows
+/// one code, a vector `[len]` shared by the batch, or the full shape `nd` of the
+/// operand with 1 in the summed dimension.
+fn batch_zero_points(
+    zp: Option<ZeroPoint>,
+    batches: usize,
+    len: usize,
+    nd: &[usize],
+    shift: impl Fn(i32) -> i32,
+    what: &'static str,
+) -> Result<Vec<i32>, Refusal> {
+    let (shape, z) = zp.unwrap_or_else(|| (vec![], vec![0]));
+    check_data_len(z.len(), &shape, what)?;
+    let z: Vec<i32> = z.into_iter().map(shift).collect();
+    if z.len() == 1 {
+        Ok(vec![z[0]; batches * len])
+    } else if shape == [len] {
+        Ok(z.repeat(batches))
+    } else if shape == nd {
+        Ok(z)
+    } else {
+        Err(Refusal::Broadcast {
+            lhs: shape,
+            rhs: nd.to_vec(),
+        })
     }
-    let (m, k, n) = (a_dims[0], a_dims[1], b_dims[1]);
-    let zpa_raw = zp_vec(zpa, m, "a_zero_point")?;
-    let zpb_raw = zp_vec(zpb, n, "b_zero_point")?;
+}
+
+/// `MatMulInteger` for `A [.., M, K]` and `B [.., K, N]` of rank 2 or more, each
+/// `u8` or `i8` (given as widened i32 codes plus their code type). The leading
+/// dimensions broadcast as in numpy. Returns exact wrapping i32 codes.
+///
+/// `a_zero_point` is one code, `[M]` or `[.., M, 1]`; `b_zero_point` is one
+/// code, `[N]` or `[.., 1, N]`. A single `B` (a weight) takes one GEMM for the
+/// whole batch.
+#[allow(clippy::too_many_arguments)]
+pub fn matmul_integer_nd(
+    a: &[i32],
+    a_shape: &[usize],
+    a_kind: EightBit,
+    b: &[i32],
+    b_shape: &[usize],
+    b_kind: EightBit,
+    zpa: Option<ZeroPoint>,
+    zpb: Option<ZeroPoint>,
+) -> Result<ArrayD<i32>, Refusal> {
+    check_data_len(a.len(), a_shape, "matmul a")?;
+    check_data_len(b.len(), b_shape, "matmul b")?;
+    let (&[ref la @ .., m, k], &[ref lb @ .., kb, n]) = (a_shape, b_shape) else {
+        return Err(Refusal::Broadcast {
+            lhs: a_shape.to_vec(),
+            rhs: b_shape.to_vec(),
+        });
+    };
+    if k != kb {
+        return Err(Refusal::InnerDimension { lhs: k, rhs: kb });
+    }
+    crate::broadcastable(la, lb)?;
+    let (na, nb) = (la.iter().product::<usize>(), lb.iter().product::<usize>());
+    let za = batch_zero_points(
+        zpa,
+        na,
+        m,
+        &[la, &[m, 1]].concat(),
+        |z| shift_z(z, a_kind, true),
+        "a_zero_point",
+    )?;
+    let zb = batch_zero_points(
+        zpb,
+        nb,
+        n,
+        &[lb, &[1, n]].concat(),
+        |z| shift_z(z, b_kind, false),
+        "b_zero_point",
+    )?;
     let au: Vec<u8> = a.iter().map(|&v| to_a_u8(v, a_kind)).collect();
-    let za_eff: Vec<i32> = zpa_raw.iter().map(|&z| shift_z(z, a_kind, true)).collect();
     let bi: Vec<i8> = b.iter().map(|&v| to_b_i8(v, b_kind)).collect();
-    let zb_eff: Vec<i32> = zpb_raw.iter().map(|&z| shift_z(z, b_kind, false)).collect();
-    let c = corrected_gemm_u8_i8(&au, &bi, m, n, k, &za_eff, &zb_eff);
-    ArrayD::from_shape_vec(IxDyn(&[m, n]), c).map_err(|_| Refusal::EmptyReduction)
+
+    // Leading dimensions of the result, and how far one step in each of them
+    // moves in A and in B (0 where the operand is broadcast).
+    let rank = la.len().max(lb.len());
+    let dim = |l: &[usize], d: usize| (d + l.len()).checked_sub(rank).map_or(1, |i| l[i]);
+    let mut shape: Vec<usize> = (0..rank)
+        .map(|d| match (dim(la, d), dim(lb, d)) {
+            (1, y) => y,
+            (x, _) => x,
+        })
+        .collect();
+    let batches: usize = shape.iter().product();
+    let (lead, last) = (shape.clone(), [m, n]);
+    shape.extend(last);
+
+    let c = if nb == 1 {
+        // Every row of every A meets the same B.
+        corrected_gemm_u8_i8(&au, &bi, na * m, n, k, &za, &zb)
+    } else {
+        let mut c = Vec::with_capacity(batches * m * n);
+        for i in 0..batches {
+            let (mut rest, mut ia, mut ib, mut sa, mut sb) = (i, 0, 0, 1, 1);
+            for d in (0..rank).rev() {
+                let at = rest % lead[d];
+                rest /= lead[d];
+                let (da, db) = (dim(la, d), dim(lb, d));
+                ia += if da == 1 { 0 } else { at * sa };
+                ib += if db == 1 { 0 } else { at * sb };
+                sa *= da;
+                sb *= db;
+            }
+            c.extend(corrected_gemm_u8_i8(
+                &au[ia * m * k..][..m * k],
+                &bi[ib * k * n..][..k * n],
+                m,
+                n,
+                k,
+                &za[ia * m..][..m],
+                &zb[ib * n..][..n],
+            ));
+        }
+        c
+    };
+    ArrayD::from_shape_vec(IxDyn(&shape), c).map_err(|_| Refusal::EmptyReduction)
 }
 
 /// Parameters for 2-D NCHW integer convolution (OIHW weights `[M, C/G, kH, kW]`).
@@ -818,6 +917,118 @@ mod tests {
                 assert_eq!(got, ref_mm(&ar, &za, &br, &zb, m, k, n), "{ak:?} {bk:?}");
             }
         }
+    }
+
+    /// Every broadcast of the leading dimensions and every zero-point form,
+    /// against one dot product per result.
+    #[test]
+    fn batched_matmul_integer_matches_dot_products() {
+        let (m, k, n) = (3usize, 5usize, 4usize);
+        let leads: [(&[usize], &[usize], &[usize]); 8] = [
+            (&[], &[], &[]),
+            (&[2], &[], &[2]),
+            (&[], &[2], &[2]),
+            (&[2], &[2], &[2]),
+            (&[2, 3], &[1, 1], &[2, 3]),
+            (&[2, 1], &[3], &[2, 3]),
+            (&[1, 3], &[2, 1], &[2, 3]),
+            (&[2, 3], &[3], &[2, 3]),
+        ];
+        let kinds = [EightBit::U8, EightBit::I8];
+        let codes = |len: usize, step: usize, kind: EightBit| -> Vec<i32> {
+            let low = kind.bounds().0 as i32;
+            (0..len)
+                .map(|i| ((i * step + 3) % 256) as i32 + low)
+                .collect()
+        };
+        for (la, lb, lead) in leads {
+            for (ak, bk) in kinds.into_iter().flat_map(|x| kinds.map(|y| (x, y))) {
+                let a_shape = [la, &[m, k]].concat();
+                let b_shape = [lb, &[k, n]].concat();
+                let a = codes(a_shape.iter().product(), 37, ak);
+                let b = codes(b_shape.iter().product(), 91, bk);
+                for form in 0..4 {
+                    let za_shape = [vec![], vec![m], [la, &[m, 1]].concat(), vec![1]][form].clone();
+                    let zb_shape = [vec![], vec![n], [lb, &[1, n]].concat(), vec![1]][form].clone();
+                    let za = codes(za_shape.iter().product(), 53, ak);
+                    let zb = codes(zb_shape.iter().product(), 29, bk);
+                    let y = matmul_integer_nd(
+                        &a,
+                        &a_shape,
+                        ak,
+                        &b,
+                        &b_shape,
+                        bk,
+                        Some((za_shape, za.clone())),
+                        Some((zb_shape, zb.clone())),
+                    )
+                    .unwrap();
+                    assert_eq!(y.shape(), [lead, &[m, n]].concat());
+                    // ndarray broadcasts the matrices; `at` is a flat batch index.
+                    let index = |l: &[usize]| {
+                        let of = l.iter().product::<usize>();
+                        let ids = ArrayD::from_shape_vec(IxDyn(l), (0..of).collect()).unwrap();
+                        let wide = ids.broadcast(IxDyn(lead)).unwrap();
+                        wide.iter().copied().collect::<Vec<usize>>()
+                    };
+                    let (ia, ib) = (index(la), index(lb));
+                    let zp = |z: &[i32], at: usize, i: usize, len: usize| match z.len() {
+                        1 => z[0],
+                        l if l == len => z[i],
+                        _ => z[at * len + i],
+                    };
+                    let mut want = vec![];
+                    for (&ia, &ib) in ia.iter().zip(&ib) {
+                        for i in 0..m {
+                            for j in 0..n {
+                                want.push(
+                                    (0..k)
+                                        .map(|t| {
+                                            (a[(ia * m + i) * k + t] - zp(&za, ia, i, m))
+                                                * (b[(ib * k + t) * n + j] - zp(&zb, ib, j, n))
+                                        })
+                                        .sum::<i32>(),
+                                );
+                            }
+                        }
+                    }
+                    let got: Vec<i32> = y.into_iter().collect();
+                    assert_eq!(got, want, "{la:?} {lb:?} {ak:?} {bk:?} form {form}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn batched_matmul_integer_handles_empty_and_refuses_bad_shapes() {
+        let run = |sa: &[usize], sb: &[usize], za: Option<ZeroPoint>, zb: Option<ZeroPoint>| {
+            let (a, b) = (vec![1; sa.iter().product()], vec![1; sb.iter().product()]);
+            matmul_integer_nd(&a, sa, EightBit::U8, &b, sb, EightBit::I8, za, zb)
+        };
+        let ones = |s: &[usize]| Some((s.to_vec(), vec![1; s.iter().product()]));
+        // No batch, no inner element: empty, or all zero.
+        assert_eq!(
+            run(&[0, 3, 5], &[5, 4], None, None).unwrap().shape(),
+            [0, 3, 4]
+        );
+        assert_eq!(
+            run(&[1, 3, 5], &[0, 5, 4], None, None).unwrap().shape(),
+            [0, 3, 4]
+        );
+        let y = run(&[2, 3, 0], &[2, 0, 4], None, None).unwrap();
+        assert_eq!(
+            (y.shape(), y.iter().all(|&v| v == 0)),
+            (&[2, 3, 4][..], true)
+        );
+        // Leading dimensions, inner dimension, rank.
+        assert!(run(&[2, 3, 5], &[3, 5, 4], None, None).is_err());
+        assert!(run(&[2, 3, 5], &[2, 4, 4], None, None).is_err());
+        assert!(run(&[5], &[5, 4], None, None).is_err());
+        // Zero points: a row vector for A, a column vector for B, a wrong batch.
+        assert!(run(&[2, 3, 5], &[5, 4], ones(&[1, 3]), None).is_err());
+        assert!(run(&[2, 3, 5], &[5, 4], None, ones(&[4, 1])).is_err());
+        assert!(run(&[2, 3, 5], &[5, 4], ones(&[3, 3, 1]), None).is_err());
+        assert!(run(&[2, 3, 5], &[5, 4], ones(&[2, 3, 1]), ones(&[1, 4])).is_ok());
     }
 
     #[test]
