@@ -2,7 +2,9 @@
 #
 # A Silver row's `_timestamp` is its event time. OpenObserve drops rows older than ZO_INGEST_ALLOWED_UPTO (5 hours unless
 # set) and still answers 200, so neither Vector nor the sender notices. Set it to the longest delay a source may have,
-# and compare the streams: every record in m365_bronze is one row in m365_silver or in m365_rejects.
+# and compare the streams. Delivered live, every record in m365_bronze is one row in m365_silver or in m365_rejects.
+# With pull.yaml the windows overlap and both streams hold repeats, so compare distinct records: `lg_event_id` in Silver and
+# `raw` in rejects against `message` in Bronze.
 sinks:
   silver_store:
     type: http

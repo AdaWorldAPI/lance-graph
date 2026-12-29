@@ -186,6 +186,24 @@ fn rows_that_do_not_belong_are_refused() {
         hour(&rows, &twice).gold(),
         Err(Refusal::Conflict { minute: 4, .. })
     ));
+    // Revision 1 read twice with different counts, revision 2 read around it.
+    let mut newer = gold[4].clone();
+    newer["revision"] = json!(2);
+    let (one, other) = (twice[4].clone(), gold[4].clone());
+    for order in [
+        [&newer, &one, &other],
+        [&one, &newer, &other],
+        [&one, &other, &newer],
+    ] {
+        let read: Vec<Json> = order.into_iter().cloned().collect();
+        assert_eq!(
+            hour(&rows, &read).held(),
+            Err(Refusal::Conflict {
+                minute: 4,
+                revision: 1
+            })
+        );
+    }
     let mut foreign = gold;
     foreign[0]["lg_origin"] = json!("vector");
     assert_eq!(
