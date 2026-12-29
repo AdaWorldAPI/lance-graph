@@ -1368,14 +1368,6 @@ fn opt_codes_in(a: &[&Value], i: usize, n: &SourceNode) -> Result<Option<Vec<i32
     }
 }
 
-fn codes_2d(v: &Value, n: &SourceNode) -> Result<([usize; 2], Vec<i32>, quant::EightBit), Refusal> {
-    let dims: [usize; 2] = v
-        .shape()
-        .try_into()
-        .map_err(|_| runtime(n, "expected a rank-2 matrix"))?;
-    Ok((dims, codes_vec(v, n)?, code_kind(v, n)?))
-}
-
 fn conv_attrs_ok(n: &SourceNode) -> bool {
     let list_ok = |name: &str, len: usize, min: i64| match n.attr(name) {
         None => true,
@@ -1462,6 +1454,47 @@ fn q_scale_shape_k3(v: &NodeView, rank: usize, axis: i64) -> K3 {
     }
 }
 
+/// The scale's shape: a scalar, one value per index of `axis`, or, with a
+/// `block_size`, `x`'s shape with `axis` counted in blocks.
+fn q_params_k3(v: &NodeView) -> K3 {
+    let Some(x) = arg_shape(v, 0) else {
+        return K3::Unknown;
+    };
+    let axis = int_attr(v.node, "axis", 1);
+    let block = match usize::try_from(int_attr(v.node, "block_size", 0)) {
+        Ok(0) => return q_scale_shape_k3(v, x.len(), axis),
+        Ok(b) => b,
+        Err(_) => return K3::False,
+    };
+    let Some(ax) = norm_axis(axis, x.len()) else {
+        return K3::False;
+    };
+    let fits = |i: usize| match arg_shape(v, i) {
+        None => K3::Unknown,
+        Some(s) if s.len() != x.len() => K3::False,
+        Some(s) => x
+            .iter()
+            .zip(s)
+            .enumerate()
+            .fold(K3::True, |k, (d, pair)| match pair {
+                (Dim::Known(x), Dim::Known(s)) => {
+                    let want = if d == ax { x.div_ceil(block) } else { *x };
+                    if *s != want {
+                        return K3::False;
+                    }
+                    k
+                }
+                _ if k == K3::False => k,
+                _ => K3::Unknown,
+            }),
+    };
+    match (fits(1), has_input(v.node, 2).then(|| fits(2))) {
+        (K3::False, _) | (_, Some(K3::False)) => K3::False,
+        (K3::True, None | Some(K3::True)) => K3::True,
+        _ => K3::Unknown,
+    }
+}
+
 fn guard_quantize_linear(v: &NodeView) -> K3 {
     let n = v.node;
     if n.outputs.iter().skip(1).any(|o| !o.is_empty()) || !has_input(n, 0) || !has_input(n, 1) {
@@ -1479,10 +1512,25 @@ fn guard_quantize_linear(v: &NodeView) -> K3 {
             None => return K3::Unknown,
         }
     }
-    let Some(s) = arg_shape(v, 0) else {
-        return K3::Unknown;
+    // 0 is unset, 1 is f32, 2 is u8, 3 is i8. With both a zero point and
+    // `output_dtype`, ONNX wants the same type twice.
+    let named = int_attr(n, "output_dtype", 0);
+    let code = match arg_dtype(v, 2) {
+        Some(DType::I8) if has_input(n, 2) => 3,
+        Some(_) if has_input(n, 2) => 2,
+        _ => named,
     };
-    q_scale_shape_k3(v, s.len(), int_attr(n, "axis", 1))
+    if !matches!(named, 0 | 2 | 3)
+        || (named != 0 && named != code)
+        || !matches!(int_attr(n, "precision", 0), 0 | 1)
+    {
+        return K3::False;
+    }
+    q_params_k3(v)
+}
+
+fn block_size(n: &SourceNode) -> Result<usize, Refusal> {
+    usize::try_from(int_attr(n, "block_size", 0)).map_err(|_| runtime(n, "negative block_size"))
 }
 
 fn do_quantize_linear(a: &[&Value], n: &SourceNode) -> Out {
@@ -1493,13 +1541,17 @@ fn do_quantize_linear(a: &[&Value], n: &SourceNode) -> Out {
     };
     let out_kind = if has_input(n, 2) {
         code_kind(arg(a, 2, n)?, n)?
+    } else if int_attr(n, "output_dtype", 0) == 3 {
+        quant::EightBit::I8
     } else {
         quant::EightBit::U8
     };
     let zp = opt_codes_in(a, 2, n)?;
+    let axis = int_attr(n, "axis", 1);
+    let block = block_size(n)?;
     let y = norm_res(
         n,
-        quant::quantize_linear(x.view(), s.view(), zp, int_attr(n, "axis", 1), 0, out_kind),
+        quant::quantize_linear(x.view(), s.view(), zp, axis, block, out_kind),
     )?;
     Ok(vec![codes_value(quant::codes_to_output(y, out_kind))])
 }
@@ -1519,10 +1571,10 @@ fn guard_dequantize_linear(v: &NodeView) -> K3 {
         Some(_) => return K3::False,
         None => return K3::Unknown,
     }
-    let Some(s) = arg_shape(v, 0) else {
-        return K3::Unknown;
-    };
-    q_scale_shape_k3(v, s.len(), int_attr(n, "axis", 1))
+    if !matches!(int_attr(n, "output_dtype", 0), 0 | 1) {
+        return K3::False;
+    }
+    q_params_k3(v)
 }
 
 fn do_dequantize_linear(a: &[&Value], n: &SourceNode) -> Out {
@@ -1536,7 +1588,15 @@ fn do_dequantize_linear(a: &[&Value], n: &SourceNode) -> Out {
     let zp = opt_codes_in(a, 2, n)?;
     let y = norm_res(
         n,
-        quant::dequantize_linear(&xc, &xs, &sc, &sshape, zp, int_attr(n, "axis", 1)),
+        quant::dequantize_linear(
+            &xc,
+            &xs,
+            &sc,
+            &sshape,
+            zp,
+            int_attr(n, "axis", 1),
+            block_size(n)?,
+        ),
     )?;
     Ok(vec![Value::F32(y)])
 }
@@ -1563,6 +1623,31 @@ fn do_dynamic_quantize_linear(a: &[&Value], n: &SourceNode) -> Out {
     ])
 }
 
+/// `[.., M, K]` by `[.., K, N]`, both of rank 2 or more.
+fn matmul_shapes_k3(a: &[Dim], b: &[Dim]) -> K3 {
+    if a.len() < 2 || b.len() < 2 {
+        return K3::False;
+    }
+    // The inner dimension is equal; the leading ones broadcast.
+    let (la, lb) = (&a[..a.len() - 2], &b[..b.len() - 2]);
+    let inner = match (&a[a.len() - 1], &b[b.len() - 2]) {
+        (Dim::Known(ka), Dim::Known(kb)) if ka == kb => K3::True,
+        (Dim::Known(_), Dim::Known(_)) => K3::False,
+        _ => K3::Unknown,
+    };
+    let lead = la.iter().rev().zip(lb.iter().rev()).map(|pair| match pair {
+        (Dim::Known(1), _) | (_, Dim::Known(1)) => K3::True,
+        (Dim::Known(x), Dim::Known(y)) if x == y => K3::True,
+        (Dim::Known(_), Dim::Known(_)) => K3::False,
+        _ => K3::Unknown,
+    });
+    lead.fold(inner, |all, one| match (all, one) {
+        (K3::False, _) | (_, K3::False) => K3::False,
+        (K3::Unknown, _) | (_, K3::Unknown) => K3::Unknown,
+        _ => K3::True,
+    })
+}
+
 fn guard_mm_integer(v: &NodeView) -> K3 {
     let n = v.node;
     if n.outputs.iter().skip(1).any(|o| !o.is_empty()) || !has_input(n, 0) || !has_input(n, 1) {
@@ -1587,22 +1672,26 @@ fn guard_mm_integer(v: &NodeView) -> K3 {
     let (Some(a), Some(b)) = (arg_shape(v, 0), arg_shape(v, 1)) else {
         return K3::Unknown;
     };
-    if a.len() != 2 || b.len() != 2 {
-        return K3::False;
-    }
-    match (&a[1], &b[0]) {
-        (Dim::Known(ka), Dim::Known(kb)) if ka != kb => K3::False,
-        (Dim::Known(_), Dim::Known(_)) => K3::True,
-        _ => K3::Unknown,
-    }
+    matmul_shapes_k3(a, b)
 }
 
 fn do_matmul_integer(a: &[&Value], n: &SourceNode) -> Out {
-    let (ad, av, ak) = codes_2d(arg(a, 0, n)?, n)?;
-    let (bd, bv, bk) = codes_2d(arg(a, 1, n)?, n)?;
-    let zpa = opt_codes_in(a, 2, n)?;
-    let zpb = opt_codes_in(a, 3, n)?;
-    let y = norm_res(n, quant::matmul_integer(&av, ad, ak, &bv, bd, bk, zpa, zpb))?;
+    let (x, w) = (arg(a, 0, n)?, arg(a, 1, n)?);
+    let zero_point = |i: usize| -> Result<Option<quant::ZeroPoint>, Refusal> {
+        let codes = opt_codes_in(a, i, n)?;
+        codes.map(|z| Ok((arg(a, i, n)?.shape(), z))).transpose()
+    };
+    let y = quant::matmul_integer(
+        &codes_vec(x, n)?,
+        &x.shape(),
+        code_kind(x, n)?,
+        &codes_vec(w, n)?,
+        &w.shape(),
+        code_kind(w, n)?,
+        zero_point(2)?,
+        zero_point(3)?,
+    );
+    let y = norm_res(n, y)?;
     Ok(vec![Value::I32(y)])
 }
 
@@ -1705,47 +1794,90 @@ fn guard_qmm(v: &NodeView) -> K3 {
             Some(_) => return K3::False,
             None => return K3::Unknown,
         }
-        let k = scalar_shape_k3(arg_shape(v, i));
-        if k != K3::True {
-            return k;
-        }
-    }
-    for i in [2usize, 5] {
-        let k = scalar_shape_k3(arg_shape(v, i));
-        if k != K3::True {
-            return k;
-        }
     }
     let (Some(a), Some(b)) = (arg_shape(v, 0), arg_shape(v, 3)) else {
         return K3::Unknown;
     };
-    if a.len() != 2 || b.len() != 2 {
-        return K3::False;
+    let shapes = matmul_shapes_k3(a, b);
+    if shapes == K3::False {
+        return shapes;
     }
-    match (&a[1], &b[0]) {
-        (Dim::Known(ka), Dim::Known(kb)) if ka != kb => K3::False,
-        (Dim::Known(_), Dim::Known(_)) => K3::True,
-        _ => K3::Unknown,
+    let (ra, rb) = (a.len(), b.len());
+    let one = Dim::Known(1);
+    // The shape with 1 at position `at`: a value per row or per column.
+    let with_one = |s: &[Dim], at: usize| {
+        let mut s = s.to_vec();
+        s[at] = one.clone();
+        s
+    };
+    // The product's shape. Where a leading dimension is not decided yet, the
+    // plan is not made either.
+    let rank = ra.max(rb);
+    let lead = |s: &[Dim], d: usize| (d + s.len()).checked_sub(rank).map(|i| s[i].clone());
+    let mut y: Vec<Dim> = (0..rank - 2)
+        .map(|d| match (lead(a, d), lead(b, d)) {
+            (Some(x), Some(y)) if x == one => y,
+            (Some(x), _) => x,
+            (None, y) => y.unwrap_or(Dim::Known(1)),
+        })
+        .collect();
+    y.extend([a[ra - 2].clone(), b[rb - 1].clone()]);
+    let all = [
+        q_param_k3(v, 1, &[vec![a[ra - 2].clone()], with_one(a, ra - 1)]),
+        q_param_k3(v, 4, &[vec![b[rb - 1].clone()], with_one(b, rb - 2)]),
+        q_param_k3(v, 6, &[with_one(&y, rank - 1), with_one(&y, rank - 2)]),
+        shapes,
+    ];
+    if all.contains(&K3::False) {
+        K3::False
+    } else if all.contains(&K3::Unknown) {
+        K3::Unknown
+    } else {
+        K3::True
+    }
+}
+
+/// A scale at input `i` and the zero point after it: one value each, or both of
+/// the same one of `shapes`.
+fn q_param_k3(v: &NodeView, i: usize, shapes: &[Vec<Dim>]) -> K3 {
+    let (Some(s), Some(z)) = (arg_shape(v, i), arg_shape(v, i + 1)) else {
+        return K3::Unknown;
+    };
+    let known = |s: &[Dim]| s.iter().all(|d| matches!(d, Dim::Known(_)));
+    let single = |s: &[Dim]| s.iter().all(|d| *d == Dim::Known(1));
+    if (single(s) && single(z)) || (s == z && shapes.contains(s)) {
+        K3::True
+    } else if known(s) && known(z) && shapes.iter().all(|s| known(s)) {
+        K3::False
+    } else {
+        K3::Unknown
     }
 }
 
 fn do_qlinear_matmul(a: &[&Value], n: &SourceNode) -> Out {
-    let (ad, av, ak) = codes_2d(arg(a, 0, n)?, n)?;
-    let (bd, bv, bk) = codes_2d(arg(a, 3, n)?, n)?;
+    let (x, w) = (arg(a, 0, n)?, arg(a, 3, n)?);
     let out_kind = code_kind(arg(a, 7, n)?, n)?;
+    let scale = |i: usize| match arg(a, i, n)? {
+        Value::F32(s) => Ok((s.shape().to_vec(), s.iter().copied().collect())),
+        _ => Err(runtime(n, "a scale is not f32")),
+    };
+    let zero_point = |i: usize| -> Result<quant::ZeroPoint, Refusal> {
+        let z = arg(a, i, n)?;
+        Ok((z.shape(), codes_vec(z, n)?))
+    };
     let c = quant::qlinear_matmul(
-        &av,
-        ad,
-        &bv,
-        bd,
-        ak,
-        bk,
-        scalar_f32_in(a, 1, n)?,
-        scalar_code_in(a, 2, n)?,
-        scalar_f32_in(a, 4, n)?,
-        scalar_code_in(a, 5, n)?,
-        scalar_f32_in(a, 6, n)?,
-        scalar_code_in(a, 7, n)?,
+        &codes_vec(x, n)?,
+        &x.shape(),
+        &codes_vec(w, n)?,
+        &w.shape(),
+        code_kind(x, n)?,
+        code_kind(w, n)?,
+        scale(1)?,
+        zero_point(2)?,
+        scale(4)?,
+        zero_point(5)?,
+        scale(6)?,
+        zero_point(7)?,
         out_kind,
     );
     Ok(vec![codes_value(norm_res(n, c)?)])
@@ -2771,14 +2903,15 @@ const fn only(name: &'static str, value: i64, default: i64) -> AttrRule {
     }
 }
 
-const TO_BOOL: &[AttrRule] = &[only("to", 9, -1)];
-const TO_F32: &[AttrRule] = &[only("to", 1, -1)];
-const TO_I32: &[AttrRule] = &[only("to", 6, -1)];
-const TO_I64: &[AttrRule] = &[only("to", 7, -1)];
-const TO_U8: &[AttrRule] = &[only("to", 2, -1)];
-const TO_I8: &[AttrRule] = &[only("to", 3, -1)];
-const TO_U32: &[AttrRule] = &[only("to", 12, -1)];
-const TO_U64: &[AttrRule] = &[only("to", 13, -1)];
+const FLOAT8: &[AttrRule] = &[FLOAT8_SATURATE, FLOAT8_ROUND_MODE];
+const TO_BOOL: &[AttrRule] = &[only("to", 9, -1), FLOAT8_SATURATE, FLOAT8_ROUND_MODE];
+const TO_F32: &[AttrRule] = &[only("to", 1, -1), FLOAT8_SATURATE, FLOAT8_ROUND_MODE];
+const TO_I32: &[AttrRule] = &[only("to", 6, -1), FLOAT8_SATURATE, FLOAT8_ROUND_MODE];
+const TO_I64: &[AttrRule] = &[only("to", 7, -1), FLOAT8_SATURATE, FLOAT8_ROUND_MODE];
+const TO_U8: &[AttrRule] = &[only("to", 2, -1), FLOAT8_SATURATE, FLOAT8_ROUND_MODE];
+const TO_I8: &[AttrRule] = &[only("to", 3, -1), FLOAT8_SATURATE, FLOAT8_ROUND_MODE];
+const TO_U32: &[AttrRule] = &[only("to", 12, -1), FLOAT8_SATURATE, FLOAT8_ROUND_MODE];
+const TO_U64: &[AttrRule] = &[only("to", 13, -1), FLOAT8_SATURATE, FLOAT8_ROUND_MODE];
 const REDUCE: &[AttrRule] = &[free("axes"), free("keepdims"), free("noop_with_empty_axes")];
 const ARG: &[AttrRule] = &[free("axis"), free("keepdims"), free("select_last_index")];
 const ALPHA: &[AttrRule] = &[free("alpha")];
@@ -2888,7 +3021,7 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
         0,
         &[F32],
         const { &[free("approximate")] },
-        20..=24,
+        20..=NEWEST,
         g!(guard_unary),
         do_unary,
         UNARY,
@@ -2899,7 +3032,7 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
         0,
         &[F32],
         ALPHA,
-        24..=24,
+        24..=NEWEST,
         g!(guard_unary),
         do_unary,
         UNARY,
@@ -3020,7 +3153,7 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
         0,
         &[I64],
         NO_ATTRS,
-        18..=18,
+        18..=NEWEST,
         g!(guard_true),
         do_bitwise_not,
         Exact,
@@ -3049,8 +3182,8 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
         "CastLike",
         0,
         any,
-        NO_ATTRS,
-        15..=18,
+        FLOAT8,
+        15..=NEWEST,
         g!(guard_cast_like),
         do_cast_like,
         Exact,
@@ -3133,7 +3266,7 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
             0,
             &[I64],
             NO_ATTRS,
-            18..=18,
+            18..=NEWEST,
             g!(guard_broadcast),
             do_bitwise,
             Exact,
@@ -3347,7 +3480,7 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
         0,
         any,
         const { &[free("upper")] },
-        14..=18,
+        14..=NEWEST,
         g!(guard_true),
         do_trilu,
         Exact,
@@ -3533,7 +3666,7 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
             const { &[free("upper")] },
             g!(guard_true),
             do_trilu as Polyfill,
-            14..=18,
+            14..=NEWEST,
         ),
         (
             "simd::depth_to_space",
@@ -3694,7 +3827,7 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
         0,
         &[F32],
         const { &[free("axis"), free("epsilon"), only("stash_type", 1, 1)] },
-        17..=18,
+        17..=NEWEST,
         g!(guard_normalization),
         do_layer_norm,
         NORM_NUMERIC,
@@ -3705,7 +3838,7 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
         0,
         &[F32],
         const { &[free("axis"), free("epsilon"), only("stash_type", 1, 1)] },
-        23..=23,
+        23..=NEWEST,
         g!(guard_normalization),
         do_rms_norm,
         NORM_NUMERIC,
@@ -3716,7 +3849,7 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
         0,
         &[F32],
         const { &[free("epsilon")] },
-        13..=18,
+        13..=NEWEST,
         g!(guard_normalization),
         do_instance_norm,
         NORM_NUMERIC,
@@ -3733,7 +3866,7 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
                 only("stash_type", 1, 1),
             ]
         },
-        21..=21,
+        21..=NEWEST,
         g!(guard_normalization),
         do_group_norm21,
         NORM_NUMERIC,
@@ -3744,7 +3877,7 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
         0,
         &[F32],
         const { &[free("axes")] },
-        13..=18,
+        13..=NEWEST,
         g!(guard_normalization),
         do_mvn,
         NORM_NUMERIC,
@@ -3755,7 +3888,7 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
         0,
         &[F32],
         const { &[must("size"), free("alpha"), free("beta"), free("bias")] },
-        13..=18,
+        13..=NEWEST,
         g!(guard_normalization),
         do_lrn,
         NORM_NUMERIC,
@@ -3767,7 +3900,15 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
         "QuantizeLinear",
         0,
         &[F32],
-        const { &[free("axis")] },
+        const {
+            &[
+                free("axis"),
+                free("block_size"),
+                free("output_dtype"),
+                free("precision"),
+                free("saturate"),
+            ]
+        },
         OPSETS,
         g!(guard_quantize_linear),
         do_quantize_linear,
@@ -3778,7 +3919,7 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
         "DequantizeLinear",
         0,
         &[U8, I8, I32],
-        const { &[free("axis")] },
+        const { &[free("axis"), free("block_size"), free("output_dtype")] },
         OPSETS,
         g!(guard_dequantize_linear),
         do_dequantize_linear,
@@ -3796,7 +3937,7 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
         Q_SCALE_NUMERIC,
     );
     add(
-        "quant::matmul_integer, corrected integer gemm_i8, wrapping i32",
+        "quant::matmul_integer, batched corrected integer gemm_i8, wrapping i32",
         "MatMulInteger",
         0,
         &[U8, I8],
@@ -3826,7 +3967,7 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
         Exact,
     );
     add(
-        "quant::qlinear_matmul, integer gemm then external requant multiplier",
+        "quant::qlinear_matmul, batched integer gemm then external requant multiplier",
         "QLinearMatMul",
         0,
         &[U8, I8],
@@ -3928,7 +4069,7 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
                 only("exclude_outside", 0, 0),
             ]
         },
-        13..=17,
+        13..=NEWEST,
         g!(resize_guard_ok),
         do_resize,
         SPATIAL_NUMERIC,
@@ -3939,7 +4080,7 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
         0,
         &[F32],
         const { &[free("align_corners"), free("padding_mode"), free("mode")] },
-        13..=20,
+        13..=NEWEST,
         g!(guard_grid_sample),
         do_grid_sample,
         SPATIAL_NUMERIC,
@@ -3952,7 +4093,7 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
         0,
         &[I64],
         const { &[free("periodic"), only("output_datatype", 1, 1)] },
-        17..=18,
+        17..=NEWEST,
         g!(guard_window),
         do_window,
         SIG_NUMERIC,
@@ -3963,7 +4104,7 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
         0,
         &[I64],
         const { &[free("periodic"), only("output_datatype", 1, 1)] },
-        17..=18,
+        17..=NEWEST,
         g!(guard_window),
         do_window,
         SIG_NUMERIC,
@@ -3974,7 +4115,7 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
         0,
         &[I64],
         const { &[free("periodic"), only("output_datatype", 1, 1)] },
-        17..=18,
+        17..=NEWEST,
         g!(guard_window),
         do_window,
         SIG_NUMERIC,
@@ -3985,7 +4126,7 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
         0,
         &[I64],
         const { &[only("output_datatype", 1, 1)] },
-        17..=18,
+        17..=NEWEST,
         g!(guard_mel),
         do_mel,
         SIG_NUMERIC,
@@ -3996,7 +4137,7 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
         0,
         &[F32],
         const { &[free("inverse"), free("axis"), free("onesided")] },
-        17..=18,
+        17..=19,
         g!(guard_dft),
         do_dft,
         SIG_NUMERIC,
@@ -4007,7 +4148,7 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
         0,
         &[F32],
         const { &[free("onesided")] },
-        17..=18,
+        17..=NEWEST,
         g!(guard_stft),
         do_stft,
         SIG_NUMERIC,
@@ -4154,6 +4295,7 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
             || !has_input(n, 2)
             || has_input(n, 4)
             || has_input(n, 5)
+            || has_input(n, 6)
         {
             return K3::False;
         }
@@ -4323,7 +4465,7 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
                 free("interleaved"),
             ]
         },
-        23..=23,
+        23..=NEWEST,
         g!(guard_rope),
         do_rope,
         ATT_NUMERIC,
@@ -4343,7 +4485,7 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
                 only("qk_matmul_output_mode", 0, 0),
             ]
         },
-        23..=23,
+        23..=NEWEST,
         g!(guard_attention),
         do_attention,
         ATT_NUMERIC,
@@ -4610,7 +4752,7 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
                 free("clip"),
             ]
         },
-        14..=18,
+        14..=NEWEST,
         g!(guard_rnn),
         do_rnn,
         REC_NUMERIC,
@@ -4629,7 +4771,7 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
                 free("linear_before_reset"),
             ]
         },
-        14..=18,
+        14..=NEWEST,
         g!(guard_gru),
         do_gru,
         REC_NUMERIC,
@@ -4648,7 +4790,7 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
                 only("input_forget", 0, 0),
             ]
         },
-        14..=18,
+        14..=NEWEST,
         g!(guard_lstm),
         do_lstm,
         REC_NUMERIC,
