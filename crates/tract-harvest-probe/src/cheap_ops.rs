@@ -497,11 +497,11 @@ fn do_reduce_f32(a: &[&Value], n: &SourceNode) -> Out {
     ))])
 }
 
-/// Constant axes, as an attribute or an input, that lie outside a known rank.
+/// FALSE for constant axes, as an attribute or an input, that lie outside a
+/// known rank. Where either is unknown, [`reduce_axes`] checks them at run time.
 fn guard_axes(v: &NodeView) -> K3 {
-    let rank = match arg_shape(v, 0) {
-        Some(s) => s.len(),
-        None => return K3::Unknown,
+    let Some(rank) = arg_shape(v, 0).map(|s| s.len()) else {
+        return K3::True;
     };
     let axes = match v.node.attr("axes") {
         Some(Attr::Ints(a)) => Some(a.clone()),
@@ -515,13 +515,17 @@ fn guard_axes(v: &NodeView) -> K3 {
 }
 
 /// `ReduceMean` over any axes, kept or dropped: the f64 sum of the mean over
-/// one row, so a row fold of the node gives the same bits.
+/// one row, so a row fold of the node gives the same bits. Over no axes the
+/// input is returned as it is: a sum would lose the sign of `-0.0`.
 fn do_reduce_mean_f32(a: &[&Value], n: &SourceNode) -> Out {
     let x = f32_arg(a, 0, n)?.as_standard_layout();
     let axes: Vec<i64> = reduce_axes(a, n, x.ndim())?
         .into_iter()
         .map(|d| d as i64)
         .collect();
+    if axes.is_empty() {
+        return Ok(vec![Value::F32(x.into_owned())]);
+    }
     let flat = x
         .as_slice()
         .ok_or_else(|| runtime(n, "input is not contiguous"))?;
@@ -4836,4 +4840,59 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
     );
 
     all
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mean(axes: &[i64]) -> SourceNode {
+        SourceNode {
+            name: "m".into(),
+            op_type: "ReduceMean".into(),
+            domain: String::new(),
+            inputs: vec!["x".into()],
+            outputs: vec!["y".into()],
+            attributes: vec!["axes".into(), "noop_with_empty_axes".into()],
+            attrs: vec![
+                ("axes".into(), Attr::Ints(axes.to_vec())),
+                ("noop_with_empty_axes".into(), Attr::Int(1)),
+            ],
+        }
+    }
+
+    #[test]
+    fn a_mean_over_no_axes_is_the_input() {
+        let x = Value::F32(ndarray::arr1(&[-0.0, 1.0]).into_dyn());
+        let bits = |v: &Value| -> Vec<u32> {
+            let Value::F32(v) = v else { panic!("not f32") };
+            v.iter().map(|v| v.to_bits()).collect()
+        };
+        let y = do_reduce_mean_f32(&[&x], &mean(&[])).unwrap();
+        assert_eq!(bits(&y[0]), bits(&x));
+    }
+
+    /// Without a static shape the field stays bound, and a bad axis is refused
+    /// when the tensor is there. With one, it is refused by the guard.
+    #[test]
+    fn a_mean_of_unknown_rank_is_checked_at_run_time() {
+        let guard = |shape: Option<Vec<Dim>>, axes: &[i64]| {
+            let dtype = Some(DType::F32);
+            guard_axes(&NodeView {
+                node: &mean(axes),
+                args: vec![Some(&Fact { dtype, shape })],
+                consts: vec![None],
+            })
+        };
+        let two = Some(vec![Dim::Known(2), Dim::Known(3)]);
+        assert_eq!(guard(None, &[2]), K3::True);
+        assert_eq!(guard(two.clone(), &[1]), K3::True);
+        assert_eq!(guard(two, &[2]), K3::False);
+        let x = Value::F32(ndarray::ArrayD::zeros(vec![2, 3]));
+        assert!(do_reduce_mean_f32(&[&x], &mean(&[2])).is_err());
+        assert_eq!(
+            do_reduce_mean_f32(&[&x], &mean(&[1])).unwrap()[0].shape(),
+            [2, 1]
+        );
+    }
 }
