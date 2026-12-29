@@ -231,8 +231,55 @@ fn the_table_refuses_before_anything_is_written() {
     assert!(unknown.to_string().contains("nope"));
 }
 
-/// FAILS IF: a long or deep text overflows a stack of 1 MiB, or a long list is
-/// refused.
+/// FAILS IF: a text that does not parse is read again at every level, which
+/// takes the parser hours.
+#[test]
+fn a_broken_text_is_answered_at_once() {
+    let since = std::time::Instant::now();
+    for deep in [
+        "NOT (",
+        "NOT NOT (",
+        "NOT @ (",
+        "BETWEEN ((",
+        "(ok OR NOT (",
+        "NOT (count(",
+        "f(",
+        "\"f\"(",
+        "CAST(",
+        "position(",
+        "ARRAY[",
+        "(SELECT ",
+        "(SELECT id FROM (",
+        "NOT (id IN (SELECT ",
+        "CASE ",
+        "CASE - ",
+        "DATE ",
+        "INTERVAL NOT (",
+        "(FROM (",
+        "t.",
+        "- ",
+        "@ ",
+    ] {
+        for before in [
+            "",
+            "SELECT ",
+            "SELECT id FROM ",
+            "SELECT id FROM people WHERE ",
+        ] {
+            for n in 1..60 {
+                let text = format!("{before}{}ok", deep.repeat(n));
+                // A few are statements, such as `FROM date ok`.
+                let _ = parse(&text, &[]);
+            }
+        }
+    }
+    assert!(since.elapsed().as_secs() < 60, "{:?}", since.elapsed());
+    let six = "SELECT id FROM people WHERE NOT (NOT (NOT (NOT (NOT (NOT (ok))))))";
+    assert_eq!(ask(&people(false), six).as_deref(), Ok("id 1 3"));
+}
+
+/// FAILS IF: a long or deep text overflows the stack, or a long list is
+/// refused. Unoptimised, the parser's frames are several times as large.
 #[test]
 fn long_and_deep_texts() {
     let run = || {
@@ -263,12 +310,18 @@ fn long_and_deep_texts() {
                 ")".repeat(90_000)
             ),
             format!("SELECT id FROM people WHERE {}ok", "NOT ".repeat(90_000)),
+            format!("SELECT id FROM people WHERE {}ok", "NOT ".repeat(48)),
             format!("SELECT id FROM people WHERE id = {}1", "- ".repeat(90_000)),
         ] {
             assert!(ask(&t, &text).is_err(), "{}…", &text[..60]);
         }
     };
-    let small = std::thread::Builder::new().stack_size(1 << 20);
+    let size = if cfg!(debug_assertions) {
+        8 << 20
+    } else {
+        1 << 20
+    };
+    let small = std::thread::Builder::new().stack_size(size);
     small
         .spawn(run)
         .expect("thread")

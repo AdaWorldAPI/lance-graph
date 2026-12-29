@@ -27,7 +27,9 @@ So the syntax tree is taken apart field by field, without `..`, and the words ar
 
 **Do the tests notice?** 18 guards were removed or turned round one at a time; the crate's own tests fail for each, without a server.
 
-**Stack.** A thread with 1 MiB answers an `IN` list of 20,001 values and a chain of 1,000 `OR`, and refuses 200,000 `OR`, 90,000 parentheses and 90,000 `NOT`.
+**Stack.** In an optimised build a thread with 1 MiB answers an `IN` list of 20,001 values and a chain of 1,000 `OR`, and refuses 200,000 `OR`, 90,000 parentheses and 90,000 `NOT`. Without optimisation the parser needs up to 4.1 MiB for the same texts (measured on 48 `NOT`), so a server thread needs more there; the test gives it 8 MiB.
+
+**Time.** `sqlparser` 0.62 reads a parenthesis again as a function, a type and more when its content does not parse, once per level: 26 nested `count(` took 27 s, 26 parts of `t.t.t…` took 23 s. So functions other than `count`, `CASE`, `INTERVAL`, `[`, `@` and names of three parts are refused before parsing, and parentheses after a word nest at most eight deep. 1.18 million generated texts of up to 130 parts then took at most 33,088 µs each (reported, not a gate).
 
 **Cost.** From Python, one core, medians of 41 runs in us, reported, not a gate. "By hand" builds the same condition with `col(...)`.
 

@@ -1142,6 +1142,21 @@ mod tests {
     };
     use std::cell::Cell;
 
+    /// FAILS IF: a list of predicates loses one, its order or its junction, or
+    /// one alone is wrapped.
+    #[test]
+    fn a_list_of_predicates_is_one_flat_junction() {
+        let p = |n: i64| Predicate::cmp("a", Op::Eq, n);
+        assert_eq!(Predicate::all(vec![]), None);
+        assert_eq!(Predicate::any(vec![]), None);
+        assert_eq!(Predicate::all(vec![p(1)]), Some(p(1)));
+        assert_eq!(Predicate::any(vec![p(1)]), Some(p(1)));
+        assert_eq!(Predicate::all(vec![p(1), p(2)]), Some(p(1).and(p(2))));
+        assert_eq!(Predicate::any(vec![p(1), p(2)]), Some(p(1).or(p(2))));
+        let three = Predicate(Node::Any(vec![p(1), p(2), p(3)]));
+        assert_eq!(Predicate::any(vec![p(1), p(2), p(3)]), Some(three));
+    }
+
     /// FAILS IF: a dropped comparison changes any truth value, for a NULL
     /// field or under NOT, or one that alone says UNKNOWN is dropped.
     #[test]

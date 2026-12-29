@@ -17,6 +17,25 @@ use crate::{Item, Output, Refusal, Statement};
 /// long, and dropping it recurses.
 const JUNCTIONS: usize = 1_000;
 
+/// Parentheses after a word, inside one another. When the text between them
+/// does not parse, the parser reads it again as something else, so each level
+/// multiplies the time.
+const RETRIES: usize = 8;
+
+/// The words a `(` may follow. After any other the parser tries a function, a
+/// type and more in turn; of these only `count` is answered.
+const OPENS: [Keyword; 9] = [
+    Keyword::SELECT,
+    Keyword::FROM,
+    Keyword::WHERE,
+    Keyword::AND,
+    Keyword::OR,
+    Keyword::NOT,
+    Keyword::IN,
+    Keyword::BETWEEN,
+    Keyword::BY,
+];
+
 /// The key words that name no column or table in PostgreSQL 16 (`catcode` `R`
 /// and `T` of `pg_get_keywords()`): `SELECT user` is the session's user there.
 /// Quoted, each is an ordinary name.
@@ -83,13 +102,21 @@ pub fn parse(text: &str, params: &[Literal]) -> Out<Statement> {
     }
 }
 
-/// What the parser reads without saying so in the tree, and a text whose tree
-/// would be too deep.
+/// What the parser reads without saying so in the tree, and a text that would
+/// take it too long or whose tree would be too deep.
 fn lenient(tokens: &[TokenWithSpan]) -> Out<()> {
     let mut junctions = 0;
     let mut before = [None, None];
     // 1 after `count`, 2 after a `(` that does not follow it.
     let mut opened = 0;
+    let mut word = None;
+    // Per open parenthesis, whether it is one of `RETRIES`.
+    let mut open: Vec<bool> = Vec::new();
+    let mut retries = 0;
+    // After a word of `OPENS`, up to the next AND, OR or comma.
+    let mut tries = false;
+    // Tokens since the last period.
+    let mut since = 2;
     let words = tokens.iter().map(|t| &t.token);
     for token in words.filter(|t| !matches!(t, Token::Whitespace(_))) {
         let key = match token {
@@ -97,7 +124,44 @@ fn lenient(tokens: &[TokenWithSpan]) -> Out<()> {
             Token::DoubleEq => return no("=="),
             // `(*)` is the argument of `count` and nothing else.
             Token::Mul if opened == 2 => return no("* in parentheses"),
+            Token::LBracket => return no("["),
+            Token::AtSign => return no("@"),
+            Token::Period if since < 2 => return no("a name of three parts"),
+            Token::LParen => {
+                if let (Some(w), true) = (word, opened != 1) {
+                    return no(format!("{w}(…)"));
+                }
+                let again = opened == 1 || std::mem::take(&mut tries);
+                open.push(again);
+                retries += usize::from(again);
+                None
+            }
+            Token::Comma => {
+                tries = false;
+                None
+            }
+            Token::RParen => {
+                tries = false;
+                retries -= usize::from(open.pop() == Some(true));
+                None
+            }
             _ => None,
+        };
+        if let (Some(Keyword::SELECT), Some(again @ false), true) =
+            (key, open.last_mut(), opened == 2)
+        {
+            *again = true;
+            retries += 1;
+        }
+        absent(retries > RETRIES, "parentheses nested this deep")?;
+        word = match token {
+            Token::Word(w) if key.is_none_or(|k| !OPENS.contains(&k)) => Some(&w.value),
+            _ => None,
+        };
+        since = if *token == Token::Period {
+            0
+        } else {
+            since + 1
         };
         opened = match token {
             Token::Word(w) if w.value.eq_ignore_ascii_case("count") => 1,
@@ -105,12 +169,19 @@ fn lenient(tokens: &[TokenWithSpan]) -> Out<()> {
             _ => 0,
         };
         match key {
-            Some(Keyword::AND | Keyword::OR) => junctions += 1,
+            Some(Keyword::AND | Keyword::OR) => {
+                junctions += 1;
+                tries = false;
+            }
+            Some(k) if OPENS.contains(&k) => tries = true,
             Some(Keyword::NULL)
                 if before[1] == Some(Keyword::NOT) && before[0] != Some(Keyword::IS) =>
             {
                 return no("NOT NULL without IS")
             }
+            Some(Keyword::CASE) => return no("CASE"),
+            // Quoted, it is a column.
+            Some(Keyword::INTERVAL) => return no("INTERVAL"),
             // `count(*) FILTER AS x` loses the word.
             Some(Keyword::FILTER) => return no("FILTER"),
             _ => {}
