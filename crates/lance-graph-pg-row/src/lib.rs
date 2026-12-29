@@ -70,7 +70,9 @@ use lance_graph_dt64::{
 use lance_graph_mask_risc::{
     execute_into, words_for, ExecError, Foreign, LaneRef, Out, Planes, Scratch, Value,
 };
-use lance_graph_quack::{lower, Agg, Cmp, Col, Filter, LowerError, Mask, Query};
+use lance_graph_quack::{
+    lower, Agg, Cmp, Col, Filter, GroupAddr, GroupAgg, LowerError, Mask, Query,
+};
 
 /// The fourth socket a polyfilled source implements: which of its rows are
 /// live.
@@ -441,6 +443,33 @@ impl<'s, 'c> Reader<'s, 'c> {
         match self.run_where(filter, Agg::Count, Out::None, Some(validity))? {
             Value::Count(n) => Ok(n),
             _ => Err(PgRowRefusal::Bag("Count returned no count")),
+        }
+    }
+
+    /// `COUNT(*) ... WHERE filter GROUP BY column`: the filter runs once and
+    /// each row it keeps adds one to the slot its `column` value names. `out`
+    /// is the caller's: its length is the group universe, and it is
+    /// overwritten. The column must be a `u32` lane whose values all lie
+    /// within `out`; a row past it is not counted, so the caller sizes `out`.
+    /// Validity planes as for [`Reader::count_where_valid`].
+    pub fn count_groups_valid(
+        &self,
+        filter: &Filter,
+        column: usize,
+        validity: &[&[u64]],
+        out: &mut [i64],
+    ) -> Result<(), PgRowRefusal> {
+        let key = u16::try_from(column)
+            .ok()
+            .filter(|_| column < self.cols.len())
+            .ok_or(PgRowRefusal::FilterNotAdmitted("column out of range"))?;
+        let agg = Agg::GroupReduce {
+            key: GroupAddr::Local(Col(key)),
+            agg: GroupAgg::Count,
+        };
+        match self.run_where(filter, agg, Out::I64(out), Some(validity))? {
+            Value::GroupReduced => Ok(()),
+            _ => Err(PgRowRefusal::Bag("GroupReduce returned no groups")),
         }
     }
 
