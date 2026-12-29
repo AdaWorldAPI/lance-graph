@@ -772,7 +772,7 @@ def quantized_edges():
     case("DynamicQuantizeLinear", [F([3e38, -3e38])], outputs=3, tag="range too large refused", refused=True)
 
 
-def batched_matmul_integer():
+def batched_matmul():
     # Appended last with its own generator, so all earlier cases stay unchanged.
     own = np.random.default_rng(20261229)
     U8, I8 = np.uint8, np.int8
@@ -784,10 +784,14 @@ def batched_matmul_integer():
     case("MatMulInteger", [codes(U8, 5, 7), codes(I8, 2, 7, 6)], 13, tag="2-D by 3-D no zp")
     case("MatMulInteger", [codes(U8, 2, 5, 7), codes(I8, 2, 7, 6), U8(3), codes(I8, 2, 1, 6)], 13, tag="3-D by 3-D, zp per batch and column")
     case("MatMulInteger", [codes(U8, 7), codes(I8, 7, 6)], 13, tag="1-D refused", refused=True)
+    qmm = lambda a, za, b, zb, zy, sy, **k: case("QLinearMatMul", [a, F(0.02), za, b, F(0.01), zb, F(sy), zy], 13, consts=(1, 2, 4, 5, 6, 7), **k)
+    qmm(codes(U8, 2, 5, 7), U8(120), codes(I8, 7, 6), I8(3), U8(128), 0.06, tag="3-D by weight")
+    qmm(codes(I8, 3, 5, 7), I8(-9), codes(I8, 3, 7, 6), I8(4), I8(-5), 0.06, tag="3-D by 3-D")
+    qmm(codes(U8, 2, 1, 5, 7), U8(130), codes(U8, 3, 7, 6), U8(125), U8(99), 0.06, tag="4-D by 3-D, batches broadcast")
 
 
 if __name__ == "__main__":
-    for part in (unary, several, reductions, shapes, refusals, carriers, normalizations, quantized, shapes_search, review_fixes, signal, attention, recurrent, recurrent_optional, packed_heads, quantized_edges, batched_matmul_integer):
+    for part in (unary, several, reductions, shapes, refusals, carriers, normalizations, quantized, shapes_search, review_fixes, signal, attention, recurrent, recurrent_optional, packed_heads, quantized_edges, batched_matmul):
         part()
     with open("fixtures/ops/single.json", "w") as f:
         json.dump({"ort": ort.__version__, "onnx": onnx.__version__, "cases": CASES}, f, separators=(",", ":"))

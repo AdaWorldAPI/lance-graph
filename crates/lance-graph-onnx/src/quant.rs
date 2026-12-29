@@ -400,24 +400,6 @@ fn shift_z(z: i32, kind: EightBit, is_a: bool) -> i32 {
     }
 }
 
-/// [`matmul_integer_nd`] for two matrices, `A [M, K]` and `B [K, N]`; a zero
-/// point holds one code, or one per row of `A` or column of `B`.
-#[allow(clippy::too_many_arguments)]
-pub fn matmul_integer(
-    a: &[i32],
-    a_dims: [usize; 2],
-    a_kind: EightBit,
-    b: &[i32],
-    b_dims: [usize; 2],
-    b_kind: EightBit,
-    zpa: Option<Vec<i32>>,
-    zpb: Option<Vec<i32>>,
-) -> Result<ArrayD<i32>, Refusal> {
-    let vector = |z: Option<Vec<i32>>| z.map(|z| (vec![z.len()], z));
-    let (zpa, zpb) = (vector(zpa), vector(zpb));
-    matmul_integer_nd(a, &a_dims, a_kind, b, &b_dims, b_kind, zpa, zpb)
-}
-
 /// A zero point as ONNX passes it: its shape and its codes.
 pub type ZeroPoint = (Vec<usize>, Vec<i32>);
 
@@ -457,7 +439,7 @@ fn batch_zero_points(
 /// code, `[N]` or `[.., 1, N]`. A single `B` (a weight) takes one GEMM for the
 /// whole batch.
 #[allow(clippy::too_many_arguments)]
-pub fn matmul_integer_nd(
+pub fn matmul_integer(
     a: &[i32],
     a_shape: &[usize],
     a_kind: EightBit,
@@ -718,7 +700,8 @@ pub fn conv_integer_core(
     Ok((out, [n, m, oh, ow]))
 }
 
-/// `QLinearMatMul` (scalar scales and zero points, 2-D matrices).
+/// `QLinearMatMul` for `A [.., M, K]` and `B [.., K, N]`, batched as in
+/// [`matmul_integer`], with scalar scales and zero points.
 ///
 /// The multiplier and the accumulator are f32, as in ONNX Runtime. While the
 /// product of the input scales is a normal f32, the four roundings stay within
@@ -726,9 +709,9 @@ pub fn conv_integer_core(
 #[allow(clippy::too_many_arguments)]
 pub fn qlinear_matmul(
     a: &[i32],
-    a_dims: [usize; 2],
+    a_shape: &[usize],
     b: &[i32],
-    b_dims: [usize; 2],
+    b_shape: &[usize],
     a_kind: EightBit,
     b_kind: EightBit,
     sa: f32,
@@ -746,13 +729,13 @@ pub fn qlinear_matmul(
     }
     let mm = matmul_integer(
         a,
-        a_dims,
+        a_shape,
         a_kind,
         b,
-        b_dims,
+        b_shape,
         b_kind,
-        Some(vec![zpa]),
-        Some(vec![zpb]),
+        Some((vec![], vec![zpa])),
+        Some((vec![], vec![zpb])),
     )?;
     let prod = sa * sb;
     let mult = prod / sy;
@@ -762,13 +745,11 @@ pub fn qlinear_matmul(
         ));
     }
     let (lo, hi) = out_kind.bounds();
-    let q: Vec<i32> = mm
-        .iter()
-        .map(|&v| (((v as f32) * mult).round_ties_even() + zpy as f32).clamp(lo, hi) as i32)
-        .collect();
-    let arr = ArrayD::from_shape_vec(IxDyn(&[a_dims[0], b_dims[1]]), q)
-        .map_err(|_| Refusal::EmptyReduction)?;
-    Ok(codes_to_output(arr, out_kind))
+    let q = mm.mapv(|v| ((v as f32) * mult).round_ties_even() + zpy as f32);
+    Ok(codes_to_output(
+        q.mapv(|v| v.clamp(lo, hi) as i32),
+        out_kind,
+    ))
 }
 
 /// `QLinearConv` requantization from the integer accumulator and optional i32
@@ -904,13 +885,13 @@ mod tests {
                 let zb: Vec<i32> = (0..n).map(|j| -4 + j as i32).collect();
                 let y = matmul_integer(
                     &ar,
-                    [m, k],
+                    &[m, k],
                     ak,
                     &br,
-                    [k, n],
+                    &[k, n],
                     bk,
-                    Some(za.clone()),
-                    Some(zb.clone()),
+                    Some((vec![m], za.clone())),
+                    Some((vec![n], zb.clone())),
                 )
                 .unwrap();
                 let got: Vec<i32> = y.iter().copied().collect();
@@ -952,7 +933,7 @@ mod tests {
                     let zb_shape = [vec![], vec![n], [lb, &[1, n]].concat(), vec![1]][form].clone();
                     let za = codes(za_shape.iter().product(), 53, ak);
                     let zb = codes(zb_shape.iter().product(), 29, bk);
-                    let y = matmul_integer_nd(
+                    let y = matmul_integer(
                         &a,
                         &a_shape,
                         ak,
@@ -999,11 +980,54 @@ mod tests {
         }
     }
 
+    /// A batched `QLinearMatMul` gives the codes of its matrices one by one.
+    #[test]
+    fn batched_qlinear_matmul_matches_its_single_matrices() {
+        let (m, k, n) = (3usize, 5usize, 4usize);
+        let run = |a: &[i32], sa: &[usize], b: &[i32], sb: &[usize]| {
+            let (u, i) = (EightBit::U8, EightBit::I8);
+            match qlinear_matmul(a, sa, b, sb, u, i, 0.5, 100, 0.25, -7, 40.0, -3, i) {
+                Ok(Codes::I8(y)) => y,
+                _ => panic!("no i8 codes"),
+            }
+        };
+        let a: Vec<i32> = (0..2 * m * k).map(|i| (i * 37 % 256) as i32).collect();
+        let b: Vec<i32> = (0..2 * k * n)
+            .map(|i| (i * 91 % 256) as i32 - 128)
+            .collect();
+        let one = |ia: usize, ib: usize| {
+            let (a, b) = (&a[ia * m * k..][..m * k], &b[ib * k * n..][..k * n]);
+            run(a, &[m, k], b, &[k, n]).into_iter().collect::<Vec<i8>>()
+        };
+        let check = |y: ArrayD<i8>, shape: &[usize], want: Vec<Vec<i8>>| {
+            assert_eq!(y.shape(), shape);
+            let want = want.concat();
+            assert!(want.iter().any(|&v| v != want[0]));
+            assert_eq!(y.into_iter().collect::<Vec<i8>>(), want);
+        };
+        let weight = &b[..k * n];
+        check(
+            run(&a, &[2, m, k], weight, &[k, n]),
+            &[2, m, n],
+            vec![one(0, 0), one(1, 0)],
+        );
+        check(
+            run(&a, &[2, m, k], &b, &[2, k, n]),
+            &[2, m, n],
+            vec![one(0, 0), one(1, 1)],
+        );
+        check(
+            run(&a, &[2, 1, m, k], &b, &[2, k, n]),
+            &[2, 2, m, n],
+            vec![one(0, 0), one(0, 1), one(1, 0), one(1, 1)],
+        );
+    }
+
     #[test]
     fn batched_matmul_integer_handles_empty_and_refuses_bad_shapes() {
         let run = |sa: &[usize], sb: &[usize], za: Option<ZeroPoint>, zb: Option<ZeroPoint>| {
             let (a, b) = (vec![1; sa.iter().product()], vec![1; sb.iter().product()]);
-            matmul_integer_nd(&a, sa, EightBit::U8, &b, sb, EightBit::I8, za, zb)
+            matmul_integer(&a, sa, EightBit::U8, &b, sb, EightBit::I8, za, zb)
         };
         let ones = |s: &[usize]| Some((s.to_vec(), vec![1; s.iter().product()]));
         // No batch, no inner element: empty, or all zero.
@@ -1047,10 +1071,10 @@ mod tests {
         let b = vec![255i32; n * k];
         let y = matmul_integer(
             &a,
-            [m, k],
+            &[m, k],
             EightBit::U8,
             &b,
-            [k, n],
+            &[k, n],
             EightBit::U8,
             None,
             None,
@@ -1303,9 +1327,9 @@ mod tests {
         .is_err());
         assert!(qlinear_matmul(
             &[1],
-            [1, 1],
+            &[1, 1],
             &[1],
-            [1, 1],
+            &[1, 1],
             EightBit::U8,
             EightBit::U8,
             1e20,
@@ -1319,9 +1343,9 @@ mod tests {
         .is_err());
         assert!(qlinear_matmul(
             &[0],
-            [1, 1],
+            &[1, 1],
             &[1],
-            [1, 1],
+            &[1, 1],
             EightBit::U8,
             EightBit::U8,
             1e20,
@@ -1364,9 +1388,9 @@ mod tests {
         b[261] = 1;
         let y = qlinear_matmul(
             &a,
-            [1, 262],
+            &[1, 262],
             &b,
-            [262, 1],
+            &[262, 1],
             EightBit::U8,
             EightBit::U8,
             1.0,

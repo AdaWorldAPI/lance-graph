@@ -1237,14 +1237,6 @@ fn opt_codes_in(a: &[&Value], i: usize, n: &SourceNode) -> Result<Option<Vec<i32
     }
 }
 
-fn codes_2d(v: &Value, n: &SourceNode) -> Result<([usize; 2], Vec<i32>, quant::EightBit), Refusal> {
-    let dims: [usize; 2] = v
-        .shape()
-        .try_into()
-        .map_err(|_| runtime(n, "expected a rank-2 matrix"))?;
-    Ok((dims, codes_vec(v, n)?, code_kind(v, n)?))
-}
-
 fn conv_attrs_ok(n: &SourceNode) -> bool {
     let list_ok = |name: &str, len: usize, min: i64| match n.attr(name) {
         None => true,
@@ -1432,6 +1424,31 @@ fn do_dynamic_quantize_linear(a: &[&Value], n: &SourceNode) -> Out {
     ])
 }
 
+/// `[.., M, K]` by `[.., K, N]`, both of rank 2 or more.
+fn matmul_shapes_k3(a: &[Dim], b: &[Dim]) -> K3 {
+    if a.len() < 2 || b.len() < 2 {
+        return K3::False;
+    }
+    // The inner dimension is equal; the leading ones broadcast.
+    let (la, lb) = (&a[..a.len() - 2], &b[..b.len() - 2]);
+    let inner = match (&a[a.len() - 1], &b[b.len() - 2]) {
+        (Dim::Known(ka), Dim::Known(kb)) if ka == kb => K3::True,
+        (Dim::Known(_), Dim::Known(_)) => K3::False,
+        _ => K3::Unknown,
+    };
+    let lead = la.iter().rev().zip(lb.iter().rev()).map(|pair| match pair {
+        (Dim::Known(1), _) | (_, Dim::Known(1)) => K3::True,
+        (Dim::Known(x), Dim::Known(y)) if x == y => K3::True,
+        (Dim::Known(_), Dim::Known(_)) => K3::False,
+        _ => K3::Unknown,
+    });
+    lead.fold(inner, |all, one| match (all, one) {
+        (K3::False, _) | (_, K3::False) => K3::False,
+        (K3::Unknown, _) | (_, K3::Unknown) => K3::Unknown,
+        _ => K3::True,
+    })
+}
+
 fn guard_mm_integer(v: &NodeView) -> K3 {
     let n = v.node;
     if n.outputs.iter().skip(1).any(|o| !o.is_empty()) || !has_input(n, 0) || !has_input(n, 1) {
@@ -1456,27 +1473,7 @@ fn guard_mm_integer(v: &NodeView) -> K3 {
     let (Some(a), Some(b)) = (arg_shape(v, 0), arg_shape(v, 1)) else {
         return K3::Unknown;
     };
-    if a.len() < 2 || b.len() < 2 {
-        return K3::False;
-    }
-    // The inner dimension is equal; the leading ones broadcast.
-    let (la, lb) = (&a[..a.len() - 2], &b[..b.len() - 2]);
-    let inner = match (&a[a.len() - 1], &b[b.len() - 2]) {
-        (Dim::Known(ka), Dim::Known(kb)) if ka == kb => K3::True,
-        (Dim::Known(_), Dim::Known(_)) => K3::False,
-        _ => K3::Unknown,
-    };
-    let lead = la.iter().rev().zip(lb.iter().rev()).map(|pair| match pair {
-        (Dim::Known(1), _) | (_, Dim::Known(1)) => K3::True,
-        (Dim::Known(x), Dim::Known(y)) if x == y => K3::True,
-        (Dim::Known(_), Dim::Known(_)) => K3::False,
-        _ => K3::Unknown,
-    });
-    lead.fold(inner, |all, one| match (all, one) {
-        (K3::False, _) | (_, K3::False) => K3::False,
-        (K3::Unknown, _) | (_, K3::Unknown) => K3::Unknown,
-        _ => K3::True,
-    })
+    matmul_shapes_k3(a, b)
 }
 
 fn do_matmul_integer(a: &[&Value], n: &SourceNode) -> Out {
@@ -1485,7 +1482,7 @@ fn do_matmul_integer(a: &[&Value], n: &SourceNode) -> Out {
         let codes = opt_codes_in(a, i, n)?;
         codes.map(|z| Ok((arg(a, i, n)?.shape(), z))).transpose()
     };
-    let y = quant::matmul_integer_nd(
+    let y = quant::matmul_integer(
         &codes_vec(x, n)?,
         &x.shape(),
         code_kind(x, n)?,
@@ -1612,27 +1609,19 @@ fn guard_qmm(v: &NodeView) -> K3 {
     let (Some(a), Some(b)) = (arg_shape(v, 0), arg_shape(v, 3)) else {
         return K3::Unknown;
     };
-    if a.len() != 2 || b.len() != 2 {
-        return K3::False;
-    }
-    match (&a[1], &b[0]) {
-        (Dim::Known(ka), Dim::Known(kb)) if ka != kb => K3::False,
-        (Dim::Known(_), Dim::Known(_)) => K3::True,
-        _ => K3::Unknown,
-    }
+    matmul_shapes_k3(a, b)
 }
 
 fn do_qlinear_matmul(a: &[&Value], n: &SourceNode) -> Out {
-    let (ad, av, ak) = codes_2d(arg(a, 0, n)?, n)?;
-    let (bd, bv, bk) = codes_2d(arg(a, 3, n)?, n)?;
+    let (x, w) = (arg(a, 0, n)?, arg(a, 3, n)?);
     let out_kind = code_kind(arg(a, 7, n)?, n)?;
     let c = quant::qlinear_matmul(
-        &av,
-        ad,
-        &bv,
-        bd,
-        ak,
-        bk,
+        &codes_vec(x, n)?,
+        &x.shape(),
+        &codes_vec(w, n)?,
+        &w.shape(),
+        code_kind(x, n)?,
+        code_kind(w, n)?,
         scalar_f32_in(a, 1, n)?,
         scalar_code_in(a, 2, n)?,
         scalar_f32_in(a, 4, n)?,
@@ -3689,7 +3678,7 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
         Q_SCALE_NUMERIC,
     );
     add(
-        "quant::matmul_integer_nd, batched corrected integer gemm_i8, wrapping i32",
+        "quant::matmul_integer, batched corrected integer gemm_i8, wrapping i32",
         "MatMulInteger",
         0,
         &[U8, I8],
@@ -3719,7 +3708,7 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
         Exact,
     );
     add(
-        "quant::qlinear_matmul, integer gemm then external requant multiplier",
+        "quant::qlinear_matmul, batched integer gemm then external requant multiplier",
         "QLinearMatMul",
         0,
         &[U8, I8],
