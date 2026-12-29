@@ -1385,6 +1385,88 @@ mod tests {
         );
     }
 
+    /// FAILS IF: under a binder that names a vacant code, a value the domain
+    /// has never seen or a pattern that covers most of it answers other than
+    /// SQL, for a NULL and under NOT too, or keeps a comparison it can drop.
+    #[test]
+    fn a_vacant_code_answers_unseen_values_and_broad_patterns() {
+        struct Named(Users);
+        impl Binder for Named {
+            fn table(&self, name: &str) -> Option<TableId> {
+                self.0.table(name)
+            }
+            fn live(&self, t: TableId) -> Mask {
+                self.0.live(t)
+            }
+            fn field(&self, t: TableId, name: &str) -> Option<BoundField> {
+                self.0.field(t, name)
+            }
+            fn code(&self, t: TableId, c: Col, literal: &str) -> Option<u32> {
+                self.0.code(t, c, literal)
+            }
+            fn codes_matching(&self, t: TableId, c: Col, p: &Pattern) -> Option<Vec<u32>> {
+                self.0.codes_matching(t, c, p)
+            }
+            fn vacant_code(&self, _: TableId, _: Col) -> Option<u32> {
+                Some(self.0.smtp.len() as u32)
+            }
+        }
+        let users = Named(Users::new());
+        type Case = (fn(&str) -> Predicate, fn(&str) -> bool, Filter);
+        let eq = |c| Filter::cmp(Col(0), Cmp::EqU32(c));
+        let ne = |c| Filter::cmp(Col(0), Cmp::NeU32(c));
+        let cases: [Case; 6] = [
+            (|f| Predicate::cmp(f, Op::Eq, "dave"), |_| false, eq(3)),
+            (|f| Predicate::cmp(f, Op::Ne, "dave"), |_| true, ne(3)),
+            (
+                |f| {
+                    let is = |v| Predicate::cmp(f, Op::Eq, v);
+                    is("dave").or(is("bob@x.de")).or(is("erin"))
+                },
+                |s| s == "bob@x.de",
+                eq(1),
+            ),
+            // Every value is covered: only a missing one is not.
+            (
+                |f| Predicate::cmp(f, Op::Like, "%"),
+                |_| true,
+                Filter::and([ne(3)]),
+            ),
+            // Two of three: the one that is not covered.
+            (
+                |f| Predicate::cmp(f, Op::Like, "%o%"),
+                |s| s.contains('o'),
+                Filter::and([ne(0)]),
+            ),
+            // One of three stays the shorter list.
+            (
+                |f| Predicate::cmp(f, Op::Like, "alice%"),
+                |s| s.starts_with("alice"),
+                Filter::in_u32(Col(0), [0]),
+            ),
+        ];
+        for (i, (predicate, keep, leaf)) in cases.into_iter().enumerate() {
+            let q = table("users")
+                .where_(predicate("smtp"))
+                .bind(&users)
+                .unwrap();
+            let want = Filter::and([Filter::plane(Mask(0)), leaf]);
+            assert_eq!(q.filter, want, "case {i}");
+            for (field, nullable) in [("smtp", false), ("nsmtp", true)] {
+                for negated in [false, true] {
+                    let p = predicate(field);
+                    let p = if negated { p.negate() } else { p };
+                    let q = table("users").where_(p).bind(&users).unwrap();
+                    let want: Vec<usize> = (0..200usize)
+                        .filter(|&r| r != 13 && !(nullable && r.is_multiple_of(7)))
+                        .filter(|&r| keep(users.0.smtp[r % 3]) != negated)
+                        .collect();
+                    assert_eq!(run(&q).1, want, "case {i}, {field}, NOT {negated}");
+                }
+            }
+        }
+    }
+
     /// FAILS IF: `LIKE` semantics drift from SQL's: `%` any run, `_` exactly
     /// one character, `\` escapes, whole value, case-sensitive.
     #[test]
