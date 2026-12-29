@@ -1,0 +1,188 @@
+{
+ "D decoy": {
+  "n": 7713,
+  "rmse base": 8.488,
+  "rmse all five real": 5.325,
+  "pressure rings": {
+   "real alone, % of all five": [
+    84.8,
+    82.1,
+    87.5
+   ],
+   "decoy alone, % of all five": [
+    2.7,
+    -0.1,
+    5.7
+   ],
+   "decoy / real, %": [
+    3.2,
+    -0.1,
+    6.8
+   ],
+   "real on top of decoy, % of real gain": [
+    96.6
+   ]
+  },
+  "flow": {
+   "real alone, % of all five": [
+    88.3,
+    85.8,
+    90.6
+   ],
+   "decoy alone, % of all five": [
+    7.1,
+    3.3,
+    10.9
+   ],
+   "decoy / real, %": [
+    8.1,
+    3.7,
+    12.4
+   ],
+   "real on top of decoy, % of real gain": [
+    91.9
+   ]
+  },
+  "temperature": {
+   "real alone, % of all five": [
+    57.0,
+    52.2,
+    61.1
+   ],
+   "decoy alone, % of all five": [
+    8.0,
+    4.8,
+    11.2
+   ],
+   "decoy / real, %": [
+    14.0,
+    8.5,
+    19.5
+   ],
+   "real on top of decoy, % of real gain": [
+    85.7
+   ]
+  },
+  "moisture": {
+   "real alone, % of all five": [
+    60.5,
+    55.7,
+    64.9
+   ],
+   "decoy alone, % of all five": [
+    6.3,
+    1.9,
+    10.2
+   ],
+   "decoy / real, %": [
+    10.5,
+    3.3,
+    16.8
+   ],
+   "real on top of decoy, % of real gain": [
+    86.8
+   ]
+  },
+  "ascent": {
+   "real alone, % of all five": [
+    49.1,
+    44.7,
+    53.4
+   ],
+   "decoy alone, % of all five": [
+    -0.6,
+    -2.0,
+    0.7
+   ],
+   "decoy / real, %": [
+    -1.3,
+    -4.1,
+    1.5
+   ],
+   "real on top of decoy, % of real gain": [
+    100.3
+   ]
+  },
+  "all five decoys, % of all five real": [
+   11.2,
+   6.6,
+   15.9
+  ]
+ },
+ "N4b pressure": {
+  "n": 7754,
+  "rmse": {
+   "curve": 5.524,
+   "S1": 5.647,
+   "S2": 5.434,
+   "no change": 9.258
+  },
+  "curve vs S1": [
+   2.17,
+   0.7,
+   3.53
+  ],
+  "curve vs S2": [
+   -1.67,
+   -2.84,
+   -0.53
+  ]
+ },
+ "N4b position": {
+  "n": 7754,
+  "rmse": {
+   "curve": 351.733,
+   "S1": 348.761,
+   "S2": 339.972,
+   "no change": 663.154
+  },
+  "curve vs S1": [
+   -0.85,
+   -2.17,
+   0.49
+  ],
+  "curve vs S2": [
+   -3.46,
+   -4.64,
+   -2.26
+  ]
+ },
+ "N4c pressure": {
+  "n": 3852,
+  "rmse": {
+   "curve": 4.791,
+   "S1": 4.746,
+   "S2": 4.675,
+   "no change": 9.276
+  },
+  "curve vs S1": [
+   -0.93,
+   -2.39,
+   0.36
+  ],
+  "curve vs S2": [
+   -2.47,
+   -3.74,
+   -1.24
+  ]
+ },
+ "N4c position": {
+  "n": 3852,
+  "rmse": {
+   "curve": 327.274,
+   "S1": 325.42,
+   "S2": 319.977,
+   "no change": 672.028
+  },
+  "curve vs S1": [
+   -0.57,
+   -1.75,
+   0.52
+  ],
+  "curve vs S2": [
+   -2.28,
+   -3.33,
+   -1.29
+  ]
+ }
+}
