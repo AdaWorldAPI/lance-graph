@@ -4,155 +4,38 @@
 //! `com.microsoft`). `SimplifiedLayerNormalization` is
 //! [`norm::rms_normalization`](crate::norm::rms_normalization).
 //!
-//! Every function computes through a kernel this crate already names; what is
-//! here is the block layout, the cache and the masks. A 4-bit weight is
-//! `scale * (code - zero_point)`, rounded once to f32, as `DequantizeLinear`
-//! defines it. The low four bits of a byte hold the earlier code.
+//! The algebra is `ndarray::simd`; here are the leading axes, the indices, the
+//! cache and the masks.
 
-use ndarray::simd::gemm_f32_wide;
-use ndarray::{ArrayD, ArrayView2, ArrayViewD, ArrayViewMut2, Axis};
+use ndarray::{Array2, ArrayD, ArrayViewD, Axis};
 
 use crate::attention::{attention_f32, rope_f32, AttnMask, MaskData};
 use crate::Refusal;
 
-/// 4-bit codes in blocks of `block` along each row, one scale and one zero
-/// point per block. A last block that is not full still has its own.
-#[derive(Clone, Copy)]
-pub struct Blocks4<'a> {
-    rows: usize,
-    cols: usize,
-    block: usize,
-    /// Codes from one row to the next.
-    row_codes: usize,
-    /// Zero points from one row to the next.
-    row_zeros: usize,
-    codes: &'a [u8],
-    scales: &'a [f32],
-    zeros: Option<&'a [u8]>,
-    /// The zero point where `zeros` is absent.
-    zero: u8,
-}
+/// `MatMulNBits` with `bits = 4`, and the weights it and `GatherBlockQuantized`
+/// take: `Blocks4::padded` and `Blocks4::packed`. Aliases of the
+/// `ndarray::simd` functions of the same name. `_f32` keeps `A` as it is;
+/// `_i8` rounds it to 8 bits per block, which `accuracy_level = 4` allows.
+pub use ndarray::simd::{matmul_blocks4_f32, matmul_blocks4_i8, Blocks4, Blocks4Error};
 
-fn nibble(bytes: &[u8], i: usize) -> u8 {
-    (bytes[i / 2] >> (4 * (i % 2))) & 15
-}
-
-fn exact(what: &'static str, got: usize, expected: usize) -> Result<(), Refusal> {
-    if got == expected {
-        Ok(())
-    } else {
-        Err(Refusal::Length {
-            what,
-            expected,
-            got,
-        })
-    }
-}
-
-impl<'a> Blocks4<'a> {
-    /// `MatMulNBits`: every row starts on a byte, blocks are filled up to
-    /// `block` codes, and an absent zero point is 8.
-    pub fn padded(
-        rows: usize,
-        cols: usize,
-        block: usize,
-        codes: &'a [u8],
-        scales: &'a [f32],
-        zeros: Option<&'a [u8]>,
-    ) -> Result<Self, Refusal> {
-        let blocks = blocks_of(cols, block)?;
-        let (row_codes, row_zeros) = (blocks * block, blocks.next_multiple_of(2));
-        exact("4-bit codes", codes.len(), rows * row_codes / 2)?;
-        exact("scales", scales.len(), rows * blocks)?;
-        if let Some(z) = zeros {
-            exact("4-bit zero points", z.len(), rows * row_zeros / 2)?;
-        }
-        Ok(Self {
-            rows,
-            cols,
-            block,
-            row_codes,
-            row_zeros,
-            codes,
-            scales,
-            zeros,
-            zero: 8,
-        })
-    }
-
-    /// A `tensor(uint4)` matrix quantized along its rows, as
-    /// `GatherBlockQuantized` takes it: codes follow each other without
-    /// padding, and an absent zero point is 0.
-    pub fn packed(
-        rows: usize,
-        cols: usize,
-        block: usize,
-        codes: &'a [u8],
-        scales: &'a [f32],
-        zeros: Option<&'a [u8]>,
-    ) -> Result<Self, Refusal> {
-        let blocks = blocks_of(cols, block)?;
-        exact("4-bit codes", codes.len(), (rows * cols).div_ceil(2))?;
-        exact("scales", scales.len(), rows * blocks)?;
-        if let Some(z) = zeros {
-            exact("4-bit zero points", z.len(), (rows * blocks).div_ceil(2))?;
-        }
-        Ok(Self {
-            rows,
-            cols,
-            block,
-            row_codes: cols,
-            row_zeros: blocks,
-            codes,
-            scales,
-            zeros,
-            zero: 0,
-        })
-    }
-
-    /// Row `r` as `f32`.
-    fn row(&self, r: usize, out: &mut [f32]) {
-        let blocks = self.cols.div_ceil(self.block);
-        for (b, out) in out.chunks_mut(self.block).enumerate() {
-            let zero = self
-                .zeros
-                .map_or(self.zero, |z| nibble(z, r * self.row_zeros + b));
-            let scale = self.scales[r * blocks + b];
-            let value: [f32; 16] =
-                std::array::from_fn(|q| scale * (q as i32 - i32::from(zero)) as f32);
-            let at = r * self.row_codes + b * self.block;
-            if at % 2 == 1 {
-                for (i, o) in out.iter_mut().enumerate() {
-                    *o = value[usize::from(nibble(self.codes, at + i))];
-                }
-                continue;
-            }
-            let bytes = &self.codes[at / 2..];
-            let (pairs, rest) = out.as_chunks_mut::<2>();
-            for (pair, &byte) in pairs.iter_mut().zip(bytes) {
-                *pair = [value[usize::from(byte & 15)], value[usize::from(byte >> 4)]];
-            }
-            if let [last] = rest {
-                *last = value[usize::from(bytes[pairs.len()] & 15)];
-            }
+impl From<Blocks4Error> for Refusal {
+    fn from(e: Blocks4Error) -> Self {
+        Refusal::Length {
+            what: e.what,
+            expected: e.expected,
+            got: e.got,
         }
     }
 }
 
-fn blocks_of(cols: usize, block: usize) -> Result<usize, Refusal> {
-    if block == 0 || !block.is_multiple_of(2) {
-        return Err(Refusal::ZeroParameter("block_size"));
-    }
-    Ok(cols.div_ceil(block))
-}
-
-/// Rows of `B` unpacked at a time: the tile width of the product, eight times.
-const PANEL: usize = 8 * 24;
-
-/// `MatMulNBits` with `bits = 4`: `Y[.., n] = sum over k of A[.., k] * B[n, k]`,
-/// with the arithmetic of [`nn::matmul_f32`](crate::nn::matmul_f32): exact
-/// products summed in f64, one rounding to f32.
-pub fn matmul_4bits(a: ArrayViewD<'_, f32>, b: Blocks4<'_>) -> Result<ArrayD<f32>, Refusal> {
+/// `MatMulNBits` with `bits = 4`: `Y[.., n] = sum over k of A[.., k] * B[n, k]`
+/// for any number of leading axes. `accuracy_level` 0 to 3 is
+/// [`matmul_blocks4_f32`], 4 is [`matmul_blocks4_i8`].
+pub fn matmul_4bits(
+    a: ArrayViewD<'_, f32>,
+    b: Blocks4<'_>,
+    accuracy_level: i64,
+) -> Result<ArrayD<f32>, Refusal> {
     let Some((&k, lead)) = a.shape().split_last() else {
         return Err(Refusal::Rank {
             what: "MatMulNBits A",
@@ -160,34 +43,20 @@ pub fn matmul_4bits(a: ArrayViewD<'_, f32>, b: Blocks4<'_>) -> Result<ArrayD<f32
             got: 0,
         });
     };
-    if k != b.cols {
-        return Err(Refusal::InnerDimension {
-            lhs: k,
-            rhs: b.cols,
-        });
+    let (rows, cols) = b.dim();
+    if k != cols {
+        return Err(Refusal::InnerDimension { lhs: k, rhs: cols });
     }
     let m = lead.iter().product::<usize>();
-    let shape = [lead, &[b.rows]].concat();
-    let a = a.as_standard_layout();
-    let a = ArrayView2::from_shape((m, k), a.as_slice().expect("standard layout")).expect("m * k");
-    let mut y = ArrayD::zeros(shape);
-    let mut out = ArrayViewMut2::from_shape((m, b.rows), y.as_slice_mut().expect("standard"))
-        .expect("m * rows");
-    let mut panel = vec![0.0; PANEL.min(b.rows) * k];
-    if m == 0 || k == 0 {
-        return Ok(y);
-    }
-    for r0 in (0..b.rows).step_by(PANEL) {
-        let n = PANEL.min(b.rows - r0);
-        let panel = &mut panel[..n * k];
-        for (i, row) in panel.chunks_exact_mut(k).enumerate() {
-            b.row(r0 + i, row);
-        }
-        let w = ArrayView2::from_shape((n, k), &*panel).expect("n * k");
-        let columns = out.slice_mut(ndarray::s![.., r0..r0 + n]);
-        gemm_f32_wide(1.0, a, w.t(), 0.0, None, columns);
-    }
-    Ok(y)
+    let shape = [lead, &[rows]].concat();
+    let a = a.to_shape((m, k)).expect("same number of elements");
+    let mut y = Array2::zeros((m, rows));
+    let product = match accuracy_level {
+        4 => matmul_blocks4_i8,
+        _ => matmul_blocks4_f32,
+    };
+    product(a.view(), &b, y.view_mut());
+    Ok(y.into_shape_with_order(shape).expect("same elements"))
 }
 
 /// `GatherBlockQuantized` with `gather_axis = 0` and `quantize_axis = 1` on a
@@ -196,20 +65,21 @@ pub fn gather_rows_4bits(
     b: Blocks4<'_>,
     indices: ArrayViewD<'_, i64>,
 ) -> Result<ArrayD<f32>, Refusal> {
-    let mut y = ArrayD::zeros([indices.shape(), &[b.cols]].concat());
-    if b.cols == 0 {
+    let (rows, cols) = b.dim();
+    let mut y = ArrayD::zeros([indices.shape(), &[cols]].concat());
+    if cols == 0 {
         return Ok(y);
     }
-    let rows = y.as_slice_mut().expect("standard layout");
-    for (row, &i) in rows.chunks_exact_mut(b.cols).zip(indices) {
-        let r = if i < 0 { i + b.rows as i64 } else { i };
-        if !(0..b.rows as i64).contains(&r) {
+    let out = y.as_slice_mut().expect("standard layout");
+    for (out, &i) in out.chunks_exact_mut(cols).zip(indices) {
+        let r = if i < 0 { i + rows as i64 } else { i };
+        if !(0..rows as i64).contains(&r) {
             return Err(Refusal::AxisOutOfRange {
                 axis: i,
-                rank: b.rows,
+                rank: rows,
             });
         }
-        b.row(r as usize, row);
+        b.unpack_row(r as usize, out);
     }
     Ok(y)
 }
@@ -446,9 +316,9 @@ mod tests {
 
     #[test]
     fn a_4bit_product_is_the_sum_of_its_definition() {
-        // Rows past one panel, a last block that is not full, an odd number of
+        // A last block that is not full, an odd number of
         // blocks, and more than one leading axis.
-        let (m, k, n, block) = (6, 2 * 16 + 5, PANEL + 3, 16);
+        let (m, k, n, block) = (6, 2 * 16 + 5, 11, 16);
         let w = weight(n, 48, 3, 4);
         let (codes, zeros) = (pack(&w.codes), pack(&w.zeros));
         let a: Vec<f32> = (0..m * k).map(|i| (i % 13) as f32 - 6.0).collect();
@@ -456,8 +326,12 @@ mod tests {
         for given in [true, false] {
             let z = given.then_some(&zeros[..]);
             let b = Blocks4::padded(n, k, block, &codes, &w.scales, z).unwrap();
-            let y = matmul_4bits(av.view(), b).unwrap();
+            let y = matmul_4bits(av.view(), b, 0).unwrap();
             assert_eq!(y.shape(), [2, 3, n]);
+            // 4 allows rounding A, which these values show.
+            let rounded = matmul_4bits(av.view(), b, 4).unwrap();
+            assert_ne!(y, rounded);
+            assert!(y.iter().zip(&rounded).all(|(y, r)| (y - r).abs() < 60.0));
             for (at, &y) in y.iter().enumerate() {
                 let (i, r) = (at / n, at % n);
                 let want: f32 = (0..k)
@@ -474,8 +348,8 @@ mod tests {
 
     #[test]
     fn gathered_rows_follow_each_other_without_padding() {
-        // 21 codes a row: every second row starts in the middle of a byte.
-        let (rows, cols, block) = (5, 21, 8);
+        // 37 codes a row: every second row starts in the middle of a byte.
+        let (rows, cols, block) = (5, 37, 16);
         let w = weight(rows, cols, 3, 3);
         let (codes, zeros) = (pack(&w.codes), pack(&w.zeros));
         let at = ndarray::arr2(&[[4, 0], [-4, 1]]).into_dyn();
