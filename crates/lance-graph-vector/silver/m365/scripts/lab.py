@@ -36,8 +36,11 @@ class Lab:
         self.vec, self.o2, self.out, self.procs, self.fails = vector, openobserve, out, [], []
         os.makedirs(out); self.secrets = f"{out}/secrets"; os.makedirs(self.secrets, mode=0o700)
         self.user, self.password = "lab@example.invalid", secrets.token_urlsafe(18) + "Aa1!"
+        # Vector reads both from its secret directory. The names there are links to in-memory files that only Vector
+        # inherits (Linux), so the password is never written to disk.
+        self.fds = []
         for n, v in (("user", self.user), ("password", self.password)):
-            with open(os.open(f"{self.secrets}/{n}", os.O_CREAT | os.O_WRONLY, 0o600), "w") as f: f.write(v)
+            fd = os.memfd_create(n); os.write(fd, v.encode()); self.fds.append(fd); os.symlink(f"/proc/self/fd/{fd}", f"{self.secrets}/{n}")
         self.port = port(); self.url = f"http://127.0.0.1:{self.port}"
         self.auth = {"Authorization": "Basic " + base64.b64encode(f"{self.user}:{self.password}".encode()).decode(), "Content-Type": "application/json"}
     def spawn(self, cmd, log, **kw):
@@ -57,7 +60,7 @@ class Lab:
         with open(f"{d}/settings.json", "w") as f: json.dump(s, f)
         subprocess.run([sys.executable, "-I", f"{M}/scripts/render.py", f"{d}/conf", f"{d}/settings.json", *[f"{M}/vector/{f}" for f in files]], check=True)
         return d, s
-    def vector(self, d): return self.spawn([self.vec, *sum((["--config", f"{d}/conf/{f}"] for f in sorted(os.listdir(f"{d}/conf"))), [])], f"{d}/vector.log")
+    def vector(self, d): return self.spawn([self.vec, *sum((["--config", f"{d}/conf/{f}"] for f in sorted(os.listdir(f"{d}/conf"))), [])], f"{d}/vector.log", pass_fds=self.fds)
     def check(self, name, ok, note=""):
         print(("ok   " if ok else "FAIL ") + name + (f"  ({note})" if note else ""), flush=True)
         if not ok: self.fails.append(name)
@@ -65,7 +68,7 @@ class Lab:
         for p in self.procs:
             if p.poll() is None: p.kill()
     def finish(self, verdict):
-        for d in os.listdir(self.out):
-            fn = f"{self.out}/{d}/vector.log"
-            if os.path.exists(fn) and self.password in open(fn, errors="replace").read(): self.check("no credential in a log", False, fn)
+        files = [f"{d}/{f}" for d, _, fs in os.walk(self.out) for f in fs if not os.path.islink(f"{d}/{f}")]
+        held = [f for f in files if self.password.encode() in open(f, "rb").read()]
+        self.check("the password is in no file of this run", not held, ", ".join(held) or f"{len(files)} files read")
         print("FAILED: " + ", ".join(self.fails) if self.fails else verdict); sys.exit(bool(self.fails))
