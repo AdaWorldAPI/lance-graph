@@ -21,6 +21,8 @@ pub enum DType {
     I8,
     U32,
     U64,
+    /// `tensor(uint4)`.
+    U4,
     /// Any other `TensorProto.DataType`, by its number.
     Other(i32),
 }
@@ -39,6 +41,7 @@ impl DType {
             11 => DType::F64,
             12 => DType::U32,
             13 => DType::U64,
+            21 => DType::U4,
             o => DType::Other(o),
         }
     }
@@ -54,6 +57,12 @@ pub enum Value {
     I8(ArrayD<i8>),
     U32(ArrayD<u32>),
     U64(ArrayD<u64>),
+    /// `tensor(uint4)` as ONNX stores it: logical shape plus two elements to a
+    /// byte, the earlier one low.
+    U4 {
+        shape: Vec<usize>,
+        bytes: Vec<u8>,
+    },
     /// Packed `tensor(bool)`: logical shape plus mask words.
     Bool {
         shape: Vec<usize>,
@@ -71,6 +80,7 @@ impl Value {
             Value::I8(_) => DType::I8,
             Value::U32(_) => DType::U32,
             Value::U64(_) => DType::U64,
+            Value::U4 { .. } => DType::U4,
             Value::Bool { .. } => DType::Bool,
         }
     }
@@ -84,7 +94,7 @@ impl Value {
             Value::I8(a) => a.shape().to_vec(),
             Value::U32(a) => a.shape().to_vec(),
             Value::U64(a) => a.shape().to_vec(),
-            Value::Bool { shape, .. } => shape.clone(),
+            Value::U4 { shape, .. } | Value::Bool { shape, .. } => shape.clone(),
         }
     }
 
@@ -191,6 +201,16 @@ pub fn decode(t: &pb::TensorProto) -> Option<Value> {
             ArrayD::from_shape_vec(IxDyn(&shape), v)
                 .ok()
                 .map(Value::U64)
+        }
+        DType::U4 => {
+            // Without raw_data, each int32 holds one such byte.
+            let bytes: Vec<u8> = if raw.is_empty() {
+                t.int32_data.iter().map(|&v| v as u8).collect()
+            } else {
+                raw.to_vec()
+            };
+            let len = shape.iter().product::<usize>().div_ceil(2);
+            (bytes.len() == len).then_some(Value::U4 { shape, bytes })
         }
         DType::Bool => {
             // ONNX stores bool as one byte per element (raw) or int32_data.

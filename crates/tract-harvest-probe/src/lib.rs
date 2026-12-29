@@ -20,6 +20,7 @@
 
 pub mod bind;
 mod cheap_ops;
+pub mod contrib_ops;
 pub mod dr3;
 pub mod fold;
 pub mod gather;

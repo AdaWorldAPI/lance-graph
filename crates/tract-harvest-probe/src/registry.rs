@@ -1290,6 +1290,7 @@ pub(crate) fn reshape_value(v: &Value, shape: &[usize], n: &SourceNode) -> Resul
         Value::I8(a) => Value::I8(re(a, shape).ok_or_else(bad)?),
         Value::U32(a) => Value::U32(re(a, shape).ok_or_else(bad)?),
         Value::U64(a) => Value::U64(re(a, shape).ok_or_else(bad)?),
+        Value::U4 { .. } => return Err(runtime(n, "no uint4 Reshape")),
         Value::Bool { shape: s, words } => {
             if s.iter().product::<usize>() != shape.iter().product::<usize>() {
                 return Err(bad());
@@ -1818,6 +1819,7 @@ fn do_constant_of_shape(a: &[&Value], n: &SourceNode) -> Result<Vec<Value>, Refu
                 }
                 Value::Bool { shape, words: w }
             }
+            Value::U4 { .. } => return Err(runtime(n, "no uint4 fill value")),
         },
         Some(_) => return Err(runtime(n, "value is not a decodable tensor")),
     };
@@ -3633,7 +3635,8 @@ fn first_drafts() -> Vec<(Method, Registration)> {
 }
 
 /// The fields added after [`crate::generated`], so that no earlier ordinal
-/// moves. Version 12 is [`crate::cheap_ops`]; version 13 appends the byte/unsigned carriers there.
+/// moves. Versions 12 to 20 are [`crate::cheap_ops`], version 21 is
+/// [`crate::contrib_ops`].
 #[rustfmt::skip]
 fn later_drafts() -> Vec<(Method, Registration)> {
     use DType::F32;
@@ -3672,7 +3675,8 @@ pub fn registry() -> Registry {
     drafts.extend(crate::generated::drafts());
     drafts.extend(later_drafts());
     drafts.extend(crate::cheap_ops::drafts());
-    let mut r = Registry::build(ONNX_LENS, 20, drafts);
+    drafts.extend(crate::contrib_ops::drafts());
+    let mut r = Registry::build(ONNX_LENS, 21, drafts);
     for &(ordinal, op) in RETIRED {
         assert_eq!(r.regs[ordinal].op_type, op, "field {ordinal}");
         r.expose(ordinal, false);
@@ -3688,7 +3692,8 @@ pub fn hand_written() -> Registry {
     let mut drafts = first_drafts();
     drafts.extend(later_drafts());
     drafts.extend(crate::cheap_ops::drafts());
-    let mut r = Registry::build(ONNX_LENS, 20, drafts);
+    drafts.extend(crate::contrib_ops::drafts());
+    let mut r = Registry::build(ONNX_LENS, 21, drafts);
     for &(ordinal, _) in RETIRED {
         r.expose(ordinal, false);
     }

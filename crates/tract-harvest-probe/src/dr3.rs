@@ -559,6 +559,7 @@ pub fn tract_fact_sources(
     let onnx = tract_onnx::onnx();
     let mut proto = onnx.proto_model_for_read(&mut &*bytes).map_err(fe)?;
     type_as_casts(&mut proto);
+    crate::contrib_ops::type_for_tract(&mut proto);
     fact_sources_of(&src, onnx.model_for_proto_model(&proto).map_err(fe)?, pins)
 }
 
@@ -572,6 +573,7 @@ pub fn tract_fact_sources_path(
     let onnx = tract_onnx::onnx().with_lazy_external_data(true);
     let mut proto = onnx.proto_model_for_path(path).map_err(fe)?;
     type_as_casts(&mut proto);
+    crate::contrib_ops::type_for_tract(&mut proto);
     let dir = path.parent().and_then(|d| d.to_str());
     let parsed = onnx.parse(&proto, dir).map_err(fe)?;
     if !parsed.unresolved_inputs.is_empty() {

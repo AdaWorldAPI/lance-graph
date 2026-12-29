@@ -124,6 +124,7 @@ pub mod bounded {
 
 pub mod attention;
 pub mod compare;
+pub mod contrib;
 mod einsum;
 pub mod elementwise;
 mod gemm;
