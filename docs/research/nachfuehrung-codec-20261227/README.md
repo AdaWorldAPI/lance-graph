@@ -66,7 +66,7 @@ Weak wave 0.29 to 0.60 hPa, ten tracks, hourly BF16 tiles, a moving observer, su
 
 At 1/10 the encoder stood at the best quality number I allowed (crf −10) and did not use the whole budget. Replacing part of the bits by 28 mode numbers an hour helps at 1/100 for the wave that is in the mode list (0.94, 0.89) and ruins the one that is not (0.07, 0.00), while the field error grows from 0.45 to 2.1 hPa (A). The mode list wins only for shapes chosen in advance.
 
-**Not equal bits at 1/100:** the arm with mode numbers used 3 to 5 % (A) and 14 to 16 % (B) more bits than x265 alone. The mode numbers leave x265 about 15 bytes a frame, and at its last quality number (crf 51) it still needs about 19. So the gain at 1/100 is not shown at equal bits, least of all in B. At 1/40 both arms agree within 2 %. At 1/10 neither arm fills the budget, and the mode arm used 4 to 5 % (A) and 11 % (B) more.
+**Not equal bits at 1/100:** the arm with mode numbers used 3 to 5 % (A) and 14 to 16 % (B) more bits than x265 alone. The mode numbers leave x265 about 15 bytes a frame, and at its last quality number (crf 51) it still needs about 19. So the gain at 1/100 is not shown at equal bits, least of all in B. At 1/40 the means of both arms agree within 2 %, single lows only within 4 %. With only the lows within 2 % (3 to 5 of 5) the picture is the same: two crests 0.92 to 0.99 for x265 alone against 0.98 to 0.99 with modes, five crests 0.78 to 0.85 against 0.72 to 0.73. At 1/10 neither arm fills the budget, and the mode arm used 4 to 5 % (A) and 11 % (B) more.
 
 **Centre found in the coded field**, median / 95th percentile, km: 8 bits 6 / 50; x265 at 1/10 7 / 32, at 1/40 15 / 55, at 1/100 26 / 138.
 
