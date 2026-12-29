@@ -332,7 +332,9 @@ fn otel_turtle_basis_replays_and_vrl_folds_the_present_lanes() {
     // Reuse the seam's integer lane source, binding only the integer fields.
     // The string definitions are admitted, but no string lane is fabricated.
     let mut source = Source::new(vec![200, 401, 403, 200, 429], &cv);
+    // Row 1 is absent in every lane: presence 0 and value 0, as absence is stored.
     source.lanes[0][1] = 0;
+    source.lanes[2][1] = 0;
     source.presence[0] &= !(1u64 << 1);
     let version = store.route(POSITION, classid()).unwrap();
     let frame = source.frames.seal();
@@ -372,9 +374,7 @@ fn otel_turtle_basis_replays_and_vrl_folds_the_present_lanes() {
     let direct = source.lanes[2]
         .iter()
         .enumerate()
-        .filter(|&(i, status)| {
-            source.presence[i / 64] & (1u64 << (i % 64)) != 0 && *status >= 400
-        })
+        .filter(|&(i, status)| source.presence[i / 64] & (1u64 << (i % 64)) != 0 && *status >= 400)
         .count() as u64;
     assert_eq!(direct, 2);
     assert_eq!(recipe.count(&w).unwrap(), direct);
