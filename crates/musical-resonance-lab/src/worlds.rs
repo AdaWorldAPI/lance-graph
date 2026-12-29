@@ -752,11 +752,33 @@ mod tests {
         let loudest = (0..N_BANDS)
             .max_by(|&a, &b| mid[a].total_cmp(&mid[b]))
             .unwrap();
-        for b in 0..N_BANDS {
-            assert!((at(0.32)[b] - mid[b]).abs() < 1e-15, "band {b}");
+        for (b, (got, want)) in at(0.32).iter().zip(mid.iter()).enumerate() {
+            assert!((got - want).abs() < 1e-15, "band {b}");
         }
         let got = (at(0.33)[loudest] - at(0.32)[loudest]) / 0.01;
         assert!((got / slope(loudest) - 1.0).abs() < 1e-9);
+    }
+
+    /// The first correction is `0.03 * gap / slope`, relative to the bow speed, with the
+    /// slope counted per unit of bow speed as the baseline measures it.
+    #[test]
+    fn the_correction_reads_the_slope_per_bow_speed() {
+        let slope = 0.01;
+        let mut r = WorldRunner::baseline();
+        r.c_reset.predictor = NextResponsePredictor::default();
+        r.c_reset.predictor.bias = [-slope * 0.32; N_BANDS]; // predicts silence at 0.32
+        for row in &mut r.c_reset.predictor.weights {
+            row[N_BANDS] = slope / BOW_FEATURE_SCALE;
+        }
+        r.q_reset.target_bands = [0.0005; N_BANDS];
+        let mut c = cfg();
+        c.n_blocks = 2;
+        c.correction_delay_blocks = 1;
+        c.closed_loop = true;
+        c.log_per_sample = true;
+        let got = r.run_branch(&c, None).logs_48k[240].applied_correction;
+        let want = 0.03 * 0.0005 / slope / 0.32;
+        assert!((got / want - 1.0).abs() < 0.02, "{got} instead of {want}");
     }
 
     /// Learning a pressure weight changes the prediction by the pressure that is rendered.
