@@ -180,38 +180,19 @@ pub fn quantize_linear(
     let xv: Vec<f32> = x.iter().copied().collect();
     let mut codes = Vec::with_capacity(x.len());
     if block_size > 0 {
-        let shape = x.shape();
-        let ax = axis_index(axis, shape.len())?;
-        let blocks = shape[ax].div_ceil(block_size);
-        let mut want = shape.to_vec();
-        want[ax] = blocks;
-        let got = scale.len();
-        check_data_len(got, &want, "block scale")?;
-        if zp.as_ref().is_some_and(|z| z.len() != got) {
-            return Err(Refusal::Length {
-                what: "block zero point",
-                expected: got,
-                got: zp.as_ref().map_or(0, Vec::len),
-            });
-        }
         let sv: Vec<f32> = scale.iter().copied().collect();
-        if sv.iter().any(|s| !s.is_finite() || *s <= 0.0) {
-            return Err(Refusal::ZeroParameter("scale"));
-        }
-        let mut strides = vec![1usize; shape.len()];
-        for d in (0..shape.len().saturating_sub(1)).rev() {
-            strides[d] = strides[d + 1] * want[d + 1];
-        }
+        let at = block_params(
+            &sv,
+            scale.shape(),
+            zp.as_deref(),
+            x.shape(),
+            axis,
+            block_size,
+        )?;
         for (i, &v) in xv.iter().enumerate() {
-            let mut sidx = 0usize;
-            for d in 0..shape.len() {
-                let d_inner = shape[d + 1..].iter().product::<usize>();
-                let cd = (i / d_inner) % shape[d];
-                let sc = if d == ax { cd / block_size } else { cd };
-                sidx += sc * strides[d];
-            }
-            let z = zp.as_ref().map_or(0.0, |z| z[sidx] as f32);
-            codes.push(code(v / sv[sidx], z, lo, hi));
+            let k = at.index(i);
+            let z = zp.as_ref().map_or(0.0, |z| z[k] as f32);
+            codes.push(code(v / sv[k], z, lo, hi));
         }
         return ArrayD::from_shape_vec(IxDyn(x.shape()), codes)
             .map_err(|_| Refusal::EmptyReduction);
@@ -240,8 +221,60 @@ pub fn quantize_linear(
     ArrayD::from_shape_vec(IxDyn(x.shape()), codes).map_err(|_| Refusal::EmptyReduction)
 }
 
+/// Which scale an element takes when `axis` is quantized in blocks.
+struct Blocks {
+    /// Elements below `axis`.
+    inner: usize,
+    /// Length of `axis`.
+    dim: usize,
+    /// Elements of `axis` that share a scale; the last block may be shorter.
+    size: usize,
+}
+
+impl Blocks {
+    fn index(&self, i: usize) -> usize {
+        let (row, below) = (i / self.inner, i % self.inner);
+        let blocks = self.dim.div_ceil(self.size);
+        ((row / self.dim) * blocks + (row % self.dim) / self.size) * self.inner + below
+    }
+}
+
+/// `scale` and `zp` have `x`'s shape, with `axis` counted in blocks.
+fn block_params(
+    scale: &[f32],
+    scale_shape: &[usize],
+    zp: Option<&[i32]>,
+    shape: &[usize],
+    axis: i64,
+    size: usize,
+) -> Result<Blocks, Refusal> {
+    let ax = axis_index(axis, shape.len())?;
+    let mut want = shape.to_vec();
+    want[ax] = shape[ax].div_ceil(size);
+    if scale_shape != want {
+        return Err(Refusal::Broadcast {
+            lhs: scale_shape.to_vec(),
+            rhs: want,
+        });
+    }
+    check_data_len(scale.len(), &want, "block scale")?;
+    if let Some(z) = zp {
+        check_data_len(z.len(), &want, "block zero point")?;
+    }
+    if scale.iter().any(|s| !s.is_finite() || *s <= 0.0) {
+        return Err(Refusal::ZeroParameter("scale"));
+    }
+    Ok(Blocks {
+        inner: shape[ax + 1..].iter().product(),
+        dim: shape[ax],
+        size,
+    })
+}
+
 /// Dequantize codes (`u8`, `i8` or `int32` widened to i32): `(x - zp) * scale`
 /// subtracting in i64 (exact for i32 codes and zero points) and multiplying once in f32.
+/// With a `block_size` other than 0, `scale` and `zp` have `x`'s shape, with
+/// `axis` counted in blocks.
 pub fn dequantize_linear(
     x: &[i32],
     x_shape: &[usize],
@@ -249,8 +282,19 @@ pub fn dequantize_linear(
     scale_shape: &[usize],
     zp: Option<Vec<i32>>,
     axis: i64,
+    block_size: usize,
 ) -> Result<ArrayD<f32>, Refusal> {
     check_data_len(x.len(), x_shape, "dequantize x")?;
+    let one = |v: i32, zp: i32, scale: f32| ((i64::from(v) - i64::from(zp)) as f32) * scale;
+    if block_size > 0 {
+        let at = block_params(scale, scale_shape, zp.as_deref(), x_shape, axis, block_size)?;
+        let out = x.iter().enumerate().map(|(i, &v)| {
+            let k = at.index(i);
+            one(v, zp.as_ref().map_or(0, |z| z[k]), scale[k])
+        });
+        return ArrayD::from_shape_vec(IxDyn(x_shape), out.collect())
+            .map_err(|_| Refusal::EmptyReduction);
+    }
     let params = axis_params(scale, scale_shape, zp, x_shape, axis)?;
     let ax = if params.scalar {
         0
@@ -272,7 +316,7 @@ pub fn dequantize_linear(
             } else {
                 (i / inner) % params.dim.max(1)
             };
-            ((i64::from(v) - i64::from(params.zp[idx])) as f32) * params.scale[idx]
+            one(v, params.zp[idx], params.scale[idx])
         })
         .collect();
     ArrayD::from_shape_vec(IxDyn(x_shape), out).map_err(|_| Refusal::EmptyReduction)
@@ -320,19 +364,6 @@ pub fn dynamic_quantize_linear(x: ArrayViewD<'_, f32>) -> Result<(ArrayD<u8>, f3
         scale,
         zp_u8,
     ))
-}
-
-fn zp_vec(zp: Option<Vec<i32>>, len: usize, what: &'static str) -> Result<Vec<i32>, Refusal> {
-    match zp {
-        None => Ok(vec![0; len]),
-        Some(z) if z.len() == 1 => Ok(vec![z[0]; len]),
-        Some(z) if z.len() == len => Ok(z),
-        Some(z) => Err(Refusal::Length {
-            what,
-            expected: len,
-            got: z.len(),
-        }),
-    }
 }
 
 /// Zero-point-corrected 2-D `u8 x i8 -> i32` integer product through
@@ -413,36 +444,130 @@ fn shift_z(z: i32, kind: EightBit, is_a: bool) -> i32 {
     }
 }
 
-/// `MatMulInteger` 2-D: `A [M, K]` and `B [K, N]` each `u8` or `i8` (given as
-/// widened i32 codes plus their code type). Returns exact wrapping i32 codes.
+/// A zero point as ONNX passes it: its shape and its codes.
+pub type ZeroPoint = (Vec<usize>, Vec<i32>);
+
+/// The effective zero points of all `batches` matrices, `len` each. ONNX allows
+/// one code, a vector `[len]` shared by the batch, or the full shape `nd` of the
+/// operand with 1 in the summed dimension.
+fn batch_zero_points(
+    zp: Option<ZeroPoint>,
+    batches: usize,
+    len: usize,
+    nd: &[usize],
+    shift: impl Fn(i32) -> i32,
+    what: &'static str,
+) -> Result<Vec<i32>, Refusal> {
+    let (shape, z) = zp.unwrap_or_else(|| (vec![], vec![0]));
+    check_data_len(z.len(), &shape, what)?;
+    let z: Vec<i32> = z.into_iter().map(shift).collect();
+    if z.len() == 1 {
+        Ok(vec![z[0]; batches * len])
+    } else if shape == [len] {
+        Ok(z.repeat(batches))
+    } else if shape == nd {
+        Ok(z)
+    } else {
+        Err(Refusal::Broadcast {
+            lhs: shape,
+            rhs: nd.to_vec(),
+        })
+    }
+}
+
+/// `MatMulInteger` for `A [.., M, K]` and `B [.., K, N]` of rank 2 or more, each
+/// `u8` or `i8` (given as widened i32 codes plus their code type). The leading
+/// dimensions broadcast as in numpy. Returns exact wrapping i32 codes.
+///
+/// `a_zero_point` is one code, `[M]` or `[.., M, 1]`; `b_zero_point` is one
+/// code, `[N]` or `[.., 1, N]`. A single `B` (a weight) takes one GEMM for the
+/// whole batch.
 #[allow(clippy::too_many_arguments)]
 pub fn matmul_integer(
     a: &[i32],
-    a_dims: [usize; 2],
+    a_shape: &[usize],
     a_kind: EightBit,
     b: &[i32],
-    b_dims: [usize; 2],
+    b_shape: &[usize],
     b_kind: EightBit,
-    zpa: Option<Vec<i32>>,
-    zpb: Option<Vec<i32>>,
+    zpa: Option<ZeroPoint>,
+    zpb: Option<ZeroPoint>,
 ) -> Result<ArrayD<i32>, Refusal> {
-    check_data_len(a.len(), &a_dims, "matmul a")?;
-    check_data_len(b.len(), &b_dims, "matmul b")?;
-    if a_dims[1] != b_dims[0] {
-        return Err(Refusal::InnerDimension {
-            lhs: a_dims[1],
-            rhs: b_dims[0],
+    check_data_len(a.len(), a_shape, "matmul a")?;
+    check_data_len(b.len(), b_shape, "matmul b")?;
+    let (&[ref la @ .., m, k], &[ref lb @ .., kb, n]) = (a_shape, b_shape) else {
+        return Err(Refusal::Broadcast {
+            lhs: a_shape.to_vec(),
+            rhs: b_shape.to_vec(),
         });
+    };
+    if k != kb {
+        return Err(Refusal::InnerDimension { lhs: k, rhs: kb });
     }
-    let (m, k, n) = (a_dims[0], a_dims[1], b_dims[1]);
-    let zpa_raw = zp_vec(zpa, m, "a_zero_point")?;
-    let zpb_raw = zp_vec(zpb, n, "b_zero_point")?;
+    crate::broadcastable(la, lb)?;
+    let (na, nb) = (la.iter().product::<usize>(), lb.iter().product::<usize>());
+    let za = batch_zero_points(
+        zpa,
+        na,
+        m,
+        &[la, &[m, 1]].concat(),
+        |z| shift_z(z, a_kind, true),
+        "a_zero_point",
+    )?;
+    let zb = batch_zero_points(
+        zpb,
+        nb,
+        n,
+        &[lb, &[1, n]].concat(),
+        |z| shift_z(z, b_kind, false),
+        "b_zero_point",
+    )?;
     let au: Vec<u8> = a.iter().map(|&v| to_a_u8(v, a_kind)).collect();
-    let za_eff: Vec<i32> = zpa_raw.iter().map(|&z| shift_z(z, a_kind, true)).collect();
     let bi: Vec<i8> = b.iter().map(|&v| to_b_i8(v, b_kind)).collect();
-    let zb_eff: Vec<i32> = zpb_raw.iter().map(|&z| shift_z(z, b_kind, false)).collect();
-    let c = corrected_gemm_u8_i8(&au, &bi, m, n, k, &za_eff, &zb_eff);
-    ArrayD::from_shape_vec(IxDyn(&[m, n]), c).map_err(|_| Refusal::EmptyReduction)
+
+    // Leading dimensions of the result, and how far one step in each of them
+    // moves in A and in B (0 where the operand is broadcast).
+    let rank = la.len().max(lb.len());
+    let dim = |l: &[usize], d: usize| (d + l.len()).checked_sub(rank).map_or(1, |i| l[i]);
+    let mut shape: Vec<usize> = (0..rank)
+        .map(|d| match (dim(la, d), dim(lb, d)) {
+            (1, y) => y,
+            (x, _) => x,
+        })
+        .collect();
+    let batches: usize = shape.iter().product();
+    let (lead, last) = (shape.clone(), [m, n]);
+    shape.extend(last);
+
+    let c = if nb == 1 {
+        // Every row of every A meets the same B.
+        corrected_gemm_u8_i8(&au, &bi, na * m, n, k, &za, &zb)
+    } else {
+        let mut c = Vec::with_capacity(batches * m * n);
+        for i in 0..batches {
+            let (mut rest, mut ia, mut ib, mut sa, mut sb) = (i, 0, 0, 1, 1);
+            for d in (0..rank).rev() {
+                let at = rest % lead[d];
+                rest /= lead[d];
+                let (da, db) = (dim(la, d), dim(lb, d));
+                ia += if da == 1 { 0 } else { at * sa };
+                ib += if db == 1 { 0 } else { at * sb };
+                sa *= da;
+                sb *= db;
+            }
+            c.extend(corrected_gemm_u8_i8(
+                &au[ia * m * k..][..m * k],
+                &bi[ib * k * n..][..k * n],
+                m,
+                n,
+                k,
+                &za[ia * m..][..m],
+                &zb[ib * n..][..n],
+            ));
+        }
+        c
+    };
+    ArrayD::from_shape_vec(IxDyn(&shape), c).map_err(|_| Refusal::EmptyReduction)
 }
 
 /// Parameters for 2-D NCHW integer convolution (OIHW weights `[M, C/G, kH, kW]`).
@@ -619,7 +744,8 @@ pub fn conv_integer_core(
     Ok((out, [n, m, oh, ow]))
 }
 
-/// `QLinearMatMul` (scalar scales and zero points, 2-D matrices).
+/// `QLinearMatMul` for `A [.., M, K]` and `B [.., K, N]`, batched as in
+/// [`matmul_integer`], with scalar scales and zero points.
 ///
 /// The multiplier and the accumulator are f32, as in ONNX Runtime. While the
 /// product of the input scales is a normal f32, the four roundings stay within
@@ -627,9 +753,9 @@ pub fn conv_integer_core(
 #[allow(clippy::too_many_arguments)]
 pub fn qlinear_matmul(
     a: &[i32],
-    a_dims: [usize; 2],
+    a_shape: &[usize],
     b: &[i32],
-    b_dims: [usize; 2],
+    b_shape: &[usize],
     a_kind: EightBit,
     b_kind: EightBit,
     sa: f32,
@@ -647,13 +773,13 @@ pub fn qlinear_matmul(
     }
     let mm = matmul_integer(
         a,
-        a_dims,
+        a_shape,
         a_kind,
         b,
-        b_dims,
+        b_shape,
         b_kind,
-        Some(vec![zpa]),
-        Some(vec![zpb]),
+        Some((vec![], vec![zpa])),
+        Some((vec![], vec![zpb])),
     )?;
     let prod = sa * sb;
     let mult = prod / sy;
@@ -663,13 +789,11 @@ pub fn qlinear_matmul(
         ));
     }
     let (lo, hi) = out_kind.bounds();
-    let q: Vec<i32> = mm
-        .iter()
-        .map(|&v| (((v as f32) * mult).round_ties_even() + zpy as f32).clamp(lo, hi) as i32)
-        .collect();
-    let arr = ArrayD::from_shape_vec(IxDyn(&[a_dims[0], b_dims[1]]), q)
-        .map_err(|_| Refusal::EmptyReduction)?;
-    Ok(codes_to_output(arr, out_kind))
+    let q = mm.mapv(|v| ((v as f32) * mult).round_ties_even() + zpy as f32);
+    Ok(codes_to_output(
+        q.mapv(|v| v.clamp(lo, hi) as i32),
+        out_kind,
+    ))
 }
 
 /// `QLinearConv` requantization from the integer accumulator and optional i32
@@ -805,19 +929,174 @@ mod tests {
                 let zb: Vec<i32> = (0..n).map(|j| -4 + j as i32).collect();
                 let y = matmul_integer(
                     &ar,
-                    [m, k],
+                    &[m, k],
                     ak,
                     &br,
-                    [k, n],
+                    &[k, n],
                     bk,
-                    Some(za.clone()),
-                    Some(zb.clone()),
+                    Some((vec![m], za.clone())),
+                    Some((vec![n], zb.clone())),
                 )
                 .unwrap();
                 let got: Vec<i32> = y.iter().copied().collect();
                 assert_eq!(got, ref_mm(&ar, &za, &br, &zb, m, k, n), "{ak:?} {bk:?}");
             }
         }
+    }
+
+    /// Every broadcast of the leading dimensions and every zero-point form,
+    /// against one dot product per result.
+    #[test]
+    fn batched_matmul_integer_matches_dot_products() {
+        let (m, k, n) = (3usize, 5usize, 4usize);
+        let leads: [(&[usize], &[usize], &[usize]); 8] = [
+            (&[], &[], &[]),
+            (&[2], &[], &[2]),
+            (&[], &[2], &[2]),
+            (&[2], &[2], &[2]),
+            (&[2, 3], &[1, 1], &[2, 3]),
+            (&[2, 1], &[3], &[2, 3]),
+            (&[1, 3], &[2, 1], &[2, 3]),
+            (&[2, 3], &[3], &[2, 3]),
+        ];
+        let kinds = [EightBit::U8, EightBit::I8];
+        let codes = |len: usize, step: usize, kind: EightBit| -> Vec<i32> {
+            let low = kind.bounds().0 as i32;
+            (0..len)
+                .map(|i| ((i * step + 3) % 256) as i32 + low)
+                .collect()
+        };
+        for (la, lb, lead) in leads {
+            for (ak, bk) in kinds.into_iter().flat_map(|x| kinds.map(|y| (x, y))) {
+                let a_shape = [la, &[m, k]].concat();
+                let b_shape = [lb, &[k, n]].concat();
+                let a = codes(a_shape.iter().product(), 37, ak);
+                let b = codes(b_shape.iter().product(), 91, bk);
+                for form in 0..4 {
+                    let za_shape = [vec![], vec![m], [la, &[m, 1]].concat(), vec![1]][form].clone();
+                    let zb_shape = [vec![], vec![n], [lb, &[1, n]].concat(), vec![1]][form].clone();
+                    let za = codes(za_shape.iter().product(), 53, ak);
+                    let zb = codes(zb_shape.iter().product(), 29, bk);
+                    let y = matmul_integer(
+                        &a,
+                        &a_shape,
+                        ak,
+                        &b,
+                        &b_shape,
+                        bk,
+                        Some((za_shape, za.clone())),
+                        Some((zb_shape, zb.clone())),
+                    )
+                    .unwrap();
+                    assert_eq!(y.shape(), [lead, &[m, n]].concat());
+                    // ndarray broadcasts the matrices; `at` is a flat batch index.
+                    let index = |l: &[usize]| {
+                        let of = l.iter().product::<usize>();
+                        let ids = ArrayD::from_shape_vec(IxDyn(l), (0..of).collect()).unwrap();
+                        let wide = ids.broadcast(IxDyn(lead)).unwrap();
+                        wide.iter().copied().collect::<Vec<usize>>()
+                    };
+                    let (ia, ib) = (index(la), index(lb));
+                    let zp = |z: &[i32], at: usize, i: usize, len: usize| match z.len() {
+                        1 => z[0],
+                        l if l == len => z[i],
+                        _ => z[at * len + i],
+                    };
+                    let mut want = vec![];
+                    for (&ia, &ib) in ia.iter().zip(&ib) {
+                        for i in 0..m {
+                            for j in 0..n {
+                                want.push(
+                                    (0..k)
+                                        .map(|t| {
+                                            (a[(ia * m + i) * k + t] - zp(&za, ia, i, m))
+                                                * (b[(ib * k + t) * n + j] - zp(&zb, ib, j, n))
+                                        })
+                                        .sum::<i32>(),
+                                );
+                            }
+                        }
+                    }
+                    let got: Vec<i32> = y.into_iter().collect();
+                    assert_eq!(got, want, "{la:?} {lb:?} {ak:?} {bk:?} form {form}");
+                }
+            }
+        }
+    }
+
+    /// A batched `QLinearMatMul` gives the codes of its matrices one by one.
+    #[test]
+    fn batched_qlinear_matmul_matches_its_single_matrices() {
+        let (m, k, n) = (3usize, 5usize, 4usize);
+        let run = |a: &[i32], sa: &[usize], b: &[i32], sb: &[usize]| {
+            let (u, i) = (EightBit::U8, EightBit::I8);
+            match qlinear_matmul(a, sa, b, sb, u, i, 0.5, 100, 0.25, -7, 40.0, -3, i) {
+                Ok(Codes::I8(y)) => y,
+                _ => panic!("no i8 codes"),
+            }
+        };
+        let a: Vec<i32> = (0..2 * m * k).map(|i| (i * 37 % 256) as i32).collect();
+        let b: Vec<i32> = (0..2 * k * n)
+            .map(|i| (i * 91 % 256) as i32 - 128)
+            .collect();
+        let one = |ia: usize, ib: usize| {
+            let (a, b) = (&a[ia * m * k..][..m * k], &b[ib * k * n..][..k * n]);
+            run(a, &[m, k], b, &[k, n]).into_iter().collect::<Vec<i8>>()
+        };
+        let check = |y: ArrayD<i8>, shape: &[usize], want: Vec<Vec<i8>>| {
+            assert_eq!(y.shape(), shape);
+            let want = want.concat();
+            assert!(want.iter().any(|&v| v != want[0]));
+            assert_eq!(y.into_iter().collect::<Vec<i8>>(), want);
+        };
+        let weight = &b[..k * n];
+        check(
+            run(&a, &[2, m, k], weight, &[k, n]),
+            &[2, m, n],
+            vec![one(0, 0), one(1, 0)],
+        );
+        check(
+            run(&a, &[2, m, k], &b, &[2, k, n]),
+            &[2, m, n],
+            vec![one(0, 0), one(1, 1)],
+        );
+        check(
+            run(&a, &[2, 1, m, k], &b, &[2, k, n]),
+            &[2, 2, m, n],
+            vec![one(0, 0), one(0, 1), one(1, 0), one(1, 1)],
+        );
+    }
+
+    #[test]
+    fn batched_matmul_integer_handles_empty_and_refuses_bad_shapes() {
+        let run = |sa: &[usize], sb: &[usize], za: Option<ZeroPoint>, zb: Option<ZeroPoint>| {
+            let (a, b) = (vec![1; sa.iter().product()], vec![1; sb.iter().product()]);
+            matmul_integer(&a, sa, EightBit::U8, &b, sb, EightBit::I8, za, zb)
+        };
+        let ones = |s: &[usize]| Some((s.to_vec(), vec![1; s.iter().product()]));
+        // No batch, no inner element: empty, or all zero.
+        assert_eq!(
+            run(&[0, 3, 5], &[5, 4], None, None).unwrap().shape(),
+            [0, 3, 4]
+        );
+        assert_eq!(
+            run(&[1, 3, 5], &[0, 5, 4], None, None).unwrap().shape(),
+            [0, 3, 4]
+        );
+        let y = run(&[2, 3, 0], &[2, 0, 4], None, None).unwrap();
+        assert_eq!(
+            (y.shape(), y.iter().all(|&v| v == 0)),
+            (&[2, 3, 4][..], true)
+        );
+        // Leading dimensions, inner dimension, rank.
+        assert!(run(&[2, 3, 5], &[3, 5, 4], None, None).is_err());
+        assert!(run(&[2, 3, 5], &[2, 4, 4], None, None).is_err());
+        assert!(run(&[5], &[5, 4], None, None).is_err());
+        // Zero points: a row vector for A, a column vector for B, a wrong batch.
+        assert!(run(&[2, 3, 5], &[5, 4], ones(&[1, 3]), None).is_err());
+        assert!(run(&[2, 3, 5], &[5, 4], None, ones(&[4, 1])).is_err());
+        assert!(run(&[2, 3, 5], &[5, 4], ones(&[3, 3, 1]), None).is_err());
+        assert!(run(&[2, 3, 5], &[5, 4], ones(&[2, 3, 1]), ones(&[1, 4])).is_ok());
     }
 
     #[test]
@@ -836,10 +1115,10 @@ mod tests {
         let b = vec![255i32; n * k];
         let y = matmul_integer(
             &a,
-            [m, k],
+            &[m, k],
             EightBit::U8,
             &b,
-            [k, n],
+            &[k, n],
             EightBit::U8,
             None,
             None,
@@ -943,10 +1222,11 @@ mod tests {
 
     #[test]
     fn dequantize_scalar_axis_and_int32_zero_point() {
-        let y = dequantize_linear(&[10, 20], &[2], &[0.5], &[], Some(vec![5]), 1).unwrap();
+        let y = dequantize_linear(&[10, 20], &[2], &[0.5], &[], Some(vec![5]), 1, 0).unwrap();
         assert_eq!(y.iter().copied().collect::<Vec<_>>(), vec![2.5, 7.5]);
         let xa = [1i32, 2, 3, 4];
-        let ya = dequantize_linear(&xa, &[2, 2], &[0.5, 2.0], &[2], Some(vec![1, 0]), 1).unwrap();
+        let ya =
+            dequantize_linear(&xa, &[2, 2], &[0.5, 2.0], &[2], Some(vec![1, 0]), 1, 0).unwrap();
         assert_eq!(
             ya.iter().copied().collect::<Vec<_>>(),
             vec![0.0, 4.0, 1.0, 8.0]
@@ -1032,11 +1312,11 @@ mod tests {
             Err(Refusal::AxisOutOfRange { .. })
         ));
         assert!(matches!(
-            dequantize_linear(&[2], &[], &[], &[0], None, 0),
+            dequantize_linear(&[2], &[], &[], &[0], None, 0, 0),
             Err(Refusal::AxisOutOfRange { .. })
         ));
         // i32::MIN - 1 must not wrap positive.
-        let d = dequantize_linear(&[i32::MIN], &[1], &[1.0], &[], Some(vec![1]), 1).unwrap();
+        let d = dequantize_linear(&[i32::MIN], &[1], &[1.0], &[], Some(vec![1]), 1, 0).unwrap();
         let dv = *d.iter().next().unwrap();
         assert!(dv < 0.0 && (dv + 2_147_483_648.0).abs() < 512.0, "{dv}");
     }
@@ -1092,9 +1372,9 @@ mod tests {
         .is_err());
         assert!(qlinear_matmul(
             &[1],
-            [1, 1],
+            &[1, 1],
             &[1],
-            [1, 1],
+            &[1, 1],
             EightBit::U8,
             EightBit::U8,
             1e20,
@@ -1108,9 +1388,9 @@ mod tests {
         .is_err());
         assert!(qlinear_matmul(
             &[0],
-            [1, 1],
+            &[1, 1],
             &[1],
-            [1, 1],
+            &[1, 1],
             EightBit::U8,
             EightBit::U8,
             1e20,
@@ -1153,9 +1433,9 @@ mod tests {
         b[261] = 1;
         let y = qlinear_matmul(
             &a,
-            [1, 262],
+            &[1, 262],
             &b,
-            [262, 1],
+            &[262, 1],
             EightBit::U8,
             EightBit::U8,
             1.0,
@@ -1239,5 +1519,27 @@ mod tests {
         let (xs, ws, ys) = (2f32.powi(-75) * 1.4, 2f32.powi(-74), f32::from_bits(1));
         let (got, want, _) = requant_pair(&[100], xs, ws, ys);
         assert_eq!((got[0], want[0]), (103, 143));
+    }
+
+    #[test]
+    fn blocks_share_a_scale_and_a_wrong_shape_is_refused() {
+        // 2 x 3, blocks of 2 on axis 1: the third column has its own scale.
+        let x = [10, 20, 30, 40, 50, 60];
+        let scale = [1.0, 0.5, 2.0, 0.25];
+        let zp = || Some(vec![1, 2, 3, 4]);
+        let y = dequantize_linear(&x, &[2, 3], &scale, &[2, 2], zp(), -1, 2).unwrap();
+        assert_eq!(
+            y.iter().copied().collect::<Vec<_>>(),
+            [9.0, 19.0, 14.0, 74.0, 94.0, 14.0]
+        );
+        let s = ndarray::arr2(&[[1.0f32, 0.5], [2.0, 0.25]]).into_dyn();
+        let back = quantize_linear(y.view(), s.view(), zp(), 1, 2, EightBit::U8).unwrap();
+        assert_eq!(back.iter().copied().collect::<Vec<_>>(), x);
+        // The same four scales in another shape.
+        assert!(dequantize_linear(&x, &[2, 3], &scale, &[4], zp(), 1, 2).is_err());
+        assert!(dequantize_linear(&x, &[2, 3], &scale, &[1, 4], zp(), 1, 2).is_err());
+        let flat = s.into_shape_with_order(IxDyn(&[4])).unwrap();
+        assert!(quantize_linear(y.view(), flat.view(), zp(), 1, 2, EightBit::U8).is_err());
+        assert!(dequantize_linear(&x, &[2, 3], &scale, &[2, 2], Some(vec![1]), 1, 2).is_err());
     }
 }
