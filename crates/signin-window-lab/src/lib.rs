@@ -23,7 +23,7 @@
 use lance_graph_contract::pg_row::{AbsentAs, LaneEncoding, PgType};
 use lance_graph_intake::{ColumnConfig, ShapeConfig, SourceProfile, Table};
 use lance_graph_mask_risc::{CrossPowerSums, Out};
-use lance_graph_vector::{output_profile, Ack, Cell, Event, VectorRoute};
+use lance_graph_vector::{output_profile, Ack, Cell, Event as SilverEvent, VectorRoute};
 use lance_graph_vrl::{Recipe, Witness};
 use serde_json::{json, Value as Json};
 
@@ -152,9 +152,9 @@ impl Hour<'_> {
             signins.push((id, rev, minute as i64, int(v, row, "error_code")?));
         }
         let mut route = route(self.tenant)?;
-        let events: Vec<Event<'_>> = signins
+        let events: Vec<SilverEvent<'_>> = signins
             .iter()
-            .map(|(id, rev, minute, code)| Event {
+            .map(|(id, rev, minute, code)| SilverEvent {
                 event_id: id,
                 schema_rev: Some(rev),
                 fields: vec![("minute", Cell::Int(*minute)), ("code", Cell::Int(*code))],
