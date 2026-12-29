@@ -4,7 +4,7 @@ rng = np.random.default_rng(1)
 def shift(f, dy, dx, order=1):                        # reads f at (y + dy, x + dx), periodic patch
     y, x = np.indices(f.shape); return map_coordinates(f, [y + dy, x + dx], order=order, mode='grid-wrap')
 T = {w: pickle.load(open(f'data/{w}_tracks.pkl', 'rb')) for w in 'AB'}
-print('N1  amplitude left of a wave of 8 cells after 72 hourly moves along the real tracks (128 x 128 cells)')
+print('N1  amplitude left of a wave of 8 cells after 72 hourly moves along the real tracks, moves of shorter tracks repeated from the start (128 x 128 cells)')
 y, x = np.indices((128, 128)); 
 for w in 'AB':
     out = []

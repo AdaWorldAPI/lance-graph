@@ -1,4 +1,4 @@
-N1  amplitude left of a wave of 8 cells after 72 hourly moves along the real tracks (128 x 128 cells)
+N1  amplitude left of a wave of 8 cells after 72 hourly moves along the real tracks, moves of shorter tracks repeated from the start (128 x 128 cells)
   A: bilinear chained 0.075 (best 0.532)  bilinear composed median 0.932 worst 0.855 | cubic chained 0.979  composed worst 0.998 | whole cells chained 1.000000
   B: bilinear chained 0.016 (best 0.050)  bilinear composed median 0.935 worst 0.867 | cubic chained 0.951  composed worst 0.998 | whole cells chained 1.000000
 N3  false wavenumber 1 of a round vortex (40 hPa deep, 5 degrees wide) moved along the tracks, largest ring value / depth; centre taken as

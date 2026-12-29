@@ -15,6 +15,6 @@ frame: a perfectly round vortex with a slope and no wave, read as a wave, % of t
   1.000  median   36.32  worst   63.33
   2.000  median  135.33  worst  241.82
 centre found in the rounded field against the unrounded one, km, median / 95th percentile / worst
-  pressure          102.5 1563.7 3999.3
-  pressure - 1013     4.9   73.4 1364.5
-  pressure - 1000     2.9   53.8 1304.9
+  pressure           86.9 1014.1 2558.2
+  pressure - 1013     3.9   42.4  897.5
+  pressure - 1000     2.2   34.1  897.3

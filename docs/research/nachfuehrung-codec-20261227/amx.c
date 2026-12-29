@@ -31,9 +31,11 @@ static void table(int8_t (*w)[N], double y, double x, double lat0) {
         w[0][i*W+j] = lrint(127 * g); w[1][i*W+j] = lrint(127 * g * cos(t)); w[2][i*W+j] = lrint(127 * g * sin(t)); w[3][i*W+j] = lrint(127 * g * cos(2 * t)); }
 }
 int main(int n, char **a) {
-    syscall(SYS_arch_prctl, 0x1023, 18); FILE *f = fopen(a[1], "rb"); float top; int tiles = 0; long bad = 0, tot = 0, east = 0, slid = 0, north = 0, big = 0, leak = 0; (void)n;
+    if (n < 2) { fprintf(stderr, "usage: %s data.bin [time]\n", a[0]); return 2; }
+    syscall(SYS_arch_prctl, 0x1023, 18); FILE *f = fopen(a[1], "rb"); float top; int tiles = 0; long bad = 0, tot = 0, east = 0, slid = 0, north = 0, big = 0, leak = 0, spoiled = 0; size_t got;
     if (!f) return 1;
-    while (fread(&top, 4, 1, f) == 1 && fread(F, 1, sizeof F, f) == sizeof F) {
+    while ((got = fread(&top, 1, 4, f)) == 4) {
+        if (fread(F, 1, sizeof F, f) != sizeof F) { fprintf(stderr, "incomplete record\n"); return 2; }
         for (int k = 0; k < N; k++) for (int c = 0; c < C; c++) V[k / 4][c][k % 4] = F[c][k];
         table(T, 32, 100, top); table(T + 4, 30.4, 110.25, top); table(T + 8, 35, 141, top); table(T + 12, 32, 104, top);
         pass(T, 16, Z); bad += check(T, 16, Z); tot += Q * C; tiles++;
@@ -45,11 +47,12 @@ int main(int n, char **a) {
         pass(T, 16, Z);
         int8_t keep[4]; int32_t Z2[Q][C] __attribute__((aligned(64))); memcpy(keep, V[2000][5], 4); memset(V[2000][5], 127, 4); pass(T, 16, Z2); memcpy(V[2000][5], keep, 4);   // disturb one channel
         for (int q = 0; q < Q; q++) for (int c = 0; c < C; c++) leak += c != 5 && Z2[q][c] != Z[q][c];
-        if (tiles == 1) { T[3][8000] += 1; T[3][8000] ? 0 : (T[3][8000] = 1); long s = check(T, 16, Z); printf("spoiled weight: %ld sums differ (must be > 0)\n", s); T[3][8000] -= 1; }
+        if (tiles == 1) { T[3][8000] += 1; T[3][8000] ? 0 : (T[3][8000] = 1); long s = check(T, 16, Z); printf("spoiled weight: %ld sums differ (must be > 0)\n", s); T[3][8000] -= 1; spoiled = s; }
     }
+    if (got || ferror(f) || !tiles) { fprintf(stderr, "empty or incomplete input\n"); return 2; }
     printf("%d resident tiles of %d cells x 16 channels, 4 observers x 4 functions: %ld sums, %ld wrong; largest %ld of 2147483647\n", tiles, N, tot, bad, big);
     printf("table moved 4 cells east: %ld entries differ; read 1, 3, 7, 50 cells east by address alone: %ld wrong sums; table moved 1 cell south: %ld entries differ; channels disturbed by changing another: %ld\n", east, slid, north, leak);
     if (n > 2) { double b1 = 1e9, b4 = 1e9; for (int r = 0; r < 2000; r++) { double t = now(); pass(T, 16, Z); t = now() - t; if (t < b1) b1 = t; t = now(); for (int o = 0; o < 4; o++) pass(&T[4 * o], 4, &Z[4 * o]); t = now() - t; if (t < b4) b4 = t; }
         printf("one pass for 4 observers %.1f us; one pass each %.1f us (best of 2000)\n", b1, b4); }
-    return bad != 0 || east != 0 || slid != 0 || leak != 0;
+    return bad != 0 || east != 0 || slid != 0 || leak != 0 || spoiled == 0;
 }

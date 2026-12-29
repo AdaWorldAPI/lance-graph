@@ -5,7 +5,7 @@ def bf16(a):                                          # nearest, ties to even, f
     u = np.frombuffer(np.asarray(a, '<f4').tobytes(), '<u4').astype('u8'); r = ((u + 0x7fff + ((u >> 16) & 1)) >> 16) << 16
     return np.frombuffer(r.astype('<u4').tobytes(), '<f4').reshape(np.shape(a)).astype(float)
 def patch(p, la0, r, h=44):                           # square of cells around a centre, with ring radius and angle of every cell
-    i, j = int(round(r[3])), int(round(r[4])); I = np.arange(i-h, i+h+1); J = np.arange(j-2*h, j+2*h+1)
+    i, j = int(round(r[3])), int(round(r[4])); assert h <= i <= 240 - h, 'patch leaves the window'; I = np.arange(i-h, i+h+1); J = np.arange(j-2*h, j+2*h+1)
     la, lo = np.meshgrid(la0 - .25*I, .25*J, indexing='ij'); c = (la0 - .25*r[3], .25*r[4]); rho = dist(*c, la, lo)
     th = np.arctan2(la - c[0], (lo - c[1]) * np.cos(np.radians(c[0]))); return p[np.ix_(I, J % 1440)], rho, th
 SZ = [3, 1, .3, .1, .03, .01]

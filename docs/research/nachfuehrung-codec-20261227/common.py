@@ -23,7 +23,7 @@ def lows(w):
         pts.append(out)
     open_, done = [[(0, *x)] for x in pts[0]], []; births = len(pts[0])
     for t in range(1, NT):
-        P = np.array([x[2:4] for x in pts[t]]); used = set(); keep = []
+        P = np.array([x[2:4] for x in pts[t]]).reshape(-1, 2); used = set(); keep = []
         for tr in sorted(open_, key=len, reverse=True):
             i, j = tr[-1][3:5]; d = dist(la[0] - .25 * i, .25 * j, la[0] - .25 * P[:, 0], .25 * P[:, 1])
             k = next((k for k in np.argsort(d) if k not in used and d[k] <= 2), None)

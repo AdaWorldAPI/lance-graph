@@ -12,13 +12,13 @@ def cut(t, i, j):                                     # H x H cells, centre at (
     return map_coordinates(SP[t], [y, x], order=3, prefilter=False, mode='nearest') if i % 1 or j % 1 else padded(p[t])[np.clip(y.astype(int), 0, 240), x.astype(int)].astype(float)
 for depth, a in pickle.load(open(f'data/{W}_tracks.pkl', 'rb'))[NR:NR+1]:
     c = np.clip(a[:, 3], H//2, 240 - H//2); mid = len(a) // 2; ts = a[:, 0].astype(int); j = np.unwrap(a[:, 4], period=1440); j -= 1440 * np.floor(j[mid] / 1440)
-    if j.max() > 1500 or j.min() < -60: j = np.clip(j, -60, 1500)
+    assert H//2 - PAD <= j.min() and j.max() <= 1440 + PAD - H//2 - 1, 'track leaves the padded field'
     fix = np.array([cut(t, round(c[mid]), round(j[mid])) for t in ts]); fol = np.array([cut(t, round(y), round(x)) for t, y, x in zip(ts, c, j)]); sub = np.array([cut(t, y, x) for t, y, x in zip(ts, c, j)])
     o = rng.permutation(len(a)); tu = np.array([np.rot90(f, k) for f, k in zip(fol, rng.integers(0, 4, len(a)))]); L = 'lossless=1'
     b = [len(enc(q(v), L)) / len(a) for v in (fix, fol, sub, fix[o], fol[o], tu)]; assert (dec(enc(q(fol), L)) == q(fol)).all(); N6.append([depth] + b)
     # N7: a weak wave turning 10 degrees an hour, m = 2 (inside the mode list) or m = 5 (outside), all the time or for three hours
     A = .3; la = la0 - .25 * (c[:, None] + np.arange(H) - H//2); cl = np.cos(np.radians(la0 - .25 * c)); dy = -.25 * (np.arange(H) - H//2)[None, :, None] * np.ones((len(a), 1, H)); dx = .25 * (np.arange(H) - H//2)[None, None] * cl[:, None, None]
-    dy = dy + .25 * (c - np.round(c))[:, None, None]; dx = dx - .25 * (j - np.round(j))[:, None, None]; rho = np.hypot(dx, dy); th = np.arctan2(dy, dx); hr = np.arange(len(a))[:, None, None]
+    dy = dy + .25 * (c - np.round(c))[:, None, None]; dx = dx - .25 * (j - np.round(j))[:, None, None] * cl[:, None, None]; rho = np.hypot(dx, dy); th = np.arctan2(dy, dx); hr = np.arange(len(a))[:, None, None]
     band = np.where((rho > 2) & (rho < 6), np.sin(np.pi * (rho - 2) / 4) ** 2, 0)
     CRF = {}
     def code(v, tgt):                                 # x265 at the wanted size per frame; the quality number is searched once per size, on the field without a wave

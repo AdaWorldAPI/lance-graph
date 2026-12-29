@@ -36,7 +36,7 @@ Weak wave 0.29 to 0.60 hPa, ten tracks, hourly BF16 tiles, a moving observer, su
 * **Own lane:** no bit of its reading changes when the other fifteen lanes are filled.
 * **Strongest counterexample:** these errors are measured against the known field without the wave. The storm has a wave of the same shape itself, 7.9 times as large in the median and up to 16.8 times. In a shared lane both are one number. Arithmetic keeps the weak signal, but nobody can pick it out. In the hour-to-hour difference both have about the same size (1.1), but that is flattering: my previous hour did not contain the weak wave. A real one would, and most of the wave would cancel too.
 * **Leakage through the frame:** a perfectly round vortex with a slope, no wave at all, reads as a wave of 0.01 % of the weak amplitude with the exact centre, 0.6 % half a cell off, 9 % (worst 16 %) half a degree off, and 36 % (63 %) one degree off.
-* **Centre found in the rounded field:** pressure minus 1013 is 4.9 km off in the median, 73 km at the 95th percentile, and more than 1,300 km once, where the search landed on another low. Absolute pressure: 103 km in the median.
+* **Centre found in the rounded field:** pressure minus 1013 is 3.9 km off in the median, 42 km at the 95th percentile, and about 900 km once, where the search landed on another low. Absolute pressure: 87 km in the median.
 * **Failed expectations:** I expected sums rounded to BF16 after every step to break 10 %. They stay under 4 %, over at most 72 steps. I expected half a degree to break 10 %; the median does not.
 * **Not shown:** the large cancelling sums that lost 18 % in the weather session. My weights sit on the moving centre, so such sums do not arise. That is avoiding the problem, not repairing it.
 
@@ -60,11 +60,13 @@ Weak wave 0.29 to 0.60 hPa, ten tracks, hourly BF16 tiles, a moving observer, su
 
 | Bits against lossless | wave with 2 crests, always | same, 3-hour bursts | wave with 5 crests, always |
 | -- | -- | -- | -- |
-| 1/10 allowed, 0.06 to 0.09 used (frozen) | 1.00, 1.00 | 1.00, 1.00 | 0.99, 0.99 |
-| 1/40 (added later) | 0.97, 0.98 | 0.95, 0.93 | 0.82, 0.85 |
-| 1/100 (added later) | 0.83, 0.84 | 0.75, 0.66 | 0.38, 0.33 |
+| 1/10 allowed, 0.06 to 0.09 used (frozen) | 1.00, 1.00 | 0.99, 1.00 | 0.99, 0.99 |
+| 1/40 (added later) | 0.97, 0.98 | 0.92, 0.93 | 0.82, 0.84 |
+| 1/100 (added later) | 0.83, 0.83 | 0.78, 0.64 | 0.41, 0.32 |
 
-At 1/10 the encoder stood at the best quality number I allowed (crf −10) and did not use the whole budget. Replacing part of the bits by 28 mode numbers an hour helps at 1/100 for the wave that is in the mode list (0.91, 0.90) and ruins the one that is not (0.08, −0.01), while the field error grows from 0.45 to 2.1 hPa (A). The mode list wins only for shapes chosen in advance.
+At 1/10 the encoder stood at the best quality number I allowed (crf −10) and did not use the whole budget. Replacing part of the bits by 28 mode numbers an hour helps at 1/100 for the wave that is in the mode list (0.94, 0.89) and ruins the one that is not (0.07, 0.00), while the field error grows from 0.45 to 2.1 hPa (A). The mode list wins only for shapes chosen in advance.
+
+**Not equal bits at 1/100:** the arm with mode numbers used 3 to 5 % (A) and 14 to 16 % (B) more bits than x265 alone. The mode numbers leave x265 about 15 bytes a frame, and at its last quality number (crf 51) it still needs about 19. So the gain at 1/100 is not shown at equal bits, least of all in B. At 1/40 both arms agree within 2 %. At 1/10 neither arm fills the budget, and the mode arm used 4 to 5 % (A) and 11 % (B) more.
 
 **Centre found in the coded field**, median / 95th percentile, km: 8 bits 6 / 50; x265 at 1/10 7 / 32, at 1/40 15 / 55, at 1/100 26 / 138.
 
@@ -80,7 +82,7 @@ At 1/10 the encoder stood at the best quality number I allowed (crf −10) and d
 
 The control shows that the test can tell them apart. On these real lows the plain slope does as well or better. The formula assumes a round low; these are not.
 
-**Rounding in a chain of moves** (`e_chain.py`). A wave of 16 cells, 1 % of the field beside it, moved 72 times along the real tracks, BF16 after every move. Error per cell in % of the wave, median (worst) of ten tracks, against the same chain in FP64:
+**Rounding in a chain of moves** (`e_chain.py`). A wave of 16 cells, 1 % of the field beside it, moved 72 times along the real tracks, BF16 after every move. Seven of the ten tracks are shorter; their moves are repeated from the start to reach 72. Error per cell in % of the wave, median (worst) of ten tracks, against the same moves in FP64:
 
 | cubic resampling | own lane | shared lane |
 | -- | -- | -- |
@@ -95,6 +97,17 @@ FP32 stays under 0.002 % everywhere. Linear resampling loses 84 % of this wave i
 * **What does a codec do with content that enters?** It codes it as intra or residual. A vector pointing outside the reference reads repeated edge samples, which are filler.
 * **Is the observer's path separate from the field's own change?** As addressing, yes, and exactly. As a saving, no: x265 already finds the motion itself.
 * **Is orthogonality given by sixteen lanes?** Lanes never mix, shown bit for bit. Modes read from one lane do mix, by a wrong centre and by the storm's own waves.
+
+## Corrected on 2026-12-29
+
+Found in review. No conclusion changed, apart from the limit on N7 above.
+
+* Centre errors in test N5 counted a longitude cell as long as a latitude cell. All of them get smaller.
+* The wave in N7 ignored the shrinking of longitude in its offset below one cell. All ten lows were run again.
+* The read-once row of `e_chain.py` was compared with the analytic wave instead of the unrounded reading. The largest change is 0.227 to 0.231 %.
+* Only the following window of N6 was decoded and compared, not all six versions.
+* N1 also repeats the moves of tracks shorter than 73 hours.
+* The clamp on longitude and the edge of the latitude band never acted on the lows used. Both are now errors instead of silent changes.
 
 ## Four verdicts
 
@@ -113,6 +126,7 @@ python amx_data.py && gcc -O3 -march=sapphirerapids amx.c -o amx -lm && ./amx da
 for w in A B; do for n in 0 1 2 3 4; do python e_video.py $w $n; done; done > video.json && python e_video_sum.py < video.json
 gcc -O3 -march=sapphirerapids -shared -fPIC bf.c -o bf.so && python e_weak.py
 for w in A B; do for n in 0 1 2 3 4; do python e_centre.py $w $n; done; done          # prints km per hour; out/centre.txt is the summary
+python e_formula.py && python e_chain.py
 ```
 
 ## Open

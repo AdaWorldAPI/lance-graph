@@ -14,7 +14,8 @@ def weights(rho, th, cl):                             # reads the size of a wave
     g = band(rho) * cl; return np.stack([g * np.cos(2 * th), g * np.sin(2 * th)]) / (g * band(rho)).sum() * 2
 def run(ch, w):                                       # ch: 16 fields; w: up to 16 weight rows
     b = b16(np.stack(ch).reshape(16, N)); v = np.ascontiguousarray(b.T.reshape(N // 2, 2, 16).transpose(0, 2, 1)); ww = np.zeros((16, N), '<u2'); ww[:len(w)] = b16(w.reshape(len(w), N)); z = np.zeros((16, 16), '<f4')
-    assert lib.bf_pass(ww, v, N, z) == 0; return z.astype(float)
+    if lib.bf_pass(ww, v, N, z): raise RuntimeError('bf_pass failed')
+    return z.astype(float)
 NAME = ['a pressure', 'b pressure - 1013', 'c minus last hour', 'd minus vortex and slope', 'e own lane']
 rows = {n: [] for n in NAME}; same = 0; own = []; cen = []; FR = {k: [] for k in (0, .125, .25, .5, 1., 2.)}; doms = []
 def centre(f, k=1):                                   # lowest cell and parabola, in cells
@@ -43,7 +44,7 @@ for w in 'AB':
                 if i < 4: Z[n].append(z[i] - ex(F(f)[i])); L[n].append(z[4 + i] - ex(F(f)[i]))     # against the exact reading without the wave
                 else: Z[n].append(z[8]); L[n].append(z[9])
             Z.setdefault('raw', []).append([z[0], z[1], z[2], z[3], z[8]]); Z.setdefault('rawx', []).append([ex(g) for g in F(f)] + [0])
-            fx = centre(f); cen.append([np.hypot(*(centre(f16(b16(g))) - fx)) * 27.8 for g in (f, f - 1013, f - 1000)])
+            ll = lambda c: (la0 - .25 * (i0 + c[0]), .25 * (j0 + c[1])); fx = ll(centre(f)); cen.append([dist(*fx, *ll(centre(f16(b16(g))))) * 111.2 for g in (f, f - 1013, f - 1000)])
             if k % 6 == 0:
                 rad = 5.; amp = max(depth, 5) * 1.6                                                # a perfectly round vortex with a slope, no wave
                 g = lambda la1, lo1: (lambda R_, T_, c_: -amp * np.exp(-(R_ / rad) ** 2 / 2) + .5 * R_ * np.cos(T_) * (R_ < 20))(*geo(la0, i0, j0, la1, lo1))
