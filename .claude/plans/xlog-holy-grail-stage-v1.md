@@ -37,8 +37,9 @@ Read from its source at `9747a7f`; not built or run.
 | Path search from both ends | meet in the middle | D-XCPU-5B | both directions are already lent |
 | `suppose`, then `diff` | staged change and two and-nots | D-XCPU-6D | staging exists |
 | `why` | witnesses for one answer on demand | D-XHG-1 | nothing is stored for it |
+| The dependency graph: which field reads which | one relation over field positions, on resident lanes | D-XHG-9 | one rule is one edge, however many objects there are |
 
-**Not taken:** its graph of nodes addressed by strings, one node per object, its own scheduler, and re-walking parents to find dependents. Each would be a second population or a second scheduler (L1, §2). It has no magic sets and no multiplicities, so it settles nothing about either.
+**Not taken:** its carriers for that graph (string keys, `IndexMap` and `IndexSet`, one node per object), its own scheduler, and re-walking parents to find dependents. Each would be a second population or a second scheduler (L1, §2). It has no magic sets and no multiplicities, so it settles nothing about either.
 
 ## 4. Cards
 
@@ -110,9 +111,36 @@ Read from its source at `9747a7f`; not built or run.
 - **Disable run:** use presence instead of change as coverage → the cleared cell shows its old value → red.
 - **Not before release:** no production dataset gets the flag. Every reader without the variable would refuse the whole dataset.
 
+### D-XHG-9 Dependency graph at field addresses
+- **Decision:** the owner took the graph as the sixth idea, "census first" (2026-12-29, EXO-668), and set the form: resident lanes and register contract law addressing; no BTree or the like.
+- **Goal:** what does a change to this field reach (`affects`), and what does this field rest on (`why`, shape only)? Answered by the reach terminals that exist.
+- **Today:** in Nucleoid every node is a string key in an `IndexMap`, copied per object, and each question is a walk with a `seen` set (`src/graph.rs:21-83`, `:194-199`, `src/graph/reach.rs:9-29`, at `9747a7f`).
+- **Addressing.** Rows of `xlog-cpu-endgame-v1.md` §3.2, none new:
+
+| Nucleoid | Here |
+|---|---|
+| class `$Person` | its classid |
+| field `x.name` | field position under the class's basis digest (#2332) |
+| object id | row ordinal in the class's resident population, with its presence bit |
+| a class rule | a law lane where the value follows from the key, nothing stored (#2160); otherwise a behaviour registered at `0xFFFF :: 0xF###` |
+| a condition or block, keyed by its source text | the same registered behaviour word, never the text |
+| one copy per object | no copy: one rule over the population's presence plane |
+| `dependencies`, `dependents` | the two directions of one pair plane over field positions |
+| `seen` set, pending list | presence planes |
+
+- **Never here:** `BTreeMap`, `BTreeSet`, `HashMap`, `HashSet`, `IndexMap`, `IndexSet`, a sorted list searched by key, a string after intake, a node per object, a second registry, a queue or an order of execution. This holds for tests and oracles too (L10).
+- **Census (done, reported on EXO-668):** 65.1 % (363 of 558) and 56.1 % (536 of 956) of Nucleoid's own class programs never change a class's fields after its first object. In all 587 that add one, the field is spelled in the program text. These are specification and training programs, not production ones.
+- **Steps:** (1) Intake: a class's fields come from every statement that names one, not from its declaration. Each name is resolved once to a position. (2) A field in a later statement takes the next free position; no earlier position moves, and the basis digest changes. A removed key keeps its position; whether an object has it is presence. (3) Three relations over field positions, each a pair (field read, field that reads it): ordinary reads, fixed-anchor reads (the only ones Nucleoid lets close a cycle), and membership reads. (4) `affects` is `SetExpr::reach` from the field, `why` is `reach_back`. Both include the field asked about, so take its bit out unless a cycle leads back to it.
+- **Where:** a test-only lab. It does not edit `cube.rs` or `cube/body.rs`.
+- **Oracle:** recorded answers of Nucleoid, committed with their programs and its commit. No new dependency.
+- **Gate:** for every fixture and every field both sets equal Nucleoid's, and some are not empty; the fixtures include a chain of three, a diamond, an anchor cycle, and a field that arrives late. The relations have the same rows with 1 and with 1,000 objects. A condition that belongs to no class is bound to a registered behaviour or refused by name, never dropped. The report counts programs, fields and questions.
+- **Disable runs:** swap the directions; key a relation per object; merge anchor reads into ordinary ones; treat a membership read as a value read. Each turns a test red.
+- **Stop if:** two spellings of one condition can only be matched by their text, or it needs a second registry.
+- **Built by:** the session that posted EXO-668. It serves D-XHG-6 and D-XCPU-6A, and nothing waits for it.
+
 ## 5. Order
 
-`0 → 1` and `2a → 2`. These two chains, `4`, `5`, `6` and `8` are independent of each other. `7` needs 0, 1, 6 and EXO-584. `3` waits for a caller.
+`0 → 1` and `2a → 2`. These two chains, `4`, `5`, `6`, `8` and `9` are independent of each other. `7` needs 0, 1, 6 and EXO-584. `3` waits for a caller.
 
 ## 6. Signs that an agent has strayed
 

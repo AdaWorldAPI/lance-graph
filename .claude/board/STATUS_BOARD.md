@@ -62,6 +62,7 @@ Plans: `.claude/plans/xlog-cpu-endgame-v1.md` (rules, order), `xlog-cpu-endgame-
 | D-XCPU-14A..14C | Convergence: Ascent, Crepe, egglog, DialEgg | Queued |
 | D-XHG-0..8 | Answer contract, why, evidence, weighted mode, registered rules, lent relation, reached heads, first whole loop, coverage-write probe | Queued |
 | D-XHG-2a | Every source an answer rests on, in `xlog-cube` | In progress |
+| D-XHG-9 | Nucleoid's dependency graph at field addresses, on resident lanes (EXO-668) | Queued; census done |
 
 ## D-DT64-XB: cross-basis reads, branch lenses and relation paths (2026-12-15)
 
