@@ -179,9 +179,10 @@ impl Hour<'_> {
         }))
     }
 
-    /// The latest revision Gold holds of each minute; revision 0 is none.
+    /// The latest revision Gold holds of each minute; revision 0 is none. Two
+    /// counts for one revision are refused, in whatever order the rows come.
     pub fn held(&self) -> Result<[(i64, Count); MINUTES], Refusal> {
-        let mut held = [(0, Count::default()); MINUTES];
+        let mut rows = Vec::with_capacity(self.gold.len());
         for (row, v) in self.gold.iter().enumerate() {
             if text(v, row, "lg_origin")? != ORIGIN || text(v, row, "lg_schema_rev")? != GOLD_REV {
                 return Err(Refusal::NotGold { row });
@@ -199,13 +200,16 @@ impl Hour<'_> {
                 signins: int(v, row, "signins")?,
                 failures: int(v, row, "failures")?,
             };
+            rows.push((minute, revision, count));
+        }
+        rows.sort_unstable_by_key(|&(minute, revision, _)| (minute, revision));
+        let mut held = [(0, Count::default()); MINUTES];
+        for (minute, revision, count) in rows {
             let (latest, known) = held[minute];
             if revision == latest && count != known {
                 return Err(Refusal::Conflict { minute, revision });
             }
-            if revision > latest {
-                held[minute] = (revision, count);
-            }
+            held[minute] = (revision, count);
         }
         Ok(held)
     }

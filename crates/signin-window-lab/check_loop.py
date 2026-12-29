@@ -158,8 +158,11 @@ try:
 
     # 5. what must not pass
     before = kept()
-    deliver([signin(2000, START - 48 * HOUR, 0)], stored=0); time.sleep(3)
-    check("a row older than ZO_INGEST_ALLOWED_UPTO is missing from Silver, and Bronze shows it", kept() == before and count("m365_bronze", T0, now()) == delivered, "no error anywhere else")
+    # `deliver` returns after OpenObserve answered Bronze, Silver and rejects: all three acknowledge, and the Datadog source
+    # answers its sender only then. The next record takes the same way and is the one row that may arrive.
+    deliver([signin(2000, START - 48 * HOUR, 0)], stored=0)
+    deliver([envelope("entra_audit", {"id": "au-2", "activityDateTime": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime((START - 2 * HOUR) // 10**6)), "activityDisplayName": "Update user"})])
+    check("a row older than ZO_INGEST_ALLOWED_UPTO is missing from Silver, and Bronze shows it", kept() == (before[0] + 1, before[1]) and count("m365_bronze", T0, now()) == delivered, "no error anywhere else")
     call("POST", f"{T}/m365_silver/_json", [read("signin_gold", "_timestamp, revision", 97)[5]]); until("the stray row stored", lambda: count("m365_silver") == 301 + 50 + 13 + 1)
     code, rows, err = run_hour()
     check("Gold in the Silver stream refuses the hour, and nothing is written", code != 0 and not rows and "Origin" in err and count("signin_gold") == 62, err)
