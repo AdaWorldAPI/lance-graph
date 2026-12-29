@@ -344,18 +344,13 @@ impl Plan<'_> {
     }
 }
 
-/// Registration coverage of a graph too large for one tile: per op type, how
-/// many nodes have a registered signature with WHEN TRUE, a registered
-/// signature with WHEN not TRUE, or no registration. Facts and constants are
-/// looked up by value name, as [`OnnxGraph::build`] does; the constants
-/// include the values [`crate::fold::fold`] computes, so a guard over a
-/// folded shape (a `Reshape` target) reads it. A folded node counts as WHEN
-/// TRUE.
-pub fn coverage(
-    src: &SourceInventory,
-    facts: &HashMap<String, crate::registry::Fact>,
-    registry: &Registry,
-) -> std::collections::BTreeMap<String, [usize; 3]> {
+/// The value each input of each node has before execution, by position: the
+/// second input of node 7 is at `[7][1]`. Known are initializers with data,
+/// `Constant` outputs, and what [`crate::fold::fold`] computed.
+pub fn constant_inputs<'a>(
+    src: &'a SourceInventory,
+    fold: &'a crate::fold::Folded,
+) -> Vec<Vec<Option<&'a Value>>> {
     let mut consts: HashMap<&str, &Value> = src
         .initializers
         .iter()
@@ -372,24 +367,35 @@ pub fn coverage(
             consts.insert(o.as_str(), v);
         }
     }
-    let facts = &crate::fold::with_initializer_facts(src, facts);
-    let fold = crate::fold::fold(src, facts, registry);
     for (k, v) in &fold.values {
         consts.insert(k.as_str(), v);
     }
+    let of = |i: &String| consts.get(i.as_str()).copied();
+    let nodes = src.nodes.iter();
+    nodes.map(|n| n.inputs.iter().map(of).collect()).collect()
+}
+
+/// Registration coverage of a graph too large for one tile: per op type, how
+/// many nodes have a registered signature with WHEN TRUE, a registered
+/// signature with WHEN not TRUE, or no registration. Facts and constants are
+/// looked up by value name, as [`OnnxGraph::build`] does; the constants
+/// include the values [`crate::fold::fold`] computes, so a guard over a
+/// folded shape (a `Reshape` target) reads it. A folded node counts as WHEN
+/// TRUE.
+pub fn coverage(
+    src: &SourceInventory,
+    facts: &HashMap<String, crate::registry::Fact>,
+    registry: &Registry,
+) -> std::collections::BTreeMap<String, [usize; 3]> {
+    let facts = &crate::fold::with_initializer_facts(src, facts);
+    let fold = crate::fold::fold(src, facts, registry);
+    let constants = constant_inputs(src, &fold);
     let mut out = std::collections::BTreeMap::new();
-    for node in &src.nodes {
+    for (node, consts) in src.nodes.iter().zip(constants) {
         let args: Vec<_> = node.inputs.iter().map(|i| facts.get(i)).collect();
         let k = match registry.lookup(node, &args) {
             None => 2,
-            Some(reg) => {
-                let consts = node
-                    .inputs
-                    .iter()
-                    .map(|i| consts.get(i.as_str()).copied())
-                    .collect();
-                usize::from((reg.when)(&NodeView { node, args, consts }) != K3::True)
-            }
+            Some(reg) => usize::from((reg.when)(&NodeView { node, args, consts }) != K3::True),
         };
         let key = if node.default_domain() {
             node.op_type.clone()
