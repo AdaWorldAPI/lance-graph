@@ -171,7 +171,7 @@ fn rmsnorm_slice_through_the_graph_against_ort() {
             cid("Cast_1"),
             cid("Mul_1")
         ],
-        [3, 80, 12, 5, 10, 8, 7, 3, 7]
+        [3, 80, 393, 5, 10, 8, 7, 3, 7]
     );
     let bounded: Vec<&str> = p
         .steps

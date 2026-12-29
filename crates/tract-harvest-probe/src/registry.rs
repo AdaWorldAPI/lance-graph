@@ -3636,6 +3636,11 @@ pub const RETIRED: &[(usize, &str)] = &[
     (11, "Pow"),
     // Rounded at every f32 step; the exact-product field replaces it.
     (30, "MatMul"),
+    // Whole rows of a matrix only.
+    (52, "Gather"),
+    // One axis, and that one kept.
+    (12, "ReduceMean"),
+    (62, "ReduceMean"),
 ];
 
 /// The lab registry: every op the fixtures use, nothing else. The first
@@ -3645,7 +3650,7 @@ pub fn registry() -> Registry {
     drafts.extend(crate::generated::drafts());
     drafts.extend(later_drafts());
     drafts.extend(crate::cheap_ops::drafts());
-    let mut r = Registry::build(ONNX_LENS, 19, drafts);
+    let mut r = Registry::build(ONNX_LENS, 20, drafts);
     for &(ordinal, op) in RETIRED {
         assert_eq!(r.regs[ordinal].op_type, op, "field {ordinal}");
         r.expose(ordinal, false);
@@ -3661,7 +3666,7 @@ pub fn hand_written() -> Registry {
     let mut drafts = first_drafts();
     drafts.extend(later_drafts());
     drafts.extend(crate::cheap_ops::drafts());
-    let mut r = Registry::build(ONNX_LENS, 19, drafts);
+    let mut r = Registry::build(ONNX_LENS, 20, drafts);
     for &(ordinal, _) in RETIRED {
         r.expose(ordinal, false);
     }

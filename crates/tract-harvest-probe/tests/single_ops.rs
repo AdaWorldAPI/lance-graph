@@ -10,7 +10,7 @@ use tract_harvest_probe::registry::{registry, Numeric, Refusal};
 use tract_harvest_probe::source::SourceInventory;
 use tract_harvest_probe::value::Value;
 
-/// The first field of registry version 12 (version 13 only appends fields).
+/// The first field of registry version 12 (later versions only append fields).
 const FIRST: u16 = 82;
 
 fn manifest() -> Vec<Json> {
@@ -189,7 +189,7 @@ fn every_operator_matches_onnx_runtime() {
             }
         }
     }
-    // Every field of versions 12 and 13 took part.
+    // Every field since version 12 took part.
     let fields = FIRST..registry().regs.len() as u16;
     let unseen: Vec<_> = fields.filter(|f| !seen[usize::from(*f)]).collect();
     for f in unseen {
@@ -213,7 +213,8 @@ fn what_is_not_covered_is_refused() {
     // Plus one: MatMulInteger with a vector.
     // Minus nine that opset 19 and newer now cover, plus seven it does not.
     // Plus two: QLinearMatMul with parameters of another shape.
-    assert_eq!(cases.len(), 91);
+    // Plus three: Gather outside the axis (twice) and a mean of no elements.
+    assert_eq!(cases.len(), 94);
     for case in cases {
         let name = case["name"].as_str().unwrap();
         match run(&model(case), &case["inputs"]) {

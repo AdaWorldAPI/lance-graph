@@ -497,6 +497,43 @@ fn do_reduce_f32(a: &[&Value], n: &SourceNode) -> Out {
     ))])
 }
 
+/// FALSE for constant axes, as an attribute or an input, that lie outside a
+/// known rank. Where either is unknown, [`reduce_axes`] checks them at run time.
+fn guard_axes(v: &NodeView) -> K3 {
+    let Some(rank) = arg_shape(v, 0).map(|s| s.len()) else {
+        return K3::True;
+    };
+    let axes = match v.node.attr("axes") {
+        Some(Attr::Ints(a)) => Some(a.clone()),
+        _ => v.consts.get(1).copied().flatten().and_then(Value::i64s),
+    };
+    if axes.is_some_and(|a| a.iter().any(|&a| norm_axis(a, rank).is_none())) {
+        K3::False
+    } else {
+        K3::True
+    }
+}
+
+/// `ReduceMean` over any axes, kept or dropped: the f64 sum of the mean over
+/// one row, so a row fold of the node gives the same bits. Over no axes the
+/// input is returned as it is: a sum would lose the sign of `-0.0`.
+fn do_reduce_mean_f32(a: &[&Value], n: &SourceNode) -> Out {
+    let x = f32_arg(a, 0, n)?.as_standard_layout();
+    let axes: Vec<i64> = reduce_axes(a, n, x.ndim())?
+        .into_iter()
+        .map(|d| d as i64)
+        .collect();
+    if axes.is_empty() {
+        return Ok(vec![Value::F32(x.into_owned())]);
+    }
+    let flat = x
+        .as_slice()
+        .ok_or_else(|| runtime(n, "input is not contiguous"))?;
+    let keep = int_attr(n, "keepdims", 1) != 0;
+    let m = nn::reduce_mean_f32(flat, x.shape(), &axes, keep)?;
+    Ok(vec![Value::F32(nn::to_array(m))])
+}
+
 fn do_reduce_extreme_i64(a: &[&Value], n: &SourceNode) -> Out {
     let (f, start): (fn(i64, i64) -> i64, i64) = match n.op_type.as_str() {
         "ReduceMax" => (i64::max, i64::MIN),
@@ -605,6 +642,41 @@ fn do_hardmax(a: &[&Value], n: &SourceNode) -> Out {
     Ok(vec![Value::F32(fits(n, y)?)])
 }
 
+/// The `axis` attribute (absent: `default`) lies inside a known rank.
+fn guard_axis_attr(v: &NodeView, default: i64) -> K3 {
+    match arg_shape(v, 0) {
+        Some(s) if norm_axis(int_attr(v.node, "axis", default), s.len()).is_some() => K3::True,
+        Some(_) => K3::False,
+        None => K3::Unknown,
+    }
+}
+
+fn guard_softmax_axis(v: &NodeView) -> K3 {
+    guard_axis_attr(v, -1)
+}
+
+/// `Softmax` over any axis: `softmax_axis_f32` on rows, the axis moved last
+/// and back.
+fn do_softmax(a: &[&Value], n: &SourceNode) -> Out {
+    let x = f32_arg(a, 0, n)?;
+    let d = axis(n, int_attr(n, "axis", -1), x.ndim())?;
+    let last = x.ndim() - 1;
+    let mut x = x.view();
+    x.swap_axes(d, last);
+    let len = x.shape()[last];
+    let rows = x.len() / len.max(1);
+    let flat = x
+        .to_shape((rows, len))
+        .map_err(|e| runtime(n, e.to_string()))?;
+    let mut y = ndarray::Array2::<f32>::zeros((rows, len));
+    lance_graph_onnx::bounded::softmax_axis_f32(flat.view(), y.view_mut(), Axis(1));
+    let mut y = y
+        .into_shape_with_order(x.raw_dim())
+        .map_err(|e| runtime(n, e.to_string()))?;
+    y.swap_axes(d, last);
+    Ok(vec![Value::F32(y.as_standard_layout().into_owned())])
+}
+
 fn do_log_softmax(a: &[&Value], n: &SourceNode) -> Out {
     let x = f32_arg(a, 0, n)?;
     let d = axis(n, int_attr(n, "axis", -1), x.ndim())?;
@@ -612,6 +684,69 @@ fn do_log_softmax(a: &[&Value], n: &SourceNode) -> Out {
     for (x, y) in x.lanes(Axis(d)).into_iter().zip(y.lanes_mut(Axis(d))) {
         lance_graph_onnx::bounded::log_softmax_f32(x, y);
     }
+    Ok(vec![Value::F32(y)])
+}
+
+// ── gather ──────────────────────────────────────────────────────────────────
+
+/// `Gather` over f32: the axis inside the rank and integer indices. Constant
+/// indices are checked here against a known dimension, others when it runs.
+fn guard_gather_f32(v: &NodeView) -> K3 {
+    let k = guard_axis_attr(v, 0);
+    if k != K3::True {
+        return k;
+    }
+    match arg_dtype(v, 1) {
+        Some(DType::I64 | DType::I32) => {}
+        Some(_) => return K3::False,
+        None => return K3::Unknown,
+    }
+    let shape = arg_shape(v, 0).expect("checked above");
+    let d = norm_axis(int_attr(v.node, "axis", 0), shape.len()).expect("checked above");
+    match (
+        &shape[d],
+        v.consts.get(1).copied().flatten().and_then(Value::i64s),
+    ) {
+        (Dim::Known(len), Some(ix)) if ix.iter().any(|&i| norm_axis(i, *len).is_none()) => {
+            K3::False
+        }
+        _ => K3::True,
+    }
+}
+
+/// `Gather` over f32 along any axis: whole rows of a matrix through
+/// `gather_rows_f32`, anything else by `select`; then the shape of the indices
+/// in place of the axis. An index outside `[-len, len)` is refused.
+fn do_gather_f32(a: &[&Value], n: &SourceNode) -> Out {
+    let x = f32_arg(a, 0, n)?;
+    let at = arg(a, 1, n)?;
+    let ids = at
+        .i64s()
+        .ok_or_else(|| runtime(n, "indices are not integers"))?;
+    let d = axis(n, int_attr(n, "axis", 0), x.ndim())?;
+    let mut shape = x.shape()[..d].to_vec();
+    shape.extend(at.shape());
+    shape.extend(&x.shape()[d + 1..]);
+    let y = if let (0, Ok(rows)) = (d, x.view().into_dimensionality::<ndarray::Ix2>()) {
+        let mut y = ndarray::Array2::<f32>::zeros((ids.len(), rows.ncols()));
+        lance_graph_onnx::gather_rows_f32(rows, &ids, y.view_mut())
+            .map_err(|e| runtime(n, format!("{e:?}")))?;
+        y.into_dyn()
+    } else {
+        let len = x.shape()[d];
+        let ids: Vec<usize> = ids
+            .iter()
+            .map(|&i| {
+                norm_axis(i, len)
+                    .ok_or_else(|| runtime(n, format!("index {i} outside [-{len}, {len})")))
+            })
+            .collect::<Result<_, _>>()?;
+        x.select(Axis(d), &ids)
+    };
+    let y = y
+        .to_shape(IxDyn(&shape))
+        .map_err(|e| runtime(n, e.to_string()))?
+        .into_owned();
     Ok(vec![Value::F32(y)])
 }
 
@@ -4665,5 +4800,99 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
         REC_NUMERIC,
     );
 
+    // ── version 20: any axis ─────────────────────────────────────────────────────
+
+    // Replaces the field for whole rows of a matrix.
+    add(
+        "simd::gather_rows_f32 on a matrix, else ndarray select along axis",
+        "Gather",
+        0,
+        &[F32],
+        AXIS,
+        OPSETS,
+        g!(guard_gather_f32),
+        do_gather_f32,
+        Exact,
+    );
+    // Replaces the two fields for one axis that is kept.
+    add(
+        "nn::reduce_mean_f32, any axes, keepdims 0 or 1",
+        "ReduceMean",
+        0,
+        &[F32],
+        REDUCE,
+        OPSETS,
+        g!(guard_axes),
+        do_reduce_mean_f32,
+        Bounded("f64 sum in input order, one narrowing"),
+    );
+    // Beside the field for `axis = -1`, which is looked up first.
+    add(
+        "simd::softmax_axis_f32, the axis moved last",
+        "Softmax",
+        0,
+        &[F32],
+        AXIS,
+        OPSETS,
+        g!(guard_softmax_axis),
+        do_softmax,
+        Bounded("exp and a sum per row, measured against ONNX Runtime"),
+    );
+
     all
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mean(axes: &[i64]) -> SourceNode {
+        SourceNode {
+            name: "m".into(),
+            op_type: "ReduceMean".into(),
+            domain: String::new(),
+            inputs: vec!["x".into()],
+            outputs: vec!["y".into()],
+            attributes: vec!["axes".into(), "noop_with_empty_axes".into()],
+            attrs: vec![
+                ("axes".into(), Attr::Ints(axes.to_vec())),
+                ("noop_with_empty_axes".into(), Attr::Int(1)),
+            ],
+        }
+    }
+
+    #[test]
+    fn a_mean_over_no_axes_is_the_input() {
+        let x = Value::F32(ndarray::arr1(&[-0.0, 1.0]).into_dyn());
+        let bits = |v: &Value| -> Vec<u32> {
+            let Value::F32(v) = v else { panic!("not f32") };
+            v.iter().map(|v| v.to_bits()).collect()
+        };
+        let y = do_reduce_mean_f32(&[&x], &mean(&[])).unwrap();
+        assert_eq!(bits(&y[0]), bits(&x));
+    }
+
+    /// Without a static shape the field stays bound, and a bad axis is refused
+    /// when the tensor is there. With one, it is refused by the guard.
+    #[test]
+    fn a_mean_of_unknown_rank_is_checked_at_run_time() {
+        let guard = |shape: Option<Vec<Dim>>, axes: &[i64]| {
+            let dtype = Some(DType::F32);
+            guard_axes(&NodeView {
+                node: &mean(axes),
+                args: vec![Some(&Fact { dtype, shape })],
+                consts: vec![None],
+            })
+        };
+        let two = Some(vec![Dim::Known(2), Dim::Known(3)]);
+        assert_eq!(guard(None, &[2]), K3::True);
+        assert_eq!(guard(two.clone(), &[1]), K3::True);
+        assert_eq!(guard(two, &[2]), K3::False);
+        let x = Value::F32(ndarray::ArrayD::zeros(vec![2, 3]));
+        assert!(do_reduce_mean_f32(&[&x], &mean(&[2])).is_err());
+        assert_eq!(
+            do_reduce_mean_f32(&[&x], &mean(&[1])).unwrap()[0].shape(),
+            [2, 1]
+        );
+    }
 }

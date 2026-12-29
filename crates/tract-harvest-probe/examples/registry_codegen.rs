@@ -17,7 +17,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use tract_harvest_probe::registry::{hand_written, AttrRule, Numeric};
-use tract_harvest_probe::{dr3, fold, source::SourceInventory, tract_index, triage};
+use tract_harvest_probe::{dr3, fold, plan, source::SourceInventory, tract_index, triage};
 use tract_onnx::prelude::*;
 
 #[path = "support/sources.rs"]
@@ -90,7 +90,7 @@ fn main() {
     let facts = fold::with_initializer_facts(&src, &fs.merged());
     let reg = hand_written();
     let folded = fold::fold(&src, &facts, &reg);
-    let constants = triage::constant_names(&src, folded.values.keys().map(String::as_str));
+    let constants = plan::constant_inputs(&src, &folded);
     let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     let (tract_files, _nd) = sources::load(crate_dir);
     let tix = tract_index::index(&tract_files);
@@ -111,6 +111,12 @@ fn main() {
                 g.op_type, g.value_dtype, g.nodes
             )
         };
+        if let triage::Gap::When { guard } = g.gap {
+            manual(&format!(
+                "a field has this signature, but {guard} refuses it"
+            ));
+            continue;
+        }
         let Some(&h) = g.hints.first() else {
             manual("no native word in data/native_words.tsv");
             continue;
