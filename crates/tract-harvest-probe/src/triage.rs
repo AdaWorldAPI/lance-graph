@@ -1,11 +1,13 @@
-//! Triage of the nodes a registry does not bind, for any ONNX graph.
+//! Triage of the nodes a registry does not bind, for any ONNX graph: no field
+//! has the node's signature, or the field's WHEN guard is not TRUE for it.
 //!
 //! For each unbound node the triage recovers, without a person reading the
 //! graph:
 //!
 //! - **the gap**: a *dtype* gap (a field with the same op type and matching
 //!   attributes exists for other dtypes), an *attribute* gap (the op type is
-//!   registered at this dtype, under other attribute rules), or a missing *op*;
+//!   registered at this dtype, under other attribute rules), a missing *op*, or
+//!   a *when* gap (a field has the signature, but its guard refuses this node);
 //! - **the value dtype**, keyed the way the registry keys the op (its fields'
 //!   `dtype_arg`), else the first non-constant argument, else the first;
 //! - **the role**: the node name with every digit run replaced by `N`, so
@@ -19,11 +21,11 @@
 //! The triage reads; it decides nothing. Hints and references are candidates
 //! for a person or a generator, never registrations.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use crate::registry::{attrs_match, signature_dtype, Dim, Fact, Registry};
+use crate::registry::{attrs_match, signature_dtype, Dim, Fact, NodeView, Registry, K3};
 use crate::source::SourceInventory;
-use crate::value::DType;
+use crate::value::{DType, Value};
 
 /// What separates an unbound node from a registration.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -34,6 +36,8 @@ pub enum Gap {
     Attr,
     /// No field has this op type.
     Op,
+    /// A field has this signature, but its WHEN guard is not TRUE here.
+    When { guard: &'static str },
 }
 
 impl Gap {
@@ -42,6 +46,7 @@ impl Gap {
             Gap::Dtype { .. } => "dtype",
             Gap::Attr => "attr",
             Gap::Op => "op",
+            Gap::When { .. } => "when",
         }
     }
 }
@@ -106,30 +111,12 @@ fn rank(f: &Fact) -> Option<usize> {
     f.shape.as_ref().map(Vec::len)
 }
 
-/// Values known before execution: initializers with data, `Constant`
-/// outputs, and the caller's extra constants (folded values).
-pub fn constant_names<'a>(
-    src: &'a SourceInventory,
-    extra: impl IntoIterator<Item = &'a str>,
-) -> HashSet<&'a str> {
-    let mut c: HashSet<&str> = src
-        .initializers
-        .iter()
-        .filter(|i| i.value.is_some())
-        .map(|i| i.name.as_str())
-        .collect();
-    for n in src.nodes.iter().filter(|n| n.op_type == "Constant") {
-        c.extend(n.outputs.iter().map(String::as_str));
-    }
-    c.extend(extra);
-    c
-}
-
-/// Triage every node `registry` does not bind.
+/// Triage every node `registry` does not bind. `constants` is
+/// [`crate::plan::constant_values`]: a guard may read them.
 pub fn triage(
     src: &SourceInventory,
     facts: &HashMap<String, Fact>,
-    constants: &HashSet<&str>,
+    constants: &HashMap<&str, &Value>,
     registry: &Registry,
     frontend_ops: &BTreeSet<String>,
     hints: &[NativeHint],
@@ -137,9 +124,24 @@ pub fn triage(
     let mut out = Vec::new();
     for (n, node) in src.nodes.iter().enumerate() {
         let args: Vec<Option<&Fact>> = node.inputs.iter().map(|i| facts.get(i)).collect();
-        if registry.lookup(node, &args).is_some() {
-            continue;
-        }
+        let refused = match registry.lookup(node, &args) {
+            None => None,
+            Some(reg) => {
+                let view = NodeView {
+                    node,
+                    args: args.clone(),
+                    consts: node
+                        .inputs
+                        .iter()
+                        .map(|i| constants.get(i.as_str()).copied())
+                        .collect(),
+                };
+                if (reg.when)(&view) == K3::True {
+                    continue;
+                }
+                Some(reg)
+            }
+        };
         let domain = if node.domain.is_empty() {
             "ai.onnx".to_string()
         } else {
@@ -154,17 +156,19 @@ pub fn triage(
             })
             .map(|(_, r)| r)
             .collect();
-        let value_dtype = match same_op.first() {
+        let value_dtype = match refused.or(same_op.first().copied()) {
             Some(r) => signature_dtype(node, &args, r.dtype_arg),
             None => node
                 .inputs
                 .iter()
                 .zip(&args)
-                .find(|(i, _)| !constants.contains(i.as_str()))
+                .find(|(i, _)| !constants.contains_key(i.as_str()))
                 .or_else(|| node.inputs.iter().zip(&args).next())
                 .and_then(|(_, f)| f.and_then(|f| f.dtype)),
         };
-        let gap = if same_op.is_empty() {
+        let gap = if let Some(reg) = refused {
+            Gap::When { guard: reg.guard }
+        } else if same_op.is_empty() {
             Gap::Op
         } else {
             let mut registered: Vec<DType> = same_op
@@ -189,7 +193,7 @@ pub fn triage(
             .map(|(i, f)| Arg {
                 dtype: f.and_then(|f| f.dtype),
                 rank: f.and_then(rank),
-                constant: constants.contains(i.as_str()),
+                constant: constants.contains_key(i.as_str()),
             })
             .collect();
         let hint_rows = hints
@@ -214,7 +218,7 @@ pub fn triage(
     out
 }
 
-/// Findings grouped by `(op type, value dtype, gap kind)`, each with its node
+/// Findings grouped by `(op type, value dtype, gap kind)`, a when gap by its guard, each with its node
 /// count and roles (role → count), largest group first.
 pub fn groups(findings: &[Finding]) -> Vec<Group> {
     let mut by: BTreeMap<(String, String, &'static str), Group> = BTreeMap::new();
@@ -224,7 +228,10 @@ pub fn groups(findings: &[Finding]) -> Vec<Group> {
             f.value_dtype
                 .map(|d| format!("{d:?}"))
                 .unwrap_or("?".into()),
-            f.gap.kind(),
+            match f.gap {
+                Gap::When { guard } => guard,
+                _ => f.gap.kind(),
+            },
         );
         let g = by.entry(key.clone()).or_insert_with(|| Group {
             op_type: key.0.clone(),
@@ -367,7 +374,8 @@ mod tests {
         .into_iter()
         .map(|(k, v)| (k.to_string(), v))
         .collect();
-        let consts: HashSet<&str> = ["shape"].into_iter().collect();
+        let six = Value::I64(ndarray::arr1(&[6]).into_dyn());
+        let consts: HashMap<&str, &Value> = [("shape", &six)].into_iter().collect();
         let tract: BTreeSet<String> = ["Where", "Reshape"].iter().map(|s| s.to_string()).collect();
         let hints = parse_hints("Scan\tf32\tndarray::ArrayBase::broadcast\tview\texact\n").unwrap();
         let reg = registry();
@@ -392,6 +400,42 @@ mod tests {
         assert_eq!(f[2].args[0].rank, Some(2));
         let g = groups(&f);
         assert_eq!(g.len(), 3);
+    }
+
+    /// A node whose field refuses it is not bound: `Gather` with an index
+    /// inside the dimension is, one with an index outside it is not, and the
+    /// constant is what tells them apart.
+    #[test]
+    fn a_refusing_guard_is_a_gap() {
+        let gather = |i| node(i, "Gather", &["x", i], vec![("axis".into(), Attr::Int(1))]);
+        let src = SourceInventory {
+            nodes: vec![gather("inside"), gather("outside")],
+            inputs: vec!["x".into()],
+            model_sha256: String::new(),
+            inlined: vec![],
+            ir_version: 8,
+            opsets: vec![],
+            initializers: vec![],
+            outputs: vec![],
+        };
+        let facts: HashMap<String, Fact> = [
+            ("x", fact(DType::F32, &[2, 3])),
+            ("inside", fact(DType::I64, &[1])),
+            ("outside", fact(DType::I64, &[1])),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v))
+        .collect();
+        let index = |i| Value::I64(ndarray::arr1(&[i]).into_dyn());
+        let (inside, outside) = (index(-3), index(3));
+        let consts = [("inside", &inside), ("outside", &outside)].into();
+        let f = triage(&src, &facts, &consts, &registry(), &BTreeSet::new(), &[]);
+        assert_eq!(f.len(), 1);
+        assert_eq!(f[0].name, "outside");
+        assert_eq!(f[0].value_dtype, Some(DType::F32));
+        let guard = "guard_gather_f32";
+        assert_eq!(f[0].gap, Gap::When { guard });
+        assert_eq!(groups(&f)[0].gap.kind(), "when");
     }
 
     #[test]

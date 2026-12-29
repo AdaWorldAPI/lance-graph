@@ -344,6 +344,28 @@ impl Plan<'_> {
     }
 }
 
+/// Every value known before execution, by name: initializers with data,
+/// `Constant` outputs, and `folded` (what [`crate::fold::fold`] computes).
+pub fn constant_values<'a>(
+    src: &'a SourceInventory,
+    folded: &'a HashMap<String, Value>,
+) -> HashMap<&'a str, &'a Value> {
+    let initializers = src
+        .initializers
+        .iter()
+        .filter_map(|i| Some((i.name.as_str(), i.value.as_ref()?)));
+    let nodes = src
+        .nodes
+        .iter()
+        .filter(|n| n.op_type == "Constant" && n.default_domain())
+        .filter_map(|n| match n.attr("value") {
+            Some(crate::source::Attr::Tensor(Some(v))) => Some((n.outputs.first()?.as_str(), v)),
+            _ => None,
+        });
+    let folded = folded.iter().map(|(k, v)| (k.as_str(), v));
+    initializers.chain(nodes).chain(folded).collect()
+}
+
 /// Registration coverage of a graph too large for one tile: per op type, how
 /// many nodes have a registered signature with WHEN TRUE, a registered
 /// signature with WHEN not TRUE, or no registration. Facts and constants are
@@ -356,27 +378,9 @@ pub fn coverage(
     facts: &HashMap<String, crate::registry::Fact>,
     registry: &Registry,
 ) -> std::collections::BTreeMap<String, [usize; 3]> {
-    let mut consts: HashMap<&str, &Value> = src
-        .initializers
-        .iter()
-        .filter_map(|i| i.value.as_ref().map(|v| (i.name.as_str(), v)))
-        .collect();
-    for n in src
-        .nodes
-        .iter()
-        .filter(|n| n.op_type == "Constant" && n.default_domain())
-    {
-        if let (Some(crate::source::Attr::Tensor(Some(v))), Some(o)) =
-            (n.attr("value"), n.outputs.first())
-        {
-            consts.insert(o.as_str(), v);
-        }
-    }
     let facts = &crate::fold::with_initializer_facts(src, facts);
     let fold = crate::fold::fold(src, facts, registry);
-    for (k, v) in &fold.values {
-        consts.insert(k.as_str(), v);
-    }
+    let consts = constant_values(src, &fold.values);
     let mut out = std::collections::BTreeMap::new();
     for node in &src.nodes {
         let args: Vec<_> = node.inputs.iter().map(|i| facts.get(i)).collect();

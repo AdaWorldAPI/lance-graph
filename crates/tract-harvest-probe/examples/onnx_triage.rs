@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use tract_harvest_probe::registry::registry;
-use tract_harvest_probe::{dr3, fold, source::SourceInventory, tract_index, triage};
+use tract_harvest_probe::{dr3, fold, plan, source::SourceInventory, tract_index, triage};
 use tract_onnx::prelude::*;
 
 #[path = "support/sources.rs"]
@@ -35,7 +35,7 @@ fn main() {
     let facts = fold::with_initializer_facts(&src, &fs.merged());
     let reg = registry();
     let folded = fold::fold(&src, &facts, &reg);
-    let constants = triage::constant_names(&src, folded.values.keys().map(String::as_str));
+    let constants = plan::constant_values(&src, &folded.values);
 
     let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     let lock = std::fs::read_to_string(crate_dir.join("Cargo.lock")).unwrap_or_default();
@@ -144,6 +144,7 @@ fn main() {
     for g in &groups {
         let gap = match &g.gap {
             triage::Gap::Dtype { registered } => format!("dtype (registered: {registered:?})"),
+            triage::Gap::When { guard } => format!("when ({guard} refuses)"),
             other => other.kind().to_string(),
         };
         let tract = match tix.get(&g.op_type) {

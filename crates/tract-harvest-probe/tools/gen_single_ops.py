@@ -772,8 +772,37 @@ def quantized_edges():
     case("DynamicQuantizeLinear", [F([3e38, -3e38])], outputs=3, tag="range too large refused", refused=True)
 
 
+def any_axis():
+    # Appended last, with its own seed, so all earlier cases stay unchanged.
+    x = np.random.default_rng(20261229).standard_normal((3, 4, 5, 2)).astype(F)
+    i1, i2 = np.array([2, 0, -1, 2], I), np.array([[1, -3], [0, 2]], I)
+    case("Gather", [x[..., 0, 0], i2], tag="rows of a matrix")
+    case("Gather", [x, i2], tag="axis 0 rank 4")
+    case("Gather", [x, i1], consts=(1,), tag="axis 1", axis=1)
+    case("Gather", [x, np.array(-2, I)], consts=(1,), tag="scalar index drops the axis", axis=2)
+    case("Gather", [x, i2.astype(J)], tag="last axis, i32", axis=-2)
+    case("Gather", [x[0, 0, :, 0], np.array(1, I)], tag="a scalar from a vector")
+    case("Gather", [x, np.zeros((0,), I)], tag="no index", axis=1)
+    for keep in (0, 1):
+        k = f"keepdims {keep}"
+        case("ReduceMean", [x], tag=f"last axis {k}", axes=[-1], keepdims=keep)
+        case("ReduceMean", [x], tag=f"axis 1 {k}", axes=[1], keepdims=keep)
+        case("ReduceMean", [x], tag=f"axes 2 3 {k}", axes=[2, 3], keepdims=keep)
+        case("ReduceMean", [x], tag=f"axes 0 -2 {k}", axes=[0, -2], keepdims=keep)
+        case("ReduceMean", [x], tag=f"all {k}", keepdims=keep)
+        case("ReduceMean", [x, np.array([1, 3], I)], 18, consts=(1,), tag=f"axes input {k}", keepdims=keep)
+        case("ReduceMean", [x, np.array([], I)], 18, consts=(1,), tag=f"noop {k}", keepdims=keep, noop_with_empty_axes=1)
+    for ax in (0, 1, 2, 3):
+        case("Softmax", [x * 8], tag=f"axis {ax}", axis=ax)
+    case("Softmax", [x * 8], tag="axis -3", axis=-3)
+    no = lambda *a, **k: case(*a, refused=True, **k)
+    no("Gather", [x, np.array([4], I)], consts=(1,), tag="constant index outside", axis=1)
+    no("Gather", [x, np.array([4], I)], tag="index outside", axis=1)
+    no("ReduceMean", [x[:, :0]], tag="mean of nothing", axes=[1])
+
+
 if __name__ == "__main__":
-    for part in (unary, several, reductions, shapes, refusals, carriers, normalizations, quantized, shapes_search, review_fixes, signal, attention, recurrent, recurrent_optional, packed_heads, quantized_edges):
+    for part in (unary, several, reductions, shapes, refusals, carriers, normalizations, quantized, shapes_search, review_fixes, signal, attention, recurrent, recurrent_optional, packed_heads, quantized_edges, any_axis):
         part()
     with open("fixtures/ops/single.json", "w") as f:
         json.dump({"ort": ort.__version__, "onnx": onnx.__version__, "cases": CASES}, f, separators=(",", ":"))

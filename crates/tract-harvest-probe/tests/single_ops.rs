@@ -10,7 +10,7 @@ use tract_harvest_probe::registry::{registry, Numeric, Refusal};
 use tract_harvest_probe::source::SourceInventory;
 use tract_harvest_probe::value::Value;
 
-/// The first field of registry version 12 (version 13 only appends fields).
+/// The first field of registry version 12 (later versions only append fields).
 const FIRST: u16 = 82;
 
 fn manifest() -> Vec<Json> {
@@ -189,7 +189,7 @@ fn every_operator_matches_onnx_runtime() {
             }
         }
     }
-    // Every field of versions 12 and 13 took part.
+    // Every field since version 12 took part.
     let fields = FIRST..registry().regs.len() as u16;
     let unseen: Vec<_> = fields.filter(|f| !seen[usize::from(*f)]).collect();
     for f in unseen {
@@ -210,7 +210,8 @@ fn what_is_not_covered_is_refused() {
     // was removed or relaxed (sequence_lens, layout, dtype etc. all remain).
     // Plus one: packed Attention whose KV heads do not divide the query heads.
     // Plus two: DynamicQuantizeLinear ranges whose scale is 0 or infinite in f32.
-    assert_eq!(cases.len(), 90);
+    // Plus three: Gather outside the axis (twice) and a mean of no elements.
+    assert_eq!(cases.len(), 93);
     for case in cases {
         let name = case["name"].as_str().unwrap();
         match run(&model(case), &case["inputs"]) {
