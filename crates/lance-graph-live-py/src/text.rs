@@ -21,6 +21,12 @@ struct Cells<'py> {
 }
 
 impl<'py> Cells<'py> {
+    /// A `datetime.date` or `datetime.datetime`, as psycopg gives them.
+    fn moment(&self, class: &str, text: &str) -> PyResult<Bound<'py, PyAny>> {
+        let class = self.py.import("datetime")?.getattr(class)?;
+        class.call_method1("fromisoformat", (text,))
+    }
+
     fn value(&self, text: Option<&str>) -> PyResult<Bound<'py, PyAny>> {
         let Some(text) = text else {
             return Ok(self.py.None().into_bound(self.py));
@@ -31,6 +37,8 @@ impl<'py> Cells<'py> {
                 let n: i64 = text.parse()?;
                 n.into_pyobject(self.py)?.into_any()
             }
+            "date" => self.moment("date", text)?,
+            ty if ty.starts_with("timestamp") => self.moment("datetime", text)?,
             _ => text.into_pyobject(self.py)?.into_any(),
         })
     }

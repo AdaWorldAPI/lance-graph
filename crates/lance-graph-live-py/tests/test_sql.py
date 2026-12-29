@@ -5,6 +5,7 @@ names, types and rows. It may refuse what PostgreSQL answers, never the other
 way round. LIVE_CASES and LIVE_SEED change the run.
 """
 
+import datetime
 import os
 import random
 from collections import Counter
@@ -156,6 +157,7 @@ def pg(tables):
 
 
 TYPES = {"int4": "integer", "int8": "bigint", "bool": "boolean", "int2": "smallint"}
+TYPES["timestamp"] = "timestamp without time zone"
 
 
 def same(text, got, theirs):
@@ -255,6 +257,23 @@ def test_every_key_word_as_a_name(pg):
                     wrong.append(text)
         pg.cur.execute("DROP TABLE k")
     assert not wrong, f"{len(wrong)}: {wrong[:40]}"
+
+
+def test_days_are_python_dates(pg):
+    columns = [("id", "integer"), ("d", "date"), ("seen", "timestamp")]
+    rows = [
+        [1, "2024-02-29", "2024-02-29 00:00:00"],
+        [2, "9999-12-31", "2037-12-31 23:59:59"],
+        [3, None, None],
+    ]
+    t = Table("days", 0x2B0A0142, columns, key="id")
+    t.append(rows)
+    pg.make("days", columns, rows)
+    for text in ("SELECT * FROM days", "SELECT seen, d FROM days WHERE id > 1"):
+        same(text, ours(t, text), pg.ask(text))
+    assert t.sql("SELECT d, seen FROM days WHERE id = 1")[1] == [
+        (datetime.date(2024, 2, 29), datetime.datetime(2024, 2, 29))
+    ]
 
 
 def test_a_parameter_is_its_literal(tables):
