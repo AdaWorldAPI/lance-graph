@@ -158,6 +158,18 @@ fn late_rows_and_deletes_are_counted_at_the_next_call() {
     let mut ev = events(200);
     let mut t = table(&ev);
     let before = t.group_slots("usr").expect("text");
+    // One buffer for every count, and a count between the changes, so that
+    // anything kept from the call before would show.
+    let mut out = vec![-1; before];
+    let mut check = |t: &Table, ev: &[Event]| {
+        out.resize(t.group_slots("usr").expect("text"), -1);
+        t.count_by("usr", &from_ips(t, &[0]), &mut out)
+            .expect("count_by");
+        assert_eq!(out, plain(t, ev, |p| i64::from(p == Some(0))));
+        out.clone()
+    };
+    let first = check(&t, &ev);
+
     let late: Vec<Event> = vec![
         (Some(USERS - 1), Some(0)),
         (Some(0), Some(0)),
@@ -166,18 +178,13 @@ fn late_rows_and_deletes_are_counted_at_the_next_call() {
     let rows = cells(ev.len(), &late);
     ev.extend(&late);
     t.append(&borrowed(&rows)).expect("append");
-    t.delete_key(1).expect("delete");
-    assert_eq!(ev[0].0, Some(0));
+    let appended = check(&t, &ev);
+    assert_eq!(appended.len(), before + 1, "one new user");
+    assert_eq!(appended.iter().sum::<i64>(), first.iter().sum::<i64>() + 3);
 
-    let list = [0];
-    let all = |ev: &[Event]| plain(&t, ev, |p| i64::from(p == Some(0)));
-    assert_eq!(counts(&t, &from_ips(&t, &list)), all(&ev[1..]));
-    assert_ne!(all(&ev[1..]), all(&ev), "the deleted row was from ip-0");
-    assert_eq!(
-        t.group_slots("usr").expect("text"),
-        before + 1,
-        "one new user"
-    );
+    t.delete_key(1).expect("delete");
+    let deleted = check(&t, &ev[1..]);
+    assert_ne!(deleted, appended, "the deleted row was from ip-0");
 }
 
 /// FAILS IF: a buffer that would lose or misplace rows, or a column without
