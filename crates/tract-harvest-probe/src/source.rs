@@ -140,6 +140,7 @@ fn inlined_digest(output: &str, value: &Value) -> String {
         Value::I8(a) => a.iter().flat_map(|v| v.to_le_bytes()).collect(),
         Value::U32(a) => a.iter().flat_map(|v| v.to_le_bytes()).collect(),
         Value::U64(a) => a.iter().flat_map(|v| v.to_le_bytes()).collect(),
+        Value::U4 { bytes, .. } => bytes.clone(),
         Value::Bool { words, .. } => words.iter().flat_map(|v| v.to_le_bytes()).collect(),
     };
     field(&data);
