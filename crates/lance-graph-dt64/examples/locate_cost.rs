@@ -1,6 +1,8 @@
 //! Cost of `MapTable::locate` (global id -> (tile ordinal, local)) as the
 //! number of listed tiles grows. `locate` reads every listed tile so that an id
 //! held by two of them is refused, so its cost is linear in the tile count.
+//! Beside it the same answers from `MapTable::places`, read by address, and what
+//! building that plane costs per id.
 //!
 //! Run: `cargo run --release -p lance-graph-dt64 --example locate_cost`
 //!
@@ -14,7 +16,9 @@ use std::time::Instant;
 use lance_graph_dt64::dr::{LocalMap, LocateRefusal, MapTable, Width};
 
 fn main() {
-    println!("tiles  ids     ns/locate  ns/locate/tile  ns/local(one tile)");
+    println!(
+        "tiles  ids     ns/locate  ns/locate/tile  ns/local(one tile)  ns/places  ns/id to build"
+    );
     for tiles in [1usize, 4, 16, 64, 256] {
         // Tile t holds the 256 globals t*256 .. t*256+255, in a scrambled local
         // order (the lookup index is sorted inside LocalMap, the locals are not).
@@ -67,10 +71,30 @@ fn main() {
             ls.push(t0.elapsed().as_nanos() as f64 / 256.0);
         }
         ls.sort_by(f64::total_cmp);
+        let places = table.places(&frame, &ids).unwrap();
+        for g in 0..=n as u64 {
+            assert_eq!(places.locate(g), table.locate(&frame, &ids, g));
+        }
+        let (mut ps, mut bs) = (Vec::new(), Vec::new());
+        for _ in 0..21 {
+            let t0 = Instant::now();
+            for g in 0..n as u64 {
+                // a scattered order, so that neighbours do not share a cache line
+                black_box(places.locate(black_box(g * 40_503 % n as u64)).unwrap());
+            }
+            ps.push(t0.elapsed().as_nanos() as f64 / n as f64);
+            let t0 = Instant::now();
+            black_box(table.places(&frame, black_box(&ids)).unwrap());
+            bs.push(t0.elapsed().as_nanos() as f64 / n as f64);
+        }
+        ps.sort_by(f64::total_cmp);
+        bs.sort_by(f64::total_cmp);
         println!(
-            "{tiles:<6} {n:<7} {per:<10.1} {:<15.1} {:.1}",
+            "{tiles:<6} {n:<7} {per:<10.1} {:<15.1} {:<19.1} {:<10.1} {:.1}",
             per / tiles as f64,
-            ls[10]
+            ls[10],
+            ps[10],
+            bs[10]
         );
     }
 }

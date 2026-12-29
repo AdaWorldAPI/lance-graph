@@ -43,7 +43,7 @@
 //! The address law takes `k` lanes as input, so it is not a `lane_law` (which
 //! is single-lane by its own text); it lives here, beside `x · n + y`.
 
-use super::{check_out, Cube, CubeRefusal, BLOCK_POSITIONS};
+use super::{check_out, Cube, CubeRefusal, Placing, BLOCK_POSITIONS};
 use lance_graph_dt64::dr::{MapTable, TileId};
 use ndarray::simd::{
     eq_u32_to_mask, eq_u32_to_mask_under, mask_scatter_or_u32, masked_group_count_u32,
@@ -232,10 +232,16 @@ impl Cube {
         }
         check_row_count(rows.len())?;
         let mut cols = vec![Vec::with_capacity(rows.len()); arity];
+        let wide = self
+            .tiled
+            .then(|| Placing::new(table, &self.frame, &self.tiles, rows.len() * arity));
         for row in rows {
             check_row(row, arity)?;
             for (c, &id) in row.iter().enumerate() {
-                cols[c].push(self.coord(table, id)?);
+                cols[c].push(match &wide {
+                    Some(p) => p.wide(id)?,
+                    None => self.coord(table, id)?,
+                });
             }
         }
         let mut st = self.stats.get();
@@ -289,10 +295,18 @@ impl Cube {
         }
         check_row_count(rows.len())?;
         let mut cols = vec![Vec::with_capacity(rows.len()); arity];
+        let axes: Vec<_> = placed
+            .iter()
+            .map(|(tiles, _)| {
+                // One tile's map is asked directly; no plane for it.
+                let ids = if tiles.len() == 1 { 0 } else { rows.len() };
+                Placing::new(table, &self.frame, tiles, ids)
+            })
+            .collect();
         for row in rows {
             check_row(row, arity)?;
             for (c, &id) in row.iter().enumerate() {
-                cols[c].push(self.coord_on(table, &placed[c].0, id)?);
+                cols[c].push(self.coord_on(table, &axes[c], id)?);
             }
         }
         let mut st = self.stats.get();
@@ -306,8 +320,8 @@ impl Cube {
     }
 
     /// An id's coordinate on an axis of the cube's tiles.
-    fn coord_on(&self, table: &MapTable, tiles: &[TileId], id: u32) -> Result<u32, CubeRefusal> {
-        if let [t] = tiles {
+    fn coord_on(&self, table: &MapTable, axis: &Placing, id: u32) -> Result<u32, CubeRefusal> {
+        if let [t] = axis.tiles {
             let l = table
                 .map(&self.frame, *t)
                 .map_err(CubeRefusal::Map)?
@@ -315,10 +329,7 @@ impl Cube {
                 .map_err(CubeRefusal::Domain)?;
             return Ok(u32::from(l));
         }
-        let (ordinal, local) = table
-            .locate(&self.frame, tiles, u64::from(id))
-            .map_err(CubeRefusal::Locate)?;
-        Ok(ordinal * BLOCK_POSITIONS as u32 + u32::from(local))
+        axis.wide(id)
     }
 
     fn nary(&self, rel: NaryId) -> Result<&NaryRel, CubeRefusal> {

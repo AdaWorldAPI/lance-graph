@@ -29,6 +29,8 @@ use lance_graph_contract::morton8x8::Morton8x8;
 
 mod pair;
 pub use pair::{PairDir, PairPlane, PairRefusal};
+mod places;
+pub use places::{Places, PlacesRefusal};
 
 /// Positions per axis of a DR tile (D-DRF-1 §1): DR64 or DR256.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

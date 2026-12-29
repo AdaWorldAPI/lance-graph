@@ -54,7 +54,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use lance_graph_dt64::dr::{
     Axis, Frame, FrameRefusal, FrameStore, LocalMap, LocateRefusal, MapRead, MapRefusal, MapTable,
-    PairDir, PairPlane, TileId, TileMap, Width,
+    PairDir, PairPlane, Places, TileId, TileMap, Width,
 };
 use lance_graph_dt64::{
     relation_reach, AlgebraRef, BindStore, CoordSpace, LaneBinding, LaneRefusal, MethodRef,
@@ -724,12 +724,9 @@ impl Cube {
         tiles: &[TileId],
         relations: &[&[(u32, u32)]],
     ) -> Result<Self, CubeRefusal> {
-        let place = |id: u32| -> Result<u32, CubeRefusal> {
-            let (ordinal, local) = table
-                .locate(frame, tiles, u64::from(id))
-                .map_err(CubeRefusal::Locate)?;
-            Ok(ordinal * BLOCK_POSITIONS as u32 + u32::from(local))
-        };
+        let ids = relations.iter().map(|t| 2 * t.len()).sum();
+        let placing = Placing::new(table, frame, tiles, ids);
+        let place = |id: u32| placing.wide(id);
         let rels: Vec<Rel> = relations
             .iter()
             .map(|tuples| rel_with(tuples, &place))
@@ -2744,6 +2741,44 @@ fn rel(tuples: &[(u32, u32)], map: TileMap<'_>) -> Result<Rel, CubeRefusal> {
     })
 }
 
+/// Finds the wide coordinates of one batch of ids: by address where the batch
+/// is large enough to pay for the plane and the ids lie close together,
+/// otherwise tile by tile. Both give the same answers and refusals.
+struct Placing<'a> {
+    table: &'a MapTable,
+    frame: &'a Frame,
+    tiles: &'a [TileId],
+    places: Option<Places>,
+}
+
+impl<'a> Placing<'a> {
+    /// Fewer ids than this are placed sooner than a plane is built.
+    const WORTH: usize = 16;
+
+    fn new(table: &'a MapTable, frame: &'a Frame, tiles: &'a [TileId], ids: usize) -> Self {
+        // An unreadable tile is left to `locate`, which refuses at the first id.
+        let places = (ids >= Self::WORTH)
+            .then(|| table.places(frame, tiles).ok())
+            .flatten();
+        Self {
+            table,
+            frame,
+            tiles,
+            places,
+        }
+    }
+
+    fn wide(&self, id: u32) -> Result<u32, CubeRefusal> {
+        let id = u64::from(id);
+        let (ordinal, local) = match &self.places {
+            Some(places) => places.locate(id),
+            None => self.table.locate(self.frame, self.tiles, id),
+        }
+        .map_err(CubeRefusal::Locate)?;
+        Ok(ordinal * BLOCK_POSITIONS as u32 + u32::from(local))
+    }
+}
+
 /// Builds a relation's lanes, placing every id with `place`.
 fn rel_with(
     tuples: &[(u32, u32)],
@@ -2932,7 +2967,7 @@ mod space_packing_tests {
     use super::{
         batch_growth, generation_has_room, log_has_room, Cube, CubeRefusal, EdgeOp, SPACE_PACK,
     };
-    use lance_graph_dt64::dr::{LocalMap, MapTable, Width};
+    use lance_graph_dt64::dr::{LocalMap, LocateRefusal, MapTable, Width};
 
     const TILE: u32 = 5;
 
@@ -3077,5 +3112,41 @@ mod space_packing_tests {
         let f = t.seal();
         assert_eq!(cube.commit(&t, &f, staged), Ok(()));
         assert_eq!((cube.delta_len(0), cube.delta_len(1)), (1, 2));
+    }
+
+    /// A batch large enough for the address plane gets the coordinates and the
+    /// refusals that single ids get, and so does one whose ids lie too far apart.
+    #[test]
+    fn a_large_batch_is_placed_as_one_id_at_a_time() {
+        for step in [1u32, 3, 40_000] {
+            let id = |at: u32| 77 + (at * 167 % 600) * step;
+            let mut table = MapTable::new(1, 1);
+            let maps = (0..3u32)
+                .map(|t| {
+                    let ids: Vec<u64> = (0..200).map(|l| u64::from(id(t * 200 + l))).collect();
+                    (t, Some(LocalMap::prepare(Width::W256, &ids).unwrap()))
+                })
+                .collect();
+            table.advance(1, 1, maps);
+            let frame = table.seal();
+            assert_eq!(table.places(&frame, &[2, 0, 1]).is_ok(), step < 40_000);
+            let tuples: Vec<(u32, u32)> = (0..600).map(|i| (id(i), id(i * 7 % 600))).collect();
+            let mut cube = Cube::new_tiled(&table, &frame, &[2, 0, 1], &[&tuples]).unwrap();
+            for (i, &(a, b)) in tuples.iter().enumerate() {
+                let got = [cube.rels[0].cols[0][i], cube.rels[0].cols[1][i]];
+                let want = [a, b].map(|id| cube.coord(&table, id).unwrap());
+                assert_eq!(got, want, "step {step} row {i}");
+            }
+            let rows: Vec<&[u32]> = vec![&[1]; 20];
+            let unmapped = CubeRefusal::Locate(LocateRefusal::Unmapped);
+            assert_eq!(
+                cube.add_nary_relation(&table, 1, &rows),
+                Err(unmapped.clone())
+            );
+            assert_eq!(
+                cube.add_nary_relation_on(&table, &[&[0, 1]], &rows),
+                Err(unmapped)
+            );
+        }
     }
 }
