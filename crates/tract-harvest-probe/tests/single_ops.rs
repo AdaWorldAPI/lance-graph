@@ -212,7 +212,8 @@ fn what_is_not_covered_is_refused() {
     // Plus two: DynamicQuantizeLinear ranges whose scale is 0 or infinite in f32.
     // Plus one: MatMulInteger with a vector.
     // Minus nine that opset 19 and newer now cover, plus seven it does not.
-    assert_eq!(cases.len(), 89);
+    // Plus two: QLinearMatMul with parameters of another shape.
+    assert_eq!(cases.len(), 91);
     for case in cases {
         let name = case["name"].as_str().unwrap();
         match run(&model(case), &case["inputs"]) {

@@ -821,8 +821,34 @@ def newer_opsets():
     case_sig("DFT", [own.normal(size=(1, 6, 1)).astype(F)], 20, tag="opset 20 of a constant refused", consts=(0,), refused=True)
 
 
+def qlinear_matmul_rows_and_columns():
+    # Appended last with its own generator, so all earlier cases stay unchanged.
+    # ONNX Runtime has a kernel for a value per column of b only; the reference
+    # evaluator gives the others, but not the vector [M] for a, which the unit
+    # tests in lance-graph-onnx cover.
+    own = np.random.default_rng(20261231)
+    U8, I8 = np.uint8, np.int8
+    codes = lambda t, *s: own.integers(np.iinfo(t).min, np.iinfo(t).max + 1, s).astype(t)
+    scale = lambda by, *s: (by * own.uniform(0.6, 1.4, s)).astype(F)
+    point = lambda t, *s: own.integers(-9, 10, s).astype(I8) if t is I8 else own.integers(118, 138, s).astype(U8)
+
+    def qmm(sa, sb, a=(), b=(), y=(), t=I8, **k):
+        case("QLinearMatMul", [codes(U8, *sa), scale(0.02, *a), point(U8, *a), codes(t, *sb), scale(0.01, *b), point(t, *b), scale(0.06, *y), point(U8, *y)], 21, consts=(1, 2, 4, 5, 6, 7), **k)
+
+    qmm((5, 7), (7, 6), b=(6,), tag="b per column")
+    qmm((5, 7), (7, 6), b=(6,), t=U8, tag="b u8 per column")
+    qmm((2, 5, 7), (7, 6), b=(6,), tag="3-D by weight, b per column")
+    qmm((2, 5, 7), (2, 7, 6), b=(2, 1, 6), tag="3-D, b per batch and column")
+    qmm((5, 7), (7, 6), a=(5, 1), tag="a per row")
+    qmm((2, 5, 7), (7, 6), a=(2, 5, 1), b=(6,), tag="a per batch and row, b per column")
+    qmm((5, 7), (7, 6), y=(5, 1), tag="y per row")
+    qmm((2, 5, 7), (7, 6), b=(6,), y=(2, 1, 6), tag="y per batch and column")
+    qmm((5, 7), (7, 6), b=(7,), tag="b_scale of the wrong length refused", refused=True)
+    qmm((5, 7), (7, 6), y=(5,), tag="y_scale as a vector refused", refused=True)
+
+
 if __name__ == "__main__":
-    for part in (unary, several, reductions, shapes, refusals, carriers, normalizations, quantized, shapes_search, review_fixes, signal, attention, recurrent, recurrent_optional, packed_heads, quantized_edges, batched_matmul, newer_opsets):
+    for part in (unary, several, reductions, shapes, refusals, carriers, normalizations, quantized, shapes_search, review_fixes, signal, attention, recurrent, recurrent_optional, packed_heads, quantized_edges, batched_matmul, newer_opsets, qlinear_matmul_rows_and_columns):
         part()
     with open("fixtures/ops/single.json", "w") as f:
         json.dump({"ort": ort.__version__, "onnx": onnx.__version__, "cases": CASES}, f, separators=(",", ":"))
