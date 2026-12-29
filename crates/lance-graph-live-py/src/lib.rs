@@ -7,6 +7,7 @@
 //! t.count(q)                    # folded to the number, no rows
 //! numpy.asarray(t.lane("id"))   # the resident lane, not a copy
 //! duckdb.sql("...")             # over t.arrow(live="live")
+//! t.sql("SELECT ip, count(*) FROM signin GROUP BY ip")
 //! ```
 //!
 //! Nothing is decided here: conditions are Quack's, answers are the table's,
@@ -15,6 +16,7 @@
 mod arrow;
 mod ask;
 mod lend;
+mod text;
 
 use std::sync::{Arc, MutexGuard};
 
@@ -216,6 +218,19 @@ impl Table {
     /// `COUNT(*)`, folded to the number.
     fn count(&self, query: &Query) -> PyResult<usize> {
         self.shared.read().count_bound(&query.0).map_err(refused)
+    }
+
+    /// Ask in SQL text: `(columns, rows)`, columns as `(name, type)` and rows
+    /// as tuples, in no promised order. `$1` is `params[0]`. What is answered
+    /// means what it means in PostgreSQL; the rest is a `ValueError`.
+    #[pyo3(signature = (text, params=Vec::new()))]
+    fn sql<'py>(
+        &self,
+        py: Python<'py>,
+        text: &str,
+        params: Vec<Bound<'py, PyAny>>,
+    ) -> PyResult<text::Answer<'py>> {
+        text::ask(py, &self.shared.read(), text, &params)
     }
 
     /// Positions of the rows, ascending: an index into any lane.

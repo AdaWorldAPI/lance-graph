@@ -308,6 +308,21 @@ impl Predicate {
     pub fn or(self, other: Predicate) -> Self {
         Predicate(Node::Any(vec![self, other]))
     }
+    /// Every one of `parts`, in one flat `AND`; `None` without any.
+    pub fn all(parts: Vec<Predicate>) -> Option<Self> {
+        Self::junction(parts, Node::All)
+    }
+    /// At least one of `parts`, in one flat `OR` (SQL's `IN`); `None` without
+    /// any.
+    pub fn any(parts: Vec<Predicate>) -> Option<Self> {
+        Self::junction(parts, Node::Any)
+    }
+    fn junction(mut parts: Vec<Predicate>, of: fn(Vec<Predicate>) -> Node) -> Option<Self> {
+        match parts.len() {
+            0 | 1 => parts.pop(),
+            _ => Some(Predicate(of(parts))),
+        }
+    }
     /// `NOT self`: UNKNOWN stays UNKNOWN, so a row whose tested field is
     /// NULL is kept by neither a comparison nor its negation.
     pub fn negate(self) -> Self {

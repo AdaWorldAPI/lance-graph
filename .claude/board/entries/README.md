@@ -25,10 +25,11 @@ index row, (3) no duplicate entry id. Checks 1 and 2 are deliberately
 opposite directions; the stranding this convention prevents shows up in
 exactly one of them, never both.
 
-856 entries, 2026-08-06 .. 2026-12-29.
+857 entries, 2026-08-06 .. 2026-12-29.
 
 | date | entry id | finding | file |
 |---|---|---|---|
+| 2026-12-29 | `E-SQL-TEXT-INTO-QUACK` | SQL text over a live table becomes a Quack draft; what it answers, PostgreSQL answers the same, also for damaged texts and every key word; the rest is refused by name | [2026-12-29-sql-text-into-quack.md](2026-12-29-sql-text-into-quack.md) |
 | 2026-12-29 | `E-O2-CLOSED-WINDOW-1` | a closed hour goes from OpenObserve to lanes and back; the result cache hides late events | [2026-12-29-openobserve-closed-window-loop.md](2026-12-29-openobserve-closed-window-loop.md) |
 | 2026-12-29 | `E-ONE-BOUND-PREDICATE` | One bound predicate on a live table answers rows, counts and counts per group; a count folds straight to its number. 1,868 of 1,904 generated cases equal PostgreSQL, none differ, and only nine named features are refused. | [2026-12-29-one-bound-predicate.md](2026-12-29-one-bound-predicate.md) |
 | 2026-12-29 | `E-LIVE-LANES-FROM-PYTHON` | PostgreSQL, DuckDB, DataFusion, NumPy and PyTorch agree with a live table's bound predicate; all but PostgreSQL read its own lanes | [2026-12-29-live-lanes-from-python.md](2026-12-29-live-lanes-from-python.md) |

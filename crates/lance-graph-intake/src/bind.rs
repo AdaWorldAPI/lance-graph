@@ -28,6 +28,7 @@
 
 use lance_graph_contract::pg_row::{AbsentAs, LaneEncoding};
 use lance_graph_dt64::dr::Frame;
+use lance_graph_pg_row::sink::CellSink;
 use lance_graph_pg_row::{bound_validity, PgRowRefusal, Reader, BOUND_LIVE};
 use lance_graph_quack::bind::{
     BindError, Binder, BoundField, CodeWitness, Draft, FieldKind, Pattern, TableId, TypedQuery,
@@ -87,6 +88,19 @@ impl Table {
         Ok(positions_of(&kept))
     }
 
+    /// The rows a bound query holds for, ascending, spelled into `sink`
+    /// without keeping a selection or a position list. Returns their number.
+    /// The query must be current, as for `select_bound`.
+    pub fn write_bound(
+        &self,
+        q: &BoundQuery,
+        sink: &mut impl CellSink,
+    ) -> Result<usize, IntakeRefusal> {
+        self.run_bound(q, |reader, query, v| {
+            reader.write_rows_in(&reader.keep_bound(query, v)?, sink)
+        })
+    }
+
     /// `COUNT(*)` of the live rows a bound query's predicate holds for. The
     /// predicate is the one [`Table::positions_bound`] runs, folded to the
     /// number itself: no mask, no positions, no selection.
@@ -112,6 +126,15 @@ impl Table {
         let k = self.group_key(column, out)?;
         self.run_bound(q, |reader, query, v| {
             reader.count_groups_bound(predicate(query)?, k, v, out)
+        })
+    }
+
+    /// The value slot `code` of [`Table::count_by_bound`] counts, as SQL
+    /// prints it: slot 0 is NULL, or `''` in a column declared empty-as-absent.
+    pub fn group_key_text(&self, column: &str, code: u32) -> Option<String> {
+        self.code_key(column, code).or_else(|| {
+            let k = self.shape.iter().position(|c| c.name == column)?;
+            (code == 0 && self.empty_absent(k)).then(String::new)
         })
     }
 
@@ -230,7 +253,7 @@ impl CodeWitness for Table {
 mod tests {
     use super::*;
     use crate::ShapeConfig;
-    use lance_graph_quack::bind::table;
+    use lance_graph_quack::bind::{table, Op};
 
     fn small(name: &str) -> Table {
         small_with(name, &ShapeConfig::default())
@@ -291,6 +314,44 @@ mod tests {
         );
         assert_eq!(t.code(id, Col(1), ""), Some(0));
         assert!(t.code(id, Col(1), "zzz").is_none());
+    }
+
+    /// FAILS IF: rows written straight from a query differ from the rows of a
+    /// kept selection, or a deleted row or a stale query is written.
+    #[test]
+    fn a_bound_query_writes_its_rows_without_keeping_them() {
+        use lance_graph_pg_row::sink::CollectRows;
+        let mut t = small("t");
+        t.delete_key(1).expect("delete");
+        let q = t.bind(&table("t").where_cmp("id", Op::Lt, 3i32));
+        let q = q.expect("bind");
+        let mut sink = CollectRows::new();
+        assert_eq!(t.write_bound(&q, &mut sink).expect("write"), 1);
+        let kept = t.select_bound(&q).expect("select");
+        assert_eq!(sink.rows, t.rows_of(&kept).expect("rows").rows);
+        t.delete_key(2).expect("delete");
+        let stale = t.write_bound(&q, &mut CollectRows::new());
+        assert!(matches!(stale, Err(IntakeRefusal::Stale)));
+    }
+
+    /// FAILS IF: the group without a value is spelled other than the column's
+    /// absent value, or an unknown code or column has a text.
+    #[test]
+    fn the_absent_group_is_spelled_as_the_column_spells_it() {
+        let t = small("t");
+        assert_eq!(t.group_key_text("note", 0), None);
+        assert_eq!(t.group_key_text("note", 1).as_deref(), Some("a"));
+        assert_eq!(t.group_key_text("note", 99), None);
+        assert_eq!(t.group_key_text("nope", 0), None);
+        let mut config = ShapeConfig::default();
+        let absent = Some(AbsentAs::EmptyText);
+        let declared = crate::ColumnConfig {
+            absent,
+            ..Default::default()
+        };
+        config.columns.insert("note".to_owned(), declared);
+        let t = small_with("t", &config);
+        assert_eq!(t.group_key_text("note", 0).as_deref(), Some(""));
     }
 
     /// FAILS IF: a numeric-only query runs on a table it was not bound by,
