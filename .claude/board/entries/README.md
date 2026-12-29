@@ -25,11 +25,12 @@ index row, (3) no duplicate entry id. Checks 1 and 2 are deliberately
 opposite directions; the stranding this convention prevents shows up in
 exactly one of them, never both.
 
-850 entries, 2026-08-06 .. 2026-12-29.
+851 entries, 2026-08-06 .. 2026-12-29.
 
 | date | entry id | finding | file |
 |---|---|---|---|
 | 2026-12-29 | `indra-polyfill-p09-signed-paths` |  | [2026-12-29-indra-polyfill-p09-signed-paths.md](2026-12-29-indra-polyfill-p09-signed-paths.md) |
+| 2026-12-29 | `holograph-origin-and-licence` |  | [2026-12-29-holograph-origin-and-licence.md](2026-12-29-holograph-origin-and-licence.md) |
 | 2026-12-29 | `D-XHG-2` |  | [2026-12-29-evidence-call.md](2026-12-29-evidence-call.md) |
 | 2026-12-27 | `xlog-typed-filters` |  | [2026-12-27-xlog-typed-filters.md](2026-12-27-xlog-typed-filters.md) |
 | 2026-12-27 | `xlog-computed-and-aggregated` |  | [2026-12-27-xlog-computed-and-aggregated.md](2026-12-27-xlog-computed-and-aggregated.md) |
