@@ -45,7 +45,7 @@ One Vector process per tenant. The tenant and its organization are that process'
 | Retroactive | `scripts/pull_openobserve.py` + `vector/silver_pipeline.yaml` | Reads a closed window and prints it only when complete. |
 
 - **Sink file:** `vector/silver_files.yaml` writes Silver and rejects as JSON lines. `vector/silver_store.yaml` stores them in the tenant's OpenObserve, as `m365_silver` and `m365_rejects`.
-- **Silver in OpenObserve is stored by event time.** Rows older than `ZO_INGEST_ALLOWED_UPTO` (5 hours by default) are dropped with status 200, and Vector does not notice. Raise the setting, and check that `m365_bronze` has as many records as `m365_silver` and `m365_rejects` together.
+- **Silver in OpenObserve is stored by event time.** Rows older than `ZO_INGEST_ALLOWED_UPTO` (5 hours by default) are dropped with status 200, and Vector does not notice. Raise the setting, and compare the streams. Delivered live, `m365_bronze` has as many records as `m365_silver` and `m365_rejects` together. The live pull stores repeats, so there compare distinct `message` in Bronze with distinct `lg_event_id` in Silver plus distinct `raw` in rejects.
 - **OTLP:** the log body is the raw provider line; attributes `m365.profile`, `log.file.name`, `log.file.record_number`.
 - **Datadog Agent:** the message is the raw provider line; tags `m365_profile:<profile>` and `filename:<name>`. There is no record number, so `src_line` is null.
 - **Windows are receive time**, not event time. A full page is refused whole (`E_PULL_PAGE_FULL`). A record stored under another tenant's path is refused (`E_TENANT_FOREIGN`).
