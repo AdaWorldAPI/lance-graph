@@ -155,7 +155,18 @@ fn axis_params(
     })
 }
 
+/// `clamp(round_ties_even(q) + zp)`. NaN is the substrate's `-0` (Codec9:
+/// presence 0, magnitude 0), so it takes the code of zero, the zero point, and
+/// no code of a real value. ONNX leaves NaN open; ONNX Runtime 1.32 gives the
+/// lowest code, a real extreme.
+fn code(q: f32, zp: f32, lo: f32, hi: f32) -> i32 {
+    let q = if q.is_nan() { -0.0 } else { q };
+    (q.round_ties_even() + zp).clamp(lo, hi) as i32
+}
+
 /// Quantize `x` to u8 or i8 codes (`y = saturate(round_ties_even(x / scale) + zp)`).
+/// NaN gives the zero point, see [`code`]. An 8-bit ONNX code cannot say "missing";
+/// Codec9 can.
 /// Returns widened i32 codes, narrowed by [`codes_to_output`].
 pub fn quantize_linear(
     x: ArrayViewD<'_, f32>,
@@ -200,8 +211,7 @@ pub fn quantize_linear(
                 sidx += sc * strides[d];
             }
             let z = zp.as_ref().map_or(0.0, |z| z[sidx] as f32);
-            let q = (v / sv[sidx]).round_ties_even() + z;
-            codes.push(q.clamp(lo, hi) as i32);
+            codes.push(code(v / sv[sidx], z, lo, hi));
         }
         return ArrayD::from_shape_vec(IxDyn(x.shape()), codes)
             .map_err(|_| Refusal::EmptyReduction);
@@ -225,8 +235,7 @@ pub fn quantize_linear(
         } else {
             (i / inner.max(1)) % sc.dim.max(1)
         };
-        let q = (v / sc.scale[idx]).round_ties_even() + sc.zp[idx] as f32;
-        codes.push(q.clamp(lo, hi) as i32);
+        codes.push(code(v / sc.scale[idx], sc.zp[idx] as f32, lo, hi));
     }
     ArrayD::from_shape_vec(IxDyn(x.shape()), codes).map_err(|_| Refusal::EmptyReduction)
 }
@@ -272,6 +281,8 @@ pub fn dequantize_linear(
 /// `DynamicQuantizeLinear` (uint8): returns `(y, scale, zp)`. Range contains 0;
 /// an all-zero input has scale `1.0` and zero point `0` (verified on ORT 1.32).
 /// `scale = (rmax - rmin) / 255`, `zp = clamp(round_ties_even((0 - min_x)/scale), 0, 255)`.
+/// A range so small or so large that `scale` is 0 or infinite in f32 is refused:
+/// no code could be dequantized with it.
 pub fn dynamic_quantize_linear(x: ArrayViewD<'_, f32>) -> Result<(ArrayD<u8>, f32, u8), Refusal> {
     if x.is_empty() {
         return Err(Refusal::EmptyReduction);
@@ -293,6 +304,11 @@ pub fn dynamic_quantize_linear(x: ArrayViewD<'_, f32>) -> Result<(ArrayD<u8>, f3
         return Ok((ArrayD::from_elem(x.raw_dim(), 0u8), 1.0, 0));
     }
     let scale = (rmax - rmin) / 255.0f32;
+    if !scale.is_finite() || scale <= 0.0 {
+        return Err(Refusal::ZeroParameter(
+            "DynamicQuantizeLinear scale (input range outside f32)",
+        ));
+    }
     let izp = (0.0f32 - min_x / scale).clamp(0.0, 255.0).round_ties_even();
     let zp_u8 = izp as u8;
     let out: Vec<u8> = x
@@ -881,6 +897,48 @@ mod tests {
         let (yn, _, zn) = dynamic_quantize_linear(neg.view()).unwrap();
         assert_eq!(yn.iter().copied().collect::<Vec<_>>(), vec![0, 128]);
         assert_eq!(zn, 255);
+    }
+
+    #[test]
+    fn nan_quantizes_like_negative_zero_to_the_zero_point() {
+        let codes = |zp: Option<Vec<i32>>, s: ArrayD<f32>, block: usize, out: EightBit| {
+            let x = array![f32::NAN, -f32::NAN, 1.0, f32::INFINITY].into_dyn();
+            let y = quantize_linear(x.view(), s.view(), zp, 0, block, out).unwrap();
+            y.into_iter().collect::<Vec<_>>()
+        };
+        let one = || array![1.0f32].into_dyn();
+        // ORT 1.32 gives the lowest code, -128 or 0, for NaN.
+        assert_eq!(codes(None, one(), 0, EightBit::I8), [0, 0, 1, 127]);
+        assert_eq!(
+            codes(Some(vec![-5]), one(), 0, EightBit::I8),
+            [-5, -5, -4, 127]
+        );
+        assert_eq!(codes(Some(vec![7]), one(), 0, EightBit::U8), [7, 7, 8, 255]);
+        // Per axis and per block.
+        let four = array![1.0f32, 1.0, 1.0, 1.0].into_dyn();
+        assert_eq!(codes(None, four, 0, EightBit::I8), [0, 0, 1, 127]);
+        let two = array![1.0f32, 1.0].into_dyn();
+        assert_eq!(codes(None, two, 2, EightBit::I8), [0, 0, 1, 127]);
+    }
+
+    #[test]
+    fn dynamic_quantize_refuses_a_scale_of_zero_or_infinity() {
+        // The range underflows to scale 0, or overflows f32.
+        for x in [[1e-43f32, 0.0], [1e-45, -1e-45], [3e38, -3e38]] {
+            let x = array![x[0], x[1]].into_dyn();
+            assert!(dynamic_quantize_linear(x.view()).is_err(), "{x:?}");
+        }
+        // The neighbouring ranges still run; codes as ORT 1.32 gives them.
+        for (x, y, zp) in [
+            ([-1e-40f32, 1e-40], [0u8, 254], 127u8),
+            ([1e-38, -1e-38], [255, 0], 128),
+            ([3.4e38, 0.0], [255, 0], 0),
+        ] {
+            let x = array![x[0], x[1]].into_dyn();
+            let (got, scale, z) = dynamic_quantize_linear(x.view()).unwrap();
+            assert!(scale > 0.0 && scale.is_finite());
+            assert_eq!((got.into_iter().collect::<Vec<_>>(), z), (y.to_vec(), zp));
+        }
     }
 
     #[test]

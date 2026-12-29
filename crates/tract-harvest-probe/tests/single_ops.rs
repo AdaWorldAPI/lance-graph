@@ -209,7 +209,8 @@ fn what_is_not_covered_is_refused() {
     // output omission (["Y", "Y_h"]) is admitted per schema. No other refusal
     // was removed or relaxed (sequence_lens, layout, dtype etc. all remain).
     // Plus one: packed Attention whose KV heads do not divide the query heads.
-    assert_eq!(cases.len(), 88);
+    // Plus two: DynamicQuantizeLinear ranges whose scale is 0 or infinite in f32.
+    assert_eq!(cases.len(), 90);
     for case in cases {
         let name = case["name"].as_str().unwrap();
         match run(&model(case), &case["inputs"]) {

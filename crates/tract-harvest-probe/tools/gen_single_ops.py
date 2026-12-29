@@ -763,8 +763,17 @@ def packed_heads():
     # lance-graph-onnx cover them.
 
 
+def quantized_edges():
+    # Appended last, no RNG draws, so all earlier cases stay unchanged.
+    # No NaN case: it gives the zero point here and the lowest code in ONNX
+    # Runtime. The unit tests in lance-graph-onnx cover it.
+    # The scale of these ranges is 0 or infinite in f32.
+    case("DynamicQuantizeLinear", [F([1e-43, 0])], outputs=3, tag="range too small refused", refused=True)
+    case("DynamicQuantizeLinear", [F([3e38, -3e38])], outputs=3, tag="range too large refused", refused=True)
+
+
 if __name__ == "__main__":
-    for part in (unary, several, reductions, shapes, refusals, carriers, normalizations, quantized, shapes_search, review_fixes, signal, attention, recurrent, recurrent_optional, packed_heads):
+    for part in (unary, several, reductions, shapes, refusals, carriers, normalizations, quantized, shapes_search, review_fixes, signal, attention, recurrent, recurrent_optional, packed_heads, quantized_edges):
         part()
     with open("fixtures/ops/single.json", "w") as f:
         json.dump({"ort": ort.__version__, "onnx": onnx.__version__, "cases": CASES}, f, separators=(",", ":"))

@@ -3632,7 +3632,7 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
 
     // Step 2 quantized operators (registry version 15): appended only.
     add(
-        "quant::quantize_linear, ties-even and external scale/zp",
+        "quant::quantize_linear, ties-even and external scale/zp, NaN gives zp",
         "QuantizeLinear",
         0,
         &[F32],
