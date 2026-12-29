@@ -7,25 +7,61 @@ use ndarray::hpc::codec8::TiesEven;
 use ndarray::hpc::codec9::Codec9Runtime;
 use ndarray::hpc::fpu9::{Saturation, K9P9};
 
-/// Exact IEEE round-to-nearest-even BF16 rounding applied to `f64` via `f32`.
+/// BF16 rounding of an `f64`: one rounding, to nearest with ties to even. The
+/// step through `f32` rounds to odd, so it cannot create or hide a tie. NaN
+/// stays NaN.
 #[must_use]
 pub fn bf16_round_f64(x: f64) -> f64 {
     let f = x as f32;
-    let bits = f.to_bits();
+    if f.is_nan() {
+        // Rounding the payload could carry into the sign and give a zero.
+        return f64::NAN;
+    }
+    let mut bits = f.to_bits();
+    if f64::from(f) != x {
+        // Inexact: truncate toward zero, then set the last bit.
+        bits -= u32::from(f64::from(f).abs() > x.abs());
+        bits |= 1;
+    }
     let rounded = bits.wrapping_add(0x7fff + ((bits >> 16) & 1)) & 0xffff_0000;
     f64::from(f32::from_bits(rounded))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum StreamRefusal {
-    NonFiniteLogit { ordinal: u32 },
-    NonFiniteValue { ordinal: u32 },
-    OrdinalOutOfRange { ordinal: u32, n_rows: usize },
-    ValueLengthMismatch { expected: usize, got: usize },
+    NonFiniteLogit {
+        ordinal: u32,
+    },
+    NonFiniteValue {
+        ordinal: u32,
+    },
+    OrdinalOutOfRange {
+        ordinal: u32,
+        n_rows: usize,
+    },
+    ValueLengthMismatch {
+        expected: usize,
+        got: usize,
+    },
     EmptyParticipation,
     WithdrawalNeedsReanchor,
     OutputLengthMismatch,
     CarrierEncodeFailure,
+    /// The weighted sum left the `f64` range; the state is unchanged.
+    NumeratorOverflow,
+    /// The declared Codec9 scale is not the one the runtime encodes with.
+    CarrierScaleMismatch,
+}
+
+impl StreamRefusal {
+    /// Names the source row in a refusal from [`OnlineState::push`].
+    fn at(self, ordinal: u32) -> Self {
+        match self {
+            Self::NonFiniteLogit { .. } => Self::NonFiniteLogit { ordinal },
+            Self::NonFiniteValue { .. } => Self::NonFiniteValue { ordinal },
+            other => other,
+        }
+    }
 }
 
 /// Online softmax state over value vectors of fixed length `d = n.len()`.
@@ -84,6 +120,10 @@ impl<'a> OnlineState<'a> {
         let m_new = self.m.max(s);
         let alpha = (self.m - m_new).exp();
         let beta = (s - m_new).exp();
+        let mut sums = self.n.iter().zip(v).map(|(&n, &x)| alpha * n + beta * x);
+        if !sums.all(f64::is_finite) {
+            return Err(StreamRefusal::NumeratorOverflow);
+        }
         self.z = alpha * self.z + beta;
         for (nj, &vj) in self.n.iter_mut().zip(v.iter()) {
             *nj = alpha * *nj + beta * vj;
@@ -114,6 +154,14 @@ impl<'a> OnlineState<'a> {
         let m_new = self.m.max(other.m);
         let w_self = (self.m - m_new).exp();
         let w_other = (other.m - m_new).exp();
+        let mut sums = self
+            .n
+            .iter()
+            .zip(&*other.n)
+            .map(|(&a, &b)| w_self * a + w_other * b);
+        if !sums.all(f64::is_finite) {
+            return Err(StreamRefusal::NumeratorOverflow);
+        }
         self.z = w_self * self.z + w_other * other.z;
         for (nj, &onj) in self.n.iter_mut().zip(other.n.iter()) {
             *nj = w_self * *nj + w_other * onj;
@@ -148,8 +196,9 @@ impl<'a> OnlineState<'a> {
     /// subtraction additionally suffers catastrophic cancellation whenever
     /// the removed max mass dominates `Z`. This method refuses (without
     /// mutating `self`) when the remaining normalization mass falls below
-    /// `1e-12 * Z_old`, signaling `WithdrawalNeedsReanchor` instead of
-    /// emitting a corrupted state.
+    /// `1e-12 * Z_old`, or the largest component left in the numerator below
+    /// `1e-12` of the largest one subtracted from, signaling
+    /// `WithdrawalNeedsReanchor` instead of emitting a corrupted state.
     pub fn withdraw_at_reference(&mut self, s_j: f64, v_j: &[f64]) -> Result<(), StreamRefusal> {
         if v_j.len() != self.n.len() {
             return Err(StreamRefusal::ValueLengthMismatch {
@@ -157,12 +206,23 @@ impl<'a> OnlineState<'a> {
                 got: v_j.len(),
             });
         }
+        if v_j.iter().any(|x| !x.is_finite()) {
+            return Err(StreamRefusal::NonFiniteValue { ordinal: u32::MAX });
+        }
         if self.count <= 1 {
             return Err(StreamRefusal::WithdrawalNeedsReanchor);
         }
         let w = (s_j - self.m).exp();
         let z_new = self.z - w;
         if !z_new.is_finite() || z_new <= 1e-12 * self.z {
+            return Err(StreamRefusal::WithdrawalNeedsReanchor);
+        }
+        let (mut before, mut left) = (0.0f64, 0.0f64);
+        for (&nj, &vj) in self.n.iter().zip(v_j) {
+            before = before.max(nj.abs()).max((w * vj).abs());
+            left = left.max((nj - w * vj).abs());
+        }
+        if before > 0.0 && left <= 1e-12 * before {
             return Err(StreamRefusal::WithdrawalNeedsReanchor);
         }
         for (nj, &vj) in self.n.iter_mut().zip(v_j.iter()) {
@@ -276,6 +336,10 @@ where
             *nd += w * vd;
         }
     }
+    if n_buf.iter().any(|x| !x.is_finite()) {
+        n_buf.fill(0.0);
+        return Err(StreamRefusal::NumeratorOverflow);
+    }
     Ok((m, z, calls))
 }
 
@@ -310,6 +374,7 @@ pub fn softmax_oracle(logits: &[f64], weights_out: &mut [f64]) {
 }
 
 /// Value carrier used for admission experiments before weighted accumulation.
+/// `Codec9::scale` must equal the scale of the runtime passed beside it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ValueCarrier {
     F64Exact,
@@ -320,9 +385,10 @@ pub enum ValueCarrier {
 
 /// Fold ordinal positions with values passed through `carrier` via caller
 /// scratch `q_scratch` (length >= `v_len`) — zero heap allocations, reusable
-/// tile scratch. Logits remain f64 (computed on read). Returns number of
-/// value components that saturated to the carrier rail (e.g. magnitude 255
-/// for Codec9).
+/// tile scratch. Logits remain f64 (computed on read). Returns the number of
+/// value components at the carrier's largest magnitude (255 for Codec9, 255/128
+/// for K9P9), whether clamped or exactly there. Source values must be finite,
+/// and a value the carrier turns into an infinity is refused with its ordinal.
 #[allow(clippy::too_many_arguments)]
 pub fn fold_positions_carrier<F>(
     positions: &[u32],
@@ -338,12 +404,20 @@ pub fn fold_positions_carrier<F>(
 where
     F: FnMut(u32) -> f64,
 {
-    if q_scratch.len() < v_len || state.n.len() != v_len {
-        return Err(StreamRefusal::ValueLengthMismatch {
-            expected: v_len,
-            got: q_scratch.len(),
-        });
+    for got in [q_scratch.len().min(v_len), state.n.len()] {
+        if got != v_len {
+            return Err(StreamRefusal::ValueLengthMismatch {
+                expected: v_len,
+                got,
+            });
+        }
     }
+    if let (ValueCarrier::Codec9 { scale }, Some(rt)) = (carrier, codec9) {
+        if scale != rt.scale() {
+            return Err(StreamRefusal::CarrierScaleMismatch);
+        }
+    }
+    let k9p9_rail = K9P9::max_finite_value();
     let mut saturated = 0u64;
     for &p in positions {
         let row = p as usize;
@@ -355,21 +429,25 @@ where
             return Err(StreamRefusal::NonFiniteLogit { ordinal: p });
         }
         let v = &values[row * v_len..(row + 1) * v_len];
+        if v.iter().any(|x| !x.is_finite()) {
+            return Err(StreamRefusal::NonFiniteValue { ordinal: p });
+        }
         match carrier {
-            ValueCarrier::F64Exact => state.push(s, v)?,
+            ValueCarrier::F64Exact => state.push(s, v).map_err(|e| e.at(p))?,
             ValueCarrier::Bf16 => {
                 for (dst, &x) in q_scratch[..v_len].iter_mut().zip(v.iter()) {
                     *dst = bf16_round_f64(x);
                 }
-                state.push(s, &q_scratch[..v_len])?;
+                state.push(s, &q_scratch[..v_len]).map_err(|e| e.at(p))?;
             }
             ValueCarrier::Fpu9K9P9 => {
                 for (dst, &x) in q_scratch[..v_len].iter_mut().zip(v.iter()) {
                     *dst = K9P9::from_f64(x, Saturation::Finite).to_f64();
+                    saturated += u64::from(dst.abs() == k9p9_rail);
                 }
-                state.push(s, &q_scratch[..v_len])?;
+                state.push(s, &q_scratch[..v_len]).map_err(|e| e.at(p))?;
             }
-            ValueCarrier::Codec9 { scale: _ } => {
+            ValueCarrier::Codec9 { .. } => {
                 let Some(rt) = codec9 else {
                     return Err(StreamRefusal::CarrierEncodeFailure);
                 };
@@ -382,7 +460,7 @@ where
                     }
                     *dst = f64::from(rt.decode(lane));
                 }
-                state.push(s, &q_scratch[..v_len])?;
+                state.push(s, &q_scratch[..v_len]).map_err(|e| e.at(p))?;
             }
         }
     }
@@ -452,4 +530,174 @@ pub fn prune_top_k_l1(
     }
     let dropped_mass = (1.0 - mass_top).max(0.0);
     (l1_exact, dropped_mass)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Folds one value through `carrier`; the codec runtime has scale `rt`.
+    fn fold_one(
+        v: f64,
+        carrier: ValueCarrier,
+        rt: Option<f32>,
+    ) -> (Result<u64, StreamRefusal>, f64) {
+        let mut n = [0.0];
+        let mut st = OnlineState::new(&mut n);
+        let rt = rt.map(|s| Codec9Runtime::<TiesEven>::new(s).unwrap());
+        let mut q = [0.0];
+        let r = fold_positions_carrier(
+            &[3],
+            4,
+            &[0.0, 0.0, 0.0, v],
+            1,
+            carrier,
+            &mut q,
+            rt.as_ref(),
+            &mut st,
+            |_| 0.0,
+        );
+        (r, st.n[0])
+    }
+
+    #[test]
+    fn an_overflowing_numerator_is_refused_and_the_state_kept() {
+        let (mut a, mut b) = ([0.0; 2], [0.0; 2]);
+        let mut st = OnlineState::new(&mut a);
+        st.push(0.0, &[1.0, f64::MAX]).unwrap();
+        assert_eq!(
+            st.push(0.0, &[1.0, f64::MAX]),
+            Err(StreamRefusal::NumeratorOverflow)
+        );
+        assert_eq!((st.z, st.count, st.n[0], st.n[1]), (1.0, 1, 1.0, f64::MAX));
+        let mut other = OnlineState::new(&mut b);
+        other.push(0.0, &[1.0, f64::MAX]).unwrap();
+        assert_eq!(st.merge(&other), Err(StreamRefusal::NumeratorOverflow));
+        assert_eq!((st.z, st.count, st.n[0], st.n[1]), (1.0, 1, 1.0, f64::MAX));
+        // Opposite signs stay in range.
+        st.push(0.0, &[1.0, -f64::MAX]).unwrap();
+        assert_eq!((st.n[0], st.n[1]), (2.0, 0.0));
+
+        let mut n = [0.0];
+        let r = fold_positions_two_pass(&[0, 0], 1, &[f64::MAX], 1, &mut n, |_| 0.0);
+        assert_eq!(r, Err(StreamRefusal::NumeratorOverflow));
+    }
+
+    #[test]
+    fn withdrawal_reanchors_when_the_survivor_was_rounded_away() {
+        let mut n = [0.0];
+        let mut st = OnlineState::new(&mut n);
+        let large = 2f64.powi(54);
+        st.push(0.0, &[large]).unwrap();
+        st.push(0.0, &[1.0]).unwrap(); // large + 1 == large
+        assert_eq!(
+            st.withdraw_at_reference(0.0, &[large]),
+            Err(StreamRefusal::WithdrawalNeedsReanchor)
+        );
+        assert_eq!((st.n[0], st.count), (large, 2));
+
+        // One component left at zero is fine while another carries the value.
+        let mut n = [0.0; 2];
+        let mut st = OnlineState::new(&mut n);
+        st.push(0.0, &[3.0, 1.0]).unwrap();
+        st.push(0.0, &[0.0, 2.0]).unwrap();
+        st.withdraw_at_reference(0.0, &[3.0, 1.0]).unwrap();
+        assert_eq!((st.n[0], st.n[1], st.count), (0.0, 2.0, 1));
+        // So are values that were all zero.
+        let mut n = [0.0];
+        let mut st = OnlineState::new(&mut n);
+        st.push(0.0, &[0.0]).unwrap();
+        st.push(0.0, &[0.0]).unwrap();
+        st.withdraw_at_reference(0.0, &[0.0]).unwrap();
+        assert_eq!(st.count, 1);
+    }
+
+    #[test]
+    fn carriers_name_the_row_count_the_rail_and_check_the_scale() {
+        use ValueCarrier::{Bf16, Codec9, F64Exact, Fpu9K9P9};
+        let bad = Err(StreamRefusal::NonFiniteValue { ordinal: 3 });
+        // Finite in f64, infinite as BF16.
+        assert_eq!(fold_one(f64::MAX, Bf16, None).0, bad);
+        for c in [F64Exact, Bf16, Fpu9K9P9] {
+            for v in [f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
+                assert_eq!(fold_one(v, c, None).0, bad, "{c:?} {v}");
+            }
+        }
+        assert_eq!(fold_one(8.0, Fpu9K9P9, None), (Ok(1), 255.0 / 128.0));
+        assert_eq!(fold_one(-8.0, Fpu9K9P9, None), (Ok(1), -255.0 / 128.0));
+        assert_eq!(fold_one(1.5, Fpu9K9P9, None), (Ok(0), 1.5));
+        assert_eq!(
+            fold_one(0.5, Codec9 { scale: 0.5 }, Some(0.5)),
+            (Ok(0), 0.5)
+        );
+        assert_eq!(
+            fold_one(0.5, Codec9 { scale: 1.0 }, Some(0.5)).0,
+            Err(StreamRefusal::CarrierScaleMismatch)
+        );
+        assert_eq!(
+            fold_one(0.5, Codec9 { scale: 1.0 }, None).0,
+            Err(StreamRefusal::CarrierEncodeFailure)
+        );
+    }
+
+    #[test]
+    fn a_length_refusal_reports_the_buffer_that_is_wrong() {
+        for (state, scratch, got) in [(1, 2, 1), (3, 2, 3), (2, 1, 1)] {
+            let (mut n, mut q) = (vec![0.0; state], vec![0.0; scratch]);
+            let mut st = OnlineState::new(&mut n);
+            let r = fold_positions_carrier(
+                &[0],
+                1,
+                &[1.0, 2.0],
+                2,
+                ValueCarrier::Bf16,
+                &mut q,
+                None,
+                &mut st,
+                |_| 0.0,
+            );
+            assert_eq!(
+                r,
+                Err(StreamRefusal::ValueLengthMismatch { expected: 2, got })
+            );
+        }
+    }
+
+    #[test]
+    fn bf16_rounds_once() {
+        let ulp = 2f64.powi(-7);
+        let tie = 1.0 + 0.5 * ulp;
+        // Next to a tie, closer than f32 can tell apart.
+        for (x, want) in [
+            (tie, 1.0),
+            (tie + 2f64.powi(-40), 1.0 + ulp),
+            (tie - 2f64.powi(-40), 1.0),
+            (tie + ulp, 1.0 + 2.0 * ulp),
+            (tie + ulp - 2f64.powi(-40), 1.0 + ulp),
+            (f64::MAX, f64::INFINITY),
+            (f64::INFINITY, f64::INFINITY),
+            (f64::MIN_POSITIVE, 0.0),
+            (0.0, 0.0),
+        ] {
+            assert_eq!(bf16_round_f64(x), want, "{x:e}");
+            assert_eq!(bf16_round_f64(-x), -want, "-{x:e}");
+        }
+        // The largest finite BF16 and the tie to infinity.
+        let max = f64::from(f32::from_bits(0x7f7f_0000));
+        let half = 2f64.powi(127 - 8);
+        assert_eq!(bf16_round_f64(max + half * (1.0 - 1e-9)), max);
+        assert_eq!(bf16_round_f64(max + half), f64::INFINITY);
+        // Subnormal BF16 values are multiples of 2^-133.
+        let tiny = 2f64.powi(-133);
+        assert_eq!(bf16_round_f64(tiny * 0.5), 0.0);
+        assert_eq!(bf16_round_f64(tiny * (0.5 + 1e-9)), tiny);
+    }
+
+    #[test]
+    fn bf16_rounding_keeps_nan() {
+        for bits in [0x7fff_ffffu32, 0xffff_ffff, 0x7fc0_0000] {
+            assert!(bf16_round_f64(f64::from(f32::from_bits(bits))).is_nan());
+        }
+        assert_eq!(bf16_round_f64(1.0 + 2f64.powi(-8)), 1.0); // tie to even
+    }
 }

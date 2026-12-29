@@ -31,6 +31,7 @@ pub enum WindCase {
     HiddenForcing = 9,
     AbruptNonlinearRelease = 10,
     StandingWave = 11,
+    /// The fields carry the noise; [`present_at_cell`] gives the missing cells.
     MissingAndNoisy = 12,
 }
 
@@ -285,6 +286,14 @@ pub fn present_at_cell(case: WindCase, x: usize, y: usize, t: usize) -> bool {
     !h.is_multiple_of(5)
 }
 
+/// [`present_at_cell`] for a whole frame of `WIND_W * WIND_H`.
+pub fn generate_presence(case: WindCase, t: usize, out: &mut [bool]) {
+    assert_eq!(out.len(), WIND_W * WIND_H);
+    for (i, p) in out.iter_mut().enumerate() {
+        *p = present_at_cell(case, i % WIND_W, i / WIND_W, t);
+    }
+}
+
 /// Fill dense frame buffer of `WIND_W * WIND_H`.
 pub fn generate_frame(case: WindCase, t: usize, out: &mut [f64]) {
     assert_eq!(out.len(), WIND_W * WIND_H);
@@ -295,8 +304,31 @@ pub fn generate_frame(case: WindCase, t: usize, out: &mut [f64]) {
     }
 }
 
-/// Ground-truth one-frame parcel displacement `(u, v)` at cell `(x, y, t)`
-/// (velocity times dt=1). Zero for non-transport source-driven cases.
+/// Displacement `(u, v)` of the parcel that ARRIVES at `(x, y)` in frame `t + 1`:
+/// `(x, y) - p` with `forward_parcel(p) = (x, y)`. Block matching measures this
+/// one, since it fixes the block in the current frame. It differs from
+/// [`ground_truth_velocity`] wherever the flow is not uniform. Zero for
+/// non-transport source-driven cases.
+///
+/// Valid 4 or more cells from the border, where the scores are taken. Nearer to
+/// it the two-vortex map jumps, and some cells have no single origin.
+#[must_use]
+pub fn ground_truth_arrival_velocity(case: WindCase, x: f64, y: f64, t: usize) -> (f64, f64) {
+    let (mut u, mut v) = ground_truth_velocity(case, x, y, t);
+    // p = (x, y) - velocity(p); each map here moves less than it is displaced.
+    for _ in 0..200 {
+        let (nu, nv) = ground_truth_velocity(case, x - u, y - v, t);
+        let step = (nu - u).abs().max((nv - v).abs());
+        (u, v) = (nu, nv);
+        if step < 1e-13 {
+            break;
+        }
+    }
+    (u, v)
+}
+
+/// Ground-truth one-frame displacement `(u, v)` of the parcel that LEAVES cell
+/// `(x, y)` in frame `t` (velocity times dt=1). Zero for non-transport source-driven cases.
 #[must_use]
 pub fn ground_truth_velocity(case: WindCase, x: f64, y: f64, t: usize) -> (f64, f64) {
     if case == WindCase::MissingAndNoisy {
@@ -350,5 +382,60 @@ impl SplitMix64 {
 
     pub fn next_unit(&mut self) -> f64 {
         ((self.next_u64() >> 11) & ((1u64 << 53) - 1)) as f64 / (1u64 << 53) as f64
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_missing_case_hides_cells_and_always_the_same_ones() {
+        let mask = |case| -> Vec<bool> {
+            (0..WIND_W * WIND_H * 4)
+                .map(|i| {
+                    present_at_cell(case, i % WIND_W, i / WIND_W % WIND_H, i / (WIND_W * WIND_H))
+                })
+                .collect()
+        };
+        let m = mask(WindCase::MissingAndNoisy);
+        assert_eq!(m, mask(WindCase::MissingAndNoisy));
+        let missing = m.iter().filter(|&&p| !p).count();
+        assert!(
+            (m.len() / 8..m.len() / 3).contains(&missing),
+            "{missing} of {}",
+            m.len()
+        );
+        assert!(mask(WindCase::StandingWave).iter().all(|&p| p));
+    }
+
+    #[test]
+    fn arrival_velocity_inverts_the_parcel_map() {
+        for case in WindCase::ALL {
+            for t in [0, 7, WIND_FRAMES - 2] {
+                for (x, y) in
+                    (4..WIND_H - 4).flat_map(|y| (4..WIND_W - 4).map(move |x| (x as f64, y as f64)))
+                {
+                    let (u, v) = ground_truth_arrival_velocity(case, x, y, t);
+                    let Some((fx, fy)) = forward_parcel(case, x - u, y - v, t) else {
+                        assert_eq!((u, v), ground_truth_velocity(case, x, y, t));
+                        continue;
+                    };
+                    assert!((fx - x).hypot(fy - y) < 1e-10, "{case:?} t={t} ({x}, {y})");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn arrival_and_departure_differ_for_a_rotation() {
+        // The parcel that arrives at (24, 16) came from below it, turning about (16, 16).
+        let (u, v) = ground_truth_arrival_velocity(WindCase::RotatingVortex, 24.0, 16.0, 0);
+        let (dx, dy) = (8.0 * (1.0 - 0.09f64.cos()), 8.0 * 0.09f64.sin());
+        assert!((u - dx).abs() < 1e-12 && (v - dy).abs() < 1e-12, "{u} {v}");
+        let (lu, _) = ground_truth_velocity(WindCase::RotatingVortex, 24.0, 16.0, 0);
+        assert!((lu + dx).abs() < 1e-12);
+        let same = ground_truth_arrival_velocity(WindCase::UniformTranslation, 3.0, 4.0, 5);
+        assert!((same.0 - 1.1).abs() < 1e-12 && (same.1 - 0.6).abs() < 1e-12);
     }
 }

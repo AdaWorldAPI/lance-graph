@@ -328,9 +328,12 @@ pub fn arm_delta(
 }
 
 /// Evaluate a shared-reference phase-modulated field on 16 physical lanes in
-/// one batch pass, plus a 17th tail lane, reusing `shared_ref` computed ONCE
+/// one logical batch, plus a 17th tail lane, reusing `shared_ref` computed ONCE
 /// (never per world). Semantic world count is always 17 regardless of any
 /// tile padding; caller scratch is fixed arrays on the stack (`[f64; 16]`).
+///
+/// Returns the number of logical batches, always 2. `delta_fn` itself is called
+/// once per world, 17 times; this does not show a vectorized kernel.
 pub fn phase_sweep_16_plus_1<F: Fn(f64) -> f64>(
     shared_ref: f64,
     delta_fn: F,
@@ -346,15 +349,15 @@ pub fn phase_sweep_16_plus_1<F: Fn(f64) -> f64>(
     for (i, slot) in batch.iter_mut().enumerate() {
         *slot = angles[i];
     }
-    let mut kernel_calls = 0usize;
+    let mut batches = 0usize;
     for lane in 0..PHYSICAL_TILE_WIDTH {
         lane_out[lane] = shared_ref + delta_fn(batch[lane]);
     }
-    kernel_calls += 1;
+    batches += 1;
     // Remainder world 16 handled without padding semantic worlds to 32.
     lane_out[PHYSICAL_TILE_WIDTH] = shared_ref + delta_fn(angles[PHYSICAL_TILE_WIDTH]);
-    kernel_calls += 1;
-    kernel_calls
+    batches += 1;
+    batches
 }
 
 /// Baseline-centred additive control `H(w) = g(b) + sum_{i in w} [g(b + r_i) - g(b)]`
@@ -381,4 +384,27 @@ pub fn baseline_centered_mismatches(
         }
     }
     mismatches
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sweep_reports_two_batches_and_calls_the_kernel_per_world() {
+        let calls = std::cell::Cell::new(0);
+        let mut out = [0.0; SEMANTIC_PHASE_WORLDS];
+        let batches = phase_sweep_16_plus_1(
+            1.0,
+            |p| {
+                calls.set(calls.get() + 1);
+                p
+            },
+            &mut out,
+        );
+        assert_eq!((batches, calls.get()), (2, SEMANTIC_PHASE_WORLDS));
+        let mut angles = [0.0; SEMANTIC_PHASE_WORLDS];
+        phase_probe_angles(&mut angles);
+        assert_eq!(out, angles.map(|a| 1.0 + a));
+    }
 }

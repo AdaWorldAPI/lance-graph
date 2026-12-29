@@ -358,7 +358,7 @@ fn echolot_tone_periodic_ambiguity_vs_broadband() {
     .unwrap();
     // Pure tone peaks every period: competing peak has essentially equal magnitude.
     assert!(
-        st.peak_to_competitor_ratio > 0.999,
+        (st.peak_to_competitor_ratio - 1.0).abs() < 1e-3,
         "tone competitor ratio {}",
         st.peak_to_competitor_ratio
     );
