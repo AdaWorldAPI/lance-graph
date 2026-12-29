@@ -1,0 +1,12 @@
+# Silver and rejects (inputs from silver.yaml) as JSON lines.
+sinks:
+  silver_out:
+    type: file
+    inputs: [silver]
+    path: "${M365_OUT}/silver.jsonl"
+    encoding: { codec: json }
+  rejects_out:
+    type: file
+    inputs: [reject_annotate]
+    path: "${M365_OUT}/rejects.jsonl"
+    encoding: { codec: json }

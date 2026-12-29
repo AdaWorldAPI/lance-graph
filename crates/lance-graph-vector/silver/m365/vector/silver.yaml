@@ -1,4 +1,5 @@
 # Bronze envelopes (input `bind`, from receive.yaml or pull.yaml) -> m365.silver.v1 -> Silver and rejects.
+# Where they go is a second file: silver_files.yaml, or silver_store.yaml for OpenObserve.
 transforms:
   silver:
     type: remap
@@ -13,14 +14,3 @@ transforms:
     source: |
       m = string(.metadata.dropped.message) ?? "E_UNKNOWN"
       . = { "src_file": .file, "src_line": .line_no, "raw": .message, "reason": m, "code": (parse_regex(m, r'^(?P<c>E_[A-Z_]+)').c ?? "E_UNKNOWN") }
-sinks:
-  silver_out:
-    type: file
-    inputs: [silver]
-    path: "${M365_OUT}/silver.jsonl"
-    encoding: { codec: json }
-  rejects_out:
-    type: file
-    inputs: [reject_annotate]
-    path: "${M365_OUT}/rejects.jsonl"
-    encoding: { codec: json }

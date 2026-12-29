@@ -1,0 +1,24 @@
+# Silver and rejects (inputs from silver.yaml) as two streams of the tenant's OpenObserve.
+#
+# A Silver row's `_timestamp` is its event time. OpenObserve drops rows older than ZO_INGEST_ALLOWED_UPTO (5 hours unless
+# set) and still answers 200, so neither Vector nor the sender notices. Set it to the longest delay a source may have,
+# and compare the streams: every record in m365_bronze is one row in m365_silver or in m365_rejects.
+sinks:
+  silver_store:
+    type: http
+    inputs: [silver]
+    uri: "${O2_URL}/api/${M365_TENANT}/m365_silver/_json"
+    method: post
+    auth: { strategy: basic, user: "SECRET[o2.user]", password: "SECRET[o2.password]" }
+    encoding: { codec: json }
+    batch: { timeout_secs: 1 }
+    acknowledgements: { enabled: true }
+  rejects_store:
+    type: http
+    inputs: [reject_annotate]
+    uri: "${O2_URL}/api/${M365_TENANT}/m365_rejects/_json"
+    method: post
+    auth: { strategy: basic, user: "SECRET[o2.user]", password: "SECRET[o2.password]" }
+    encoding: { codec: json }
+    batch: { timeout_secs: 1 }
+    acknowledgements: { enabled: true }

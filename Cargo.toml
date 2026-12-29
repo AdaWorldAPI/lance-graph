@@ -284,6 +284,11 @@ exclude = [
     # Nothing depends on it; `upstream` pulls Vector's VRL. Verified via
     # `cargo test --release --manifest-path crates/weather-gold-lab/Cargo.toml`.
     "crates/weather-gold-lab",
+    # Lab: one closed hour of Silver sign-ins, read back from OpenObserve, to
+    # per-minute Gold rows. Nothing depends on it; it pulls Vector's `vrl` value
+    # type through lance-graph-vector. Verified via
+    # `cargo test --manifest-path crates/signin-window-lab/Cargo.toml`.
+    "crates/signin-window-lab",
     # D-CG-BEH-2 LAB (EXO-155): ON x WHEN x DO facts of registered DT64 methods
     # and a change query over them. Read-only; registers nothing in a production
     # store. Own workspace root. Verify via

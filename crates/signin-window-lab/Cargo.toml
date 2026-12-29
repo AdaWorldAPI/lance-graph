@@ -1,0 +1,45 @@
+# LAB: one closed hour of Silver sign-ins, read back from OpenObserve, counted
+# per minute over lanes and handed back as Gold rows. NOT a workspace member;
+# nothing depends on it.
+#   cargo test --manifest-path crates/signin-window-lab/Cargo.toml
+#   python3 -I crates/signin-window-lab/red.py
+#   cargo build --manifest-path crates/signin-window-lab/Cargo.toml
+#   python3 -I crates/signin-window-lab/check_loop.py <vector> <openobserve> <signin-window> <new-out-dir>
+[package]
+name = "signin-window-lab"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.99.0"
+publish = false
+license = "MIT OR Apache-2.0"
+description = "Lab: a closed hour of Silver sign-ins from OpenObserve to per-minute Gold rows and back."
+
+[workspace]
+
+[[bin]]
+name = "signin-window"
+path = "src/main.rs"
+
+[dependencies]
+lance-graph-contract = { path = "../lance-graph-contract" }
+lance-graph-dt64 = { path = "../lance-graph-dt64" }
+lance-graph-intake = { path = "../lance-graph-intake" }
+lance-graph-mask-risc = { path = "../lance-graph-mask-risc" }
+lance-graph-vector = { path = "../lance-graph-vector" }
+lance-graph-vrl = { path = "../lance-graph-vrl" }
+serde_json = "1"
+
+[features]
+# Disable runs (`red.py`); each removes one safeguard and must turn its test
+# red. A compile error outside a debug build.
+disable-window = []
+disable-origin = []
+disable-dedup = []
+disable-unchanged = []
+disable-shrunk = []
+
+[patch."https://github.com/AdaWorldAPI/lance-graph"]
+lance-graph-contract = { path = "../lance-graph-contract" }
+
+[patch."https://github.com/AdaWorldAPI/ndarray"]
+ndarray = { path = "../../../ndarray" }
