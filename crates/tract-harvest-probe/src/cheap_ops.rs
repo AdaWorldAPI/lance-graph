@@ -3703,7 +3703,7 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
         OPSETS,
         g!(guard_qmm),
         do_qlinear_matmul,
-        Numeric::Bounded("ONNX f32 requantization: f32 scale ratio and f32-narrowed i32 accumulator rounded ties-to-even (not exact-integer rational); integer codes verified g == w against ORT"),
+        Numeric::Bounded("ONNX f32 requantization: f32 scale ratio and f32-narrowed i32 accumulator, ties-to-even; at most 1 code from the exact real result while the product of the input scales is a normal f32; test fixtures match ORT exactly"),
     );
     add(
         "quant::qlinear_conv, bias before external multiplier, ties-even",
@@ -3714,7 +3714,7 @@ pub(crate) fn drafts() -> Vec<(Method, Registration)> {
         OPSETS,
         g!(guard_qlinear_conv),
         do_qlinear_conv,
-        Numeric::Bounded("ONNX f32 requantization: f32 scale ratio and f32-narrowed biased i32 sum rounded ties-to-even (not exact-integer rational); integer codes verified g == w against ORT"),
+        Numeric::Bounded("ONNX f32 requantization: f32 scale ratio and f32-narrowed biased i32 sum, ties-to-even; at most 1 code from the exact real result while the product of the input scales is a normal f32; test fixtures match ORT exactly"),
     );
 
     // Step 3 shapes, selection, search and resampling (registry version 16): appended only.
