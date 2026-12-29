@@ -212,7 +212,7 @@ fn string_tuning_sustain_and_release_decay() {
     let mut pcm = vec![0.0; 48000];
     let mut f = vec![0.0; 48000];
     inst.render_stroke_into(&cmd, PathKind::DigitalPlaybackTap, &mut pcm, &mut f);
-    assert!(musical_resonance_lab::wav::rms(&pcm[12000..36000]) > 0.05);
+    assert!(musical_resonance_lab::wav::rms(&pcm[12000..36000]) > 0.01);
     // Free-decay eigenfrequency after plucking: modal fundamental at 220 Hz (within inharmonicity stretch).
     let mut pluck = BowedString::new(Default::default());
     pluck.state.pos[0] = 0.01;

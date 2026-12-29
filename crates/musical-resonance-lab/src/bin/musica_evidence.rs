@@ -8,7 +8,10 @@ use musical_resonance_lab::predict::NextResponsePredictor;
 use musical_resonance_lab::replay::{ClosedLoop, LoopMode, LoopParams};
 use musical_resonance_lab::room::PathKind;
 use musical_resonance_lab::sha256::{hash_f64_hex, sha256_hex};
-use musical_resonance_lab::wav::{level_matched_listening_copy, rms, write_wav_f32, write_wav_i16};
+use musical_resonance_lab::wav::{
+    level_matched_listening_copy, read_wav_i16, rms, shared_pair_listening_copies, write_wav_f32,
+    write_wav_i16,
+};
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -225,6 +228,9 @@ fn fit_public_dev_model() -> (NextResponsePredictor, [f64; N_BANDS], f64) {
             let motor = [bow * phrase, press, inst.rosin.params.contact_point];
             let cmd = StrokeCommand {
                 bow_speed: motor[0],
+                duration_samples: 1_000_000_000,
+                attack_samples: 0,
+                release_samples: 0,
                 ..base
             };
             let s = inst.process_dsp_block(
@@ -236,9 +242,9 @@ fn fit_public_dev_model() -> (NextResponsePredictor, [f64; N_BANDS], f64) {
             );
             train.push((
                 NextResponsePredictor::features(&prev_e, &motor),
-                s.band_energy_mean,
+                s.adapted_band_energy_mean,
             ));
-            prev_e = s.band_energy_mean;
+            prev_e = s.adapted_band_energy_mean;
         }
     }
     let model = NextResponsePredictor::fit_ridge(&train, 1e-4);
@@ -275,7 +281,7 @@ fn fit_public_dev_model() -> (NextResponsePredictor, [f64; N_BANDS], f64) {
             &mut scratch,
         );
         for k in 0..N_BANDS {
-            target[k] += s.band_energy_mean[k] / 40.0;
+            target[k] += s.adapted_band_energy_mean[k] / 40.0;
         }
     }
     (model, target, fit_rel_rmse)
@@ -371,29 +377,85 @@ fn main() {
     .abs();
 
     // Export synchronized audio and level-matched listening copies.
-    let export_pair = |name: &str, a: &[f64], b: &[f64]| -> String {
-        let p_a = out_dir.join(format!("{name}_A_original_f32.wav"));
-        let p_b = out_dir.join(format!("{name}_B_original_f32.wav"));
-        write_wav_f32(&p_a, 48000, a).unwrap();
-        write_wav_f32(&p_b, 48000, b).unwrap();
-        let (la, ga) = level_matched_listening_copy(a, 0.1);
-        let (lb, gb) = level_matched_listening_copy(b, 0.1);
+    let export_pair = |name: &str, a: &[f64], b: &[f64], shared_tail: usize| -> String {
+        let p_orig_a = out_dir.join(format!("{name}_A_original_f32.wav"));
+        let p_orig_b = out_dir.join(format!("{name}_B_original_f32.wav"));
+        write_wav_f32(&p_orig_a, 48000, a).unwrap();
+        write_wav_f32(&p_orig_b, 48000, b).unwrap();
         let la_p = out_dir.join(format!("{name}_A_level_matched_listen_i16.wav"));
         let lb_p = out_dir.join(format!("{name}_B_level_matched_listen_i16.wav"));
+        let (la, lb, ga, gb, shared_used) = if shared_tail > 0 {
+            let (la, lb, g) = shared_pair_listening_copies(a, b, shared_tail, 0.1, 0.85);
+            (la, lb, g, g, true)
+        } else {
+            let (la, ga) = level_matched_listening_copy(a, 0.1);
+            let (lb, gb) = level_matched_listening_copy(b, 0.1);
+            (la, lb, ga, gb, false)
+        };
         write_wav_i16(&la_p, 48000, &la).unwrap();
         write_wav_i16(&lb_p, 48000, &lb).unwrap();
+        // Decode the written PCM16 WAV files back and assert listening properties.
+        let (_, da) = read_wav_i16(&la_p).unwrap();
+        let (_, db) = read_wav_i16(&lb_p).unwrap();
+        assert_eq!(da.len(), la.len());
+        assert_eq!(db.len(), lb.len());
+        let tail_n = if shared_tail > 0 {
+            shared_tail
+        } else {
+            24000.min(da.len())
+        };
+        let da_tail = &da[da.len() - tail_n..];
+        let db_tail = &db[db.len() - tail_n..];
+        let decoded_tail_identical = da_tail == db_tail;
+        let decoded_precursors_unequal = da[..da.len() - tail_n] != db[..db.len() - tail_n];
+        let max_decoded = da
+            .iter()
+            .chain(db.iter())
+            .fold(0.0_f64, |m, &x| m.max(x.abs()));
+        let zero_clipping = max_decoded < 0.999;
+        if shared_tail > 0 {
+            assert!(
+                decoded_tail_identical,
+                "pair B decoded target tails must match bit-for-bit"
+            );
+            assert!(
+                decoded_precursors_unequal,
+                "pair B decoded precursors must differ"
+            );
+            assert!(
+                zero_clipping,
+                "listening copies must have zero PCM16 clipping"
+            );
+        }
+        let qbytes = |seg: &[f64]| -> Vec<u8> {
+            let mut v = Vec::with_capacity(seg.len() * 2);
+            for &x in seg {
+                let iv = (x * 32767.0).round() as i16;
+                v.extend_from_slice(&iv.to_le_bytes());
+            }
+            v
+        };
+        let target_pcm16_sha_a = sha256_hex(&qbytes(da_tail));
+        let target_pcm16_sha_b = sha256_hex(&qbytes(db_tail));
+        if shared_tail > 0 {
+            assert_eq!(target_pcm16_sha_a, target_pcm16_sha_b);
+        }
         format!(
-            "\"{name}\": {{\"rms_A\": {:.8}, \"rms_B\": {:.8}, \"listen_gain_A\": {:.6}, \"listen_gain_B\": {:.6}, \"sha256_pcm_A\": \"{}\", \"sha256_pcm_B\": \"{}\", \"sha256_wav_A_f32\": \"{}\", \"sha256_wav_B_f32\": \"{}\"}}",
-            rms(a), rms(b), ga, gb,
+            "{{\"rms_A\": {:.8}, \"rms_B\": {:.8}, \"listen_gain_A\": {:.6}, \"listen_gain_B\": {:.6}, \"one_shared_gain\": {}, \"target_tail_samples\": {}, \"decoded_target_bit_identical\": {}, \"decoded_precursors_unequal\": {}, \"decoded_zero_clipping\": {}, \"decoded_max_abs\": {:.6}, \"decoded_target_pcm16_sha256\": \"{}\", \"sha256_pcm_A\": \"{}\", \"sha256_pcm_B\": \"{}\", \"sha256_wav_f32_A\": \"{}\", \"sha256_wav_f32_B\": \"{}\", \"sha256_wav_listen_A_i16\": \"{}\", \"sha256_wav_listen_B_i16\": \"{}\"}}",
+            rms(a), rms(b), ga, gb, shared_used, tail_n, decoded_tail_identical,
+            decoded_precursors_unequal, zero_clipping, max_decoded, target_pcm16_sha_a,
             hash_f64_hex(a), hash_f64_hex(b),
-            sha256_hex(&std::fs::read(&p_a).unwrap()),
-            sha256_hex(&std::fs::read(&p_b).unwrap())
+            sha256_hex(&std::fs::read(&p_orig_a).unwrap()),
+            sha256_hex(&std::fs::read(&p_orig_b).unwrap()),
+            sha256_hex(&std::fs::read(&la_p).unwrap()),
+            sha256_hex(&std::fs::read(&lb_p).unwrap())
         )
     };
     let f1 = export_pair(
         "questionA_rosin_memory_controlled_mechanics",
         &c_ro.pcm,
         &w_ro.pcm,
+        0,
     );
 
     // Question B: distinct precursors, then identical reset mechanical state -> byte-identical target PCM.
@@ -439,7 +501,12 @@ fn main() {
     concat_c.extend_from_slice(&target_c);
     let mut concat_w = pw.clone();
     concat_w.extend_from_slice(&target_w);
-    let f2 = export_pair("questionB_cold_vs_warm_context_full", &concat_c, &concat_w);
+    let f2 = export_pair(
+        "questionB_cold_vs_warm_context_full",
+        &concat_c,
+        &concat_w,
+        target_cmd.duration_samples,
+    );
 
     let write_trace = |name: &str, rows: &[[f64; 6]]| -> String {
         let mut s =
@@ -454,21 +521,31 @@ fn main() {
         std::fs::write(&p, s.as_bytes()).unwrap();
         sha256_hex(&std::fs::read(&p).unwrap())
     };
+    let th_warm_a = hash_f64_hex(&w_ro.pcm);
+    let th_warm_qb1 = hash_f64_hex(&w_r1.pcm);
+    let th_warm_qb0 = hash_f64_hex(&w_ro.pcm);
     let t1 = write_trace(
         "questionA_cold_observer_reset_traces",
         &c_ro.frames_for_trace,
     );
-    let t2 = write_trace(
-        "questionA_warm_observer_reset_traces",
-        &w_ro.frames_for_trace,
+    let name_warm_a = format!(
+        "questionA_warm_observer_reset_traces_target_{}",
+        &th_warm_a[..16]
     );
-    let t3 = write_trace(
-        "questionB_target_observer_carried_traces",
-        &w_r1.frames_for_trace,
+    let t2 = write_trace(&name_warm_a, &w_ro.frames_for_trace);
+    let name_warm_qb1 = format!(
+        "questionB_target_observer_carried_traces_target_{}",
+        &th_warm_qb1[..16]
     );
-    let t4 = write_trace(
-        "questionB_target_observer_reset_traces",
-        &w_ro.frames_for_trace,
+    let t3 = write_trace(&name_warm_qb1, &w_r1.frames_for_trace);
+    let name_warm_qb0 = format!(
+        "questionB_target_observer_reset_traces_target_{}",
+        &th_warm_qb0[..16]
+    );
+    let t4 = write_trace(&name_warm_qb0, &w_ro.frames_for_trace);
+    let trace_hash_labels = format!(
+        "{{\"{}\": \"{}\", \"{}\": \"{}\", \"{}\": \"{}\"}}",
+        name_warm_a, th_warm_a, name_warm_qb1, th_warm_qb1, name_warm_qb0, th_warm_qb0
     );
 
     // Unavoidable ambiguity: two distinct internal causes matched to nearly identical observer band envelopes.
@@ -522,9 +599,9 @@ fn main() {
         LoopMode::TrueFeedback,
         LoopMode::Frozen,
         LoopMode::OpenLoop,
+        LoopMode::Direct,
         LoopMode::ShuffledFeedback,
         LoopMode::ResetMemory,
-        LoopMode::SilentMemory,
     ];
     let mut loop_json = String::new();
     let open_loop_rms_val = {
@@ -578,9 +655,22 @@ fn main() {
         if mi > 0 {
             loop_json.push_str(",\n");
         }
+        let tail_lv_se: f64 = tail
+            .iter()
+            .map(|r| {
+                r.last_value_pred
+                    .iter()
+                    .zip(r.observed.iter())
+                    .map(|(p, o)| (p - o) * (p - o))
+                    .sum::<f64>()
+                    / N_BANDS as f64
+            })
+            .sum::<f64>()
+            / tail.len() as f64;
+        let lv_tail_rel = (tail_lv_se / so).sqrt();
         loop_json.push_str(&format!(
-            "\"{:?}\": {{\"mean_sensory_error\": {:.9}, \"tail_relative_rmse\": {:.6}, \"mean_quality_distance\": {:.6}, \"mean_output_rms\": {:.6}, \"rms_ratio_vs_open_loop\": {:.6}, \"mean_bow_correction\": {:.6}, \"mean_onset_offset\": {:.4}}}",
-            m, sum.mean_sensory_error, rel_tail, sum.mean_quality_distance, sum.mean_output_rms, sum.mean_output_rms / open_loop_rms_val, sum.mean_bow_correction, sum.mean_onset_offset
+            "\"{:?}\": {{\"mean_sensory_error\": {:.9}, \"tail_relative_rmse\": {:.6}, \"last_value_tail_relative_rmse_same_stream\": {:.6}, \"mean_db_error_valid\": {:.4}, \"mean_last_value_db_error_valid\": {:.4}, \"mean_quality_distance\": {:.6}, \"mean_output_rms\": {:.6}, \"rms_ratio_vs_open_loop\": {:.6}, \"mean_bow_correction\": {:.6}, \"mean_onset_offset\": {:.4}, \"weight_updates_total\": {}, \"parameter_count\": {}}}",
+            m, sum.mean_sensory_error, rel_tail, lv_tail_rel, sum.mean_db_error_valid, sum.mean_last_value_db_error_valid, sum.mean_quality_distance, sum.mean_output_rms, sum.mean_output_rms / open_loop_rms_val, sum.mean_bow_correction, sum.mean_onset_offset, sum.weight_updates, sum.parameter_count
         ));
     }
 
@@ -642,7 +732,7 @@ fn main() {
     "repeat_identical": @REPEAT@,
     "target_pcm_sha256_cold": "@PCM_C@",
     "target_pcm_sha256_warm": "@PCM_W@",
-    "target_pcm_sha256_identical_across_observer_variants": true,
+    "target_pcm_sha256_identical_across_observer_variants": @QB_TID@,
     "qB_trace_pair_target_pcm_identical": @QB_TID@,
     "warm_rosin_temp_before_target": @WARM_T@,
     "cold_rosin_temp_before_target": 0.0,
@@ -663,7 +753,7 @@ fn main() {
     "target_slice_identical_cold_and_warm_mechanics": @QBTID@,
     "note": "Target segment PCM bytes identical whenever mechanics are reset to identical state; full-context recordings differ only in precursor context."
   },
-  "files": { @F1@, @F2@, "traces_sha256": {"qA_cold": "@T1@", "qA_warm": "@T2@", "qB_carried": "@T3@", "qB_reset": "@T4@"} },
+  "files": { "pair_a_level_matched": @F1@, "pair_b_shared_gain_listening": @F2@, "traces_sha256": {"qA_cold": "@T1@", "qA_warm": "@T2@", "qB_carried": "@T3@", "qB_reset": "@T4@"}, "warm_trace_target_pcm_hashes_f64": @THASH@ },
   "unavoidable_ambiguity": {
     "matched_candidate_bow_speed": @AMB_BOW@,
     "matched_candidate_normal_force": 0.78,
@@ -733,6 +823,7 @@ fn main() {
         ("@T2@", t2),
         ("@T3@", t3),
         ("@T4@", t4),
+        ("@THASH@", trace_hash_labels),
         ("@AMB_BOW@", format!("{best_bow:.5}")),
         ("@AMB_REL@", format!("{best_rel:.6}")),
         ("@FIT_RMSE@", format!("{fit_rel_rmse:.6}")),

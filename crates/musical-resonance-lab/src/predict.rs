@@ -6,6 +6,9 @@ use crate::observer::N_BANDS;
 
 pub const MOTOR_DIM: usize = 3;
 pub const FEATURE_DIM: usize = N_BANDS + MOTOR_DIM;
+/// Feature units per unit of bow speed. `weights[b][N_BANDS]` is a slope per feature
+/// unit; multiply it by this scale to get the slope per unit of bow speed.
+pub const BOW_FEATURE_SCALE: f64 = 3.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct NextResponsePredictor {
@@ -44,7 +47,7 @@ impl NextResponsePredictor {
         let mut f = [0.0; FEATURE_DIM];
         f[..N_BANDS].copy_from_slice(band_envelope);
         // Scale motor channels to O(1) feature magnitudes.
-        f[N_BANDS] = motor[0] * 3.0;
+        f[N_BANDS] = motor[0] * BOW_FEATURE_SCALE;
         f[N_BANDS + 1] = motor[1] * 2.0;
         f[N_BANDS + 2] = motor[2] * 5.0;
         f

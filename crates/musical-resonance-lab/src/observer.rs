@@ -16,6 +16,9 @@ pub enum ObserverPathLabel {
 pub struct ObserverFrame {
     pub center_freqs: [f64; N_BANDS],
     pub band_energy: [f64; N_BANDS],
+    /// Performer-internal adapted band power (bounded adaptation gain applied to raw power).
+    /// Raw `band_energy` is unchanged and reserved for the fixed judge.
+    pub adapted_band_energy: [f64; N_BANDS],
     pub complex_re: [f64; N_BANDS],
     pub complex_im: [f64; N_BANDS],
     pub envelope: [f64; N_BANDS],
@@ -55,6 +58,8 @@ pub struct AuditoryObserver {
     pub sample_rate: f64,
     pub q: f64,
     pub level_reference: f64,
+    /// Slow adaptation time constant in seconds (1.2 s default is HYPOTHESIZED; 0.06 s public control).
+    pub adaptation_tau_s: f64,
     center_freqs: [f64; N_BANDS],
     cos_w: [f64; N_BANDS],
     sin_w: [f64; N_BANDS],
@@ -88,6 +93,7 @@ impl AuditoryObserver {
             sample_rate,
             q,
             level_reference: 1.0,
+            adaptation_tau_s: 1.2,
             center_freqs,
             cos_w,
             sin_w,
@@ -109,6 +115,30 @@ impl AuditoryObserver {
         self.state = ObserverState::default();
     }
 
+    /// Reset only hearing adaptation to its silence-adapted equilibrium (0).
+    /// Filter complex ring-down `re/im` and envelope followers are left untouched.
+    pub fn reset_adaptation(&mut self) {
+        self.state.adaptation = [0.0; N_BANDS];
+    }
+
+    /// Reset only filter ring-down state (resonators and envelope followers),
+    /// leaving hearing adaptation `adaptation` untouched.
+    pub fn reset_filter_ringing(&mut self) {
+        self.state.re = [0.0; N_BANDS];
+        self.state.im = [0.0; N_BANDS];
+        self.state.envelope = [0.0; N_BANDS];
+        self.state.prev_envelope = [0.0; N_BANDS];
+        self.state.samples_since_reset = 0;
+    }
+
+    pub fn snapshot_adaptation(&self) -> [f64; N_BANDS] {
+        self.state.adaptation
+    }
+
+    pub fn restore_adaptation(&mut self, a: [f64; N_BANDS]) {
+        self.state.adaptation = a;
+    }
+
     pub fn center_freqs(&self) -> &[f64; N_BANDS] {
         &self.center_freqs
     }
@@ -128,6 +158,7 @@ impl AuditoryObserver {
         let mut frame = ObserverFrame {
             center_freqs: self.center_freqs,
             band_energy: [0.0; N_BANDS],
+            adapted_band_energy: [0.0; N_BANDS],
             complex_re: [0.0; N_BANDS],
             complex_im: [0.0; N_BANDS],
             envelope: [0.0; N_BANDS],
@@ -151,7 +182,8 @@ impl AuditoryObserver {
             let power = (nre * nre + nim * nim).max(0.0);
             // Envelope follower (~8 ms) tracks amplitude, adaptation tracks slow context (~1.2 s).
             let env_coeff = 1.0 - (-1.0 / (0.008 * self.sample_rate)).exp();
-            let adapt_coeff = 1.0 - (-1.0 / (1.2 * self.sample_rate)).exp();
+            let adapt_coeff =
+                1.0 - (-1.0 / (self.adaptation_tau_s.max(1e-4) * self.sample_rate)).exp();
             self.state.prev_envelope[i] = self.state.envelope[i];
             self.state.envelope[i] += env_coeff * (power.sqrt() - self.state.envelope[i]);
             self.state.adaptation[i] +=
@@ -159,6 +191,15 @@ impl AuditoryObserver {
             frame.complex_re[i] = nre;
             frame.complex_im[i] = nim;
             frame.band_energy[i] = power; // raw energy referenced to level_reference, never adapted-normalized
+                                          // Bounded adaptation gain in [0.25, 1.0]: adapted hearing state reduces the
+                                          // performer's internal copy of band sensitivity without erasing level in raw bands.
+            let ratio = if self.state.envelope[i] + self.state.adaptation[i] > 1e-12 {
+                (self.state.envelope[i] / (self.state.envelope[i] + self.state.adaptation[i]))
+                    .clamp(0.5, 1.0)
+            } else {
+                1.0
+            };
+            frame.adapted_band_energy[i] = power * ratio * ratio;
             frame.envelope[i] = self.state.envelope[i];
             frame.onset[i] = (self.state.envelope[i] - self.state.prev_envelope[i]).max(0.0);
             frame.adaptation_state[i] = self.state.adaptation[i];
