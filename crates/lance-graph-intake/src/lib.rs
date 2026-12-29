@@ -126,6 +126,10 @@ pub enum IntakeRefusal {
     /// A query could not be bound through `lance_graph_quack::bind`, or a
     /// bound query was not admitted; bind it again.
     Bind(lance_graph_quack::bind::BindError),
+    /// [`Table::count_by`]: the column is unknown or not text.
+    GroupKey(String),
+    /// [`Table::count_by`]: the buffer has not one slot per group.
+    GroupSlots { need: usize, have: usize },
 }
 
 impl From<LaneRefusal> for IntakeRefusal {
@@ -998,6 +1002,53 @@ impl Table {
         let reader = self.reader(&specs)?;
         self.predicate_runs.set(self.predicate_runs.get() + 1);
         self.with_validity(&reader, |v| reader.count_where_valid(filter, v))
+    }
+
+    /// How many slots [`Table::count_by`] needs for text column `column`: one
+    /// per code, and slot 0 for the rows without a value. `None` for an
+    /// unknown column or one that is not text.
+    pub fn group_slots(&self, column: &str) -> Option<usize> {
+        self.text_groups(column).map(|(_, slots)| slots)
+    }
+
+    /// A text column's index and its number of groups.
+    fn text_groups(&self, column: &str) -> Option<(usize, usize)> {
+        let k = self.shape.iter().position(|c| c.name == column)?;
+        self.spaces[k].as_ref()?;
+        Some((k, self.code_counts[k] as usize + 1))
+    }
+
+    /// `COUNT(*)` of the live rows `filter` holds for, per value of text
+    /// column `column`: `out[code]`, and `out[0]` for the rows without a
+    /// value (SQL's NULL group). The filter runs once, whatever the number of
+    /// groups, and a row counts once per occurrence, so two events with the
+    /// same values are two. A semijoin is a `filter` on the other column; a
+    /// join against a list with repeats is one call per level of repetition,
+    /// added up.
+    ///
+    /// `out` is the caller's, reusable between calls, and overwritten. It must
+    /// have [`Table::group_slots`] slots: a shorter one would lose rows and is
+    /// refused.
+    pub fn count_by(
+        &self,
+        column: &str,
+        filter: &lance_graph_quack::Filter,
+        out: &mut [i64],
+    ) -> Result<(), IntakeRefusal> {
+        let (k, need) = self
+            .text_groups(column)
+            .ok_or_else(|| IntakeRefusal::GroupKey(column.to_owned()))?;
+        if out.len() != need {
+            return Err(IntakeRefusal::GroupSlots {
+                need,
+                have: out.len(),
+            });
+        }
+        let texts = self.texts();
+        let specs = self.specs(&texts);
+        let reader = self.reader(&specs)?;
+        self.predicate_runs.set(self.predicate_runs.get() + 1);
+        self.with_validity(&reader, |v| reader.count_groups_valid(filter, k, v, out))
     }
 
     /// The tiles whose key range holds `key`, by index into the tile list:
