@@ -105,7 +105,7 @@ The harvest's status claims are pinned observations of lance-graph `06061fe`
 | # | upstream | native candidate | class |
 |---|---|---|---|
 | C1 | IndraNet (`assemblers/indranet/assembler.py:487`): nodes keyed by name, unsigned edges dropped from the signed graph, complexes over 3 members skipped | `causal-edge/src/network.rs` | UNVERIFIED |
-| C2 | signed model checking (`explanation/model_checker`): unsigned Influence read as positive; graph cached across filters | none; `Cube::reach` is unsigned Boolean reachability | UNVERIFIED |
+| C2 | signed model checking (`explanation/model_checker`): unsigned Influence read as positive; graph cached across filters | ⊘ was "none, UNVERIFIED". Now: two presence planes grown together by `Cube::body_pair_over`, one relation per sign (§16) | **COMPOSE** (IND-P09, executed) |
 | C3 | PySB rule construction, EMMAA maintenance, MIRA correspondence | none; EMMAA and MIRA not in this checkout | REFUSE (no executable model projection; graph-traversal parity would not imply dynamical parity) |
 
 ### D. Native execution
@@ -482,7 +482,7 @@ observation, not a diagnosis.
    decide it.
 4. A7 / A8 Influence and Event identity: small extensions of the IND-P01 law.
 5. C1 / C2 IndraNet and signed model checking: blocked on signed path search
-   (none native).
+   (none native). ⊘ C2 done 2026-12-29 (IND-P09, §16).
 
 Grounding comes first because every later row (refinement, contradiction,
 belief) compares grounded identities, and G01 shows those are unstable
@@ -921,3 +921,74 @@ host-side joins. They were rewritten (board entry
 Upstream values are unchanged. The CoGEx rows of P07 and P08 were first
 observed by running the queries on a local Neo4j server; that oracle was
 removed, and those rows are now pinned as transcribed from the Cypher text.
+
+## 16. IND-P09: signed path search (2026-12-29)
+
+Does A raise or lower D along the stored edges? Upstream
+(`explanation/model_checker/`, AdaWorldAPI/indra `7ae3337`) doubles the graph:
+a node becomes `(n, +)` and `(n, -)`, an edge becomes two. Native keeps one
+relation per sign with each edge stored once, and grows two planes together: a
+positive edge stays in its plane, a negative one changes planes. The round in
+which a pair first appears is its shortest length.
+
+**Agreement:** over 13 nodes and both signs (338 questions) native gives the 30
+answers upstream finds, with the same lengths, and no other.
+
+**Differences, each executed upstream:**
+
+| question | upstream | native |
+|---|---|---|
+| "A activates D" and "A inhibits D" | each found; neither answer mentions the other | both signs in one answer |
+| a path over an edge without a sign (phosphorylation) | the edge is dropped, `NO_PATHS_FOUND` | connected, sign unknown |
+| an `Influence` of unknown polarity | asked as positive: finds `A -> B`, misses `B -\| C` | the signs there are |
+| the shortest path is over the limit | `path_found = True`, `MAX_PATH_LENGTH_EXCEEDED`, no path | not found within the limit |
+| `allow_direct = False`, only a direct edge exists | returns the direct edge | no indirect path |
+| two questions to one checker, one with an edge filter | the first graph stays: a later unfiltered question is still filtered, a later filter is ignored | reads the edges stored now |
+
+The docstring of `edge_filter_func` says it gets the nodes and a key; it gets
+the graph first (`pathfinding/util.py:152`).
+
+**Not covered:** refinement of the subject or object (`get_nodes` also accepts
+refined agents), belief weights, sampling, the listing of paths, and row C1's
+name-keyed nodes and Complex cap.
+
+**Oracle** (scratch venv: networkx, pandas, scipy, requests, lxml and what the
+imports ask for; `kappy` stubbed, it belongs to the PySB checker; the network is
+refused):
+
+```python
+import os, sys, logging, socket
+sys.path.insert(0, "/home/user/indra")
+import types; sys.modules["kappy"] = types.ModuleType("kappy")  # PySB checker only
+# no network: an attempt is an error, not a download
+def refuse(*a, **k): raise OSError("network refused")
+socket.socket.connect = refuse
+logging.disable(logging.CRITICAL)
+from indra.statements import *
+from indra.assemblers.indranet import IndraNetAssembler
+from indra.explanation.model_checker import SignedGraphModelChecker
+N = "ABCDEFGHIJKLM"
+ag = {n: Agent(n) for n in N}
+act = lambda a, b: Activation(ag[a], ag[b])
+inh = lambda a, b: Inhibition(ag[a], ag[b])
+pho = lambda a, b: Phosphorylation(ag[a], ag[b])
+inf = lambda a, b, p: Influence(Event(Concept(a)), Event(Concept(b), delta=QualitativeDelta(p)))
+MODEL = [act("A","B"), inh("B","C"), inh("C","D"), inh("A","D"), act("D","E"),
+         pho("E","F"), act("F","G"), inh("H","I"), inh("I","H"), act("J","J"),
+         act("A","B"), act("C","K"), act("K","L"), act("L","M")]
+def checker(): return SignedGraphModelChecker(IndraNetAssembler(MODEL).make_model(graph_type="signed"))
+def ask(stmt, mc=None, **kw):
+    r = (mc or checker()).check_statement(stmt, **kw)
+    return r.path_found, r.result_code, [m.length for m in r.path_metrics], len(r.paths)
+for a in N:
+    print(a, [(b, s, ask(st(a, b), max_path_length=20)[2]) for b in N
+              for s, st in (("+", act), ("-", inh)) if ask(st(a, b), max_path_length=20)[0]])
+print([ask(inh("A","M"), max_path_length=n) for n in (3, 4, 5, 6)])
+print(ask(act("A","D")), ask(inh("A","D")))
+print(ask(inh("A","D"), allow_direct=False), ask(act("A","B"), allow_direct=False))
+print([(p, ask(inf("A","B",p))[:2], ask(inf("B","C",p))[:2]) for p in (1, -1, None)])
+print(ask(act("E","G"))[:2], ask(act("E","F"))[:2])
+no_ab = lambda graph, u, v, key: (u, v) != ("A", "B")
+mc = checker(); print(ask(act("A","B"), mc, edge_filter_func=no_ab)[:2], ask(act("A","B"), mc)[:2])
+mc = checker(); print(ask(act("A","B"), mc)[:2], ask(act("A","B"), mc, edge_filter_func=no_ab)[:2])
+```
