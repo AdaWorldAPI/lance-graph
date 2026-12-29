@@ -275,10 +275,87 @@ fn act_shape(layout: Layout, [n, c, h, w]: [usize; 4]) -> Vec<usize> {
     }
 }
 
+// ── automatic padding ──────────────────────────────────────────────────────
+
+/// ONNX `auto_pad`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AutoPad {
+    /// The explicit `pads`.
+    NotSet,
+    /// `ceil(extent / stride)` windows, an odd element of padding at the end.
+    SameUpper,
+    /// The same, with the odd element at the start.
+    SameLower,
+    /// No padding.
+    Valid,
+}
+
+impl AutoPad {
+    pub fn parse(name: &str) -> Option<Self> {
+        Some(match name {
+            "NOTSET" => Self::NotSet,
+            "SAME_UPPER" => Self::SameUpper,
+            "SAME_LOWER" => Self::SameLower,
+            "VALID" => Self::Valid,
+            _ => return None,
+        })
+    }
+
+    /// `total` elements of padding as `(start, end)`.
+    pub(crate) fn split(self, total: usize) -> (usize, usize) {
+        let less = total / 2;
+        match self {
+            Self::SameUpper => (less, total - less),
+            _ => (total - less, less),
+        }
+    }
+
+    /// The padding, all starts and then all ends, of windows that span `span`
+    /// elements (`dilation * (kernel - 1) + 1`) over `extent`. One value per
+    /// spatial axis, twice as many in `explicit`.
+    ///
+    /// A window narrower than its stride can need less than none. That is no
+    /// padding, as in the ONNX text and its reference evaluator; ONNX Runtime
+    /// 1.32 crops the input instead, or refuses the model.
+    pub fn pads(
+        self,
+        explicit: &[usize],
+        extent: &[usize],
+        span: &[usize],
+        stride: &[usize],
+    ) -> Result<Vec<usize>, Refusal> {
+        let axes = extent.len();
+        length("pads", 2 * axes, explicit.len())?;
+        length("window spans", axes, span.len())?;
+        length("strides", axes, stride.len())?;
+        match self {
+            Self::NotSet => return Ok(explicit.to_vec()),
+            _ if explicit.iter().any(|&p| p != 0) => {
+                return Err(Refusal::ZeroParameter("pads with auto_pad"))
+            }
+            Self::Valid => return Ok(explicit.to_vec()),
+            _ => {}
+        }
+        let mut pads = vec![0; 2 * axes];
+        for d in 0..axes {
+            if stride[d] == 0 {
+                return Err(Refusal::ZeroParameter("stride"));
+            }
+            if extent[d] == 0 {
+                continue; // no window at all
+            }
+            let last = (extent[d].div_ceil(stride[d]) - 1) * stride[d];
+            let total = (last + span[d]).saturating_sub(extent[d]);
+            (pads[d], pads[d + axes]) = self.split(total);
+        }
+        Ok(pads)
+    }
+}
+
 // ── convolution ────────────────────────────────────────────────────────────
 
 /// Convolution attributes. `pads = [top, left, bottom, right]`; the frontends
-/// compute SAME/VALID and ONNX `auto_pad` into it.
+/// compute SAME/VALID into it, ONNX `auto_pad` by [`AutoPad::pads`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Conv2d {
     pub layout: Layout,
@@ -1380,5 +1457,41 @@ mod tests {
             unreachable!()
         };
         assert_eq!(nhwc_to_nchw(&a.data, [n, c, oh, ow]), b.data);
+    }
+
+    #[test]
+    fn same_padding_gives_every_stride_one_window() {
+        use AutoPad::{NotSet, SameLower, SameUpper, Valid};
+        // Extent 5, window 4, stride 1: three elements, the odd one last or first.
+        let one = |mode: AutoPad, n, span, s| {
+            let p = mode.pads(&[0; 4], &[n, 1], &[span, 1], &[s, 1]).unwrap();
+            assert_eq!((p[1], p[3]), (0, 0));
+            assert_eq!(
+                mode.pads(&[0; 2], &[n], &[span], &[s]).unwrap(),
+                [p[0], p[2]]
+            );
+            (p[0], p[2])
+        };
+        assert_eq!(one(SameUpper, 5, 4, 1), (1, 2));
+        assert_eq!(one(SameLower, 5, 4, 1), (2, 1));
+        assert_eq!(one(Valid, 5, 4, 1), (0, 0));
+        // A window narrower than its stride never crops.
+        assert_eq!(one(SameUpper, 7, 1, 4), (0, 0));
+        assert_eq!(one(SameUpper, 0, 3, 2), (0, 0));
+        for (n, span, s) in
+            (1..12).flat_map(|n| (1..6).flat_map(move |span| (1..6).map(move |s| (n, span, s))))
+        {
+            for mode in [SameUpper, SameLower] {
+                let (a, b) = one(mode, n, span, s);
+                assert_eq!((n + a + b - span) / s + 1, n.div_ceil(s), "{n} {span} {s}");
+                assert!(a.abs_diff(b) <= 1);
+            }
+        }
+        let pads = |mode: AutoPad, p: &[usize]| mode.pads(p, &[5; 2], &[3; 2], &[1; 2]);
+        assert_eq!(pads(NotSet, &[1, 2, 3, 4]).unwrap(), [1, 2, 3, 4]);
+        assert!(pads(Valid, &[1, 0, 0, 0]).is_err());
+        assert!(pads(SameUpper, &[0, 0, 0, 1]).is_err());
+        assert!(pads(SameUpper, &[0, 0]).is_err());
+        assert_eq!(AutoPad::parse("SAME"), None);
     }
 }
