@@ -225,10 +225,19 @@ fn guard_multi_head(v: &NodeView) -> K3 {
     if !takes(n, 3, &[]) || !gives(n, &[0]) || count(n, "num_heads") == 0 || scale(n).is_none() {
         return K3::False;
     }
+    // Tract takes the shape of the query for the output, whose width is the
+    // value's.
+    let width = |i| arg_shape(v, i).and_then(|s| s.get(2));
+    let same = match (width(0), width(2)) {
+        (Some(q), Some(v)) if q == v => K3::True,
+        (Some(Dim::Known(_)), Some(Dim::Known(_))) => K3::False,
+        _ => K3::Unknown,
+    };
     all(&[
         rank(v, 0, 3),
         rank(v, 1, 3),
         rank(v, 2, 3),
+        same,
         typed(v, &[(1, DType::F32), (2, DType::F32)]),
     ])
 }
@@ -306,7 +315,13 @@ fn do_group_query(a: &[&Value], n: &SourceNode) -> Out {
         return Err(runtime(n, what));
     }
     let tables = (int_attr(n, "do_rotary", 0) == 1)
-        .then(|| Ok::<_, Refusal>((floats(a, 7, n)?, floats(a, 8, n)?)))
+        .then(|| {
+            let (cos, sin) = (f32_of(a, 7, n)?.shape(), f32_of(a, 8, n)?.shape());
+            match *cos {
+                [_, half] if cos == sin => Ok((half, floats(a, 7, n)?, floats(a, 8, n)?)),
+                _ => Err(runtime(n, format!("rotary tables {cos:?} and {sin:?}"))),
+            }
+        })
         .transpose()?;
     let r = c::group_query_attention(
         q.view(),
@@ -316,7 +331,8 @@ fn do_group_query(a: &[&Value], n: &SourceNode) -> Out {
         count(n, "num_heads"),
         count(n, "kv_num_heads"),
         scale(n).unwrap_or(0.0),
-        tables.as_ref().map(|(cos, sin)| Rotary {
+        tables.as_ref().map(|(half, cos, sin)| Rotary {
+            half: *half,
             cos,
             sin,
             interleaved: int_attr(n, "rotary_interleaved", 0) == 1,

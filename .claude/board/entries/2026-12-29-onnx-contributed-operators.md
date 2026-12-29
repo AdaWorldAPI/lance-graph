@@ -1,6 +1,6 @@
 # ONNX Runtime's contributed operators for language models (registry version 21)
 
-**Status:** MEASURED against ONNX Runtime 1.32.0 (CPU), 17 one-node cases, 15 refusals.
+**Status:** MEASURED against ONNX Runtime 1.32.0 (CPU), 19 one-node cases, 17 refusals.
 
 `MatMulNBits`, `GatherBlockQuantized`, `SimplifiedLayerNormalization`,
 `SkipSimplifiedLayerNormalization`, `GroupQueryAttention` and

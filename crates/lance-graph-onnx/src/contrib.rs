@@ -290,9 +290,11 @@ pub fn multi_head_attention(
     attend(&q?, &k?, &v?, scale, None)
 }
 
-/// The rotary tables of `GroupQueryAttention`, `[positions, head size / 2]`.
+/// The rotary tables of `GroupQueryAttention`, `[positions, half]`: the first
+/// `2 * half` elements of a head are turned, the rest stay.
 #[derive(Clone, Copy)]
 pub struct Rotary<'a> {
+    pub half: usize,
     pub cos: &'a [f32],
     pub sin: &'a [f32],
     pub interleaved: bool,
@@ -331,6 +333,15 @@ pub fn group_query_attention(
             rhs: k.shape()[2],
         });
     }
+    if k.shape() != v.shape() {
+        return Err(Refusal::Broadcast {
+            lhs: k.shape().to_vec(),
+            rhs: v.shape().to_vec(),
+        });
+    }
+    if rotary.is_some_and(|r| r.half == 0) {
+        return Err(Refusal::ZeroParameter("rotary table width"));
+    }
     let seen = past
         .as_ref()
         .map_or(0, |(k, _)| k.shape().get(2).copied().unwrap_or(0));
@@ -346,7 +357,7 @@ pub fn group_query_attention(
                 r.sin,
                 Some(&positions),
                 r.interleaved,
-                0,
+                2 * r.half,
                 None,
             )?;
             *x = ArrayD::from_shape_vec(shape, y).expect("the kernel's own shape");
@@ -582,6 +593,7 @@ mod tests {
 
         let (cos, sin) = (wave(&[9, 2], 0.31), wave(&[9, 2], 0.57));
         let turn = Rotary {
+            half: 2,
             cos: cos.as_slice().unwrap(),
             sin: sin.as_slice().unwrap(),
             interleaved: false,

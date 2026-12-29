@@ -1016,6 +1016,12 @@ def contributed():
     one("MultiHeadAttention", [q, q, q], tag="scale", num_heads=8, scale=0.125)
     no("MultiHeadAttention", [q, q, q, real(192)], tag="bias refused", num_heads=4)
     no("MultiHeadAttention", [q, q, q, None, None, real(2, 4, 3, 3)], tag="attention bias refused", num_heads=4)
+    # Tables narrower than half a head turn only its first elements.
+    row = [real(1, 3, 128), real(1, 3, 64), real(1, 3, 64), real(1, 2, 4, 32), real(1, 2, 4, 32), count(6), J(7)]
+    for i in (0, 1):
+        one("GroupQueryAttention", row + turn, tag="half a turn" + ", interleaved" * i, do_rotary=1, rotary_interleaved=i, **k)
+    no("GroupQueryAttention", [q, kv(3), real(2, 3, 16), None, None, count(2, 2), J(3)], tag="narrower value refused", **k)
+    no("MultiHeadAttention", [q, real(2, 5, 64), real(2, 5, 32)], tag="narrower value refused", num_heads=4)
 
 
 if __name__ == "__main__":

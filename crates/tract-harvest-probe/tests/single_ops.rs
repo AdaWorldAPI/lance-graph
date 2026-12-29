@@ -220,8 +220,8 @@ fn what_is_not_covered_is_refused() {
     // Plus three: Gather outside the axis (twice) and a mean of no elements.
     // Minus the four with auto_pad, plus two paddings that contradict ONNX or itself.
     // Plus one: a convolution over four spatial axes.
-    // Plus fifteen: what the contributed operators do not take.
-    assert_eq!(cases.len(), 108);
+    // Plus seventeen: what the contributed operators do not take.
+    assert_eq!(cases.len(), 110);
     for case in cases {
         let name = case["name"].as_str().unwrap();
         match run(&model(case), &case["inputs"]) {
