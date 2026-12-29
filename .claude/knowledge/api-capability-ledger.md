@@ -34,7 +34,12 @@ Paths: `live/` is `crates/lance-graph-live-py/tests/`, `intake/` is
 | the nine SQL features of `E-EVENT-ROWS-PARITY` | Rust | | refused | `intake/examples/event_rows_parity.rs` |
 | a PyTorch tensor that shares a lane | PyTorch | | open | works, but the tensor can write into the table; take a copy |
 | DuckDB's C API, 546 functions | C | | open | census below |
-| any PostgreSQL client | wire protocol | | open | record below |
+| psql, psycopg, asyncpg and pg8000 read a live table | PostgreSQL protocol 3.0 | PostgreSQL 16 | agreed | `live/test_wire.py::test_clients_see_the_same` |
+| generated message sequences, valid and broken | PostgreSQL protocol 3.0 | PostgreSQL 16 | agreed | `live/test_wire.py::test_generated_messages` |
+| every column type, as text and binary | PostgreSQL protocol 3.0 | PostgreSQL 16 | agreed | `live/test_wire.py::test_every_type_in_both_formats` |
+| start-up options that would change an answer; other machines | PostgreSQL protocol 3.0 | | refused | `wire/tests/wire.rs::start_up`, `wire/tests/wire.rs::only_loopback` |
+| NULL as a parameter | PostgreSQL protocol 3.0 | | refused | `wire/tests/wire.rs::transactions_portals_and_pages` |
+| the catalog (`\d`), SET, SHOW, COPY, cancelling, date parameters | PostgreSQL protocol 3.0 | | open | JDBC, ODBC and BI tools ask for some of these; none was tried |
 
 ## DuckDB's C API at v1.5.6
 
@@ -68,7 +73,8 @@ without and one with a parameter.
 - No client states the parameter's type: the server infers it from `ip = $1` and says so.
 - asyncpg prepares even a plain query, and wants results in binary.
 - So the protocol is small. The step before it exists since `E-SQL-TEXT-INTO-QUACK`: SQL text into Quack.
-  A server is not built. psycopg would also need `BEGIN` and `COMMIT` answered.
+  The server exists since `E-POSTGRESQL-CLIENTS-ON-LIVE-TABLES`: `lance-graph-pg-wire`,
+  `lance_graph_live.serve(tables)` from Python.
 
 ## Differences found outside
 
