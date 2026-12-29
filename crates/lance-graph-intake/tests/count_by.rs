@@ -1,7 +1,9 @@
 //! Counts per value over event rows, against a plain loop over the same rows:
 //! more than 256 users and IPs, repeated events, rows without a user or an IP.
 
-use lance_graph_intake::{IntakeRefusal, ShapeConfig, Table};
+use lance_graph_contract::pg_row::AbsentAs;
+use lance_graph_intake::{ColumnConfig, IntakeRefusal, ShapeConfig, Table};
+use lance_graph_quack::bind::{table as from, Op, Predicate};
 use lance_graph_quack::{Cmp, Col, Filter};
 
 const USERS: usize = 700;
@@ -208,5 +210,135 @@ fn what_cannot_be_grouped_is_refused() {
             t.count_by(column, &every, &mut []),
             Err(IntakeRefusal::GroupKey(column.to_owned()))
         );
+    }
+}
+
+fn is(column: &str, value: &str) -> Predicate {
+    Predicate::cmp(column, Op::Eq, value)
+}
+
+/// FAILS IF: a count, a count per user and a row list of one bound predicate
+/// disagree with a plain loop; a value the column never held is an error, or
+/// FALSE instead of UNKNOWN for a row without a value; or `IS NULL` or `LIKE`
+/// is not counted.
+#[test]
+fn one_bound_predicate_answers_rows_counts_and_groups() {
+    let ev = events(5_000);
+    let t = table(&ev);
+    // A row without an IP is UNKNOWN, spelled None, as in SQL.
+    type Want = fn(Option<usize>) -> Option<bool>;
+    let cases: [(Predicate, Want); 12] = [
+        (is("ip", "never"), |p| p.map(|_| false)),
+        (is("ip", "never").negate(), |p| p.map(|_| true)),
+        (Predicate::cmp("ip", Op::Ne, "never"), |p| p.map(|_| true)),
+        (is("ip", "never").or(is("ip", "ip-7")), |p| {
+            p.map(|p| p == 7)
+        }),
+        (is("ip", "never").or(is("ip", "ip-7")).negate(), |p| {
+            p.map(|p| p != 7)
+        }),
+        // UNKNOWN OR TRUE is TRUE; NOT (UNKNOWN OR FALSE) keeps nothing.
+        (is("ip", "never").or(Predicate::is_null("ip")), |p| {
+            Some(p.is_none())
+        }),
+        (
+            is("ip", "never").and(Predicate::is_not_null("ip")).negate(),
+            |_| Some(true),
+        ),
+        (Predicate::is_null("ip"), |p| Some(p.is_none())),
+        (Predicate::cmp("ip", Op::Like, "ip-1%"), |p| {
+            p.map(|p| p.to_string().starts_with('1'))
+        }),
+        (Predicate::cmp("ip", Op::Like, "%"), |p| p.map(|_| true)),
+        (Predicate::cmp("ip", Op::Like, "%").negate(), |p| {
+            p.map(|_| false)
+        }),
+        (Predicate::cmp("ip", Op::Like, "ip-__%"), |p| {
+            p.map(|p| p >= 10)
+        }),
+    ];
+    let mut out = vec![-1; t.group_slots("usr").expect("text")];
+    for (i, (p, want)) in cases.into_iter().enumerate() {
+        let q = t.bind(&from("signin").where_(p)).expect("bind");
+        let kept = |p: Option<usize>| i64::from(want(p) == Some(true));
+        let rows: Vec<u32> = (0u32..)
+            .zip(&ev)
+            .filter(|(_, (_, p))| kept(*p) == 1)
+            .map(|(at, _)| at)
+            .collect();
+        assert_eq!(t.count_bound(&q), Ok(rows.len()), "case {i}");
+        assert_eq!(t.positions_bound(&q), Ok(rows), "case {i}");
+        t.count_by_bound("usr", &q, &mut out).expect("groups");
+        assert_eq!(out, plain(&t, &ev, kept), "case {i}");
+    }
+}
+
+/// FAILS IF: a value that was unknown when bound is still answered as unknown
+/// after an append brought it, or a query of another shape is counted.
+#[test]
+fn a_bound_count_is_tied_to_its_version_and_shape() {
+    let ev = events(300);
+    let mut t = table(&ev);
+    let new = from("signin").where_eq("ip", "brand new");
+    let q = t.bind(&new).expect("bind");
+    assert_eq!(t.count_bound(&q), Ok(0));
+    t.append(&[vec![Some("9001"), None, Some("brand new")]])
+        .expect("append");
+    assert_eq!(t.count_bound(&q), Err(IntakeRefusal::Stale));
+    let mut out = vec![7; t.group_slots("usr").expect("text")];
+    assert_eq!(
+        t.count_by_bound("usr", &q, &mut out),
+        Err(IntakeRefusal::Stale)
+    );
+    let q = t.bind(&new).expect("bind");
+    assert_eq!(t.count_bound(&q), Ok(1));
+
+    // `count()` is the same predicate; a fold of a field is not.
+    let q = t.bind(&new.clone().count()).expect("bind");
+    assert_eq!(t.count_bound(&q), Ok(1));
+    let sum = t.bind(&new.sum("id")).expect("bind");
+    assert!(t.count_bound(&sum).is_err());
+    assert!(t.count_by_bound("usr", &sum, &mut out).is_err());
+    assert!(out.iter().all(|&n| n == 7), "a refusal wrote");
+    assert_eq!(
+        t.count_by_bound("id", &q, &mut []),
+        Err(IntakeRefusal::GroupKey("id".to_owned()))
+    );
+}
+
+/// FAILS IF: in a column declared to hold '' and no NULL, a pattern that
+/// covers most values keeps a '' it does not match, or drops one it does.
+#[test]
+fn broad_patterns_keep_empty_text_apart() {
+    let words = ["", "a", "ab", "b", "", "cd"];
+    let ids: Vec<String> = (1..=words.len()).map(|i| i.to_string()).collect();
+    let rows: Vec<Vec<Option<&str>>> = ids
+        .iter()
+        .zip(words)
+        .map(|(id, w)| vec![Some(id.as_str()), Some(w)])
+        .collect();
+    let empty = ColumnConfig {
+        absent: Some(AbsentAs::EmptyText),
+        ..ColumnConfig::default()
+    };
+    let shape = ShapeConfig {
+        columns: [("word".to_owned(), empty)].into(),
+        ..ShapeConfig::default()
+    };
+    let t = Table::from_rows("words", 0x2B09_0003, &["id", "word"], &rows, &shape).expect("table");
+    let is = |op, v: &str| Predicate::cmp("word", op, v);
+    for (p, want) in [
+        (is(Op::Like, "%"), 6),
+        (is(Op::Like, "%").negate(), 0),
+        (is(Op::Like, "_%"), 4),
+        (is(Op::Like, "_%").negate(), 2),
+        (is(Op::Like, "%b%"), 2),
+        (is(Op::Eq, "never"), 0),
+        (is(Op::Ne, "never"), 6),
+        (is(Op::Eq, ""), 2),
+    ] {
+        let q = t.bind(&from("words").where_(p.clone())).expect("bind");
+        assert_eq!(t.count_bound(&q), Ok(want), "{p:?}");
+        assert_eq!(t.positions_bound(&q).map(|r| r.len()), Ok(want), "{p:?}");
     }
 }

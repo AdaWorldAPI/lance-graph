@@ -102,8 +102,22 @@ pub trait Binder {
     fn field(&self, table: TableId, name: &str) -> Option<BoundField>;
     /// The numeric identity of a textual literal in a field's domain.
     /// Never mints: a literal the domain has never seen matches nothing and
-    /// is reported as [`BindError::UnknownValue`].
+    /// is reported as [`BindError::UnknownValue`], unless the binder answers
+    /// [`Binder::vacant_code`].
     fn code(&self, table: TableId, field: Col, literal: &str) -> Option<u32>;
+    /// The code after the last one issued in `field`: no row holds it now,
+    /// and every row's code is below it. A binder that names one asks for
+    /// SQL's answer to a literal the domain has never seen: the literal binds
+    /// to this code, so `=` is FALSE and `<>` is TRUE where the field has a
+    /// value, and both are UNKNOWN where it has none. `None` (the default)
+    /// keeps such a literal a [`BindError::UnknownValue`].
+    ///
+    /// The code is only vacant until the domain grows, so the bound query is
+    /// tied to the code space like any other coded literal ([`CodeWitness`]).
+    fn vacant_code(&self, table: TableId, field: Col) -> Option<u32> {
+        let _ = (table, field);
+        None
+    }
     /// The numeric identities of every value in a field's domain that
     /// `pattern` matches. The binder owns the codebook, so it walks its own
     /// values and asks [`Pattern::matches`]; nothing is minted, and no text
@@ -135,7 +149,8 @@ enum Piece {
 ///
 /// What a pattern does with a value that is not there is fixed, and differs
 /// from `=` on purpose: `field = 'x'` for an `x` the domain has never seen is
-/// refused ([`BindError::UnknownValue`]), while a pattern that covers no
+/// refused ([`BindError::UnknownValue`]) unless the binder names a
+/// [`Binder::vacant_code`], while a pattern that covers no
 /// value binds to a filter that keeps no row. A pattern states a shape, not
 /// a member, so an empty cover is an answer and not a mistake.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -449,7 +464,8 @@ pub enum BindError {
         /// Field.
         field: String,
     },
-    /// The field's domain has no such value (nothing is minted).
+    /// The field's domain has no such value (nothing is minted), and its
+    /// binder names no [`Binder::vacant_code`].
     UnknownValue {
         /// Field.
         field: String,
@@ -642,8 +658,14 @@ impl Draft {
             .ok_or_else(|| BindError::UnknownTable(self.table.clone()))?;
         let mut parts = vec![Filter::plane(b.live(t))];
         let mut nullable = Vec::new();
+        let mut vacant = Vec::new();
         for p in &self.preds {
-            parts.push(self.bind_predicate(b, t, p, &mut nullable, on_code)?);
+            let bound = self.bind_predicate(b, t, p, &mut nullable, &mut vacant, on_code)?;
+            parts.push(if vacant.is_empty() {
+                bound
+            } else {
+                drop_vacant(bound, &vacant)
+            });
         }
         let agg = match &self.want {
             Want::Count => Agg::Count,
@@ -684,18 +706,19 @@ impl Draft {
         t: TableId,
         p: &Predicate,
         nullable: &mut Vec<(Col, Mask)>,
+        vacant: &mut Vec<(Col, u32)>,
         on_code: &mut dyn FnMut(TableId, Col, &str),
     ) -> Result<Filter, BindError> {
         let (table, name, test) = match &p.0 {
             Node::Test { table, field, test } => (table, field, test),
             Node::Not(inner) => {
-                let inner = self.bind_predicate(b, t, inner, nullable, on_code)?;
+                let inner = self.bind_predicate(b, t, inner, nullable, vacant, on_code)?;
                 return Ok(Filter::negate(inner));
             }
             Node::All(parts) | Node::Any(parts) => {
                 let bound = parts
                     .iter()
-                    .map(|p| self.bind_predicate(b, t, p, nullable, on_code))
+                    .map(|p| self.bind_predicate(b, t, p, nullable, vacant, on_code))
                     .collect::<Result<Vec<_>, _>>()?;
                 return Ok(match &p.0 {
                     Node::All(_) => Filter::and(bound),
@@ -708,7 +731,7 @@ impl Draft {
         nullable.extend(f.validity.map(|valid| (f.col, valid)));
         Ok(match test {
             Test::Value(op, value) => {
-                let leaf = self.bind_value(b, t, name, f, *op, value)?;
+                let leaf = self.bind_value(b, t, name, f, *op, value, vacant)?;
                 if f.kind == FieldKind::Code {
                     on_code(t, f.col, name);
                 }
@@ -754,7 +777,9 @@ impl Draft {
         })
     }
 
-    /// `name <op> value`, where `f` is `name` resolved.
+    /// `name <op> value`, where `f` is `name` resolved. A literal bound to a
+    /// vacant code is noted in `vacant`.
+    #[allow(clippy::too_many_arguments)]
     fn bind_value(
         &self,
         b: &dyn Binder,
@@ -763,6 +788,7 @@ impl Draft {
         f: BoundField,
         op: Op,
         value: &Literal,
+        vacant: &mut Vec<(Col, u32)>,
     ) -> Result<Filter, BindError> {
         let field = || name.to_string();
         let mismatch = || BindError::KindMismatch { field: field() };
@@ -785,6 +811,24 @@ impl Draft {
                 let codes = b
                     .codes_matching(t, f.col, &pattern)
                     .ok_or_else(|| BindError::PatternUnsupported { field: field() })?;
+                // Every row's code is below the vacant one, so a pattern that
+                // covers most of them is the shorter list it does not cover.
+                if let Some(end) = b.vacant_code(t, f.col) {
+                    if codes.len() > end as usize / 2 {
+                        let mut covered = codes;
+                        covered.sort_unstable();
+                        covered.dedup();
+                        let mut covered = covered.into_iter().peekable();
+                        let mut others: Vec<u32> = (0..end)
+                            .filter(|c| covered.next_if_eq(c).is_none())
+                            .collect();
+                        if others.is_empty() {
+                            others.push(end);
+                        }
+                        let ne = |c| Filter::cmp(f.col, Cmp::NeU32(c));
+                        return Ok(Filter::and(others.into_iter().map(ne)));
+                    }
+                }
                 // `x IN ()` has no lowering; a pattern that covers no value
                 // keeps no row of the table. On a nullable field it must still
                 // read the lane, or `NOT` would keep the rows without a value.
@@ -803,10 +847,21 @@ impl Draft {
                 if !matches!(op, Op::Eq | Op::Ne) {
                     return Err(BindError::Unordered { field: field() });
                 }
-                let id = b.code(t, f.col, s).ok_or_else(|| BindError::UnknownValue {
-                    field: field(),
-                    value: s.clone(),
-                })?;
+                let id = match b.code(t, f.col, s) {
+                    Some(id) => id,
+                    None => {
+                        let id =
+                            b.vacant_code(t, f.col)
+                                .ok_or_else(|| BindError::UnknownValue {
+                                    field: field(),
+                                    value: s.clone(),
+                                })?;
+                        if !vacant.contains(&(f.col, id)) {
+                            vacant.push((f.col, id));
+                        }
+                        id
+                    }
+                };
                 match op {
                     Op::Ne => Cmp::NeU32(id),
                     _ => Cmp::EqU32(id),
@@ -823,6 +878,55 @@ impl Draft {
             _ => return Err(mismatch()),
         };
         Ok(Filter::cmp(f.col, cmp))
+    }
+}
+
+/// `filter` without the comparisons against a vacant code that change nothing.
+///
+/// Where the field has a value, `field = vacant` is FALSE, the identity of
+/// `OR`, and `field <> vacant` is TRUE, the identity of `AND`. Where it has
+/// none, both are UNKNOWN, and so is every other comparison of that field
+/// beside them. So either one is dropped exactly when its own junction still
+/// compares the same field: `ip IN ('seen', 'never', 'never too')` is
+/// `ip = 'seen'`, for a NULL `ip` and under `NOT` as well. The last one of a
+/// field stays, because it alone still says UNKNOWN.
+fn drop_vacant(filter: Filter, vacant: &[(Col, u32)]) -> Filter {
+    /// The parts of nested junctions of one kind, in order, each simplified.
+    fn gather(parts: Vec<Filter>, any: bool, vacant: &[(Col, u32)], out: &mut Vec<Filter>) {
+        for p in parts {
+            match p {
+                Filter::Or(inner) if any => gather(inner, any, vacant, out),
+                Filter::And(inner) if !any => gather(inner, any, vacant, out),
+                p => out.push(drop_vacant(p, vacant)),
+            }
+        }
+    }
+    let (parts, any) = match filter {
+        Filter::Or(parts) => (parts, true),
+        Filter::And(parts) => (parts, false),
+        Filter::Not(inner) => return Filter::negate(drop_vacant(*inner, vacant)),
+        leaf => return leaf,
+    };
+    let mut kept = Vec::with_capacity(parts.len());
+    gather(parts, any, vacant, &mut kept);
+    for &(col, code) in vacant {
+        let idle = Filter::cmp(
+            col,
+            if any {
+                Cmp::EqU32(code)
+            } else {
+                Cmp::NeU32(code)
+            },
+        );
+        let mut spoken = kept
+            .iter()
+            .any(|p| matches!(p, Filter::Cmp(c, _) if *c == col) && *p != idle);
+        kept.retain(|p| *p != idle || !std::mem::replace(&mut spoken, true));
+    }
+    match kept.len() {
+        1 => kept.swap_remove(0),
+        _ if any => Filter::or(kept),
+        _ => Filter::and(kept),
     }
 }
 
@@ -1022,6 +1126,81 @@ mod tests {
         execute_into, materialize_rows, words_for, Foreign, LaneRef, Out, Planes, Scratch, Value,
     };
     use std::cell::Cell;
+
+    /// FAILS IF: a dropped comparison changes any truth value, for a NULL
+    /// field or under NOT, or one that alone says UNKNOWN is dropped.
+    #[test]
+    fn dropping_vacant_comparisons_keeps_every_truth_value() {
+        const VACANT: u32 = 3;
+        type Row = [Option<u32>; 2];
+        // Kleene: None is UNKNOWN.
+        fn truth(f: &Filter, row: &Row) -> Option<bool> {
+            let all = |parts: &[Filter], end: bool| {
+                let seen: Vec<_> = parts.iter().map(|p| truth(p, row)).collect();
+                if seen.contains(&Some(end)) {
+                    Some(end)
+                } else if seen.contains(&None) {
+                    None
+                } else {
+                    Some(!end)
+                }
+            };
+            match f {
+                Filter::Cmp(c, Cmp::EqU32(v)) => row[usize::from(c.0)].map(|x| x == *v),
+                Filter::Cmp(c, Cmp::NeU32(v)) => row[usize::from(c.0)].map(|x| x != *v),
+                Filter::And(p) => all(p, false),
+                Filter::Or(p) => all(p, true),
+                Filter::Not(p) => truth(p, row).map(|b| !b),
+                other => unreachable!("{other:?}"),
+            }
+        }
+        fn random(seed: &mut u64, depth: u32) -> Filter {
+            let mut below = |n: u64| {
+                *seed ^= *seed << 13;
+                *seed ^= *seed >> 7;
+                *seed ^= *seed << 17;
+                *seed % n
+            };
+            let kind = if depth == 0 { 0 } else { below(5) };
+            let parts = 1 + below(3);
+            let (col, v) = (Col(below(2) as u16), 1 + below(3) as u32);
+            match kind {
+                0 if below(2) == 0 => Filter::cmp(col, Cmp::EqU32(v)),
+                0 => Filter::cmp(col, Cmp::NeU32(v)),
+                1 | 2 => Filter::or((0..parts).map(|_| random(seed, depth - 1))),
+                3 => Filter::and((0..parts).map(|_| random(seed, depth - 1))),
+                _ => Filter::negate(random(seed, depth - 1)),
+            }
+        }
+        let vacant = [(Col(0), VACANT), (Col(1), VACANT)];
+        let (mut seed, mut shorter) = (7, 0);
+        for _ in 0..5_000 {
+            let f = random(&mut seed, 4);
+            let g = drop_vacant(f.clone(), &vacant);
+            shorter += usize::from(format!("{g:?}").len() < format!("{f:?}").len());
+            for a in [None, Some(1), Some(2)] {
+                for b in [None, Some(1), Some(2)] {
+                    assert_eq!(truth(&f, &[a, b]), truth(&g, &[a, b]), "{f:?} -> {g:?}");
+                }
+            }
+        }
+        assert!(shorter > 1_000, "anti-vacuity: {shorter}");
+
+        let eq = |c, v| Filter::cmp(Col(c), Cmp::EqU32(v));
+        let ne = |c, v| Filter::cmp(Col(c), Cmp::NeU32(v));
+        let slim = |f| drop_vacant(f, &vacant);
+        // `x IN ('seen', 'never', 'never too')`, as nested `OR`s.
+        let list = Filter::or([Filter::or([eq(0, VACANT), eq(0, 1)]), eq(0, VACANT)]);
+        assert_eq!(slim(list), eq(0, 1));
+        assert_eq!(slim(Filter::and([ne(0, VACANT), ne(0, 1)])), ne(0, 1));
+        // The last one stays: it alone is UNKNOWN for a NULL.
+        assert_eq!(
+            slim(Filter::or([eq(0, VACANT), eq(0, VACANT)])),
+            eq(0, VACANT)
+        );
+        let two = Filter::or([eq(0, VACANT), eq(1, 1)]);
+        assert_eq!(slim(two.clone()), two);
+    }
 
     /// A users table: plane 0 = live rows, lane 0 = smtp key (coded),
     /// lane 1 = age (i32). Every binder call is counted.
