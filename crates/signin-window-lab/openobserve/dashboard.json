@@ -1,0 +1,36 @@
+{
+  "version": 5,
+  "title": "Sign-ins per minute (Gold)",
+  "description": "Written by lance-graph from m365_silver. A minute's largest count is its latest revision.",
+  "role": "",
+  "owner": "",
+  "tabs": [{"tabId": "default", "name": "Default", "panels": [
+    {
+      "id": "signins_per_minute",
+      "type": "line",
+      "title": "Sign-ins and failures per minute",
+      "description": "",
+      "config": {"show_legends": true, "legends_position": null, "decimals": 0, "connect_nulls": false},
+      "queryType": "sql",
+      "queries": [{
+        "query": "SELECT histogram(_timestamp, '1 minute') AS x_axis_1, max(signins) AS y_axis_1, max(failures) AS y_axis_2 FROM \"signin_gold\" GROUP BY x_axis_1 ORDER BY x_axis_1",
+        "vrlFunctionQuery": "",
+        "customQuery": true,
+        "fields": {
+          "stream": "signin_gold",
+          "stream_type": "logs",
+          "x": [{"label": "Minute", "alias": "x_axis_1", "column": "x_axis_1", "color": null}],
+          "y": [
+            {"label": "Sign-ins", "alias": "y_axis_1", "column": "y_axis_1", "color": "#5960b2"},
+            {"label": "Failures", "alias": "y_axis_2", "column": "y_axis_2", "color": "#c23531"}
+          ],
+          "z": [],
+          "breakdown": [],
+          "filter": {"filterType": "group", "logicalOperator": "AND", "conditions": []}
+        },
+        "config": {"promql_legend": "", "layer_type": "scatter", "weight_fixed": 1, "limit": 0, "min": 0, "max": 100}
+      }],
+      "layout": {"x": 0, "y": 0, "w": 192, "h": 18, "i": 1}
+    }
+  ]}]
+}

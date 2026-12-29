@@ -1,0 +1,35 @@
+{
+  "name": "signin_failure_burst",
+  "stream_type": "logs",
+  "stream_name": "signin_gold",
+  "is_real_time": false,
+  "query_condition": {
+    "type": "sql",
+    "conditions": null,
+    "sql": "SELECT histogram(_timestamp, '1 minute') AS minute, max(failures) AS failures FROM \"signin_gold\" GROUP BY minute HAVING max(failures) >= 10",
+    "promql": null,
+    "promql_condition": null,
+    "aggregation": null,
+    "vrl_function": null,
+    "search_event_type": null,
+    "multi_time_range": []
+  },
+  "trigger_condition": {
+    "period": 180,
+    "operator": ">=",
+    "threshold": 1,
+    "frequency": 1,
+    "cron": "",
+    "frequency_type": "minutes",
+    "silence": 180,
+    "timezone": "UTC",
+    "tolerance_in_secs": null,
+    "align_time": false
+  },
+  "destinations": ["signin_window_lab"],
+  "context_attributes": {},
+  "row_template": "{minute} {failures}",
+  "description": "Ten or more failed sign-ins in one minute, over the Gold of the last three hours.",
+  "enabled": true,
+  "tz_offset": 0
+}

@@ -40,10 +40,12 @@ One Vector process per tenant. The tenant and its organization are that process'
 
 | Route | Files | What it does |
 |---|---|---|
-| Live in | `vector/receive.yaml` + `vector/silver.yaml` | OTLP (a Datadog client with OpenTelemetry, or any SDK) or the Datadog Agent's log format. Every record goes to the tenant's `m365_bronze` stream in OpenObserve, also one Silver refuses, and to the Silver program. The sender is answered after OpenObserve stored the record. |
-| Live pull | `vector/pull.yaml` + `vector/silver.yaml` | Vector polls `m365_bronze` in OpenObserve, local or cloud, over overlapping windows. Repeats carry the same `lg.event_id`. |
+| Live in | `vector/receive.yaml` + `vector/silver.yaml` + a sink file | OTLP (a Datadog client with OpenTelemetry, or any SDK) or the Datadog Agent's log format. Every record goes to the tenant's `m365_bronze` stream in OpenObserve, also one Silver refuses, and to the Silver program. The sender is answered after OpenObserve stored the record. |
+| Live pull | `vector/pull.yaml` + `vector/silver.yaml` + a sink file | Vector polls `m365_bronze` in OpenObserve, local or cloud, over overlapping windows. Repeats carry the same `lg.event_id`. |
 | Retroactive | `scripts/pull_openobserve.py` + `vector/silver_pipeline.yaml` | Reads a closed window and prints it only when complete. |
 
+- **Sink file:** `vector/silver_files.yaml` writes Silver and rejects as JSON lines. `vector/silver_store.yaml` stores them in the tenant's OpenObserve, as `m365_silver` and `m365_rejects`.
+- **Silver in OpenObserve is stored by event time.** Rows older than `ZO_INGEST_ALLOWED_UPTO` (5 hours by default) are dropped with status 200, and Vector does not notice. Raise the setting, and check that `m365_bronze` has as many records as `m365_silver` and `m365_rejects` together.
 - **OTLP:** the log body is the raw provider line; attributes `m365.profile`, `log.file.name`, `log.file.record_number`.
 - **Datadog Agent:** the message is the raw provider line; tags `m365_profile:<profile>` and `filename:<name>`. There is no record number, so `src_line` is null.
 - **Windows are receive time**, not event time. A full page is refused whole (`E_PULL_PAGE_FULL`). A record stored under another tenant's path is refused (`E_TENANT_FOREIGN`).
@@ -62,6 +64,8 @@ python3 -I scripts/check_routes.py /path/to/vector /path/to/openobserve /path/to
 ```
 
 It starts an unmodified OpenObserve and Vector on 127.0.0.1, sends the fixtures through all three routes for four tenants, and compares Silver and rejects with the oracle. It takes about half a minute.
+
+`crates/signin-window-lab` continues from the stored Silver: sign-ins per minute, back into OpenObserve as Gold.
 
 `scripts/make_red.py` writes six variants of the program, each with one safeguard removed. Each must make the comparison fail.
 
