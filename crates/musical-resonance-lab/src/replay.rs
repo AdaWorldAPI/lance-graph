@@ -85,9 +85,12 @@ impl Default for ReplayRecord {
 pub struct LoopCheckpoint {
     pub instrument: SubsystemSnapshots,
     pub predictor: NextResponsePredictor,
+    /// Baseline that `ResetMemory` restores.
+    pub competent_model: NextResponsePredictor,
     pub bow_correction: f64,
     pub prev_band_energy: [f64; N_BANDS],
     pub block_idx: usize,
+    pub elapsed_samples: u64,
     pub context_id: u64,
     pub history_count: usize,
     pub updates_done: usize,
@@ -131,6 +134,8 @@ pub struct ClosedLoop {
     pub history_count: usize,
     pub context_id: u64,
     pub block_idx: usize,
+    /// Samples rendered by this loop, whatever the block sizes were.
+    pub elapsed_samples: u64,
     pub prev_band_energy: [f64; N_BANDS],
     pub bow_correction: f64,
     pub updates_done: usize,
@@ -147,6 +152,7 @@ impl ClosedLoop {
             history_count: 0,
             context_id: 0,
             block_idx: 0,
+            elapsed_samples: 0,
             prev_band_energy: [0.0; N_BANDS],
             bow_correction: 0.0,
             updates_done: 0,
@@ -159,9 +165,11 @@ impl ClosedLoop {
         LoopCheckpoint {
             instrument: inst.snapshot_subsystems(),
             predictor: self.predictor.snapshot(),
+            competent_model: self.competent_model.snapshot(),
             bow_correction: self.bow_correction,
             prev_band_energy: self.prev_band_energy,
             block_idx: self.block_idx,
+            elapsed_samples: self.elapsed_samples,
             context_id: self.context_id,
             history_count: self.history_count,
             updates_done: self.updates_done,
@@ -173,7 +181,9 @@ impl ClosedLoop {
     pub fn restore_checkpoint(&mut self, inst: &mut Instrument, cp: &LoopCheckpoint) {
         inst.restore_subsystems(&cp.instrument);
         self.predictor.restore(&cp.predictor);
+        self.competent_model.restore(&cp.competent_model);
         self.block_idx = cp.block_idx;
+        self.elapsed_samples = cp.elapsed_samples;
         self.context_id = cp.context_id;
         self.history_count = cp.history_count;
         self.history = cp.history;
@@ -192,6 +202,7 @@ impl ClosedLoop {
     /// is a phrase/context identifier and is NEVER advanced per block inside run:
     /// the phrase phase advances strictly by `block_idx` (+1 per block, ~11.8 Hz),
     /// matching training and avoiding the earlier 4x (~47 Hz) rate drift.
+    /// Splitting the same blocks over several calls gives the same trajectory.
     pub fn run(
         &mut self,
         inst: &mut Instrument,
@@ -215,7 +226,6 @@ impl ClosedLoop {
         let mut sum_lv_db = 0.0;
         let mut sum_onset = 0.0;
         let mut onset_cnt = 0usize;
-        let start_block = self.block_idx;
 
         for _ in 0..n_blocks {
             let global_step = self.block_idx;
@@ -227,17 +237,19 @@ impl ClosedLoop {
             let applied_bow = (base_cmd.bow_speed * (1.0 + correction)).max(0.0);
             let phrase =
                 1.0 + 0.12 * (0.37 * (global_step as f64 + self.context_id as f64 * 3.0)).sin();
-            let block_dt_s = block_samples as f64 / 48000.0;
+            let block_dt_s = block_samples as f64 / inst.sample_rate;
             let (ref_bow, finger_pos, _) = self.curve_ref.step(
-                global_step as f64 * block_dt_s,
+                self.elapsed_samples as f64 / inst.sample_rate,
                 block_dt_s,
                 applied_bow * phrase,
             );
-            let motor = [
-                ref_bow,
-                base_cmd.pressure_scale,
-                inst.rosin.params.contact_point,
-            ];
+            let pressure_cmd = if self.curve_ref.kind == crate::curve::MotorRefKind::CurveChain {
+                (base_cmd.pressure_scale * (1.0 + 0.1 * (finger_pos - 0.2))).max(0.05)
+            } else {
+                base_cmd.pressure_scale
+            };
+            // The predictor, the learner and the record see the command that is rendered.
+            let motor = [ref_bow, pressure_cmd, inst.rosin.params.contact_point];
             let band_env_input = self.prev_band_energy;
             let last_value_pred = band_env_input;
             let predicted = self.predictor.predict(&band_env_input, &motor);
@@ -245,22 +257,17 @@ impl ClosedLoop {
             let start_sample = inst.clock_sample;
             // Loop blocks run under sustained bowing (envelope = 1) so the phrase
             // contour and learned correction are the only motor modulations; the
-            // block index is a continuous sample clock without release-tail clamping.
-            let pressure_cmd = if self.curve_ref.kind == crate::curve::MotorRefKind::CurveChain {
-                (base_cmd.pressure_scale * (1.0 + 0.1 * (finger_pos - 0.2))).max(0.05)
-            } else {
-                base_cmd.pressure_scale
-            };
+            // elapsed-sample clock is continuous without release-tail clamping.
             let block_cmd = StrokeCommand {
                 bow_speed: motor[0],
-                pressure_scale: pressure_cmd,
+                pressure_scale: motor[1],
                 duration_samples: 1_000_000_000,
                 attack_samples: 0,
                 release_samples: 0,
             };
             let summary = inst.process_dsp_block(
                 &block_cmd,
-                global_step * block_samples,
+                self.elapsed_samples as usize,
                 block_samples,
                 path,
                 &mut pcm_scratch,
@@ -315,7 +322,7 @@ impl ClosedLoop {
                     .online_update(&features, &residual, learning_rate, 0.05);
                 self.updates_done += 1;
                 if mode == LoopMode::ResetMemory
-                    && (self.block_idx - start_block + 1).is_multiple_of(RESET_PERIOD_BLOCKS)
+                    && (self.block_idx + 1).is_multiple_of(RESET_PERIOD_BLOCKS)
                 {
                     self.predictor.restore(&self.competent_model.snapshot());
                 }
@@ -344,6 +351,7 @@ impl ClosedLoop {
             self.history[slot] = rec;
             self.history_count = (self.history_count + 1).min(REPLAY_CAP);
             self.block_idx += 1;
+            self.elapsed_samples += block_samples as u64;
             records.push(rec);
         }
         let nb = n_blocks.max(1) as f64;

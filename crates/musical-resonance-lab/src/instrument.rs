@@ -51,6 +51,15 @@ pub struct Instrument {
     pub last_bow_point_speed: f64,
 }
 
+/// The explicit solver has one built-in friction curve and would ignore any other choice.
+fn assert_contact_config(solver: ContactSolver, friction_model: FrictionModel) {
+    assert!(
+        solver != ContactSolver::ExplicitSignSwitch
+            || friction_model == FrictionModel::LegacyScalarGain,
+        "ExplicitSignSwitch only implements LegacyScalarGain, not {friction_model:?}"
+    );
+}
+
 impl Instrument {
     /// Default public candidate instrument: implicit static-bound contact solver
     /// and shape-changing friction hypothesis (memoryless and scalar-gain models
@@ -72,11 +81,15 @@ impl Instrument {
         )
     }
 
+    /// # Panics
+    /// If `solver` cannot run `friction_model`: the explicit sign switch only
+    /// implements `LegacyScalarGain`.
     pub fn with_contact_config(
         sample_rate: f64,
         solver: ContactSolver,
         friction_model: FrictionModel,
     ) -> Self {
+        assert_contact_config(solver, friction_model);
         let rosin = RosinContact::new(RosinParams::default());
         let beta = rosin.params.contact_point;
         Self {
@@ -174,6 +187,8 @@ impl Instrument {
         let dt = 1.0 / self.sample_rate;
         let (friction, bridge) = match self.solver {
             ContactSolver::ExplicitSignSwitch => {
+                // Both fields are public, so a later assignment is checked here too.
+                assert_contact_config(self.solver, self.friction_model);
                 let f = self.rosin.step(
                     bow_speed_cmd,
                     self.string.state.bow_point_velocity,
@@ -275,6 +290,7 @@ use crate::observer::N_BANDS;
 pub struct BlockSummary {
     pub band_energy_mean: [f64; N_BANDS],
     pub adapted_band_energy_mean: [f64; N_BANDS],
+    /// Bands whose filter had settled for every sample of the block.
     pub valid_mask: u32,
     pub band_envelope_mean: [f64; N_BANDS],
     pub rms: f64,
@@ -298,7 +314,7 @@ impl Instrument {
         };
         let mut band_e = [0.0; N_BANDS];
         let mut adapt_e = [0.0; N_BANDS];
-        let mut valid_mask = 0u32;
+        let mut valid_mask = u32::MAX;
         let mut env_e = [0.0; N_BANDS];
         let mut sq = 0.0;
 
@@ -319,7 +335,7 @@ impl Instrument {
                 adapt_e[b] += f.adapted_band_energy[b];
                 env_e[b] += f.envelope[b];
             }
-            valid_mask |= f.valid_mask;
+            valid_mask &= f.valid_mask;
             self.clock_sample += 1;
         }
         let mut peak = 0.0_f64;
@@ -344,7 +360,7 @@ impl Instrument {
         BlockSummary {
             band_energy_mean: band_e,
             adapted_band_energy_mean: adapt_e,
-            valid_mask,
+            valid_mask: if count > 0 { valid_mask } else { 0 },
             band_envelope_mean: env_e,
             rms: (sq * inv).sqrt(),
             first_strong_onset_offset: first_onset,

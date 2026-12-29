@@ -8,7 +8,9 @@ use musical_resonance_lab::curve::{
 use musical_resonance_lab::observer::{AuditoryObserver, ObserverPathLabel};
 use musical_resonance_lab::rosin::{FrictionModel, RosinState};
 use musical_resonance_lab::sha256::sha256_hex;
-use musical_resonance_lab::worlds::{run_rehearsal_arm, WorldBranchConfig, WorldRunner};
+use musical_resonance_lab::worlds::{
+    run_rehearsal_arm, unit_variation, WorldBranchConfig, WorldRunner,
+};
 
 type StoredBranch = (String, bool, usize, usize, usize, Vec<f32>, u64);
 
@@ -355,10 +357,13 @@ fn main() {
             musical_resonance_lab::replay::LoopMode::OpenLoop,
         ),
     ];
+    // Unit `g` has the same bow force and phrase position in every arm.
     for (arm_name, mode) in arm_specs {
         for g in 0..12usize {
             let mut inst = musical_resonance_lab::instrument::Instrument::new(48000.0);
+            inst.rosin.params.normal_force = unit_variation(1000 + g as u64 * 37).normal_force;
             let mut cl = musical_resonance_lab::replay::ClosedLoop::new(model, 42 + g as u64);
+            cl.context_id = g as u64;
             let lp = musical_resonance_lab::replay::LoopParams {
                 base_cmd,
                 mode,
@@ -427,9 +432,9 @@ fn main() {
   \"exact_repeats_checked\": {repeat_checked},
   \"exact_repeat_failures\": {repeat_failures},
   \"memoryless_M_max_pcm_diff\": {memoryless_m_max_diff:.6},
-  \"closed_loop_P_pair_first_changed_pcm_sample_1based\": {:?},
+  \"closed_loop_P_pair_first_changed_pcm_sample_1based\": {},
   \"closed_loop_first_correction_sample_count\": {},
-  \"closed_loop_first_changed_offset_from_correction_onset_samples\": {:?},
+  \"closed_loop_first_changed_offset_from_correction_onset_samples\": {},
   \"closed_loop_P_pair_max_abs_correction\": {:.6},
   \"closed_loop_P_pair_saturated_blocks\": {},
   \"sham_disconnected_pcm_bit_identical\": {sham_pcm_identical},

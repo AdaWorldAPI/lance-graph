@@ -177,3 +177,97 @@ fn split_runs_and_checkpoint_resume_match_contiguous_run() {
         assert_eq!(x.motor, y.motor);
     }
 }
+
+fn reset_params(target: [f64; 32], block_samples: usize, n_blocks: usize) -> LoopParams {
+    LoopParams {
+        base_cmd: StrokeCommand {
+            bow_speed: 0.29,
+            ..StrokeCommand::default()
+        },
+        mode: LoopMode::ResetMemory,
+        intended_quality: [0.1, 0.5, 0.4, -1.6],
+        path: PathKind::DigitalPlaybackTap,
+        block_samples,
+        n_blocks,
+        learning_rate: 0.05,
+        target_bands: target,
+    }
+}
+
+/// The periodic reset counts blocks of the loop, not of one call.
+#[test]
+fn reset_memory_does_not_depend_on_how_the_run_is_split() {
+    let (model, target) = public_dev_setup();
+    let run = |parts: &[usize]| {
+        let mut inst = Instrument::new(48000.0);
+        let mut cl = ClosedLoop::new(model, 3);
+        let mut recs = Vec::new();
+        for &n in parts {
+            recs.extend(cl.run(&mut inst, &reset_params(target, 240, n)).0);
+        }
+        (recs, cl.predictor)
+    };
+    let whole = run(&[20]);
+    assert_eq!(run(&[5, 5, 10]), whole);
+    assert_eq!(run(&[7, 13]), whole);
+    // The reset is really there: the block after it runs the baseline again.
+    assert_ne!(whole.0[7].model_revision, model.revision);
+    assert_eq!(whole.0[8].model_revision, model.revision);
+}
+
+/// A checkpoint brings its own baseline into a loop built with another one.
+#[test]
+fn a_checkpoint_carries_the_baseline_it_resets_to() {
+    let (model, target) = public_dev_setup();
+    let mut inst = Instrument::new(48000.0);
+    let mut cl = ClosedLoop::new(model, 3);
+    cl.run(&mut inst, &reset_params(target, 240, 5));
+    let cp = cl.checkpoint(&inst);
+    let want = cl.run(&mut inst, &reset_params(target, 240, 12)).0;
+
+    let mut other_inst = Instrument::new(48000.0);
+    let mut other = ClosedLoop::new(NextResponsePredictor::default(), 3);
+    other.restore_checkpoint(&mut other_inst, &cp);
+    let got = other.run(&mut other_inst, &reset_params(target, 240, 12)).0;
+    assert_eq!(got, want);
+}
+
+/// A band counts as settled only if it was settled for the whole averaged block.
+#[test]
+fn a_block_is_valid_only_after_its_first_sample_is() {
+    let mut inst = Instrument::new(48000.0);
+    let mut probe = Instrument::new(48000.0);
+    let cmd = StrokeCommand::default();
+    let mut scratch = vec![0.0; 240];
+    let mut split_blocks = 0;
+    for b in 0..200usize {
+        let block = inst.process_dsp_block(
+            &cmd,
+            b * 240,
+            240,
+            PathKind::DigitalPlaybackTap,
+            &mut scratch,
+        );
+        let mut first = 0;
+        let mut last = 0;
+        for (i, &x) in scratch.iter().enumerate() {
+            let frame = probe.observer.step(
+                x,
+                (b * 240 + i) as u64,
+                musical_resonance_lab::observer::ObserverPathLabel::DigitalTap,
+            );
+            if i == 0 {
+                first = frame.valid_mask;
+            }
+            last = frame.valid_mask;
+        }
+        assert_eq!(block.valid_mask, first, "block {b}");
+        split_blocks += usize::from(first != last);
+    }
+    assert!(split_blocks > 0, "some band must settle inside a block");
+    assert_eq!(
+        inst.process_dsp_block(&cmd, 0, 0, PathKind::DigitalPlaybackTap, &mut scratch)
+            .valid_mask,
+        0
+    );
+}

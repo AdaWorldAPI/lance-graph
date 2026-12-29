@@ -227,16 +227,40 @@ impl CurveMotorRef {
         if self.kind == MotorRefKind::Direct {
             return (self.signed_bow_dir * base_bow_mag, self.finger_pos, 0.0);
         }
+        // `go` moves the curve origin to `now_s`, so the previous position is read first.
+        let prev = self.curve.at(now_s - block_dt_s);
         // Re-issuing the same goal every block must match issuing it once.
         self.curve
             .go(self.finger_goal, now_s, self.attack_s, self.release_s);
         let pos = self.curve.at(now_s);
-        let prev = self.curve.at((now_s - block_dt_s).max(self.curve.t0));
         let vel = (pos - prev) / block_dt_s.max(1e-9);
         self.finger_pos = pos;
         // Distance-aware feed modulation: fraction of finger travel from origin scales bow speed.
         let travel_frac = pos / (pos.abs() + 0.5);
         let mag = base_bow_mag * (1.0 + 0.25 * travel_frac);
         (self.signed_bow_dir * mag, pos, vel)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each reported velocity is the difference of two reported positions.
+    #[test]
+    fn step_velocity_is_the_change_in_position() {
+        let dt = 0.005;
+        let mut motor = CurveMotorRef::direct();
+        motor.enable_curve(4, 0.06, 0.2, 1.0, 0.0);
+        let mut last = 0.2;
+        let mut fastest = 0.0_f64;
+        for k in 0..60 {
+            let (_, pos, vel) = motor.step(k as f64 * dt, dt, 0.3);
+            assert!((vel - (pos - last) / dt).abs() < 1e-9, "block {k}: {vel}");
+            fastest = fastest.max(vel);
+            last = pos;
+        }
+        assert!(fastest > 1.0, "the finger must move, got {fastest}");
+        assert!((last - 1.0).abs() < 1e-3);
     }
 }

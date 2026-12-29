@@ -252,3 +252,33 @@ impl RosinContact {
             .clamp(0.0, 50.0);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Without load, or without a contact response, nothing holds the string: it slips
+    /// at the free relative velocity, no force acts, and the warm state only cools.
+    #[test]
+    fn a_contact_without_load_or_response_slips_freely() {
+        for (pressure_scale, y_contact) in [(0.0, 0.3), (1.0, 0.0)] {
+            let mut contact = RosinContact::new(RosinParams::default());
+            contact.state.excess_temperature = 2.0;
+            contact.state.shear_work = 1.0;
+            contact.state.contact_stuck = true;
+            let out = contact.solve_implicit(
+                0.3,
+                0.1,
+                y_contact,
+                pressure_scale,
+                1.0 / 48000.0,
+                FrictionModel::ShapeChanging,
+            );
+            assert_eq!(out.friction_force, 0.0);
+            assert_eq!(out.slip_velocity, 0.3 - 0.1);
+            assert!(!out.stuck && !contact.state.contact_stuck);
+            assert!(contact.state.excess_temperature < 2.0);
+            assert!(contact.state.shear_work < 1.0);
+        }
+    }
+}

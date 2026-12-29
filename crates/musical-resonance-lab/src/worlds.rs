@@ -9,7 +9,7 @@ use crate::body::BodyState;
 use crate::curve::{Curve, MotorCoordinationRecord};
 use crate::instrument::{Instrument, StrokeCommand};
 use crate::observer::{ObserverState, N_BANDS};
-use crate::predict::NextResponsePredictor;
+use crate::predict::{NextResponsePredictor, BOW_FEATURE_SCALE};
 use crate::room::{PathKind, RoomState};
 use crate::rosin::{FrictionModel, RosinState};
 use crate::string::StringState;
@@ -127,6 +127,7 @@ pub struct BranchOutcome {
     pub saturated_blocks: usize,
     pub mean_judge_band_energy: [f64; N_BANDS],
     pub mean_adapted_band_energy: [f64; N_BANDS],
+    /// Mean absolute difference between each block's prediction and what was heard.
     pub mean_adapted_prediction_error: f64,
     pub mean_quality_distance: f64,
     pub logs_48k: Vec<SampleLogRow>,
@@ -198,8 +199,8 @@ impl WorldRunner {
         } else {
             Vec::new()
         };
-        let mut pred_sum: [f64; N_BANDS] = [0.0; N_BANDS];
-        let mut pred_blocks: f64 = 0.0;
+        let mut adapted_sum: [f64; N_BANDS] = [0.0; N_BANDS];
+        let mut abs_residual_sum = 0.0;
         let mut prev_adapted_obs = [0.0; N_BANDS];
         let mut block_adapted_sum = [0.0; N_BANDS];
         let mut bow_correction: f64 = 0.0;
@@ -222,18 +223,15 @@ impl WorldRunner {
             let bow_cmd =
                 (qs.base_bow_speed * (1.0 + qs.feed_tilt * 0.1) * phrase * (1.0 + effective_corr))
                     .max(0.0);
+            let pressure_cmd = qs.base_bow_speed * 3.0 * (1.0 + 0.05 * qs.feed_tilt);
             let curve_t = k as f64 * (cfg.block_samples as f64 / 48000.0);
             let finger_pos = cs.curve.at(curve_t);
-            cs.motor_record.net_drive = [
-                bow_cmd as f32,
-                qs.base_bow_speed as f32,
-                0.13,
-                finger_pos as f32,
-            ];
+            cs.motor_record.net_drive =
+                [bow_cmd as f32, pressure_cmd as f32, 0.13, finger_pos as f32];
             cs.motor_record.sample_index = (k * cfg.block_samples) as u64;
 
             // Prediction at block start uses only history available before block start.
-            let motor_feat = [bow_cmd, qs.base_bow_speed, 0.13];
+            let motor_feat = [bow_cmd, pressure_cmd, 0.13];
             let predicted = cs.predictor.predict(&prev_adapted_obs, &motor_feat);
             let intended_q = qs.base_bow_speed * (1.0 + effective_corr);
 
@@ -242,11 +240,9 @@ impl WorldRunner {
                 // Note: instrument.clock_sample also advances globally; observer sample
                 // timestamps use a branch-local monotonic sample clock for deterministic repeats.
                 self.inst.clock_sample = idx;
-                let (pcm, _) = self.inst.step_mechanical(
-                    bow_cmd,
-                    qs.base_bow_speed * 3.0 * (1.0 + 0.05 * qs.feed_tilt),
-                    PathKind::DigitalPlaybackTap,
-                );
+                let (pcm, _) =
+                    self.inst
+                        .step_mechanical(bow_cmd, pressure_cmd, PathKind::DigitalPlaybackTap);
                 self.inst.clock_sample = idx + 1;
                 let frame = self.inst.observer.step(
                     pcm,
@@ -283,9 +279,9 @@ impl WorldRunner {
             let mut residual = [0.0; N_BANDS];
             for b in 0..N_BANDS {
                 residual[b] = block_mean[b] - predicted[b];
+                abs_residual_sum += residual[b].abs();
             }
-            let motor_for_feat = [bow_cmd, qs.base_bow_speed, 0.13];
-            let features = NextResponsePredictor::features(&prev_adapted_obs, &motor_for_feat);
+            let features = NextResponsePredictor::features(&prev_adapted_obs, &motor_feat);
             if cfg.closed_loop {
                 self.c_pred_update(&mut cs, &features, &residual);
             }
@@ -294,7 +290,8 @@ impl WorldRunner {
             let mut num = 0.0;
             let mut den = 1e-9;
             for b in 0..N_BANDS {
-                let s = cs.predictor.weights[b][N_BANDS];
+                // Expected change of the band per unit of bow speed.
+                let s = cs.predictor.weights[b][N_BANDS] * BOW_FEATURE_SCALE;
                 num += (qs.target_bands[b] - block_mean[b]) * s;
                 den += s * s;
             }
@@ -304,11 +301,10 @@ impl WorldRunner {
                 bow_correction = raw_corr;
             }
             prev_adapted_obs = block_mean;
-            pred_sum
+            adapted_sum
                 .iter_mut()
                 .zip(block_mean.iter())
                 .for_each(|(a, &v)| *a += v);
-            pred_blocks += 1.0;
         }
 
         // Fixed independent judge reset before every branch, reading raw PCM waveform only.
@@ -348,13 +344,7 @@ impl WorldRunner {
         });
 
         // Restore M state untouched check support: M snapshot stored in rosin at end.
-        let mean_pred_err = (0..N_BANDS)
-            .map(|b| {
-                let m = pred_sum[b] / pred_blocks.max(1.0);
-                (m - judge_band[b]).abs()
-            })
-            .sum::<f64>()
-            / N_BANDS as f64;
+        let blocks = cfg.n_blocks.max(1) as f64;
 
         BranchOutcome {
             pcm_f32,
@@ -366,8 +356,8 @@ impl WorldRunner {
             max_abs_correction: max_abs_corr,
             saturated_blocks,
             mean_judge_band_energy: judge_band,
-            mean_adapted_band_energy: std::array::from_fn(|b| pred_sum[b] / pred_blocks.max(1.0)),
-            mean_adapted_prediction_error: mean_pred_err,
+            mean_adapted_band_energy: adapted_sum.map(|v| v / blocks),
+            mean_adapted_prediction_error: abs_residual_sum / (blocks * N_BANDS as f64),
             mean_quality_distance: loss,
             logs_48k,
         }
@@ -433,32 +423,6 @@ impl WorldRunner {
 
         // Estimate bow-speed sensitivity of performer adapted bands by finite difference
         // on two reference bow speeds (competent non-zero initial weights, never zero).
-        let measure_adapted = |bow_v: f64| -> [f64; N_BANDS] {
-            let mut ri = Instrument::new(48000.0);
-            ri.friction_model = FrictionModel::Memoryless;
-            let mut scratch = vec![0.0; 240];
-            let mut acc = [0.0; N_BANDS];
-            let cmd = StrokeCommand {
-                bow_speed: bow_v,
-                duration_samples: 1_000_000_000,
-                attack_samples: 0,
-                release_samples: 0,
-                pressure_scale: 1.0,
-            };
-            for b in 0..32 {
-                let s = ri.process_dsp_block(
-                    &cmd,
-                    b * 240,
-                    240,
-                    PathKind::DigitalPlaybackTap,
-                    &mut scratch,
-                );
-                for k in 0..N_BANDS {
-                    acc[k] += s.adapted_band_energy_mean[k] / 32.0;
-                }
-            }
-            acc
-        };
         let lo_a = measure_adapted(0.30);
         let hi_a = measure_adapted(0.34);
         let mid_a = measure_adapted(0.32);
@@ -469,8 +433,9 @@ impl WorldRunner {
         };
         for b in 0..N_BANDS {
             let s_b = (hi_a[b] - lo_a[b]) / 0.04;
-            predictor.weights[b][N_BANDS] = s_b;
-            predictor.bias[b] = (mid_a[b] - s_b * 0.32).max(0.0);
+            predictor.weights[b][N_BANDS] = s_b / BOW_FEATURE_SCALE;
+            // May be negative; `predict` clamps its output, not the intercept.
+            predictor.bias[b] = mid_a[b] - s_b * 0.32;
         }
         let mut retained_pred = predictor;
         for w_row in &mut retained_pred.weights {
@@ -556,6 +521,34 @@ impl WorldRunner {
     }
 }
 
+/// Mean adapted band energy of a memoryless instrument bowed steadily at `bow_speed`.
+fn measure_adapted(bow_speed: f64) -> [f64; N_BANDS] {
+    let mut ri = Instrument::new(48000.0);
+    ri.friction_model = FrictionModel::Memoryless;
+    let mut scratch = vec![0.0; 240];
+    let mut acc = [0.0; N_BANDS];
+    let cmd = StrokeCommand {
+        bow_speed,
+        duration_samples: 1_000_000_000,
+        attack_samples: 0,
+        release_samples: 0,
+        pressure_scale: 1.0,
+    };
+    for b in 0..32 {
+        let s = ri.process_dsp_block(
+            &cmd,
+            b * 240,
+            240,
+            PathKind::DigitalPlaybackTap,
+            &mut scratch,
+        );
+        for k in 0..N_BANDS {
+            acc[k] += s.adapted_band_energy_mean[k] / 32.0;
+        }
+    }
+    acc
+}
+
 impl CoordinationSnapshot {
     fn co_contraction_tweak(&mut self) {
         self.motor_record.epoch = 1;
@@ -574,7 +567,45 @@ pub struct RehearsalStats {
     pub m_state_bit_unchanged_during_silent: bool,
 }
 
-/// Run one arm of a matched-budget rehearsal comparison on unit `seed`.
+/// One simulated player: a bow force within 1% of nominal and a place in the phrase.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct UnitVariation {
+    pub normal_force: f64,
+    pub phase: f64,
+}
+
+/// The variation that belongs to unit `seed`. Equal seeds give equal units.
+pub fn unit_variation(seed: u64) -> UnitVariation {
+    // SplitMix64, so that neighbouring seeds are unrelated.
+    let draw = |step: u64| -> f64 {
+        let mut z = seed.wrapping_add(step.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        ((z ^ (z >> 31)) >> 11) as f64 / (1u64 << 53) as f64
+    };
+    UnitVariation {
+        normal_force: 0.9 * (1.0 + 0.01 * (2.0 * draw(1) - 1.0)),
+        phase: std::f64::consts::TAU * draw(2),
+    }
+}
+
+/// Motor command and hearing history of silent rehearsal step `u`.
+fn rehearsal_context(u: u32, phase: f64) -> ([f64; 3], [f64; N_BANDS]) {
+    let s = (u as f64 * 0.37 + phase).sin();
+    (
+        [0.32 + 0.03 * s, 1.0, 0.13],
+        [0.0003 + 0.00002 * s; N_BANDS],
+    )
+}
+
+/// The step whose answer the scrambled arm hears at step `u`: every answer is used
+/// once and, from two steps on, never with its own question.
+fn scrambled_partner(u: u32, budget: u32) -> u32 {
+    (u + budget / 2) % budget
+}
+
+/// Run one arm of a matched-budget rehearsal comparison on unit `seed`, which sets the
+/// practice phase and the bow force of the practised and the tested instrument.
 /// Silent arms never call the instrument and never modify contact M state.
 pub fn run_rehearsal_arm(arm: &str, updates_budget: u32, seed: u64) -> RehearsalStats {
     let mut runner = WorldRunner::baseline();
@@ -585,31 +616,23 @@ pub fn run_rehearsal_arm(arm: &str, updates_budget: u32, seed: u64) -> Rehearsal
     let mut samples_written = 0u64;
     let mut contact_updates = 0u64;
     let mut real_seconds = 0.0;
-    let mut rng = seed
-        .wrapping_mul(6364136223846793005)
-        .wrapping_add(1442695040888963407);
+    let unit = unit_variation(seed);
+    runner.inst.rosin.params.normal_force = unit.normal_force;
 
     match arm {
         "no_practice" => {}
         "silent_forward" | "silent_scrambled" => {
             for u in 0..updates_budget {
-                rng ^= rng >> 12;
-                rng ^= rng << 25;
-                rng ^= rng >> 27;
-                let phase = (u as f64 * 0.37).sin();
-                let motor = if arm == "silent_scrambled" {
-                    // Scrambled pairing: motor features from a mismatched context.
-                    [
-                        0.20 + 0.05 * phase,
-                        1.1,
-                        0.09 + 0.002 * ((u * 7 % 11) as f64),
-                    ]
-                } else {
-                    [0.32 + 0.03 * phase, 1.0, 0.13]
-                };
-                let hist = [0.0003 + 0.00002 * phase; N_BANDS];
+                let (motor, hist) = rehearsal_context(u, unit.phase);
                 let feats = NextResponsePredictor::features(&hist, &motor);
-                let target_next = teacher.predict(&hist, &motor);
+                // Both arms ask the same questions and hear the same set of answers.
+                let answer_step = if arm == "silent_scrambled" {
+                    scrambled_partner(u, updates_budget)
+                } else {
+                    u
+                };
+                let (answer_motor, answer_hist) = rehearsal_context(answer_step, unit.phase);
+                let target_next = teacher.predict(&answer_hist, &answer_motor);
                 let pred = learner.predict(&hist, &motor);
                 let residual: [f64; N_BANDS] = std::array::from_fn(|i| target_next[i] - pred[i]);
                 learner.online_update(&feats, &residual, 0.05, 0.02);
@@ -617,7 +640,7 @@ pub fn run_rehearsal_arm(arm: &str, updates_budget: u32, seed: u64) -> Rehearsal
         }
         "real_practice" => {
             for u in 0..updates_budget {
-                let motor = [0.32 + 0.03 * (u as f64 * 0.37).sin(), 1.0, 0.13];
+                let (motor, _) = rehearsal_context(u, unit.phase);
                 runner.inst.clock_sample = (u as u64) * 64;
                 let mut band_sum = [0.0; N_BANDS];
                 for j in 0..64u64 {
@@ -657,6 +680,7 @@ pub fn run_rehearsal_arm(arm: &str, updates_budget: u32, seed: u64) -> Rehearsal
     let _ = runner.r_snapshot;
     let mut eval_inst = Instrument::new(48000.0);
     eval_inst.friction_model = FrictionModel::Memoryless;
+    eval_inst.rosin.params.normal_force = unit.normal_force;
     let mut prev = [0.0; N_BANDS];
     let mut err = 0.0;
     for b in 0..12usize {
@@ -695,5 +719,106 @@ pub fn run_rehearsal_arm(arm: &str, updates_budget: u32, seed: u64) -> Rehearsal
         m_state_bit_unchanged_during_silent: m_before.excess_temperature.to_bits()
             == m_end_of_training.excess_temperature.to_bits()
             && m_before.shear_work.to_bits() == m_end_of_training.shear_work.to_bits(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cfg() -> WorldBranchConfig {
+        WorldBranchConfig {
+            world: 0,
+            n_blocks: 6,
+            block_samples: 240,
+            correction_delay_blocks: 3,
+            closed_loop: false,
+            friction_model: FrictionModel::Memoryless,
+            sham_disconnected: false,
+            adaptation_tau_s: 1.2,
+            correction_clamp: 0.05,
+            override_contact: None,
+            override_adaptation: None,
+            log_per_sample: false,
+        }
+    }
+
+    #[test]
+    fn the_baseline_predictor_reproduces_its_calibration() {
+        let predictor = WorldRunner::baseline().c_reset.predictor;
+        let mid = measure_adapted(0.32);
+        let at = |bow| predictor.predict(&[0.0; N_BANDS], &[bow, 1.0, 0.13]);
+        let slope = |b: usize| (measure_adapted(0.34)[b] - measure_adapted(0.30)[b]) / 0.04;
+        let loudest = (0..N_BANDS)
+            .max_by(|&a, &b| mid[a].total_cmp(&mid[b]))
+            .unwrap();
+        for b in 0..N_BANDS {
+            assert!((at(0.32)[b] - mid[b]).abs() < 1e-15, "band {b}");
+        }
+        let got = (at(0.33)[loudest] - at(0.32)[loudest]) / 0.01;
+        assert!((got / slope(loudest) - 1.0).abs() < 1e-9);
+    }
+
+    /// Learning a pressure weight changes the prediction by the pressure that is rendered.
+    #[test]
+    fn the_predictor_sees_the_rendered_pressure() {
+        let mut r = WorldRunner::baseline();
+        r.c_reset.predictor = NextResponsePredictor::default();
+        for row in &mut r.c_reset.predictor.weights {
+            row[N_BANDS + 1] = 0.5; // the pressure feature is twice the pressure
+        }
+        let mut c = cfg();
+        c.n_blocks = 1;
+        c.log_per_sample = true;
+        let out = r.run_branch(&c, None);
+        assert!((out.logs_48k[0].prediction - 0.32 * 3.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn the_prediction_error_belongs_to_the_predictor() {
+        let mut r = WorldRunner::baseline();
+        r.c_reset.predictor = NextResponsePredictor::default();
+        let silent = r.run_branch(&cfg(), None);
+        // A predictor that always says zero is wrong by exactly what was heard.
+        let heard = silent.mean_adapted_band_energy.iter().sum::<f64>() / N_BANDS as f64;
+        assert!(heard > 0.0);
+        assert!((silent.mean_adapted_prediction_error / heard - 1.0).abs() < 1e-12);
+        r.c_reset.predictor.bias = [1.0; N_BANDS];
+        let loud = r.run_branch(&cfg(), None);
+        assert_eq!(silent.pcm_f32, loud.pcm_f32);
+        assert!(loud.mean_adapted_prediction_error > 0.9);
+    }
+
+    #[test]
+    fn scrambling_uses_every_answer_once_and_never_its_own() {
+        for budget in [2u32, 7, 100] {
+            let mut used = vec![0u32; budget as usize];
+            for u in 0..budget {
+                let partner = scrambled_partner(u, budget);
+                assert_ne!(partner, u);
+                assert_ne!(rehearsal_context(partner, 0.4), rehearsal_context(u, 0.4));
+                used[partner as usize] += 1;
+            }
+            assert!(used.iter().all(|&n| n == 1));
+        }
+    }
+
+    #[test]
+    fn units_are_distinct_runs_and_repeat_by_seed() {
+        for arm in [
+            "no_practice",
+            "silent_forward",
+            "silent_scrambled",
+            "real_practice",
+        ] {
+            let loss = |seed| run_rehearsal_arm(arm, 20, seed).first_stroke_loss;
+            assert_eq!(loss(1000).to_bits(), loss(1000).to_bits(), "{arm}");
+            assert_ne!(loss(1000).to_bits(), loss(1037).to_bits(), "{arm}");
+        }
+        let loss = |arm| run_rehearsal_arm(arm, 20, 1000).first_stroke_loss;
+        assert_ne!(loss("silent_forward"), loss("silent_scrambled"));
+        for seed in 0..200 {
+            assert!((unit_variation(seed).normal_force / 0.9 - 1.0).abs() <= 0.01);
+        }
     }
 }

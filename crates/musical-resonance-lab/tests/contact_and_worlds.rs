@@ -464,3 +464,97 @@ fn implicit_solver_converges_regular_motion_across_rates_on_state() {
         ContactSolver::ImplicitFrictionBound
     );
 }
+
+fn curve_params(block_samples: usize, n_blocks: usize) -> LoopParams {
+    LoopParams {
+        base_cmd: StrokeCommand::default(),
+        mode: LoopMode::OpenLoop,
+        intended_quality: [0.1, 0.5, 0.4, -1.6],
+        path: PathKind::DigitalPlaybackTap,
+        block_samples,
+        n_blocks,
+        learning_rate: 0.0,
+        target_bands: [0.0; N_BANDS],
+    }
+}
+
+fn curve_loop() -> ClosedLoop {
+    let mut cl = ClosedLoop::new(
+        musical_resonance_lab::predict::NextResponsePredictor::default(),
+        7,
+    );
+    cl.curve_ref.enable_curve(4, 0.06, 0.0, 1.0, 0.0);
+    cl
+}
+
+/// The finger moves in seconds, whatever the sample rate and the block sizes are.
+#[test]
+fn curve_time_follows_the_rendered_samples() {
+    // Finger position after 30 ms, in the middle of the movement.
+    let after_30_ms = |sample_rate: f64, blocks: &[(usize, usize)]| {
+        let mut inst = Instrument::new(sample_rate);
+        let mut cl = curve_loop();
+        for &(block_samples, n) in blocks {
+            cl.run(&mut inst, &curve_params(block_samples, n));
+        }
+        // One more block reads the reference at the elapsed time.
+        cl.run(&mut inst, &curve_params(16, 1));
+        cl.curve_ref.finger_pos
+    };
+    let want = after_30_ms(48000.0, &[(240, 6)]);
+    assert!(want > 0.05 && want < 0.95, "mid-movement, got {want}");
+    for got in [
+        after_30_ms(96000.0, &[(240, 12)]),
+        after_30_ms(48000.0, &[(240, 2), (120, 8)]),
+        after_30_ms(48000.0, &[(480, 3)]),
+    ] {
+        assert!((got - want).abs() < 1e-9, "{got} instead of {want}");
+    }
+}
+
+/// The record carries the pressure that the string felt.
+#[test]
+fn the_recorded_pressure_is_the_rendered_one() {
+    let mut inst = Instrument::new(48000.0);
+    let mut cl = curve_loop();
+    cl.curve_ref.enable_curve(4, 0.06, 0.8, 0.8, 0.0);
+    let (recs, _) = cl.run(&mut inst, &curve_params(240, 4));
+    assert!((recs[0].motor[1] - 1.06).abs() < 1e-12);
+
+    let mut direct = Instrument::new(48000.0);
+    let mut scratch = vec![0.0; 240];
+    for (b, rec) in recs.iter().enumerate() {
+        let block = direct.process_dsp_block(
+            &StrokeCommand {
+                bow_speed: rec.motor[0],
+                pressure_scale: rec.motor[1],
+                duration_samples: 1_000_000_000,
+                attack_samples: 0,
+                release_samples: 0,
+            },
+            b * 240,
+            240,
+            PathKind::DigitalPlaybackTap,
+            &mut scratch,
+        );
+        assert_eq!(block.adapted_band_energy_mean, rec.observed, "block {b}");
+    }
+}
+
+#[test]
+#[should_panic(expected = "only implements LegacyScalarGain")]
+fn the_explicit_solver_refuses_a_friction_model_it_would_ignore() {
+    Instrument::with_contact_config(
+        48000.0,
+        ContactSolver::ExplicitSignSwitch,
+        FrictionModel::Memoryless,
+    );
+}
+
+#[test]
+#[should_panic(expected = "only implements LegacyScalarGain")]
+fn a_friction_model_assigned_later_is_refused_too() {
+    let mut inst = Instrument::legacy(48000.0);
+    inst.friction_model = FrictionModel::ShapeChanging;
+    inst.step_mechanical(0.3, 1.0, PathKind::DigitalPlaybackTap);
+}
