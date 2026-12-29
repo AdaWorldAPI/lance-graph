@@ -6,6 +6,8 @@
 
 **Answer (operator).** No. The crate was reimagined from the algorithms, with no code generator, and has no RedisGraph source in it. It sat in a folder of a copy of the RedisGraph repository, and "transcoded into lance-graph via HoloGraph" in `.claude/SESSION_FALKORDB_CROSSCHECK.md` was misleading; that sentence is corrected.
 
+**Use (operator: a transition, no longer used).** Three places still name it in code: the bridges `bitpacked_to_fingerprint` and `fingerprint_to_bitpacked` in `lance-graph-cognitive/src/lib.rs`, which nothing calls, and one test in `bgz-tensor/src/holographic_residual.rs`. OPEN: remove both dependencies.
+
 **Comparison.** RedisGraph `master` (archived, 4,111 text files) against the 45 Rust files here, both reduced to lower-case words:
 
 - Lines of at least four words and 25 characters: 11,451 distinct lines here, none also in RedisGraph.
