@@ -1599,6 +1599,36 @@ mod tests {
         assert_eq!(run(&row13).1, vec![63, 113, 163]);
     }
 
+    /// FAILS IF: a typed comparison is spelled as another one (`<` as `<=`
+    /// or `>`), or `LIKE` / `IS NOT NULL` keeps other rows than SQL.
+    #[test]
+    fn every_typed_comparison_keeps_the_rows_it_names() {
+        const SMTP: FieldRef = FieldRef::new("users", "smtp");
+        const AGE: FieldRef = FieldRef::new("users", "nage");
+        let users = Users::new();
+        // 33 is an age in the table, so each boundary shows.
+        type Case = (Predicate, fn(i32) -> bool);
+        let cases: [Case; 7] = [
+            (AGE.eq(33), |a| a == 33),
+            (AGE.ne(33), |a| a != 33),
+            (AGE.lt(33), |a| a < 33),
+            (AGE.le(33), |a| a <= 33),
+            (AGE.gt(33), |a| a > 33),
+            (AGE.ge(33), |a| a >= 33),
+            (AGE.is_not_null(), |_| true),
+        ];
+        let rows = |p: Predicate| run(&table("users").where_(p).bind(&users).unwrap()).1;
+        for (i, (p, keep)) in cases.into_iter().enumerate() {
+            let want: Vec<usize> = (0..200usize)
+                .filter(|&r| r != 13 && !r.is_multiple_of(7))
+                .filter(|&r| keep(20 + (r % 50) as i32))
+                .collect();
+            assert_eq!(rows(p), want, "case {i}");
+        }
+        let bobs: Vec<usize> = (0..200).filter(|r| r % 3 == 1 && *r != 13).collect();
+        assert_eq!(rows(SMTP.like("bob%")), bobs);
+    }
+
     /// A nullable field binds three-valued: a NULL row is kept by neither
     /// `=` nor `<>`, even when its stale payload would match. Without the
     /// binder's validity, `<>` keeps every NULL row whose payload differs.
