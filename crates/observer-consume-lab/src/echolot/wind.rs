@@ -31,8 +31,7 @@ pub enum WindCase {
     HiddenForcing = 9,
     AbruptNonlinearRelease = 10,
     StandingWave = 11,
-    /// The fields carry noise only. [`present_at_cell`] gives the missing cells;
-    /// the motion and forecast scores do not apply it.
+    /// The fields carry the noise; [`present_at_cell`] gives the missing cells.
     MissingAndNoisy = 12,
 }
 
@@ -285,6 +284,14 @@ pub fn present_at_cell(case: WindCase, x: usize, y: usize, t: usize) -> bool {
         ^ (y as u64).wrapping_mul(1099511628211)
         ^ (t as u64).wrapping_mul(0x9e3779b97f4a7c15);
     !h.is_multiple_of(5)
+}
+
+/// [`present_at_cell`] for a whole frame of `WIND_W * WIND_H`.
+pub fn generate_presence(case: WindCase, t: usize, out: &mut [bool]) {
+    assert_eq!(out.len(), WIND_W * WIND_H);
+    for (i, p) in out.iter_mut().enumerate() {
+        *p = present_at_cell(case, i % WIND_W, i / WIND_W, t);
+    }
 }
 
 /// Fill dense frame buffer of `WIND_W * WIND_H`.

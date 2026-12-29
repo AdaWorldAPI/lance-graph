@@ -71,6 +71,9 @@ fn run_wind_motion_case(case: WindCase) -> CaseMotionSummary {
     let mut prev = vec![0.0; w * h];
     let mut curr = vec![0.0; w * h];
     generate_frame(case, 0, &mut prev);
+    let mut prev_present = vec![true; w * h];
+    let mut curr_present = vec![true; w * h];
+    generate_presence(case, 0, &mut prev_present);
     let mut sum_vel_e = 0.0;
     let mut sum_gt_e = 0.0;
     let mut nb_vel = 0usize;
@@ -86,8 +89,22 @@ fn run_wind_motion_case(case: WindCase) -> CaseMotionSummary {
 
     for t in 1..WIND_FRAMES {
         generate_frame(case, t, &mut curr);
+        generate_presence(case, t, &mut curr_present);
         let mut uv = vec![0.0; 2 * nbf];
-        estimate_blocks_sad(&prev, &curr, w, h, bs, 3, None, true, &mut uv).unwrap();
+        estimate_blocks_sad_masked(
+            &prev,
+            &curr,
+            &prev_present,
+            &curr_present,
+            w,
+            h,
+            bs,
+            3,
+            None,
+            true,
+            &mut uv,
+        )
+        .unwrap();
         let mut ux = vec![0.0; w * h];
         let mut uy = vec![0.0; w * h];
         mv_bytes = expand_mvs(
@@ -115,7 +132,14 @@ fn run_wind_motion_case(case: WindCase) -> CaseMotionSummary {
 
         let mut r = vec![0.0; w * h];
         residual_field(&prev, &curr, &ux, &uy, w, h, &mut r).unwrap();
-        let cmp = compare_residuals(&prev, &curr, &r, w, h, 4, bs, 0.01);
+        // Both residuals are compared on the cells where both are observed.
+        let valid: Vec<bool> = (0..w * h)
+            .map(|i| {
+                let (x, y) = ((i % w) as f64 - ux[i], (i / w) as f64 - uy[i]);
+                curr_present[i] && prev_present[i] && bilinear_present(&prev_present, w, h, x, y)
+            })
+            .collect();
+        let cmp = compare_residuals_masked(&prev, &curr, &r, &valid, w, h, 4, bs, 0.01);
         sum_ratio += cmp.ratio_motion_over_eulerian;
         n_pairs += 1;
 
@@ -123,11 +147,24 @@ fn run_wind_motion_case(case: WindCase) -> CaseMotionSummary {
         if t >= 24 && t + 1 < WIND_FRAMES {
             let mut next = vec![0.0; w * h];
             generate_frame(case, t + 1, &mut next);
+            let mut next_present = vec![true; w * h];
+            generate_presence(case, t + 1, &mut next_present);
             let mean_u: f64 = uv.iter().step_by(2).sum::<f64>() / nbf as f64;
             let mean_v: f64 = uv.iter().skip(1).step_by(2).sum::<f64>() / nbf as f64;
             for y in 4..(h - 4) {
                 for x in 4..(w - 4) {
                     let i = y * w + x;
+                    // The three forecasts are scored on the same observed cells.
+                    let seen = |dx, dy| {
+                        bilinear_present(&curr_present, w, h, x as f64 - dx, y as f64 - dy)
+                    };
+                    if !(next_present[i]
+                        && curr_present[i]
+                        && seen(ux[i], uy[i])
+                        && seen(mean_u, mean_v))
+                    {
+                        continue;
+                    }
                     let pred_local = bilinear(&curr, w, h, x as f64 - ux[i], y as f64 - uy[i]);
                     let pred_global = bilinear(&curr, w, h, x as f64 - mean_u, y as f64 - mean_v);
                     se_local += (next[i] - pred_local).powi(2);
@@ -138,6 +175,7 @@ fn run_wind_motion_case(case: WindCase) -> CaseMotionSummary {
             }
         }
         prev.copy_from_slice(&curr);
+        prev_present.copy_from_slice(&curr_present);
     }
 
     CaseMotionSummary {

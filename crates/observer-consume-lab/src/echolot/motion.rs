@@ -41,6 +41,19 @@ pub fn bilinear(frame: &[f64], w: usize, h: usize, x: f64, y: f64) -> f64 {
     (1.0 - fy) * ((1.0 - fx) * v00 + fx * v10) + fy * ((1.0 - fx) * v01 + fx * v11)
 }
 
+/// Whether [`bilinear`] at `(x, y)` reads present cells only. Corners with zero
+/// weight do not count.
+#[must_use]
+pub fn bilinear_present(present: &[bool], w: usize, h: usize, x: f64, y: f64) -> bool {
+    let xc = x.clamp(0.0, (w - 1) as f64);
+    let yc = y.clamp(0.0, (h - 1) as f64);
+    let (x0, x1) = (xc.floor() as usize, xc.ceil() as usize);
+    let (y0, y1) = (yc.floor() as usize, yc.ceil() as usize);
+    [(x0, y0), (x1, y0), (x0, y1), (x1, y1)]
+        .iter()
+        .all(|&(cx, cy)| present[cy * w + cx])
+}
+
 #[allow(clippy::too_many_arguments)]
 fn subpixel_patch_sad(
     prev: &[f64],
@@ -65,6 +78,38 @@ fn subpixel_patch_sad(
     sad / (bs * bs) as f64
 }
 
+/// [`subpixel_patch_sad`] over the pairs whose cells are all present, or infinity
+/// when they are fewer than half of the block.
+#[allow(clippy::too_many_arguments)]
+fn subpixel_patch_sad_masked(
+    prev: &[f64],
+    curr: &[f64],
+    prev_present: &[bool],
+    curr_present: &[bool],
+    w: usize,
+    h: usize,
+    bx0: usize,
+    by0: usize,
+    bs: usize,
+    dx: f64,
+    dy: f64,
+) -> f64 {
+    let (mut sad, mut pairs) = (0.0, 0usize);
+    for cy in by0..by0 + bs {
+        for cx in bx0..bx0 + bs {
+            let (px, py) = (cx as f64 - dx, cy as f64 - dy);
+            if curr_present[cy * w + cx] && bilinear_present(prev_present, w, h, px, py) {
+                sad += (curr[cy * w + cx] - bilinear(prev, w, h, px, py)).abs();
+                pairs += 1;
+            }
+        }
+    }
+    if 2 * pairs < bs * bs {
+        return f64::INFINITY;
+    }
+    sad / pairs as f64
+}
+
 /// Block-matching motion estimation (`curr` vs `prev`) with optional initial
 /// per-block displacement guesses (for coarse-to-fine warm start) and optional
 /// fractional refinement (two stages: +/-0.5 then +/-0.25 pixels).
@@ -84,6 +129,85 @@ pub fn estimate_blocks_sad(
     init_u: Option<&[f64]>,
     fractional: bool,
     u_out: &mut [f64],
+) -> Result<MotionEstStats, MotionRefusal> {
+    let sad = |bx0, by0, dx, dy| subpixel_patch_sad(prev, curr, w, h, bx0, by0, bs, dx, dy);
+    estimate_with(
+        prev,
+        curr,
+        w,
+        h,
+        bs,
+        search_radius,
+        init_u,
+        fractional,
+        u_out,
+        sad,
+    )
+}
+
+/// [`estimate_blocks_sad`] on frames with missing cells. A pair counts only when
+/// every cell it reads is present, and a candidate only when at least half of
+/// the block's pairs do. A block without such a candidate keeps its initial
+/// displacement. Missing cells may hold any finite value.
+#[allow(clippy::too_many_arguments)]
+pub fn estimate_blocks_sad_masked(
+    prev: &[f64],
+    curr: &[f64],
+    prev_present: &[bool],
+    curr_present: &[bool],
+    w: usize,
+    h: usize,
+    bs: usize,
+    search_radius: isize,
+    init_u: Option<&[f64]>,
+    fractional: bool,
+    u_out: &mut [f64],
+) -> Result<MotionEstStats, MotionRefusal> {
+    if prev_present.len() != w * h || curr_present.len() != w * h {
+        return Err(MotionRefusal::ShapeMismatch);
+    }
+    let sad = |bx0, by0, dx, dy| {
+        subpixel_patch_sad_masked(
+            prev,
+            curr,
+            prev_present,
+            curr_present,
+            w,
+            h,
+            bx0,
+            by0,
+            bs,
+            dx,
+            dy,
+        )
+    };
+    estimate_with(
+        prev,
+        curr,
+        w,
+        h,
+        bs,
+        search_radius,
+        init_u,
+        fractional,
+        u_out,
+        sad,
+    )
+}
+
+/// The block search, over `sad(bx0, by0, dx, dy)`.
+#[allow(clippy::too_many_arguments)]
+fn estimate_with(
+    prev: &[f64],
+    curr: &[f64],
+    w: usize,
+    h: usize,
+    bs: usize,
+    search_radius: isize,
+    init_u: Option<&[f64]>,
+    fractional: bool,
+    u_out: &mut [f64],
+    patch_sad: impl Fn(usize, usize, f64, f64) -> f64,
 ) -> Result<MotionEstStats, MotionRefusal> {
     if prev.len() != w * h
         || curr.len() != w * h
@@ -118,17 +242,7 @@ pub fn estimate_blocks_sad(
             let mut best_sad = f64::INFINITY;
             for dy in (iy0 - search_radius)..=(iy0 + search_radius) {
                 for dx in (ix0 - search_radius)..=(ix0 + search_radius) {
-                    let sad = subpixel_patch_sad(
-                        prev,
-                        curr,
-                        w,
-                        h,
-                        bx * bs,
-                        by * bs,
-                        bs,
-                        dx as f64,
-                        dy as f64,
-                    );
+                    let sad = patch_sad(bx * bs, by * bs, dx as f64, dy as f64);
                     stats.candidate_evaluations += 1;
                     stats.pixel_abs_diff_ops += (bs * bs) as u64;
                     if sad < best_sad {
@@ -152,17 +266,7 @@ pub fn estimate_blocks_sad(
                                 }
                                 let tx = best_fx + sx * step;
                                 let ty = best_fy + sy * step;
-                                let sad = subpixel_patch_sad(
-                                    prev,
-                                    curr,
-                                    w,
-                                    h,
-                                    bx * bs,
-                                    by * bs,
-                                    bs,
-                                    tx,
-                                    ty,
-                                );
+                                let sad = patch_sad(bx * bs, by * bs, tx, ty);
                                 stats.candidate_evaluations += 1;
                                 stats.pixel_abs_diff_ops += (bs * bs) as u64;
                                 if sad + 1e-12 < best_sad {
@@ -299,12 +403,67 @@ pub fn compare_residuals(
     bs: usize,
     skip_rms_threshold: f64,
 ) -> ResidualComparison {
+    compare_where(
+        prev,
+        curr,
+        r_motion,
+        w,
+        h,
+        margin,
+        bs,
+        skip_rms_threshold,
+        |_| true,
+    )
+}
+
+/// [`compare_residuals`] over the cells marked in `valid` (`w*h`), for both
+/// residuals. A block without such a cell is not skipped.
+#[allow(clippy::too_many_arguments)]
+pub fn compare_residuals_masked(
+    prev: &[f64],
+    curr: &[f64],
+    r_motion: &[f64],
+    valid: &[bool],
+    w: usize,
+    h: usize,
+    margin: usize,
+    bs: usize,
+    skip_rms_threshold: f64,
+) -> ResidualComparison {
+    compare_where(
+        prev,
+        curr,
+        r_motion,
+        w,
+        h,
+        margin,
+        bs,
+        skip_rms_threshold,
+        |i| valid[i],
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn compare_where(
+    prev: &[f64],
+    curr: &[f64],
+    r_motion: &[f64],
+    w: usize,
+    h: usize,
+    margin: usize,
+    bs: usize,
+    skip_rms_threshold: f64,
+    valid: impl Fn(usize) -> bool,
+) -> ResidualComparison {
     let mut se_m = 0.0;
     let mut se_e = 0.0;
     let mut n: f64 = 0.0;
     for y in margin..(h - margin) {
         for x in margin..(w - margin) {
             let i = y * w + x;
+            if !valid(i) {
+                continue;
+            }
             se_m += r_motion[i] * r_motion[i];
             let e = curr[i] - prev[i];
             se_e += e * e;
@@ -318,14 +477,17 @@ pub fn compare_residuals(
     let mut skipped = 0usize;
     for by in 0..nby {
         for bx in 0..nbx {
-            let mut se = 0.0;
+            let (mut se, mut cells) = (0.0, 0usize);
             for py in 0..bs {
                 for px in 0..bs {
-                    let r = r_motion[(margin + by * bs + py) * w + (margin + bx * bs + px)];
-                    se += r * r;
+                    let i = (margin + by * bs + py) * w + (margin + bx * bs + px);
+                    if valid(i) {
+                        se += r_motion[i] * r_motion[i];
+                        cells += 1;
+                    }
                 }
             }
-            if (se / (bs * bs) as f64).sqrt() < skip_rms_threshold {
+            if cells > 0 && (se / cells as f64).sqrt() < skip_rms_threshold {
                 skipped += 1;
             }
         }
@@ -590,6 +752,74 @@ mod tests {
         assert_eq!(ratio(1.0, 0.5), f64::INFINITY);
         assert_eq!(ratio(0.0, 0.5), 0.5);
         assert_eq!(ratio(0.0, 0.0), 0.0);
+    }
+
+    #[test]
+    fn missing_cells_do_not_influence_the_motion() {
+        const S: usize = 16;
+        let at = |x: usize, y: usize| ((x * 7 + y * 13) % 11) as f64 + (x * y % 5) as f64;
+        // The pattern moves one cell to the right.
+        let clean_prev: Vec<f64> = (0..S * S).map(|i| at(i % S + 1, i / S)).collect();
+        let clean_curr: Vec<f64> = (0..S * S).map(|i| at(i % S, i / S)).collect();
+        let present =
+            |k: usize| -> Vec<bool> { (0..S * S).map(|i| !(i + k).is_multiple_of(7)).collect() };
+        let (pp, pc) = (present(0), present(3));
+        let spoil = |f: &[f64], p: &[bool]| -> Vec<f64> {
+            f.iter()
+                .zip(p)
+                .map(|(&v, &p)| if p { v } else { 1e6 })
+                .collect()
+        };
+        let (prev, curr) = (spoil(&clean_prev, &pp), spoil(&clean_curr, &pc));
+        let mut uv = [9.0; 32];
+        let run = |pp: &[bool], uv: &mut [f64]| {
+            estimate_blocks_sad_masked(&prev, &curr, pp, &pc, S, S, 4, 2, None, true, uv)
+        };
+        run(&pp, &mut uv).unwrap();
+        for by in 0..4 {
+            for bx in 1..4 {
+                let b = 2 * (by * 4 + bx);
+                assert_eq!(uv[b..b + 2], [1.0, 0.0], "block {bx},{by}");
+            }
+        }
+        // Nothing to compare: the initial displacement stays.
+        run(&[false; S * S], &mut uv).unwrap();
+        assert_eq!(uv, [0.0; 32]);
+        assert_eq!(run(&pp[1..], &mut uv), Err(MotionRefusal::ShapeMismatch));
+
+        // With every cell present the result is the unmasked one.
+        let all = [true; S * S];
+        let (mut a, mut b) = ([0.0; 32], [1.0; 32]);
+        let (p, c) = (&clean_prev, &clean_curr);
+        let sa = estimate_blocks_sad(p, c, S, S, 4, 2, None, true, &mut a).unwrap();
+        let sb =
+            estimate_blocks_sad_masked(p, c, &all, &all, S, S, 4, 2, None, true, &mut b).unwrap();
+        assert_eq!((a, sa), (b, sb));
+    }
+
+    #[test]
+    fn bilinear_presence_ignores_corners_without_weight() {
+        let p = [true, false, true, true];
+        assert!(bilinear_present(&p, 2, 2, 0.0, 0.5));
+        assert!(bilinear_present(&p, 2, 2, -3.0, 0.0));
+        assert!(!bilinear_present(&p, 2, 2, 0.5, 1.0 - 1e-9));
+        assert!(bilinear_present(&p, 2, 2, 0.5, 1.0));
+    }
+
+    #[test]
+    fn masked_residuals_skip_invalid_cells() {
+        let (mut r, mut valid) = ([0.5; 16], [true; 16]);
+        r[5] = f64::NAN;
+        valid[5] = false;
+        let run = |valid: &[bool]| {
+            compare_residuals_masked(&[0.0; 16], &[1.0; 16], &r, valid, 4, 4, 0, 4, 0.6)
+        };
+        let c = run(&valid);
+        assert_eq!(
+            (c.rms_motion, c.rms_eulerian, c.skipped_blocks),
+            (0.5, 1.0, 1)
+        );
+        assert_eq!(run(&[false; 16]).skipped_blocks, 0);
     }
 
     #[test]

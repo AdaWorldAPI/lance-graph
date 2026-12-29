@@ -7,8 +7,9 @@ use ndarray::hpc::codec8::TiesEven;
 use ndarray::hpc::codec9::Codec9Runtime;
 use ndarray::hpc::fpu9::{Saturation, K9P9};
 
-/// BF16 rounding of an `f64` via `f32`, to nearest with ties to even at each of
-/// the two steps. NaN stays NaN.
+/// BF16 rounding of an `f64`: one rounding, to nearest with ties to even. The
+/// step through `f32` rounds to odd, so it cannot create or hide a tie. NaN
+/// stays NaN.
 #[must_use]
 pub fn bf16_round_f64(x: f64) -> f64 {
     let f = x as f32;
@@ -16,7 +17,12 @@ pub fn bf16_round_f64(x: f64) -> f64 {
         // Rounding the payload could carry into the sign and give a zero.
         return f64::NAN;
     }
-    let bits = f.to_bits();
+    let mut bits = f.to_bits();
+    if f64::from(f) != x {
+        // Inexact: truncate toward zero, then set the last bit.
+        bits -= u32::from(f64::from(f).abs() > x.abs());
+        bits |= 1;
+    }
     let rounded = bits.wrapping_add(0x7fff + ((bits >> 16) & 1)) & 0xffff_0000;
     f64::from(f32::from_bits(rounded))
 }
@@ -655,6 +661,36 @@ mod tests {
                 Err(StreamRefusal::ValueLengthMismatch { expected: 2, got })
             );
         }
+    }
+
+    #[test]
+    fn bf16_rounds_once() {
+        let ulp = 2f64.powi(-7);
+        let tie = 1.0 + 0.5 * ulp;
+        // Next to a tie, closer than f32 can tell apart.
+        for (x, want) in [
+            (tie, 1.0),
+            (tie + 2f64.powi(-40), 1.0 + ulp),
+            (tie - 2f64.powi(-40), 1.0),
+            (tie + ulp, 1.0 + 2.0 * ulp),
+            (tie + ulp - 2f64.powi(-40), 1.0 + ulp),
+            (f64::MAX, f64::INFINITY),
+            (f64::INFINITY, f64::INFINITY),
+            (f64::MIN_POSITIVE, 0.0),
+            (0.0, 0.0),
+        ] {
+            assert_eq!(bf16_round_f64(x), want, "{x:e}");
+            assert_eq!(bf16_round_f64(-x), -want, "-{x:e}");
+        }
+        // The largest finite BF16 and the tie to infinity.
+        let max = f64::from(f32::from_bits(0x7f7f_0000));
+        let half = 2f64.powi(127 - 8);
+        assert_eq!(bf16_round_f64(max + half * (1.0 - 1e-9)), max);
+        assert_eq!(bf16_round_f64(max + half), f64::INFINITY);
+        // Subnormal BF16 values are multiples of 2^-133.
+        let tiny = 2f64.powi(-133);
+        assert_eq!(bf16_round_f64(tiny * 0.5), 0.0);
+        assert_eq!(bf16_round_f64(tiny * (0.5 + 1e-9)), tiny);
     }
 
     #[test]
