@@ -15,7 +15,7 @@ Facts live once, in the cube. A question states what it needs: one bit, a number
 | Only for this customer? | bound group, magic seed | D-XCPU-5A |
 | What changes if I do this? | staged change, two and-nots | D-XCPU-6D, Nucleoid's `suppose`/`diff` |
 | Why? | the body restricted to one answer | D-XHG-1, Nucleoid's `why` |
-| How sure? | evidence stamps over the reasons | D-XHG-2 |
+| How sure? | every source the reasons use, then evidence over disjoint sources | D-XHG-2a, D-XHG-2 |
 | What must be redone now? | reach over the rule graph, then touched groups | D-XCPU-6A, 6C |
 
 ## 2. Constraints taken over from EXO-584..587
@@ -54,12 +54,22 @@ Read from its source at `9747a7f`; not built or run.
 - **Disable run:** drop the round order → a self-supporting derivation appears.
 - **Compare with:** `LogicProgram::proof_traces` for the wording users already see.
 
+### D-XHG-2a Every source an answer rests on
+- **Goal:** for one answer, the set of sources of every fact that some reason uses. XLOG owns this question, in `xlog-cube`.
+- **Why not from D-XHG-1:** that list holds at most `n` reasons. A shared source in a reason it leaves out would be missed, and two answers would look independent when they are not.
+- **Steps:** (1) the host names sources in a relation of its own, `(fact, source)`, beside the facts. Never a column of them: a column can change an aggregate. A fact may have several sources; the key is the fact's ids, not a stored copy. (2) From the asked answer down, bind the head of every rule that derives a needed fact and ask each atom for its rows under that binding (`Cube::body_pair_restricted` and its siblings). (3) The result is a sorted set of `u64` without repeats, which is what `nal::Evidence::stamp` takes; or "no answer", which is not an empty set; or a refusal by name.
+- **Refused by name:** negated atoms, aggregates, computed columns, rule shapes the walk does not take, and a used fact without a source.
+- **Gate:** against a search over all derivations no source is ever missed; without recursion none is too many. In recursion, sources from detours round a cycle are allowed and their number is printed. The program's answers are the same with and without the source relation.
+- **Disable run:** drop the check for facts without a source → a set known in part is returned as complete → red.
+- **Needs:** nothing.
+
 ### D-XHG-2 How sure
-- **Today:** causal folds carry origin stamps; `Origins::any` is the stamp an NAL revision needs, `Origins::every` is not (#2485). The causal session owns that code.
-- **Steps:** (1) reasons from D-XHG-1 that share an origin count once. (2) Truth values combine only over disjoint stamps, by the existing NARS functions. (3) An evidence number never changes whether an XLOG answer is true; it stands beside it.
+- **Today:** `nal::Revision` combines two pieces of evidence only when their stamps share no source, and refuses an empty stamp. `Origins::any` is the stamp a revision needs, `Origins::every` is not (#2485).
+- **Steps:** (1) one answer is one piece of evidence, stamped with the set from D-XHG-2a. The host supplies the sources and the truth value. (2) The causal session adds the call from that set to `nal::Revision` in lance-graph; `xlog-cube` gets no NAL dependency. (3) An evidence number never changes whether an XLOG answer is true; it stands beside it.
 - **Gate:** duplicating a source does not raise confidence.
 - **Disable run:** combine without the disjointness test → confidence rises on a duplicated source.
-- **Needs:** agreement with the `ccr-884ab054` session on who adds the call; ask on `P-EXO-10` first.
+- **Out of scope:** source names that outlive a run, and a `CausalEdge64` without a stamp; both are EXO-138.
+- **Needs:** D-XHG-2a. The split between the two sessions is agreed on EXO-669.
 
 ### D-XHG-3 Weighted mode, named and separate
 - **Goal:** `mults` as an answer a caller asks for: bindings weighted by how often each base row occurs. XLOG's own `count` never uses it (L4).
@@ -102,7 +112,7 @@ Read from its source at `9747a7f`; not built or run.
 
 ## 5. Order
 
-`0 → 1 → 2`, `4`, `5`, `6` and `8` are independent of each other. `7` needs 0, 1, 6 and EXO-584. `3` waits for a caller.
+`0 → 1` and `2a → 2`. These two chains, `4`, `5`, `6` and `8` are independent of each other. `7` needs 0, 1, 6 and EXO-584. `3` waits for a caller.
 
 ## 6. Signs that an agent has strayed
 
