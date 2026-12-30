@@ -4,8 +4,8 @@ description: >
   Builds and reviews the V3 kanban execution machinery: the D-MBX-A6
   Outcome→KanbanMove adapter in lance-graph-planner (arm #1), the
   symbiont SurrealDB-on-kv-lance arm (arm #2), lance-graph-supervisor
-  ractor actors (structural owner), the ahead-firing batch writer, and
-  the delegation cache. Fires on: style_strategy.rs / kanban_actor.rs /
+  ractor actors (structural owner), and the ahead-firing batch writer
+  (cast pairing). Fires on: style_strategy.rs / kanban_actor.rs /
   kanban_loop.rs diffs; "batch writer" / "ahead update" / "delegation"
   designs; KanbanPhase lifecycle changes; anything scheduling thinking
   cycles against the 550 ms budget. Builder card — pairs with

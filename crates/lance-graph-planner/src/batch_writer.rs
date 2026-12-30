@@ -76,8 +76,6 @@
 //! mint a parallel `KanbanMove`; see the D-MBX-A6 Outcome adapter context in
 //! `crate::strategy::style_strategy`.
 
-use std::collections::HashMap;
-
 use lance_graph_contract::collapse_gate::MailboxId;
 use lance_graph_contract::kanban::KanbanMove;
 
@@ -89,15 +87,18 @@ use lance_graph_contract::kanban::KanbanMove;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CastId(pub u64);
 
-/// Ahead-firing batch writer: intent (`cast`) is visible immediately;
-/// `resolve_owner` is the W1c delegation cache (resolve-once, cache-hit
-/// thereafter). Confirmation state does not exist here (module doc).
+/// Ahead-firing batch writer: intent (`cast`) is visible immediately.
+///
+/// The cast names the mailbox it is recorded on behalf of, and that is all the
+/// ownership this writer knows ([`BatchWriter::on_behalf_of`]). It holds no
+/// table of owners and answers no "may I write?": a move that names another
+/// mailbox than its cast is refused downstream by `persist_cycle` and
+/// `apply_sealed_transitions`. Confirmation state does not exist here either
+/// (module doc).
 pub struct BatchWriter<P> {
     /// Per cast, at the position its [`CastId`] names: the mailbox it was
     /// recorded on behalf of and its intent moves. Only ever appended to.
     board: Vec<(MailboxId, Vec<KanbanMove>)>,
-    /// W1c delegation cache: `on_behalf` mailbox -> resolved owner mailbox.
-    delegation_cache: HashMap<MailboxId, MailboxId>,
     /// The payloads of the latest casts, not drained yet (payload-generic; the
     /// writer never inspects `P`). A drain takes all of them, so they always
     /// belong to the last `pending_payloads.len()` casts on the board.
@@ -115,7 +116,6 @@ impl<P> BatchWriter<P> {
     pub fn new() -> Self {
         Self {
             board: Vec::new(),
-            delegation_cache: HashMap::new(),
             pending_payloads: Vec::new(),
         }
     }
@@ -158,20 +158,6 @@ impl<P> BatchWriter<P> {
         self.record(cast).map(|(on_behalf, _)| *on_behalf)
     }
 
-    /// W1c delegation cache: resolve an owner once, cache; returns `(owner, was_cache_hit)`.
-    pub fn resolve_owner(
-        &mut self,
-        on_behalf: MailboxId,
-        resolver: impl FnOnce(MailboxId) -> MailboxId,
-    ) -> (MailboxId, bool) {
-        if let Some(&owner) = self.delegation_cache.get(&on_behalf) {
-            return (owner, true);
-        }
-        let owner = resolver(on_behalf);
-        self.delegation_cache.insert(on_behalf, owner);
-        (owner, false)
-    }
-
     /// Hand the staged payloads to the sink and clear them, preserving
     /// cast order. This is the eager-drain handoff (module doc): the sink
     /// reads the LIVE backing store for the bytes, so draining a payload
@@ -209,15 +195,6 @@ mod tests {
         let cast = w.cast(7, vec![], 0);
         assert!(w.intent_moves(cast).is_some(), "intent remains readable");
         assert_eq!(w.intent_moves(CastId(9999)), None, "stray id: nothing");
-    }
-
-    #[test]
-    fn delegation_cache_resolves_once_then_hits() {
-        let mut w: BatchWriter<u8> = BatchWriter::new();
-        let (owner, hit) = w.resolve_owner(3, |_| 11);
-        assert_eq!((owner, hit), (11, false), "first resolve is a miss");
-        let (owner, hit) = w.resolve_owner(3, |_| unreachable!("cached"));
-        assert_eq!((owner, hit), (11, true), "second resolve is a cache hit");
     }
 
     #[test]

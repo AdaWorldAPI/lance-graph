@@ -17,4 +17,4 @@ Each figure is the median of 21 rounds; the ranges span three runs on one core o
 
 **Unchanged semantics.** The mailbox stays the owner and the writer records on its behalf. Records stay readable after a drain, as `cycle_driver` and `lance-graph-flow` rely on. The sealed read horizon of `persist_sink` is untouched: a cycle reads `Vn` and publishes `Vn+1`.
 
-**Left as it is.** `resolve_owner` keeps a hash map from mailbox to owner. No production code calls it, but it is public and a probe pins it, so removing it is not an internal change. `DetachedCycleBatch::image` holds a second copy of every payload in a tree; it is a public field that the sinks read.
+**Left as it is here.** `resolve_owner` kept a hash map from mailbox to owner that no production code called. It is public, so it goes in a change of its own (EXO-678). `DetachedCycleBatch::image` holds a second copy of every payload in a tree; it is a public field that the sinks read.
