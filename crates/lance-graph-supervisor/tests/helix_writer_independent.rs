@@ -391,17 +391,19 @@ async fn drop_sink_counterexample_and_real_seal_exact_casts() {
 
 // ── 3. Stateful reference WAL for failure / retry / fencing / recovery ───────
 
+type StoredFrame = (
+    CycleId,
+    u64,
+    DatasetVersion,
+    Vec<LandedSlot>,
+    Vec<(u64, Vec<u8>)>,
+);
+
 #[derive(Default)]
 struct RefWalState {
     head: u64,
     physical_appends: usize,
-    frames: Vec<(
-        CycleId,
-        u64,
-        DatasetVersion,
-        Vec<LandedSlot>,
-        Vec<(u64, Vec<u8>)>,
-    )>,
+    frames: Vec<StoredFrame>,
     lose_ack_next: bool,
 }
 
