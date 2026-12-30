@@ -376,7 +376,10 @@ impl DetachedCycleBatch {
     pub fn freeze(frame: CycleFrame, mut casts: Vec<SweepSlot>) -> Self {
         // Already-canonical input needs no sort (and no sort scratch buffer);
         // the sort itself is unchanged for non-canonical arrival order.
-        if casts.windows(2).any(|w| w[0].stream_position > w[1].stream_position) {
+        if casts
+            .windows(2)
+            .any(|w| w[0].stream_position > w[1].stream_position)
+        {
             order_cycle_stably(&mut casts, |s| s.stream_position);
         }
         let batch_hash = Self::content_hash(frame, &casts);
