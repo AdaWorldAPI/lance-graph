@@ -114,8 +114,8 @@ impl WalSink for LabWal {
             frame_base: batch.frame.base_version,
             cycle,
             batch_hash,
+            image: batch.image().map(|(r, p)| (r, p.to_vec())).collect(),
             landings: batch.landings,
-            image: batch.image,
         });
         if fault == Some(Fault::AmbiguousAfterPublish) {
             return Err(CommitError::Ambiguous {

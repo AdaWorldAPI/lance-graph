@@ -668,7 +668,7 @@ mod measure {
             let frozen = DetachedCycleBatch::freeze(frame, collected.slots);
             let freeze_ns = t_freeze.elapsed().as_nanos() as u64;
             assert_eq!(
-                frozen.image.len(),
+                frozen.image().len(),
                 FLEET_OWNERS as usize,
                 "B0: one coalesced row per owner"
             );
@@ -890,7 +890,7 @@ mod measure {
             let t_freeze = Instant::now();
             let frozen = DetachedCycleBatch::freeze(frame, collected.slots);
             let freeze_ns = t_freeze.elapsed().as_nanos() as u64;
-            assert_eq!(frozen.image.len(), FLEET_OWNERS as usize);
+            assert_eq!(frozen.image().len(), FLEET_OWNERS as usize);
             assert_eq!(
                 sealed.transitions.len(),
                 FLEET_OWNERS as usize,
@@ -1211,19 +1211,19 @@ mod measure {
                         );
                         let frozen = DetachedCycleBatch::freeze(frame, slots);
                         freeze_ns = t_freeze.elapsed().as_nanos() as u64;
-                        logical_rows = frozen.image.len() as u64;
+                        logical_rows = frozen.image().len() as u64;
                         assert_eq!(
                             logical_rows,
                             u64::from(FLEET_OWNERS),
                             "W0: every row coalesced exactly once"
                         );
 
-                        let ordered: Vec<&Vec<u8>> = frozen.image.values().collect();
+                        let ordered: Vec<&[u8]> = frozen.image().map(|(_, p)| p).collect();
                         let mut total_syscalls = 0u64;
                         let t_write = Instant::now();
                         for group in ordered.chunks(cfg.segment_rows as usize) {
                             let mut slices: Vec<IoSlice<'_>> =
-                                group.iter().map(|v| IoSlice::new(v.as_slice())).collect();
+                                group.iter().map(|v| IoSlice::new(v)).collect();
                             let (written, calls) = write_vectored_all(&mut file, &mut slices)
                                 .expect("W0 write_vectored");
                             total_syscalls += calls;
@@ -1866,7 +1866,7 @@ mod measure {
             let t_freeze = Instant::now();
             let frozen = DetachedCycleBatch::freeze(frame, collected.slots);
             let freeze_ns = t_freeze.elapsed().as_nanos() as u64;
-            assert_eq!(frozen.image.len(), FLEET_OWNERS as usize);
+            assert_eq!(frozen.image().len(), FLEET_OWNERS as usize);
 
             let total_ns = build_ns + scan_ns + think_ns + cast_ns + collect_ns + freeze_ns;
             let snap = proc_snapshot();

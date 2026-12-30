@@ -91,9 +91,9 @@ because the information is not in the per-owner projection it reads.
 
 ### 3. The per-row coalescing FOLD — a row concept temporal does not have
 
-`freeze` also builds `image: BTreeMap<row, payload>` — *"the coalesced final
-image: `row -> last payload in stream order`"* (`persist_sink.rs:185-186`,
-`:198-201`). Which of N writes to one row survives is decided **by the
+`DetachedCycleBatch::image()` reads the final image out of the landings: per
+row, the last payload in stream order (until 2026-12-30 `freeze` built it as a
+second store). Which of N writes to one row survives is decided **by the
 cross-owner total order**, and two different owners can write the same row.
 
 `temporal.rs` has no row concept whatsoever. Last-writer-wins at row

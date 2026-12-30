@@ -29,6 +29,7 @@ exactly one of them, never both.
 
 | date | entry id | finding | file |
 |---|---|---|---|
+| 2026-12-30 | `E-ONE-PAYLOAD-PER-SEAL` |  | [2026-12-30-one-payload-per-seal.md](2026-12-30-one-payload-per-seal.md) |
 | 2026-12-30 | `E-DR-STANDING-DIMENSION` |  | [2026-12-30-dr-standing-dimension.md](2026-12-30-dr-standing-dimension.md) |
 | 2026-12-30 | `E-BATCH-WRITER-BY-POSITION` |  | [2026-12-30-batch-writer-by-position.md](2026-12-30-batch-writer-by-position.md) |
 | 2026-12-29 | `E-SQL-TEXT-INTO-QUACK` | SQL text over a live table becomes a Quack draft; what it answers, PostgreSQL answers the same, also for damaged texts and every key word; the rest is refused by name | [2026-12-29-sql-text-into-quack.md](2026-12-29-sql-text-into-quack.md) |

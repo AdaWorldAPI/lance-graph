@@ -488,7 +488,8 @@ impl LanceCycleWriter {
     /// payload). Refuses a non-512-byte ARTIFACT payload before anything
     /// durable happens (intent-only casts never reach this writer).
     fn build_batch(batch: &DetachedCycleBatch) -> Result<RecordBatch, CommitError> {
-        let n = 1 + batch.landings.len() + batch.image.len();
+        let image = batch.image();
+        let n = 1 + batch.landings.len() + image.len();
         let mut kind = Vec::with_capacity(n);
         let mut cycle = Vec::with_capacity(n);
         let mut base_version = Vec::with_capacity(n);
@@ -554,8 +555,8 @@ impl LanceCycleWriter {
         }
 
         // Image rows — the coalesced final payload, once per dirty row.
-        for (row_id, image_payload) in &batch.image {
-            push_common(KIND_IMAGE, 0, 0, *row_id);
+        for (row_id, image_payload) in image {
+            push_common(KIND_IMAGE, 0, 0, row_id);
             move_mailbox.append_null();
             move_from.append_null();
             move_to.append_null();
