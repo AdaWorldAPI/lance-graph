@@ -700,8 +700,9 @@ fn apply_sealed_transitions_sorted_and_unsorted_inputs_and_negative_control() {
     let mut wm2 = Default::default();
     let a1 =
         apply_sealed_transitions(&mut fleet1, &make_cycle(transitions.clone()), &mut wm1).unwrap();
-    let a2 =
-        apply_sealed_transitions(&mut fleet2, &make_cycle(transitions.clone()), &mut wm2).unwrap();
+    let mut sorted = transitions.clone();
+    sorted.sort_by_key(|t| t.stream_position);
+    let a2 = apply_sealed_transitions(&mut fleet2, &make_cycle(sorted), &mut wm2).unwrap();
     assert_eq!(a1.applied.len(), 2);
     assert_eq!(a1.deferred, 2);
     assert_eq!(a1.missing, 1);
@@ -710,6 +711,10 @@ fn apply_sealed_transitions_sorted_and_unsorted_inputs_and_negative_control() {
     assert_eq!(wm1.get(&1).copied().flatten(), Some(10));
     assert_eq!(wm1, wm2);
     assert_eq!(a1.applied, a2.applied);
+    assert_eq!(a1.deferred, a2.deferred);
+    assert_eq!(a1.missing, a2.missing);
+    assert_eq!(fleet1.find(1).phase, fleet2.find(1).phase);
+    assert_eq!(fleet1.find(2).phase, fleet2.find(2).phase);
 
     // Negative control: applying UNSORTED without canonical sort visits sp 30
     // first against owner phase Planning -> StalePhase.

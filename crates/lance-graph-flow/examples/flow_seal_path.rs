@@ -407,7 +407,7 @@ fn main() {
             let warm = round < 3;
             // Round-specific byte so W0 changes on every landing (a thought
             // that only restates W0 is freed by rebase and lands nothing).
-            let bval = 40 + (round % 100) as u8;
+            let bval = 128 + (round % 100) as u8;
             let mut guesses = Vec::with_capacity(alternatives);
             for alt in 0..alternatives {
                 let byte = if alt == 0 {
@@ -532,7 +532,11 @@ fn main() {
                 "log reload row {i}"
             );
         }
-        assert_eq!(head.0, runs as u64, "each sample published one new version");
+        assert_eq!(
+            head.0,
+            (runs + 3) as u64,
+            "each round including warmups published one new version"
+        );
 
         construct.report("board_construct", mailboxes, alternatives);
         s1.report("step1_planning_to_cw", mailboxes, alternatives);

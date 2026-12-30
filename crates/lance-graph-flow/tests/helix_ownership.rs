@@ -672,18 +672,16 @@ fn store_keeps_last_row_image_and_scan_keeps_metadata_only() {
     }
 
     let mut log_handle = wal.clone();
-    let mut last = Vec::new();
+    let mut seen = Vec::new();
     let mut each = |r: u64, bytes: &[u8]| {
-        if r == ROW as u64 {
-            last = bytes.to_vec();
-        }
+        seen.push((r, bytes.to_vec()));
     };
     rt.block_on(W0Log::landed(&mut log_handle, V(0), V(1), &mut each))
         .unwrap();
     assert_eq!(
-        last,
-        vec![0x22; 512],
-        "coalesced image keeps only last write"
+        seen,
+        vec![(ROW as u64, vec![0x22; 512])],
+        "coalesced image keeps exactly one entry per row with only the last write"
     );
     let sealed_landings = rt.block_on(wal.scan_sealed(None)).unwrap();
     assert!(sealed_landings.iter().all(|l| l.slot.payload.is_empty()));
