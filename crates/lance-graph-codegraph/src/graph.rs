@@ -6,7 +6,7 @@ use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
-use lance_graph_dt64::dr::{Axis, LocalMap, MapRefusal, MapTable, TileId, Width};
+use lance_graph_dt64::dr::{Axis, MapTable, StandRefusal, TileId, PAGE_ROWS};
 use lance_graph_xlog::cube::{BaseClosure, Cube, CubeRefusal, EdgeOp, RelId, StagedEdges};
 use lance_graph_xlog::wide::{WideRows, WideStats};
 
@@ -40,8 +40,8 @@ pub enum IntakeRefusal {
         /// The offending line.
         line: usize,
     },
-    /// The tile map was refused.
-    Map(MapRefusal),
+    /// The identity space was refused: more symbols than 256 pages hold.
+    Stand(StandRefusal),
     /// The cube was refused.
     Cube(CubeRefusal),
     /// A `<crate>.rows.bin` file was refused.
@@ -80,8 +80,6 @@ pub const RCONF: RelId = 4;
 /// `RPOSS`: the possible reverse edges, including dispatch and `?dynamic`.
 pub const RPOSS: RelId = 5;
 
-/// Positions per full tile of a multi-tile store.
-const TILE_POSITIONS: usize = 256;
 const NONE: u32 = u32::MAX;
 const DYNAMIC: &str = "?dynamic";
 
@@ -569,7 +567,8 @@ pub(crate) struct PreparedRefresh {
     generation: u64,
     names: StagedNames,
     positions: StagedPositions,
-    grown: Option<(TileId, LocalMap)>,
+    /// The stop the table is extended to, when the graph gained symbols.
+    grown: Option<u32>,
     staged: StagedEdges,
     closures: [Option<Option<(WideRows, WideStats)>>; 2],
     kid: u32,
@@ -610,28 +609,16 @@ impl Codegraph {
         rel[NODE as usize] = (0..n as u32).map(|p| (p, p)).collect();
         let m = masks_of(&lanes, &pos, symbols.len(), &crates);
 
-        // Tile t holds the global ids [t*256, min(n, (t+1)*256)). Every tile
-        // but the last is full, so tile t's local j sits at cube coordinate
-        // t*256 + j == the global id == the symbol's position. The masks and
-        // `symbol()` rely on coordinate == position.
+        // A symbol's position is its id is its cube coordinate, by law: DR
+        // stores no map. The masks and `symbol()` rely on it.
         let axis = Axis::for_survivors(n);
-        let mut changes = Vec::new();
-        let mut tile_ids: Vec<TileId> = Vec::new();
-        for t in 0..axis.tiles {
-            let lo = t as usize * TILE_POSITIONS;
-            let hi = n.min(lo + TILE_POSITIONS);
-            debug_assert!(
-                axis.tiles == 1 || t + 1 == axis.tiles || hi - lo == TILE_POSITIONS,
-                "only the last tile may be partly filled"
-            );
-            let ids: Vec<u64> = (lo as u64..hi as u64).collect();
-            let map = LocalMap::prepare(axis.tile, &ids).map_err(IntakeRefusal::Map)?;
-            changes.push((t, Some(map)));
-            tile_ids.push(t);
-        }
-        debug_assert!(axis.tiles == 1 || axis.tile == Width::W256);
-        let mut table = MapTable::new(1, 1);
-        table.advance(1, 1, changes);
+        let tile_ids: Vec<TileId> = (0..axis.tiles).collect();
+        let pages = u32::try_from(n.div_ceil(PAGE_ROWS as usize).max(1)).unwrap_or(u32::MAX);
+        let mut table = MapTable::standing(1, 1, pages).map_err(IntakeRefusal::Stand)?;
+        // `n` fits: it is at most `pages` pages, and those are a `u32`.
+        table
+            .extend_to(1, 1, n as u32)
+            .map_err(IntakeRefusal::Stand)?;
         let frame = table.seal();
         let slices: Vec<&[(u32, u32)]> = rel.iter().map(Vec::as_slice).collect();
         let cube = if axis.tiles == 1 {
@@ -706,11 +693,11 @@ impl Codegraph {
     ///
     /// **Atomic: prepare → validate → commit.** Every step that can refuse
     /// (reading the file, interning, assigning positions, the reservation,
-    /// the grown tile map, placing every logged edge, the closure refresh)
+    /// the stop to come, placing every logged edge, the closure refresh)
     /// runs against staged state: a [`SymbolStage`] and a [`PosStage`] over
-    /// the graph's interner and positions, a grown [`LocalMap`] the table has
-    /// not yet been given, and a batch [`Cube::stage`] checked without
-    /// changing the cube. A refusal therefore changes nothing: not the
+    /// the graph's interner and positions, a stop the table has not yet been
+    /// extended to, and a batch [`Cube::stage_to`] checked without changing
+    /// the cube. A refusal therefore changes nothing: not the
     /// interner, the positions, `last_owner`, the table (no version is
     /// issued and no frame sealed), the cube, its logs, the lanes, the masks
     /// or the digests. Only then does the commit run, and it has no error
@@ -878,22 +865,12 @@ impl Codegraph {
             );
         }
 
-        // The last tile's grown map (ids ascending), not yet in the table.
-        let last = self.axis.tiles.saturating_sub(1);
-        let grown = if n_new > n_old {
-            let lo = last as u64 * TILE_POSITIONS as u64;
-            let ids: Vec<u64> = (lo..n_new as u64).collect();
-            Some(
-                LocalMap::prepare(self.axis.tile, &ids)
-                    .map_err(|e| RefreshRefusal::Intake(IntakeRefusal::Map(e)))?,
-            )
-        } else {
-            None
-        };
+        // New symbols only move the stop; `n_new` is inside the axis, a `u32`.
+        let grown = (n_new > n_old).then_some(n_new as u32);
 
         // ---- validate: the cube checks the batch without changing ----
         let staged = self
-            .stage_batch(grown.as_ref().map(|m| (last, m)), &ops)
+            .stage_batch(grown, &ops)
             .map_err(RefreshRefusal::Cube)?;
         let changed = !staged.is_empty();
         // A cached closure is refreshed only when it certifies its
@@ -923,7 +900,7 @@ impl Codegraph {
             generation: self.generation,
             names: syms.into_names(),
             positions: pos.finish(),
-            grown: grown.map(|m| (last, m)),
+            grown,
             staged,
             closures,
             kid,
@@ -976,9 +953,18 @@ impl Codegraph {
             ..
         } = prepared;
 
-        self.cube
-            .check_commit(&staged, grown.as_ref().map(|(t, m)| (*t, m)))
-            .map_err(RefreshRefusal::Cube)?;
+        match grown {
+            Some(stop) => self.cube.check_commit_to(&staged, stop),
+            None => self.cube.check_commit(&staged, None),
+        }
+        .map_err(RefreshRefusal::Cube)?;
+        // Extending the table cannot refuse below: the stop is asked here.
+        let rev = self.table.revisions();
+        if let Some(stop) = grown {
+            self.table
+                .tile_to(0, stop)
+                .map_err(|e| RefreshRefusal::Cube(CubeRefusal::Stand(e)))?;
+        }
 
         // ---- commit: no error path below ----
         self.generation += 1;
@@ -991,10 +977,11 @@ impl Codegraph {
         self.symbols.absorb(names);
         self.pos.absorb(positions);
         let frame = match grown {
-            Some((last, map)) => {
-                let rev = self.table.revisions();
-                self.table
-                    .advance(rev.source + 1, rev.relation_map, vec![(last, Some(map))]);
+            Some(stop) => {
+                let source = rev.source + 1;
+                if let Err(e) = self.table.extend_to(source, rev.relation_map, stop) {
+                    unreachable!("the table refused a stop it accepted above: {e:?}");
+                }
                 self.table.seal()
             }
             None => self.cube.frame().clone(),
@@ -1041,14 +1028,17 @@ impl Codegraph {
     /// [`Cube::stage`], or the refusal a test injected in its place.
     fn stage_batch(
         &self,
-        grown: Option<(TileId, &LocalMap)>,
+        grown: Option<u32>,
         ops: &[(RelId, EdgeOp, u32, u32)],
     ) -> Result<StagedEdges, CubeRefusal> {
         #[cfg(test)]
         if self.inject == Some(Inject::Stage) {
             return Err(CubeRefusal::Renumbered(0));
         }
-        self.cube.stage(&self.table, grown, ops)
+        match grown {
+            Some(stop) => self.cube.stage_to(&self.table, stop, ops),
+            None => self.cube.stage(&self.table, None, ops),
+        }
     }
 
     /// [`Cube::stage_closure`], or the refusal a test injected in its place.
@@ -1412,39 +1402,31 @@ mod atomic {
         (d, g)
     }
 
-    /// The condition `commit_refresh` relies on after `check_commit`: the
-    /// table installs exactly the map that was pre-checked, and the cube
-    /// adopts the frame that reads it. Red if the commit path installs any
-    /// other map, or skips the install (the cube would then refuse, and the
-    /// `unreachable!` would fire).
+    /// The condition `commit_refresh` relies on after `check_commit_to`: the
+    /// table is extended to exactly the stop that was pre-checked, and the cube
+    /// adopts the frame that reads it. Red if the commit path extends to any
+    /// other stop, or not at all (the cube would then refuse, and the
+    /// `unreachable!` would fire). The frame from before replays the old one.
     #[test]
-    fn a_growth_commit_installs_exactly_the_prechecked_map() {
+    fn a_growth_commit_extends_exactly_to_the_prechecked_stop() {
         let (d, mut g) = primed("prechecked");
         let prepared = g
             .prepare_refresh(&d, "m")
             .expect("prepare")
             .expect("a change");
-        let (tile, width, globals) = {
-            let (t, m) = prepared.grown.as_ref().expect("v2 grows a tile");
-            let v = m.view();
-            (*t, v.width(), v.globals().to_vec())
-        };
-        let before = g.table.map(g.cube.frame(), tile).expect("old map");
-        assert!(
-            before.globals() != globals.as_slice(),
-            "anti-vacuity: the pre-checked map differs from the current one"
-        );
-        assert!(g
-            .cube
-            .check_commit(
-                &prepared.staged,
-                prepared.grown.as_ref().map(|(t, m)| (*t, m))
-            )
-            .is_ok());
+        let stop = prepared.grown.expect("v2 adds symbols");
+        let old = g.cube.frame().clone();
+        let before = g.table.stop(&old).expect("own frame").expect("standing");
+        assert!(before < stop, "anti-vacuity: {before} < {stop}");
+        assert_eq!(g.cube.check_commit_to(&prepared.staged, stop), Ok(()));
+        assert!(g.cube.check_commit_to(&prepared.staged, stop + 1).is_err());
         g.commit_refresh(prepared).expect("commit");
-        let installed = g.table.map(g.cube.frame(), tile).expect("new map");
-        assert_eq!(installed.width(), width);
-        assert_eq!(installed.globals(), globals.as_slice());
+        assert_eq!(g.table.stop(g.cube.frame()), Ok(Some(stop)));
+        assert_eq!(
+            g.table.stop(&old),
+            Ok(Some(before)),
+            "the old frame replays"
+        );
         assert!(
             g.cube.frame().same_issue(&g.table.seal()),
             "the cube adopted the frame the table now seals"

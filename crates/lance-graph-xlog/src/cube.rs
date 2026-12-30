@@ -53,8 +53,8 @@ use std::cell::{Cell, OnceCell};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use lance_graph_dt64::dr::{
-    Axis, Frame, FrameRefusal, FrameStore, Listed, LocalMap, LocateRefusal, MapRead, MapRefusal,
-    MapTable, PairDir, PairPlane, TileId, TileMap, Width,
+    law_ordinal, Axis, Frame, FrameRefusal, FrameStore, LocalMap, LocateRefusal, MapRead,
+    MapRefusal, MapTable, PairDir, PairPlane, StandRefusal, TileId, TileMap, Width,
 };
 use lance_graph_dt64::{
     relation_reach, AlgebraRef, BindStore, CoordSpace, LaneBinding, LaneRefusal, MethodRef,
@@ -208,9 +208,19 @@ pub struct StagedEdges {
     /// global table. [`Cube::commit`] compares the frame's map against all of
     /// it, not only its length: two maps of equal length can assign
     /// different ids to the same positions.
-    grown: Option<StagedMap>,
+    grown: Option<Grown>,
     n: usize,
     ops: Vec<(RelId, EdgeOp, u32, u32)>,
+}
+
+/// How the layout grows with a batch.
+#[derive(Debug)]
+enum Grown {
+    /// One tile takes a longer stored map.
+    Tile(StagedMap),
+    /// A standing table lets the ids below this stop take part
+    /// ([`MapTable::extend_to`]).
+    Stop(u32),
 }
 
 /// The map a batch was staged under for its grown tile.
@@ -225,7 +235,7 @@ impl StagedMap {
     /// Whether `view` is exactly this map: same width, same ids at the same
     /// positions, same length.
     fn is(&self, view: TileMap<'_>) -> bool {
-        view.width() == self.width && view.globals() == self.globals.as_slice()
+        view.width() == self.width && *view.ids() == *self.globals
     }
 }
 
@@ -314,6 +324,9 @@ enum Node {
 pub enum CubeRefusal {
     /// A view from another cube.
     ForeignView,
+    /// The standing table cannot be extended to the staged stop, or a tile
+    /// lies outside its reservation.
+    Stand(StandRefusal),
     /// No relation with this id.
     UnknownRel(RelId),
     /// No stored set with this id.
@@ -724,8 +737,23 @@ impl Cube {
         tiles: &[TileId],
         relations: &[&[(u32, u32)]],
     ) -> Result<Self, CubeRefusal> {
-        let placing = Placing::new(table, frame, tiles);
-        let place = |id: u32| placing.wide(id);
+        // A stored table refuses a tile listed twice at the first id it places.
+        // The law places an id without reading the list, so it is read here.
+        if table.is_standing() {
+            let mut highest = None;
+            for (i, &t) in tiles.iter().enumerate() {
+                if highest >= Some(t) && tiles[..i].contains(&t) {
+                    return Err(CubeRefusal::Locate(LocateRefusal::Ambiguous));
+                }
+                highest = highest.max(Some(t));
+            }
+        }
+        let place = |id: u32| -> Result<u32, CubeRefusal> {
+            let (ordinal, local) = table
+                .locate(frame, tiles, u64::from(id))
+                .map_err(CubeRefusal::Locate)?;
+            Ok(ordinal * BLOCK_POSITIONS as u32 + u32::from(local))
+        };
         let rels: Vec<Rel> = relations
             .iter()
             .map(|tuples| rel_with(tuples, &place))
@@ -1188,6 +1216,15 @@ impl Cube {
     fn coord_in(&self, views: &[TileMap<'_>], id: u32) -> Result<u32, CubeRefusal> {
         let g = u64::from(id);
         if self.tiled {
+            if views.first().is_some_and(TileMap::is_law) {
+                // `new_tiled` refused a tile listed twice.
+                let place = || {
+                    let at = law_ordinal(&self.tiles, g)?;
+                    let local = views.get(at as usize)?.local(g).ok()?;
+                    Some(at * BLOCK_POSITIONS as u32 + u32::from(local))
+                };
+                return place().ok_or(CubeRefusal::Locate(LocateRefusal::Unmapped));
+            }
             let mut found = None;
             for (ordinal, v) in views.iter().enumerate() {
                 if let Ok(local) = v.local(g) {
@@ -2310,6 +2347,47 @@ impl Cube {
             }
             views[i] = candidate;
         }
+        let grown = grown.map(|(tile, m)| {
+            let v = m.view();
+            Grown::Tile(StagedMap {
+                tile,
+                width: v.width(),
+                globals: v.ids().into_owned(),
+            })
+        });
+        self.stage_under(&views, grown, ops)
+    }
+
+    /// [`Cube::stage`] for a cube over a standing table that will be extended
+    /// to `stop` before the commit. Nothing is handed over but the stop: every
+    /// position the batch needs already follows from its id.
+    ///
+    /// # Errors
+    ///
+    /// [`CubeRefusal::Stand`] when the table cannot be extended to `stop`, and
+    /// the refusals of [`Cube::stage`].
+    pub fn stage_to(
+        &self,
+        table: &MapTable,
+        stop: u32,
+        ops: &[(RelId, EdgeOp, u32, u32)],
+    ) -> Result<StagedEdges, CubeRefusal> {
+        self.check_frame(table)?;
+        let views = self
+            .tiles
+            .iter()
+            .map(|&t| table.tile_to(t, stop).map_err(CubeRefusal::Stand))
+            .collect::<Result<Vec<_>, _>>()?;
+        self.stage_under(&views, Some(Grown::Stop(stop)), ops)
+    }
+
+    /// Places a batch under the layout `views`.
+    fn stage_under(
+        &self,
+        views: &[TileMap<'_>],
+        grown: Option<Grown>,
+        ops: &[(RelId, EdgeOp, u32, u32)],
+    ) -> Result<StagedEdges, CubeRefusal> {
         let n = if self.tiled {
             self.n
         } else {
@@ -2321,21 +2399,14 @@ impl Cube {
             placed.push((
                 rel,
                 op,
-                self.coord_in(&views, src)?,
-                self.coord_in(&views, dst)?,
+                self.coord_in(views, src)?,
+                self.coord_in(views, dst)?,
             ));
         }
         Ok(StagedEdges {
             cube: self.id,
             staged_under: self.frame.clone(),
-            grown: grown.map(|(t, m)| {
-                let v = m.view();
-                StagedMap {
-                    tile: t,
-                    width: v.width(),
-                    globals: v.globals().to_vec(),
-                }
-            }),
+            grown,
             n,
             ops: placed,
         })
@@ -2416,13 +2487,24 @@ impl Cube {
         self.check_batch(staged)?;
         match (&staged.grown, grown) {
             (None, None) => {}
-            (Some(g), Some((t, m))) if g.tile == t && g.is(m.view()) => {
+            (Some(Grown::Tile(g)), Some((t, m))) if g.tile == t && g.is(m.view()) => {
                 if !self.tiles.contains(&t) {
                     return Err(CubeRefusal::FrameMismatch(t));
                 }
             }
-            (Some(g), _) => return Err(CubeRefusal::FrameMismatch(g.tile)),
+            (Some(Grown::Tile(g)), _) => return Err(CubeRefusal::FrameMismatch(g.tile)),
+            (Some(Grown::Stop(_)), _) => return Err(CubeRefusal::FrameMismatch(self.tile)),
             (None, Some((t, _))) => return Err(CubeRefusal::FrameMismatch(t)),
+        }
+        self.check_log_capacity(&batch_growth(staged))
+    }
+
+    /// [`Cube::check_commit`] for a batch of [`Cube::stage_to`]: `stop` is what
+    /// the caller will extend the table to.
+    pub fn check_commit_to(&self, staged: &StagedEdges, stop: u32) -> Result<(), CubeRefusal> {
+        self.check_batch(staged)?;
+        if !matches!(staged.grown, Some(Grown::Stop(s)) if s == stop) {
+            return Err(CubeRefusal::FrameMismatch(self.tile));
         }
         self.check_log_capacity(&batch_growth(staged))
     }
@@ -2451,16 +2533,22 @@ impl Cube {
         self.check_batch(&staged)?;
         let current = self.views_under(table, &self.frame)?;
         let offered = self.views_under(table, frame)?;
+        if let Some(Grown::Stop(stop)) = staged.grown {
+            if table.stop(frame).map_err(CubeRefusal::Map)? != Some(stop) {
+                return Err(CubeRefusal::FrameMismatch(self.tile));
+            }
+        }
         for ((&t, cur), off) in self.tiles.iter().zip(&current).zip(&offered) {
             let ok = match &staged.grown {
-                Some(g) if g.tile == t => g.is(*off),
-                _ => off.width() == cur.width() && off.globals() == cur.globals(),
+                Some(Grown::Tile(g)) if g.tile == t => g.is(*off),
+                Some(Grown::Stop(_)) => off.extends(*cur),
+                _ => off.len() == cur.len() && off.extends(*cur),
             };
             if !ok {
                 return Err(CubeRefusal::FrameMismatch(t));
             }
         }
-        if let Some(g) = &staged.grown {
+        if let Some(Grown::Tile(g)) = &staged.grown {
             if !self.tiles.contains(&g.tile) {
                 return Err(CubeRefusal::FrameMismatch(g.tile));
             }
@@ -2740,37 +2828,6 @@ fn rel(tuples: &[(u32, u32)], map: TileMap<'_>) -> Result<Rel, CubeRefusal> {
     })
 }
 
-/// Finds the wide coordinates of one batch of ids in the tiles' own maps,
-/// resolved once for the batch.
-struct Placing<'a> {
-    table: &'a MapTable,
-    frame: &'a Frame,
-    tiles: &'a [TileId],
-    listed: Option<Listed<'a>>,
-}
-
-impl<'a> Placing<'a> {
-    fn new(table: &'a MapTable, frame: &'a Frame, tiles: &'a [TileId]) -> Self {
-        Self {
-            table,
-            frame,
-            tiles,
-            // An unreadable tile is left to `locate`, which refuses at the first id.
-            listed: table.listed(frame, tiles).ok(),
-        }
-    }
-
-    fn wide(&self, id: u32) -> Result<u32, CubeRefusal> {
-        let id = u64::from(id);
-        let (ordinal, local) = match &self.listed {
-            Some(listed) => listed.locate(id),
-            None => self.table.locate(self.frame, self.tiles, id),
-        }
-        .map_err(CubeRefusal::Locate)?;
-        Ok(ordinal * BLOCK_POSITIONS as u32 + u32::from(local))
-    }
-}
-
 /// Builds a relation's lanes, placing every id with `place`.
 fn rel_with(
     tuples: &[(u32, u32)],
@@ -2959,7 +3016,7 @@ mod space_packing_tests {
     use super::{
         batch_growth, generation_has_room, log_has_room, Cube, CubeRefusal, EdgeOp, SPACE_PACK,
     };
-    use lance_graph_dt64::dr::{LocalMap, LocateRefusal, MapTable, Width};
+    use lance_graph_dt64::dr::{LocalMap, MapTable, Width};
 
     const TILE: u32 = 5;
 
@@ -3104,40 +3161,5 @@ mod space_packing_tests {
         let f = t.seal();
         assert_eq!(cube.commit(&t, &f, staged), Ok(()));
         assert_eq!((cube.delta_len(0), cube.delta_len(1)), (1, 2));
-    }
-
-    /// A batch gets the coordinates and the refusals that single ids get, with
-    /// the tiles' ids in rising order, scattered over the tiles, and far apart.
-    #[test]
-    fn a_large_batch_is_placed_as_one_id_at_a_time() {
-        for (step, turn) in [(1u32, 1), (3, 1), (1, 167), (40_000, 167)] {
-            let id = |at: u32| 77 + (at * turn % 600) * step;
-            let mut table = MapTable::new(1, 1);
-            let maps = (0..3u32)
-                .map(|t| {
-                    let ids: Vec<u64> = (0..200).map(|l| u64::from(id(t * 200 + l))).collect();
-                    (t, Some(LocalMap::prepare(Width::W256, &ids).unwrap()))
-                })
-                .collect();
-            table.advance(1, 1, maps);
-            let frame = table.seal();
-            let tuples: Vec<(u32, u32)> = (0..600).map(|i| (id(i), id(i * 7 % 600))).collect();
-            let mut cube = Cube::new_tiled(&table, &frame, &[2, 0, 1], &[&tuples]).unwrap();
-            for (i, &(a, b)) in tuples.iter().enumerate() {
-                let got = [cube.rels[0].cols[0][i], cube.rels[0].cols[1][i]];
-                let want = [a, b].map(|id| cube.coord(&table, id).unwrap());
-                assert_eq!(got, want, "step {step} turn {turn} row {i}");
-            }
-            let rows: Vec<&[u32]> = vec![&[1]; 20];
-            let unmapped = CubeRefusal::Locate(LocateRefusal::Unmapped);
-            assert_eq!(
-                cube.add_nary_relation(&table, 1, &rows),
-                Err(unmapped.clone())
-            );
-            assert_eq!(
-                cube.add_nary_relation_on(&table, &[&[0, 1]], &rows),
-                Err(unmapped)
-            );
-        }
     }
 }
