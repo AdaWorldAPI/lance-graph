@@ -78,7 +78,7 @@ impl LabWal {
 impl WalSink for LabWal {
     async fn commit_cycle(
         &mut self,
-        batch: &DetachedCycleBatch,
+        batch: DetachedCycleBatch,
     ) -> Result<CommitOutcome, CommitError> {
         let fault = self.fault.take();
         if fault == Some(Fault::IoBeforePublish) {
@@ -115,7 +115,7 @@ impl WalSink for LabWal {
             cycle,
             batch_hash,
             image: batch.image().map(|(r, p)| (r, p.to_vec())).collect(),
-            landings: batch.landings.clone(),
+            landings: batch.landings,
         });
         if fault == Some(Fault::AmbiguousAfterPublish) {
             return Err(CommitError::Ambiguous {
@@ -204,7 +204,7 @@ mod tests {
     fn a_stale_base_is_fenced_and_writes_nothing() {
         let mut w = LabWal::new(DatasetVersion(5));
         let before = state(&w);
-        let r = run(w.commit_cycle(&batch(1, 4, b"land")));
+        let r = run(w.commit_cycle(batch(1, 4, b"land")));
         assert_eq!(
             r,
             Err(CommitError::Fenced {
@@ -223,7 +223,7 @@ mod tests {
         let mut w = LabWal::new(DatasetVersion(5));
         let b = batch(1, 5, b"land");
         let hash = b.batch_hash;
-        let r = run(w.commit_cycle(&b));
+        let r = run(w.commit_cycle(b));
         assert_eq!(
             r,
             Ok(CommitOutcome::Committed {
@@ -254,15 +254,15 @@ mod tests {
     fn a_resubmit_reconciles_and_a_different_batch_conflicts() {
         let mut w = LabWal::new(DatasetVersion(5));
         let b = batch(1, 5, b"land");
-        run(w.commit_cycle(&b)).expect("commit");
+        run(w.commit_cycle(b.clone())).expect("commit");
         let after = state(&w);
         assert!(matches!(
-            run(w.commit_cycle(&b)),
+            run(w.commit_cycle(b)),
             Ok(CommitOutcome::Reconciled { .. })
         ));
         assert_eq!(state(&w), after, "no second append");
         assert!(matches!(
-            run(w.commit_cycle(&batch(1, 5, b"other"))),
+            run(w.commit_cycle(batch(1, 5, b"other"))),
             Err(CommitError::HashConflict { .. })
         ));
         assert_eq!(state(&w), after);
@@ -278,7 +278,7 @@ mod tests {
         let before = state(&w);
         w.inject(Fault::IoBeforePublish);
         assert!(matches!(
-            run(w.commit_cycle(&batch(1, 5, b"land"))),
+            run(w.commit_cycle(batch(1, 5, b"land"))),
             Err(CommitError::Io(_))
         ));
         assert_eq!(state(&w), before, "I/O before publish writes nothing");
@@ -286,12 +286,12 @@ mod tests {
         let b = batch(1, 5, b"land");
         w.inject(Fault::AmbiguousAfterPublish);
         assert!(matches!(
-            run(w.commit_cycle(&b)),
+            run(w.commit_cycle(b.clone())),
             Err(CommitError::Ambiguous { .. })
         ));
         assert_ne!(state(&w), before, "published despite the lost ack");
         assert!(matches!(
-            run(w.commit_cycle(&b)),
+            run(w.commit_cycle(b)),
             Ok(CommitOutcome::Reconciled { .. })
         ));
         assert_eq!(w.appends, 1);

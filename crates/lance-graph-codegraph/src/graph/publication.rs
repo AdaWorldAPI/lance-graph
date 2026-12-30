@@ -272,7 +272,7 @@ fn durable(
             payload,
         }],
     );
-    run(wal.commit_cycle(&batch))
+    run(wal.commit_cycle(batch))
 }
 
 fn branch_m() -> Record {

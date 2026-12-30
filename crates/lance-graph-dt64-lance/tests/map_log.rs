@@ -97,7 +97,7 @@ struct GateWal {
 impl WalSink for GateWal {
     async fn commit_cycle(
         &mut self,
-        batch: &DetachedCycleBatch,
+        batch: DetachedCycleBatch,
     ) -> Result<CommitOutcome, CommitError> {
         if let Some(gate) = &self.gate {
             gate.acquire().await.expect("gate open").forget();

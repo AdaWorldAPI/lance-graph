@@ -424,7 +424,7 @@ impl MemWal {
 impl WalSink for MemWal {
     async fn commit_cycle(
         &mut self,
-        batch: &DetachedCycleBatch,
+        batch: DetachedCycleBatch,
     ) -> Result<CommitOutcome, CommitError> {
         let mut sealed = self.sealed.lock().expect("MemWal poisoned");
         // Reconciliation-first: an already-durable (cycle, hash) is success, a
@@ -455,7 +455,7 @@ impl WalSink for MemWal {
             cycle,
             base_version: batch.frame.base_version,
             batch_hash,
-            landings: batch.landings.clone(),
+            landings: batch.landings,
         });
         Ok(CommitOutcome::Committed {
             version,

@@ -112,7 +112,7 @@ struct Wal {
 }
 
 impl Wal {
-    fn commit(&mut self, batch: &DetachedCycleBatch) -> Result<CommitOutcome, CommitError> {
+    fn commit(&mut self, batch: DetachedCycleBatch) -> Result<CommitOutcome, CommitError> {
         let id = (batch.frame.cycle, batch.batch_hash);
         if self.sealed.contains(&id) {
             return Ok(CommitOutcome::Reconciled {
@@ -155,7 +155,7 @@ impl Wal {
 impl WalSink for &mut Wal {
     async fn commit_cycle(
         &mut self,
-        batch: &DetachedCycleBatch,
+        batch: DetachedCycleBatch,
     ) -> Result<CommitOutcome, CommitError> {
         self.commit(batch)
     }
@@ -844,7 +844,7 @@ struct Store {
 impl WalSink for Store {
     async fn commit_cycle(
         &mut self,
-        batch: &DetachedCycleBatch,
+        batch: DetachedCycleBatch,
     ) -> Result<CommitOutcome, CommitError> {
         self.wal.borrow_mut().commit(batch)
     }

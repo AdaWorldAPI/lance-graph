@@ -86,7 +86,7 @@ impl MailboxSoaOwner for Owner {
 struct Nowhere;
 
 impl WalSink for Nowhere {
-    async fn commit_cycle(&mut self, _: &DetachedCycleBatch) -> Result<CommitOutcome, CommitError> {
+    async fn commit_cycle(&mut self, _: DetachedCycleBatch) -> Result<CommitOutcome, CommitError> {
         unreachable!("no thought lands")
     }
     async fn scan_sealed(&self, _: Option<CycleId>) -> Result<Vec<LandedSlot>, WriteFailed> {
