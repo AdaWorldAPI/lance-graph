@@ -764,14 +764,14 @@ impl<'s, 'a, S: WalSink, F: MailboxFleet, T: Thinking> Board<'s, 'a, S, F, T> {
     /// Cast records the writer holds.
     #[must_use]
     pub fn staged(&self) -> usize {
-        self.writer.casts().len()
+        self.writer.cast_count()
     }
 
     /// The first stream position not used yet: the `position_base` of a board
     /// that continues this one.
     #[must_use]
     pub fn next_position(&self) -> u64 {
-        self.position_base + self.writer.casts().last().map_or(0, |c| c.0 + 1)
+        self.position_base + self.writer.cast_count() as u64
     }
 
     /// Move every mailbox that can move by one phase, sealed as one cycle, and
