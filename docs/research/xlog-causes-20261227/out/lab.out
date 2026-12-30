@@ -1,0 +1,28 @@
+5256 past lows, 1747 read; radius of strongest 10 m swirl: median 400 km
+predicted centre, 2012: median miss 389 km, staying put 827 km (1133 followed lows)
+K1 inflow angle in degrees by distance in km, sea | land
+   100: 14|40 200: 15|40 300: 15|40 400: 15|37 500: 15|35 600: 15|33 700: 15|32 800: 15|31 900: 15|30 1000: 15|30 1100: 15|29 1200: 15|28 1300: 15|28
+   by radii 1-2, 2-3, 3-4: sea [15.1 14.9 15.6] land [31.3 30.7 29.6]
+error of the 10 m wind after 24 h in m/s, 2012
+  N nothing changes              eye <700 10.065 | near 700-1500 8.709 | all 8.977
+  A carried                      eye <700 7.563 | near 700-1500 6.990 | all 7.100
+  B + lab vortex                 eye <700 7.556 | near 700-1500 6.862 | all 6.996
+  B' average radius              eye <700 7.440 | near 700-1500 6.863 | all 6.974
+  C + tail behind                eye <700 7.550 | near 700-1500 6.837 | all 6.975
+  C' tail in front               eye <700 7.542 | near 700-1500 6.855 | all 6.988
+  D + real weather               eye <700 7.388 | near 700-1500 6.818 | all 6.927
+  D' weather shuffled            eye <700 7.551 | near 700-1500 6.841 | all 6.978
+  G mean error map               eye <700 7.463 | near 700-1500 6.813 | all 6.938
+  H plain: A + weather, no lab   eye <700 7.522 | near 700-1500 6.975 | all 7.080
+steps, all points: change in % and 95 % range over resampled 5-day blocks
+  A carried against N nothing changes: -20.91 (-23.23 to -18.36)
+  B + lab vortex against A carried: -1.45 (-1.86 to -1.11)
+  B + lab vortex against B' average radius: +0.33 (+0.23 to +0.44)
+  C + tail behind against B + lab vortex: -0.30 (-0.51 to -0.12)
+  C + tail behind against C' tail in front: -0.18 (-0.35 to -0.02)
+  D + real weather against C + tail behind: -0.68 (-0.86 to -0.56)
+  D' weather shuffled against C + tail behind: +0.04 (+0.00 to +0.08)
+  G mean error map against A carried: -2.28 (-2.87 to -1.86)
+  D + real weather against G mean error map: -0.15 (-0.72 to +0.28)
+  H plain: A + weather, no lab against A carried: -0.28 (-0.33 to -0.22)
+  D + real weather against H plain: A + weather, no lab: -2.15 (-2.58 to -1.72)

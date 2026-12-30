@@ -1,0 +1,21 @@
+actions: 294
+questions: 32756
+questions with no table found: 38
+questions reading a clock or the like: 38
+shape asked before in the action: 20895
+same text again: 4514
+  same answer: 4245
+  same rows in another order: 16
+  reuse by version: 1723
+  reuse by version, wrong: 0
+  reuse by tables read: 3597
+  reuse by tables read, wrong: 3
+  reuse by tables read, strict: 2261
+  reuse by tables read, strict, wrong: 0
+write statements: 2863
+numbers drawn: 518
+write inside WITH or SELECT: 0
+transaction words: 70
+statement kinds [('SELECT', 33257), ('UPDATE', 2025), ('INSERT', 774), ('DELETE', 64), ('SAVEPOINT', 35), ('RELEASE', 35), ('WITH', 17)]
+distinct shapes 267
+reuses of one kept answer before it is dropped (strict): count of answers [(0, 26719), (1, 1350), (2, 132), (3, 69), (4, 24), (5, 23), (6, 8), (7, 4), (8, 3), (9, 4), (10, 2), (11, 2)]

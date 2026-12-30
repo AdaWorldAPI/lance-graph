@@ -1,0 +1,36 @@
+771 lows, 31 states of January 2012, 1.5 degrees
+largest relative error against the direct reading (FP64)
+  first wind moments     of the value itself 2.0e-11, of the summed magnitudes 5.8e-15
+  first and second       of the value itself 3.9e-11, of the summed magnitudes 3.5e-13
+  pressure modes 0..3    of the value itself 2.0e-10, of the summed magnitudes 1.9e-12
+values off by more than 1e-12: of the value itself | of the summed magnitudes; largest |value|/magnitudes among the former
+  first wind moments     14 | 0 of 6168; 0.0019
+  first and second       101 | 0 of 15420; 0.037
+  pressure modes 0..3    2068 | 14 of 12336; 0.25
+values read per ring, mean: direct | blocks and cells | saving
+  first wind moments        0..600  km     69 cells     138 |     89 |  36 %
+  first wind moments        0..1300 km    323 cells     645 |    247 |  62 %
+  first wind moments      375..625  km     45 cells      90 |     84 |   7 %
+  first wind moments      625..875  km     75 cells     149 |    136 |   9 %
+  first and second          0..600  km     69 cells     138 |    125 |  10 %
+  first and second          0..1300 km    323 cells     645 |    425 |  34 %
+  first and second        375..625  km     45 cells      90 |     90 |   0 %
+  first and second        625..875  km     75 cells     149 |    149 |   0 %
+  pressure modes 0..3       0..600  km     69 cells      69 |     69 |   0 %
+  pressure modes 0..3       0..1300 km    323 cells     323 |    257 |  20 %
+  pressure modes 0..3     375..625  km     45 cells      45 |     45 |   0 %
+  pressure modes 0..3     625..875  km     75 cells      75 |     75 |   0 %
+building the sums once per state reads 58080 wind and 29040 pressure values
+the same counts on 0.25 degrees (geometry only, 24 centres between 30 and 70 degrees)
+  first wind moments        0..600  km     5067 |     831 |  84 %
+  first and second          0..600  km     5067 |    1631 |  68 %
+  pressure modes 0..3       0..600  km     2534 |    1030 |  59 %
+  first wind moments        0..1300 km    24087 |    2031 |  92 %
+  first and second          0..1300 km    24087 |    4279 |  82 %
+  pressure modes 0..3       0..1300 km    12043 |    2761 |  77 %
+  first wind moments      375..625  km     3526 |    1324 |  62 %
+  first and second        375..625  km     3526 |    2390 |  32 %
+  pressure modes 0..3     375..625  km     1763 |    1465 |  17 %
+  first wind moments      625..875  km     5314 |    1970 |  63 %
+  first and second        625..875  km     5314 |    3561 |  33 %
+  pressure modes 0..3     625..875  km     2657 |    2185 |  18 %

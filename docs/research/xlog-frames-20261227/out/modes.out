@@ -1,0 +1,57 @@
+F1  a scalar field on the sphere, weight sin^m
+  mode 0, 200 centres                                        400 readouts  rank    1   gap 4e+13
+  mode 1, 200 centres                                        400 readouts  rank    3   gap 1e+15
+  mode 2, 200 centres                                        400 readouts  rank    5   gap 9e+14
+  mode 3, 200 centres                                        400 readouts  rank    7   gap 1e+15
+  mode 4, 200 centres                                        400 readouts  rank    9   gap 1e+15
+  modes 0..3 together, 200 centres                          1600 readouts  rank   16   gap 2e+14
+  mode 0, 400 centres                                        800 readouts  rank    1   gap 1e+14
+  mode 1, 400 centres                                        800 readouts  rank    3   gap 1e+15
+  mode 2, 400 centres                                        800 readouts  rank    5   gap 9e+14
+  mode 3, 400 centres                                        800 readouts  rank    7   gap 7e+14
+  mode 4, 400 centres                                        800 readouts  rank    9   gap 1e+15
+  modes 0..3 together, 400 centres                          3200 readouts  rank   16   gap 2e+14
+F2  inflow and swirl, weight sin^(m+1)
+  mode 0: inflow | 200 centres                               400 readouts  rank    3   gap 1e+15
+  mode 0: inflow and swirl | 200 centres                     800 readouts  rank    6   gap 5e+14
+  mode 1: inflow | 200 centres                               400 readouts  rank    8   gap 2e+14
+  mode 1: inflow and swirl | 200 centres                     800 readouts  rank   16   gap 5e+14
+  mode 2: inflow | 200 centres                               400 readouts  rank   12   gap 7e+14
+  mode 2: inflow and swirl | 200 centres                     800 readouts  rank   24   gap 3e+14
+  mode 3: inflow | 200 centres                               400 readouts  rank   16   gap 4e+14
+  mode 3: inflow and swirl | 200 centres                     800 readouts  rank   32   gap 3e+14
+  modes 0..3, both | 200 centres                            3200 readouts  rank   48   gap 1e+14
+  mode 0: inflow | 400 centres                               800 readouts  rank    3   gap 1e+15
+  mode 0: inflow and swirl | 400 centres                    1600 readouts  rank    6   gap 7e+14
+  mode 1: inflow | 400 centres                               800 readouts  rank    8   gap 5e+14
+  mode 1: inflow and swirl | 400 centres                    1600 readouts  rank   16   gap 5e+14
+  mode 2: inflow | 400 centres                               800 readouts  rank   12   gap 4e+14
+  mode 2: inflow and swirl | 400 centres                    1600 readouts  rank   24   gap 3e+14
+  mode 3: inflow | 400 centres                               800 readouts  rank   16   gap 3e+14
+  mode 3: inflow and swirl | 400 centres                    1600 readouts  rank   32   gap 3e+14
+  modes 0..3, both | 400 centres                            6400 readouts  rank   48   gap 1e+14
+F3  every cell counts alike: exp(i m bearing)
+  mode 1, 100 centres anywhere                               200 readouts  rank  200   NO GAP: does not close
+  mode 1, 200 centres anywhere                               400 readouts  rank  400   NO GAP: does not close
+    the same, tolerance 0.1 % of the largest singular value; a ring at radius R (cells), centre moving within d cells (plane)
+    ring 4..6, 64 cells; numbers for m=1/2/3   d=0.5: 7/8/14   d=1: 11/13/18   d=2: 15/21/32   d=3: 28/36/48
+    ring 8..10, 112 cells; numbers for m=1/2/3   d=0.5: 5/8/8   d=1: 7/8/14   d=2: 9/14/16   d=3: 13/16/23
+    ring 16..20, 452 cells; numbers for m=1/2/3   d=0.5: 5/6/6   d=1: 5/8/8   d=2: 7/8/14   d=3: 7/12/14
+F4  a round vortex seen from a shifted observer, against a real m = 1 distortion (plane, scalar field)
+    shift 0.1: largest field difference 0.0012 of 1;  m=1 readout 0.1000 (shifted) 0.1000 (distorted);  m=2 0.0100 / 0.0000
+    shift 0.2: largest field difference 0.0050 of 1;  m=1 readout 0.2000 (shifted) 0.2000 (distorted);  m=2 0.0400 / -0.0000
+    shift 0.4: largest field difference 0.0198 of 1;  m=1 readout 0.4000 (shifted) 0.4000 (distorted);  m=2 0.1600 / 0.0000
+    with a second field that keeps its place: offset between the two centres, from frames shifted at random
+    offsets [0.39999499+0.j 0.39999499+0.j 0.39999499+0.j 0.39999499-0.j
+ 0.39999499-0.j]
+F7  straight tracks c(t) = c0 + v t in the plane, fixed space-time members, weight r^m
+  mode 0, 60 tracks                                          120 readouts  rank    1   gap 4e+18
+  mode 1, 60 tracks                                          120 readouts  rank    4   gap 9e+14
+  mode 2, 60 tracks                                          120 readouts  rank    9   gap 7e+13
+  mode 3, 60 tracks                                          120 readouts  rank   16   gap 6e+12
+  kinetic-like |z|^2, 60 tracks                               60 readouts  rank    8   gap 4e+13
+  mode 0, 120 tracks                                         240 readouts  rank    1   gap 1e+16
+  mode 1, 120 tracks                                         240 readouts  rank    4   gap 8e+14
+  mode 2, 120 tracks                                         240 readouts  rank    9   gap 5e+13
+  mode 3, 120 tracks                                         240 readouts  rank   16   gap 5e+12
+  kinetic-like |z|^2, 120 tracks                             120 readouts  rank    8   gap 4e+13

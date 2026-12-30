@@ -1,0 +1,16 @@
+radius inf km, 2009-2011: error against "nothing changes" 0.505
+radius 2500 km, 2009-2011: error against "nothing changes" 0.489
+radius 1500 km, 2009-2011: error against "nothing changes" 0.489
+mean 6 h error around 679 eyes: centre 2.04, strongest 2.04 (1e-5/s)
+
+January 2012, 30 starts, 515 eyes. Y0 error against "nothing changes", 25-75 degrees: 0.488
+Y1 effect of removing the eyes, start: share of energy below 700 km 53 %, 700-1500 36 %, beyond 12 %; total 3.12 m/s
+Y1 effect of removing the eyes, 24 h: share of energy below 700 km 22 %, 700-1500 46 %, beyond 33 %; total 4.13 m/s
+patches elsewhere: 514
+wind error m/s and change against the plain model, with the 95 % range from resampled 5-day blocks
+  plain model          eye 8.01 (+0.0 %, +0.0 to +0.0) | near 6.85 (+0.0 %, +0.0 to +0.0) | far 6.09 (+0.0 %, +0.0 to +0.0)
+  nothing changes      eye 16.60 (+107.2 %, +101.5 to +111.6) | near 15.08 (+120.3 %, +112.2 to +126.1) | far 12.22 (+100.6 %, +95.2 to +105.9)
+  Y2 hold eyes         eye 4.85 (-39.5 %, -42.6 to -36.1) | near 6.00 (-12.4 %, -13.4 to -11.2) | far 5.99 (-1.7 %, -2.0 to -1.1)
+  Y2c hold elsewhere   eye 7.90 (-1.4 %, -2.1 to -0.7) | near 6.61 (-3.5 %, -4.3 to -2.7) | far 5.83 (-4.3 %, -4.9 to -3.8)
+  Y3 push, moving      eye 8.15 (+1.8 %, +0.0 to +3.2) | near 7.01 (+2.4 %, +1.7 to +2.9) | far 6.15 (+0.9 %, +0.6 to +1.2)
+  Y3c push, fixed      eye 8.17 (+1.9 %, +0.2 to +3.2) | near 6.98 (+2.0 %, +1.4 to +2.6) | far 6.13 (+0.6 %, +0.5 to +0.7)

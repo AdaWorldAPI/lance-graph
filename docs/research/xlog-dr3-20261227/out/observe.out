@@ -1,0 +1,30 @@
+| shape | change | changes | some head changed | guard silent | **silent but changed** | fired, nothing changed | of these, the form changed | **difference wrong** | wrong with OLD rows only |
+|---|---|---|---|---|---|---|---|---|---|
+| self-join, counted | insert | 2931 | 1770 | 1161 | **0** | 0 | 0 | **0** | 204 |
+| self-join, counted | delete | 3000 | 1593 | 1407 | **0** | 0 | 0 | **0** | 231 |
+| self-join, counted | both | 2999 | 2236 | 715 | **0** | 48 | 0 | **0** | 821 |
+| hop chain, 3 hops | insert | 2931 | 2241 | 690 | **0** | 0 | 0 | **0** | 840 |
+| hop chain, 3 hops | delete | 3000 | 2076 | 924 | **0** | 0 | 0 | **0** | 748 |
+| hop chain, 3 hops | both | 2999 | 2565 | 421 | **0** | 13 | 0 | **0** | 1712 |
+| self-join as a set | insert | 2931 | 445 | 2373 | **0** | 113 | 113 | **0** | 16 |
+| self-join as a set | delete | 3000 | 408 | 2533 | **0** | 59 | 59 | **0** | 54 |
+| self-join as a set | both | 2999 | 673 | 2144 | **0** | 182 | 124 | **0** | 151 |
+| dedup, then count | insert | 2931 | 2722 | 0 | **0** | 209 | 209 | **0** | 0 |
+| dedup, then count | delete | 3000 | 2810 | 0 | **0** | 190 | 190 | **0** | 0 |
+| dedup, then count | both | 2999 | 2982 | 0 | **0** | 17 | 16 | **0** | 0 |
+| negation of a changing set | insert | 2931 | 2353 | 294 | **0** | 284 | 284 | **0** | 159 |
+| negation of a changing set | delete | 3000 | 2549 | 237 | **0** | 214 | 214 | **0** | 169 |
+| negation of a changing set | both | 2999 | 2870 | 41 | **0** | 88 | 79 | **0** | 634 |
+| min | insert | 2931 | 1752 | 0 | **0** | 1179 | 1179 | **0** | 0 |
+| min | delete | 3000 | 2096 | 0 | **0** | 904 | 904 | **0** | 0 |
+| min | both | 2999 | 2526 | 0 | **0** | 473 | 467 | **0** | 0 |
+
+| recursion (reach) | changes | changed | guard silent | **silent but changed** | rows a support count keeps alive wrongly |
+|---|---|---|---|---|---|
+| insert | 2931 | 888 | 523 | **0** | 0 |
+| delete | 3000 | 1175 | 759 | **0** | 198 |
+| both | 2999 | 1571 | 378 | **0** | 180 |
+
+real	0m13.030s
+user	0m12.335s
+sys	0m0.692s

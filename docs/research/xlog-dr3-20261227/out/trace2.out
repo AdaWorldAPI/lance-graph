@@ -1,0 +1,15 @@
+pairs 15666
+statement at a reachable node 1141
+final changed 1043
+one-sided 1072
+two-sided 1043
+two-sided missed 0
+two-sided, old prefix only 1043
+two-sided old prefix missed 0
+first changed hop [(1, 103), (2, 366), (3, 422), (4, 181)]
+misses: events 6 edges [(962, 918), (962, 933), (983, 918), (983, 933), (1102, 2), (1102, 4), (1102, 453)]
+horizon 1 103 reach same: 6
+horizon 2 457 reach same: 48
+horizon 3 868 reach same: 161
+horizon 4 1043 reach same: 241
+delta edges walked / all edges walked: median 0.005 p90 0.217; total 0.074; dearer than full: 18 of 1072

@@ -1,0 +1,41 @@
+7003 past lows, 1870 read; radius of strongest 10 m swirl: median 400 km
+predicted centre, 2013: median miss 349 km, staying put 696 km (1232 followed lows)
+K1 inflow angle in degrees by distance in km, sea | land
+   100: 14|40 200: 15|40 300: 15|39 400: 15|37 500: 15|35 600: 15|34 700: 15|32 800: 15|31 900: 15|31 1000: 15|30 1100: 15|30 1200: 15|29 1300: 15|29
+   by radii 1-2, 2-3, 3-4: sea [15.  15.  15.7] land [31.8 31.1 30.1]
+error of the 10 m wind after 24 h in m/s, 2013
+  N nothing changes              eye <700 9.703 | near 700-1500 8.464 | all 8.708
+  A carried                      eye <700 7.264 | near 700-1500 6.958 | all 7.016
+  B + lab vortex                 eye <700 7.240 | near 700-1500 6.775 | all 6.864
+  B' average radius              eye <700 7.151 | near 700-1500 6.773 | all 6.845
+  C + tail behind                eye <700 7.209 | near 700-1500 6.752 | all 6.839
+  C' tail in front               eye <700 7.235 | near 700-1500 6.767 | all 6.856
+  D + real weather               eye <700 7.105 | near 700-1500 6.711 | all 6.786
+  D' weather shuffled            eye <700 7.214 | near 700-1500 6.753 | all 6.841
+  G mean error map               eye <700 7.191 | near 700-1500 6.785 | all 6.862
+  H plain: A + weather, no lab   eye <700 7.227 | near 700-1500 6.920 | all 6.978
+  S surface                      eye <700 7.222 | near 700-1500 6.897 | all 6.959
+  S' map turned                  eye <700 7.229 | near 700-1500 6.931 | all 6.988
+  S+G                            eye <700 7.150 | near 700-1500 6.732 | all 6.812
+  S+C                            eye <700 7.165 | near 700-1500 6.692 | all 6.783
+  S+C'                           eye <700 7.187 | near 700-1500 6.706 | all 6.798
+  S+D                            eye <700 7.070 | near 700-1500 6.660 | all 6.738
+steps, all points: change in % and 95 % range over resampled 5-day blocks
+  A carried against N nothing changes: -19.43 (-20.34 to -18.39)
+  B + lab vortex against A carried: -2.17 (-2.57 to -1.79)
+  B + lab vortex against B' average radius: +0.28 (+0.21 to +0.34)
+  C + tail behind against B + lab vortex: -0.37 (-0.49 to -0.22)
+  C + tail behind against C' tail in front: -0.26 (-0.43 to -0.03)
+  D + real weather against C + tail behind: -0.77 (-1.05 to -0.56)
+  D' weather shuffled against C + tail behind: +0.03 (-0.00 to +0.05)
+  G mean error map against A carried: -2.19 (-2.75 to -1.67)
+  D + real weather against G mean error map: -1.11 (-1.99 to -0.28)
+  H plain: A + weather, no lab against A carried: -0.54 (-0.90 to -0.23)
+  D + real weather against H plain: A + weather, no lab: -2.76 (-3.25 to -2.22)
+  S surface against A carried: -0.82 (-0.99 to -0.67)
+  S' map turned against A carried: -0.40 (-0.55 to -0.26)
+  S+G against S surface: -2.11 (-2.70 to -1.58)
+  S+C against S+C': -0.22 (-0.40 to +0.00)
+  S+D against S+C: -0.66 (-0.92 to -0.48)
+  S+D against S+G: -1.09 (-1.93 to -0.34)
+  S+D against A carried: -3.97 (-4.38 to -3.59)
