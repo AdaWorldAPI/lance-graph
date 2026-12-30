@@ -152,11 +152,19 @@ fn a_standing_table_takes_no_stored_map() {
 }
 
 #[test]
-#[should_panic(expected = "stores no globals")]
-fn a_standing_table_lends_no_stored_list() {
-    let mut dim = MapTable::standing(1, 1, 1).unwrap();
-    dim.extend_to(1, 1, 10).unwrap();
-    dim.map(&dim.seal(), 0).unwrap().globals();
+fn a_standing_table_lends_the_list_a_stored_one_lends() {
+    let mut dim = MapTable::standing(1, 1, MAX_PAGES).unwrap();
+    dim.extend_to(1, 1, 700).unwrap();
+    let old = dim.seal();
+    for tile in 0..4 {
+        let map = dim.map(&old, tile).unwrap();
+        assert_eq!(map.globals(), &*map.ids(), "tile {tile}");
+    }
+    assert_eq!(dim.map(&old, 2).unwrap().globals().len(), 188);
+    let last = MAX_PAGES * PAGE_ROWS / 256 - 1;
+    dim.extend_to(2, 1, MAX_PAGES * PAGE_ROWS).unwrap();
+    let end = dim.map(&dim.seal(), last).unwrap().globals();
+    assert_eq!(end.last(), Some(&u64::from(MAX_PAGES * PAGE_ROWS - 1)));
 }
 
 #[test]

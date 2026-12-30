@@ -21,6 +21,8 @@
 //! Which cells hold a value is not said here. That is the presence plane beside
 //! each lane, owned by the lane's source and applied as an AND mask.
 
+use std::sync::OnceLock;
+
 use super::{Frame, LocateRefusal, MapRead, MapTable, RouteVersion, TileId, TileMap, Width};
 
 /// Rows of a page: what a `u16` addresses.
@@ -28,6 +30,16 @@ pub const PAGE_ROWS: u32 = 1 << 16;
 /// Pages a space can reserve: what a `u8` addresses.
 pub const MAX_PAGES: u32 = 1 << 8;
 const TILE_ROWS: u32 = 256;
+
+/// The ids of the tile starting at `first`, for callers that ask a slice of
+/// [`TileMap::globals`]. Placing and naming never come here.
+pub(super) fn written_out(first: u64) -> &'static [u64] {
+    type Tile = Box<[u64]>;
+    static TILES: [OnceLock<Tile>; (MAX_PAGES * PAGE_ROWS / TILE_ROWS) as usize] =
+        [const { OnceLock::new() }; (MAX_PAGES * PAGE_ROWS / TILE_ROWS) as usize];
+    let rows = u64::from(TILE_ROWS);
+    TILES[(first / rows) as usize].get_or_init(|| (first..first + rows).collect())
+}
 
 /// Why a standing space was not made or not extended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

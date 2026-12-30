@@ -842,16 +842,14 @@ impl<'t> TileMap<'t> {
         matches!(self.ids, Ids::Law { .. })
     }
 
-    /// The stored local → global table at this version, in local order.
-    /// [`TileMap::ids`] reads either kind of table.
-    ///
-    /// # Panics
-    ///
-    /// On a tile of a standing table, which stores none.
+    /// The local → global table at this version, in local order. A tile whose
+    /// ids follow the law stores none: they are written out on the first ask,
+    /// once per tile for the whole process, since every standing table has the
+    /// same ids there.
     pub fn globals(&self) -> &'t [u64] {
         match self.ids {
             Ids::Stored(map) => map.globals.get(..self.len).unwrap_or(&[]),
-            Ids::Law { .. } => panic!("a standing table stores no globals; read TileMap::ids"),
+            Ids::Law { first, .. } => &standing::written_out(first)[..self.len],
         }
     }
 

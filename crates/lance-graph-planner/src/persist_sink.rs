@@ -355,6 +355,8 @@ pub struct DetachedCycleBatch {
     /// order (the temporal deinterlace already ran — the store never sees
     /// worker-completion order). Intent-only casts never enter a batch.
     pub landings: Vec<SweepSlot>,
+    /// The coalesced final image: `row -> last payload in stream order`.
+    pub image: std::collections::BTreeMap<u64, Vec<u8>>,
     /// Deterministic content hash over the CANONICAL landings — the durable
     /// idempotency key. Identical completed sets yield identical hashes
     /// regardless of worker completion order (the freeze canonicalizes first).
@@ -363,10 +365,10 @@ pub struct DetachedCycleBatch {
 
 impl DetachedCycleBatch {
     /// Freeze concurrently-produced ARTIFACT casts into the ordered, coalesced
-    /// cycle: (1) [`order_cycle_stably`] stable-orders by
+    /// cycle image: (1) [`order_cycle_stably`] stable-orders by
     /// `stream_position` — completion order never becomes storage order
-    /// (physical race); (2) hash the canonical content. Same-row updates are
-    /// folded when the image is read ([`image`](Self::image)). The result is
+    /// (physical race); (2) fold same-row updates into owned rows (later
+    /// stream position wins); (3) hash the canonical content. The result is
     /// detached from any live SoA and ready for exactly one durable commit.
     ///
     /// Callers pass artifact casts only ([`persist_cycle`] partitions);
@@ -375,43 +377,32 @@ impl DetachedCycleBatch {
     #[must_use]
     pub fn freeze(frame: CycleFrame, mut casts: Vec<SweepSlot>) -> Self {
         order_cycle_stably(&mut casts, |s| s.stream_position);
+        // Of several landings on one row the last is kept.
+        let image = casts.iter().map(|s| (s.row, s.payload.clone())).collect();
         let batch_hash = Self::content_hash(frame, &casts);
         Self {
             frame,
             landings: casts,
+            image,
             batch_hash,
         }
     }
 
-    /// The coalesced final image: every row the cycle wrote, in ascending row
-    /// order, with the payload of its last landing in stream order.
-    ///
-    /// Read out of [`landings`](Self::landings), which own every payload once.
-    /// Nothing is kept: each call orders one reference per landing again, so a
-    /// sink asks once per commit. For a single row use
+    /// The field [`image`](Self#structfield.image), borrowed: every row the
+    /// cycle wrote, in ascending row order, with the payload of its last
+    /// landing in stream order. For a single row use
     /// [`image_of`](Self::image_of).
     ///
     /// The image is a projection. It does not say how often or in which order
     /// a row was written; the landings do.
     pub fn image(&self) -> impl ExactSizeIterator<Item = (u64, &[u8])> {
-        let mut last: Vec<&SweepSlot> = self.landings.iter().collect();
-        // Stable, so the landings of one row stay in stream order.
-        last.sort_by_key(|s| s.row);
-        last.dedup_by(|later, kept| {
-            let same = later.row == kept.row;
-            if same {
-                *kept = *later;
-            }
-            same
-        });
-        last.into_iter().map(|s| (s.row, s.payload.as_slice()))
+        self.image.iter().map(|(&row, p)| (row, p.as_slice()))
     }
 
     /// The final payload of `row`, `None` when the cycle did not write it.
     #[must_use]
     pub fn image_of(&self, row: u64) -> Option<&[u8]> {
-        let last = self.landings.iter().rfind(|s| s.row == row)?;
-        Some(&last.payload)
+        self.image.get(&row).map(Vec::as_slice)
     }
 
     /// FNV-1a 64 over the frame identity + canonical landing content.
@@ -1859,6 +1850,14 @@ mod tests {
                 overwritten += usize::from(want.insert(s.row, s.payload.as_slice()).is_some());
             }
             assert_eq!(batch.landings.len(), n as usize, "every landing is kept");
+            assert!(
+                batch
+                    .image
+                    .iter()
+                    .map(|(&r, p)| (r, &p[..]))
+                    .eq(want.iter().map(|(&r, &p)| (r, p))),
+                "the public field, round {round}"
+            );
             assert_eq!(batch.image().len(), want.len());
             assert!(
                 batch.image().eq(want.iter().map(|(&r, &p)| (r, p))),
