@@ -9,11 +9,11 @@ use lance_graph_contract::alpha::AlphaAllocation;
 use lance_graph_contract::canonical_node::{EdgeBlock, NodeGuid, NodeRow, TailVariant};
 use lance_graph_contract::scheduler::DatasetVersion;
 use lance_graph_planner::persist_sink::{
-    persist_cycle, CommitError, CommitOutcome, CycleFrame, CycleId, DetachedCycleBatch, FrameMeta,
-    LandedSlot, WalSink, WriteFailed,
+    CommitError, CommitOutcome, CycleFrame, CycleId, DetachedCycleBatch, FrameMeta, LandedSlot,
+    WalSink, WriteFailed, persist_cycle,
 };
 use lance_graph_thought_git::slots::Slot;
-use lance_graph_thought_git::spaces::{row_bytes, Placement, Refusal, ThoughtTables, SLOT};
+use lance_graph_thought_git::spaces::{Placement, Refusal, SLOT, ThoughtTables, row_bytes};
 
 const OWNER: u32 = 7;
 
