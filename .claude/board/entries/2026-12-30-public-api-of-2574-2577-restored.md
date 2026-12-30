@@ -40,5 +40,6 @@ the panic in `globals()` was found by reading the code.
 An outside consumer's test that read the `image` field failed to compile on
 `main` and compiles unchanged here.
 
-`map_retirement.py` counts one use more: the type of the public field `image`.
-The gate was not changed for it.
+The test sink of `persist_sink` kept a copy of the batch field by field. It now
+keeps the batch, so `map_retirement.py` counts one use less than before, with
+the public field included.

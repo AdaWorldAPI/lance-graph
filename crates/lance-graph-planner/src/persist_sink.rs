@@ -45,8 +45,8 @@
 //! ## Coalescing — fold ordered updates per row, then chunk
 //!
 //! The final cycle image is the ordered per-row fold of the staged updates (a
-//! later stream position overwrites the same row). It is read out of the landings,
-//! which own each payload once ([`DetachedCycleBatch::image`]); chunks are disjoint / mergeable
+//! later stream position overwrites the same row). See
+//! [`DetachedCycleBatch::image`]; chunks are disjoint / mergeable
 //! slices of that final image, NOT successive whole-image replacements.
 //!
 //! ## Scope boundary — storage only, no semantic / rung types minted here
@@ -388,21 +388,34 @@ impl DetachedCycleBatch {
         }
     }
 
-    /// The field [`image`](Self#structfield.image), borrowed: every row the
-    /// cycle wrote, in ascending row order, with the payload of its last
-    /// landing in stream order. For a single row use
-    /// [`image_of`](Self::image_of).
+    /// The coalesced final image: every row the cycle wrote, in ascending row
+    /// order, with the payload of its last landing in stream order.
+    ///
+    /// The borrowed form of the field [`image`](Self#structfield.image), read out
+    /// of [`landings`](Self::landings): each call orders one reference per
+    /// landing again. For a single row use [`image_of`](Self::image_of).
     ///
     /// The image is a projection. It does not say how often or in which order
     /// a row was written; the landings do.
     pub fn image(&self) -> impl ExactSizeIterator<Item = (u64, &[u8])> {
-        self.image.iter().map(|(&row, p)| (row, p.as_slice()))
+        let mut last: Vec<&SweepSlot> = self.landings.iter().collect();
+        // Stable, so the landings of one row stay in stream order.
+        last.sort_by_key(|s| s.row);
+        last.dedup_by(|later, kept| {
+            let same = later.row == kept.row;
+            if same {
+                *kept = *later;
+            }
+            same
+        });
+        last.into_iter().map(|s| (s.row, s.payload.as_slice()))
     }
 
     /// The final payload of `row`, `None` when the cycle did not write it.
     #[must_use]
     pub fn image_of(&self, row: u64) -> Option<&[u8]> {
-        self.image.get(&row).map(Vec::as_slice)
+        let last = self.landings.iter().rfind(|s| s.row == row)?;
+        Some(&last.payload)
     }
 
     /// FNV-1a 64 over the frame identity + canonical landing content.
@@ -811,17 +824,10 @@ mod tests {
     }
 
     // ── The store fake (contract probe; concrete = LanceCycleWriter) ────────────
-    struct SealedRec {
-        frame: CycleFrame,
-        batch_hash: u64,
-        /// The landings AS COMMITTED (already write-side ordered before the commit).
-        landings: Vec<SweepSlot>,
-        /// The coalesced final image: row -> last value in stream order.
-        image: BTreeMap<u64, Vec<u8>>,
-    }
     struct FakeWalSink {
         succeed: bool,
-        sealed: Mutex<Vec<SealedRec>>,
+        /// The batches as committed.
+        sealed: Mutex<Vec<DetachedCycleBatch>>,
         /// The store's physical head version (0 = empty store).
         head: AtomicU64,
         /// The number of physical durable commits — must be ONE per committed cycle.
@@ -864,11 +870,11 @@ mod tests {
         /// property, fixed before the commit — never a read-time repair).
         fn inject_unordered_committed(&self, frame: CycleFrame, landings: Vec<SweepSlot>) {
             self.head.fetch_add(1, Ordering::SeqCst);
-            self.sealed.lock().unwrap().push(SealedRec {
+            self.sealed.lock().unwrap().push(DetachedCycleBatch {
                 frame,
                 batch_hash: 0,
                 landings,
-                image: BTreeMap::new(),
+                image: Default::default(),
             });
         }
     }
@@ -908,12 +914,7 @@ mod tests {
             self.wal_writes.fetch_add(1, Ordering::SeqCst);
             let version = DatasetVersion(self.head.fetch_add(1, Ordering::SeqCst) + 1);
             let (cycle, batch_hash) = (batch.frame.cycle, batch.batch_hash);
-            sealed.push(SealedRec {
-                frame: batch.frame,
-                batch_hash,
-                image: batch.image().map(|(r, p)| (r, p.to_vec())).collect(),
-                landings: batch.landings,
-            });
+            sealed.push(batch);
             Ok(CommitOutcome::Committed {
                 version,
                 cycle,
