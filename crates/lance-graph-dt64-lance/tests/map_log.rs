@@ -123,8 +123,11 @@ impl WalSink for GateWal {
                 }
             })
             .collect();
-        self.cycles
-            .push((batch.frame.cycle, landings, batch.image.clone()));
+        self.cycles.push((
+            batch.frame.cycle,
+            landings,
+            batch.image().map(|(r, p)| (r, p.to_vec())).collect(),
+        ));
         if Some(batch.frame.cycle) == self.ambiguous_on {
             return Err(CommitError::Ambiguous {
                 cycle: batch.frame.cycle,

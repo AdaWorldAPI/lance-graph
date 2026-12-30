@@ -475,11 +475,12 @@ impl WalSink for MemWal {
         self.wal_writes.fetch_add(1, Ordering::SeqCst);
         let version = DatasetVersion(self.head.fetch_add(1, Ordering::SeqCst) + 1);
         let (cycle, batch_hash) = (batch.frame.cycle, batch.batch_hash);
+        let image_rows = batch.image().len();
         sealed.push(SealedCycle {
             cycle,
             base_version: batch.frame.base_version,
             batch_hash,
-            image_rows: batch.image.len(),
+            image_rows,
             landings: batch.landings,
         });
         Ok(CommitOutcome::Committed {

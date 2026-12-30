@@ -401,8 +401,8 @@ fn finding_two_owners_on_one_row_leave_one_image_row() {
     assert_eq!(batch.landings.len(), 2, "both landings are recorded");
     assert_eq!(batch.landings[0].owner, 7);
     assert_eq!(batch.landings[1].owner, 9);
-    assert_eq!(batch.image.len(), 1, "one payload survives");
-    assert_eq!(batch.image[&0], vec![0x09], "the later cast's");
+    assert_eq!(batch.image().len(), 1, "one payload survives");
+    assert_eq!(batch.image_of(0), Some(&[0x09][..]), "the later cast's");
 
     // Silence twin: owners on distinct rows keep both payloads.
     let mut w: BatchWriter<Vec<u8>> = BatchWriter::new();
@@ -410,7 +410,7 @@ fn finding_two_owners_on_one_row_leave_one_image_row() {
     w.cast(9, vec![], vec![0x09]);
     let own_rows = collect_casts(&mut w, CycleId(1), 0, u64::from);
     let batch = DetachedCycleBatch::freeze(frame, own_rows.slots);
-    assert_eq!(batch.image.len(), 2);
-    assert_eq!(batch.image[&7], vec![0x07]);
-    assert_eq!(batch.image[&9], vec![0x09]);
+    assert_eq!(batch.image().len(), 2);
+    assert_eq!(batch.image_of(7), Some(&[0x07][..]));
+    assert_eq!(batch.image_of(9), Some(&[0x09][..]));
 }

@@ -135,7 +135,8 @@ impl Wal {
             });
         }
         self.head += 1;
-        self.images.push(batch.image);
+        self.images
+            .push(batch.image().map(|(r, p)| (r, p.to_vec())).collect());
         let landed = batch.landings.iter().map(|s| s.stream_position);
         self.positions.extend(landed);
         self.sealed.push(id);
