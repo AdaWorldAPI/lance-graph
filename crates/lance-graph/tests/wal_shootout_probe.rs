@@ -256,8 +256,8 @@ async fn v3_resubmitting_a_frozen_cycle_adds_no_rows() {
     let dir = tmp.path().to_string_lossy().to_string();
     let mut w = LanceCycleWriter::open(l_path(&dir)).await.unwrap();
     let batch = frozen(1, w.head().0, n);
-    let first = w.commit_cycle(batch.clone()).await.unwrap();
-    let second = w.commit_cycle(batch).await.unwrap();
+    let first = w.commit_cycle(&batch).await.unwrap();
+    let second = w.commit_cycle(&batch).await.unwrap();
     let rows = l_rows_by_cycle(&l_path(&dir)).await.unwrap();
     eprintln!("V3 L first={first:?} second={second:?} rows={rows:?}");
     assert!(matches!(first, CommitOutcome::Committed { .. }));

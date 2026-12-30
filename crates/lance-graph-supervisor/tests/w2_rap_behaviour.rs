@@ -1219,7 +1219,7 @@ struct KeepSink {
 impl WalSink for KeepSink {
     async fn commit_cycle(
         &mut self,
-        batch: DetachedCycleBatch,
+        batch: &DetachedCycleBatch,
     ) -> Result<CommitOutcome, CommitError> {
         if batch.frame.base_version.0 != self.head {
             return Err(CommitError::Fenced {
@@ -1232,7 +1232,7 @@ impl WalSink for KeepSink {
             cycle: batch.frame.cycle,
             batch_hash: batch.batch_hash,
         };
-        self.batches.push(batch);
+        self.batches.push(batch.clone());
         Ok(out)
     }
     async fn scan_sealed(

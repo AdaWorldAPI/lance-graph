@@ -101,8 +101,8 @@ use lance_graph_contract::QualiaI4_16D;
 use lance_graph_planner::batch_writer::BatchWriter;
 use lance_graph_planner::owner_adapter::emit_bootstrap_intent;
 use lance_graph_planner::persist_sink::{
-    persist_cycle, recover_and_apply, CommitError, CommitOutcome, CycleFrame, CycleId, LandedSlot,
-    PersistError, SweepSlot, WalSink,
+    persist_cycle_in_place, recover_and_apply, CommitError, CommitOutcome, CycleFrame, CycleId,
+    LandedSlot, PersistError, SweepSlot, WalSink,
 };
 use lance_graph_planner::traits::StrategyOutcome;
 
@@ -421,8 +421,8 @@ pub fn restage_held(writer: &mut BatchWriter<Vec<u8>>, held: Vec<HeldIntent>) ->
 /// unchanged `Vn`** (module docs § Failure semantics); the [`SealFailure`]
 /// carries the frozen casts only as an optional retry cache (dropping it and
 /// re-staging is equally correct — the regeneration falsifier proves the same
-/// semantic cycle re-derives). The one clone held until commit success is the
-/// price of offering that cache.
+/// semantic cycle re-derives). The cache costs no copy: the sink borrows the
+/// frozen batch, and the same payloads come back.
 ///
 /// **`sink: &mut S`** — `persist_cycle`'s `WalSink::commit_cycle` is the
 /// one-logical-writer boundary (`&mut self`); this function's own
@@ -436,7 +436,22 @@ pub async fn seal_cycle<S: WalSink>(
     frame: CycleFrame,
     casts: Vec<SweepSlot>,
 ) -> Result<SealedCycle, Box<SealFailure>> {
-    // Read the transitions + next base out BEFORE `persist_cycle` takes ownership.
+    let sealed = seal_cycle_with_casts(sink, frame, casts).await;
+    sealed.map(|(sealed, _)| sealed)
+}
+
+/// [`seal_cycle`] for a caller that still reads the sealed payloads: they are
+/// handed back beside the [`SealedCycle`], not copied, in canonical stream
+/// order and with the intent-only casts among them.
+///
+/// # Errors
+/// As [`seal_cycle`].
+pub async fn seal_cycle_with_casts<S: WalSink>(
+    sink: &mut S,
+    frame: CycleFrame,
+    mut casts: Vec<SweepSlot>,
+) -> Result<(SealedCycle, Vec<SweepSlot>), Box<SealFailure>> {
+    // Read the transitions + next base out before the casts are frozen.
     // Computed over ALL collected casts (artifact AND intent-only) — the
     // in-memory fleet step is not gated by the store's artifact filter.
     let mut transitions: Vec<SealedTransition> = casts
@@ -455,9 +470,7 @@ pub async fn seal_cycle<S: WalSink>(
         .map(|s| s.stream_position + 1)
         .max()
         .unwrap_or(0);
-    // Held until commit success — the price of a byte-identical retry.
-    let frozen = casts.clone();
-    match persist_cycle(sink, frame, casts).await {
+    match persist_cycle_in_place(sink, frame, &mut casts).await {
         Ok(outcome) => {
             // Publication is NEVER invented: only a fresh Committed carries
             // one. Reconciled's `current_head` is the head NOW — adopting it
@@ -470,17 +483,18 @@ pub async fn seal_cycle<S: WalSink>(
                 CommitOutcome::Committed { version, .. } => (Some(version), Some(version)),
                 CommitOutcome::Reconciled { current_head, .. } => (None, Some(current_head)),
             };
-            Ok(SealedCycle {
+            let sealed = SealedCycle {
                 outcome,
                 publication_version,
                 observed_head,
                 transitions,
                 next_position_base,
-            })
+            };
+            Ok((sealed, casts))
         }
         Err(cause) => Err(Box::new(SealFailure {
             frame,
-            casts: frozen,
+            casts,
             cause,
         })),
     }
@@ -1145,7 +1159,7 @@ mod tests {
     impl WalSink for FakeWalSink {
         async fn commit_cycle(
             &mut self,
-            batch: DetachedCycleBatch,
+            batch: &DetachedCycleBatch,
         ) -> Result<CommitOutcome, CommitError> {
             if self.fail_next.swap(false, Ordering::SeqCst) {
                 return Err(CommitError::Io(WriteFailed(
@@ -1182,7 +1196,7 @@ mod tests {
                 frame: batch.frame,
                 version,
                 batch_hash,
-                landings: batch.landings,
+                landings: batch.landings.clone(),
             });
             Ok(CommitOutcome::Committed {
                 version,

@@ -74,7 +74,7 @@ pub fn frozen(cycle: u64, base_version: u64, n: usize) -> DetachedCycleBatch {
 pub async fn l_commit(w: &mut LanceCycleWriter, cycle: u64, n: usize) {
     use lance_graph_planner::persist_sink::WalSink;
     let batch = frozen(cycle, w.head().0, n);
-    w.commit_cycle(batch).await.expect("L commit_cycle");
+    w.commit_cycle(&batch).await.expect("L commit_cycle");
 }
 
 /// Rows per cycle in the L store at its latest version (`None` if the store

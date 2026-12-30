@@ -237,7 +237,7 @@ mod lance_graph_planner_sink {
     impl WalSink for Accept {
         async fn commit_cycle(
             &mut self,
-            batch: DetachedCycleBatch,
+            batch: &DetachedCycleBatch,
         ) -> Result<CommitOutcome, CommitError> {
             self.head += 1;
             Ok(CommitOutcome::Committed {

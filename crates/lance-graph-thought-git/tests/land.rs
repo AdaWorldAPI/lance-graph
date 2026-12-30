@@ -28,7 +28,7 @@ struct MemWal {
 impl WalSink for MemWal {
     async fn commit_cycle(
         &mut self,
-        batch: DetachedCycleBatch,
+        batch: &DetachedCycleBatch,
     ) -> Result<CommitOutcome, CommitError> {
         if batch.frame.base_version != self.head {
             return Err(CommitError::Fenced {
