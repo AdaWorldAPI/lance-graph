@@ -19,6 +19,7 @@
 //! is a reservation, claimed when a position in it is routed; a local map
 //! holds identity references only.
 
+use std::borrow::Cow;
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -29,6 +30,9 @@ use lance_graph_contract::morton8x8::Morton8x8;
 
 mod pair;
 pub use pair::{PairDir, PairPlane, PairRefusal};
+mod standing;
+use standing::Standing;
+pub use standing::{law_ordinal, law_place, StandRefusal, MAX_PAGES, PAGE_ROWS};
 
 /// Positions per axis of a DR tile (D-DRF-1 §1): DR64 or DR256.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -614,7 +618,7 @@ impl LocalMap {
     /// without advancing the table or issuing a version.
     pub fn view(&self) -> TileMap<'_> {
         TileMap {
-            map: self,
+            ids: Ids::Stored(self),
             len: self.globals.len(),
         }
     }
@@ -755,7 +759,7 @@ impl TileLog {
         let seen = self.events.partition_point(|(v, _)| *v <= version);
         let (g, len) = self.events.get(seen.checked_sub(1)?)?.1?;
         Some(TileMap {
-            map: self.gens.get(g)?,
+            ids: Ids::Stored(self.gens.get(g)?),
             len,
         })
     }
@@ -764,15 +768,36 @@ impl TileLog {
 /// A borrowed view of one tile's map at one version: a generation plus a
 /// length. It owns no ids and allocates nothing. `local` and `global` respect
 /// `len`, so an id appended after the version is absent at it.
+///
+/// In a standing table ([`MapTable::standing`]) there is no generation: the id
+/// at a position is the tile's first id plus the position.
 #[derive(Clone, Copy, Debug)]
 pub struct TileMap<'t> {
-    map: &'t LocalMap,
+    ids: Ids<'t>,
     len: usize,
 }
 
+/// Where a tile's ids come from.
+#[derive(Clone, Copy, Debug)]
+enum Ids<'t> {
+    Stored(&'t LocalMap),
+    Law { width: Width, first: u64 },
+}
+
 impl<'t> TileMap<'t> {
+    /// The `len` ids from `first` on, in rising order.
+    fn by_law(width: Width, first: u64, len: usize) -> Self {
+        Self {
+            ids: Ids::Law { width, first },
+            len,
+        }
+    }
+
     pub fn width(&self) -> Width {
-        self.map.width
+        match self.ids {
+            Ids::Stored(map) => map.width,
+            Ids::Law { width, .. } => width,
+        }
     }
 
     pub fn len(&self) -> usize {
@@ -786,7 +811,13 @@ impl<'t> TileMap<'t> {
     /// global → local. Counted (on the underlying generation). A position at
     /// or past `len` was appended later, so it is `Unmapped` here.
     pub fn local(&self, global: u64) -> Result<u8, MapRefusal> {
-        let local = self.map.local(global)?;
+        let local = match self.ids {
+            Ids::Stored(map) => map.local(global)?,
+            Ids::Law { first, .. } => global
+                .checked_sub(first)
+                .and_then(|l| u8::try_from(l).ok())
+                .ok_or(MapRefusal::Unmapped)?,
+        };
         if usize::from(local) < self.len {
             Ok(local)
         } else {
@@ -796,34 +827,68 @@ impl<'t> TileMap<'t> {
 
     /// local → global, `None` at or past `len`.
     pub fn global(&self, local: u8) -> Option<u64> {
-        if usize::from(local) < self.len {
-            self.map.global(local)
-        } else {
-            None
+        if usize::from(local) >= self.len {
+            return None;
+        }
+        match self.ids {
+            Ids::Stored(map) => map.global(local),
+            Ids::Law { first, .. } => Some(first + u64::from(local)),
         }
     }
 
-    /// The local → global table at this version, in local order.
-    pub fn globals(&self) -> &'t [u64] {
-        self.map.globals.get(..self.len).unwrap_or(&[])
+    /// Whether the ids follow the law of a standing table instead of being
+    /// stored.
+    pub fn is_law(&self) -> bool {
+        matches!(self.ids, Ids::Law { .. })
     }
 
-    /// How many lookups the underlying generation has served.
+    /// The stored local → global table at this version, in local order.
+    /// [`TileMap::ids`] reads either kind of table.
+    ///
+    /// # Panics
+    ///
+    /// On a tile of a standing table, which stores none.
+    pub fn globals(&self) -> &'t [u64] {
+        match self.ids {
+            Ids::Stored(map) => map.globals.get(..self.len).unwrap_or(&[]),
+            Ids::Law { .. } => panic!("a standing table stores no globals; read TileMap::ids"),
+        }
+    }
+
+    /// The ids at this version, in local order: borrowed where they are
+    /// stored, written out here where they follow the law. To place or to name
+    /// one id use [`TileMap::local`] and [`TileMap::global`].
+    pub fn ids(&self) -> Cow<'t, [u64]> {
+        match self.ids {
+            Ids::Stored(_) => Cow::Borrowed(self.globals()),
+            Ids::Law { first, .. } => (first..first + self.len as u64).collect(),
+        }
+    }
+
+    /// How many lookups the underlying generation has served. A law serves
+    /// none.
     pub fn lookups(&self) -> u64 {
-        self.map.lookups()
+        match self.ids {
+            Ids::Stored(map) => map.lookups(),
+            Ids::Law { .. } => 0,
+        }
     }
 
     /// FNV-1a over the local → global table at this version.
     pub fn digest(&self) -> u64 {
-        fnv_ids(self.globals())
+        fnv_ids(&self.ids())
     }
 
     /// True iff `older` is a pure prefix of `self`: same width, and every
     /// position of `older` keeps its id here, with `self` only appending.
     pub fn extends(&self, older: TileMap<'_>) -> bool {
-        self.map.width == older.map.width
-            && self.len >= older.len
-            && self.globals().get(..older.len) == Some(older.globals())
+        if self.width() != older.width() || self.len < older.len {
+            return false;
+        }
+        match (self.ids, older.ids) {
+            (Ids::Law { first: a, .. }, Ids::Law { first: b, .. }) => older.len == 0 || a == b,
+            _ => self.ids().get(..older.len) == Some(&older.ids()[..]),
+        }
     }
 }
 
@@ -880,6 +945,9 @@ pub struct MapTable {
     /// the version it was bound at and is never replaced, moved or removed.
     /// DR keys them and does not interpret them ("DR routes, DT interprets").
     kept: Vec<Kept>,
+    /// Set for a table whose positions follow from the ids; `tiles` is empty
+    /// then.
+    standing: Option<Standing>,
 }
 
 /// The coordinates revision of an empty tile set.
@@ -940,6 +1008,7 @@ impl MapTable {
             ),
             tiles,
             kept: Vec::new(),
+            standing: None,
         }
     }
 
@@ -974,6 +1043,7 @@ impl MapTable {
             ),
             tiles,
             kept: Vec::new(),
+            standing: None,
         })
     }
 
@@ -1076,6 +1146,10 @@ impl MapTable {
         relation_map: u64,
         changes: Vec<(TileId, Option<LocalMap>)>,
     ) {
+        if self.standing.is_some() {
+            assert!(changes.is_empty(), "a standing table takes no tile maps");
+            return self.advance_frames(version, source, relation_map);
+        }
         let mut coordinates = self.frames.revisions().coordinates;
         for (tile, map) in changes {
             let before = self
@@ -1097,6 +1171,19 @@ impl MapTable {
             coordinates = coordinates.wrapping_sub(before).wrapping_add(after);
         }
         debug_assert_eq!(coordinates, Self::coordinates(&self.tiles));
+        self.frames.advance_at(
+            FrameRevisions {
+                source,
+                relation_map,
+                coordinates,
+            },
+            version,
+        );
+    }
+
+    /// Moves a standing table's frames on to `version`.
+    fn advance_frames(&mut self, version: RouteVersion, source: u64, relation_map: u64) {
+        let coordinates = self.standing.as_ref().map_or(0, Standing::coordinates);
         self.frames.advance_at(
             FrameRevisions {
                 source,
@@ -1259,6 +1346,9 @@ impl MapTable {
     }
 
     fn view(&self, version: RouteVersion, tile: TileId) -> Result<TileMap<'_>, MapRead> {
+        if let Some(standing) = &self.standing {
+            return standing.view(version, tile);
+        }
         self.tiles
             .get(&tile)
             .and_then(|log| log.at(version))
@@ -1287,6 +1377,11 @@ impl MapTable {
         tiles: &[TileId],
         global: u64,
     ) -> Result<(u32, u8), LocateRefusal> {
+        if let Some(standing) = &self.standing {
+            let version = self.frames.issued(frame);
+            let version = version.map_err(|r| LocateRefusal::Read(MapRead::Stale(r)))?;
+            return standing.locate(version, tiles, global);
+        }
         let mut found: Option<(u32, u8)> = None;
         for (ordinal, &tile) in tiles.iter().enumerate() {
             let map = self.map(frame, tile).map_err(LocateRefusal::Read)?;

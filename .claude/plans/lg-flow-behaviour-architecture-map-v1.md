@@ -139,7 +139,7 @@ are graded separately below.
 ### 2.4 Addressing and planes
 
 - VERIFIED-IN-CODE. DR positions are `u16` (`MAX_RESERVED = 1 << 16`,
-  `crates/lance-graph-dt64/src/dr.rs:154` `MAX_RESERVED`); `DR256_GLOBAL_X64` is "65,536 positions, 256 tiles of
+  `crates/lance-graph-dt64/src/dr.rs` `MAX_RESERVED`); `DR256_GLOBAL_X64` is "65,536 positions, 256 tiles of
   256" (`:121-128`); `tile_of(p) = p / 256` (`:89-91`). Tile claims are counted, not allocated
   (`RouteLog`, `Claim`, `:143-151`, `:213`). `LocalMap::local(global) -> u8` / `global(u8)`
   (`:627`, `:636`); `MapTable` (`:876`).
