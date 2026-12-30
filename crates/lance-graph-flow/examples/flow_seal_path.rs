@@ -84,7 +84,7 @@ impl MailboxSoaView for Owner {
         0
     }
     fn current_cycle(&self) -> u32 {
-        self.cycle
+        0
     }
     fn phase(&self) -> K {
         self.1
