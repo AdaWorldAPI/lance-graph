@@ -55,8 +55,7 @@ has **zero production call sites** today.
                  │                        AHEAD of the write, on purpose
                  ▼
   BatchWriter (staging, ephemeral — NOT a WAL)
-    · board: BTreeMap<CastId, (MailboxId, Vec<KanbanMove>)>   (cast order for free)
-    · resolve_owner(on_behalf, resolver) -> (owner, was_cache_hit)   W1c delegation cache
+    · board: Vec<(MailboxId, Vec<KanbanMove>)>   (a CastId is the position)
     · drain_pending_payloads() -> impl Iterator<Item = (CastId, P)>  eager drain
                  │
                  ▼
@@ -98,7 +97,7 @@ has **zero production call sites** today.
 
 | surface | file | what it gives you |
 |---|---|---|
-| `BatchWriter<P>` | `lance-graph-planner/src/batch_writer.rs` | `cast` / `casts` / `intent_moves` / `on_behalf_of` / `resolve_owner` / `drain_pending_payloads`. 4 unit tests. |
+| `BatchWriter<P>` | `lance-graph-planner/src/batch_writer.rs` | `cast` / `casts` / `intent_moves` / `on_behalf_of` / `drain_pending_payloads`. 4 unit tests. |
 | `rebind_bootstrap`, `emit_bootstrap_intent` | `lance-graph-planner/src/owner_adapter.rs` | the pre-write cast half, incl. the **no-theft** guard. 5 unit tests, incl. anti-vacuity (asserts the sentinel fields *actually changed*, not merely `is_some`). |
 | `MailboxSoaOwner::{advance_phase, try_advance_phase}` | `lance-graph-contract/src/soa_view.rs:295-322` | the SOLE mutation surface. `try_advance_phase` is the checked one and should be preferred — an illegal edge becomes a typed error rather than silent corruption. |
 | `KanbanColumn`, `KanbanMove`, `ExecTarget` | `lance-graph-contract/src/kanban.rs` | the shipped lifecycle types. **Do not mint a parallel `KanbanMove`** — `batch_writer`'s own doc says so. |

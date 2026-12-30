@@ -24,8 +24,8 @@ the singleton?**
 1. `.claude/v3/knowledge/v3-substrate-primer.md` — the ruled model.
 2. `.claude/v3/knowledge/write-on-behalf.md` — the iron rule + preflight.
 3. `.claude/v3/knowledge/mailbox-kanban-model.md` — cast pairing +
-   delegation cache (what the batch writer owns, so you don't demand it
-   of consumers).
+   who decides ownership (the mailbox, named by the cast; so you don't
+   demand a check of consumers).
 4. `docs/architecture/soa-three-tier-model.md` — zero-copy invariant +
    the "must not be invented" table.
 
@@ -46,7 +46,8 @@ the singleton?**
    documented bake/bootstrap path, or a missing mint? Undocumented 0 on an
    online path = ORPHAN-WRITE.
 5. **Delegation boundary.** Consumers must NOT re-implement delegation /
-   RBAC-for-lanes locally — that is the batch writer's delegation cache.
+   RBAC-for-lanes locally. The cast names the owner; the batch writer holds
+   no table of owners (its delegation cache had no caller and is removed).
    A consumer-side "may I write?" check = flag as boundary violation.
 
 ## Output shape
