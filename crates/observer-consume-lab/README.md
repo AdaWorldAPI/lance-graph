@@ -13,15 +13,15 @@ Executable research package for `#!KIMI-FPU9-OBSERVER-CONSUMPTION-02` and `#!KIM
 ## Pinned coordinates and verification
 
 - `lance-graph` base commit: `f7ee3858deaaebf5d3469ed88ac62f830d009974` (`main`).
-- `ndarray` resolved commit: `a25a1744c6da2e43e3da5b521d8a5c2e56e5031c` (pinned in committed `Cargo.lock`).
+- `ndarray` resolved commit: `a25a1744c6da2e43e3da5b521d8a5c2e56e5031c` at the recorded run. No `Cargo.lock` is kept, so a build today takes the `master` of `ndarray`.
 - Toolchain: pinned `1.100.1` (rustfmt 1.100.1; repo `rustfmt.toml` rules apply — format this crate with `cargo +1.100.1 fmt --manifest-path Cargo.toml`, **without** `--all`, since `--all` walks path deps into the root workspace).
 - Measurement hardware of the committed `results/`: **AMD EPYC** (2 vCPU visible, AVX-512 + AVX512-BF16 + AVX512-VNNI, **no AMX**). BF16 tile runs on tier `AVX-512 VDPBF16PS`. Prior Intel AMX crossovers from #2524 are **not** assumed and **not** hardcoded.
 
 ```bash
-cargo +1.100.1 test --manifest-path Cargo.toml --release --locked --offline
+cargo +1.100.1 test --manifest-path Cargo.toml --release
 cargo +1.100.1 clippy --manifest-path Cargo.toml --all-targets --offline -- -D warnings
 cargo +1.100.1 fmt --manifest-path Cargo.toml -- --check
-cargo +1.100.1 run --manifest-path Cargo.toml --release --locked --offline --bin evidence
+cargo +1.100.1 run --manifest-path Cargo.toml --release --bin evidence
 ```
 
 Verified status at the recorded run: **29 integration tests + 11 module unit tests (`#[cfg(test)]` in `worlds`, `local`, `validity`, `evidence` bin) + 1 `compile_fail` doctest all pass in both debug and release**, `clippy -D warnings` clean, `fmt --check` clean. Results in `results/`:
