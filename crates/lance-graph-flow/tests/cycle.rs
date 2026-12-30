@@ -24,16 +24,19 @@ use lance_graph_contract::soa_view::{MailboxSoaOwner, MailboxSoaView};
 use lance_graph_dt64::rubicon::{register_rubicon, RubiconView};
 use lance_graph_dt64::MethodRef;
 use lance_graph_flow::cycle::{
-    keep_open, lowest_lane, Board, ParkedBoard, Replay, Rows, RunConfig, RunError, StepError,
-    Thinking, ThoughtCycle, TieRule, W0Source,
+    keep_open, lowest_lane, Board, Landing, ParkedBoard, Replay, Rows, RunConfig, RunError,
+    StepError, Thinking, ThoughtCycle, TieRule, W0Source,
 };
 use lance_graph_flow::overlay::Thought;
-use lance_graph_flow::resident::{ResidentW0, W0Log};
+use lance_graph_flow::resident::{ResidentError, ResidentW0, W0Log};
+use lance_graph_planner::batch_writer::BatchWriter;
 use lance_graph_planner::persist_sink::{
-    CommitError, CommitOutcome, CycleId, DetachedCycleBatch, FrameMeta, LandedSlot, WalSink,
-    WriteFailed,
+    CommitError, CommitOutcome, CycleId, DetachedCycleBatch, FrameMeta, LandedSlot, SweepSlot,
+    WalSink, WriteFailed,
 };
-use lance_graph_supervisor::cycle_driver::{CycleError, SealRecovery};
+use lance_graph_supervisor::cycle_driver::{
+    collect_casts, restage_held, CycleError, HeldIntent, SealRecovery,
+};
 use lance_graph_thought_git::slots::Slot;
 use lance_graph_thought_git::spaces::reads::{Checkout, Head};
 use lance_graph_thought_git::spaces::row_bytes;
@@ -1378,6 +1381,140 @@ fn open_gap_the_same_evidence_plans_again_every_round() {
     assert!(step(&mut b).unwrap().is_empty(), "rests");
     b.thinking_mut(BOX).unwrap().effect = EvidentialEffect::IncreaseEligible;
     assert_eq!(walk(&mut b, 9), [K::Commit]);
+}
+
+/// Predicts one byte of each of two rows.
+struct TwoRows([usize; 2]);
+
+impl Thinking for TwoRows {
+    fn think(&mut self, _: &MethodRef, w0: &[NodeRow]) -> Option<Rows> {
+        let change = |&r: &usize| {
+            let mut row = row_bytes(&w0[r]);
+            row[BYTE] = 90;
+            (w0[r].key, row)
+        };
+        Some(self.0.iter().map(change).collect())
+    }
+
+    fn observe(
+        &mut self,
+        _: &MethodRef,
+        _: &Checkout<'_, '_>,
+    ) -> Option<(CausalEdge64, RevisionVerdict)> {
+        let verdict = RevisionVerdict {
+            effect: EvidentialEffect::IncreaseEligible,
+            counterfactual: CounterfactualVerdict::Necessary,
+        };
+        let sure = CausalEdge64::pack(
+            0,
+            0,
+            0,
+            200,
+            200,
+            CausalMask::None,
+            Default::default(),
+            InferenceType::Deduction,
+            PlasticityState::ALL_FROZEN,
+            0,
+        );
+        Some((sure, verdict))
+    }
+}
+
+fn collected(
+    c: &mut ThoughtCycle<'_, '_>,
+    writer: &mut BatchWriter<Vec<u8>>,
+    cycle: u64,
+) -> Vec<(MailboxId, u64, bool)> {
+    let slots = collect_casts(writer, CycleId(cycle), 0, |_| c.next_row()).slots;
+    let read = |s: &SweepSlot| (s.owner, s.row, s.payload.is_empty());
+    slots.iter().map(read).collect()
+}
+
+fn applied(from: K, to: K) -> KanbanMove {
+    KanbanMove {
+        mailbox: BOX,
+        from,
+        to,
+        witness_chain_position: 0,
+        exec: ExecTarget::Native,
+    }
+}
+
+/// Which addresses a landing carries: `owner` is the mailbox that thought and
+/// `row` is the W0 row it concluded about. They count different things. Mailbox
+/// 7 lands rows 2 and 5 here, and in
+/// [`two_landings_on_one_row_do_not_share_a_seal`] mailboxes 7 and 8 land the
+/// same row. So neither follows from the other, and `row_of(owner)` cannot name
+/// a landing of this board.
+///
+/// FAILS IF: a landing names another mailbox than the one that thought, or its
+/// row is not the row of W0 the thought changed.
+#[test]
+fn a_mailbox_lands_the_rows_it_thought_about_not_a_row_of_its_own() {
+    let (w, base) = (world(), rows());
+    let w0 = AlphaAllocation::over(&base);
+    let method = w.store.method_ref(CLASS, method_id(0, QS[0])).unwrap();
+    let mut mind = TwoRows([2, 5]);
+    let mut c = ThoughtCycle::new(&w.store, &w0, BOX, vec![method]).unwrap();
+    let mut writer = BatchWriter::new();
+    let think = applied(K::Planning, K::CognitiveWork);
+    c.on_applied(&think, &mut mind, &mut writer).unwrap();
+    // A move without a row: no payload, and that is what says so. Its row 0 is
+    // no address.
+    assert_eq!(collected(&mut c, &mut writer, 1), [(BOX, 0, true)]);
+    let judge = applied(K::CognitiveWork, K::Evaluation);
+    c.on_applied(&judge, &mut mind, &mut writer).unwrap();
+    assert_eq!(
+        collected(&mut c, &mut writer, 2),
+        [(BOX, 2, false), (BOX, 5, false)]
+    );
+}
+
+/// OPEN GAP, pinned as it is today: [`ThoughtCycle::next_row`] answers 0 when
+/// it has no row left, and row 0 is a row like any other. A driver of its own
+/// that stages a cast this cycle did not make (`restage_held`, say) shifts the
+/// rows by one: the foreign cast takes the landing's row, and the landing goes
+/// to row 0, which nobody thought about. [`Board`] cannot get
+/// there, since only its own cycles cast into its writer.
+///
+/// FAILS IF: the landing reaches row 2 or is refused (then the gap is closed:
+/// turn this into the test of that).
+#[test]
+fn open_gap_a_foreign_cast_sends_a_landing_to_row_zero() {
+    let (w, base) = (world(), rows());
+    let w0 = AlphaAllocation::over(&base);
+    let m = mind(&w, &[60], Some(60));
+    let methods = m.guess.iter().map(|(r, _)| r.clone()).collect();
+    let (mut m, mut writer) = (m, BatchWriter::new());
+    let mut c = ThoughtCycle::new(&w.store, &w0, BOX, methods).unwrap();
+    let think = applied(K::Planning, K::CognitiveWork);
+    c.on_applied(&think, &mut m, &mut writer).unwrap();
+    collected(&mut c, &mut writer, 1);
+    let judge = applied(K::CognitiveWork, K::Evaluation);
+    let held = HeldIntent {
+        owner: BOX,
+        mv: judge,
+    };
+    restage_held(&mut writer, vec![held]);
+    c.on_applied(&judge, &mut m, &mut writer).unwrap();
+    let slots = collect_casts(&mut writer, CycleId(2), 0, |_| c.next_row()).slots;
+    assert_eq!((slots[0].row, slots[0].payload.len()), (ROW as u64, 0));
+    assert_eq!((slots[1].row, slots[1].payload.len()), (0, 512));
+    // The payload still says that it is row 2, so the resident W0 refuses it
+    // when it reads the landing back: row 0 is not overwritten in memory. By
+    // then the image is published under row 0, and this W0 cannot move on.
+    let landing = Landing {
+        version: DatasetVersion(1),
+        rows: vec![(slots[1].row, slots[1].payload.clone())],
+    };
+    let mut resident = ResidentW0::new(rows(), DatasetVersion(0), Store::default());
+    W0Source::landed(&mut resident, landing);
+    let read = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap()
+        .block_on(resident.rows(DatasetVersion(1)));
+    assert!(matches!(read, Err(ResidentError::Image { row: 0 })));
 }
 
 /// The evaluation is `lance_graph_planner::pearl`, not a stub: `PO` earns the
