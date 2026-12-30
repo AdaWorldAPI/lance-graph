@@ -27,6 +27,7 @@ use lance_graph_flow::cycle::{
     keep_open, lowest_lane, Board, ParkedBoard, Replay, Rows, RunConfig, RunError, StepError,
     Thinking, ThoughtCycle, TieRule, W0Source,
 };
+use lance_graph_flow::overlay::Thought;
 use lance_graph_flow::resident::{ResidentW0, W0Log};
 use lance_graph_planner::persist_sink::{
     CommitError, CommitOutcome, CycleId, DetachedCycleBatch, FrameMeta, LandedSlot, WalSink,
@@ -34,7 +35,7 @@ use lance_graph_planner::persist_sink::{
 };
 use lance_graph_supervisor::cycle_driver::{CycleError, SealRecovery};
 use lance_graph_thought_git::slots::Slot;
-use lance_graph_thought_git::spaces::reads::Checkout;
+use lance_graph_thought_git::spaces::reads::{Checkout, Head};
 use lance_graph_thought_git::spaces::row_bytes;
 
 const BOX: MailboxId = 7;
@@ -1580,4 +1581,76 @@ mod pearl_decides {
         assert_eq!(phases, [K::CognitiveWork, K::Evaluation]);
         assert!(wal.images.is_empty());
     }
+}
+
+/// What a mailbox shows besides its phase: every live thought (slot and
+/// method) with the row it predicts, and the one a rule picked. W0, the
+/// methods and the evidence are the caller's and are the same in both halves
+/// of each pair below.
+fn shown(mind: &ThoughtCycle<'_, '_>) -> (Vec<(Thought, Vec<u8>)>, Option<Slot>) {
+    let key = rows()[ROW].key;
+    let thoughts = mind.thoughts().iter().map(|t| {
+        let predicted = mind.tables().checkout(Head::Thought(t.slot)).unwrap();
+        (t.clone(), predicted.read(key).unwrap().to_vec())
+    });
+    (thoughts.collect(), mind.picked_by_rule())
+}
+
+/// Can the phase be derived from W0, the methods, the evidence and the live
+/// thoughts? Not whether a mailbox is done: one that was pruned shows the same
+/// as one that never started. The first may never move again, the second has
+/// to.
+///
+/// This compares what the two show, not their whole memory. The private
+/// generation counters of the slot pool do differ, because pruning freed a
+/// slot. That counter is history too: a mailbox rebuilt from the four inputs
+/// above starts it at zero.
+///
+/// FAILS IF: a pruned mailbox shows a thought, a pick or another head (then
+/// the phase may follow from that), or moves again.
+#[test]
+fn counterexample_a_pruned_mailbox_looks_like_one_that_never_started() {
+    let (w, base) = (world(), rows());
+    let w0 = AlphaAllocation::over(&base);
+    let evidence = || vec![(BOX, mind(&w, &[50, 60], Some(99)))];
+    let (mut one, mut two) = (Wal::default(), Wal::default());
+
+    let mut pruned = board(&w, &w0, &mut one, evidence());
+    assert_eq!(walk(&mut pruned, 9).last(), Some(&K::Prune));
+    let mut fresh = board(&w, &w0, &mut two, evidence());
+
+    assert_eq!(
+        shown(pruned.mind(BOX).unwrap()),
+        shown(fresh.mind(BOX).unwrap()),
+        "same thoughts, same pick"
+    );
+    assert_eq!(pruned.head(), fresh.head());
+    assert_eq!(walk(&mut pruned, 1), [], "done");
+    assert_eq!(walk(&mut fresh, 1), [K::CognitiveWork], "has to start");
+}
+
+/// The other side: between `CognitiveWork` and `Evaluation` the phase adds
+/// nothing that the outcome depends on. Both show the same live thoughts, and
+/// what lands does not depend on which of the two the walk was read in.
+///
+/// FAILS IF: entering `Evaluation` changes the thoughts of a mailbox that
+/// rests there or what they predict, or asking again gives another outcome.
+#[test]
+fn working_and_evaluating_show_the_same_thoughts() {
+    let (w, base) = (world(), rows());
+    let w0 = AlphaAllocation::over(&base);
+    let mut wal = Wal::default();
+    let mut b = board(&w, &w0, &mut wal, vec![(BOX, mind(&w, &[50, 60], None))]);
+    assert!(b.set_tie_rule(BOX, keep_open));
+
+    assert_eq!(walk(&mut b, 1), [K::CognitiveWork]);
+    let working = shown(b.mind(BOX).unwrap());
+    let said: Vec<u8> = working.0.iter().map(|(_, row)| row[BYTE]).collect();
+    assert_eq!(said, [50, 60], "both predictions are compared");
+    assert_eq!(walk(&mut b, 9), [K::Evaluation], "rests on the tie");
+    assert_eq!(shown(b.mind(BOX).unwrap()), working);
+
+    b.thinking_mut(BOX).unwrap().seen = Some(60);
+    assert_eq!(walk(&mut b, 9), [K::Commit]);
+    assert_eq!(b.head(), DatasetVersion(1));
 }
