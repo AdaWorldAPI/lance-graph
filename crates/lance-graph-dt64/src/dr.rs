@@ -32,7 +32,7 @@ mod pair;
 pub use pair::{PairDir, PairPlane, PairRefusal};
 mod standing;
 use standing::Standing;
-pub use standing::{law_ordinal, StandRefusal, MAX_PAGES, PAGE_ROWS};
+pub use standing::{law_ordinal, law_place, StandRefusal, MAX_PAGES, PAGE_ROWS};
 
 /// Positions per axis of a DR tile (D-DRF-1 §1): DR64 or DR256.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -886,7 +886,7 @@ impl<'t> TileMap<'t> {
             return false;
         }
         match (self.ids, older.ids) {
-            (Ids::Law { first: a, .. }, Ids::Law { first: b, .. }) => a == b,
+            (Ids::Law { first: a, .. }, Ids::Law { first: b, .. }) => older.len == 0 || a == b,
             _ => self.ids().get(..older.len) == Some(&older.ids()[..]),
         }
     }

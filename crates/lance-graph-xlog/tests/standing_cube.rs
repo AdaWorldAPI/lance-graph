@@ -132,3 +132,21 @@ fn a_tile_listed_twice_is_refused() {
         );
     }
 }
+
+#[test]
+fn a_cube_without_tiles_still_asks_whether_the_table_can_reach_the_stop() {
+    let t = standing(1, 600);
+    let cube = Cube::new_tiled(&t, &t.seal(), &[], &[&[]]).unwrap();
+    for stop in [599, 65_537] {
+        let staged = cube.stage_to(&t, stop, &[]);
+        assert!(matches!(staged, Err(CubeRefusal::Stand(_))), "{stop}");
+    }
+    assert!(cube.stage_to(&t, 601, &[]).is_ok());
+    let t = stored(600);
+    let cube = Cube::new_tiled(&t, &t.seal(), &[], &[&[]]).unwrap();
+    let staged = cube.stage_to(&t, 601, &[]);
+    assert!(matches!(
+        staged,
+        Err(CubeRefusal::Stand(StandRefusal::NotStanding))
+    ));
+}

@@ -92,22 +92,40 @@ impl Standing {
         super::fnv_ids(&[u64::from(self.pages), u64::from(self.stop())])
     }
 
-    /// The tile and the local position follow from the id. Only the tile's
-    /// place in the caller's list is looked for, first where a list that
-    /// counts up from its first tile has it.
+    /// Reads the whole list, as the stored maps do: a tile that is not
+    /// reserved is refused, and so is an id whose tile is listed twice.
     pub(super) fn locate(
         &self,
         version: RouteVersion,
         tiles: &[TileId],
         global: u64,
     ) -> Result<(u32, u8), LocateRefusal> {
-        let id = match u32::try_from(global) {
-            Ok(id) if id < self.stop_at(version) => id,
-            _ => return Err(LocateRefusal::Unmapped),
-        };
-        let ordinal = law_ordinal(tiles, global).ok_or(LocateRefusal::Unmapped)?;
-        Ok((ordinal, (id % TILE_ROWS) as u8))
+        let reserved = self.reserved() / TILE_ROWS;
+        if let Some(&t) = tiles.iter().find(|&&t| t >= reserved) {
+            return Err(LocateRefusal::Read(MapRead::NoSuchTile(t)));
+        }
+        let at = law_place(tiles, self.stop_at(version), global)?;
+        let tile = tiles[at.0 as usize];
+        if tiles.iter().filter(|&&t| t == tile).count() > 1 {
+            return Err(LocateRefusal::Ambiguous);
+        }
+        Ok(at)
     }
+}
+
+/// [`MapTable::locate`] on a standing table, for a caller that has checked its
+/// tile list once (every tile reserved, none twice) and has asked for the stop
+/// of its frame ([`MapTable::stop`]). Computes; reads no table.
+///
+/// # Errors
+///
+/// [`LocateRefusal::Unmapped`]: at or past the stop, or in no listed tile.
+pub fn law_place(tiles: &[TileId], stop: u32, id: u64) -> Result<(u32, u8), LocateRefusal> {
+    if id >= u64::from(stop) {
+        return Err(LocateRefusal::Unmapped);
+    }
+    let ordinal = law_ordinal(tiles, id).ok_or(LocateRefusal::Unmapped)?;
+    Ok((ordinal, (id % u64::from(TILE_ROWS)) as u8))
 }
 
 /// Where the tile that the law gives `id` stands in `tiles`. Looked for first

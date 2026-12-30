@@ -158,3 +158,36 @@ fn a_standing_table_lends_no_stored_list() {
     dim.extend_to(1, 1, 10).unwrap();
     dim.map(&dim.seal(), 0).unwrap().globals();
 }
+
+#[test]
+fn the_whole_list_is_read_as_stored_maps_read_it() {
+    let mut law = MapTable::standing(1, 1, 1).unwrap();
+    law.extend_to(1, 1, 300).unwrap();
+    let mut stored = MapTable::new(1, 1);
+    stored.advance(1, 1, stored_change(0, 300));
+    let (lf, sf) = (law.seal(), stored.seal());
+    for tiles in [
+        vec![0, 0],
+        vec![0, 1, 0],
+        vec![1, 0, 1],
+        vec![256, 0],
+        vec![0, 256],
+    ] {
+        for id in [0, 1, 255, 256, 299, 300, 700] {
+            assert_eq!(
+                law.locate(&lf, &tiles, id),
+                stored.locate(&sf, &tiles, id),
+                "{id} in {tiles:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn an_empty_view_is_a_prefix_of_every_view() {
+    let dim = MapTable::standing(1, 1, 1).unwrap();
+    let (first, second) = (dim.tile_to(0, 300).unwrap(), dim.tile_to(1, 300).unwrap());
+    let none = dim.tile_to(1, 0).unwrap();
+    assert!(first.extends(none) && second.extends(none));
+    assert!(!first.extends(second) && !second.extends(dim.tile_to(0, 1).unwrap()));
+}

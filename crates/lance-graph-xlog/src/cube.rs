@@ -53,8 +53,8 @@ use std::cell::{Cell, OnceCell};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use lance_graph_dt64::dr::{
-    law_ordinal, Axis, Frame, FrameRefusal, FrameStore, LocalMap, LocateRefusal, MapRead,
-    MapRefusal, MapTable, PairDir, PairPlane, StandRefusal, TileId, TileMap, Width,
+    law_ordinal, law_place, Axis, Frame, FrameRefusal, FrameStore, LocalMap, LocateRefusal,
+    MapRead, MapRefusal, MapTable, PairDir, PairPlane, StandRefusal, TileId, TileMap, Width,
 };
 use lance_graph_dt64::{
     relation_reach, AlgebraRef, BindStore, CoordSpace, LaneBinding, LaneRefusal, MethodRef,
@@ -737,11 +737,13 @@ impl Cube {
         tiles: &[TileId],
         relations: &[&[(u32, u32)]],
     ) -> Result<Self, CubeRefusal> {
-        // A stored table refuses a tile listed twice at the first id it places.
-        // The law places an id without reading the list, so it is read here.
-        if table.is_standing() {
+        let stop = table.stop(frame).map_err(CubeRefusal::Map)?;
+        if stop.is_some() {
+            // The law places an id without reading the list, so the list is
+            // checked here, once.
             let mut highest = None;
             for (i, &t) in tiles.iter().enumerate() {
+                table.map(frame, t).map_err(CubeRefusal::Map)?;
                 if highest >= Some(t) && tiles[..i].contains(&t) {
                     return Err(CubeRefusal::Locate(LocateRefusal::Ambiguous));
                 }
@@ -749,9 +751,12 @@ impl Cube {
             }
         }
         let place = |id: u32| -> Result<u32, CubeRefusal> {
-            let (ordinal, local) = table
-                .locate(frame, tiles, u64::from(id))
-                .map_err(CubeRefusal::Locate)?;
+            let g = u64::from(id);
+            let (ordinal, local) = match stop {
+                Some(stop) => law_place(tiles, stop, g),
+                None => table.locate(frame, tiles, g),
+            }
+            .map_err(CubeRefusal::Locate)?;
             Ok(ordinal * BLOCK_POSITIONS as u32 + u32::from(local))
         };
         let rels: Vec<Rel> = relations
@@ -1185,9 +1190,12 @@ impl Cube {
     /// lookup per tile read.
     fn coord(&self, table: &MapTable, id: u32) -> Result<u32, CubeRefusal> {
         if self.tiled {
-            let (ordinal, local) = table
-                .locate(&self.frame, &self.tiles, u64::from(id))
-                .map_err(CubeRefusal::Locate)?;
+            let g = u64::from(id);
+            let (ordinal, local) = match table.stop(&self.frame).map_err(CubeRefusal::Map)? {
+                Some(stop) => law_place(&self.tiles, stop, g),
+                None => table.locate(&self.frame, &self.tiles, g),
+            }
+            .map_err(CubeRefusal::Locate)?;
             return Ok(ordinal * BLOCK_POSITIONS as u32 + u32::from(local));
         }
         let l = self
@@ -2373,6 +2381,8 @@ impl Cube {
         ops: &[(RelId, EdgeOp, u32, u32)],
     ) -> Result<StagedEdges, CubeRefusal> {
         self.check_frame(table)?;
+        // Asked apart from the tiles: a cube may have none.
+        table.tile_to(0, stop).map_err(CubeRefusal::Stand)?;
         let views = self
             .tiles
             .iter()
