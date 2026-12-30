@@ -218,11 +218,13 @@ fn report(cls: &str, name: &str, len: usize, s: &Sampled, rss_delta: i64, extra:
 }
 
 // ── In-memory WalSink contract model ─────────────────────────────────────────
+type RetainedRows = Vec<(CycleId, u64, Vec<LandedSlot>, Vec<(u64, Vec<u8>)>)>;
+
 struct WalState {
     head: u64,
     physical_appends: usize,
     frame_rows: Vec<(CycleId, u64, DatasetVersion, u64)>,
-    retained: Vec<(CycleId, u64, Vec<LandedSlot>, Vec<(u64, Vec<u8>)>)>,
+    retained: RetainedRows,
     retain: bool,
     fail_next: Option<CommitError>,
     lose_ack_next: bool,
@@ -957,12 +959,10 @@ fn bench_apply_and_recovery(cfg: &ShouldRun, rt: &tokio::runtime::Runtime) {
                         .map(|&id| FakeOwner::at(id, start_phase))
                         .collect(),
                 );
-                let mut wm = Default::default();
-                if let Some(wm0) = start_wm {
-                    for &id in &ids {
-                        wm.insert(id, Some(wm0));
-                    }
-                }
+                let seed_pairs: Vec<(u32, Option<u64>)> = start_wm.map_or_else(Vec::new, |wm0| {
+                    ids.iter().map(|&id| (id, Some(wm0))).collect()
+                });
+                let mut wm = seed_pairs.into_iter().collect();
                 let a0 = ALLOCS.load(Ordering::Relaxed);
                 let b0 = BYTES.load(Ordering::Relaxed);
                 let t0 = Instant::now();
@@ -1222,7 +1222,7 @@ fn bench_retry_and_overlap(cfg: &ShouldRun, rt: &tokio::runtime::Runtime) {
                             tickets.iter_mut().all(|t| t.try_sealed().is_none()),
                             "no ticket resolves while gate held"
                         );
-                        gate.add_permits(tickets.len() as u32 + 2);
+                        gate.add_permits(tickets.len() + 2);
                         for t in tickets {
                             t.sealed().await.expect("ticket seals");
                         }
