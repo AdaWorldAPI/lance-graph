@@ -81,7 +81,7 @@ impl MemWal {
 impl WalSink for MemWal {
     async fn commit_cycle(
         &mut self,
-        batch: DetachedCycleBatch,
+        batch: &DetachedCycleBatch,
     ) -> Result<CommitOutcome, CommitError> {
         if std::mem::take(&mut self.fail_next) {
             return Err(CommitError::Io(WriteFailed("injected".into())));
@@ -227,6 +227,7 @@ fn a_failed_seal_advances_nothing_and_returns_the_casts() {
     let collected = collect_casts(&mut w, CycleId(1), 0, |_| 0);
     let submitted = collected.slots.clone();
     assert_eq!(submitted.len(), 1);
+    let payload = collected.slots[0].payload.as_ptr();
 
     sink.fail_next = true;
     let failure = run(seal_cycle(
@@ -236,6 +237,7 @@ fn a_failed_seal_advances_nothing_and_returns_the_casts() {
     ))
     .expect_err("injected commit failure");
     assert_eq!(failure.casts, submitted, "the casts come back unchanged");
+    assert_eq!(failure.casts[0].payload.as_ptr(), payload, "and not copied");
     assert_eq!(failure.recovery(), SealRecovery::Regenerate);
     assert_eq!(fleet[&7].phase(), KanbanColumn::Planning);
     assert_eq!(sink.commits, 0);

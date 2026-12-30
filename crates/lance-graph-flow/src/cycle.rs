@@ -61,7 +61,8 @@ use lance_graph_planner::persist_sink::{
     CommitError, CommitOutcome, CycleFrame, CycleId, PersistError, SweepSlot, WalSink,
 };
 use lance_graph_supervisor::cycle_driver::{
-    apply_sealed_transitions, collect_casts, seal_cycle, CycleError, MailboxFleet, SealRecovery,
+    apply_sealed_transitions, collect_casts, seal_cycle_with_casts, CycleError, MailboxFleet,
+    SealRecovery,
 };
 use lance_graph_thought_git::resolve::{
     certification_rank, decide_with, expectation_key, Decision,
@@ -796,9 +797,7 @@ impl<'s, 'a, S: WalSink, F: MailboxFleet, T: Thinking> Board<'s, 'a, S, F, T> {
                 None => return Ok(Vec::new()),
             },
         };
-        let rows = casts.iter().filter(|s| !s.payload.is_empty());
-        let rows: Vec<_> = rows.map(|s| (s.row, s.payload.clone())).collect();
-        let sealed = match seal_cycle(&mut self.sink, frame, casts).await {
+        let (sealed, casts) = match seal_cycle_with_casts(&mut self.sink, frame, casts).await {
             Ok(sealed) => sealed,
             Err(f) => {
                 if matches!(
@@ -814,6 +813,8 @@ impl<'s, 'a, S: WalSink, F: MailboxFleet, T: Thinking> Board<'s, 'a, S, F, T> {
             CommitOutcome::NoChange { .. } => {}
             CommitOutcome::Committed { version, .. } => {
                 self.head = version;
+                let rows = casts.into_iter().filter(|s| !s.payload.is_empty());
+                let rows = rows.map(|s| (s.row, s.payload)).collect();
                 self.landed = Some(Landing { version, rows });
             }
             CommitOutcome::Reconciled { current_head, .. } => self.head = current_head,

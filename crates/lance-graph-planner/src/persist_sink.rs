@@ -573,9 +573,13 @@ pub trait WalSink {
     /// frozen batch after a lost acknowledgement returns
     /// [`CommitOutcome::Reconciled`] instead of double-appending. There is no
     /// rollback and no compensating delete: a published manifest is history.
+    ///
+    /// **The batch is borrowed.** The caller keeps the one frozen copy of the
+    /// payloads, so a retry and a reader after the commit need no clone. A sink
+    /// that must keep the batch beyond the call clones it itself.
     async fn commit_cycle(
         &mut self,
-        batch: DetachedCycleBatch,
+        batch: &DetachedCycleBatch,
     ) -> Result<CommitOutcome, CommitError>;
 
     /// Read back COMMITTED landings (never an uncommitted cycle), in the STORED
@@ -621,9 +625,26 @@ pub trait WalSink {
 pub async fn persist_cycle<S: WalSink>(
     sink: &mut S,
     frame: CycleFrame,
-    casts: Vec<SweepSlot>,
+    mut casts: Vec<SweepSlot>,
 ) -> Result<CommitOutcome, PersistError> {
-    for c in &casts {
+    persist_cycle_in_place(sink, frame, &mut casts).await
+}
+
+/// [`persist_cycle`] that leaves the casts with the caller, whatever the
+/// outcome: the same casts, payloads included and not copied, in canonical
+/// stream order. A refusal before the freeze does not reorder them.
+///
+/// Dropping the future during the commit loses the casts, as it does with
+/// [`persist_cycle`].
+///
+/// # Errors
+/// As [`persist_cycle`].
+pub async fn persist_cycle_in_place<S: WalSink>(
+    sink: &mut S,
+    frame: CycleFrame,
+    casts: &mut Vec<SweepSlot>,
+) -> Result<CommitOutcome, PersistError> {
+    for c in casts.iter() {
         if c.cycle != frame.cycle {
             // Permanent caller error — NOT a retryable class (retry would loop).
             return Err(PersistError::CycleMismatch {
@@ -641,11 +662,7 @@ pub async fn persist_cycle<S: WalSink>(
         }
     }
     // The artifact gate: only non-empty payloads are semantic deltas.
-    let artifacts: Vec<SweepSlot> = casts
-        .into_iter()
-        .filter(|c| !c.payload.is_empty())
-        .collect();
-    if artifacts.is_empty() {
+    if casts.iter().all(|c| c.payload.is_empty()) {
         // The sink is deliberately NOT called, so this head is the caller's
         // asserted `frame.base_version`, never a fresh store read. No fence
         // runs, which is sound only because nothing is written.
@@ -654,8 +671,17 @@ pub async fn persist_cycle<S: WalSink>(
         });
     }
     // Loom-before-commit: order + coalesce + hash + detach, THEN one commit.
+    let (artifacts, intents): (Vec<_>, Vec<_>) = std::mem::take(casts)
+        .into_iter()
+        .partition(|c| !c.payload.is_empty());
     let batch = DetachedCycleBatch::freeze(frame, artifacts);
-    sink.commit_cycle(batch).await.map_err(PersistError::Commit)
+    let outcome = sink.commit_cycle(&batch).await;
+    *casts = batch.landings;
+    if !intents.is_empty() {
+        casts.extend(intents);
+        order_cycle_stably(casts, |s| s.stream_position);
+    }
+    outcome.map_err(PersistError::Commit)
 }
 
 /// The result of a [`recover_and_apply`] pass: the moves applied this pass, and the
@@ -884,7 +910,7 @@ mod tests {
     impl WalSink for FakeWalSink {
         async fn commit_cycle(
             &mut self,
-            batch: DetachedCycleBatch,
+            batch: &DetachedCycleBatch,
         ) -> Result<CommitOutcome, CommitError> {
             if !self.succeed {
                 return Err(CommitError::Io(WriteFailed("cycle store I/O".into())));
@@ -921,7 +947,7 @@ mod tests {
                 frame: batch.frame,
                 batch_hash,
                 image: batch.image().map(|(r, p)| (r, p.to_vec())).collect(),
-                landings: batch.landings,
+                landings: batch.landings.clone(),
             });
             Ok(CommitOutcome::Committed {
                 version,
@@ -1813,6 +1839,49 @@ mod tests {
         assert!(matches!(r, Err(PersistError::Commit(CommitError::Io(_)))));
         assert_eq!(sink.wal_writes(), 0, "no commit, no version, no step");
         assert_eq!(sink.scan_sealed(None).await.unwrap().len(), 0);
+    }
+
+    /// The one frozen copy of the payloads stays with the caller: the same
+    /// buffers come back after a commit, after a failure and after a refusal.
+    ///
+    /// FAILS IF: a payload is copied or lost, an intent-only cast is dropped,
+    /// the order is not the stream order, or a refusal reorders the casts.
+    #[tokio::test]
+    async fn the_casts_come_back_with_the_same_payload_buffers() {
+        let casts = || {
+            let mut intent = slot(9, 1, 1, 0, None);
+            intent.payload = Vec::new();
+            // Handed over out of stream order, the intent-only cast between.
+            vec![slot(7, 1, 2, 5, None), intent, slot(8, 1, 0, 5, None)]
+        };
+        let at = |c: &[SweepSlot]| -> Vec<(u64, usize, *const u8)> {
+            c.iter()
+                .map(|s| (s.stream_position, s.payload.len(), s.payload.as_ptr()))
+                .collect()
+        };
+        let frame = CycleFrame::new(CycleId(1), DatasetVersion(0));
+        for mut sink in [FakeWalSink::new(), FakeWalSink::failing()] {
+            let mut held = casts();
+            let given = held.clone();
+            let mut before = at(&held);
+            before.sort_unstable();
+            let committed = persist_cycle_in_place(&mut sink, frame, &mut held).await;
+            assert_eq!(committed.is_ok(), sink.succeed);
+            assert_eq!(at(&held), before, "same buffers, in stream order");
+            // What came back freezes to the batch that was offered.
+            let artifacts = |c: Vec<SweepSlot>| {
+                let kept = c.into_iter().filter(|s| !s.payload.is_empty());
+                DetachedCycleBatch::freeze(frame, kept.collect()).batch_hash
+            };
+            assert_eq!(artifacts(held), artifacts(given));
+        }
+
+        let mut held = casts();
+        let before = at(&held);
+        let other = CycleFrame::new(CycleId(2), DatasetVersion(0));
+        let refused = persist_cycle_in_place(&mut FakeWalSink::new(), other, &mut held).await;
+        assert!(matches!(refused, Err(PersistError::CycleMismatch { .. })));
+        assert_eq!(at(&held), before, "a refusal touches nothing");
     }
 
     #[test]

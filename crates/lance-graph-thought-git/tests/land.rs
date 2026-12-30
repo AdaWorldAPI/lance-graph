@@ -9,11 +9,11 @@ use lance_graph_contract::alpha::AlphaAllocation;
 use lance_graph_contract::canonical_node::{EdgeBlock, NodeGuid, NodeRow, TailVariant};
 use lance_graph_contract::scheduler::DatasetVersion;
 use lance_graph_planner::persist_sink::{
-    CommitError, CommitOutcome, CycleFrame, CycleId, DetachedCycleBatch, FrameMeta, LandedSlot,
-    WalSink, WriteFailed, persist_cycle,
+    persist_cycle, CommitError, CommitOutcome, CycleFrame, CycleId, DetachedCycleBatch, FrameMeta,
+    LandedSlot, WalSink, WriteFailed,
 };
 use lance_graph_thought_git::slots::Slot;
-use lance_graph_thought_git::spaces::{Placement, Refusal, SLOT, ThoughtTables, row_bytes};
+use lance_graph_thought_git::spaces::{row_bytes, Placement, Refusal, ThoughtTables, SLOT};
 
 const OWNER: u32 = 7;
 
@@ -28,7 +28,7 @@ struct MemWal {
 impl WalSink for MemWal {
     async fn commit_cycle(
         &mut self,
-        batch: DetachedCycleBatch,
+        batch: &DetachedCycleBatch,
     ) -> Result<CommitOutcome, CommitError> {
         if batch.frame.base_version != self.head {
             return Err(CommitError::Fenced {

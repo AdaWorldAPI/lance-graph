@@ -815,7 +815,7 @@ impl LanceCycleWriter {
     /// version clock after it, whatever the outcome.
     async fn commit_cycle_inner(
         &mut self,
-        batch: DetachedCycleBatch,
+        batch: &DetachedCycleBatch,
     ) -> Result<CommitOutcome, CommitError> {
         // Zero-artifact batches never reach a sink (persist_cycle partitions),
         // but the invariant is enforced here too — this writer NEVER creates a
@@ -905,7 +905,7 @@ impl LanceCycleWriter {
             }
         }
         // 3. The single atomic Lance MVCC commit.
-        let record_batch = Self::build_batch(&batch)?;
+        let record_batch = Self::build_batch(batch)?;
         // Was THIS attempt the dataset-CREATING one? A failed Create is not
         // symmetric with a failed Append: afterwards `ds == None` no longer
         // proves the store is absent, so a later `DatasetNotFound` must not
@@ -1051,7 +1051,7 @@ impl WalSink for LanceCycleWriter {
     /// fence second, append third; the outcome is fully honored.
     async fn commit_cycle(
         &mut self,
-        batch: DetachedCycleBatch,
+        batch: &DetachedCycleBatch,
     ) -> Result<CommitOutcome, CommitError> {
         let out = self.commit_cycle_inner(batch).await;
         self.sync_clock();

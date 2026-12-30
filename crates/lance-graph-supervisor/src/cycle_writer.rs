@@ -396,7 +396,7 @@ mod tests {
     impl WalSink for GateWal {
         async fn commit_cycle(
             &mut self,
-            batch: DetachedCycleBatch,
+            batch: &DetachedCycleBatch,
         ) -> Result<CommitOutcome, CommitError> {
             self.entered.fetch_add(1, Ordering::SeqCst);
             if let Some(gate) = &self.gate {

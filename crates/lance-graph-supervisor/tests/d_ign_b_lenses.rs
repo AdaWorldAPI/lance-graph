@@ -464,7 +464,7 @@ mod d_ign_b_lenses {
     impl WalSink for MemWal {
         async fn commit_cycle(
             &mut self,
-            batch: DetachedCycleBatch,
+            batch: &DetachedCycleBatch,
         ) -> Result<CommitOutcome, CommitError> {
             let mut sealed = self.sealed.lock().expect("MemWal poisoned");
             let head = sealed.last().map_or(DatasetVersion(0), |s| s.version);
@@ -495,7 +495,7 @@ mod d_ign_b_lenses {
                 frame: batch.frame,
                 version,
                 batch_hash,
-                landings: batch.landings,
+                landings: batch.landings.clone(),
             });
             Ok(CommitOutcome::Committed {
                 version,
