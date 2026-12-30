@@ -25,10 +25,11 @@ index row, (3) no duplicate entry id. Checks 1 and 2 are deliberately
 opposite directions; the stranding this convention prevents shows up in
 exactly one of them, never both.
 
-866 entries, 2026-08-06 .. 2026-12-30.
+867 entries, 2026-08-06 .. 2026-12-31.
 
 | date | entry id | finding | file |
 |---|---|---|---|
+| 2026-12-31 | `consumer-compatibility-and-the-address-contract` |  | [2026-12-31-consumer-compatibility-and-the-address-contract.md](2026-12-31-consumer-compatibility-and-the-address-contract.md) |
 | 2026-12-30 | `public-api-of-2574-2577-restored` |  | [2026-12-30-public-api-of-2574-2577-restored.md](2026-12-30-public-api-of-2574-2577-restored.md) |
 | 2026-12-30 | `E-ONE-PAYLOAD-PER-SEAL` |  | [2026-12-30-one-payload-per-seal.md](2026-12-30-one-payload-per-seal.md) |
 | 2026-12-30 | `E-KANBAN-DONE-IS-NOT-DERIVABLE` |  | [2026-12-30-kanban-phase-not-fully-derivable.md](2026-12-30-kanban-phase-not-fully-derivable.md) |
