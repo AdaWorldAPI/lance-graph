@@ -1,0 +1,81 @@
+quality steps for A, error in m/s: [0.33 0.53 0.84 1.3  1.94 2.58 3.34 4.23 4.92 4.96 4.96]
+bits per value
+                                                   O       N       A       B       C       D      D'       G     S+D
+error of the prediction, m/s                   6.240   6.157   4.961   4.854   4.836   4.798   4.837   4.852   4.764
+lossless, prediction as reference picture     10.890   9.980   9.981   9.929   9.922   9.900   9.927   9.871   9.870
+lossless, difference coded alone               9.951   9.999   9.728   9.681   9.679   9.667   9.680   9.702   9.624
+difference, error 0.5 m/s                      4.035   4.154   3.954   3.892   3.884   3.880   3.884   3.929   3.847
+difference, error 1 m/s                        2.457   2.610   2.392   2.326   2.323   2.314   2.321   2.364   2.285
+difference, error 2 m/s                        1.051   1.223   1.002   0.952   0.950   0.940   0.947   0.985   0.919
+no codec: correlated normal distribution       6.341   6.624   6.506   6.452   6.451   6.449   6.452   6.506   6.439
+bits saved per value (95 % range over 5-day blocks), and share of the bits
+  N against O: rule of thumb 0.019
+      lossless, prediction as reference picture   +0.910 (+0.845 to +0.991)  +8.4 %
+      lossless, difference coded alone            -0.049 (-0.079 to -0.012)  -0.5 %
+      difference, error 0.5 m/s                   -0.119 (-0.150 to -0.084)  -2.9 %
+      difference, error 1 m/s                     -0.153 (-0.181 to -0.121)  -6.2 %
+      difference, error 2 m/s                     -0.172 (-0.195 to -0.147)  -16.4 %
+      no codec: correlated normal distribution    -0.284 (-0.310 to -0.261)  -4.5 %
+  A against O: rule of thumb 0.331
+      lossless, prediction as reference picture   +0.909 (+0.864 to +0.960)  +8.3 %
+      lossless, difference coded alone            +0.223 (+0.200 to +0.259)  +2.2 %
+      difference, error 0.5 m/s                   +0.081 (+0.064 to +0.102)  +2.0 %
+      difference, error 1 m/s                     +0.064 (+0.046 to +0.088)  +2.6 %
+      difference, error 2 m/s                     +0.049 (+0.034 to +0.067)  +4.6 %
+      no codec: correlated normal distribution    -0.166 (-0.174 to -0.156)  -2.6 %
+  A against N: rule of thumb 0.312
+      lossless, prediction as reference picture   -0.000 (-0.032 to +0.021)  -0.0 %
+      lossless, difference coded alone            +0.272 (+0.237 to +0.305)  +2.7 %
+      difference, error 0.5 m/s                   +0.200 (+0.173 to +0.225)  +4.8 %
+      difference, error 1 m/s                     +0.218 (+0.195 to +0.239)  +8.3 %
+      difference, error 2 m/s                     +0.221 (+0.203 to +0.239)  +18.1 %
+      no codec: correlated normal distribution    +0.118 (+0.101 to +0.137)  +1.8 %
+  B against A: rule of thumb 0.032
+      lossless, prediction as reference picture   +0.052 (+0.032 to +0.072)  +0.5 %
+      lossless, difference coded alone            +0.047 (+0.040 to +0.054)  +0.5 %
+      difference, error 0.5 m/s                   +0.063 (+0.057 to +0.067)  +1.6 %
+      difference, error 1 m/s                     +0.066 (+0.063 to +0.069)  +2.8 %
+      difference, error 2 m/s                     +0.050 (+0.046 to +0.056)  +5.0 %
+      no codec: correlated normal distribution    +0.054 (+0.052 to +0.056)  +0.8 %
+  C against B: rule of thumb 0.005
+      lossless, prediction as reference picture   +0.007 (-0.001 to +0.015)  +0.1 %
+      lossless, difference coded alone            +0.002 (-0.000 to +0.005)  +0.0 %
+      difference, error 0.5 m/s                   +0.008 (+0.003 to +0.012)  +0.2 %
+      difference, error 1 m/s                     +0.003 (+0.001 to +0.005)  +0.1 %
+      difference, error 2 m/s                     +0.002 (-0.006 to +0.010)  +0.2 %
+      no codec: correlated normal distribution    +0.001 (+0.000 to +0.002)  +0.0 %
+  D against C: rule of thumb 0.011
+      lossless, prediction as reference picture   +0.023 (+0.010 to +0.036)  +0.2 %
+      lossless, difference coded alone            +0.012 (+0.006 to +0.021)  +0.1 %
+      difference, error 0.5 m/s                   +0.004 (-0.003 to +0.012)  +0.1 %
+      difference, error 1 m/s                     +0.009 (+0.005 to +0.015)  +0.4 %
+      difference, error 2 m/s                     +0.010 (+0.002 to +0.015)  +1.0 %
+      no codec: correlated normal distribution    +0.002 (-0.001 to +0.006)  +0.0 %
+  D' against C: rule of thumb -0.000
+      lossless, prediction as reference picture   -0.004 (-0.011 to +0.000)  -0.0 %
+      lossless, difference coded alone            -0.001 (-0.003 to +0.001)  -0.0 %
+      difference, error 0.5 m/s                   -0.000 (-0.004 to +0.002)  -0.0 %
+      difference, error 1 m/s                     +0.002 (+0.000 to +0.005)  +0.1 %
+      difference, error 2 m/s                     +0.002 (-0.002 to +0.007)  +0.3 %
+      no codec: correlated normal distribution    -0.001 (-0.001 to -0.000)  -0.0 %
+  G against A: rule of thumb 0.032
+      lossless, prediction as reference picture   +0.110 (+0.096 to +0.134)  +1.1 %
+      lossless, difference coded alone            +0.026 (+0.015 to +0.037)  +0.3 %
+      difference, error 0.5 m/s                   +0.026 (+0.018 to +0.036)  +0.7 %
+      difference, error 1 m/s                     +0.029 (+0.023 to +0.035)  +1.2 %
+      difference, error 2 m/s                     +0.017 (+0.010 to +0.025)  +1.7 %
+      no codec: correlated normal distribution    +0.000 (-0.000 to +0.000)  +0.0 %
+  D against G: rule of thumb 0.016
+      lossless, prediction as reference picture   -0.029 (-0.058 to +0.002)  -0.3 %
+      lossless, difference coded alone            +0.035 (+0.020 to +0.058)  +0.4 %
+      difference, error 0.5 m/s                   +0.049 (+0.038 to +0.063)  +1.2 %
+      difference, error 1 m/s                     +0.050 (+0.044 to +0.059)  +2.1 %
+      difference, error 2 m/s                     +0.045 (+0.033 to +0.057)  +4.6 %
+      no codec: correlated normal distribution    +0.058 (+0.054 to +0.061)  +0.9 %
+  S+D against A: rule of thumb 0.058
+      lossless, prediction as reference picture   +0.111 (+0.084 to +0.140)  +1.1 %
+      lossless, difference coded alone            +0.104 (+0.094 to +0.114)  +1.1 %
+      difference, error 0.5 m/s                   +0.107 (+0.098 to +0.117)  +2.7 %
+      difference, error 1 m/s                     +0.108 (+0.101 to +0.115)  +4.5 %
+      difference, error 2 m/s                     +0.084 (+0.079 to +0.089)  +8.4 %
+      no codec: correlated normal distribution    +0.067 (+0.062 to +0.072)  +1.0 %

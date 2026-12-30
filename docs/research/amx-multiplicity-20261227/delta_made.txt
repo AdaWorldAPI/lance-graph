@@ -1,0 +1,78 @@
+median time in us of the median of 7 runs per case; changing the lists or tiles themselves is not included in any path
+made-up map, 0.3 % occupied, 4370 edges, 1 changed
+  one root | cells changed over 4 hops | cases | difference | recompute from the root | edge list, all
+    1 to 3           1       0.07       1.65      22.37 us
+  sixteen roots in one pass | cells changed over 4 hops | cases | difference | edge list, all | AMX, all
+    1 to 3           2       0.09      53.33     192.76 us   (per root 0.006, 3.333, 12.047)
+made-up map, 0.3 % occupied, 4350 edges, 16 changed
+  one root | cells changed over 4 hops | cases | difference | recompute from the root | edge list, all
+    1 to 3          10       0.09       1.65      30.30 us
+    4 to 30          4       0.17       1.32      22.76 us
+  sixteen roots in one pass | cells changed over 4 hops | cases | difference | edge list, all | AMX, all
+    4 to 30          4       0.23      30.92     165.32 us   (per root 0.014, 1.933, 10.332)
+    31 to 200        2       0.64      30.45     156.33 us   (per root 0.040, 1.903, 9.770)
+made-up map, 0.3 % occupied, 4406 edges, 256 changed
+  one root | cells changed over 4 hops | cases | difference | recompute from the root | edge list, all
+    1 to 3           2       0.51       0.34      16.84 us
+    4 to 30          7       0.75       0.78      20.69 us
+    31 to 200       14       0.98       1.12      20.56 us
+  sixteen roots in one pass | cells changed over 4 hops | cases | difference | edge list, all | AMX, all
+    201 to 600       4       7.12      39.12     160.36 us   (per root 0.445, 2.445, 10.023)
+    over 600         2      25.98      78.11    1070.58 us   (per root 1.624, 4.882, 66.911)
+made-up map, 1.0 % occupied, 14737 edges, 1 changed
+  one root | cells changed over 4 hops | cases | difference | recompute from the root | edge list, all
+    1 to 3          18       0.06      34.03      52.72 us
+    4 to 30          5       0.07      25.70      33.31 us
+  sixteen roots in one pass | cells changed over 4 hops | cases | difference | edge list, all | AMX, all
+    4 to 30          5       0.17      99.18     144.85 us   (per root 0.010, 6.199, 9.053)
+    31 to 200        1       0.75      61.57     130.35 us   (per root 0.047, 3.848, 8.147)
+made-up map, 1.0 % occupied, 14658 edges, 16 changed
+  one root | cells changed over 4 hops | cases | difference | recompute from the root | edge list, all
+    4 to 30          9       0.11      30.13      42.90 us
+    31 to 200       14       0.27      29.95      42.76 us
+    201 to 600       1       0.88      39.66      41.75 us
+  sixteen roots in one pass | cells changed over 4 hops | cases | difference | edge list, all | AMX, all
+    201 to 600       5       5.38     118.94     181.18 us   (per root 0.336, 7.434, 11.324)
+    over 600         1       6.36     117.20     159.19 us   (per root 0.397, 7.325, 9.949)
+made-up map, 1.0 % occupied, 14895 edges, 256 changed
+  one root | cells changed over 4 hops | cases | difference | recompute from the root | edge list, all
+    201 to 600       9       3.45      38.11      71.19 us
+    over 600        15       4.22      31.13      40.37 us
+  sixteen roots in one pass | cells changed over 4 hops | cases | difference | edge list, all | AMX, all
+    over 600         6      48.45      90.62     208.10 us   (per root 3.028, 5.664, 13.007)
+made-up map, 3.0 % occupied, 44331 edges, 1 changed
+  one root | cells changed over 4 hops | cases | difference | recompute from the root | edge list, all
+    1 to 3          11       0.07     160.56     133.53 us
+    31 to 200       13       0.18     128.81      91.56 us
+  sixteen roots in one pass | cells changed over 4 hops | cases | difference | edge list, all | AMX, all
+    31 to 200        3       0.42     330.64     176.18 us   (per root 0.026, 20.665, 11.011)
+    over 600         3       6.35     257.62     179.47 us   (per root 0.397, 16.101, 11.217)
+made-up map, 3.0 % occupied, 44932 edges, 16 changed
+  one root | cells changed over 4 hops | cases | difference | recompute from the root | edge list, all
+    201 to 600      15       1.28     165.46     130.13 us
+    over 600         9       3.94     130.64      87.11 us
+  sixteen roots in one pass | cells changed over 4 hops | cases | difference | edge list, all | AMX, all
+    over 600         6      78.83     246.60     198.37 us   (per root 4.927, 15.412, 12.398)
+made-up map, 3.0 % occupied, 43989 edges, 256 changed
+  one root | cells changed over 4 hops | cases | difference | recompute from the root | edge list, all
+    over 600        24      34.26     160.65     121.96 us
+  sixteen roots in one pass | cells changed over 4 hops | cases | difference | edge list, all | AMX, all
+    over 600         6     159.06     322.62     184.11 us   (per root 9.941, 20.164, 11.507)
+made-up map, 10.0 % occupied, 147395 edges, 1 changed
+  one root | cells changed over 4 hops | cases | difference | recompute from the root | edge list, all
+    31 to 200       21       0.45     361.59     259.75 us
+    over 600         3      23.61     264.95     280.04 us
+  sixteen roots in one pass | cells changed over 4 hops | cases | difference | edge list, all | AMX, all
+    31 to 200        2       0.50     810.47     129.79 us   (per root 0.031, 50.654, 8.112)
+    over 600         4      41.20     871.19     173.16 us   (per root 2.575, 54.449, 10.822)
+made-up map, 10.0 % occupied, 148116 edges, 16 changed
+  one root | cells changed over 4 hops | cases | difference | recompute from the root | edge list, all
+    over 600        24      27.90     471.35     294.11 us
+  sixteen roots in one pass | cells changed over 4 hops | cases | difference | edge list, all | AMX, all
+    over 600         6     299.15     754.02     185.63 us   (per root 18.697, 47.126, 11.602)
+made-up map, 10.0 % occupied, 147529 edges, 256 changed
+  one root | cells changed over 4 hops | cases | difference | recompute from the root | edge list, all
+    over 600        24     188.83     483.23     232.41 us
+  sixteen roots in one pass | cells changed over 4 hops | cases | difference | edge list, all | AMX, all
+    over 600         6     585.06     868.53     197.29 us   (per root 36.566, 54.283, 12.331)
+24459840 counts compared, none wrong

@@ -1,0 +1,22 @@
+tier AMX TDPBF16PS
+K=  256 kept 100.0%: dense AMX     1679 ns, walk    19567 ns
+K=  256 kept  50.0%: dense AMX     1911 ns, walk     9490 ns
+K=  256 kept  25.0%: dense AMX     1753 ns, walk     4415 ns
+K=  256 kept  12.0%: dense AMX     1824 ns, walk     2174 ns
+K=  256 kept   6.0%: dense AMX     1747 ns, walk     1446 ns
+K=  256 kept   3.0%: dense AMX     1778 ns, walk     1018 ns
+K=  256 kept   1.0%: dense AMX     1801 ns, walk      472 ns
+K= 1024 kept 100.0%: dense AMX     4249 ns, walk    86853 ns
+K= 1024 kept  50.0%: dense AMX     4361 ns, walk    46867 ns
+K= 1024 kept  25.0%: dense AMX     4343 ns, walk    24942 ns
+K= 1024 kept  12.0%: dense AMX     4407 ns, walk    12762 ns
+K= 1024 kept   6.0%: dense AMX     4488 ns, walk     7084 ns
+K= 1024 kept   3.0%: dense AMX     4396 ns, walk     4324 ns
+K= 1024 kept   1.0%: dense AMX     4480 ns, walk     2670 ns
+K= 4096 kept 100.0%: dense AMX    25767 ns, walk   316720 ns
+K= 4096 kept  50.0%: dense AMX    24960 ns, walk   191641 ns
+K= 4096 kept  25.0%: dense AMX    25223 ns, walk   103331 ns
+K= 4096 kept  12.0%: dense AMX    25461 ns, walk    53284 ns
+K= 4096 kept   6.0%: dense AMX    24769 ns, walk    33365 ns
+K= 4096 kept   3.0%: dense AMX    24876 ns, walk    17243 ns
+K= 4096 kept   1.0%: dense AMX    24477 ns, walk     8775 ns

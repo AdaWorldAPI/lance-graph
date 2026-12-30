@@ -1,0 +1,3 @@
+A share explained by one vector, median over tracks. rings 1..9: displacement 0.16 slope 0.88 slope with the shift it causes 0.87 | rings 1..4, each ring equal: 0.48 0.77 0.51 | following is quieter in 4 of 21
+B share explained by one vector, median over tracks. rings 1..9: displacement 0.25 slope 0.90 slope with the shift it causes 0.90 | rings 1..4, each ring equal: 0.67 0.80 0.63 | following is quieter in 5 of 5
+

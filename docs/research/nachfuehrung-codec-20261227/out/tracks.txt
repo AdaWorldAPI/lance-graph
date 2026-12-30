@@ -1,0 +1,8 @@
+A {'minima': 8438, 'tracks': 1259, 'ended': 1140, 'open_at_end': 119} tracks >= 6 h 369 >= 24 h 91 >= 48 h 21
+  depth against the 5 degree ring, hPa: [18.7 13.9 10.4  9.4  9.   8.3  7.2  6.5  6.4  6.3  5.9  5.6  5.4  5.2
+  5.1  5.1  3.8  3.4  3.   2.3 -0.5]
+  median move in 6 h, km: [299 427 178  94  19   5 270  32  12  13  28   5 137   3   6  30  18   9
+  25  31   5]
+B {'minima': 2081, 'tracks': 301, 'ended': 277, 'open_at_end': 24} tracks >= 6 h 93 >= 24 h 27 >= 48 h 5
+  depth against the 5 degree ring, hPa: [17.7 16.3 14.4 13.3 12.7]
+  median move in 6 h, km: [244 283 340 354 343]
