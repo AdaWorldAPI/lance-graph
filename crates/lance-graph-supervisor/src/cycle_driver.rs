@@ -360,17 +360,15 @@ pub fn collect_casts(
     position_base: u64,
     mut row_of: impl FnMut(MailboxId) -> u64,
 ) -> CollectedCasts {
-    // Drain first (ends the &mut borrow), then read the intent moves immutably.
-    let drained: Vec<_> = writer.drain_pending_payloads().collect();
+    // Drain payloads and read each cast's board record in one pass — no
+    // intermediate drained Vec, no per-cast lookup by CastId.
+    let drain = writer.drain_casts();
     let mut paired_owners: HashSet<MailboxId> = HashSet::new();
-    let mut slots = Vec::with_capacity(drained.len());
+    let mut slots = Vec::with_capacity(drain.len());
     let mut held = Vec::new();
-    for (cast, payload) in drained {
-        let Some(owner) = writer.on_behalf_of(cast) else {
-            continue;
-        };
+    for (cast, owner, moves, payload) in drain {
         let mut paired_move = None;
-        for &mv in writer.intent_moves(cast).unwrap_or(&[]) {
+        for &mv in moves {
             if paired_move.is_none() && !paired_owners.contains(&owner) {
                 paired_move = Some(mv);
                 paired_owners.insert(owner);
@@ -439,22 +437,21 @@ pub async fn seal_cycle<S: WalSink>(
     // Read the transitions + next base out BEFORE `persist_cycle` takes ownership.
     // Computed over ALL collected casts (artifact AND intent-only) — the
     // in-memory fleet step is not gated by the store's artifact filter.
-    let mut transitions: Vec<SealedTransition> = casts
-        .iter()
-        .filter_map(|s| {
-            s.paired_move.map(|mv| SealedTransition {
+    let mut transitions: Vec<SealedTransition> = Vec::new();
+    let mut next_position_base = 0u64;
+    for s in &casts {
+        next_position_base = next_position_base.max(s.stream_position + 1);
+        if let Some(mv) = s.paired_move {
+            transitions.push(SealedTransition {
                 stream_position: s.stream_position,
                 owner: s.owner,
                 mv,
-            })
-        })
-        .collect();
-    transitions.sort_by_key(|t| t.stream_position);
-    let next_position_base = casts
-        .iter()
-        .map(|s| s.stream_position + 1)
-        .max()
-        .unwrap_or(0);
+            });
+        }
+    }
+    if transitions.windows(2).any(|w| w[0].stream_position > w[1].stream_position) {
+        transitions.sort_by_key(|t| t.stream_position);
+    }
     // Held until commit success — the price of a byte-identical retry.
     let frozen = casts.clone();
     match persist_cycle(sink, frame, casts).await {
@@ -511,8 +508,20 @@ pub fn apply_sealed_transitions<F: MailboxFleet>(
     sealed: &SealedCycle,
     watermarks: &mut HashMap<MailboxId, Option<u64>>,
 ) -> Result<AppliedCycle, (AppliedCycle, PersistError)> {
-    let mut ordered: Vec<&SealedTransition> = sealed.transitions.iter().collect();
-    ordered.sort_by_key(|t| t.stream_position);
+    // Borrow the sealed transition slice directly when already ordered by
+    // `stream_position` (the `seal_cycle` output); only fall back to an owned
+    // sorted copy when a caller hand-built an unsorted `SealedCycle`.
+    let already_sorted = sealed
+        .transitions
+        .windows(2)
+        .all(|w| w[0].stream_position <= w[1].stream_position);
+    let ordered: std::borrow::Cow<'_, [SealedTransition]> = if already_sorted {
+        std::borrow::Cow::Borrowed(&sealed.transitions)
+    } else {
+        let mut owned = sealed.transitions.clone();
+        owned.sort_by_key(|t| t.stream_position);
+        std::borrow::Cow::Owned(owned)
+    };
 
     let mut applied = Vec::new();
     let mut advanced: HashSet<MailboxId> = HashSet::new();
@@ -526,7 +535,7 @@ pub fn apply_sealed_transitions<F: MailboxFleet>(
         missing,
     };
 
-    for t in ordered {
+    for t in ordered.iter() {
         // Defence-in-depth: collect_casts enforces ≤1/owner pre-seal, so this
         // only fires for sealed inputs produced elsewhere.
         if advanced.contains(&t.owner) {
