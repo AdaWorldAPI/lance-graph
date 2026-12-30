@@ -4,8 +4,6 @@
 //! compile if a public field is removed or a private field is added to
 //! `SweepSlot` or `DetachedCycleBatch`.
 
-use std::collections::BTreeMap;
-
 use lance_graph_contract::kanban::{ExecTarget, KanbanColumn, KanbanMove};
 use lance_graph_contract::scheduler::DatasetVersion;
 use lance_graph_contract::soa_view::{MailboxSoaOwner, MailboxSoaView};
@@ -44,11 +42,16 @@ fn naive_fnv1a(frame: CycleFrame, landings: &[SweepSlot]) -> u64 {
 }
 
 fn naive_image(b: &DetachedCycleBatch) -> Vec<(u64, Vec<u8>)> {
-    let mut map: BTreeMap<u64, Vec<u8>> = BTreeMap::new();
+    let mut out: Vec<(u64, Vec<u8>)> = Vec::new();
     for s in &b.landings {
-        map.insert(s.row, s.payload.clone());
+        if let Some(entry) = out.iter_mut().find(|(r, _)| *r == s.row) {
+            entry.1 = s.payload.clone();
+        } else {
+            out.push((s.row, s.payload.clone()));
+        }
     }
-    map.into_iter().collect()
+    out.sort_by_key(|(r, _)| *r);
+    out
 }
 
 fn mk_slot(
@@ -89,7 +92,11 @@ struct TestOwner {
 
 impl TestOwner {
     fn new(id: u32, phase: KanbanColumn) -> Self {
-        Self { id, phase, cycle: 0 }
+        Self {
+            id,
+            phase,
+            cycle: 0,
+        }
     }
 }
 
@@ -150,9 +157,7 @@ fn landed(cycle: u64, slot: SweepSlot) -> LandedSlot {
 
 fn permuted<T: Clone>(items: &[T], seed: u64) -> Vec<T> {
     let mut out = items.to_vec();
-    let mut state = seed
-        .wrapping_mul(6_364_136_223_846_793_005)
-        .wrapping_add(1);
+    let mut state = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
     for i in (1..out.len()).rev() {
         state = state
             .wrapping_mul(6_364_136_223_846_793_005)
@@ -254,18 +259,16 @@ fn golden_fnv1a_values_are_byte_identical_to_independent_reference() {
 
     for len in [0usize, 1, 2, 31, 32, 33, 511, 512, 513, 4097] {
         for with_move in [false, true] {
-            let mv = with_move.then(|| {
-                mk_move(
-                    99,
-                    KanbanColumn::Evaluation,
-                    KanbanColumn::Prune,
-                    u32::MAX,
-                )
-            });
+            let mv = with_move
+                .then(|| mk_move(99, KanbanColumn::Evaluation, KanbanColumn::Prune, u32::MAX));
             let payload: Vec<u8> = (0..len).map(|i| (i * 31) as u8).collect();
             let s = mk_slot(123, 456, 99, u64::MAX - 5, mv, payload);
             let b = DetachedCycleBatch::freeze(frame, vec![s.clone()]);
-            assert_eq!(b.batch_hash, naive_fnv1a(frame, &[s]), "len={len} move={with_move}");
+            assert_eq!(
+                b.batch_hash,
+                naive_fnv1a(frame, &[s]),
+                "len={len} move={with_move}"
+            );
         }
     }
 }
@@ -320,7 +323,7 @@ fn freeze_equal_stream_positions_keep_arrival_order() {
 }
 
 #[test]
-fn image_matches_last_wins_btree_oracle_and_negative_control() {
+fn image_matches_last_wins_vec_oracle_and_negative_control() {
     let frame = CycleFrame::new(CycleId(3), DatasetVersion(2));
     for seed in 0..60u64 {
         let n = (seed % 97) as usize;
@@ -346,8 +349,15 @@ fn image_matches_last_wins_btree_oracle_and_negative_control() {
         let got: Vec<(u64, &[u8])> = b.image().collect();
         let expect = naive_image(&b);
         assert_eq!(got.len(), expect.len());
-        assert_eq!(b.image().len(), expect.len(), "ExactSizeIterator::len exact");
-        assert!(got.windows(2).all(|w| w[0].0 < w[1].0), "ascending distinct rows");
+        assert_eq!(
+            b.image().len(),
+            expect.len(),
+            "ExactSizeIterator::len exact"
+        );
+        assert!(
+            got.windows(2).all(|w| w[0].0 < w[1].0),
+            "ascending distinct rows"
+        );
         for ((gr, gp), (er, ep)) in got.iter().zip(&expect) {
             assert_eq!(gr, er);
             assert_eq!(*gp, ep.as_slice());
@@ -370,11 +380,13 @@ fn image_matches_last_wins_btree_oracle_and_negative_control() {
         ],
         batch_hash: 0,
     };
-    let mut first_wins: BTreeMap<u64, &[u8]> = BTreeMap::new();
+    let mut fw: Vec<(u64, &[u8])> = Vec::new();
     for s in &multi.landings {
-        first_wins.entry(s.row).or_insert(s.payload.as_slice());
+        if fw.iter().all(|(r, _)| *r != s.row) {
+            fw.push((s.row, s.payload.as_slice()));
+        }
     }
-    let fw: Vec<(u64, &[u8])> = first_wins.into_iter().collect();
+    fw.sort_by_key(|(r, _)| *r);
     let lw: Vec<(u64, &[u8])> = multi.image().collect();
     assert_ne!(fw, lw, "first-write-wins diverges on multi-write rows");
     assert_eq!(lw, vec![(5u64, &[11u8][..]), (9u64, &[90u8][..])]);
@@ -443,10 +455,17 @@ async fn persist_cycle_rejects_wrong_owner_and_cycle_before_sink_call() {
         0,
         7,
         1,
-        Some(mk_move(8, KanbanColumn::Planning, KanbanColumn::CognitiveWork, 1)),
+        Some(mk_move(
+            8,
+            KanbanColumn::Planning,
+            KanbanColumn::CognitiveWork,
+            1,
+        )),
         vec![1; 32],
     );
-    let err = persist_cycle(&mut sink, frame, vec![bad_owner]).await.unwrap_err();
+    let err = persist_cycle(&mut sink, frame, vec![bad_owner])
+        .await
+        .unwrap_err();
     assert_eq!(
         err,
         PersistError::OwnerMismatch {
@@ -457,17 +476,27 @@ async fn persist_cycle_rejects_wrong_owner_and_cycle_before_sink_call() {
     assert_eq!(sink.calls, 0, "validation runs before commit_cycle");
 
     let bad_cycle = mk_slot(5, 0, 7, 1, None, vec![1; 32]);
-    let err = persist_cycle(&mut sink, frame, vec![bad_cycle]).await.unwrap_err();
+    let err = persist_cycle(&mut sink, frame, vec![bad_cycle])
+        .await
+        .unwrap_err();
     assert!(matches!(err, PersistError::CycleMismatch { .. }));
     assert_eq!(sink.calls, 0);
-    assert!(sink.committed.is_empty(), "nothing committed on rejected cycles");
+    assert!(
+        sink.committed.is_empty(),
+        "nothing committed on rejected cycles"
+    );
 
     let intent = mk_slot(
         4,
         0,
         7,
         1,
-        Some(mk_move(7, KanbanColumn::Planning, KanbanColumn::CognitiveWork, 1)),
+        Some(mk_move(
+            7,
+            KanbanColumn::Planning,
+            KanbanColumn::CognitiveWork,
+            1,
+        )),
         Vec::new(),
     );
     let out = persist_cycle(
@@ -525,8 +554,11 @@ fn recover_and_apply_ordered_and_permuted_slices_agree() {
     }
 
     // Verify (cycle, stream_position) sort keeps the chain contiguous for phase.
-    let mut ref_sorted: Vec<LandedSlot> =
-        stream.iter().filter(|ls| ls.slot.owner == 5).cloned().collect();
+    let mut ref_sorted: Vec<LandedSlot> = stream
+        .iter()
+        .filter(|ls| ls.slot.owner == 5)
+        .cloned()
+        .collect();
     ref_sorted.sort_by_key(|ls| (ls.cycle, ls.slot.stream_position));
     // Walk full chain from Planning (no watermark) to check chain legality.
     let mut full_owner = TestOwner::new(5, KanbanColumn::Planning);
@@ -545,7 +577,10 @@ fn recover_and_apply_ordered_and_permuted_slices_agree() {
         let mut owner = TestOwner::new(5, KanbanColumn::Plan);
         let got = recover_and_apply(&mut owner, &physical, Some(25)).expect("permuted recovers");
         assert_eq!(got.watermark, expected.watermark);
-        assert_eq!(got.applied, expected.applied, "identical applied order seed {seed}");
+        assert_eq!(
+            got.applied, expected.applied,
+            "identical applied order seed {seed}"
+        );
         assert_eq!(owner.phase, ref_owner.phase);
     }
 
@@ -631,7 +666,11 @@ fn recover_and_apply_ordered_and_permuted_slices_agree() {
         }
     );
     assert_eq!(partial.applied.len(), 1);
-    assert_eq!(partial.watermark, Some(101), "None landing advances watermark");
+    assert_eq!(
+        partial.watermark,
+        Some(101),
+        "None landing advances watermark"
+    );
     assert_eq!(o.phase, KanbanColumn::CognitiveWork);
 
     // Illegal transition (Planning -> Evaluation) returns Illegal with empty prefix.
