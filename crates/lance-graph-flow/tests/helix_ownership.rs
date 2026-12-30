@@ -31,7 +31,7 @@ use lance_graph_planner::persist_sink::{
 use lance_graph_supervisor::cycle_driver::{
     seal_cycle, CycleError, MailboxFleet, SealRecovery, SealedCycle,
 };
-use lance_graph_thought-git::slots::Eviction;
+use lance_graph_thought_git::slots::Eviction;
 use lance_graph_thought_git::spaces::reads::Checkout;
 use lance_graph_thought_git::spaces::{row_bytes, Placement, RowDelta, TableId, ThoughtTables};
 
@@ -52,7 +52,7 @@ impl MailboxSoaView for Owner {
         0
     }
     fn current_cycle(&self) -> u32 {
-        0
+        self.cycle
     }
     fn phase(&self) -> K {
         self.1
