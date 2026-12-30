@@ -72,8 +72,16 @@ required-features = ["cycle"]
 name = "resident"
 required-features = ["cycle"]
 
+[[test]]
+name = "helix_ownership"
+required-features = ["cycle"]
+
 [[example]]
 name = "replay_cost"
+required-features = ["cycle"]
+
+[[example]]
+name = "flow_seal_path"
 required-features = ["cycle"]
 
 [[example]]

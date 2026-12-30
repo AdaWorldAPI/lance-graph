@@ -75,7 +75,7 @@ are graded separately below.
   `writer.cast` outside tests, `owner_adapter::emit_bootstrap_intent`
   (`crates/lance-graph-planner/src/owner_adapter.rs:100` `writer.cast`), used by
   `cycle_driver`'s cognitive pass over `MailboxFleet` (quarantined), and `restage_held`
-  (`crates/lance-graph-supervisor/src/cycle_driver.rs:407` `restage_held`). `cast_on_behalf`, the
+  (`restage_held` in `crates/lance-graph-supervisor/src/cycle_driver.rs`). `cast_on_behalf`, the
   target path, has no caller outside tests (`mailbox_soa.rs` tests, `ownership_preservation.rs`).
 - VERIFIED-IN-CODE. The duplicate path: dt64-lance `MapLog` (`crates/lance-graph-dt64-lance/src/lib.rs:279`,
   `submit` `:615`, `try_submit` `:621`, `cast(…, payload: Vec<u8>)` `:634`) feeds the cycle writer;

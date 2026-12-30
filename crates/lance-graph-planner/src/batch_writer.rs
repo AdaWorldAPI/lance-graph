@@ -138,10 +138,47 @@ impl<P> BatchWriter<P> {
         self.board.get(usize::try_from(cast.0).ok()?)
     }
 
+    /// Number of recorded casts on the board (equals `self.casts().len()`
+    /// without allocating the id vector).
+    #[must_use]
+    pub fn cast_count(&self) -> usize {
+        self.board.len()
+    }
+
     /// Recorded casts, in ascending `CastId` (cast) order.
     #[must_use]
     pub fn casts(&self) -> Vec<CastId> {
         (0..self.board.len() as u64).map(CastId).collect()
+    }
+
+    /// Drain pending payloads together with each cast's board record
+    /// (`CastId`, `on_behalf` mailbox, intent moves slice) in cast order,
+    /// without an intermediate drained `Vec` or per-cast lookups.
+    ///
+    /// Dropping the returned iterator unread drains all pending payloads,
+    /// exactly like [`drain_pending_payloads`](Self::drain_pending_payloads).
+    pub fn drain_casts(
+        &mut self,
+    ) -> impl ExactSizeIterator<Item = (CastId, MailboxId, &[KanbanMove], P)> + '_ {
+        let Self {
+            board,
+            pending_payloads,
+            ..
+        } = self;
+        let first = board.len() - pending_payloads.len();
+        let records = &board[first..];
+        records
+            .iter()
+            .zip(pending_payloads.drain(..))
+            .enumerate()
+            .map(move |(i, ((owner, moves), payload))| {
+                (
+                    CastId((first + i) as u64),
+                    *owner,
+                    moves.as_slice(),
+                    payload,
+                )
+            })
     }
 
     /// Intent moves recorded for a cast.
