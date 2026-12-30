@@ -449,7 +449,10 @@ pub async fn seal_cycle<S: WalSink>(
             });
         }
     }
-    if transitions.windows(2).any(|w| w[0].stream_position > w[1].stream_position) {
+    if transitions
+        .windows(2)
+        .any(|w| w[0].stream_position > w[1].stream_position)
+    {
         transitions.sort_by_key(|t| t.stream_position);
     }
     // Held until commit success — the price of a byte-identical retry.
