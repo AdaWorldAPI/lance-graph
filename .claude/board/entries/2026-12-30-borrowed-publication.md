@@ -1,6 +1,8 @@
 # E-BORROWED-PUBLICATION: the store borrows a frozen cycle, and a seal of 64K casts needs 16 heap calls instead of 131,075
 
-**Date:** 2026-12-30 · **Status:** MEASURED + TEST-PINNED, reproducible by `cargo run --release -p lance-graph-supervisor --features cycle-driver --example seal_cost`. Tracked on EXO-679 (phase 3). Follows `2026-12-30-one-payload-per-seal.md`, which left two payload copies outside the freeze.
+> **REVERTED 2026-12-30 (operator): correct interfaces stay as they are.** `WalSink::commit_cycle(batch)` was correct and has four implementations outside this repository; this change broke all of them. The code is back to its state before #2580, so the functions, the tests and the example named below are gone from the tree. The numbers stand as measured. They describe the cost of copying full rows. The full row itself is built one step earlier, in `ThoughtTables::land`, where `split-tunnel-sparse-append-resident-fold.md` rule 1 asks for what changed (D-HL-7, queued).
+
+**Date:** 2026-12-30 · **Status:** MEASURED, REVERTED. The probe `seal_cost` is in the history at `f7d633e`. Tracked on EXO-679 (phase 3). Follows `2026-12-30-one-payload-per-seal.md`, which left two payload copies outside the freeze.
 
 **Question.** A seal still copied every payload twice around the store: `seal_cycle` cloned the casts in case the commit failed, and the flow board cloned them to read them after the commit. Both were needed only because `WalSink::commit_cycle` took the batch away. Can the caller keep the one frozen copy?
 

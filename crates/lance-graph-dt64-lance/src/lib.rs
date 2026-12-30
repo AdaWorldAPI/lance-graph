@@ -1037,7 +1037,7 @@ mod tests {
     impl WalSink for AcceptAll {
         async fn commit_cycle(
             &mut self,
-            batch: &lance_graph_planner::persist_sink::DetachedCycleBatch,
+            batch: lance_graph_planner::persist_sink::DetachedCycleBatch,
         ) -> Result<
             lance_graph_planner::persist_sink::CommitOutcome,
             lance_graph_planner::persist_sink::CommitError,

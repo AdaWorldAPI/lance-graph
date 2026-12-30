@@ -370,7 +370,7 @@ mod probe_ignition {
     impl WalSink for MemWal {
         async fn commit_cycle(
             &mut self,
-            batch: &DetachedCycleBatch,
+            batch: DetachedCycleBatch,
         ) -> Result<CommitOutcome, CommitError> {
             let mut sealed = self.sealed.lock().expect("MemWal poisoned");
             let head = sealed.last().map_or(DatasetVersion(0), |s| s.version);
@@ -401,7 +401,7 @@ mod probe_ignition {
                 frame: batch.frame,
                 version,
                 batch_hash,
-                landings: batch.landings.clone(),
+                landings: batch.landings,
             });
             Ok(CommitOutcome::Committed {
                 version,
@@ -1311,7 +1311,7 @@ mod probe_ignition {
         impl WalSink for FlakyWal {
             async fn commit_cycle(
                 &mut self,
-                batch: &DetachedCycleBatch,
+                batch: DetachedCycleBatch,
             ) -> Result<CommitOutcome, CommitError> {
                 if self.fail_next.swap(false, Ordering::SeqCst) {
                     return Err(CommitError::Io(WriteFailed(

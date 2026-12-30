@@ -70,7 +70,7 @@ struct GatedSink {
 impl WalSink for GatedSink {
     async fn commit_cycle(
         &mut self,
-        batch: &DetachedCycleBatch,
+        batch: DetachedCycleBatch,
     ) -> Result<CommitOutcome, CommitError> {
         self.entered.fetch_add(1, Ordering::SeqCst);
         if let Some(gate) = &self.gate {
@@ -87,7 +87,7 @@ impl WalSink for GatedSink {
             cycle: batch.frame.cycle,
             batch_hash: batch.batch_hash,
         };
-        self.batches.push(batch.clone());
+        self.batches.push(batch);
         Ok(out)
     }
 

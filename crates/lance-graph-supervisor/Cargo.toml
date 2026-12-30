@@ -72,7 +72,3 @@ lance-graph-mask-risc = { path = "../lance-graph-mask-risc" }
 lance-graph-quack     = { path = "../lance-graph-quack" }
 lance-graph-r2il      = { path = "../lance-graph-r2il" }
 ndarray = { git = "https://github.com/AdaWorldAPI/ndarray", branch = "master", default-features = false, features = ["std"] }
-
-[[example]]
-name = "seal_cost"
-required-features = ["cycle-driver"]
