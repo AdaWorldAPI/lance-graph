@@ -4,11 +4,13 @@
 
 **Question (Jan's hypothesis).** Do the resident evidence, the admitted methods and the open commitments determine the Kanban phase, so that it need not be stored?
 
-**Counterexample.** Two mailboxes over the same W0, with the same methods and the same evidence. One ran and was pruned, the other never started. Both show no live thought, no picked thought and the same head. The first may never move again, the second has to enter `CognitiveWork`. So "done without a landing" is information of its own. `counterexample_a_pruned_mailbox_looks_like_one_that_never_started`.
+**Counterexample.** Two mailboxes over the same W0, with the same methods and the same evidence. One ran and was pruned, the other never started. Both show no live thought, no picked thought and the same head. The first may never move again, the second has to enter `CognitiveWork`. So "done without a landing" does not follow from W0, methods, evidence and live thoughts. `counterexample_a_pruned_mailbox_looks_like_one_that_never_started`.
 
-**The other side.** A mailbox that enters `Evaluation` and rests on a tie shows the same thoughts as before in `CognitiveWork`. Evidence that arrives later still leads to the commit. `working_and_evaluating_show_the_same_thoughts`. This pair does not prove that the distinction can go: a run without the stored phase has not been tried.
+**One private trace does tell them apart (read from the code, found in review of #2578).** Pruning frees a slot, and `SlotPool::release` counts that slot's generation up. The fresh mailbox still has zero. No live thought together with a used slot means finished, as long as the pool lives. This does not make the phase derivable: the counter is history, not a function of the four inputs, and a mailbox rebuilt from them starts it at zero. It does mean that a resident pool already carries the bit "done" in another form.
 
-**What was compared.** What `ThoughtCycle` and `Board` show per mailbox. The board's running counters differ (cycle number, stream position), and so do the counters inside the caller's test mind; neither says which mailbox is done.
+**The other side.** A mailbox that enters `Evaluation` and rests on a tie shows the same thoughts, with the same predicted rows, as before in `CognitiveWork`. Evidence that arrives later still leads to the commit. `working_and_evaluating_show_the_same_thoughts`. This pair does not prove that the distinction can go: a run without the stored phase has not been tried.
+
+**What was compared.** What `ThoughtCycle` and `Board` show per mailbox: slot, method and predicted row of every live thought, the pick, the head. Not the private state. The board's running counters differ (cycle number, stream position), and so do the counters inside the caller's test mind; neither says which mailbox is done.
 
 **Read from the code, not tested:**
 
