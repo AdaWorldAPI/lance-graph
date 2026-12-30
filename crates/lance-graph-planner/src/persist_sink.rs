@@ -374,7 +374,11 @@ impl DetachedCycleBatch {
     /// governing storage rule forbids.
     #[must_use]
     pub fn freeze(frame: CycleFrame, mut casts: Vec<SweepSlot>) -> Self {
-        order_cycle_stably(&mut casts, |s| s.stream_position);
+        // Already-canonical input needs no sort (and no sort scratch buffer);
+        // the sort itself is unchanged for non-canonical arrival order.
+        if casts.windows(2).any(|w| w[0].stream_position > w[1].stream_position) {
+            order_cycle_stably(&mut casts, |s| s.stream_position);
+        }
         let batch_hash = Self::content_hash(frame, &casts);
         Self {
             frame,
@@ -427,28 +431,41 @@ impl DetachedCycleBatch {
         const OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
         const PRIME: u64 = 0x0000_0100_0000_01b3;
         let mut h = OFFSET;
-        let mut eat = |bytes: &[u8]| {
-            for b in bytes {
-                h ^= u64::from(*b);
+        // Byte-identical stream to the field-by-field FNV-1a sequence: pack one
+        // slot's fixed-width metadata (at most 32 header + 8 length = 40 bytes)
+        // into a stack buffer and fold it plus the payload in two loops.
+        let mut head = [0u8; 40];
+        head[..8].copy_from_slice(&frame.cycle.0.to_le_bytes());
+        head[8..16].copy_from_slice(&frame.base_version.0.to_le_bytes());
+        for &b in &head[..16] {
+            h ^= u64::from(b);
+            h = h.wrapping_mul(PRIME);
+        }
+        for s in canonical {
+            head[..8].copy_from_slice(&s.stream_position.to_le_bytes());
+            head[8..12].copy_from_slice(&s.owner.to_le_bytes());
+            head[12..20].copy_from_slice(&s.row.to_le_bytes());
+            let meta_len: usize = match &s.paired_move {
+                Some(m) => {
+                    head[20..24].copy_from_slice(&[1, m.from as u8, m.to as u8, m.exec as u8]);
+                    head[24..28].copy_from_slice(&m.mailbox.to_le_bytes());
+                    head[28..32].copy_from_slice(&m.witness_chain_position.to_le_bytes());
+                    32
+                }
+                None => {
+                    head[20] = 0;
+                    21
+                }
+            };
+            head[meta_len..meta_len + 8].copy_from_slice(&(s.payload.len() as u64).to_le_bytes());
+            for &b in &head[..meta_len + 8] {
+                h ^= u64::from(b);
                 h = h.wrapping_mul(PRIME);
             }
-        };
-        eat(&frame.cycle.0.to_le_bytes());
-        eat(&frame.base_version.0.to_le_bytes());
-        for s in canonical {
-            eat(&s.stream_position.to_le_bytes());
-            eat(&s.owner.to_le_bytes());
-            eat(&s.row.to_le_bytes());
-            match &s.paired_move {
-                Some(m) => eat(&[1, m.from as u8, m.to as u8, m.exec as u8]),
-                None => eat(&[0]),
+            for &b in &s.payload {
+                h ^= u64::from(b);
+                h = h.wrapping_mul(PRIME);
             }
-            if let Some(m) = &s.paired_move {
-                eat(&m.mailbox.to_le_bytes());
-                eat(&m.witness_chain_position.to_le_bytes());
-            }
-            eat(&(s.payload.len() as u64).to_le_bytes());
-            eat(&s.payload);
         }
         h
     }
@@ -704,16 +721,44 @@ pub fn recover_and_apply<O: MailboxSoaOwner>(
     sealed: &[LandedSlot],
     applied_through: Option<u64>,
 ) -> Result<Recovered, (Recovered, PersistError)> {
-    let mut applied = Vec::new();
-    let mut watermark = applied_through;
     let me = owner.mailbox_id();
     // Canonical replay order from the landings' OWN durable coordinates —
     // never from physical iteration order (§0: the write-side ordering is a
-    // layout courtesy; the coordinates are the contract). Restart-path only,
-    // so the O(M log M) sort never touches the per-cycle write hot path.
+    // layout courtesy; the coordinates are the contract). Restart-path only.
+    // When `sealed` is already canonical for this owner (e.g. partitioned
+    // store scan), iterate it directly without a reference Vec + sort.
+    let mut prev: Option<(CycleId, u64)> = None;
+    let mut already_ordered = true;
+    for ls in sealed.iter().filter(|ls| ls.slot.owner == me) {
+        let key = (ls.cycle, ls.slot.stream_position);
+        if prev.is_some_and(|p| p > key) {
+            already_ordered = false;
+            break;
+        }
+        prev = Some(key);
+    }
+    if already_ordered {
+        return apply_landings_in_order(
+            owner,
+            me,
+            sealed.iter().filter(|ls| ls.slot.owner == me),
+            applied_through,
+        );
+    }
     let mut mine: Vec<&LandedSlot> = sealed.iter().filter(|ls| ls.slot.owner == me).collect();
     mine.sort_by_key(|ls| (ls.cycle, ls.slot.stream_position));
-    for ls in mine {
+    apply_landings_in_order(owner, me, mine.into_iter(), applied_through)
+}
+
+fn apply_landings_in_order<'a, O: MailboxSoaOwner>(
+    owner: &mut O,
+    me: MailboxId,
+    landings: impl Iterator<Item = &'a LandedSlot>,
+    applied_through: Option<u64>,
+) -> Result<Recovered, (Recovered, PersistError)> {
+    let mut applied = Vec::new();
+    let mut watermark = applied_through;
+    for ls in landings {
         if applied_through.is_some_and(|hw| ls.slot.stream_position <= hw) {
             continue;
         }
