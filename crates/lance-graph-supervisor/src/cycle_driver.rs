@@ -2581,8 +2581,8 @@ mod tests {
             "same completed set in both arrival orders"
         );
         // ...and the row-keyed image leg HOLDS (`row_of(owner)` discipline):
-        assert_eq!(
-            b1.image, b2.image,
+        assert!(
+            b1.image().eq(b2.image()),
             "the coalesced image is arrival-independent"
         );
 
@@ -2608,7 +2608,7 @@ mod tests {
         let b1 = freeze_with_arrival_order(&forward);
         let b2 = freeze_with_arrival_order(&reversed);
         assert_eq!(semantic_set(&b1), semantic_set(&b2));
-        assert_eq!(b1.image, b2.image);
+        assert!(b1.image().eq(b2.image()));
         assert_eq!(
             b1.batch_hash, b2.batch_hash,
             "identical completed sets must yield identical publication \

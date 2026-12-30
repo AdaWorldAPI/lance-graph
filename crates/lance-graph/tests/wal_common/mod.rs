@@ -149,7 +149,7 @@ pub async fn m_open(dir: &str) -> lancedb::Table {
 pub fn m_batch(batch: &DetachedCycleBatch) -> RecordBatch {
     let cycle = batch.frame.cycle.0;
     let base = batch.frame.base_version.0;
-    let n = 1 + batch.landings.len() + batch.image.len();
+    let n = 1 + batch.landings.len() + batch.image().len();
     let mut kind = UInt8Builder::with_capacity(n);
     let mut stream = Vec::with_capacity(n);
     let mut owner = UInt32Builder::with_capacity(n);
@@ -170,11 +170,11 @@ pub fn m_batch(batch: &DetachedCycleBatch) -> RecordBatch {
         payload.append_null();
     }
     // image rows (final payload)
-    for (r, p) in &batch.image {
+    for (r, p) in batch.image() {
         kind.append_value(2);
         stream.push(0);
         owner.append_value(0);
-        row.push(*r);
+        row.push(r);
         payload.append_value(p).expect("512-byte payload");
     }
     let nulls_u32 = || Arc::new(UInt32Array::from(vec![None::<u32>; n])) as Arc<dyn Array>;

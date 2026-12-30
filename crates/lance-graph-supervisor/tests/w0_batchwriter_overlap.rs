@@ -300,7 +300,12 @@ fn drive(mode: Mode) -> Run {
         Run {
             ops_while_held: held_snapshot.get(),
             phases_while_held: phases_snapshot.take(),
-            images: exit.sink.batches.iter().map(|b| b.image.clone()).collect(),
+            images: exit
+                .sink
+                .batches
+                .iter()
+                .map(|b| b.image().map(|(r, p)| (r, p.to_vec())).collect())
+                .collect(),
             reference,
             applied,
             final_phases,
@@ -388,8 +393,8 @@ fn finding_the_image_is_the_cast_time_copy_not_the_live_row() {
         c.slots,
     );
     assert_eq!(
-        batch.image[&3],
-        41u64.to_le_bytes().to_vec(),
+        batch.image_of(3),
+        Some(&41u64.to_le_bytes()[..]),
         "cast-time value"
     );
     assert_eq!(o.temporal_at(ROW), 42, "the live row moved on");

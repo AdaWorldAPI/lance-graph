@@ -36,7 +36,8 @@ impl WalSink for MemWal {
             });
         }
         self.head = DatasetVersion(self.head.0 + 1);
-        self.images.push((batch.frame.cycle, batch.image));
+        let image = batch.image().map(|(r, p)| (r, p.to_vec())).collect();
+        self.images.push((batch.frame.cycle, image));
         Ok(CommitOutcome::Committed {
             version: self.head,
             cycle: batch.frame.cycle,
