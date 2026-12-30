@@ -1009,73 +1009,73 @@ fn bench_apply_and_recovery(cfg: &ShouldRun, rt: &tokio::runtime::Runtime) {
 
 fn bench_retry_and_overlap(cfg: &ShouldRun, rt: &tokio::runtime::Runtime) {
     for len in [32usize, 512] {
-        if cfg.yes("retry_io") {
-            let name = format!("retry_io_failed_call_payload_{len}");
-            let name2 = format!("retry_io_resubmit_payload_{len}");
-            if cfg.yes(&name) {
-                let mut fail_t = Vec::new();
-                let mut retry_t = Vec::new();
-                let mut fail_al = Vec::new();
-                let mut retry_al = Vec::new();
-                for _ in 0..cfg.runs {
-                    let mut w = NullWal::new(0);
-                    w.st.lock().unwrap().fail_next = Some(CommitError::Io(WriteFailed(
-                        "injected pre-publish failure".into(),
-                    )));
-                    let casts = make_casts(1, 4_096, 4_096, len, false);
-                    let orig: Vec<(u64, u64, u64, Vec<u8>)> = casts
-                        .iter()
-                        .map(|s| {
-                            (
-                                s.stream_position,
-                                u64::from(s.owner),
-                                s.row,
-                                s.payload.clone(),
-                            )
-                        })
-                        .collect();
-                    let a0 = ALLOCS.load(Ordering::Relaxed);
-                    let t0 = Instant::now();
-                    let frame = CycleFrame::new(CycleId(1), DatasetVersion(0));
-                    let r1 = rt.block_on(seal_cycle(&mut w, frame, casts));
-                    fail_t.push(dur_ns(t0.elapsed()));
-                    fail_al.push(ALLOCS.load(Ordering::Relaxed) - a0);
-                    let f = r1.expect_err("first fails");
-                    assert_eq!(f.recovery(), SealRecovery::Regenerate);
-                    let got: Vec<(u64, u64, u64, &[u8])> = f
-                        .casts
-                        .iter()
-                        .map(|s| {
-                            (
-                                s.stream_position,
-                                u64::from(s.owner),
-                                s.row,
-                                s.payload.as_slice(),
-                            )
-                        })
-                        .collect();
-                    assert_eq!(got.len(), orig.len());
-                    for (g, o) in got.iter().zip(&orig) {
-                        assert_eq!(g.0, o.0);
-                        assert_eq!(g.1, o.1);
-                        assert_eq!(g.2, o.2);
-                        assert_eq!(g.3, o.3.as_slice());
-                    }
-
-                    let a1 = ALLOCS.load(Ordering::Relaxed);
-                    let t1 = Instant::now();
-                    let r2 = rt.block_on(seal_cycle(&mut w, f.frame, f.casts));
-                    retry_t.push(dur_ns(t1.elapsed()));
-                    retry_al.push(ALLOCS.load(Ordering::Relaxed) - a1);
-                    assert!(matches!(
-                        r2.unwrap().outcome,
-                        CommitOutcome::Committed {
-                            version: DatasetVersion(1),
-                            ..
-                        }
-                    ));
-                    assert_eq!(w.st.lock().unwrap().physical_appends, 1);
+        let name = format!("retry_io_failed_call_payload_{len}");
+        let name2 = format!("retry_io_resubmit_payload_{len}");
+        if cfg.yes(&name) || cfg.yes(&name2) {
+            let mut fail_t = Vec::new();
+            let mut retry_t = Vec::new();
+            let mut fail_al = Vec::new();
+            let mut retry_al = Vec::new();
+            for _ in 0..cfg.runs {
+                let mut w = NullWal::new(0);
+                w.st.lock().unwrap().fail_next = Some(CommitError::Io(WriteFailed(
+                    "injected pre-publish failure".into(),
+                )));
+                let casts = make_casts(1, 4_096, 4_096, len, false);
+                let orig: Vec<(u64, u64, u64, Vec<u8>)> = casts
+                    .iter()
+                    .map(|s| {
+                        (
+                            s.stream_position,
+                            u64::from(s.owner),
+                            s.row,
+                            s.payload.clone(),
+                        )
+                    })
+                    .collect();
+                let a0 = ALLOCS.load(Ordering::Relaxed);
+                let t0 = Instant::now();
+                let frame = CycleFrame::new(CycleId(1), DatasetVersion(0));
+                let r1 = rt.block_on(seal_cycle(&mut w, frame, casts));
+                fail_t.push(dur_ns(t0.elapsed()));
+                fail_al.push(ALLOCS.load(Ordering::Relaxed) - a0);
+                let f = r1.expect_err("first fails");
+                assert_eq!(f.recovery(), SealRecovery::Regenerate);
+                let got: Vec<(u64, u64, u64, &[u8])> = f
+                    .casts
+                    .iter()
+                    .map(|s| {
+                        (
+                            s.stream_position,
+                            u64::from(s.owner),
+                            s.row,
+                            s.payload.as_slice(),
+                        )
+                    })
+                    .collect();
+                assert_eq!(got.len(), orig.len());
+                for (g, o) in got.iter().zip(&orig) {
+                    assert_eq!(g.0, o.0);
+                    assert_eq!(g.1, o.1);
+                    assert_eq!(g.2, o.2);
+                    assert_eq!(g.3, o.3.as_slice());
                 }
+
+                let a1 = ALLOCS.load(Ordering::Relaxed);
+                let t1 = Instant::now();
+                let r2 = rt.block_on(seal_cycle(&mut w, f.frame, f.casts));
+                retry_t.push(dur_ns(t1.elapsed()));
+                retry_al.push(ALLOCS.load(Ordering::Relaxed) - a1);
+                assert!(matches!(
+                    r2.unwrap().outcome,
+                    CommitOutcome::Committed {
+                        version: DatasetVersion(1),
+                        ..
+                    }
+                ));
+                assert_eq!(w.st.lock().unwrap().physical_appends, 1);
+            }
+            if cfg.yes(&name) {
                 let s1 = Sampled::simple(fail_t, fail_al);
                 report(
                     "hot_prep",
@@ -1085,61 +1085,61 @@ fn bench_retry_and_overlap(cfg: &ShouldRun, rt: &tokio::runtime::Runtime) {
                     0,
                     "casts_checked_byte_identical_to_submission",
                 );
+            }
+            if cfg.yes(&name2) {
                 let s2 = Sampled::simple(retry_t, retry_al);
                 report("hot_prep", &name2, len, &s2, 0, "one_physical_append_total");
             }
         }
 
-        if cfg.yes("retry_lost_ack") {
-            let name = format!("retry_lost_ack_resubmit_reconciles_payload_{len}");
-            if cfg.yes(&name) {
-                let mut retry_t = Vec::new();
-                let mut retry_al = Vec::new();
-                for _ in 0..cfg.runs {
-                    let mut w = NullWal::retaining(0);
-                    w.st.lock().unwrap().lose_ack_next = true;
-                    let casts: Vec<SweepSlot> = (0..256u64)
-                        .map(|i| slot(1, i, i as u32, i, None, len))
-                        .collect();
-                    let frame = CycleFrame::new(CycleId(1), DatasetVersion(0));
-                    let r1 = rt.block_on(seal_cycle(&mut w, frame, casts));
-                    let f = r1.expect_err("lost ack surfaces as Ambiguous");
-                    assert_eq!(f.recovery(), SealRecovery::ResubmitFrozen);
-                    let mut live_resident = vec![0xCCu8; len];
-                    live_resident.fill(0x99);
+        let name = format!("retry_lost_ack_resubmit_reconciles_payload_{len}");
+        if cfg.yes(&name) {
+            let mut retry_t = Vec::new();
+            let mut retry_al = Vec::new();
+            for _ in 0..cfg.runs {
+                let mut w = NullWal::retaining(0);
+                w.st.lock().unwrap().lose_ack_next = true;
+                let casts: Vec<SweepSlot> = (0..256u64)
+                    .map(|i| slot(1, i, i as u32, i, None, len))
+                    .collect();
+                let frame = CycleFrame::new(CycleId(1), DatasetVersion(0));
+                let r1 = rt.block_on(seal_cycle(&mut w, frame, casts));
+                let f = r1.expect_err("lost ack surfaces as Ambiguous");
+                assert_eq!(f.recovery(), SealRecovery::ResubmitFrozen);
+                let mut live_resident = vec![0xCCu8; len];
+                live_resident.fill(0x99);
 
-                    let a0 = ALLOCS.load(Ordering::Relaxed);
-                    let t0 = Instant::now();
-                    let r2 = rt
-                        .block_on(seal_cycle(&mut w, f.frame, f.casts))
-                        .expect("reconcile succeeds");
-                    retry_t.push(dur_ns(t0.elapsed()));
-                    retry_al.push(ALLOCS.load(Ordering::Relaxed) - a0);
-                    assert!(matches!(
-                        r2.outcome,
-                        CommitOutcome::Reconciled {
-                            current_head: DatasetVersion(1),
-                            ..
-                        }
-                    ));
-                    assert_eq!(r2.publication_version, None);
-                    let st = w.st.lock().unwrap();
-                    assert_eq!(st.physical_appends, 1, "no duplicate physical append");
-                    let stored = &st.retained[0].3;
-                    assert_eq!(stored.len(), 256);
-                    assert_ne!(stored[0].1[0], 0x99, "store kept first capture");
-                    drop(st);
-                }
-                let s = Sampled::simple(retry_t, retry_al);
-                report(
-                    "hot_prep",
-                    &name,
-                    len,
-                    &s,
-                    0,
-                    "appends=1,publication_version=None,resident_changed_between_attempts",
-                );
+                let a0 = ALLOCS.load(Ordering::Relaxed);
+                let t0 = Instant::now();
+                let r2 = rt
+                    .block_on(seal_cycle(&mut w, f.frame, f.casts))
+                    .expect("reconcile succeeds");
+                retry_t.push(dur_ns(t0.elapsed()));
+                retry_al.push(ALLOCS.load(Ordering::Relaxed) - a0);
+                assert!(matches!(
+                    r2.outcome,
+                    CommitOutcome::Reconciled {
+                        current_head: DatasetVersion(1),
+                        ..
+                    }
+                ));
+                assert_eq!(r2.publication_version, None);
+                let st = w.st.lock().unwrap();
+                assert_eq!(st.physical_appends, 1, "no duplicate physical append");
+                let stored = &st.retained[0].3;
+                assert_eq!(stored.len(), 256);
+                assert_ne!(stored[0].1[0], 0x99, "store kept first capture");
+                drop(st);
             }
+            let s = Sampled::simple(retry_t, retry_al);
+            report(
+                "hot_prep",
+                &name,
+                len,
+                &s,
+                0,
+                "appends=1,publication_version=None,resident_changed_between_attempts",
+            );
         }
     }
 
