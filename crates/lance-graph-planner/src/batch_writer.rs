@@ -76,16 +76,16 @@
 //! mint a parallel `KanbanMove`; see the D-MBX-A6 Outcome adapter context in
 //! `crate::strategy::style_strategy`.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
 use lance_graph_contract::collapse_gate::MailboxId;
 use lance_graph_contract::kanban::KanbanMove;
 
 /// Identity of one `cast()` — a write-ahead intent record.
 ///
-/// `next_id` is monotonically increasing, so `CastId`'s derived `Ord` gives
-/// insertion order — this is what lets `board` use `BTreeMap` and iterate
-/// in cast order for free.
+/// Casts are numbered from 0 without a gap and none is ever taken back, so the
+/// id IS the cast's position on the board: its derived `Ord` is cast order, and
+/// reading a cast is reading that position.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CastId(pub u64);
 
@@ -93,17 +93,15 @@ pub struct CastId(pub u64);
 /// `resolve_owner` is the W1c delegation cache (resolve-once, cache-hit
 /// thereafter). Confirmation state does not exist here (module doc).
 pub struct BatchWriter<P> {
-    /// Monotonic id generator for the next cast.
-    next_id: u64,
-    /// Intent moves recorded per cast, keyed by `CastId`, alongside the
-    /// mailbox the cast was recorded on behalf of. `BTreeMap` (not
-    /// `HashMap`) so iteration is in ascending `CastId` order — i.e. cast
-    /// (insertion) order.
-    board: BTreeMap<CastId, (MailboxId, Vec<KanbanMove>)>,
+    /// Per cast, at the position its [`CastId`] names: the mailbox it was
+    /// recorded on behalf of and its intent moves. Only ever appended to.
+    board: Vec<(MailboxId, Vec<KanbanMove>)>,
     /// W1c delegation cache: `on_behalf` mailbox -> resolved owner mailbox.
     delegation_cache: HashMap<MailboxId, MailboxId>,
-    /// Payloads recorded per cast (payload-generic; the writer never inspects `P`).
-    pending_payloads: Vec<(CastId, P)>,
+    /// The payloads of the latest casts, not drained yet (payload-generic; the
+    /// writer never inspects `P`). A drain takes all of them, so they always
+    /// belong to the last `pending_payloads.len()` casts on the board.
+    pending_payloads: Vec<P>,
 }
 
 impl<P> Default for BatchWriter<P> {
@@ -116,8 +114,7 @@ impl<P> BatchWriter<P> {
     /// Construct an empty batch writer.
     pub fn new() -> Self {
         Self {
-            next_id: 0,
-            board: BTreeMap::new(),
+            board: Vec::new(),
             delegation_cache: HashMap::new(),
             pending_payloads: Vec::new(),
         }
@@ -130,23 +127,27 @@ impl<P> BatchWriter<P> {
     /// refused — stacked casts are stacked intent records, each with its
     /// own `CastId`.
     pub fn cast(&mut self, on_behalf: MailboxId, moves: Vec<KanbanMove>, payload: P) -> CastId {
-        let cast = CastId(self.next_id);
-        self.next_id += 1;
-        self.board.insert(cast, (on_behalf, moves));
-        self.pending_payloads.push((cast, payload));
+        let cast = CastId(self.board.len() as u64);
+        self.board.push((on_behalf, moves));
+        self.pending_payloads.push(payload);
         cast
+    }
+
+    /// The record at the position `cast` names.
+    fn record(&self, cast: CastId) -> Option<&(MailboxId, Vec<KanbanMove>)> {
+        self.board.get(usize::try_from(cast.0).ok()?)
     }
 
     /// Recorded casts, in ascending `CastId` (cast) order.
     #[must_use]
     pub fn casts(&self) -> Vec<CastId> {
-        self.board.keys().copied().collect()
+        (0..self.board.len() as u64).map(CastId).collect()
     }
 
     /// Intent moves recorded for a cast.
     #[must_use]
     pub fn intent_moves(&self, cast: CastId) -> Option<&[KanbanMove]> {
-        self.board.get(&cast).map(|(_, moves)| moves.as_slice())
+        self.record(cast).map(|(_, moves)| moves.as_slice())
     }
 
     /// The mailbox a cast was recorded ON BEHALF OF — the delegation-audit
@@ -154,7 +155,7 @@ impl<P> BatchWriter<P> {
     /// verify the pairing here, never on the DTO).
     #[must_use]
     pub fn on_behalf_of(&self, cast: CastId) -> Option<MailboxId> {
-        self.board.get(&cast).map(|(on_behalf, _)| *on_behalf)
+        self.record(cast).map(|(on_behalf, _)| *on_behalf)
     }
 
     /// W1c delegation cache: resolve an owner once, cache; returns `(owner, was_cache_hit)`.
@@ -177,7 +178,8 @@ impl<P> BatchWriter<P> {
     /// only releases the descriptor — it never serializes or copies the
     /// deltas. Without this the staging vector would grow unbounded.
     pub fn drain_pending_payloads(&mut self) -> impl Iterator<Item = (CastId, P)> + '_ {
-        self.pending_payloads.drain(..)
+        let first = (self.board.len() - self.pending_payloads.len()) as u64;
+        (first..).map(CastId).zip(self.pending_payloads.drain(..))
     }
 }
 
@@ -229,5 +231,22 @@ mod tests {
         assert_eq!(w.drain_pending_payloads().count(), 0, "drain clears");
         // Intent records are independent of payload staging and survive.
         assert_eq!(w.casts(), vec![c0, c1]);
+    }
+
+    #[test]
+    fn casts_after_a_drain_keep_counting_and_pair_with_their_own_payload() {
+        let mut w: BatchWriter<u8> = BatchWriter::new();
+        w.cast(7, vec![], 10);
+        w.cast(8, vec![], 20);
+        // A drain that is dropped unread still takes everything.
+        drop(w.drain_pending_payloads());
+        let c2 = w.cast(9, vec![], 30);
+        let c3 = w.cast(7, vec![], 40);
+        assert_eq!((c2, c3), (CastId(2), CastId(3)));
+        let drained: Vec<_> = w.drain_pending_payloads().collect();
+        assert_eq!(drained, vec![(c2, 30), (c3, 40)]);
+        assert_eq!(w.on_behalf_of(c2), Some(9));
+        assert_eq!(w.on_behalf_of(CastId(4)), None, "not cast yet");
+        assert_eq!(w.on_behalf_of(CastId(u64::MAX)), None);
     }
 }
