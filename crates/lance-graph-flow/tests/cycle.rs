@@ -1584,10 +1584,8 @@ mod pearl_decides {
 /// What a mailbox shows besides its phase: how many thoughts are live and
 /// which one a rule picked. W0, the methods and the evidence are the caller's
 /// and are the same in both halves of each pair below.
-fn shown(b: &Loop<'_, '_>) -> (usize, bool, DatasetVersion) {
-    let mind = b.mind(BOX).unwrap();
-    let picked = mind.picked_by_rule().is_some();
-    (mind.thoughts().len(), picked, b.head())
+fn shown(mind: &ThoughtCycle<'_, '_>) -> (usize, bool) {
+    (mind.thoughts().len(), mind.picked_by_rule().is_some())
 }
 
 /// Can the phase be derived from the resident state? Not whether a mailbox is
@@ -1609,10 +1607,11 @@ fn counterexample_a_pruned_mailbox_looks_like_one_that_never_started() {
     let mut fresh = board(&w, &w0, &mut two, evidence());
 
     assert_eq!(
-        shown(&pruned),
-        shown(&fresh),
+        shown(pruned.mind(BOX).unwrap()),
+        shown(fresh.mind(BOX).unwrap()),
         "nothing but the phase differs"
     );
+    assert_eq!(pruned.head(), fresh.head());
     assert_eq!(walk(&mut pruned, 1), [], "done");
     assert_eq!(walk(&mut fresh, 1), [K::CognitiveWork], "has to start");
 }
@@ -1632,9 +1631,9 @@ fn working_and_evaluating_show_the_same_thoughts() {
     assert!(b.set_tie_rule(BOX, keep_open));
 
     assert_eq!(walk(&mut b, 1), [K::CognitiveWork]);
-    let working = shown(&b);
+    let working = shown(b.mind(BOX).unwrap());
     assert_eq!(walk(&mut b, 9), [K::Evaluation], "rests on the tie");
-    assert_eq!(shown(&b), working);
+    assert_eq!(shown(b.mind(BOX).unwrap()), working);
 
     b.thinking_mut(BOX).unwrap().seen = Some(60);
     assert_eq!(walk(&mut b, 9), [K::Commit]);
