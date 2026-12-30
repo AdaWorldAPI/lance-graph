@@ -45,9 +45,9 @@ Toolchain pin: Rust 1.100.1.
 
 ```sh
 # Unit + integration tests and lints
-cargo +1.100.1 test --manifest-path Cargo.toml --locked
-cargo +1.100.1 test --release --manifest-path Cargo.toml --locked
-cargo +1.100.1 clippy --manifest-path Cargo.toml --all-targets --locked -- -D warnings
+cargo +1.100.1 test --manifest-path Cargo.toml
+cargo +1.100.1 test --release --manifest-path Cargo.toml
+cargo +1.100.1 clippy --manifest-path Cargo.toml --all-targets -- -D warnings
 cargo +1.100.1 fmt --manifest-path Cargo.toml -- --check
 
 # Evidence summary, WAV audio and trace CSVs (audio goes outside git source history)
