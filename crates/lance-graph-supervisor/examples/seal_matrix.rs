@@ -9,7 +9,6 @@
 //! `cargo run -p lance-graph-supervisor --features cycle-driver --example seal_matrix -- [--workload NAME] [--runs N]`
 
 use std::alloc::{GlobalAlloc, Layout, System};
-use std::collections::HashMap;
 use std::hint::black_box;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -24,7 +23,8 @@ use lance_graph_planner::persist_sink::{
     SweepSlot, WalSink, WriteFailed,
 };
 use lance_graph_supervisor::cycle_driver::{
-    apply_sealed_transitions, collect_casts, recover_fleet, seal_cycle, SealRecovery, SealedCycle,
+    apply_sealed_transitions, collect_casts, recover_fleet, seal_cycle, MailboxFleet, SealRecovery,
+    SealedCycle,
 };
 use lance_graph_supervisor::cycle_writer::{cycle_writer, SubmitError};
 
@@ -76,9 +76,11 @@ fn rss_bytes() -> u64 {
     std::fs::read_to_string("/proc/self/status")
         .ok()
         .and_then(|s| {
-            s.lines()
-                .find(|l| l.starts_with("VmRSS:"))
-                .and_then(|l| l.split_whitespace().nth(1).and_then(|v| v.parse::<u64>().ok()))
+            s.lines().find(|l| l.starts_with("VmRSS:")).and_then(|l| {
+                l.split_whitespace()
+                    .nth(1)
+                    .and_then(|v| v.parse::<u64>().ok())
+            })
         })
         .unwrap_or(0)
         * 1024
@@ -101,23 +103,48 @@ fn med_u64(v: &[u64]) -> u64 {
     w[w.len() / 2]
 }
 
+fn med_opt(v: &Option<Vec<u64>>) -> String {
+    match v {
+        Some(v) => med_u64(v).to_string(),
+        None => "na".to_string(),
+    }
+}
+
+fn dur_ns(d: Duration) -> u64 {
+    u64::try_from(d.as_nanos()).unwrap_or(u64::MAX)
+}
+
 struct Sampled {
     times: Vec<u64>,
-    allocs: Vec<u64>,
-    reallocs: Vec<u64>,
-    bytes: Vec<u64>,
-    peaks: Vec<u64>,
+    allocs: Option<Vec<u64>>,
+    reallocs: Option<Vec<u64>>,
+    bytes: Option<Vec<u64>>,
+    peaks: Option<Vec<u64>>,
     check: u64,
 }
 
 impl Sampled {
+    /// Timings plus allocation counts measured; the remaining counters were
+    /// not sampled and print as `na` (never as measured zero).
     fn simple(times: Vec<u64>, allocs: Vec<u64>) -> Self {
         Self {
             times,
-            allocs,
-            reallocs: vec![0],
-            bytes: vec![0],
-            peaks: vec![0],
+            allocs: Some(allocs),
+            reallocs: None,
+            bytes: None,
+            peaks: None,
+            check: 0,
+        }
+    }
+
+    /// Only wall time measured (allocation counters print `na`).
+    fn times_only(times: Vec<u64>) -> Self {
+        Self {
+            times,
+            allocs: None,
+            reallocs: None,
+            bytes: None,
+            peaks: None,
             check: 0,
         }
     }
@@ -135,10 +162,10 @@ where
     }
     let mut s = Sampled {
         times: Vec::with_capacity(runs),
-        allocs: Vec::with_capacity(runs),
-        reallocs: Vec::with_capacity(runs),
-        bytes: Vec::with_capacity(runs),
-        peaks: Vec::with_capacity(runs),
+        allocs: Some(Vec::with_capacity(runs)),
+        reallocs: Some(Vec::with_capacity(runs)),
+        bytes: Some(Vec::with_capacity(runs)),
+        peaks: Some(Vec::with_capacity(runs)),
         check: 0,
     };
     for _ in 0..runs {
@@ -151,11 +178,19 @@ where
         PEAK.store(base_live, Ordering::Relaxed);
         let t0 = Instant::now();
         let check = body(&mut input);
-        s.times.push(t0.elapsed().as_nanos() as u64);
-        s.allocs.push(ALLOCS.load(Ordering::Relaxed) - a0);
-        s.reallocs.push(REALLOCS.load(Ordering::Relaxed) - r0);
-        s.bytes.push(BYTES.load(Ordering::Relaxed) - b0);
-        s.peaks.push(PEAK.load(Ordering::Relaxed).saturating_sub(base_live));
+        s.times.push(dur_ns(t0.elapsed()));
+        if let Some(v) = &mut s.allocs {
+            v.push(ALLOCS.load(Ordering::Relaxed) - a0);
+        }
+        if let Some(v) = &mut s.reallocs {
+            v.push(REALLOCS.load(Ordering::Relaxed) - r0);
+        }
+        if let Some(v) = &mut s.bytes {
+            v.push(BYTES.load(Ordering::Relaxed) - b0);
+        }
+        if let Some(v) = &mut s.peaks {
+            v.push(PEAK.load(Ordering::Relaxed).saturating_sub(base_live));
+        }
         s.check = check;
         drop(input);
     }
@@ -165,16 +200,20 @@ where
 fn report(cls: &str, name: &str, len: usize, s: &Sampled, rss_delta: i64, extra: &str) {
     let mut t: Vec<f64> = s.times.iter().map(|&n| n as f64 / 1000.0).collect();
     t.sort_by(f64::total_cmp);
-    let build = if cfg!(debug_assertions) { "debug" } else { "release" };
+    let build = if cfg!(debug_assertions) {
+        "debug"
+    } else {
+        "release"
+    };
     println!(
         "{build}\t{cls}\t{name}\t{len}\t{:.3}\t{:.3}\t{:.3}\t{}\t{}\t{}\t{}\t{rss_delta}\t{extra}",
         quantile(&t, 0.50),
         quantile(&t, 0.95),
         quantile(&t, 0.99),
-        med_u64(&s.allocs),
-        med_u64(&s.reallocs),
-        med_u64(&s.bytes),
-        med_u64(&s.peaks),
+        med_opt(&s.allocs),
+        med_opt(&s.reallocs),
+        med_opt(&s.bytes),
+        med_opt(&s.peaks),
     );
 }
 
@@ -279,10 +318,7 @@ impl WalSink for NullWal {
                     },
                 })
                 .collect();
-            let image: Vec<(u64, Vec<u8>)> = batch
-                .image()
-                .map(|(r, p)| (r, p.to_vec()))
-                .collect();
+            let image: Vec<(u64, Vec<u8>)> = batch.image().map(|(r, p)| (r, p.to_vec())).collect();
             st.retained.push((cycle, hash, meta, image));
         }
         if st.lose_ack_next {
@@ -367,7 +403,14 @@ fn make_casts(
             } else {
                 i as u64
             };
-            slot(cycle, sp, (row % 65_536) as u32, row as u64, None, payload_len)
+            slot(
+                cycle,
+                sp,
+                (row % 65_536) as u32,
+                row as u64,
+                None,
+                payload_len,
+            )
         })
         .collect()
 }
@@ -380,7 +423,11 @@ fn sink_check(
         Ok(sealed) => {
             let v = match sealed.outcome {
                 CommitOutcome::NoChange { head } => head.0 + 7,
-                CommitOutcome::Committed { version, batch_hash, .. } => version.0 ^ batch_hash,
+                CommitOutcome::Committed {
+                    version,
+                    batch_hash,
+                    ..
+                } => version.0 ^ batch_hash,
                 CommitOutcome::Reconciled {
                     current_head,
                     batch_hash,
@@ -406,7 +453,11 @@ struct FakeOwner {
 
 impl FakeOwner {
     fn at(id: u32, phase: KanbanColumn) -> Self {
-        Self { id, phase, cycle: 0 }
+        Self {
+            id,
+            phase,
+            cycle: 0,
+        }
     }
 }
 
@@ -455,6 +506,20 @@ impl MailboxSoaOwner for FakeOwner {
     }
 }
 
+struct VecFleet(Vec<FakeOwner>);
+
+impl MailboxFleet for VecFleet {
+    type Owner = FakeOwner;
+
+    fn owner(&self, id: u32) -> Option<&FakeOwner> {
+        self.0.get(id as usize).filter(|o| o.id == id)
+    }
+
+    fn owner_mut(&mut self, id: u32) -> Option<&mut FakeOwner> {
+        self.0.get_mut(id as usize).filter(|o| o.id == id)
+    }
+}
+
 fn phase_at(step: usize) -> KanbanColumn {
     match step % 4 {
         0 => KanbanColumn::Planning,
@@ -471,7 +536,9 @@ struct ShouldRun {
 
 impl ShouldRun {
     fn yes(&self, name: &str) -> bool {
-        self.filter.as_ref().is_none_or(|f| name.contains(f.as_str()))
+        self.filter
+            .as_ref()
+            .is_none_or(|f| name.contains(f.as_str()))
     }
 }
 
@@ -516,14 +583,7 @@ fn bench_seals(cfg: &ShouldRun, rt: &tokio::runtime::Runtime) {
                 "setup_untimed_payload_bytes={};seal_only_NullWal_reads_first_byte",
                 n * len
             );
-            report(
-                "hot_prep",
-                name,
-                len,
-                &s,
-                rss_bytes() as i64 - rss0,
-                &extra,
-            );
+            report("hot_prep", name, len, &s, rss_bytes() as i64 - rss0, &extra);
         }
 
         if cfg.yes("seal_65536_same_payload_as_base") {
@@ -640,12 +700,11 @@ fn bench_seals(cfg: &ShouldRun, rt: &tokio::runtime::Runtime) {
             );
         }
 
-        if cfg.yes("stage_65536") {
-            let plen = len;
+        if cfg.yes("stage_retry_clone_65536") {
             let s_clone = measure(
                 cfg.runs.min(15),
                 2,
-                || make_casts(1, 65_536, 65_536, plen, false),
+                || make_casts(1, 65_536, 65_536, len, false),
                 |c| {
                     let cloned = c.clone();
                     let chk = cloned
@@ -659,16 +718,18 @@ fn bench_seals(cfg: &ShouldRun, rt: &tokio::runtime::Runtime) {
             report(
                 "stage_reported",
                 "stage_retry_clone_65536",
-                plen,
+                len,
                 &s_clone,
                 0,
                 "measured_Vec_SweepSlot_clone_alone",
             );
+        }
 
+        if cfg.yes("stage_freeze_65536_ordered") {
             let s_freeze = measure(
                 cfg.runs.min(15),
                 2,
-                || make_casts(1, 65_536, 65_536, plen, false),
+                || make_casts(1, 65_536, 65_536, len, false),
                 |c| {
                     let frame = CycleFrame::new(CycleId(1), DatasetVersion(0));
                     let b = DetachedCycleBatch::freeze(frame, std::mem::take(c));
@@ -678,23 +739,25 @@ fn bench_seals(cfg: &ShouldRun, rt: &tokio::runtime::Runtime) {
             report(
                 "stage_reported",
                 "stage_freeze_65536_ordered",
-                plen,
+                len,
                 &s_freeze,
                 0,
                 "freeze_alone_ordered_input",
             );
+        }
 
+        if cfg.yes("stage_image_read_65536") {
             let s_image = measure(
                 cfg.runs.min(15),
                 2,
                 || {
                     DetachedCycleBatch::freeze(
                         CycleFrame::new(CycleId(1), DatasetVersion(0)),
-                        make_casts(1, 65_536, 65_536, plen, false),
+                        make_casts(1, 65_536, 65_536, len, false),
                     )
                 },
                 |b| {
-                    let mut col = Vec::with_capacity(65_536 * plen.min(512));
+                    let mut col = Vec::with_capacity(65_536 * len);
                     for (r, p) in b.image() {
                         col.push(r as u8);
                         col.extend_from_slice(p);
@@ -709,16 +772,23 @@ fn bench_seals(cfg: &ShouldRun, rt: &tokio::runtime::Runtime) {
             report(
                 "stage_reported",
                 "stage_image_read_65536",
-                plen,
+                len,
                 &s_image,
                 0,
                 "image_iterator_plus_copy_into_flat_column_and_consumer_fold",
             );
+        }
 
+        if cfg.yes("flow_sequence_rows_clone_plus_seal_65536") {
             let s_flow = measure(
                 cfg.runs.min(15),
                 2,
-                || (NullWal::new(0), Some(make_casts(1, 65_536, 65_536, plen, false))),
+                || {
+                    (
+                        NullWal::new(0),
+                        Some(make_casts(1, 65_536, 65_536, len, false)),
+                    )
+                },
                 |pair| {
                     let casts = pair.1.take().unwrap();
                     let rows: Vec<_> = casts
@@ -738,10 +808,10 @@ fn bench_seals(cfg: &ShouldRun, rt: &tokio::runtime::Runtime) {
             report(
                 "hot_prep",
                 "flow_sequence_rows_clone_plus_seal_65536",
-                plen,
+                len,
                 &s_flow,
                 0,
-                "Board_step_lines_799_801_sequence_on_NullWal_after_collect",
+                "Board_step_pre_seal_rows_clone_sequence_on_NullWal_after_collect",
             );
         }
 
@@ -793,10 +863,9 @@ fn bench_apply_and_recovery(cfg: &ShouldRun, rt: &tokio::runtime::Runtime) {
             cfg.runs,
             1,
             || {
-                let mut fleet: HashMap<u32, FakeOwner> = HashMap::with_capacity(65_536);
-                for id in 0..65_536u32 {
-                    fleet.insert(id, FakeOwner::at(id, KanbanColumn::Planning));
-                }
+                let fleet: Vec<FakeOwner> = (0..65_536u32)
+                    .map(|id| FakeOwner::at(id, KanbanColumn::Planning))
+                    .collect();
                 let transitions = (0..k)
                     .map(|i| {
                         let owner = ((i * 16) % 65_536) as u32;
@@ -814,7 +883,7 @@ fn bench_apply_and_recovery(cfg: &ShouldRun, rt: &tokio::runtime::Runtime) {
                     })
                     .collect();
                 (
-                    fleet,
+                    VecFleet(fleet),
                     SealedCycle {
                         outcome: CommitOutcome::Committed {
                             version: DatasetVersion(1),
@@ -826,21 +895,26 @@ fn bench_apply_and_recovery(cfg: &ShouldRun, rt: &tokio::runtime::Runtime) {
                         transitions,
                         next_position_base: 100,
                     },
-                    HashMap::new(),
                 )
             },
             |s| {
-                let mut wm = std::mem::take(&mut s.2);
+                let mut wm = Default::default();
                 let out = apply_sealed_transitions(&mut s.0, &s.1, &mut wm);
-                s.2 = wm;
                 let ap = out.unwrap();
                 ap.applied.len() as u64
             },
         );
-        report("hot_prep", &name, 0, &s, 0, "setup_fleet_untimed");
+        report(
+            "hot_prep",
+            &name,
+            0,
+            &s,
+            0,
+            "setup_fleet_untimed,fresh_watermark_map_per_sample",
+        );
     }
 
-    if cfg.yes("recovery_16x256") {
+    if cfg.yes("recovery_full_16x256") || cfg.yes("recovery_bounded_last4_of_16x256") {
         let mut w = NullWal::retaining(0);
         let mut base = 0u64;
         for c in 1..=16u64 {
@@ -849,14 +923,7 @@ fn bench_apply_and_recovery(cfg: &ShouldRun, rt: &tokio::runtime::Runtime) {
                 let from = phase_at((c - 1) as usize);
                 let to = phase_at(c as usize);
                 let sp = (c - 1) * 256 + u64::from(id);
-                casts.push(slot(
-                    c,
-                    sp,
-                    id,
-                    u64::from(id),
-                    Some((from, to)),
-                    512,
-                ));
+                casts.push(slot(c, sp, id, u64::from(id), Some((from, to)), 512));
             }
             let frame = CycleFrame::new(CycleId(c), DatasetVersion(base));
             let out = rt
@@ -885,28 +952,34 @@ fn bench_apply_and_recovery(cfg: &ShouldRun, rt: &tokio::runtime::Runtime) {
             let mut runs_ts = Vec::new();
             let mut runs_al = Vec::new();
             for _ in 0..cfg.runs.min(15) {
-                let mut fleet: HashMap<u32, FakeOwner> = ids
-                    .iter()
-                    .map(|&id| (id, FakeOwner::at(id, start_phase)))
-                    .collect();
-                let mut wm: HashMap<u32, Option<u64>> = if let Some(wm0) = start_wm {
-                    ids.iter().map(|&id| (id, Some(wm0))).collect()
-                } else {
-                    HashMap::new()
-                };
+                let mut fleet = VecFleet(
+                    ids.iter()
+                        .map(|&id| FakeOwner::at(id, start_phase))
+                        .collect(),
+                );
+                let mut wm = Default::default();
+                if let Some(wm0) = start_wm {
+                    for &id in &ids {
+                        wm.insert(id, Some(wm0));
+                    }
+                }
                 let a0 = ALLOCS.load(Ordering::Relaxed);
                 let b0 = BYTES.load(Ordering::Relaxed);
                 let t0 = Instant::now();
                 let rec = rt
                     .block_on(recover_fleet(&w, &mut fleet, &ids, &mut wm, after))
                     .unwrap();
-                runs_ts.push(t0.elapsed().as_nanos());
+                runs_ts.push(dur_ns(t0.elapsed()));
                 runs_al.push((
                     ALLOCS.load(Ordering::Relaxed) - a0,
                     BYTES.load(Ordering::Relaxed) - b0,
                 ));
                 let expect_moves = if after.is_none() { 16 } else { 4 };
-                assert_eq!(rec.total_applied, 256 * expect_moves, "recovery applies tail");
+                assert_eq!(
+                    rec.total_applied,
+                    256 * expect_moves,
+                    "recovery applies tail"
+                );
                 if after.is_some() {
                     assert_eq!(
                         w.st.lock().unwrap().last_scan_after,
@@ -921,7 +994,7 @@ fn bench_apply_and_recovery(cfg: &ShouldRun, rt: &tokio::runtime::Runtime) {
             }
             let al: Vec<u64> = runs_al.iter().map(|x| x.0).collect();
             let mut sampled = Sampled::simple(runs_ts, al);
-            sampled.bytes = runs_al.iter().map(|x| x.1).collect();
+            sampled.bytes = Some(runs_al.iter().map(|x| x.1).collect());
             report(
                 "cold_recovery_reported_not_gate",
                 name,
@@ -952,13 +1025,20 @@ fn bench_retry_and_overlap(cfg: &ShouldRun, rt: &tokio::runtime::Runtime) {
                     let casts = make_casts(1, 4_096, 4_096, len, false);
                     let orig: Vec<(u64, u64, u64, Vec<u8>)> = casts
                         .iter()
-                        .map(|s| (s.stream_position, u64::from(s.owner), s.row, s.payload.clone()))
+                        .map(|s| {
+                            (
+                                s.stream_position,
+                                u64::from(s.owner),
+                                s.row,
+                                s.payload.clone(),
+                            )
+                        })
                         .collect();
                     let a0 = ALLOCS.load(Ordering::Relaxed);
                     let t0 = Instant::now();
                     let frame = CycleFrame::new(CycleId(1), DatasetVersion(0));
                     let r1 = rt.block_on(seal_cycle(&mut w, frame, casts));
-                    fail_t.push(t0.elapsed().as_nanos());
+                    fail_t.push(dur_ns(t0.elapsed()));
                     fail_al.push(ALLOCS.load(Ordering::Relaxed) - a0);
                     let f = r1.expect_err("first fails");
                     assert_eq!(f.recovery(), SealRecovery::Regenerate);
@@ -985,7 +1065,7 @@ fn bench_retry_and_overlap(cfg: &ShouldRun, rt: &tokio::runtime::Runtime) {
                     let a1 = ALLOCS.load(Ordering::Relaxed);
                     let t1 = Instant::now();
                     let r2 = rt.block_on(seal_cycle(&mut w, f.frame, f.casts));
-                    retry_t.push(t1.elapsed().as_nanos());
+                    retry_t.push(dur_ns(t1.elapsed()));
                     retry_al.push(ALLOCS.load(Ordering::Relaxed) - a1);
                     assert!(matches!(
                         r2.unwrap().outcome,
@@ -1006,14 +1086,7 @@ fn bench_retry_and_overlap(cfg: &ShouldRun, rt: &tokio::runtime::Runtime) {
                     "casts_checked_byte_identical_to_submission",
                 );
                 let s2 = Sampled::simple(retry_t, retry_al);
-                report(
-                    "hot_prep",
-                    &name2,
-                    len,
-                    &s2,
-                    0,
-                    "one_physical_append_total",
-                );
+                report("hot_prep", &name2, len, &s2, 0, "one_physical_append_total");
             }
         }
 
@@ -1040,7 +1113,7 @@ fn bench_retry_and_overlap(cfg: &ShouldRun, rt: &tokio::runtime::Runtime) {
                     let r2 = rt
                         .block_on(seal_cycle(&mut w, f.frame, f.casts))
                         .expect("reconcile succeeds");
-                    retry_t.push(t0.elapsed().as_nanos());
+                    retry_t.push(dur_ns(t0.elapsed()));
                     retry_al.push(ALLOCS.load(Ordering::Relaxed) - a0);
                     assert!(matches!(
                         r2.outcome,
@@ -1070,7 +1143,9 @@ fn bench_retry_and_overlap(cfg: &ShouldRun, rt: &tokio::runtime::Runtime) {
         }
     }
 
-    if cfg.yes("delayed_persistence_overlap") {
+    if cfg.yes("delayed_persistence_overlap")
+        || cfg.yes("delayed_persistence_wait_durable_negative_control")
+    {
         for control in [false, true] {
             let name = if control {
                 "delayed_persistence_wait_durable_negative_control"
@@ -1103,7 +1178,7 @@ fn bench_retry_and_overlap(cfg: &ShouldRun, rt: &tokio::runtime::Runtime) {
                         let t_c = Instant::now();
                         let res = tokio::time::timeout(window, t1.sealed()).await;
                         assert!(res.is_err(), "c1 still held for whole window");
-                        subs.push(t_c.elapsed().as_nanos());
+                        subs.push(dur_ns(t_c.elapsed()));
                         work_items = 0;
                         gate.add_permits(16);
                     } else {
@@ -1125,9 +1200,11 @@ fn bench_retry_and_overlap(cfg: &ShouldRun, rt: &tokio::runtime::Runtime) {
                         for k in 0..8u64 {
                             let cyc_id = CycleId(2 + k);
                             let t0 = Instant::now();
-                            match handle.try_submit(cyc_id, make_casts(cyc_id.0, 64, 64, 512, false)) {
+                            match handle
+                                .try_submit(cyc_id, make_casts(cyc_id.0, 64, 64, 512, false))
+                            {
                                 Ok(t) => {
-                                    subs.push(t0.elapsed().as_nanos());
+                                    subs.push(dur_ns(t0.elapsed()));
                                     tickets.push(t);
                                 }
                                 Err(SubmitError::Full { casts, .. }) => {
@@ -1137,7 +1214,10 @@ fn bench_retry_and_overlap(cfg: &ShouldRun, rt: &tokio::runtime::Runtime) {
                                 Err(e) => panic!("unexpected submit error {e:?}"),
                             }
                         }
-                        assert!(handle.durable().through.is_none(), "no durable mark while held");
+                        assert!(
+                            handle.durable().through.is_none(),
+                            "no durable mark while held"
+                        );
                         assert!(
                             tickets.iter_mut().all(|t| t.try_sealed().is_none()),
                             "no ticket resolves while gate held"
@@ -1156,8 +1236,8 @@ fn bench_retry_and_overlap(cfg: &ShouldRun, rt: &tokio::runtime::Runtime) {
                 submit_us.extend(subs);
                 full_rejections += rej;
             }
-            if !control {
-                let s = Sampled::simple(submit_us, vec![0]);
+            if !control && cfg.yes("delayed_persistence_overlap") {
+                let s = Sampled::times_only(submit_us);
                 report(
                     "overlap_reported_not_gate",
                     name,
@@ -1170,11 +1250,17 @@ fn bench_retry_and_overlap(cfg: &ShouldRun, rt: &tokio::runtime::Runtime) {
                         full_rejections
                     ),
                 );
-                assert!(med_u64(&fg_work_items) > 100, "resident work progresses while held");
-            } else {
+                assert!(
+                    med_u64(&fg_work_items) > 100,
+                    "resident work progresses while held"
+                );
+            } else if control && cfg.yes("delayed_persistence_wait_durable_negative_control") {
                 let items = *fg_work_items.iter().max().unwrap();
-                assert_eq!(items, 0, "barrier arm completes zero items during held commit");
-                let s = Sampled::simple(vec![20_000_000u64; 5], vec![0]);
+                assert_eq!(
+                    items, 0,
+                    "barrier arm completes zero items during held commit"
+                );
+                let s = Sampled::times_only(vec![20_000_000u64; 5]);
                 report(
                     "overlap_negative_control",
                     name,
@@ -1189,7 +1275,7 @@ fn bench_retry_and_overlap(cfg: &ShouldRun, rt: &tokio::runtime::Runtime) {
         }
     }
 
-    if cfg.yes("concurrent_producers_8x8192") {
+    if cfg.yes("concurrent_8x8192_parallel_produce") || cfg.yes("concurrent_8x8192_seal_merged") {
         let mut t_prod = Vec::new();
         let mut t_seal = Vec::new();
         let mut prod_hash = 0u64;
@@ -1218,14 +1304,16 @@ fn bench_retry_and_overlap(cfg: &ShouldRun, rt: &tokio::runtime::Runtime) {
                     })
                 })
                 .collect();
-            let mut merged: Vec<SweepSlot> =
-                handles.into_iter().flat_map(|h| h.join().unwrap()).collect();
-            t_prod.push(t0.elapsed().as_nanos());
+            let mut merged: Vec<SweepSlot> = handles
+                .into_iter()
+                .flat_map(|h| h.join().unwrap())
+                .collect();
+            t_prod.push(dur_ns(t0.elapsed()));
             let mut w = NullWal::new(0);
             let t1 = Instant::now();
             let frame = CycleFrame::new(CycleId(1), DatasetVersion(0));
             let r = rt.block_on(seal_cycle(&mut w, frame, std::mem::take(&mut merged)));
-            t_seal.push(t1.elapsed().as_nanos());
+            t_seal.push(dur_ns(t1.elapsed()));
             assert!(r.is_ok());
             prod_hash = match r.unwrap().outcome {
                 CommitOutcome::Committed { batch_hash, .. } => batch_hash,
@@ -1249,22 +1337,26 @@ fn bench_retry_and_overlap(cfg: &ShouldRun, rt: &tokio::runtime::Runtime) {
             }
             _ => panic!("expected reference commit"),
         }
-        report(
-            "concurrent_reported_not_gate",
-            "concurrent_8x8192_parallel_produce",
-            512,
-            &Sampled::simple(t_prod, vec![0]),
-            0,
-            "8 OS threads; includes thread spawn+join; merge deferred to seal sort",
-        );
-        report(
-            "concurrent_reported_not_gate",
-            "concurrent_8x8192_seal_merged",
-            512,
-            &Sampled::simple(t_seal, vec![0]),
-            0,
-            "scrambled vector arrival order sorted inside seal",
-        );
+        if cfg.yes("concurrent_8x8192_parallel_produce") {
+            report(
+                "concurrent_reported_not_gate",
+                "concurrent_8x8192_parallel_produce",
+                512,
+                &Sampled::times_only(t_prod),
+                0,
+                "8 OS threads; includes thread spawn+join; merge deferred to seal sort; allocs=na",
+            );
+        }
+        if cfg.yes("concurrent_8x8192_seal_merged") {
+            report(
+                "concurrent_reported_not_gate",
+                "concurrent_8x8192_seal_merged",
+                512,
+                &Sampled::times_only(t_seal),
+                0,
+                "scrambled vector arrival order sorted inside seal; allocs=na",
+            );
+        }
     }
 
     if cfg.yes("cross_cycle_batchwriter_staging") {
@@ -1279,11 +1371,14 @@ fn bench_retry_and_overlap(cfg: &ShouldRun, rt: &tokio::runtime::Runtime) {
             assert_eq!(out.slots.len(), 64);
             drop(out);
         }
-        let dt = t0.elapsed().as_nanos() / 50;
+        let dt = dur_ns(t0.elapsed()) / 50;
         let board_records = bw.casts().len();
         let retained_live_delta = LIVE.load(Ordering::Relaxed).saturating_sub(live0);
-        assert_eq!(board_records, 3_200, "intent board retains one record per cast");
-        let s = Sampled::simple(vec![dt; 5], vec![0]);
+        assert_eq!(
+            board_records, 3_200,
+            "intent board retains one record per cast"
+        );
+        let s = Sampled::times_only(vec![dt; 5]);
         report(
             "staging_finding",
             "cross_cycle_batchwriter_staging_50x64",
@@ -1291,7 +1386,7 @@ fn bench_retry_and_overlap(cfg: &ShouldRun, rt: &tokio::runtime::Runtime) {
             &s,
             0,
             &format!(
-                "board_records_retained={board_records},pending_payloads_drained={board_records},retained_heap_bytes_by_writer={retained_live_delta} (times mean collect_casts us per cycle)"
+                "board_records_retained={board_records},pending_payloads_drained={board_records},retained_heap_bytes_by_writer={retained_live_delta} (times mean collect_casts us per cycle, allocs=na)"
             ),
         );
     }
