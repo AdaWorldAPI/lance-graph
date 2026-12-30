@@ -326,8 +326,9 @@ fn stand_refusal(e: StandRefusal, tile: TileId) -> CubeRefusal {
             CubeRefusal::Domain(MapRefusal::TooMany)
         }
         StandRefusal::Shrinks { .. } => CubeRefusal::Renumbered(tile),
-        StandRefusal::NoSuchTile(t) => CubeRefusal::Map(MapRead::NoSuchTile(t)),
-        StandRefusal::NotStanding => CubeRefusal::Map(MapRead::NoSuchTile(tile)),
+        StandRefusal::NoSuchTile(_) | StandRefusal::NotStanding => {
+            CubeRefusal::Map(MapRead::NoSuchTile(tile))
+        }
     }
 }
 
@@ -2390,13 +2391,13 @@ impl Cube {
         ops: &[(RelId, EdgeOp, u32, u32)],
     ) -> Result<StagedEdges, CubeRefusal> {
         self.check_frame(table)?;
-        // Asked apart from the tiles: a cube may have none.
-        table.tile_to(0, stop).map_err(|e| stand_refusal(e, 0))?;
         let views = self
             .tiles
             .iter()
             .map(|&t| table.tile_to(t, stop).map_err(|e| stand_refusal(e, t)))
             .collect::<Result<Vec<_>, _>>()?;
+        // Asked apart from the tiles: a cube may have none.
+        table.tile_to(0, stop).map_err(|e| stand_refusal(e, 0))?;
         self.stage_under(&views, Some(Grown::Stop(stop)), ops)
     }
 
