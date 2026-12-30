@@ -567,15 +567,17 @@ impl<'a> ThoughtTables<'a> {
     /// [`Refusal::Unplaced`] or [`Refusal::Unallocated`].
     pub fn read(&self, thought: ThoughtId, addr: AlphaAddr) -> Result<[u8; 512], Refusal> {
         let p = self.placed(thought).ok_or(Refusal::Unplaced)?;
-        let ord = self.ordinal(addr)?;
+        Ok(self.read_at(p, self.ordinal(addr)?))
+    }
+
+    /// [`read`](Self::read) for a caller that already stands on the row.
+    fn read_at(&self, p: Placement, ord: u32) -> [u8; 512] {
         let base = self.base_row(ord);
         let t = &self.tables[p.table().0 as usize];
-        Ok(
-            match t.deltas.get(ord).and_then(|d| d.restrict(Self::allowed(p))) {
-                None => base,
-                Some(d) => d.apply(&base),
-            },
-        )
+        match t.deltas.get(ord).and_then(|d| d.restrict(Self::allowed(p))) {
+            None => base,
+            Some(d) => d.apply(&base),
+        }
     }
 
     /// The row as `thought` sees it, read in place: the borrowed base row and
@@ -735,10 +737,11 @@ impl<'a> ThoughtTables<'a> {
             .map(|(o, _)| o);
         let mut casts = Vec::new();
         for ord in ords {
-            let addr = self.alloc.base()[ord as usize].key;
             // A delta exists only where the thought differs from W0 (`write`
             // drops one that returns to the base), so every row here lands.
-            let row = self.read(thought, addr)?;
+            // Its ordinal is its place in W0: asking for it by key again would
+            // only find the same ordinal.
+            let row = self.read_at(p, ord);
             casts.push(SweepSlot {
                 cycle,
                 stream_position: first_position + casts.len() as u64,
