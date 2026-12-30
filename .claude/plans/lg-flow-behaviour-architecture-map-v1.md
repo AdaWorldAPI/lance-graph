@@ -63,8 +63,8 @@ are graded separately below.
   Vec<KanbanMove>, payload: P)` calls `writer.cast(self.mailbox_id(), moves, payload)`
   (`crates/cognitive-shader-driver/src/mailbox_soa.rs:804-811` `cast_on_behalf`, feature `with-planner`).
 - VERIFIED-IN-CODE. `BatchWriter<P>` holds `board: BTreeMap<CastId, (MailboxId, Vec<KanbanMove>)>`,
-  a delegation cache and `pending_payloads: Vec<(CastId, P)>`; it never inspects `P`
-  (`crates/lance-graph-planner/src/batch_writer.rs:95-138`).
+  a delegation cache and `pending_payloads: Vec<P>`; it never inspects `P`
+  (`crates/lance-graph-planner/src/batch_writer.rs`).
 - CURRENT-CONTRACT (module doc, not a type). "`P` is a DESCRIPTOR — (mailbox, dirty row-range,
   cycle) — never owned delta bytes … the sink reads them through `NodeRowPacket::as_le_bytes` at
   flush time" (`batch_writer.rs:30-39`). The type is generic; nothing in code constrains `P` to
