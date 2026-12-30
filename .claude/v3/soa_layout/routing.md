@@ -71,8 +71,8 @@ Routing rules:
 - A missing/late update never gates a thinking cycle (standing async plan);
   updates only reprioritize (StepMask).
 - The cast names the owner and nothing else decides it: the batch writer keeps
-  no table of owners (its delegation cache never had a caller and is removed,
-  EXO-678). A move that names another mailbox than its cast is refused by
+  no table of owners (`resolve_owner` remembers a caller's own answer; no cast
+  reads it). A move that names another mailbox than its cast is refused by
   `persist_cycle`. Dynamic delegation, if it is ever needed, belongs in the
   authority or binding layer.
 

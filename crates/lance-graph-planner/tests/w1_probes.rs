@@ -1,13 +1,13 @@
-//! D-V3-W1e probe-first: probes for the W1b ahead-firing batch writer,
-//! pinned against
+//! D-V3-W1e probe-first: probes for the W1b ahead-firing batch writer +
+//! W1c delegation cache, pinned against
 //! `lance_graph_planner::batch_writer::BatchWriter`.
 //!
 //! There is no confirmation bookkeeping in the writer (operator ruling
 //! 2026-07-17, E-ACK-ELIMINATED-1): durability evidence is the written
 //! row's own `LanceVersion` in Lance, read through `temporal.rs`; replay
 //! is a temporal READ comparing recorded intents against what Lance holds.
-//! These probes therefore pin intent recording. Probe 3 pinned the W1c
-//! delegation cache and went with it (EXO-678).
+//! These probes therefore pin exactly two things: intent recording and
+//! delegation caching.
 //!
 //! Uses the REAL shipped kanban contract types
 //! (`lance_graph_contract::kanban::{KanbanColumn, KanbanMove, ExecTarget}`,
@@ -72,6 +72,41 @@ fn probe_kill_after_cast_replay() {
         .expect("cast must still have replayable intent moves");
     assert!(!replayed.is_empty());
     assert_eq!(replayed, moves.as_slice());
+}
+
+/// Probe 3 (W1c): resolve_owner() calls the resolver on the first lookup for
+/// a mailbox (cache miss) and skips it on the second lookup for the same
+/// mailbox (cache hit), returning the same owner both times.
+#[test]
+fn probe_delegation_miss_then_hit() {
+    let mut writer: BatchWriter<()> = BatchWriter::new();
+
+    let on_behalf: u32 = 3;
+    let mut resolver_calls = 0u32;
+
+    let (owner_first, was_hit_first) = writer.resolve_owner(on_behalf, |mailbox| {
+        resolver_calls += 1;
+        mailbox + 1000 // arbitrary deterministic "resolved owner" transform
+    });
+    assert!(
+        !was_hit_first,
+        "first resolve for a mailbox must be a cache miss"
+    );
+    assert_eq!(resolver_calls, 1);
+
+    let (owner_second, was_hit_second) = writer.resolve_owner(on_behalf, |mailbox| {
+        resolver_calls += 1;
+        mailbox + 1000
+    });
+    assert!(
+        was_hit_second,
+        "second resolve for the same mailbox must be a cache hit"
+    );
+    assert_eq!(
+        resolver_calls, 1,
+        "resolver must not be called again on cache hit"
+    );
+    assert_eq!(owner_first, owner_second);
 }
 
 /// Probe 4 (operator ruling "melden macht frei", plan Addendum-7):

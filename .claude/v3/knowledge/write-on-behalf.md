@@ -37,9 +37,10 @@ cast(on_behalf = envelope.mailbox_owner(), payload = BusDto { .. })
   next cycle's template) only works if lanes are owner-keyed.
 - **Up (consumer clarity):** a consumer never needs to know SoA internals;
   it needs one MailboxId and the contract composers. Delegation questions
-  (may THIS caster write into THAT lane?) are the batch writer's delegation
-  cache, resolved at cast time — never the consumer's problem and never a
-  RBAC re-implementation in the consumer.
+  (may THIS caster write into THAT lane?) are not
+  answered at cast time: the cast names the mailbox, and `persist_cycle` refuses
+  a move that names another one. They are never a RBAC re-implementation in the
+  consumer.
 
 ## Consumer preflight (5 questions, 60 seconds)
 

@@ -32,8 +32,8 @@ sense. The unit of cognition ownership is the **Mailbox**:
   would ride Tokio at 10⁴–10⁷× the `&mut` owner surface — hence the
   workspace hardly ever messages (E-ACK-VIOLATION-REGRADE-1).
 - The **batch writer fires an AHEAD kanban update on write CAST** — it does
-  not wait for the write to land. Ownership delegation is checked via cache
-  logic at cast time (cast id vs envelope stamp).
+  not wait for the write to land. The cast names the owner; no delegation is
+  checked at cast time.
 - **Thinking cycles follow a standing async plan** regardless of updates
   (they can't stop thinking; they never wait to be called). The 64k–256k SoA
   **load-balances within a 550 ms net budget** (minus load delays).
