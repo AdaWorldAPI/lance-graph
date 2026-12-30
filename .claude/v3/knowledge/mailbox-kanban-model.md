@@ -1,4 +1,4 @@
-# Mailbox-Kanban Model — executors, ahead updates, delegation cache
+# Mailbox-Kanban Model — executors, ahead updates, cast pairing
 
 > READ BY: kanban-executor-engineer, mailbox-warden, integration-lead, and
 > any session touching lance-graph-planner strategies, lance-graph-supervisor,
@@ -74,9 +74,12 @@ The batch writer is where thinking is masked behind persistence:
    owner (`SoaEnvelope::mailbox_owner()`).
 2. Batch writer **casts** the write:
    `cast(on_behalf = envelope.mailbox_owner(), payload = BusDto)`.
-3. **At cast time** (not at write-landed time) it checks the **delegation
-   cache**: does the caster hold ownership, need delegation, or already have
-   it? Mismatch (cast id ≠ envelope stamp) is the cache-logic case.
+3. The cast **names the owner**; nothing is looked up. (This step used to
+   describe a check against a delegation cache. No code ever performed it, and
+   the cache is removed, EXO-678.) A move that names another mailbox than its
+   cast is refused later, by `persist_cycle` and `apply_sealed_transitions`.
+   A payload-only cast under a foreign id is not caught
+   (`finding_public_cast_accepts_any_mailbox_id`).
 4. It **records the proposed `KanbanMove` intent immediately on cast**
    (before the write lands), where it is visible for reading. It does NOT
    mutate the board or the tenant — `MailboxSoaOwner::advance_phase` is the
@@ -121,7 +124,7 @@ is the natural budget allocator.
 
 - D-MBX-A6 adapter emit (Outcome→KanbanMove) implemented, not deferred.
 - Per-mailbox kanban board carried as a TENANT (type + lane).
-- The ahead-firing batch writer itself (cast pairing + delegation cache).
+- The ahead-firing batch writer itself (cast pairing).
 - symbiont arm unblocked by surrealdb `kv-lance` fork coordinates.
 
 Cross-ref: `v3-substrate-primer.md` §1–2, `write-on-behalf.md`,

@@ -50,7 +50,7 @@ is not a handle into a table — it IS the HHTL radix-trie key.
   `family_hop_count` give O(depth), zero-value-decode graph distance —
   the natural adjacency for AriGraph/episodic tissue.
 
-## 3. Write routing — cast → delegation cache → owner → board
+## 3. Write routing — cast → owner → board
 
 The V3 write path routes by OWNER, not by table (W1/W2 of the
 INTEGRATION-PLAN; today only the stamp exists):
@@ -59,7 +59,7 @@ INTEGRATION-PLAN; today only the stamp exists):
 consumer/engine
    │  cast(on_behalf = envelope.mailbox_owner(), payload = BusDto)
    ▼
-batch writer ── delegation cache (cast id vs stamp: hit→proceed, miss→resolve once)
+batch writer ── records the cast on behalf of the mailbox it names
    │  fires AHEAD KanbanMove at cast (never waits for the write)
    ├────────────► owner actor (supervisor kanban_actor) ── MailboxSoaOwner::advance_phase  [SOLE mutator]
    ▼
@@ -70,8 +70,11 @@ Routing rules:
 - Moves route to the mailbox's OWNER actor; nothing else mutates phase.
 - A missing/late update never gates a thinking cycle (standing async plan);
   updates only reprioritize (StepMask).
-- Delegation is resolved AT the batch writer — consumers never route
-  "may I write?" questions themselves.
+- The cast names the owner and nothing else decides it: the batch writer keeps
+  no table of owners (its delegation cache never had a caller and is removed,
+  EXO-678). A move that names another mailbox than its cast is refused by
+  `persist_cycle`. Dynamic delegation, if it is ever needed, belongs in the
+  authority or binding layer.
 
 ## 4. Read-mode routing — legacy forms resolve forever
 
