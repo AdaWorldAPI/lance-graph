@@ -42,10 +42,11 @@
 //! any unsealed cycle. So no thought can read a concurrent sibling's in-flight
 //! result as though it were sealed history (`read Vn / write Vn+1`).
 //!
-//! ## Coalescing — fold ordered updates into owned rows, then chunk
+//! ## Coalescing — fold ordered updates per row, then chunk
 //!
 //! The final cycle image is the ordered per-row fold of the staged updates (a
-//! later stream position overwrites the same row); chunks are disjoint / mergeable
+//! later stream position overwrites the same row). It is read out of the landings,
+//! which own each payload once ([`DetachedCycleBatch::image`]); chunks are disjoint / mergeable
 //! slices of that final image, NOT successive whole-image replacements.
 //!
 //! ## Scope boundary — storage only, no semantic / rung types minted here
@@ -354,8 +355,6 @@ pub struct DetachedCycleBatch {
     /// order (the temporal deinterlace already ran — the store never sees
     /// worker-completion order). Intent-only casts never enter a batch.
     pub landings: Vec<SweepSlot>,
-    /// The coalesced final image: `row -> last payload in stream order`.
-    pub image: std::collections::BTreeMap<u64, Vec<u8>>,
     /// Deterministic content hash over the CANONICAL landings — the durable
     /// idempotency key. Identical completed sets yield identical hashes
     /// regardless of worker completion order (the freeze canonicalizes first).
@@ -364,10 +363,10 @@ pub struct DetachedCycleBatch {
 
 impl DetachedCycleBatch {
     /// Freeze concurrently-produced ARTIFACT casts into the ordered, coalesced
-    /// cycle image: (1) [`order_cycle_stably`] stable-orders by
+    /// cycle: (1) [`order_cycle_stably`] stable-orders by
     /// `stream_position` — completion order never becomes storage order
-    /// (physical race); (2) fold same-row updates into owned rows (later
-    /// stream position wins); (3) hash the canonical content. The result is
+    /// (physical race); (2) hash the canonical content. Same-row updates are
+    /// folded when the image is read ([`image`](Self::image)). The result is
     /// detached from any live SoA and ready for exactly one durable commit.
     ///
     /// Callers pass artifact casts only ([`persist_cycle`] partitions);
@@ -376,17 +375,43 @@ impl DetachedCycleBatch {
     #[must_use]
     pub fn freeze(frame: CycleFrame, mut casts: Vec<SweepSlot>) -> Self {
         order_cycle_stably(&mut casts, |s| s.stream_position);
-        let mut image = std::collections::BTreeMap::new();
-        for s in &casts {
-            image.insert(s.row, s.payload.clone());
-        }
         let batch_hash = Self::content_hash(frame, &casts);
         Self {
             frame,
             landings: casts,
-            image,
             batch_hash,
         }
+    }
+
+    /// The coalesced final image: every row the cycle wrote, in ascending row
+    /// order, with the payload of its last landing in stream order.
+    ///
+    /// Read out of [`landings`](Self::landings), which own every payload once.
+    /// Nothing is kept: each call orders one reference per landing again, so a
+    /// sink asks once per commit. For a single row use
+    /// [`image_of`](Self::image_of).
+    ///
+    /// The image is a projection. It does not say how often or in which order
+    /// a row was written; the landings do.
+    pub fn image(&self) -> impl ExactSizeIterator<Item = (u64, &[u8])> {
+        let mut last: Vec<&SweepSlot> = self.landings.iter().collect();
+        // Stable, so the landings of one row stay in stream order.
+        last.sort_by_key(|s| s.row);
+        last.dedup_by(|later, kept| {
+            let same = later.row == kept.row;
+            if same {
+                *kept = *later;
+            }
+            same
+        });
+        last.into_iter().map(|s| (s.row, s.payload.as_slice()))
+    }
+
+    /// The final payload of `row`, `None` when the cycle did not write it.
+    #[must_use]
+    pub fn image_of(&self, row: u64) -> Option<&[u8]> {
+        let last = self.landings.iter().rfind(|s| s.row == row)?;
+        Some(&last.payload)
     }
 
     /// FNV-1a 64 over the frame identity + canonical landing content.
@@ -895,8 +920,8 @@ mod tests {
             sealed.push(SealedRec {
                 frame: batch.frame,
                 batch_hash,
+                image: batch.image().map(|(r, p)| (r, p.to_vec())).collect(),
                 landings: batch.landings,
-                image: batch.image,
             });
             Ok(CommitOutcome::Committed {
                 version,
@@ -1799,6 +1824,54 @@ mod tests {
         assert_eq!(f.base_version, DatasetVersion(7));
     }
 
+    /// The image against a map filled landing by landing in stream order: same
+    /// rows, same order, same payloads, for rows written once, often, next to
+    /// each other and far apart, and with stream positions that repeat.
+    #[test]
+    fn the_image_is_the_last_landing_of_every_row() {
+        let mut x = 0x9e37_79b9_7f4a_7c15u64;
+        let mut draw = |below: u64| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x % below
+        };
+        let mut overwritten = 0;
+        for round in 0..200u64 {
+            let (n, rows) = (draw(40), 1 + draw(12));
+            let casts: Vec<SweepSlot> = (0..n)
+                .map(|i| SweepSlot {
+                    cycle: CycleId(round),
+                    stream_position: draw(30),
+                    owner: 1,
+                    // Far apart, and out of order.
+                    row: draw(rows).wrapping_mul(u64::MAX / 11),
+                    paired_move: None,
+                    payload: vec![i as u8; 1 + i as usize % 3],
+                })
+                .collect();
+            let batch = DetachedCycleBatch::freeze(
+                CycleFrame::new(CycleId(round), DatasetVersion(0)),
+                casts,
+            );
+            let mut want = BTreeMap::new();
+            for s in &batch.landings {
+                overwritten += usize::from(want.insert(s.row, s.payload.as_slice()).is_some());
+            }
+            assert_eq!(batch.landings.len(), n as usize, "every landing is kept");
+            assert_eq!(batch.image().len(), want.len());
+            assert!(
+                batch.image().eq(want.iter().map(|(&r, &p)| (r, p))),
+                "round {round}"
+            );
+            for i in 0..12u64 {
+                let row = i.wrapping_mul(u64::MAX / 11);
+                assert_eq!(batch.image_of(row), want.get(&row).copied(), "row {row}");
+            }
+        }
+        assert!(overwritten > 1_000, "rows were rewritten: {overwritten}");
+    }
+
     #[test]
     fn order_cycle_stably_is_stable_and_generic() {
         // Scrambled → ordered by the supplied key; equal keys keep arrival order.
@@ -1987,13 +2060,13 @@ mod tests {
 
     // ── PROBE (timing, #[ignore]): where does freeze spend its time at 64k? ──────
     //
-    // `freeze` exists to amortize ONE seal over a whole cycle. It does three
-    // things; this measures each alone, on the main-model shape (65,536 owners,
+    // `freeze` exists to amortize ONE seal over a whole cycle. It does two
+    // things, and the sink then reads the image; this measures each alone, on the main-model shape (65,536 owners,
     // one cast each, 512-byte witness payloads), so a decision to move any of
     // them off the thought loop is made on numbers, not guesses:
     //   sort  — `order_cycle_stably` by `stream_position`
-    //   fold  — `row -> payload.clone()` into the image
     //   hash  — `content_hash` (FNV-1a over frame + every landing's payload)
+    //   read  — `image()`, the last landing of every row
     // Two arrival orders: bit-reversed (the O-arm's scrambled arrival, so the
     // sort does real work) and in-order (what a slot-indexed stack would give).
     // Inputs are built OUTSIDE every timed region; each figure is the median of
@@ -2041,20 +2114,12 @@ mod tests {
             "the arms must freeze to the same batch"
         );
         for scrambled in [true, false] {
-            let (mut sort, mut fold, mut hash, mut whole) = (vec![], vec![], vec![], vec![]);
+            let (mut sort, mut read, mut hash, mut whole) = (vec![], vec![], vec![], vec![]);
             for _ in 0..RUNS {
                 let mut c = casts(scrambled);
                 let t = Instant::now();
                 order_cycle_stably(&mut c, |s| s.stream_position);
                 sort.push(t.elapsed());
-
-                let t = Instant::now();
-                let mut image = BTreeMap::new();
-                for s in &c {
-                    image.insert(s.row, s.payload.clone());
-                }
-                fold.push(t.elapsed());
-                assert_eq!(image.len(), N as usize);
 
                 let t = Instant::now();
                 let h = DetachedCycleBatch::content_hash(frame, &c);
@@ -2066,14 +2131,16 @@ mod tests {
                 whole.push(t.elapsed());
                 // The parts are the real thing: same image size, same hash.
                 assert_eq!(frozen.batch_hash, h, "timed hash must be freeze's hash");
-                assert_eq!(frozen.image.len(), N as usize);
-                drop(image);
+                let t = Instant::now();
+                let rows = std::hint::black_box(frozen.image()).len();
+                read.push(t.elapsed());
+                assert_eq!(rows, N as usize);
             }
             eprintln!(
-                "freeze@64k arrival={} sort={:.2}ms fold={:.2}ms hash={:.2}ms whole_freeze={:.2}ms (median of {RUNS})",
+                "freeze@64k arrival={} sort={:.2}ms read={:.2}ms hash={:.2}ms whole_freeze={:.2}ms (median of {RUNS})",
                 if scrambled { "bit-reversed" } else { "in-order" },
                 median(sort),
-                median(fold),
+                median(read),
                 median(hash),
                 median(whole),
             );

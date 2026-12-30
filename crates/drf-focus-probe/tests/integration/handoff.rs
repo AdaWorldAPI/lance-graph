@@ -8,7 +8,7 @@ use lance_graph_planner::persist_sink::{
     WalSink, WriteFailed,
 };
 use lance_graph_supervisor::cycle_driver::SealRecovery;
-use lance_graph_supervisor::cycle_writer::{SealError, SubmitError, cycle_writer};
+use lance_graph_supervisor::cycle_writer::{cycle_writer, SealError, SubmitError};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -119,19 +119,16 @@ impl WalSink for FakeWal {
                 current_head: DatasetVersion(self.head),
             });
         }
-        for (row, p) in &batch.image {
+        for (row, p) in batch.image() {
             if p.len() != ROW {
-                return Err(CommitError::InvalidArtifact {
-                    row: *row,
-                    len: p.len(),
-                });
+                return Err(CommitError::InvalidArtifact { row, len: p.len() });
             }
         }
         self.head += 1;
         self.landed.lock().unwrap().push(Landed {
             cycle,
             batch_hash: hash,
-            image: batch.image,
+            image: batch.image().map(|(r, p)| (r, p.to_vec())).collect(),
         });
         if self.lose_ack_of.take() == Some(cycle) {
             return Err(CommitError::Ambiguous {
@@ -389,12 +386,10 @@ async fn w6_lost_ack_resubmits_the_same_frozen_casts_and_resampling_fails_closed
     // bytes, same base, different hash: the WAL fails closed instead of
     // overwriting.
     let (resampled, _) = dirty_cycle(&src, 1, 0);
-    assert!(
-        payloads(&resampled)
-            .iter()
-            .zip(&original)
-            .all(|(a, b)| a.0 == b.0 && a.1 != b.1)
-    );
+    assert!(payloads(&resampled)
+        .iter()
+        .zip(&original)
+        .all(|(a, b)| a.0 == b.0 && a.1 != b.1));
     let (writer, h) = cycle_writer(exit.sink, DatasetVersion(0), 4);
     let run = tokio::spawn(writer.run());
     let err = h

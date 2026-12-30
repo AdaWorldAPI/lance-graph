@@ -1354,7 +1354,7 @@ fn save(ignore_validation: bool, mutate_after_cast: bool, sink_rejects: bool) ->
         assert_eq!(effects_run.load(Ordering::SeqCst), effects.len());
         let mut published = BTreeMap::new();
         for b in &exit.sink.batches {
-            published.extend(b.image.iter().map(|(k, v)| (*k, v.clone())));
+            published.extend(b.image().map(|(k, v)| (k, v.to_vec())));
         }
         Saved {
             published,

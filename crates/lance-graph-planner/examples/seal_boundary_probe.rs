@@ -188,7 +188,7 @@ impl Engine {
     fn resume_after(prior: &[Seal]) -> Self {
         let mut e = Self::new();
         for s in prior {
-            for (&row, payload) in &s.batch.image {
+            for (row, payload) in s.batch.image() {
                 e.sealed_rows[row as usize] = payload[0];
             }
             let top = s.batch.landings.iter().map(|l| l.stream_position).max();
@@ -286,7 +286,7 @@ mod tests {
         e.apply(Event::Boundary { seq: 10_000 }).unwrap();
         assert_eq!(e.ledger.len(), 1);
         // Rows 0..5 were touched; the seal holds each once, coalesced.
-        assert_eq!(e.ledger[0].batch.image.len(), 5);
+        assert_eq!(e.ledger[0].batch.image().len(), 5);
     }
 
     /// FAILS IF: a boundary with nothing changed since the last seal writes a
@@ -408,7 +408,10 @@ mod tests {
         for ev in swapped {
             reordered.apply(ev).unwrap();
         }
-        assert_ne!(reordered.ledger[2].batch.image, reference.batch.image);
+        assert!(!reordered.ledger[2]
+            .batch
+            .image()
+            .eq(reference.batch.image()));
     }
 
     /// FAILS IF: the seal depends on the order casts arrive in when their keys
@@ -502,7 +505,7 @@ mod tests {
         // Same row, same key, two arrival orders: the coalesced value differs.
         let a = DetachedCycleBatch::freeze(frame, vec![slot(3, 1), slot(3, 2)]);
         let b = DetachedCycleBatch::freeze(frame, vec![slot(3, 2), slot(3, 1)]);
-        assert_ne!(a.image, b.image);
+        assert!(!a.image().eq(b.image()));
         // Different rows, same key: the landing order and hash differ.
         let c = DetachedCycleBatch::freeze(frame, vec![slot(1, 1), slot(2, 2)]);
         let d = DetachedCycleBatch::freeze(frame, vec![slot(2, 2), slot(1, 1)]);
