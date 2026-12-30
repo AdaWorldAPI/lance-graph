@@ -163,6 +163,7 @@ impl<P> BatchWriter<P> {
         let Self {
             board,
             pending_payloads,
+            ..
         } = self;
         let first = board.len() - pending_payloads.len();
         let records = &board[first..];
@@ -171,7 +172,12 @@ impl<P> BatchWriter<P> {
             .zip(pending_payloads.drain(..))
             .enumerate()
             .map(move |(i, ((owner, moves), payload))| {
-                (CastId((first + i) as u64), *owner, moves.as_slice(), payload)
+                (
+                    CastId((first + i) as u64),
+                    *owner,
+                    moves.as_slice(),
+                    payload,
+                )
             })
     }
 
