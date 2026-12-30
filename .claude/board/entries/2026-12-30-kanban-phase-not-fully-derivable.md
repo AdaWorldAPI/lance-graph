@@ -1,0 +1,19 @@
+# E-KANBAN-DONE-IS-NOT-DERIVABLE: whether a mailbox is finished cannot be read from its thoughts; the step from working to evaluating probably can
+
+**Date:** 2026-12-30 · **Status:** TEST-PINNED for the two pairs below, the rest OPEN. EXO-679, phase 5 (research; production behaviour is unchanged).
+
+**Question (Jan's hypothesis).** Do the resident evidence, the admitted methods and the open commitments determine the Kanban phase, so that it need not be stored?
+
+**Counterexample.** Two mailboxes over the same W0, with the same methods and the same evidence. One ran and was pruned, the other never started. Both show no live thought, no picked thought and the same head. The first may never move again, the second has to enter `CognitiveWork`. So "done without a landing" is information of its own. `counterexample_a_pruned_mailbox_looks_like_one_that_never_started`.
+
+**The other side.** A mailbox that enters `Evaluation` and rests on a tie shows the same thoughts as before in `CognitiveWork`. Evidence that arrives later still leads to the commit. `working_and_evaluating_show_the_same_thoughts`. This pair does not prove that the distinction can go: a run without the stored phase has not been tried.
+
+**What was compared.** What `ThoughtCycle` and `Board` show per mailbox. The board's running counters differ (cycle number, stream position), and so do the counters inside the caller's test mind; neither says which mailbox is done.
+
+**Read from the code, not tested:**
+
+- The flow board keeps the phase twice: in the owner (`MailboxSoaOwner::phase`) and in the last applied move (`ThoughtCycle::at`). `stage` decides by the second, `apply_sealed_transitions` checks the first.
+- `Plan` and `Planning` differ in no thought. The step between them seals an intent-only cycle, which never calls the store.
+- An unknown outcome of a commit is kept as the frozen attempt (`Board::unsettled`). That is a real obligation and not a phase.
+
+**Next.** Drop the phase at the end of each step and rebuild it from thoughts, staged casts and one bit "done", then compare moves, landings and the final phase with the present board. Cases not covered yet: explicit suspension, cancellation, external actions already performed, approvals, two method revisions over one evidence.

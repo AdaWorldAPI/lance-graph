@@ -1580,3 +1580,63 @@ mod pearl_decides {
         assert!(wal.images.is_empty());
     }
 }
+
+/// What a mailbox shows besides its phase: how many thoughts are live and
+/// which one a rule picked. W0, the methods and the evidence are the caller's
+/// and are the same in both halves of each pair below.
+fn shown(b: &Loop<'_, '_>) -> (usize, bool, DatasetVersion) {
+    let mind = b.mind(BOX).unwrap();
+    let picked = mind.picked_by_rule().is_some();
+    (mind.thoughts().len(), picked, b.head())
+}
+
+/// Can the phase be derived from the resident state? Not whether a mailbox is
+/// done: one that was pruned shows exactly what one that never started shows,
+/// over the same W0, the same methods and the same evidence. The first may
+/// never move again, the second has to.
+///
+/// FAILS IF: a pruned mailbox leaves a trace besides its phase (then the phase
+/// may follow from that trace), or moves again.
+#[test]
+fn counterexample_a_pruned_mailbox_looks_like_one_that_never_started() {
+    let (w, base) = (world(), rows());
+    let w0 = AlphaAllocation::over(&base);
+    let evidence = || vec![(BOX, mind(&w, &[50, 60], Some(99)))];
+    let (mut one, mut two) = (Wal::default(), Wal::default());
+
+    let mut pruned = board(&w, &w0, &mut one, evidence());
+    assert_eq!(walk(&mut pruned, 9).last(), Some(&K::Prune));
+    let mut fresh = board(&w, &w0, &mut two, evidence());
+
+    assert_eq!(
+        shown(&pruned),
+        shown(&fresh),
+        "nothing but the phase differs"
+    );
+    assert_eq!(walk(&mut pruned, 1), [], "done");
+    assert_eq!(walk(&mut fresh, 1), [K::CognitiveWork], "has to start");
+}
+
+/// The other side: between `CognitiveWork` and `Evaluation` the phase adds
+/// nothing that the outcome depends on. Both show the same live thoughts, and
+/// what lands does not depend on which of the two the walk was read in.
+///
+/// FAILS IF: entering `Evaluation` changes the thoughts of a mailbox that
+/// rests there, or asking again gives another outcome.
+#[test]
+fn working_and_evaluating_show_the_same_thoughts() {
+    let (w, base) = (world(), rows());
+    let w0 = AlphaAllocation::over(&base);
+    let mut wal = Wal::default();
+    let mut b = board(&w, &w0, &mut wal, vec![(BOX, mind(&w, &[50, 60], None))]);
+    assert!(b.set_tie_rule(BOX, keep_open));
+
+    assert_eq!(walk(&mut b, 1), [K::CognitiveWork]);
+    let working = shown(&b);
+    assert_eq!(walk(&mut b, 9), [K::Evaluation], "rests on the tie");
+    assert_eq!(shown(&b), working);
+
+    b.thinking_mut(BOX).unwrap().seen = Some(60);
+    assert_eq!(walk(&mut b, 9), [K::Commit]);
+    assert_eq!(b.head(), DatasetVersion(1));
+}
