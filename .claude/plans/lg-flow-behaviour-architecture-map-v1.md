@@ -17,7 +17,7 @@ OpenObserve), `.claude/plans/codegraph-behaviour-v1.md`.
 Read EXO-334, EXO-289 and EXO-471 before this map: they settle vocabulary it uses.
 **Neighbours:** `.claude/knowledge/classid-on-do-call-shape.md` (ON :: DO, WHEN at register; read
 before this map), `.claude/plans/ocr-lanes-registered-behaviour-v1.md` (operator lenses as
-registered behaviour), `.claude/board/entries/2026-12-30-exo555-write-path-convergence.md`.
+registered behaviour), `.claude/board/entries/2026-12-08-exo555-write-path-convergence.md`.
 
 ## 0. The map in one paragraph
 
@@ -457,7 +457,7 @@ Each test names what makes it fail and, where it is a guard, what keeps it silen
 | T-F2 | derived edge fires | A writes field f, B's trigger mask has f | B not scheduled | — |
 | T-F3 | derived edge stays silent | A writes g, B's trigger mask lacks g | B scheduled | not scheduled |
 | T-Z1 | `chunk_text` parity | the same request corpus to the Python handler (called directly) and the z8run flow; diff the JSON | any difference not listed as accepted | identical |
-| T-Z2 | `authLevel: function` honoured | three requests: no `x-functions-key`, a wrong key, the right key | missing or wrong key refused, or right key refused | only the right key is accepted |
+| T-Z2 | `authLevel: function` honoured | three requests: no `x-functions-key`, a wrong key, the right key | missing or wrong key accepted, or right key refused | only the right key is accepted |
 | T-Z3 | no silent chunk loss on multi-byte text | input with a multi-byte character on a chunk boundary | content missing | ASCII input unaffected |
 | T-A1 | two dialects converge | an n8n HTTP Request node and an Azure Functions `http` binding resolve to one capability | two capabilities | one |
 | T-NS | no millisecond result | every probe above reports ns (µs for a batch) | an ms number | — |
