@@ -234,7 +234,7 @@ impl Cube {
         let mut cols = vec![Vec::with_capacity(rows.len()); arity];
         let wide = self
             .tiled
-            .then(|| Placing::new(table, &self.frame, &self.tiles, rows.len() * arity));
+            .then(|| Placing::new(table, &self.frame, &self.tiles));
         for row in rows {
             check_row(row, arity)?;
             for (c, &id) in row.iter().enumerate() {
@@ -297,11 +297,7 @@ impl Cube {
         let mut cols = vec![Vec::with_capacity(rows.len()); arity];
         let axes: Vec<_> = placed
             .iter()
-            .map(|(tiles, _)| {
-                // One tile's map is asked directly; no plane for it.
-                let ids = if tiles.len() == 1 { 0 } else { rows.len() };
-                Placing::new(table, &self.frame, tiles, ids)
-            })
+            .map(|(tiles, _)| Placing::new(table, &self.frame, tiles))
             .collect();
         for row in rows {
             check_row(row, arity)?;

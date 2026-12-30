@@ -10,12 +10,16 @@ use lance_graph_dt64::dr::{LocalMap, MapTable, TileId, Width};
 use lance_graph_xlog::cube::Cube;
 
 fn main() {
-    println!("tiles\tids\ttuples\tns_per_id\tms_total");
-    for tiles in [2u32, 16, 64, 256] {
+    println!("order\ttiles\tids\ttuples\tns_per_id\tms_total");
+    for (order, turn, tiles) in [("rising", 1u32), ("dealt", 40_503)]
+        .into_iter()
+        .flat_map(|(o, m)| [2u32, 16, 64, 256].map(|t| (o, m, t)))
+    {
         let n = tiles * 256;
         let list: Vec<TileId> = (0..tiles).collect();
-        // Ids are dealt to the tiles in a scattered order.
-        let id = |at: u32| 1_000 + at.wrapping_mul(40_503) % n;
+        // Rising: each tile holds the next 256 ids. Dealt: every tile holds ids
+        // from the whole range, so every tile has to be asked.
+        let id = |at: u32| 1_000 + at.wrapping_mul(turn) % n;
         let maps = list
             .iter()
             .map(|&t| {
@@ -41,7 +45,7 @@ fn main() {
         times.sort_by(f64::total_cmp);
         let ns = times[runs / 2];
         println!(
-            "{tiles}\t{n}\t{}\t{:.1}\t{:.2}",
+            "{order}\t{tiles}\t{n}\t{}\t{:.1}\t{:.2}",
             tuples.len(),
             ns / (2 * tuples.len()) as f64,
             ns / 1e6

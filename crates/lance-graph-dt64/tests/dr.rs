@@ -257,9 +257,7 @@ fn a_removed_tile_is_gone_and_another_tables_frame_is_foreign() {
 // ------------------------------------------- locate / extends (D-CODEGRAPH-0 wide closure)
 
 mod locate {
-    use lance_graph_dt64::dr::{
-        LocalMap, LocateRefusal, MapRead, MapTable, PlacesRefusal, TileId, Width,
-    };
+    use lance_graph_dt64::dr::{LocalMap, LocateRefusal, MapRead, MapTable, TileId, Width};
 
     fn table(tiles: Vec<(TileId, Vec<u64>)>) -> MapTable {
         let mut t = MapTable::new(1, 1);
@@ -305,29 +303,40 @@ mod locate {
         );
     }
 
-    /// Every id in and around the maps gets the same answer by address as tile by
-    /// tile: placed, held twice, absent. Old frames keep their layout.
+    /// Every id in and around the maps gets the answer `locate` gives: placed,
+    /// held twice, absent. Half the tables have tiles whose ranges follow one
+    /// another, with and without gaps and in rising and scattered local order.
+    /// Old frames keep their layout.
     #[test]
-    fn places_answer_as_locate_does() {
+    fn listed_tiles_answer_as_locate_does() {
         let mut s = 5u64;
         let mut draw = |n: u64| {
             s = s.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
             (s >> 33) % n
         };
         let (mut twice, mut placed) = (0, 0);
-        for round in 0..60u64 {
+        for round in 0..120u64 {
             let base = [0, 250, 70_000, u64::MAX - 6_000][round as usize % 4];
             let spread = [600, 3_000][round as usize % 2];
             let list: Vec<u32> = (0..=draw(5) as u32).map(|t| 9 - t).collect();
             let mut t = MapTable::new(1, 1);
             let mut frames = Vec::new();
             let mut ids: Vec<Vec<u64>> = vec![Vec::new(); list.len()];
-            for _ in 0..3 {
-                for (own, &tile) in ids.iter_mut().zip(&list) {
-                    for _ in 0..draw(60) {
-                        let id = base + draw(spread);
-                        if !own.contains(&id) {
-                            own.push(id);
+            let apart = round >= 60;
+            let step = 1 + draw(2);
+            for part in 0..3 {
+                for (x, (own, &tile)) in ids.iter_mut().zip(&list).enumerate() {
+                    if apart {
+                        // the last tile is not full, so that a guess can miss
+                        let from = base + 512 * x as u64;
+                        let turn = [1, 37][draw(2) as usize];
+                        own.extend((0..80).map(|i| from + step * (80 * part + i * turn % 80)));
+                    } else {
+                        for _ in 0..draw(60) {
+                            let id = base + draw(spread);
+                            if !own.contains(&id) {
+                                own.push(id);
+                            }
                         }
                     }
                     t.advance(1, 1, vec![(tile, Some(map(Width::W256, own)))]);
@@ -335,11 +344,11 @@ mod locate {
                 frames.push(t.seal());
             }
             for f in &frames {
-                let places = t.places(f, &list).expect("close together");
+                let listed = t.listed(f, &list).unwrap();
                 let around = base.saturating_sub(300)..=base.saturating_add(spread + 300);
                 for id in around.chain([0, 1 << 40, u64::MAX]) {
                     let want = t.locate(f, &list, id);
-                    assert_eq!(places.locate(id), want, "round {round} id {id}");
+                    assert_eq!(listed.locate(id), want, "round {round} id {id}");
                     twice += u32::from(want == Err(LocateRefusal::Ambiguous));
                     placed += u32::from(want.is_ok());
                 }
@@ -348,25 +357,31 @@ mod locate {
         assert!(twice > 100 && placed > 100, "{twice} {placed}");
     }
 
-    /// Fails if a plane is built where its size would follow the ids' values and
-    /// not their number, or over a tile that cannot be read.
+    /// Ids any distance apart are placed, a tile listed twice is ambiguous, and a
+    /// tile that cannot be read is refused.
     #[test]
-    fn places_refuse_scattered_ids_and_unreadable_tiles() {
-        let far = table(vec![(1, vec![5, 1 << 40])]);
-        let f = far.seal();
-        assert_eq!(far.places(&f, &[1]).err(), Some(PlacesRefusal::Sparse));
-        let loose = table(vec![(1, (0..17).map(|i| i * 300).collect())]);
-        let g = loose.seal();
-        assert_eq!(loose.places(&g, &[1]).err(), Some(PlacesRefusal::Sparse));
-        let missing = PlacesRefusal::Read(MapRead::NoSuchTile(2));
-        assert_eq!(loose.places(&g, &[1, 2]).err(), Some(missing));
-        assert!(matches!(
-            loose.places(&f, &[1]),
-            Err(PlacesRefusal::Read(MapRead::Stale(_)))
-        ));
-        let none = loose.places(&g, &[]).unwrap();
+    fn listed_tiles_edges() {
+        let t = table(vec![
+            (1, vec![5, 1 << 40]),
+            (2, vec![u64::MAX]),
+            (3, vec![]),
+        ]);
+        let f = t.seal();
+        let two = t.listed(&f, &[1, 2]).unwrap();
+        assert_eq!(two.locate(1 << 40), Ok((0, 1)));
+        assert_eq!(two.locate(u64::MAX), Ok((1, 0)));
+        assert_eq!(two.locate(6), Err(LocateRefusal::Unmapped));
+        let again = t.listed(&f, &[1, 1]).unwrap();
+        assert_eq!(again.locate(5), Err(LocateRefusal::Ambiguous));
+        let hollow = t.listed(&f, &[1, 3, 2]).unwrap();
+        assert_eq!(hollow.locate(0), Err(LocateRefusal::Unmapped));
+        assert_eq!(hollow.locate(u64::MAX), Ok((2, 0)));
+        let missing = Some(MapRead::NoSuchTile(4));
+        assert_eq!(t.listed(&f, &[1, 4]).err(), missing);
+        let other = table(vec![(1, vec![5])]);
+        assert!(matches!(other.listed(&f, &[1]), Err(MapRead::Stale(_))));
+        let none = t.listed(&f, &[]).unwrap();
         assert_eq!(none.locate(0), Err(LocateRefusal::Unmapped));
-        assert_eq!(none.bytes(), 0);
     }
 
     fn map(width: Width, g: &[u64]) -> LocalMap {

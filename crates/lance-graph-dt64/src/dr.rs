@@ -29,8 +29,8 @@ use lance_graph_contract::morton8x8::Morton8x8;
 
 mod pair;
 pub use pair::{PairDir, PairPlane, PairRefusal};
-mod places;
-pub use places::{Places, PlacesRefusal};
+mod listed;
+pub use listed::Listed;
 
 /// Positions per axis of a DR tile (D-DRF-1 §1): DR64 or DR256.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -808,6 +808,12 @@ impl<'t> TileMap<'t> {
     /// The local → global table at this version, in local order.
     pub fn globals(&self) -> &'t [u64] {
         self.map.globals.get(..self.len).unwrap_or(&[])
+    }
+
+    /// Bounds that no id of this version lies outside of, `None` for an empty
+    /// generation. Ids that later versions appended can widen them.
+    fn bounds(&self) -> Option<(u64, u64)> {
+        Some((*self.map.sorted.first()?, *self.map.sorted.last()?))
     }
 
     /// How many lookups the underlying generation has served.
