@@ -45,8 +45,8 @@
 //! ## Coalescing — fold ordered updates per row, then chunk
 //!
 //! The final cycle image is the ordered per-row fold of the staged updates (a
-//! later stream position overwrites the same row). It is read out of the landings,
-//! which own each payload once ([`DetachedCycleBatch::image`]); chunks are disjoint / mergeable
+//! later stream position overwrites the same row). See
+//! [`DetachedCycleBatch::image`]; chunks are disjoint / mergeable
 //! slices of that final image, NOT successive whole-image replacements.
 //!
 //! ## Scope boundary — storage only, no semantic / rung types minted here
@@ -355,6 +355,8 @@ pub struct DetachedCycleBatch {
     /// order (the temporal deinterlace already ran — the store never sees
     /// worker-completion order). Intent-only casts never enter a batch.
     pub landings: Vec<SweepSlot>,
+    /// The coalesced final image: `row -> last payload in stream order`.
+    pub image: std::collections::BTreeMap<u64, Vec<u8>>,
     /// Deterministic content hash over the CANONICAL landings — the durable
     /// idempotency key. Identical completed sets yield identical hashes
     /// regardless of worker completion order (the freeze canonicalizes first).
@@ -363,10 +365,10 @@ pub struct DetachedCycleBatch {
 
 impl DetachedCycleBatch {
     /// Freeze concurrently-produced ARTIFACT casts into the ordered, coalesced
-    /// cycle: (1) [`order_cycle_stably`] stable-orders by
+    /// cycle image: (1) [`order_cycle_stably`] stable-orders by
     /// `stream_position` — completion order never becomes storage order
-    /// (physical race); (2) hash the canonical content. Same-row updates are
-    /// folded when the image is read ([`image`](Self::image)). The result is
+    /// (physical race); (2) fold same-row updates into owned rows (later
+    /// stream position wins); (3) hash the canonical content. The result is
     /// detached from any live SoA and ready for exactly one durable commit.
     ///
     /// Callers pass artifact casts only ([`persist_cycle`] partitions);
@@ -375,10 +377,13 @@ impl DetachedCycleBatch {
     #[must_use]
     pub fn freeze(frame: CycleFrame, mut casts: Vec<SweepSlot>) -> Self {
         order_cycle_stably(&mut casts, |s| s.stream_position);
+        // Of several landings on one row the last is kept.
+        let image = casts.iter().map(|s| (s.row, s.payload.clone())).collect();
         let batch_hash = Self::content_hash(frame, &casts);
         Self {
             frame,
             landings: casts,
+            image,
             batch_hash,
         }
     }
@@ -386,10 +391,9 @@ impl DetachedCycleBatch {
     /// The coalesced final image: every row the cycle wrote, in ascending row
     /// order, with the payload of its last landing in stream order.
     ///
-    /// Read out of [`landings`](Self::landings), which own every payload once.
-    /// Nothing is kept: each call orders one reference per landing again, so a
-    /// sink asks once per commit. For a single row use
-    /// [`image_of`](Self::image_of).
+    /// The borrowed form of the field [`image`](Self#structfield.image), read out
+    /// of [`landings`](Self::landings): each call orders one reference per
+    /// landing again. For a single row use [`image_of`](Self::image_of).
     ///
     /// The image is a projection. It does not say how often or in which order
     /// a row was written; the landings do.
@@ -820,17 +824,10 @@ mod tests {
     }
 
     // ── The store fake (contract probe; concrete = LanceCycleWriter) ────────────
-    struct SealedRec {
-        frame: CycleFrame,
-        batch_hash: u64,
-        /// The landings AS COMMITTED (already write-side ordered before the commit).
-        landings: Vec<SweepSlot>,
-        /// The coalesced final image: row -> last value in stream order.
-        image: BTreeMap<u64, Vec<u8>>,
-    }
     struct FakeWalSink {
         succeed: bool,
-        sealed: Mutex<Vec<SealedRec>>,
+        /// The batches as committed.
+        sealed: Mutex<Vec<DetachedCycleBatch>>,
         /// The store's physical head version (0 = empty store).
         head: AtomicU64,
         /// The number of physical durable commits — must be ONE per committed cycle.
@@ -873,11 +870,11 @@ mod tests {
         /// property, fixed before the commit — never a read-time repair).
         fn inject_unordered_committed(&self, frame: CycleFrame, landings: Vec<SweepSlot>) {
             self.head.fetch_add(1, Ordering::SeqCst);
-            self.sealed.lock().unwrap().push(SealedRec {
+            self.sealed.lock().unwrap().push(DetachedCycleBatch {
                 frame,
                 batch_hash: 0,
                 landings,
-                image: BTreeMap::new(),
+                image: Default::default(),
             });
         }
     }
@@ -917,12 +914,7 @@ mod tests {
             self.wal_writes.fetch_add(1, Ordering::SeqCst);
             let version = DatasetVersion(self.head.fetch_add(1, Ordering::SeqCst) + 1);
             let (cycle, batch_hash) = (batch.frame.cycle, batch.batch_hash);
-            sealed.push(SealedRec {
-                frame: batch.frame,
-                batch_hash,
-                image: batch.image().map(|(r, p)| (r, p.to_vec())).collect(),
-                landings: batch.landings,
-            });
+            sealed.push(batch);
             Ok(CommitOutcome::Committed {
                 version,
                 cycle,
@@ -1859,6 +1851,14 @@ mod tests {
                 overwritten += usize::from(want.insert(s.row, s.payload.as_slice()).is_some());
             }
             assert_eq!(batch.landings.len(), n as usize, "every landing is kept");
+            assert!(
+                batch
+                    .image
+                    .iter()
+                    .map(|(&r, p)| (r, &p[..]))
+                    .eq(want.iter().map(|(&r, &p)| (r, p))),
+                "the public field, round {round}"
+            );
             assert_eq!(batch.image().len(), want.len());
             assert!(
                 batch.image().eq(want.iter().map(|(&r, &p)| (r, p))),

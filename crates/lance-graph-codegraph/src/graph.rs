@@ -6,7 +6,7 @@ use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
-use lance_graph_dt64::dr::{Axis, MapTable, StandRefusal, TileId, PAGE_ROWS};
+use lance_graph_dt64::dr::{Axis, MapRefusal, MapTable, StandRefusal, TileId, PAGE_ROWS};
 use lance_graph_xlog::cube::{BaseClosure, Cube, CubeRefusal, EdgeOp, RelId, StagedEdges};
 use lance_graph_xlog::wide::{WideRows, WideStats};
 
@@ -18,6 +18,12 @@ use crate::artifact_bin::{CrateFile, Header};
 
 /// A symbol's position: its interning index, which is also its cube coordinate.
 pub type Pos = u32;
+
+/// The table of this graph starts empty and only grows, so the one thing it
+/// can refuse is more symbols than it reserves.
+fn map_refusal(_: StandRefusal) -> IntakeRefusal {
+    IntakeRefusal::Map(MapRefusal::TooMany)
+}
 
 /// Why a directory could not become a [`Codegraph`].
 #[derive(Debug)]
@@ -41,7 +47,7 @@ pub enum IntakeRefusal {
         line: usize,
     },
     /// The identity space was refused: more symbols than 256 pages hold.
-    Stand(StandRefusal),
+    Map(MapRefusal),
     /// The cube was refused.
     Cube(CubeRefusal),
     /// A `<crate>.rows.bin` file was refused.
@@ -614,11 +620,11 @@ impl Codegraph {
         let axis = Axis::for_survivors(n);
         let tile_ids: Vec<TileId> = (0..axis.tiles).collect();
         let pages = u32::try_from(n.div_ceil(PAGE_ROWS as usize).max(1)).unwrap_or(u32::MAX);
-        let mut table = MapTable::standing(1, 1, pages).map_err(IntakeRefusal::Stand)?;
+        let mut table = MapTable::standing(1, 1, pages).map_err(map_refusal)?;
         // `n` fits: it is at most `pages` pages, and those are a `u32`.
         table
             .extend_to(1, 1, n as u32)
-            .map_err(IntakeRefusal::Stand)?;
+            .map_err(map_refusal)?;
         let frame = table.seal();
         let slices: Vec<&[(u32, u32)]> = rel.iter().map(Vec::as_slice).collect();
         let cube = if axis.tiles == 1 {
@@ -963,7 +969,7 @@ impl Codegraph {
         if let Some(stop) = grown {
             self.table
                 .tile_to(0, stop)
-                .map_err(|e| RefreshRefusal::Cube(CubeRefusal::Stand(e)))?;
+                .map_err(|e| RefreshRefusal::Intake(map_refusal(e)))?;
         }
 
         // ---- commit: no error path below ----

@@ -1,7 +1,7 @@
 //! A cube over a standing table answers as one over stored maps does, through
 //! building, staging, committing and rebasing, and across pages.
 
-use lance_graph_dt64::dr::{LocalMap, LocateRefusal, MapTable, StandRefusal, TileId, Width};
+use lance_graph_dt64::dr::{LocalMap, LocateRefusal, MapRead, MapRefusal, MapTable, TileId, Width};
 use lance_graph_xlog::cube::{Cube, CubeRefusal, EdgeOp};
 use lance_graph_xlog::wide::WideRows;
 
@@ -68,12 +68,8 @@ fn a_standing_cube_answers_as_a_stored_one_and_grows_the_same() {
     let unmapped = CubeRefusal::Locate(LocateRefusal::Unmapped);
     assert_eq!(law.stage(&lt, None, &ops).unwrap_err(), unmapped);
     assert_eq!(law.stage_to(&lt, 650, &ops).unwrap_err(), unmapped);
-    let shrinks = StandRefusal::Shrinks {
-        stop: 599,
-        current: 600,
-    };
     let refused = law.stage_to(&lt, 599, &ops).unwrap_err();
-    assert_eq!(refused, CubeRefusal::Stand(shrinks));
+    assert_eq!(refused, CubeRefusal::Renumbered(0));
 
     let sl = law.stage_to(&lt, grown, &ops).unwrap();
     assert_eq!(law.check_commit_to(&sl, grown), Ok(()));
@@ -137,16 +133,15 @@ fn a_tile_listed_twice_is_refused() {
 fn a_cube_without_tiles_still_asks_whether_the_table_can_reach_the_stop() {
     let t = standing(1, 600);
     let cube = Cube::new_tiled(&t, &t.seal(), &[], &[&[]]).unwrap();
-    for stop in [599, 65_537] {
-        let staged = cube.stage_to(&t, stop, &[]);
-        assert!(matches!(staged, Err(CubeRefusal::Stand(_))), "{stop}");
-    }
+    let refused = |stop| cube.stage_to(&t, stop, &[]).unwrap_err();
+    assert_eq!(refused(599), CubeRefusal::Renumbered(0));
+    assert_eq!(refused(65_537), CubeRefusal::Domain(MapRefusal::TooMany));
     assert!(cube.stage_to(&t, 601, &[]).is_ok());
     let t = stored(600);
     let cube = Cube::new_tiled(&t, &t.seal(), &[], &[&[]]).unwrap();
     let staged = cube.stage_to(&t, 601, &[]);
     assert!(matches!(
         staged,
-        Err(CubeRefusal::Stand(StandRefusal::NotStanding))
+        Err(CubeRefusal::Map(MapRead::NoSuchTile(0)))
     ));
 }

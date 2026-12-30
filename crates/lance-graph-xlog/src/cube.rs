@@ -319,14 +319,24 @@ enum Node {
     },
 }
 
+/// A standing table's refusal for `tile`, in the words [`CubeRefusal`] has.
+fn stand_refusal(e: StandRefusal, tile: TileId) -> CubeRefusal {
+    match e {
+        StandRefusal::Pages(_) | StandRefusal::PastReservation { .. } => {
+            CubeRefusal::Domain(MapRefusal::TooMany)
+        }
+        StandRefusal::Shrinks { .. } => CubeRefusal::Renumbered(tile),
+        StandRefusal::NoSuchTile(_) | StandRefusal::NotStanding => {
+            CubeRefusal::Map(MapRead::NoSuchTile(tile))
+        }
+    }
+}
+
 /// Why a view was not built or a terminal did not run.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CubeRefusal {
     /// A view from another cube.
     ForeignView,
-    /// The standing table cannot be extended to the staged stop, or a tile
-    /// lies outside its reservation.
-    Stand(StandRefusal),
     /// No relation with this id.
     UnknownRel(RelId),
     /// No stored set with this id.
@@ -2372,7 +2382,7 @@ impl Cube {
     ///
     /// # Errors
     ///
-    /// [`CubeRefusal::Stand`] when the table cannot be extended to `stop`, and
+    /// what `stand_refusal` names when the table cannot be extended to `stop`, and
     /// the refusals of [`Cube::stage`].
     pub fn stage_to(
         &self,
@@ -2381,13 +2391,13 @@ impl Cube {
         ops: &[(RelId, EdgeOp, u32, u32)],
     ) -> Result<StagedEdges, CubeRefusal> {
         self.check_frame(table)?;
-        // Asked apart from the tiles: a cube may have none.
-        table.tile_to(0, stop).map_err(CubeRefusal::Stand)?;
         let views = self
             .tiles
             .iter()
-            .map(|&t| table.tile_to(t, stop).map_err(CubeRefusal::Stand))
+            .map(|&t| table.tile_to(t, stop).map_err(|e| stand_refusal(e, t)))
             .collect::<Result<Vec<_>, _>>()?;
+        // Asked apart from the tiles: a cube may have none.
+        table.tile_to(0, stop).map_err(|e| stand_refusal(e, 0))?;
         self.stage_under(&views, Some(Grown::Stop(stop)), ops)
     }
 
