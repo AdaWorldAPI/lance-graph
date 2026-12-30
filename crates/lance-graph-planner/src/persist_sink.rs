@@ -666,6 +666,7 @@ pub async fn persist_cycle_in_place<S: WalSink>(
         // The sink is deliberately NOT called, so this head is the caller's
         // asserted `frame.base_version`, never a fresh store read. No fence
         // runs, which is sound only because nothing is written.
+        order_cycle_stably(casts, |s| s.stream_position);
         return Ok(CommitOutcome::NoChange {
             head: frame.base_version,
         });
@@ -1875,6 +1876,13 @@ mod tests {
             };
             assert_eq!(artifacts(held), artifacts(given));
         }
+
+        // Nothing to write: still handed back in stream order.
+        let mut held = casts();
+        held.iter_mut().for_each(|s| s.payload.clear());
+        let idle = persist_cycle_in_place(&mut FakeWalSink::new(), frame, &mut held).await;
+        assert!(matches!(idle, Ok(CommitOutcome::NoChange { .. })));
+        assert!(held.is_sorted_by_key(|s| s.stream_position));
 
         let mut held = casts();
         let before = at(&held);

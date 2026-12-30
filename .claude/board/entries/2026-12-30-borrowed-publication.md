@@ -13,7 +13,9 @@
 
 Medians of 15 rounds, span of three alternating runs, on a shared machine with other work running. The sink reads one byte per payload and stores nothing, so the store's own time is not in the table. "Before" is main at `0e403df` with the flow board's copy in front of the seal. Most of what is left at 512 bytes is the content hash, which is the batch identity and is unchanged.
 
-**What the tests hold.** The payload addresses are the same before and after, for a commit and for a failed commit; a batch refused before the freeze is not even reordered; the returned casts freeze to the same batch hash. Four faults were put in and each was caught: payloads copied, intent-only casts dropped, casts lost on a failed commit, stream order not restored.
+**Still over budget.** The workspace rule allows no millisecond results (`2026-10-21-coresearch-ms-vs-ns-folding.md`). A full 64K seal misses it, before and after: 8.6 ms is about 0.13 µs per cast, 55–56 ms about 0.85 µs. This change removes the copies. It does not touch the hash, which is where the rest would have to come from.
+
+**What the tests hold.** The payload addresses are the same before and after, for a commit and for a failed commit; a batch refused before the freeze is not even reordered; the returned casts freeze to the same batch hash. Four faults were put in and each was caught: payloads copied, intent-only casts dropped, casts lost on a failed commit, stream order not restored. A cycle with nothing to write also comes back in stream order; without that sort the test fails.
 
 **What did not change.** The commit transaction, the fence, the reconciliation after a lost acknowledgement, and the order of publication and visibility. If the future is dropped during the commit, the casts are gone, as before.
 
