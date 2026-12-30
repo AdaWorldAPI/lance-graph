@@ -1,6 +1,6 @@
 # E-BORROWED-PUBLICATION: the store borrows a frozen cycle, and a seal of 64K casts needs 16 heap calls instead of 131,075
 
-> **REVERTED 2026-12-30 (operator): correct interfaces stay as they are.** `WalSink::commit_cycle(batch)` was correct and has four implementations outside this repository; this change broke all of them. The code is back to its state before #2580, so the functions, the tests and the example named below are gone from the tree. The numbers stand as measured. They describe the cost of copying full rows. The full row itself is built one step earlier, in `ThoughtTables::land`, where `split-tunnel-sparse-append-resident-fold.md` rule 1 asks for what changed (D-HL-7, queued).
+> **REVERTED 2026-12-30 (operator): correct interfaces stay as they are.** `WalSink::commit_cycle(batch)` is public and was correct; this change broke every implementation outside this repository. The code is back to its state before #2580, so the functions, the tests and the example named below are gone from the tree. The numbers stand as measured. They describe the cost of copying full rows. The full row itself is built one step earlier, in `ThoughtTables::land`, where `split-tunnel-sparse-append-resident-fold.md` rule 1 asks for what changed (D-HL-7, queued).
 
 **Date:** 2026-12-30 · **Status:** MEASURED, REVERTED. The probe `seal_cost` is in the history at `f7d633e`. Tracked on EXO-679 (phase 3). Follows `2026-12-30-one-payload-per-seal.md`, which left two payload copies outside the freeze.
 
@@ -21,4 +21,4 @@ Medians of 15 rounds, span of three alternating runs, on a shared machine with o
 
 **What did not change.** The commit transaction, the fence, the reconciliation after a lost acknowledgement, and the order of publication and visibility. If the future is dropped during the commit, the casts are gone, as before.
 
-**API.** Every implementation of `WalSink` changes one parameter type; one that keeps the batch clones it itself. Outside this repository there are four: three in medcare-rs and one in durable-rs (`probes/d2r-restart/tests/restart.rs`).
+**API.** Every implementation of `WalSink` had to change a parameter type. How many exist outside this repository is unknown.
