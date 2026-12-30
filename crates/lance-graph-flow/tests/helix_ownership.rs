@@ -174,7 +174,8 @@ impl WalSink for SharedWal {
                 })
             };
         }
-        if st.fault.take() == Some(Fault::IoBeforePublish) {
+        let fault = st.fault.take();
+        if fault == Some(Fault::IoBeforePublish) {
             // Transport drops `batch` here: its payload buffers are gone.
             return Err(CommitError::Io(WriteFailed(
                 "transport dropped batch".into(),
@@ -208,7 +209,7 @@ impl WalSink for SharedWal {
             hash,
             image,
         });
-        if st.fault.take() == Some(Fault::LoseAckAfterPublish) {
+        if fault == Some(Fault::LoseAckAfterPublish) {
             return Err(CommitError::Ambiguous {
                 cycle,
                 batch_hash: hash,
@@ -400,13 +401,15 @@ fn transport_drop_regenerates_from_thought_tables_and_advances_w0() {
 
     // The semantic source (ThoughtTables delta of the single surviving winner)
     // holds the landing payload independently of the writer and the sink.
-    let mind_ref = b.mind(BOX).unwrap();
-    assert_eq!(
-        mind_ref.thoughts().len(),
-        1,
-        "two refuted thoughts discarded"
-    );
-    let win_slot = mind_ref.thoughts()[0].slot;
+    let win_slot = {
+        let mind_ref = b.mind(BOX).unwrap();
+        assert_eq!(
+            mind_ref.thoughts().len(),
+            1,
+            "two refuted thoughts discarded"
+        );
+        mind_ref.thoughts()[0].slot
+    };
     let want = expected_row(&base, 60);
 
     // Inject a transport failure that destroys the moved DetachedCycleBatch.
@@ -424,7 +427,9 @@ fn transport_drop_regenerates_from_thought_tables_and_advances_w0() {
     );
 
     // Re-project the row straight from ThoughtTables after the batch is gone.
-    let reprojected = mind_ref
+    let reprojected = b
+        .mind(BOX)
+        .unwrap()
         .tables()
         .land(win_slot, CycleId(3), BOX, 0)
         .unwrap();
@@ -438,7 +443,6 @@ fn transport_drop_regenerates_from_thought_tables_and_advances_w0() {
     assert_eq!(b.head(), V(0));
     assert_eq!(wal.appends(), 0);
     drop(f);
-    drop(mind_ref);
 
     let applied = rt.block_on(b.step()).expect("regenerated landing commits");
     assert_eq!(applied.len(), 1);
@@ -617,7 +621,7 @@ fn sealed_cycle_carries_no_image_and_thought_deltas_reproject_after_drop() {
     // from base W0 after the full row buffer was dropped.
     let base_bytes = row_bytes(&base[ROW]);
     let delta = RowDelta::between(&base_bytes, &new_row).expect("row changed");
-    drop(new_row);
+    let _ = new_row;
     let rebuilt = delta.apply(&base_bytes);
     assert_eq!(rebuilt, expected_row_with(&base, 60, 0x5A));
 }

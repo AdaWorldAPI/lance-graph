@@ -302,17 +302,17 @@ fn dur_us(d: Duration) -> f64 {
     d.as_nanos() as f64 / 1000.0
 }
 
-fn median_u64(v: &mut Vec<u64>) -> u64 {
+fn median_u64(v: &mut [u64]) -> u64 {
     v.sort_unstable();
     v[v.len() / 2]
 }
 
-fn median_f64(v: &mut Vec<f64>) -> f64 {
+fn median_f64(v: &mut [f64]) -> f64 {
     v.sort_by(f64::total_cmp);
     v[v.len() / 2]
 }
 
-fn p95_us(v: &mut Vec<f64>) -> f64 {
+fn p95_us(v: &mut [f64]) -> f64 {
     v.sort_by(f64::total_cmp);
     let idx = ((v.len() - 1) as f64 * 0.95).round() as usize;
     v[idx.min(v.len() - 1)]
