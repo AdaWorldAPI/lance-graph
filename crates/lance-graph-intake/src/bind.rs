@@ -80,12 +80,20 @@ impl Table {
         self.keep_positions(positions)
     }
 
+    /// The live rows a bound query holds for, as the plane its predicate
+    /// folds to: bit `p` is the row at position `p`, one bit for every placed
+    /// row and zero behind the last. A reader ANDs it with a lane's presence
+    /// and reads the lane in place; nothing is put on a list. The query must
+    /// be current, as for [`Table::select_bound`].
+    pub fn plane_bound(&self, q: &BoundQuery) -> Result<Vec<u64>, IntakeRefusal> {
+        self.run_bound(q, |reader, query, v| reader.keep_bound(query, v))
+    }
+
     /// The live positions a bound query holds for, ascending, without keeping
     /// a selection: the read half of [`Table::select_bound`] for a reader that
     /// only looks (`&self`). The query must be current, as for `select_bound`.
     pub fn positions_bound(&self, q: &BoundQuery) -> Result<Vec<u32>, IntakeRefusal> {
-        let kept = self.run_bound(q, |reader, query, v| reader.keep_bound(query, v))?;
-        Ok(positions_of(&kept))
+        Ok(positions_of(&self.plane_bound(q)?))
     }
 
     /// The rows a bound query holds for, ascending, spelled into `sink`
@@ -314,6 +322,30 @@ mod tests {
         );
         assert_eq!(t.code(id, Col(1), ""), Some(0));
         assert!(t.code(id, Col(1), "zzz").is_none());
+    }
+
+    /// FAILS IF: the plane holds another row than the query, a deleted row or
+    /// a bit behind the last row, or a query from before a delete still runs.
+    #[test]
+    fn a_plane_holds_the_rows_of_its_query_and_nothing_else() {
+        let texts: Vec<String> = (0..70).map(|i| (i % 3).to_string()).collect();
+        let keys: Vec<String> = (1..=70).map(|i| i.to_string()).collect();
+        let rows: Vec<_> = keys
+            .iter()
+            .zip(&texts)
+            .map(|(k, t)| vec![Some(k.as_str()), Some(t.as_str())])
+            .collect();
+        let config = crate::ShapeConfig::default();
+        let mut t = Table::from_rows("t", 0x2B09_0003, &["id", "n"], &rows, &config).unwrap();
+        t.delete_key(4).unwrap();
+        let q = t.bind(&table("t").where_eq("n", 0i32)).unwrap();
+        let plane = t.plane_bound(&q).unwrap();
+        // Rows 0, 3, 6, .. hold 0; the one with key 4 stands at 3 and is gone.
+        let want = |p: usize| p < 70 && p.is_multiple_of(3) && p != 3;
+        assert_eq!(plane.len(), 2);
+        assert!((0..128).all(|p| (plane[p / 64] >> (p % 64) & 1 == 1) == want(p)));
+        t.delete_key(1).unwrap();
+        assert!(matches!(t.plane_bound(&q), Err(IntakeRefusal::Stale)));
     }
 
     /// FAILS IF: rows written straight from a query differ from the rows of a
