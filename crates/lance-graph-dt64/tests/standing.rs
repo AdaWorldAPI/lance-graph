@@ -2,8 +2,8 @@
 //! every version, and stores nothing per id.
 
 use lance_graph_dt64::dr::{
-    Frame, LocalMap, LocateRefusal, MapRead, MapTable, StandRefusal, TileId, Width, MAX_PAGES,
-    PAGE_ROWS,
+    Axis, Frame, LocalMap, LocateRefusal, MapRead, MapTable, RouteVersion, StandRefusal, TileId,
+    Width, MAX_PAGES, PAGE_ROWS,
 };
 
 /// Stored maps that hold the ids `0..stop` in id order, 256 to a tile.
@@ -198,4 +198,67 @@ fn an_empty_view_is_a_prefix_of_every_view() {
     let none = dim.tile_to(1, 0).unwrap();
     assert!(first.extends(none) && second.extends(none));
     assert!(!first.extends(second) && !second.extends(dim.tile_to(0, 1).unwrap()));
+}
+
+/// A table of [`MapTable::standing_for`] against stored maps of the same ids,
+/// through growth: revisions, counts, widths, and the refusals of a tile that is
+/// not on the axis and of a version before the first map.
+#[test]
+fn a_table_for_its_ids_reads_as_the_stored_one() {
+    for sizes in [
+        [0usize, 5, 64],
+        [65, 200, 256],
+        [300, 300, 700],
+        [600, 700, 768],
+    ] {
+        let axis = Axis::for_survivors(sizes[0]);
+        let rows = axis.tile.positions();
+        let maps = |from: usize, stop: usize| {
+            let map = |t: usize| {
+                let ids: Vec<u64> = (t * rows..stop.min((t + 1) * rows))
+                    .map(|id| id as u64)
+                    .collect();
+                (t as u32, Some(LocalMap::prepare(axis.tile, &ids).unwrap()))
+            };
+            (from / rows..axis.tiles as usize).map(map).collect()
+        };
+        let mut law = MapTable::standing_for(1, 1, sizes[0]).unwrap();
+        let mut stored = MapTable::new(1, 1);
+        stored.advance(1, 1, maps(0, sizes[0]));
+        for (i, step) in sizes.windows(2).enumerate() {
+            if step[1] > axis.reserved() {
+                assert!(law.extend_to(9, 1, step[1] as u32).is_err());
+                break;
+            }
+            // The same ids again: a new version, and no event of any tile.
+            let grown = if step[0] == step[1] {
+                Vec::new()
+            } else {
+                maps(step[0], step[1])
+            };
+            let source = i as u64 + 2;
+            law.extend_to(source, 1, step[1] as u32).unwrap();
+            stored.advance(source, 1, grown);
+        }
+        assert_eq!(law.revisions(), stored.revisions(), "{sizes:?}");
+        let (lf, sf) = (law.seal(), stored.seal());
+        for tile in 0..axis.tiles + 2 {
+            assert_eq!(law.event_count(tile), stored.event_count(tile), "{sizes:?}");
+            assert_eq!(law.generation_count(tile), stored.generation_count(tile));
+            let read = |t: &MapTable, f| t.map(f, tile).map(|m| (m.width(), m.ids().into_owned()));
+            assert_eq!(read(&law, &lf), read(&stored, &sf));
+            let first = |t: &MapTable| t.diagnose_at(RouteVersion(0), tile).map(|m| m.len());
+            assert_eq!(first(&law), Err(MapRead::NoSuchTile(tile)));
+            assert_eq!(first(&law), first(&stored));
+        }
+    }
+    let most = (MAX_PAGES * PAGE_ROWS) as usize;
+    assert_eq!(
+        MapTable::standing_for(1, 1, most + 1).err(),
+        Some(StandRefusal::Pages(MAX_PAGES + 1))
+    );
+    // A reservation has no stored maps to count.
+    let mut dim = MapTable::standing(1, 1, 1).unwrap();
+    dim.extend_to(1, 1, 10).unwrap();
+    assert_eq!((dim.generation_count(0), dim.event_count(0)), (0, 0));
 }
