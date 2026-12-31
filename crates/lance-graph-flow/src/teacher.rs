@@ -7,11 +7,12 @@
 //! is Rig's default (`https://api.anthropic.com`). No key is ever taken from a
 //! file, an argument or the question, and none is printed.
 
-use rig::client::{CompletionClient, ProviderClient};
-use rig::completion::{Completion, Prompt};
+use rig::completion::{CompletionRequest, ToolDefinition};
 use rig::message::AssistantContent;
-use rig::providers::anthropic;
-use schemars::JsonSchema;
+use rig::operation::Completion;
+use rig::providers::anthropic::Anthropic;
+use rig::{DynModel, ModelExt};
+use schemars::{schema_for, JsonSchema};
 use serde::{Deserialize, Serialize};
 
 use crate::{validate_microcode, ColdArtifact, MicrocodeRefusal, TeacherTurn};
@@ -35,9 +36,9 @@ pub fn key_from(get: impl Fn(&str) -> Option<String>) -> Result<String, String> 
 /// Ask `model` the question; return its text.
 pub async fn ask(model: &str, question: &str) -> Result<String, String> {
     let key = key_from(|v| std::env::var(v).ok())?;
-    let client = anthropic::Client::from_val(key).map_err(|e| e.to_string())?;
-    let agent = client.agent(model).preamble(PREAMBLE).build();
-    agent.prompt(question).await.map_err(|e| e.to_string())
+    let agent = Anthropic::new(key).completion(model).instruct(PREAMBLE);
+    let answer = agent.prompt(question).await.map_err(|e| e.to_string())?;
+    Ok(answer.output())
 }
 
 /// The microcode's wire form: the schema of Rig's `submit` tool. Cold only;
@@ -88,30 +89,37 @@ pub fn turn_from(texts: Vec<String>, submits: Vec<serde_json::Value>) -> Teacher
     TeacherTurn { microcode, cold }
 }
 
-/// Ask `model` the question in the tool-use mode: one completion with Rig's
-/// `submit` tool (the extractor's tool definition), read raw so the prose is
-/// kept beside the microcode rather than dropped.
+/// Ask `model` the question in the tool-use mode: one completion with the
+/// `submit` tool, read raw so the prose is kept beside the microcode rather
+/// than dropped.
 pub async fn ask_microcode(model: &str, question: &str) -> Result<TeacherTurn, String> {
     let key = key_from(|v| std::env::var(v).ok())?;
-    let client = anthropic::Client::from_val(key).map_err(|e| e.to_string())?;
-    let extractor = client
-        .extractor::<WireMicrocode>(model)
+    submit_to(Anthropic::new(key).completion(model), question).await
+}
+
+/// [`ask_microcode`] of any model there is. The tool is offered and asked for
+/// in the preamble, not forced: the newer Claude models refuse a forced tool
+/// choice, and a turn without a call is [`MicrocodeRefusal::NoSubmit`].
+pub async fn submit_to(
+    model: impl Into<DynModel<Completion>>,
+    question: &str,
+) -> Result<TeacherTurn, String> {
+    let submit = ToolDefinition::new(
+        "submit".try_into().map_err(|e| format!("{e}"))?,
+        "Submit the registered methods that answer the question, or abstain.",
+        schema_for!(WireMicrocode).to_value(),
+    );
+    let request = CompletionRequest::new(question)
         .preamble(MICROCODE_PREAMBLE)
-        .build();
-    let agent = extractor.get_inner().await;
-    let response = agent
-        .completion(question, Vec::<rig::message::Message>::new())
-        .await
-        .map_err(|e| e.to_string())?
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
+        .tool(submit);
+    let response = model.into().call(request).await;
+    let response = response.map_err(|e| e.to_string())?;
     let (mut texts, mut submits) = (Vec::new(), Vec::new());
     for part in response.choice {
         match part {
             AssistantContent::Text(t) => texts.push(t.text),
             AssistantContent::ToolCall(c) if c.function.name == "submit" => {
-                submits.push(c.function.arguments)
+                submits.push(c.function.arguments.into())
             }
             _ => {}
         }
@@ -121,7 +129,7 @@ pub async fn ask_microcode(model: &str, question: &str) -> Result<TeacherTurn, S
 
 #[cfg(test)]
 mod tests {
-    use super::{key_from, turn_from};
+    use super::{key_from, submit_to, turn_from, MICROCODE_PREAMBLE};
     use crate::{Microcode, MicrocodeRefusal};
     use serde_json::json;
 
@@ -167,6 +175,35 @@ mod tests {
             turn_from(vec![], vec![json!({"plans": [], "abstain": true})]).microcode,
             Ok(Microcode::Abstain)
         );
+    }
+
+    /// Through Rig's own request and response, with a model that is a script.
+    #[tokio::test]
+    async fn the_model_is_offered_submit_and_its_call_is_read() {
+        use rig::test_utils::{MockRuntime, MockScript, MockTurn};
+        type Mock = rig::Model<MockScript, MockRuntime>;
+
+        let args = json!({"plans": [{"class": "0x51160001", "method": 515}], "abstain": false});
+        let talks = "I think it is item 2.";
+        let turns = [
+            MockTurn::tool_call("a", "submit", args),
+            MockTurn::text(talks),
+        ];
+        let model = Mock::from_turns(turns);
+        let turn = submit_to(model.clone(), "Which one?").await.unwrap();
+        let Ok(Microcode::Plans(p)) = turn.microcode else {
+            panic!("{turn:?}");
+        };
+        assert_eq!((p[0].class, p[0].method.0), (0x5116_0001, 515));
+        let turn = submit_to(model.clone(), "Which one?").await.unwrap();
+        assert_eq!(turn.microcode, Err(MicrocodeRefusal::NoSubmit));
+        assert_eq!(turn.cold.prose, talks);
+
+        let asked = &model.requests()[0];
+        assert_eq!(asked.system_instructions(), Some(MICROCODE_PREAMBLE));
+        assert_eq!(asked.tools[0].name, "submit");
+        let properties = &asked.tools[0].parameters["properties"];
+        assert!(properties["plans"].is_object() && properties["abstain"].is_object());
     }
 
     fn env<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
