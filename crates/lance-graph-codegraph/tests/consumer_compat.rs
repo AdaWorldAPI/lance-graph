@@ -7,7 +7,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use lance_graph_codegraph::{Codegraph, IntakeRefusal};
-use lance_graph_dt64::dr::{Frame, LocalMap, LocateRefusal, MapRead, MapRefusal, MapTable, Width};
+use lance_graph_dt64::dr::{
+    Frame, LocalMap, LocateRefusal, MapRead, MapRefusal, MapTable, RouteVersion, Width,
+};
 
 fn data(store: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -68,6 +70,12 @@ fn reads_as_stored_maps(g: &Codegraph, sizes: &[usize]) {
         let version = table.current_version();
         let seen = table.diagnose_at(version, tile).expect("diagnosis");
         assert_eq!((seen.width(), seen.len()), (b.width(), b.len()));
+    }
+    // Before the first advance there was no map at all.
+    let start = RouteVersion(0);
+    for t in [table, &stored] {
+        let read = t.diagnose_at(start, 0).map(|m| m.len());
+        assert_eq!(read, Err(MapRead::NoSuchTile(0)));
     }
     for tile in [tiles, tiles + 1, 65_535, 65_536, u32::MAX] {
         assert_eq!(

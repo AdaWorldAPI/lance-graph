@@ -13,7 +13,8 @@
 #                                  variants, trait implementations.
 #   consumer_compat.sh             all three.
 #
-# A crate name after the word runs that crate alone.
+# A crate name after the word runs that crate alone. A new file counts for
+# `old-tests` once git knows it (`git add`); until then the run is refused.
 #
 # The third alone is not enough: it reads names and types, so it does not see a
 # call that now panics or answers differently. And it skips a `publish = false`
@@ -65,7 +66,12 @@ trap 'git -C "$ROOT" worktree remove --force "$TREE"' EXIT
 git -C "$ROOT" worktree add --quiet --detach --force "$TREE" "$BASE"
 
 wants() { [[ $WHAT == all || $WHAT == "$1" ]]; }
-skips() { [[ -n $ONLY && $ONLY != "$1" ]]; }
+ran=0
+skips() {
+  [[ -n $ONLY && $ONLY != "$1" ]] && return 0
+  ran=$((ran + 1))
+  return 1
+}
 
 if wants fixtures; then
   for c in "${FIXTURES[@]}"; do
@@ -99,6 +105,11 @@ if wants api; then
 fi
 
 if wants old-tests; then
+  new=$(git -C "$ROOT" ls-files --others --exclude-standard -- crates)
+  if [[ -n $new ]]; then
+    printf 'not known to git, so the old tests would run without them:\n%s\n' "$new"
+    exit 1
+  fi
   # The code of now with the tests of then. A test that came later goes, so
   # that only the old ones speak.
   # `stash create` names the working tree without touching it; it is silent
@@ -117,5 +128,9 @@ if wants old-tests; then
     echo "== the old tests of ${args[0]}"
     (cd "$TREE/$dir" && cargo test --quiet "${args[@]:1}")
   done
+fi
+if [[ $ran == 0 ]]; then
+  echo "nothing checked: $WHAT knows no crate $ONLY"
+  exit 1
 fi
 echo "a consumer of ${BASE:0:12} is served"

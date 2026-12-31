@@ -141,6 +141,16 @@ impl Standing {
         }
     }
 
+    /// The tiles there are at `version`: a stored table has none before its
+    /// first map, a reservation is there from the start.
+    fn tiles_at(&self, version: RouteVersion) -> u32 {
+        let begun = self.stops.first().is_some_and(|&(v, _)| v <= version);
+        if self.as_stored.is_some() && !begun {
+            return 0;
+        }
+        self.axis.tiles
+    }
+
     fn tile(&self, tile: TileId, stop: u32) -> Result<TileMap<'static>, MapRead> {
         if tile >= self.axis.tiles {
             return Err(MapRead::NoSuchTile(tile));
@@ -155,6 +165,9 @@ impl Standing {
         version: RouteVersion,
         tile: TileId,
     ) -> Result<TileMap<'static>, MapRead> {
+        if tile >= self.tiles_at(version) {
+            return Err(MapRead::NoSuchTile(tile));
+        }
         self.tile(tile, self.stop_at(version))
     }
 
@@ -175,7 +188,8 @@ impl Standing {
         tiles: &[TileId],
         global: u64,
     ) -> Result<(u32, u8), LocateRefusal> {
-        if let Some(&t) = tiles.iter().find(|&&t| t >= self.axis.tiles) {
+        let there = self.tiles_at(version);
+        if let Some(&t) = tiles.iter().find(|&&t| t >= there) {
             return Err(LocateRefusal::Read(MapRead::NoSuchTile(t)));
         }
         let at = law_place(tiles, self.stop_at(version), global)?;
