@@ -26,10 +26,10 @@ causal-edge = { path = "../causal-edge", optional = true }
 # `lance` only: the Lance store the landings go to, read back at start and after
 # a landing that is not the board's own.
 lance-graph = { path = "../lance-graph", optional = true, default-features = false, features = ["planner", "ndarray-hpc"] }
-# The AdaWorldAPI fork, as rs-graph-llm uses it (package `rig-core`, lib
-# `rig_core`, imported as `rig`). Cold transport only: nothing it returns
-# crosses the boundary except the text `parse_candidate` reads.
-rig = { git = "https://github.com/AdaWorldAPI/rig", branch = "main", package = "rig-core", optional = true }
+# Our mirror of Rig, always upstream's main (0.48 today). Cold transport only:
+# nothing it returns crosses the boundary except the text `parse_candidate`
+# reads and the arguments of the `submit` tool.
+rig = { git = "https://github.com/AdaWorldAPI/rig", branch = "main", default-features = false, features = ["agent", "reqwest", "rustls"], optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros"], optional = true }
 # The microcode's wire form (tool use) only, at the cold boundary: the
 # schema Rig's `submit` tool carries and the arguments it returns. Never in
@@ -39,6 +39,7 @@ serde_json = { version = "1", optional = true }
 schemars = { version = "1", optional = true }
 
 [dev-dependencies]
+rig = { git = "https://github.com/AdaWorldAPI/rig", branch = "main", default-features = false, features = ["test-utils"] }
 tokio = { version = "1", features = ["rt"] }
 tempfile = "3"
 # P3 only: a real bag. The lab's 64-store network owns its lanes and lends
