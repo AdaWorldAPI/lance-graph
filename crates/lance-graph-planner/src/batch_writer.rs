@@ -87,14 +87,23 @@ use lance_graph_contract::kanban::KanbanMove;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CastId(pub u64);
 
+/// Answers of a delegation resolver for 64 neighbouring mailbox ids: an answer
+/// lies at its id, and it counts only where `present` has the bit.
+struct ResolvedPage {
+    /// The ids `page * 64 ..= page * 64 + 63`.
+    page: MailboxId,
+    present: u64,
+    answers: [MailboxId; 64],
+}
+
 /// Ahead-firing batch writer: intent (`cast`) is visible immediately.
 ///
 /// The cast names the mailbox it is recorded on behalf of, and that is all the
-/// ownership this writer knows ([`BatchWriter::on_behalf_of`]). It holds no
-/// table of owners and answers no "may I write?": a move that names another
-/// mailbox than its cast is refused downstream by `persist_cycle` and
-/// `apply_sealed_transitions`. Confirmation state does not exist here either
-/// (module doc).
+/// ownership this writer knows ([`BatchWriter::on_behalf_of`]). It answers no
+/// "may I write?": a move that names another mailbox than its cast is refused
+/// downstream by `persist_cycle` and `apply_sealed_transitions`. What
+/// [`BatchWriter::resolve_owner`] remembers is a caller's own answer; no cast
+/// reads it. Confirmation state does not exist here either (module doc).
 pub struct BatchWriter<P> {
     /// Per cast, at the position its [`CastId`] names: the mailbox it was
     /// recorded on behalf of and its intent moves. Only ever appended to.
@@ -103,6 +112,8 @@ pub struct BatchWriter<P> {
     /// writer never inspects `P`). A drain takes all of them, so they always
     /// belong to the last `pending_payloads.len()` casts on the board.
     pending_payloads: Vec<P>,
+    /// What [`BatchWriter::resolve_owner`] was told, in page order.
+    resolved: Vec<ResolvedPage>,
 }
 
 impl<P> Default for BatchWriter<P> {
@@ -117,6 +128,7 @@ impl<P> BatchWriter<P> {
         Self {
             board: Vec::new(),
             pending_payloads: Vec::new(),
+            resolved: Vec::new(),
         }
     }
 
@@ -158,6 +170,42 @@ impl<P> BatchWriter<P> {
         self.record(cast).map(|(on_behalf, _)| *on_behalf)
     }
 
+    /// Ask `resolver` once which mailbox answers for `on_behalf` and remember
+    /// the answer for the life of this writer: `(owner, was_cache_hit)`. After
+    /// the first call for a mailbox its `resolver` is not called again, also
+    /// when a later one would answer differently.
+    ///
+    /// This is the W1c delegation cache (#631). It is a memo of the caller's
+    /// decision and no authority: [`cast`](Self::cast) does not consult it, and
+    /// the mailbox a cast names is the one it is recorded for. A mailbox that
+    /// writes for itself needs no call, since its id already names it.
+    pub fn resolve_owner(
+        &mut self,
+        on_behalf: MailboxId,
+        resolver: impl FnOnce(MailboxId) -> MailboxId,
+    ) -> (MailboxId, bool) {
+        let (page, at) = (on_behalf / 64, (on_behalf % 64) as usize);
+        let found = self.resolved.partition_point(|p| p.page < page);
+        let known = self.resolved.get(found).filter(|p| p.page == page);
+        if let Some(p) = known.filter(|p| p.present >> at & 1 == 1) {
+            return (p.answers[at], true);
+        }
+        let held = known.is_some();
+        let owner = resolver(on_behalf);
+        if !held {
+            let empty = ResolvedPage {
+                page,
+                present: 0,
+                answers: [0; 64],
+            };
+            self.resolved.insert(found, empty);
+        }
+        let p = &mut self.resolved[found];
+        p.present |= 1 << at;
+        p.answers[at] = owner;
+        (owner, false)
+    }
+
     /// Hand the staged payloads to the sink and clear them, preserving
     /// cast order. This is the eager-drain handoff (module doc): the sink
     /// reads the LIVE backing store for the bytes, so draining a payload
@@ -195,6 +243,32 @@ mod tests {
         let cast = w.cast(7, vec![], 0);
         assert!(w.intent_moves(cast).is_some(), "intent remains readable");
         assert_eq!(w.intent_moves(CastId(9999)), None, "stray id: nothing");
+    }
+
+    #[test]
+    fn delegation_cache_resolves_once_then_hits() {
+        let mut w: BatchWriter<u8> = BatchWriter::new();
+        let (owner, hit) = w.resolve_owner(3, |_| 11);
+        assert_eq!((owner, hit), (11, false), "first resolve is a miss");
+        let (owner, hit) = w.resolve_owner(3, |_| unreachable!("cached"));
+        assert_eq!((owner, hit), (11, true), "second resolve is a cache hit");
+    }
+
+    /// Owner 0 and a mailbox nobody asked about are different things, over the
+    /// whole id range and in any order of asking.
+    #[test]
+    fn an_answer_of_zero_is_an_answer_and_no_answer_is_none() {
+        let mut w: BatchWriter<u8> = BatchWriter::new();
+        let ids = [u32::MAX, 0, 64, 63, 1 << 31, 65_535, 65_536, 62];
+        for id in ids {
+            assert_eq!(w.resolve_owner(id, |_| 0), (0, false), "{id}");
+        }
+        for id in ids {
+            assert_eq!(w.resolve_owner(id, |_| unreachable!()), (0, true), "{id}");
+        }
+        for id in [1, 61, 65, u32::MAX - 1] {
+            assert_eq!(w.resolve_owner(id, |id| !id), (!id, false), "{id}");
+        }
     }
 
     #[test]

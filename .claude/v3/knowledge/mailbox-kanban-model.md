@@ -75,8 +75,9 @@ The batch writer is where thinking is masked behind persistence:
 2. Batch writer **casts** the write:
    `cast(on_behalf = envelope.mailbox_owner(), payload = BusDto)`.
 3. The cast **names the owner**; nothing is looked up. (This step used to
-   describe a check against a delegation cache. No code ever performed it, and
-   the cache is removed, EXO-678.) A move that names another mailbox than its
+   describe a check against a delegation cache. No code ever performed it.
+   `resolve_owner` remembers a caller's own answer and no cast reads it.) A
+   move that names another mailbox than its
    cast is refused later, by `persist_cycle` and `apply_sealed_transitions`.
    A payload-only cast under a foreign id is not caught
    (`finding_public_cast_accepts_any_mailbox_id`).

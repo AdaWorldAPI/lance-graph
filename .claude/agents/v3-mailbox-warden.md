@@ -47,7 +47,7 @@ the singleton?**
    online path = ORPHAN-WRITE.
 5. **Delegation boundary.** Consumers must NOT re-implement delegation /
    RBAC-for-lanes locally. The cast names the owner; the batch writer holds
-   no table of owners (its delegation cache had no caller and is removed).
+   no table of owners (`resolve_owner` only remembers a caller's own answer; no cast reads it).
    A consumer-side "may I write?" check = flag as boundary violation.
 
 ## Output shape

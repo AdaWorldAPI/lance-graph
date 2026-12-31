@@ -665,8 +665,12 @@ impl LocalMap {
 
 /// FNV-1a over a local → global table, in local order.
 fn fnv_ids(globals: &[u64]) -> u64 {
+    fnv(globals.iter().copied())
+}
+
+fn fnv(globals: impl Iterator<Item = u64>) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for &g in globals {
+    for g in globals {
         for b in g.to_le_bytes() {
             h ^= u64::from(b);
             h = h.wrapping_mul(0x0000_0100_0000_01b3);
@@ -1073,12 +1077,12 @@ impl MapTable {
         let Some(view) = log.at(RouteVersion(u64::MAX)) else {
             return 0;
         };
+        Self::digest_term(tile, view.digest())
+    }
+
+    fn digest_term(tile: TileId, digest: u64) -> u64 {
         let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-        for b in tile
-            .to_le_bytes()
-            .into_iter()
-            .chain(view.digest().to_le_bytes())
-        {
+        for b in tile.to_le_bytes().into_iter().chain(digest.to_le_bytes()) {
             h ^= u64::from(b);
             h = h.wrapping_mul(0x0000_0100_0000_01b3);
         }
@@ -1356,11 +1360,18 @@ impl MapTable {
     /// How many generations `tile` has stored (diagnostic: an extension does
     /// not add one).
     pub fn generation_count(&self, tile: TileId) -> usize {
+        if let Some(standing) = &self.standing {
+            // An extension never adds a generation, so a tile has one or none.
+            return standing.events(tile).min(1);
+        }
         self.tiles.get(&tile).map_or(0, |l| l.gens.len())
     }
 
     /// How many events `tile` has logged (diagnostic).
     pub fn event_count(&self, tile: TileId) -> usize {
+        if let Some(standing) = &self.standing {
+            return standing.events(tile);
+        }
         self.tiles.get(&tile).map_or(0, |l| l.events.len())
     }
 

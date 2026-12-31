@@ -23,7 +23,10 @@
 
 use std::sync::OnceLock;
 
-use super::{Frame, LocateRefusal, MapRead, MapTable, RouteVersion, TileId, TileMap, Width};
+use super::{
+    Axis, Frame, LocateRefusal, MapRead, MapTable, RouteVersion, TileId, TileMap, Width,
+    COORDINATES_BASE,
+};
 
 /// Rows of a page: what a `u16` addresses.
 pub const PAGE_ROWS: u32 = 1 << 16;
@@ -31,12 +34,20 @@ pub const PAGE_ROWS: u32 = 1 << 16;
 pub const MAX_PAGES: u32 = 1 << 8;
 const TILE_ROWS: u32 = 256;
 
+/// The most tiles a space can reserve.
+const MAX_TILES: u32 = MAX_PAGES * PAGE_ROWS / TILE_ROWS;
+
+/// The written-out ids per tile, for [`written_out`] alone. A slice of ids has
+/// to lie somewhere, and a [`TileMap`] is free to outlive its table, so what is
+/// lent here stays for the whole process: 2 KiB per tile somebody asked for,
+/// 128 MiB when every tile of all 256 pages was asked for. The cells themselves
+/// are 1.5 MiB of zeroed memory, touched only where a tile is asked for.
+static TILES: [OnceLock<Box<[u64]>>; MAX_TILES as usize] =
+    [const { OnceLock::new() }; MAX_TILES as usize];
+
 /// The ids of the tile starting at `first`, for callers that ask a slice of
 /// [`TileMap::globals`]. Placing and naming never come here.
 pub(super) fn written_out(first: u64) -> &'static [u64] {
-    type Tile = Box<[u64]>;
-    static TILES: [OnceLock<Tile>; (MAX_PAGES * PAGE_ROWS / TILE_ROWS) as usize] =
-        [const { OnceLock::new() }; (MAX_PAGES * PAGE_ROWS / TILE_ROWS) as usize];
     let rows = u64::from(TILE_ROWS);
     TILES[(first / rows) as usize].get_or_init(|| (first..first + rows).collect())
 }
@@ -58,14 +69,62 @@ pub enum StandRefusal {
 
 #[derive(Debug)]
 pub(super) struct Standing {
-    pages: u32,
-    /// `(version, stop)`, append-only and in version order.
+    /// The tiles reserved.
+    axis: Axis,
+    /// `(version, stop)`, append-only and in version order. The first
+    /// extension is always here, also when it lets no id take part.
     stops: Vec<(RouteVersion, u32)>,
+    /// Set for a table that stands where a stored one is expected
+    /// ([`MapTable::standing_for`]): the coordinates revision the stored table
+    /// has.
+    as_stored: Option<u64>,
 }
 
 impl Standing {
     fn reserved(&self) -> u32 {
-        self.pages * PAGE_ROWS
+        self.axis.reserved() as u32
+    }
+
+    /// The first id of `tile`, and how many of its ids lie below `stop`.
+    fn span(&self, tile: TileId, stop: u32) -> (u32, u32) {
+        let rows = self.axis.tile.positions() as u32;
+        let first = tile * rows;
+        (first, stop.saturating_sub(first).min(rows))
+    }
+
+    /// Lets the ids below `stop` take part from `version` on.
+    fn extend(&mut self, version: RouteVersion, stop: u32) {
+        let old = self.stops.last().map(|&(_, stop)| stop);
+        if old == Some(stop) {
+            return;
+        }
+        if let Some(mut sum) = self.as_stored {
+            // Only the tiles from the old stop on read differently.
+            let from = old.map_or(0, |old| old / self.axis.tile.positions() as u32);
+            for tile in from..self.axis.tiles {
+                let term = |stop| {
+                    let (first, len) = self.span(tile, stop);
+                    let ids = (first..first + len).map(u64::from);
+                    MapTable::digest_term(tile, super::fnv(ids))
+                };
+                sum = sum
+                    .wrapping_sub(old.map_or(0, term))
+                    .wrapping_add(term(stop));
+            }
+            self.as_stored = Some(sum);
+        }
+        self.stops.push((version, stop));
+    }
+
+    /// The events a stored table would have logged for `tile`: one per length
+    /// it had. A table that is not asked to read as stored logs none.
+    pub(super) fn events(&self, tile: TileId) -> usize {
+        if self.as_stored.is_none() || tile >= self.axis.tiles {
+            return 0;
+        }
+        let mut last = None;
+        let lens = self.stops.iter().map(|&(_, stop)| self.span(tile, stop).1);
+        lens.filter(|&len| last.replace(len) != Some(len)).count()
     }
 
     fn stop(&self) -> u32 {
@@ -82,13 +141,23 @@ impl Standing {
         }
     }
 
+    /// The tiles there are at `version`: a stored table has none before its
+    /// first map, a reservation is there from the start.
+    fn tiles_at(&self, version: RouteVersion) -> u32 {
+        let begun = self.stops.first().is_some_and(|&(v, _)| v <= version);
+        if self.as_stored.is_some() && !begun {
+            return 0;
+        }
+        self.axis.tiles
+    }
+
     fn tile(&self, tile: TileId, stop: u32) -> Result<TileMap<'static>, MapRead> {
-        if tile >= self.reserved() / TILE_ROWS {
+        if tile >= self.axis.tiles {
             return Err(MapRead::NoSuchTile(tile));
         }
-        let first = tile * TILE_ROWS;
-        let len = stop.saturating_sub(first).min(TILE_ROWS);
-        Ok(TileMap::by_law(Width::W256, u64::from(first), len as usize))
+        let (first, len) = self.span(tile, stop);
+        let width = self.axis.tile;
+        Ok(TileMap::by_law(width, u64::from(first), len as usize))
     }
 
     pub(super) fn view(
@@ -96,12 +165,19 @@ impl Standing {
         version: RouteVersion,
         tile: TileId,
     ) -> Result<TileMap<'static>, MapRead> {
+        if tile >= self.tiles_at(version) {
+            return Err(MapRead::NoSuchTile(tile));
+        }
         self.tile(tile, self.stop_at(version))
     }
 
-    /// The coordinates revision: it names the reservation and the stop.
+    /// The coordinates revision: the stored table's where one is expected, else
+    /// it names the reservation and the stop.
     pub(super) fn coordinates(&self) -> u64 {
-        super::fnv_ids(&[u64::from(self.pages), u64::from(self.stop())])
+        self.as_stored.unwrap_or_else(|| {
+            let pages = self.reserved() / PAGE_ROWS;
+            super::fnv_ids(&[u64::from(pages), u64::from(self.stop())])
+        })
     }
 
     /// Reads the whole list, as the stored maps do: a tile that is not
@@ -112,8 +188,8 @@ impl Standing {
         tiles: &[TileId],
         global: u64,
     ) -> Result<(u32, u8), LocateRefusal> {
-        let reserved = self.reserved() / TILE_ROWS;
-        if let Some(&t) = tiles.iter().find(|&&t| t >= reserved) {
+        let there = self.tiles_at(version);
+        if let Some(&t) = tiles.iter().find(|&&t| t >= there) {
             return Err(LocateRefusal::Read(MapRead::NoSuchTile(t)));
         }
         let at = law_place(tiles, self.stop_at(version), global)?;
@@ -180,11 +256,40 @@ impl MapTable {
         }
         let mut table = Self::new(source, relation_map);
         table.standing = Some(Standing {
-            pages,
+            axis: Axis::new(Width::W256, pages * (PAGE_ROWS / TILE_ROWS)),
             stops: Vec::new(),
+            as_stored: None,
         });
         let genesis = table.frames.version;
         table.advance_frames(genesis, source, relation_map);
+        Ok(table)
+    }
+
+    /// A standing table with the ids `0..ids` taking part, for a caller whose
+    /// readers know a table of stored maps. It reserves the tiles of
+    /// [`Axis::for_survivors`] and nothing past them, and a reader finds in it
+    /// what it found in the stored table: the tile width, the refusal of a tile
+    /// that is not on the axis, the coordinates revision, and the generation
+    /// and event counts. Only [`TileMap::lookups`] stays 0, since a law looks
+    /// nothing up.
+    ///
+    /// # Errors
+    ///
+    /// [`StandRefusal::Pages`]: more ids than [`MAX_PAGES`] pages hold.
+    pub fn standing_for(source: u64, relation_map: u64, ids: usize) -> Result<Self, StandRefusal> {
+        let axis = Axis::for_survivors(ids);
+        if axis.tiles > MAX_TILES {
+            let pages = axis.tiles.div_ceil(PAGE_ROWS / TILE_ROWS);
+            return Err(StandRefusal::Pages(pages));
+        }
+        let mut table = Self::new(source, relation_map);
+        table.standing = Some(Standing {
+            axis,
+            stops: Vec::new(),
+            as_stored: Some(COORDINATES_BASE),
+        });
+        // The axis reserves every one of `ids`, so this is not refused.
+        table.extend_to(source, relation_map, ids as u32)?;
         Ok(table)
     }
 
@@ -203,9 +308,7 @@ impl MapTable {
         self.check_stop(stop)?;
         let version = self.frames.clock.tick();
         if let Some(s) = &mut self.standing {
-            if stop != s.stop() {
-                s.stops.push((version, stop));
-            }
+            s.extend(version, stop);
         }
         self.advance_frames(version, source, relation_map);
         Ok(version)
@@ -255,5 +358,47 @@ impl MapTable {
             });
         }
         Ok(s)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn written() -> usize {
+        TILES.iter().filter(|t| t.get().is_some()).count()
+    }
+
+    /// Everything a table does for itself follows the law. The one call that
+    /// writes ids out is `globals`, and it writes only the tile it is asked for.
+    /// The only test of this module that asks for a tile, so the counts are its.
+    #[test]
+    fn only_an_ask_for_the_slice_writes_ids_out() {
+        let mut dim = MapTable::standing(1, 1, MAX_PAGES).unwrap();
+        dim.extend_to(1, 1, 700).unwrap();
+        let old = dim.seal();
+        dim.extend_to(2, 1, MAX_PAGES * PAGE_ROWS).unwrap();
+        let now = dim.seal();
+        for tile in [0, 2, MAX_TILES - 1] {
+            let (a, b) = (dim.map(&old, tile).unwrap(), dim.map(&now, tile).unwrap());
+            assert!(b.extends(a));
+            let id = b.global(255).unwrap();
+            assert_eq!(b.local(id), Ok(255));
+            assert_eq!(dim.locate(&now, &[tile], id), Ok((0, 255)));
+            assert_eq!(b.ids().len(), 256);
+            let _ = (b.digest(), dim.tile_to(tile, MAX_PAGES * PAGE_ROWS));
+        }
+        let small = MapTable::standing_for(1, 1, 60).unwrap();
+        assert_eq!(small.locate(&small.seal(), &[0], 59), Ok((0, 59)));
+        assert_eq!(written(), 0, "the law wrote ids out");
+
+        // Lent for good: the table is gone when it is read.
+        let law = small.standing.as_ref().unwrap();
+        let lent: &'static [u64] = law.tile(0, 60).unwrap().globals();
+        drop(small);
+        let again = dim.map(&now, 0).unwrap().globals();
+        assert_eq!((lent.len(), lent[59], again[255]), (60, 59, 255));
+        assert_eq!(lent.as_ptr(), again.as_ptr(), "one copy for all tables");
+        assert_eq!(written(), 1);
     }
 }

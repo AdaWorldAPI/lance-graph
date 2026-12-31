@@ -6,7 +6,7 @@ use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
-use lance_graph_dt64::dr::{Axis, MapRefusal, MapTable, StandRefusal, TileId, PAGE_ROWS};
+use lance_graph_dt64::dr::{Axis, MapRefusal, MapTable, StandRefusal, TileId};
 use lance_graph_xlog::cube::{BaseClosure, Cube, CubeRefusal, EdgeOp, RelId, StagedEdges};
 use lance_graph_xlog::wide::{WideRows, WideStats};
 
@@ -616,15 +616,11 @@ impl Codegraph {
         let m = masks_of(&lanes, &pos, symbols.len(), &crates);
 
         // A symbol's position is its id is its cube coordinate, by law: DR
-        // stores no map. The masks and `symbol()` rely on it.
+        // stores no map. The masks and `symbol()` rely on it. Readers of
+        // `table()` find what the stored maps answered.
         let axis = Axis::for_survivors(n);
         let tile_ids: Vec<TileId> = (0..axis.tiles).collect();
-        let pages = u32::try_from(n.div_ceil(PAGE_ROWS as usize).max(1)).unwrap_or(u32::MAX);
-        let mut table = MapTable::standing(1, 1, pages).map_err(map_refusal)?;
-        // `n` fits: it is at most `pages` pages, and those are a `u32`.
-        table
-            .extend_to(1, 1, n as u32)
-            .map_err(map_refusal)?;
+        let table = MapTable::standing_for(1, 1, n).map_err(map_refusal)?;
         let frame = table.seal();
         let slices: Vec<&[(u32, u32)]> = rel.iter().map(Vec::as_slice).collect();
         let cube = if axis.tiles == 1 {
