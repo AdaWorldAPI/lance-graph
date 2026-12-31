@@ -29,7 +29,9 @@ lance-graph = { path = "../lance-graph", optional = true, default-features = fal
 # The AdaWorldAPI fork, as rs-graph-llm uses it (package `rig-core`, lib
 # `rig_core`, imported as `rig`). Cold transport only: nothing it returns
 # crosses the boundary except the text `parse_candidate` reads.
-rig = { git = "https://github.com/AdaWorldAPI/rig", branch = "main", package = "rig-core", optional = true }
+# Not `main`: that follows upstream, which is at 0.48 and has other agents,
+# sessions and memory. This branch is 0.39 and does not move.
+rig = { git = "https://github.com/AdaWorldAPI/rig", branch = "backup/main-2026-12-31", package = "rig-core", optional = true }
 tokio = { version = "1", features = ["rt-multi-thread", "macros"], optional = true }
 # The microcode's wire form (tool use) only, at the cold boundary: the
 # schema Rig's `submit` tool carries and the arguments it returns. Never in
