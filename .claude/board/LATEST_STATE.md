@@ -1,3 +1,10 @@
+## 2027-01-01 — a way through a graph, one byte a step (in PR)
+
+### Current Contract Inventory — net delta
+
+- `helix::course` (new module): `Course` goes from frame to frame of a `World` (`frame(at)`, and `out(at)` if places belong to something). A step is a byte: the place of a thing in the frame, `OUT` or `BACK`. `Course::replay` goes a logbook again; `Course::news` is what no earlier step has shown. A further ring and another kind of tie than the last take coal, going back and out do not.
+- `helix::frame`: `turn` stays below 1 for every address, a tie of less than nothing ties nothing also after a long way, and nobody is asked if no ring holds anything.
+
 ## 2027-01-01 — which things of a graph belong together, and a picture of it (in PR)
 
 ### Current Contract Inventory — net delta

@@ -70,7 +70,13 @@ impl<K, T> Seen<K, T> {
 /// it was, and neighbours among the addresses never lie close.
 #[must_use]
 pub fn turn(address: u32) -> f32 {
-    (f64::from(address) * crate::GOLDEN_RATIO_INV).fract() as f32
+    // What is a hair short of a whole turn would be rounded up to one.
+    let turn = (f64::from(address) * crate::GOLDEN_RATIO_INV).fract() as f32;
+    if turn < 1.0 {
+        turn
+    } else {
+        0.0
+    }
 }
 
 /// How much fits into a frame.
@@ -120,7 +126,8 @@ impl<K: Ord, T> PartialEq for Way<K, T> {
 }
 impl<K: Ord, T> Eq for Way<K, T> {}
 
-/// What lies around this place, the nearest first; of two that are equally far the one with the smaller address.
+/// What lies around this place, the nearest first; of those that are equally far and known by then the one with the
+/// smallest address.
 /// `ties` says what a place is tied to.
 #[must_use]
 pub fn around<K: Copy + Ord, T, I, const RINGS: usize>(
@@ -136,15 +143,17 @@ where
     let (mut open, mut gone, mut looks) = (BinaryHeap::new(), vec![at], 0);
     let mut out: Vec<Seen<K, T>> = Vec::new();
     let mut here = (at, 0.0);
+    if left.iter().all(|n| *n == 0) {
+        return out;
+    }
     loop {
         if looks < reach.looks {
             looks += 1;
-            for Tie { to, kind, far } in ties(here.0) {
+            // Beside a long way a little less than nothing would not be noticed any more, so it is asked by itself.
+            for Tie { to, kind, far } in ties(here.0).into_iter().filter(|t| t.far >= 0.0) {
                 let far = here.1 + far;
                 let ring = ends.iter().position(|end| far <= *end);
-                if let Some(ring) =
-                    ring.filter(|_| far >= here.1 && gone.binary_search(&to).is_err())
-                {
+                if let Some(ring) = ring.filter(|_| gone.binary_search(&to).is_err()) {
                     open.push(Way(Seen {
                         at: to,
                         kind,
@@ -236,6 +245,14 @@ mod tests {
             })
         });
         assert_eq!((frame.len(), asked), (2, vec![0, 1]));
+        let none = Reach {
+            rings: [(0.9, 0)],
+            looks: 9,
+        };
+        assert!(around(0, &none, |_: u32| -> Vec<Tie<u32, ()>> {
+            panic!("there is no room")
+        })
+        .is_empty());
     }
 
     #[test]
@@ -376,6 +393,16 @@ mod tests {
                 "{far}"
             );
         }
+        // Also less than nothing after a way beside which it vanishes.
+        let frame = around(0, &ALL, |at: u32| {
+            let far = if at == 0 { 1.0 } else { -1e-9 };
+            [Tie {
+                to: at + 1,
+                kind: (),
+                far,
+            }]
+        });
+        assert_eq!(frame.len(), 1);
         // Nothing between two things is a length, also where they lead back to each other.
         let frame = around(0, &ALL, |at: u32| {
             [Tie {
@@ -394,5 +421,7 @@ mod tests {
             assert!((0.0..1.0).contains(&turn(at)));
             assert!((1..8).all(|k| apart(turn(at), turn(at + k)) > 0.05), "{at}");
         }
+        // A whole turn but for a hundred millionth.
+        assert!(turn(14_930_352) < 1.0);
     }
 }
