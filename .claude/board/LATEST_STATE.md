@@ -1,3 +1,10 @@
+## 2027-01-01 — which things of a graph belong together, for every graph (in PR)
+
+### Current Contract Inventory — net delta
+
+- `lance_graph_contract::families` (new module): `detect(Ties) -> Families { levels, modularity }` is the multi-level Louvain that was private to `arigraph::community`, over numbers instead of names; `connected(&ties, &labels)` takes a family apart that does not hang together. Same results, no tree and no hash map. `TripletGraph::communities()` uses it and keeps its interface.
+- A family is a way to look at a graph, never an address.
+
 ## 2027-01-01 — what a graph looks like from one place in it (in PR)
 
 ### Current Contract Inventory — net delta

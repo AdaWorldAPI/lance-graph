@@ -107,6 +107,7 @@ pub mod external_membrane;
 pub mod facet;
 pub mod facet_schema;
 pub mod faculty;
+pub mod families;
 pub mod grammar;
 pub mod graph_render;
 pub mod hash;
