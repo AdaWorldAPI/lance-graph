@@ -175,7 +175,9 @@ struct Sprite {
 
 impl Sprite {
     fn new_noise(rng: &mut SplitMix64, ax: u32, ay: u32, w: u32, h: u32) -> Self {
-        let px = (0..(w * h)).map(|_| (rng.next_u64() & 0xff) as u8).collect();
+        let px = (0..(w * h))
+            .map(|_| (rng.next_u64() & 0xff) as u8)
+            .collect();
         Self { ax, ay, w, h, px }
     }
 
@@ -357,7 +359,11 @@ fn main() {
     eprintln!(
         "MSHIFT legC comma_three_gap_distinct={} comma_coprime_full_perm={}",
         three_gap_distinct_count(&phi_seq),
-        if coprime_walk_is_full_permutation() { 1 } else { 0 }
+        if coprime_walk_is_full_permutation() {
+            1
+        } else {
+            0
+        }
     );
 
     eprintln!("MSHIFT axis={AXIS} sprite={}x{}", sprite.w, sprite.h);

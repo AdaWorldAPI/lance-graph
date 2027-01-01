@@ -274,7 +274,11 @@ fn main() {
     eprintln!(
         "FFREPLAY comma_three_gap_distinct={} comma_coprime_full_perm={}",
         three_gap_distinct_count(&phi_seq),
-        if coprime_walk_is_full_permutation() { 1 } else { 0 }
+        if coprime_walk_is_full_permutation() {
+            1
+        } else {
+            0
+        }
     );
 
     eprintln!("FFREPLAY axis={AXIS} coarse_shift={COARSE_SHIFT}");
