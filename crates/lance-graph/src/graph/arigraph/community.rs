@@ -31,20 +31,24 @@
 //!
 //! # Algorithm
 //!
+//! It is in [`lance_graph_contract::families`], over numbers; here are the names and the weights.
+//!
 //! Multi-level **Louvain** modularity (Blondel et al. 2008): local-moving to a
 //! modularity fixed point, then community aggregation, repeated — yielding a
 //! hierarchy. The ΔQ gain uses the canonical `2·m²` denominator (matching
 //! `jc/examples/splat_louvain_modularity.rs`). Deterministic: nodes iterate in
-//! index order and candidate communities in `BTreeMap` order, so the same graph
+//! index order and candidate communities in the order of their labels, so the same graph
 //! always yields the same partition — a property an LLM-based clustering cannot
 //! offer, and the precondition for certifying it with the jc reliability
-//! battery. A **Leiden connectivity refinement** pass (`refine_connected`)
+//! battery. A **Leiden connectivity refinement** pass ([`connected`])
 //! follows: any coarsest-level community whose induced subgraph is internally
 //! disconnected is split into its connected components, guaranteeing every
 //! returned community is internally connected — Leiden's defining property
 //! over plain Louvain. Louvain remains the core the refinement operates on.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap};
+
+use lance_graph_contract::families::{connected, detect, Families};
 
 use super::triplet_graph::TripletGraph;
 
@@ -118,13 +122,8 @@ impl TripletGraph {
             };
         }
         let adj = self.build_adjacency(&index, n);
-        let (levels_u, labels_u, q) = detect(adj.clone(), vec![0.0; n]);
-        let louvain_labels: Vec<u32> = labels_u.iter().map(|&x| x as u32).collect();
-        let labels = refine_connected(&adj, &louvain_labels);
-        let levels: Vec<Vec<u32>> = levels_u
-            .iter()
-            .map(|lv| lv.iter().map(|&x| x as u32).collect())
-            .collect();
+        let Families { levels, modularity } = detect(adj.clone());
+        let labels = connected(&adj, levels.last().map_or(&[], Vec::as_slice));
         let num_communities = {
             let mut s = labels.clone();
             s.sort_unstable();
@@ -135,7 +134,7 @@ impl TripletGraph {
             entities,
             labels,
             levels,
-            modularity: q,
+            modularity,
             num_communities,
         }
     }
@@ -175,216 +174,6 @@ impl TripletGraph {
         }
         acc.into_iter().map(|m| m.into_iter().collect()).collect()
     }
-}
-
-// ── pure multi-level Louvain (std only; verified standalone) ────────────────
-
-/// Weighted undirected graph: `adj[u]` = neighbours (`v != u`, weight `w`) on
-/// both endpoints; `self_loop[u]` = self weight (aggregation introduces it).
-struct WGraph {
-    adj: Vec<Vec<(usize, f64)>>,
-    self_loop: Vec<f64>,
-    degree: Vec<f64>,
-    two_m: f64,
-}
-
-fn build(adj: Vec<Vec<(usize, f64)>>, self_loop: Vec<f64>) -> WGraph {
-    let n = adj.len();
-    let mut degree = vec![0.0f64; n];
-    for u in 0..n {
-        let mut d = 0.0;
-        for &(v, w) in &adj[u] {
-            if v != u {
-                d += w;
-            }
-        }
-        degree[u] = d + 2.0 * self_loop[u];
-    }
-    let two_m: f64 = degree.iter().sum();
-    WGraph {
-        adj,
-        self_loop,
-        degree,
-        two_m,
-    }
-}
-
-/// First-appearance dense relabel — deterministic given node order.
-fn relabel(label: &mut [usize]) {
-    let mut map: HashMap<usize, usize> = HashMap::new();
-    let mut next = 0usize;
-    for l in label.iter_mut() {
-        let nl = match map.get(l) {
-            Some(&x) => x,
-            None => {
-                let x = next;
-                next += 1;
-                map.insert(*l, x);
-                x
-            }
-        };
-        *l = nl;
-    }
-}
-
-/// Louvain local-moving to a modularity fixed point. Deterministic.
-fn local_move(g: &WGraph) -> Vec<usize> {
-    let n = g.adj.len();
-    let mut label: Vec<usize> = (0..n).collect();
-    if g.two_m <= 0.0 {
-        return label;
-    }
-    let m = g.two_m / 2.0;
-    let two_m_sq = 2.0 * m * m;
-    let mut comm_deg: Vec<f64> = g.degree.clone();
-    let mut improved = true;
-    let mut passes = 0;
-    while improved && passes < 100 {
-        improved = false;
-        passes += 1;
-        for u in 0..n {
-            let from = label[u];
-            let k_u = g.degree[u];
-            let mut ncw: BTreeMap<usize, f64> = BTreeMap::new();
-            for &(v, w) in &g.adj[u] {
-                if v == u {
-                    continue;
-                }
-                *ncw.entry(label[v]).or_insert(0.0) += w;
-            }
-            let k_u_in_from = *ncw.get(&from).unwrap_or(&0.0);
-            comm_deg[from] -= k_u; // a_from - k_u
-            let gain = |to: usize, k_in: f64, comm_deg: &[f64]| -> f64 {
-                k_in / m - k_u * comm_deg[to] / two_m_sq
-            };
-            let mut best = from;
-            let mut best_gain = gain(from, k_u_in_from, &comm_deg);
-            for (&c, &k_in) in &ncw {
-                let g_c = gain(c, k_in, &comm_deg);
-                if g_c > best_gain + 1e-12 {
-                    best_gain = g_c;
-                    best = c;
-                }
-            }
-            comm_deg[best] += k_u;
-            if best != from {
-                label[u] = best;
-                improved = true;
-            }
-        }
-    }
-    relabel(&mut label);
-    label
-}
-
-/// Aggregate each community into a super-node. Preserves `two_m`.
-fn aggregate(g: &WGraph, label: &[usize]) -> WGraph {
-    let k = label.iter().copied().max().map(|x| x + 1).unwrap_or(0);
-    let mut super_adj: Vec<BTreeMap<usize, f64>> = vec![BTreeMap::new(); k];
-    let mut self_w = vec![0.0f64; k];
-    for u in 0..g.adj.len() {
-        let cu = label[u];
-        self_w[cu] += g.self_loop[u];
-        for &(v, w) in &g.adj[u] {
-            if v == u {
-                continue;
-            }
-            let cv = label[v];
-            if cu == cv {
-                self_w[cu] += w / 2.0;
-            } else {
-                *super_adj[cu].entry(cv).or_insert(0.0) += w;
-            }
-        }
-    }
-    let adj: Vec<Vec<(usize, f64)>> = super_adj
-        .into_iter()
-        .map(|m| m.into_iter().collect())
-        .collect();
-    build(adj, self_w)
-}
-
-/// Modularity `Q` of a partition on graph `g`.
-fn modularity(g: &WGraph, label: &[usize]) -> f64 {
-    if g.two_m <= 0.0 {
-        return 0.0;
-    }
-    let k = label.iter().copied().max().map(|x| x + 1).unwrap_or(0);
-    let mut sigma_in = vec![0.0f64; k];
-    let mut sigma_tot = vec![0.0f64; k];
-    for u in 0..g.adj.len() {
-        let c = label[u];
-        sigma_tot[c] += g.degree[u];
-        sigma_in[c] += 2.0 * g.self_loop[u];
-        for &(v, w) in &g.adj[u] {
-            if v != u && label[v] == c {
-                sigma_in[c] += w;
-            }
-        }
-    }
-    let two_m = g.two_m;
-    (0..k)
-        .map(|c| sigma_in[c] / two_m - (sigma_tot[c] / two_m).powi(2))
-        .sum()
-}
-
-/// Multi-level Louvain. Returns (hierarchy over ORIGINAL nodes, coarsest
-/// labels, `Q` of the coarsest partition on the original graph).
-fn detect(adj0: Vec<Vec<(usize, f64)>>, self0: Vec<f64>) -> (Vec<Vec<usize>>, Vec<usize>, f64) {
-    let n0 = adj0.len();
-    let g0 = build(adj0.clone(), self0.clone());
-    let mut g = build(adj0, self0);
-    let mut levels: Vec<Vec<usize>> = Vec::new();
-    let mut orig_to_super: Vec<usize> = (0..n0).collect();
-    for _ in 0..64 {
-        let labels = local_move(&g);
-        let k = labels.iter().copied().max().map(|x| x + 1).unwrap_or(0);
-        let level: Vec<usize> = (0..n0).map(|i| labels[orig_to_super[i]]).collect();
-        levels.push(level);
-        if k == g.adj.len() {
-            break;
-        }
-        for s in orig_to_super.iter_mut() {
-            *s = labels[*s];
-        }
-        g = aggregate(&g, &labels);
-    }
-    let coarsest = levels.last().cloned().unwrap_or_else(|| (0..n0).collect());
-    let q = modularity(&g0, &coarsest);
-    (levels, coarsest, q)
-}
-
-/// Split any internally-disconnected community into its connected components
-/// (the Leiden connectivity guarantee over Louvain). Deterministic: nodes are
-/// visited in dense-index order and components are relabeled by first appearance.
-fn refine_connected(adj: &[Vec<(usize, f64)>], labels: &[u32]) -> Vec<u32> {
-    let n = adj.len();
-    let mut component: Vec<Option<u32>> = vec![None; n];
-    let mut next_id: u32 = 0;
-    for start in 0..n {
-        if component[start].is_some() {
-            continue;
-        }
-        let mut queue: VecDeque<usize> = VecDeque::new();
-        queue.push_back(start);
-        component[start] = Some(next_id);
-        while let Some(u) = queue.pop_front() {
-            for &(v, _w) in &adj[u] {
-                if v == u || component[v].is_some() {
-                    continue;
-                }
-                if labels[v] == labels[u] {
-                    component[v] = Some(next_id);
-                    queue.push_back(v);
-                }
-            }
-        }
-        next_id += 1;
-    }
-    component
-        .into_iter()
-        .map(|c| c.expect("every node visited exactly once"))
-        .collect()
 }
 
 #[cfg(test)]
@@ -478,57 +267,5 @@ mod tests {
         let c = g.communities();
         assert_eq!(c.community_of("a"), c.community_of("b"));
         assert_eq!(c.community_of("b"), c.community_of("c"));
-    }
-
-    #[test]
-    fn refine_connected_splits_disconnected_community() {
-        // Two disjoint edges 0-1 and 2-3, no edge between the pairs, but a
-        // (deliberately wrong) Louvain-style label lumps all four into
-        // community 0 — the case a real aggregation step can produce.
-        let adj: Vec<Vec<(usize, f64)>> = vec![
-            vec![(1, 1.0)],
-            vec![(0, 1.0)],
-            vec![(3, 1.0)],
-            vec![(2, 1.0)],
-        ];
-        let labels = vec![0u32, 0, 0, 0];
-        let refined = refine_connected(&adj, &labels);
-        assert_eq!(refined[0], refined[1], "0 and 1 share an edge: {refined:?}");
-        assert_eq!(refined[2], refined[3], "2 and 3 share an edge: {refined:?}");
-        assert_ne!(
-            refined[0], refined[2],
-            "0-1 and 2-3 are disconnected: {refined:?}"
-        );
-        let mut distinct = refined.clone();
-        distinct.sort_unstable();
-        distinct.dedup();
-        assert_eq!(
-            distinct.len(),
-            2,
-            "expected exactly 2 components: {refined:?}"
-        );
-    }
-
-    #[test]
-    fn refine_connected_is_idempotent_on_connected_community() {
-        // A single connected triangle, already one label - refinement must
-        // not introduce a spurious split.
-        let adj: Vec<Vec<(usize, f64)>> = vec![
-            vec![(1, 1.0), (2, 1.0)],
-            vec![(0, 1.0), (2, 1.0)],
-            vec![(0, 1.0), (1, 1.0)],
-        ];
-        let labels = vec![0u32, 0, 0];
-        let refined = refine_connected(&adj, &labels);
-        let mut distinct = refined.clone();
-        distinct.sort_unstable();
-        distinct.dedup();
-        assert_eq!(
-            distinct.len(),
-            1,
-            "connected community must stay one component: {refined:?}"
-        );
-        assert_eq!(refined[0], refined[1]);
-        assert_eq!(refined[1], refined[2]);
     }
 }

@@ -1,3 +1,11 @@
+## 2027-01-01 — which things of a graph belong together, and a picture of it (in PR)
+
+### Current Contract Inventory — net delta
+
+- `lance_graph_contract::families` (new module): `detect(Ties) -> Families { levels, modularity }` is the multi-level Louvain that was private to `arigraph::community`, over numbers instead of names; `connected(&ties, &labels)` takes a family apart that does not hang together. Same results, no tree and no hash map. `TripletGraph::communities()` uses it and keeps its interface.
+- A family is a way to look at a graph, never an address.
+- `helix::floret` (new module): `head(radii) -> Vec<Floret { x, y, r }>` puts the parts of a whole into the unit disk as a romanesco grows, each in the next direction of the golden angle and as near to the tip as there is room. A part's own parts go into its disk the same way. First reader: q2's `/osint-romanesco`, where the parts are the levels of `families`.
+
 ## 2027-01-01 — what a graph looks like from one place in it (in PR)
 
 ### Current Contract Inventory — net delta
