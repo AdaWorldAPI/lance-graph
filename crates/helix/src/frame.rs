@@ -24,7 +24,7 @@
 //! ```
 
 use std::cmp::{Ordering, Reverse};
-use std::collections::{BTreeSet, BinaryHeap};
+use std::collections::BinaryHeap;
 
 use crate::fisher_z::Similarity;
 
@@ -129,9 +129,8 @@ where
 {
     let ends = reach.rings.map(|(r, _)| long(r));
     let mut left = reach.rings.map(|(_, most)| most);
-    let (mut open, mut gone, mut looks) = (BinaryHeap::new(), BTreeSet::from([at]), 0);
+    let (mut open, mut gone, mut looks) = (BinaryHeap::new(), vec![at], 0);
     let mut out: Vec<Seen<K, T>> = Vec::new();
-    let mut shown = BTreeSet::from([at]);
     let mut here = (at, 0.0);
     loop {
         if looks < reach.looks {
@@ -139,7 +138,9 @@ where
             for Tie { to, kind, far } in ties(here.0) {
                 let far = here.1 + far;
                 let ring = ends.iter().position(|end| far <= *end);
-                if let Some(ring) = ring.filter(|_| far >= here.1 && !gone.contains(&to)) {
+                if let Some(ring) =
+                    ring.filter(|_| far >= here.1 && gone.binary_search(&to).is_err())
+                {
                     open.push(Way(Seen {
                         at: to,
                         kind,
@@ -151,16 +152,17 @@ where
             }
         }
         // No way is shorter than nothing, so the nearest of all that is open is as near as it gets.
-        let Some(Way(next)) = std::iter::from_fn(|| open.pop()).find(|w| !gone.contains(&w.0.at))
+        let Some(Way(next)) =
+            std::iter::from_fn(|| open.pop()).find(|w| gone.binary_search(&w.0.at).is_err())
         else {
             return out;
         };
-        gone.insert(next.at);
+        let place = gone.partition_point(|k| *k < next.at);
+        gone.insert(place, next.at);
         here = (next.at, next.far);
         // What it lies in has to be there.
-        if left[next.ring] > 0 && shown.contains(&next.through) {
+        if left[next.ring] > 0 && (next.through == at || out.iter().any(|s| s.at == next.through)) {
             left[next.ring] -= 1;
-            shown.insert(next.at);
             out.push(next);
         }
     }
@@ -169,16 +171,17 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::BTreeMap;
-
     const ALL: Reach<1> = Reach {
         rings: [(0.999_999, usize::MAX)],
         looks: usize::MAX,
     };
 
+    /// The ties of each place.
+    type Graph = Vec<Vec<(u32, f32)>>;
+
     /// A graph that is always the same: 40 places with a few ties each, in both directions.
-    fn graph() -> BTreeMap<u32, Vec<(u32, f32)>> {
-        let (mut ties, mut x) = (BTreeMap::<u32, Vec<_>>::new(), 7_u64);
+    fn graph() -> Graph {
+        let (mut ties, mut x) = (vec![Vec::new(); 40], 7_u64);
         let mut next = |n: u64| {
             x = x
                 .wrapping_mul(6_364_136_223_846_793_005)
@@ -191,18 +194,16 @@ mod tests {
                 next(40) as u32,
                 0.1 + next(100) as f32 / 100.0,
             );
-            ties.entry(a).or_default().push((b, far));
-            ties.entry(b).or_default().push((a, far));
+            ties[a as usize].push((b, far));
+            ties[b as usize].push((a, far));
         }
         ties
     }
 
-    fn of(graph: &BTreeMap<u32, Vec<(u32, f32)>>) -> impl FnMut(u32) -> Vec<Tie<u32, ()>> + '_ {
+    fn of(graph: &Graph) -> impl FnMut(u32) -> Vec<Tie<u32, ()>> + '_ {
         |at| {
-            graph
-                .get(&at)
-                .into_iter()
-                .flatten()
+            graph[at as usize]
+                .iter()
                 .map(|(to, far)| Tie {
                     to: *to,
                     kind: (),
@@ -216,21 +217,23 @@ mod tests {
     fn everything_is_as_far_as_the_shortest_way_to_it() {
         let graph = graph();
         // The same by trying all ways, in another manner.
-        let mut best: BTreeMap<u32, f32> = BTreeMap::from([(0, 0.0)]);
+        let mut best = [f32::INFINITY; 40];
+        best[0] = 0.0;
         for _ in 0..40 {
-            for (a, ties) in &graph {
-                let Some(from) = best.get(a).copied() else {
-                    continue;
-                };
+            for (a, ties) in graph.iter().enumerate() {
                 for (b, far) in ties {
-                    let to = best.entry(*b).or_insert(f32::INFINITY);
-                    *to = to.min(from + far);
+                    best[*b as usize] = best[*b as usize].min(best[a] + far);
                 }
             }
         }
         let frame = around(0, &ALL, of(&graph));
-        assert!(frame.len() > 30 && frame.len() + 1 == best.len());
-        assert!(frame.iter().all(|s| (s.far - best[&s.at]).abs() < 1e-5));
+        assert!(
+            frame.len() > 30
+                && frame.len() + 1 == best.iter().filter(|far| far.is_finite()).count()
+        );
+        assert!(frame
+            .iter()
+            .all(|s| (s.far - best[s.at as usize]).abs() < 1e-5));
         assert!(
             frame.windows(2).all(|w| w[0].far <= w[1].far),
             "the nearest first"
@@ -243,10 +246,11 @@ mod tests {
         for at in 0..40 {
             let reach = Reach::default();
             let frame = around(at, &reach, of(&graph));
-            let mut before = BTreeSet::from([at]);
+            let mut before = vec![at];
             for s in &frame {
                 assert!(before.contains(&s.through), "what it lies in comes first");
-                assert!(before.insert(s.at), "nothing is there twice");
+                assert!(!before.contains(&s.at), "nothing is there twice");
+                before.push(s.at);
                 assert!(
                     s.r() <= reach.rings[s.ring].0 + 1e-6
                         && (s.ring == 0 || s.r() > reach.rings[s.ring - 1].0 - 1e-6)
