@@ -1,3 +1,10 @@
+## 2027-01-01 — what a graph looks like from one place in it (in PR)
+
+### Current Contract Inventory — net delta
+
+- `helix::frame` (new module): `around(at, &Reach, ties) -> Vec<Seen>` is the neighbourhood of an address as a tree, nearest first, with everything at the end of the shortest way to it on the Poincaré disk. `Tie { to, kind, far }` is what the caller says a place is tied to; `Reach<RINGS>` bounds the things in each ring and the places looked at. `long(r)` turns a share of the radius into a length, `Seen::r` turns it back, `turn(address)` is the direction.
+- It holds no labels and no text. First readers: q2's view of the AI-war graph, and ada-rs, where the walk comes from (`wiring/talked/scene.rs`).
+
 ## 2026-12-26 — A body's rows over some of its variables (D-XCPU-2E, merged #2516)
 
 ### Current Contract Inventory — net delta

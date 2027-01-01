@@ -63,6 +63,7 @@ mod continuous_field;
 pub mod curve_ruler;
 pub mod distance;
 pub mod fisher_z;
+pub mod frame;
 pub mod placement;
 pub mod prove;
 pub mod quantize;
