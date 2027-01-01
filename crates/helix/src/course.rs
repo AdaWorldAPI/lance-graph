@@ -46,7 +46,8 @@ pub trait World {
     type Key: Copy + Ord;
     type Kind: PartialEq;
 
-    /// What lies around a place. Always the same for the same place, or logbooks lead somewhere else.
+    /// What lies around a place. Always the same for the same place, or logbooks lead somewhere else. Of more than
+    /// there are steps for, 254, only the first are taken.
     fn frame(&self, at: Self::Key) -> Vec<Seen<Self::Key, Self::Kind>>;
 
     /// What a place belongs to, such as the middle of its family.
@@ -203,6 +204,8 @@ impl<K: Copy + Ord, T: PartialEq> Course<K, T> {
             self.shown.insert(place, here);
         }
         self.frame = world.frame(here);
+        // What no step could go to is not there, or it would count as shown. What the others lie in comes before them.
+        self.frame.truncate(usize::from(OUT));
         self.new.clear();
         for s in &self.frame {
             let place = self.shown.binary_search(&s.at);
@@ -319,6 +322,35 @@ mod tests {
         course.go(&River, to(&course, 110)).unwrap();
         assert!(course.frame().iter().any(|s| s.at == 10));
         assert!(course.news().all(|(_, s)| s.at != 10));
+    }
+
+    #[test]
+    fn what_no_step_goes_to_was_not_shown() {
+        /// From 0 one sees 1 to 300, from elsewhere only the last of them.
+        struct Crowd;
+        impl World for Crowd {
+            type Key = u32;
+            type Kind = ();
+            fn frame(&self, at: u32) -> Vec<Seen<u32, ()>> {
+                let all = if at == 0 { 1..=300 } else { 300..=300 };
+                let seen = |to| Seen {
+                    at: to,
+                    kind: (),
+                    through: at,
+                    far: 0.1,
+                    ring: 0,
+                };
+                all.map(seen).collect()
+            }
+        }
+        let mut course = Course::start(&Crowd, 0, 0);
+        assert_eq!((course.frame().len(), course.news().count()), (254, 254));
+        course.go(&Crowd, 253).unwrap();
+        assert_eq!(course.at(), 254);
+        assert_eq!(
+            course.news().map(|(k, s)| (k, s.at)).collect::<Vec<_>>(),
+            [(0, 300)]
+        );
     }
 
     #[test]
