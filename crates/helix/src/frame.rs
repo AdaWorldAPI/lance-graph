@@ -52,7 +52,7 @@ pub struct Seen<K, T> {
     pub kind: T,
     /// What it was reached through. That is in the frame, before it, or is the middle.
     pub through: K,
-    /// How long the whole way to it is.
+    /// How long the whole way to it is: the shortest there is, as long as [`Reach::looks`] lasts.
     pub far: f32,
     /// In which ring of [`Reach`] it lies, `0` the innermost.
     pub ring: usize,
@@ -79,7 +79,11 @@ pub struct Reach<const RINGS: usize> {
     /// The rings, from the inside: each ends at this share of the radius and holds at most so many things. What lies
     /// behind the last one is not there.
     pub rings: [(f32, usize); RINGS],
-    /// So many places are looked at from, the nearest first. This bounds the work, whatever the size of the graph.
+    /// So many places are asked for their ties, the nearest first, whatever the size of the graph. All ties of a place
+    /// that is asked are gone through; who has places with very many gives fewer.
+    ///
+    /// What is found after the last of these is as far as the shortest way **found**: a shorter one could lead through a
+    /// place that was not asked any more.
     pub looks: usize,
 }
 
@@ -164,6 +168,9 @@ where
         if left[next.ring] > 0 && (next.through == at || out.iter().any(|s| s.at == next.through)) {
             left[next.ring] -= 1;
             out.push(next);
+            if left.iter().all(|n| *n == 0) {
+                return out;
+            }
         }
     }
 }
@@ -211,6 +218,46 @@ mod tests {
                 })
                 .collect()
         }
+    }
+
+    #[test]
+    fn nobody_is_asked_once_the_frame_is_full() {
+        let reach = Reach {
+            rings: [(0.9, 2)],
+            looks: 100,
+        };
+        let mut asked = Vec::new();
+        let frame = around(0_u32, &reach, |at| {
+            asked.push(at);
+            (1..50).map(|to| Tie {
+                to,
+                kind: (),
+                far: 0.1,
+            })
+        });
+        assert_eq!((frame.len(), asked), (2, vec![0, 1]));
+    }
+
+    #[test]
+    fn after_the_last_look_it_is_the_shortest_way_found() {
+        let ties = |at: u32| match at {
+            0 => vec![(1, 0.1), (2, 1.0)],
+            1 => vec![(2, 0.1)],
+            _ => vec![],
+        };
+        let far = |looks| {
+            let reach = Reach {
+                rings: [(0.9, 9)],
+                looks,
+            };
+            let frame = around(0, &reach, |at| {
+                ties(at)
+                    .into_iter()
+                    .map(|(to, far)| Tie { to, kind: (), far })
+            });
+            (frame[1].through, (frame[1].far * 10.0).round())
+        };
+        assert_eq!((far(2), far(1)), ((1, 2.0), (0, 10.0)));
     }
 
     #[test]
