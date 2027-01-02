@@ -25,10 +25,11 @@ index row, (3) no duplicate entry id. Checks 1 and 2 are deliberately
 opposite directions; the stranding this convention prevents shows up in
 exactly one of them, never both.
 
-868 entries, 2026-08-06 .. 2027-01-02.
+869 entries, 2026-08-06 .. 2027-01-02.
 
 | date | entry id | finding | file |
 |---|---|---|---|
+| 2027-01-02 | `one-row-order-and-what-a-name-match-is-worth` |  | [2027-01-02-one-row-order-and-what-a-name-match-is-worth.md](2027-01-02-one-row-order-and-what-a-name-match-is-worth.md) |
 | 2027-01-02 | `graphify-store-and-the-row-walk` |  | [2027-01-02-graphify-store-and-the-row-walk.md](2027-01-02-graphify-store-and-the-row-walk.md) |
 | 2026-12-31 | `consumer-compatibility-and-the-address-contract` |  | [2026-12-31-consumer-compatibility-and-the-address-contract.md](2026-12-31-consumer-compatibility-and-the-address-contract.md) |
 | 2026-12-30 | `public-api-of-2574-2577-restored` |  | [2026-12-30-public-api-of-2574-2577-restored.md](2026-12-30-public-api-of-2574-2577-restored.md) |

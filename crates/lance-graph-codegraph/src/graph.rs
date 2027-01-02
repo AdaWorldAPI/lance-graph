@@ -15,6 +15,7 @@ use crate::artifact::{
     P_CRATE, P_DEFINES, P_IMPLEMENTS, P_MAY, P_PUBLIC, P_REFERENCES, P_SYNTHETIC, P_UNRESOLVED,
 };
 use crate::artifact_bin::{CrateFile, Header};
+use crate::occurrences::RowOrder;
 
 /// A symbol's position: its interning index, which is also its cube coordinate.
 pub type Pos = u32;
@@ -150,7 +151,8 @@ struct PosStage<'a> {
     base: &'a Positions,
     ids: Vec<u32>,
     owners: Vec<u32>,
-    of_new: HashMap<u32, Pos>,
+    /// Per id the position this stage gave it, [`NONE`] otherwise.
+    of_new: Vec<Pos>,
     last_owner: u32,
 }
 
@@ -164,7 +166,8 @@ struct StagedPositions {
 
 impl PosAt for PosStage<'_> {
     fn at(&self, id: u32) -> Option<Pos> {
-        self.base.at(id).or_else(|| self.of_new.get(&id).copied())
+        let new = || self.of_new.get(id as usize).copied();
+        self.base.at(id).or_else(|| new().filter(|&p| p != NONE))
     }
     fn len(&self) -> usize {
         self.base.len() + self.ids.len()
@@ -177,7 +180,7 @@ impl<'a> PosStage<'a> {
             base,
             ids: Vec::new(),
             owners: Vec::new(),
-            of_new: HashMap::new(),
+            of_new: Vec::new(),
             last_owner: base.last_owner,
         }
     }
@@ -188,7 +191,10 @@ impl<'a> PosStage<'a> {
             return p;
         }
         let p = self.len() as Pos;
-        self.of_new.insert(id, p);
+        if self.of_new.len() <= id as usize {
+            self.of_new.resize(id as usize + 1, NONE);
+        }
+        self.of_new[id as usize] = p;
         self.ids.push(id);
         let owner = {
             let name = symbols.name(id);
@@ -265,6 +271,8 @@ pub struct Codegraph {
     masks: Masks,
     rconf: OnceCell<Cached>,
     rposs: OnceCell<Cached>,
+    /// Dropped by every committed refresh, which replaces the rows.
+    row_order: OnceCell<RowOrder>,
     /// Bumped by every committed refresh and every refold: the fence a
     /// [`PreparedRefresh`] is checked against. Local and in memory only; not
     /// an identity, a version or a persisted counter.
@@ -641,6 +649,7 @@ impl Codegraph {
             masks: m,
             rconf: OnceCell::new(),
             rposs: OnceCell::new(),
+            row_order: OnceCell::new(),
             generation: 0,
             certificates: Vec::new(),
             revisions,
@@ -1020,6 +1029,7 @@ impl Codegraph {
 
         // Drop the crate's old rows, then append the fresh ones (the crate
         // moves to the end of the lanes) and adopt the new file digest.
+        self.row_order.take();
         self.lanes.drop_crate(kid);
         self.lanes.append(fresh);
         self.crates = crate_statuses(&self.lanes, &self.symbols);
@@ -1101,6 +1111,18 @@ impl Codegraph {
     /// The artifact lanes, for the crate's own folds.
     pub(crate) fn lanes(&self) -> &Lanes {
         &self.lanes
+    }
+
+    /// The order every walk over the rows shares, made on the first read.
+    pub(crate) fn row_order(&self) -> &RowOrder {
+        self.row_order
+            .get_or_init(|| RowOrder::new(&self.lanes, self.symbols.len()))
+    }
+
+    /// Per interner id its position (out of range without one), and the number
+    /// of positions.
+    pub(crate) fn position_lane(&self) -> (&[u32], usize) {
+        (&self.pos.of_id, self.pos.len())
     }
 
     /// The interner the lanes' ids name.

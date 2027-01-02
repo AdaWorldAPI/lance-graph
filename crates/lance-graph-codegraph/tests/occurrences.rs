@@ -200,15 +200,9 @@ fn without_a_depth_it_is_the_confirmed_impact() {
             .expect("walk");
         // `edge+` holds the start only when a row leads back to it.
         let back = calls
-            .rows_of(s)
-            .iter()
-            .chain(
-                bits(sp.fired())
-                    .map(|r| r as u32)
-                    .collect::<Vec<_>>()
-                    .iter(),
-            )
-            .any(|&r| g.lanes().subject[r as usize] == s);
+            .each_row_of(s)
+            .chain(bits(sp.fired()).map(|r| r as u32))
+            .any(|r| g.lanes().subject[r as usize] == s);
         let mut mine = vec![0u64; cg.words()];
         for r in bits(sp.reached()).filter(|&r| r != s as usize || back) {
             if let Some(q) = cg.pos(g.name(r as u32)) {
@@ -347,4 +341,189 @@ fn a_store_past_one_page_is_walked_the_same() {
     let start = g.seed(&[g.id("w::f69000").expect("id")]);
     let st = g.walk(&start, &calls, u16::MAX, &mut sp).expect("walk");
     assert_eq!((st.reached, st.fired, st.steps), (1000, 999, 1000));
+    // The same answer as positions, across the page boundary at 65,536.
+    let at: Vec<usize> = bits(&store.positions_of(sp.reached())).collect();
+    assert_eq!(at.len(), 1000);
+    for p in at {
+        let name = store.symbol(p as u32).expect("symbol");
+        assert_eq!(sp.hop()[g.id(name).expect("id") as usize] as usize, {
+            let i: usize = name[4..].parse().expect("number");
+            i - 69_000
+        });
+    }
+    let low = g.seed(&[g.id("w::f65000").expect("id")]);
+    g.walk(&low, &calls, u16::MAX, &mut sp).expect("walk");
+    let at: Vec<usize> = bits(&store.positions_of(sp.reached())).collect();
+    assert!(
+        at[0] < 1 << 16 && *at.last().expect("one") >= 1 << 16,
+        "crosses"
+    );
+}
+
+/// A store in a fresh directory, from rows of `predicate subject object grade`.
+fn written(tag: &str, crates: &[(&str, &[[&str; 4]])]) -> (PathBuf, Codegraph) {
+    let dir = std::env::temp_dir().join(format!("cg_occ_{tag}_{}", std::process::id()));
+    fs::create_dir_all(&dir).expect("dir");
+    write_rows(&dir, crates);
+    let g = Codegraph::open(&dir).expect("open");
+    (dir, g)
+}
+
+fn write_rows(dir: &Path, crates: &[(&str, &[[&str; 4]])]) {
+    for (krate, rows) in crates {
+        let mut text = String::from(
+            "#version 2\n#schema predicate\tsubject\tobject\tgrade\tfile\tstart\tend\n",
+        );
+        for (i, [p, s, o, g]) in rows.iter().enumerate() {
+            writeln!(text, "{p}\t{s}\t{o}\t{g}\tf.rs\t{i}\t{i}").expect("row");
+        }
+        fs::write(dir.join(format!("{krate}.rows.tsv")), text).expect("write");
+    }
+}
+
+const COMPILER: &str = "COMPILER";
+const AST: &str = "AST+EXTRACTED";
+const GUESS: &str = "AST+INFERRED:0.85";
+
+/// Everything a set of pairs would fold away, between two symbols.
+const TANGLE: &[[&str; 4]] = &[
+    ["DEFINES", "k::a", "k::a", COMPILER],
+    ["CALLS_RESOLVED", "k::a", "k::b", COMPILER],
+    ["CALLS_RESOLVED", "k::a", "k::b", COMPILER],
+    ["CALLS_NAMED", "k::a", "k::b", AST],
+    ["CALLS_NAMED", "k::a", "k::b", GUESS],
+    ["CONTAINS", "k::a", "k::b", AST],
+    ["DEFINES", "k::b", "k::b", COMPILER],
+    ["CALLS_RESOLVED", "k::b", "k::a", COMPILER],
+    ["CALLS_RESOLVED", "k::b", "k::b", COMPILER],
+];
+
+/// Same endpoints, both directions, several predicates, repeated rows, two
+/// grades and a self call: every occurrence stays its own row.
+#[test]
+fn nothing_between_two_symbols_is_folded_away() {
+    let (dir, cg) = written("tangle", &[("k", TANGLE)]);
+    fs::remove_dir_all(dir).expect("clean");
+    let g = cg.occurrences();
+    let (a, b) = (g.id("k::a").expect("a"), g.id("k::b").expect("b"));
+    let n = |preds: &[&str], dir, keep: fn(&str) -> bool, of| {
+        g.bind(preds, dir, keep).rows_of(of).len()
+    };
+    let all = |_: &str| true;
+    assert_eq!(n(&["CALLS_RESOLVED"], Dir::Forward, all, a), 2);
+    assert_eq!(n(&["CALLS_RESOLVED"], Dir::Backward, all, a), 1);
+    assert_eq!(n(&["CALLS_RESOLVED"], Dir::Backward, all, b), 3);
+    assert_eq!(n(&["CALLS_NAMED"], Dir::Forward, all, a), 2);
+    assert_eq!(n(&["CALLS_NAMED"], Dir::Forward, |g| g == AST, a), 1);
+    assert_eq!(n(&["CONTAINS", "CALLS_NAMED"], Dir::Forward, all, a), 3);
+    assert_eq!(n(&["NO_SUCH"], Dir::Forward, all, a), 0);
+    let calls = g.bind(&["CALLS_RESOLVED"], Dir::Backward, all);
+    let mut sp = g.space();
+    let st = g
+        .walk(&g.seed(&[a]), &calls, u16::MAX, &mut sp)
+        .expect("walk");
+    assert_eq!((st.reached, st.fired), (2, 4));
+    // Entered from the other end it is the same rows.
+    let turned = g.bind(&["CALLS_RESOLVED"], Dir::Forward, all).reversed();
+    assert_eq!(turned.rows(), calls.rows());
+    assert!(turned.rows_of(b) == calls.rows_of(b));
+}
+
+/// The cube's own counts over the same relation: its support is the symbols one
+/// step reaches, its bag count the rows crossed.
+#[test]
+fn one_step_is_the_cubes_support_and_bag_count() {
+    let (dir, tangle) = written("cube", &[("k", TANGLE)]);
+    fs::remove_dir_all(dir).expect("clean");
+    let mut calls = 0;
+    for mut cg in [tangle, Codegraph::open(&data("mixed")).expect("open")] {
+        let mut p = 0;
+        while cg.symbol(p).is_some() {
+            for (dir, cube) in [
+                (Dir::Backward, cg.callers(p).expect("callers")),
+                (Dir::Forward, cg.callees(p).expect("callees")),
+            ] {
+                let g = cg.occurrences();
+                let bound = g.bind(&["CALLS_RESOLVED"], dir, |_| true);
+                let s = cg.id_of(p).expect("id");
+                let far = |r: u32| match dir {
+                    Dir::Backward => g.lanes().subject[r as usize],
+                    Dir::Forward => g.lanes().object[r as usize],
+                };
+                let ends: Vec<u32> = bound.each_row_of(s).map(far).collect();
+                assert_eq!(ends.len() as u64, cube.sites, "{dir:?} {p}");
+                let support = cg.positions_of(&g.seed(&ends));
+                assert_eq!(support, cube.graded.confirmed, "{dir:?} {p}");
+                calls += ends.len();
+            }
+            p += 1;
+        }
+    }
+    assert!(calls > 20, "anti-vacuity: {calls}");
+}
+
+/// A harvest groups its rows by subject. Two crates that both state something
+/// about one symbol do not, and the answers must not depend on it.
+#[test]
+fn a_symbol_two_crates_speak_about_keeps_all_its_rows() {
+    let row = |o| [["CALLS_NAMED", "k::a", o, AST]];
+    let (one, two) = (row("k::b"), row("k::c"));
+    let other = [["CALLS_NAMED", "k::z", "k::a", AST]];
+    let (dir, cg) = written("split", &[("k", &one), ("m", &other), ("n", &two)]);
+    fs::remove_dir_all(dir).expect("clean");
+    let g = cg.occurrences();
+    let calls = g.bind(&["CALLS_NAMED"], Dir::Forward, |_| true);
+    let mut sp = g.space();
+    let z = g.seed(&[g.id("k::z").expect("z")]);
+    let st = g.walk(&z, &calls, u16::MAX, &mut sp).expect("walk");
+    assert_eq!((st.reached, st.fired), (4, 3));
+}
+
+/// A refresh replaces the rows, and with them the order the walks share.
+#[test]
+fn after_a_refresh_the_walk_reads_the_new_rows() {
+    let before = [["CALLS_NAMED", "k::a", "k::b", AST]];
+    let after = [
+        ["CALLS_NAMED", "k::b", "k::a", AST],
+        ["USES", "k::b", "k::c", AST],
+    ];
+    let (dir, mut cg) = written("refresh", &[("k", &before)]);
+    let users = |cg: &Codegraph, preds: &[&str], of: &str| {
+        let g = cg.occurrences();
+        let id = g.id(of).expect("symbol");
+        g.bind(preds, Dir::Backward, |_| true).rows_of(id).len()
+    };
+    assert_eq!(users(&cg, &["CALLS_NAMED"], "k::b"), 1);
+    write_rows(&dir, &[("k", &after)]);
+    cg.refresh_crate(&dir, "k").expect("refresh");
+    fs::remove_dir_all(dir).expect("clean");
+    assert_eq!(users(&cg, &["CALLS_NAMED"], "k::b"), 0);
+    assert_eq!(users(&cg, &["CALLS_NAMED"], "k::a"), 1);
+    assert_eq!(users(&cg, &["USES"], "k::c"), 1);
+}
+
+/// A reader of the interface as #2592 published it: a slice that outlives the
+/// call, a length, a binding shared between threads.
+#[test]
+fn a_binding_still_lends_its_rows_as_a_slice() {
+    fn lend<'b>(bound: &'b Binding<'_>, id: u32) -> &'b [u32] {
+        bound.rows_of(id)
+    }
+    fn shared<T: Send + Sync>(_: &T) {}
+    let store = shop();
+    let g = store.occurrences();
+    let mut rows = 0;
+    for dir in [Dir::Forward, Dir::Backward] {
+        let bound = g.bind(&DEPENDS, dir, |_| true);
+        shared(&bound);
+        for id in 0..g.space().hop().len() as u32 {
+            let lent = lend(&bound, id);
+            assert!(lent.iter().copied().eq(bound.each_row_of(id)), "{id}");
+            assert!(lent.is_sorted());
+            rows += lent.len();
+        }
+        assert!(lend(&bound, u32::MAX).is_empty());
+    }
+    assert_eq!(rows, 2 * g.bind(&DEPENDS, Dir::Forward, |_| true).len());
+    assert!(rows > 0);
 }

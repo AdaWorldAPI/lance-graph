@@ -2,10 +2,15 @@
 //!
 //! A row is one occurrence of a relation: `subject -predicate-> object` at a
 //! site, with its grade. The `subject` and `object` lanes therefore already are
-//! the edges, and nothing is copied out of them. The one thing a [`Binding`]
-//! holds is a pointer table: the numbers of the admitted rows, grouped by the
-//! symbol they are entered from. It is resolved once per relation set and
-//! direction; every walk reads the lanes through it.
+//! the edges, and nothing is copied out of them.
+//!
+//! What a walk needs besides the lanes is the same for every relation set, so
+//! the graph keeps it once (`RowOrder`): where each symbol's rows are, in both
+//! directions, and which rows each predicate holds. A harvest writes its rows
+//! grouped by subject, so forward that is only a span in the lanes themselves;
+//! backward it is one list of row numbers. Choosing relations, grades or a
+//! direction ([`Occurrences::bind`]) is then a mask over the rows and sorts
+//! nothing.
 //!
 //! A walk leaves its own evidence behind: the rows it crossed
 //! ([`WalkSpace::fired`]), and per symbol the step and the row that first
@@ -23,7 +28,11 @@
 //! of any other predicate may name a symbol without one. Ids are local to one
 //! opened store.
 
-use crate::artifact::{pred_code, Lanes, Symbols, P_OTHER};
+use std::sync::OnceLock;
+
+use ndarray::simd::{mask_gather_u32_under, mask_or_assign, mask_scatter_or_u32};
+
+use crate::artifact::{Lanes, Symbols, P_OTHER};
 use crate::graph::Codegraph;
 
 /// [`WalkSpace::hop`] of a symbol the walk did not reach.
@@ -63,39 +72,185 @@ pub struct WalkStats {
     pub fired: u64,
 }
 
-/// A relation set admitted for walking in one direction: which rows, and where
-/// each symbol's rows are. Positions only, no values. It borrows the lanes it
-/// points into, so the graph cannot be refreshed while one is held and a stale
-/// table cannot be read.
+/// Where each symbol's rows are, entered by one of the two lanes.
 #[derive(Debug)]
-pub struct Binding<'a> {
-    lanes: &'a Lanes,
-    dir: Dir,
-    /// Admitted row numbers, grouped by entry symbol, ascending within one.
-    at: Vec<u32>,
-    /// `at[stop[s]..stop[s + 1]]` are the rows entered from symbol `s`.
-    stop: Vec<u32>,
+struct Groups {
+    /// Per symbol, its rows' first and past-the-last place.
+    span: Vec<(u32, u32)>,
+    /// The row at each place; `None` when the lane is grouped already and a
+    /// place is the row itself.
+    at: Option<Vec<u32>>,
 }
 
-impl Binding<'_> {
-    /// The admitted rows entered from symbol `id`, ascending: its occurrences.
-    /// The length is its multiplicity.
-    pub fn rows_of(&self, id: u32) -> &[u32] {
-        match self.stop.get(id as usize..id as usize + 2) {
-            Some(s) => &self.at[s[0] as usize..s[1] as usize],
-            None => &[],
+impl Groups {
+    /// The lane's own grouping, if each symbol's rows are adjacent in it.
+    fn in_place(lane: &[u32], symbols: usize) -> Option<Self> {
+        let mut span = vec![(0u32, 0u32); symbols];
+        let mut row = 0;
+        for run in lane.chunk_by(|a, b| a == b) {
+            let s = &mut span[run[0] as usize];
+            if s.1 != 0 {
+                return None;
+            }
+            *s = (row, row + run.len() as u32);
+            row = s.1;
         }
+        Some(Self { span, at: None })
+    }
+
+    /// The rows listed by symbol, ascending within one: count, sum, place.
+    fn listed(lane: &[u32], symbols: usize) -> Self {
+        let mut span = vec![(0u32, 0u32); symbols];
+        for &s in lane {
+            span[s as usize].1 += 1;
+        }
+        let mut next = 0;
+        for s in &mut span {
+            let n = s.1;
+            *s = (next, next);
+            next += n;
+        }
+        let mut at = vec![0u32; lane.len()];
+        for (row, &s) in lane.iter().enumerate() {
+            let place = &mut span[s as usize].1;
+            at[*place as usize] = row as u32;
+            *place += 1;
+        }
+        Self { span, at: Some(at) }
+    }
+
+    fn rows_of(&self, id: u32) -> impl Iterator<Item = u32> + '_ {
+        let (from, to) = self.span.get(id as usize).copied().unwrap_or((0, 0));
+        (from..to).map(|p| self.at.as_ref().map_or(p, |at| at[p as usize]))
+    }
+}
+
+/// What every walk over a store shares: the rows by symbol in both directions,
+/// and a presence plane per predicate. Positions only, no value and no text. The
+/// graph makes it once per state of its rows, on the first read, and drops it
+/// with the rows a refresh replaces.
+#[derive(Debug)]
+pub(crate) struct RowOrder {
+    by_subject: Groups,
+    by_object: Groups,
+    /// Per predicate, its first row (which names it) and its rows.
+    predicates: Vec<(u32, Vec<u64>)>,
+    /// The distinct grades, as interner ids.
+    grades: Vec<u32>,
+}
+
+impl RowOrder {
+    pub(crate) fn new(l: &Lanes, symbols: usize) -> Self {
+        let words = l.len().div_ceil(64);
+        let mut predicates: Vec<(u32, Vec<u64>)> = Vec::new();
+        // The plane of a predicate, by its code, or by its text id past the codes.
+        let mut plane = vec![u32::MAX; usize::from(P_OTHER) + symbols];
+        let mut others = l.other_predicates().iter();
+        let (mut grades, mut seen) = (Vec::new(), vec![0u64; symbols.div_ceil(64)]);
+        for row in 0..l.len() {
+            let key = match l.pred[row] {
+                P_OTHER => usize::from(P_OTHER) + others.next().map_or(0, |o| o.1 as usize),
+                code => usize::from(code),
+            };
+            if plane[key] == u32::MAX {
+                plane[key] = predicates.len() as u32;
+                predicates.push((row as u32, vec![0; words]));
+            }
+            set(&mut predicates[plane[key] as usize].1, row);
+            let grade = l.grade[row];
+            if !has(&seen, grade as usize) {
+                set(&mut seen, grade as usize);
+                grades.push(grade);
+            }
+        }
+        Self {
+            by_subject: Groups::in_place(&l.subject, symbols)
+                .unwrap_or_else(|| Groups::listed(&l.subject, symbols)),
+            by_object: Groups::listed(&l.object, symbols),
+            predicates,
+            grades,
+        }
+    }
+}
+
+/// A relation set admitted for walking in one direction: a mask over the rows.
+/// It borrows the order it reads through, so the graph cannot be refreshed while
+/// one is held and a stale mask cannot be read.
+#[derive(Debug)]
+pub struct Binding<'a> {
+    order: &'a RowOrder,
+    dir: Dir,
+    rows: Vec<u64>,
+    /// The admitted rows one after the other, for [`Binding::rows_of`] only.
+    listed: OnceLock<Groups>,
+}
+
+impl<'a> Binding<'a> {
+    fn groups(&self) -> &'a Groups {
+        match self.dir {
+            Dir::Forward => &self.order.by_subject,
+            Dir::Backward => &self.order.by_object,
+        }
+    }
+
+    /// The admitted rows entered from symbol `id`, ascending: its occurrences.
+    /// The length is its multiplicity. The first call lists the admitted rows
+    /// of every symbol once; [`Binding::each_row_of`], which a walk reads, needs
+    /// no list.
+    pub fn rows_of(&self, id: u32) -> &[u32] {
+        let listed = self.listed.get_or_init(|| {
+            let mut at = Vec::with_capacity(self.len());
+            let symbols = self.groups().span.len() as u32;
+            let span = (0..symbols)
+                .map(|s| {
+                    let from = at.len() as u32;
+                    at.extend(self.each_row_of(s));
+                    (from, at.len() as u32)
+                })
+                .collect();
+            Groups { span, at: Some(at) }
+        });
+        match (listed.span.get(id as usize), &listed.at) {
+            (Some(&(from, to)), Some(at)) => &at[from as usize..to as usize],
+            _ => &[],
+        }
+    }
+
+    /// [`Binding::rows_of`] one by one, read through the shared order.
+    pub fn each_row_of(&self, id: u32) -> impl Iterator<Item = u32> + '_ {
+        self.groups()
+            .rows_of(id)
+            .filter(|&row| has(&self.rows, row as usize))
+    }
+
+    /// The admitted rows, one bit each.
+    pub fn rows(&self) -> &[u64] {
+        &self.rows
     }
 
     /// Admitted rows.
     pub fn len(&self) -> usize {
-        self.at.len()
+        count(&self.rows) as usize
     }
 
     /// Whether the store holds no row of these relations. Not "no dependents":
     /// the harvest may never emit them.
     pub fn is_empty(&self) -> bool {
-        self.at.is_empty()
+        self.rows.iter().all(|&w| w == 0)
+    }
+
+    /// The same rows, entered from their other end.
+    #[must_use]
+    pub fn reversed(self) -> Self {
+        let dir = match self.dir {
+            Dir::Forward => Dir::Backward,
+            Dir::Backward => Dir::Forward,
+        };
+        Self {
+            dir,
+            listed: OnceLock::new(),
+            ..self
+        }
     }
 }
 
@@ -140,6 +295,7 @@ impl WalkSpace {
 pub struct Occurrences<'a> {
     lanes: &'a Lanes,
     symbols: &'a Symbols,
+    order: &'a RowOrder,
 }
 
 fn count(mask: &[u64]) -> u64 {
@@ -166,10 +322,6 @@ pub fn bits(mask: &[u64]) -> impl Iterator<Item = usize> + '_ {
 }
 
 impl<'a> Occurrences<'a> {
-    pub(crate) fn new(lanes: &'a Lanes, symbols: &'a Symbols) -> Self {
-        Self { lanes, symbols }
-    }
-
     /// The row lanes.
     pub fn lanes(&self) -> &'a Lanes {
         self.lanes
@@ -223,65 +375,30 @@ impl<'a> Occurrences<'a> {
     }
 
     /// Admit the rows whose predicate is one of `predicates` and whose grade
-    /// `keep` admits, for walking in `dir`. Made once per relation set; empty
-    /// when the store holds no such row ([`Binding::is_empty`]).
+    /// `keep` admits, for walking in `dir`. `keep` is asked once per distinct
+    /// grade. Empty when the store holds no such row ([`Binding::is_empty`]).
     pub fn bind(&self, predicates: &[&str], dir: Dir, keep: impl Fn(&str) -> bool) -> Binding<'a> {
-        let l = self.lanes;
-        let codes: Vec<u8> = predicates.iter().map(|p| pred_code(p)).collect();
-        let other = self.seed(
-            &predicates
-                .iter()
-                .filter_map(|p| self.id(p))
-                .collect::<Vec<_>>(),
-        );
-        let mut others = l.other_predicates().iter();
-        // Adjacent rows repeat the grade, so the last verdict answers most.
-        let mut last: Option<(u32, bool)> = None;
-        let mut admitted = |row: usize| {
-            let wanted = match l.pred[row] {
-                P_OTHER => others
-                    .next()
-                    .is_some_and(|&(_, id)| has(&other, id as usize)),
-                code => codes.contains(&code),
-            };
-            let grade = l.grade[row];
-            wanted
-                && match last {
-                    Some((g, v)) if g == grade => v,
-                    _ => {
-                        let v = keep(self.symbols.name(grade));
-                        last = Some((grade, v));
-                        v
-                    }
-                }
-        };
-        let near = self.ends(dir).0;
-        let picked: Vec<u32> = (0..l.len())
-            .filter(|&r| admitted(r))
-            .map(|r| r as u32)
+        let order = self.order;
+        let mut rows = vec![0; self.row_words()];
+        for (first, plane) in &order.predicates {
+            if predicates.contains(&self.predicate(*first as usize)) {
+                mask_or_assign(&mut rows, plane);
+            }
+        }
+        let kept: Vec<u32> = (order.grades.iter().copied())
+            .filter(|&g| keep(self.symbols.name(g)))
             .collect();
-        // A counting sort on the entry symbol: count, sum, place. `stop[s + 1]`
-        // starts as the group's first place and ends as the next group's.
-        let n = self.symbols.len();
-        let mut stop = vec![0u32; n + 2];
-        for &r in &picked {
-            stop[near[r as usize] as usize + 2] += 1;
+        if kept.len() < order.grades.len() {
+            let mut graded = vec![0; rows.len()];
+            let (kept, n) = (self.seed(&kept), self.symbols.len());
+            mask_gather_u32_under(&kept, n, &self.lanes.grade, &rows, &mut graded);
+            rows = graded;
         }
-        for s in 2..stop.len() {
-            stop[s] += stop[s - 1];
-        }
-        let mut at = vec![0u32; picked.len()];
-        for &r in &picked {
-            let place = &mut stop[near[r as usize] as usize + 1];
-            at[*place as usize] = r;
-            *place += 1;
-        }
-        stop.truncate(n + 1);
         Binding {
-            lanes: l,
+            order,
             dir,
-            at,
-            stop,
+            rows,
+            listed: OnceLock::new(),
         }
     }
 
@@ -320,7 +437,7 @@ impl<'a> Occurrences<'a> {
         if sp.hop.len() != n || sp.fired.len() != self.row_words() {
             return Err(WalkRefusal::Space);
         }
-        if !std::ptr::eq(bound.lanes, self.lanes) {
+        if !std::ptr::eq(bound.order, self.order) {
             return Err(WalkRefusal::Binding);
         }
         let past_end = |w: &u64| !n.is_multiple_of(64) && w >> (n % 64) != 0;
@@ -345,7 +462,7 @@ impl<'a> Occurrences<'a> {
             steps += 1;
             sp.next.fill(0);
             for s in bits(&sp.frontier) {
-                for &row in bound.rows_of(s as u32) {
+                for row in bound.each_row_of(s as u32) {
                     set(&mut sp.fired, row as usize);
                     let to = far[row as usize] as usize;
                     if sp.hop[to] == UNREACHED {
@@ -401,8 +518,23 @@ impl<'a> Occurrences<'a> {
 }
 
 impl Codegraph {
-    /// The resident rows, read as a graph ([`Occurrences`]).
+    /// The resident rows, read as a graph ([`Occurrences`]). The first call after
+    /// the rows changed makes the order every later one borrows.
     pub fn occurrences(&self) -> Occurrences<'_> {
-        Occurrences::new(self.lanes(), self.symbols())
+        Occurrences {
+            lanes: self.lanes(),
+            symbols: self.symbols(),
+            order: self.row_order(),
+        }
+    }
+
+    /// The cube positions of a mask over symbol ids, `words()` long: the mask the
+    /// graded queries speak. An id without a position (an endpoint only ungraded
+    /// predicates name) has no bit here.
+    pub fn positions_of(&self, ids: &[u64]) -> Vec<u64> {
+        let mut out = vec![0; self.words()];
+        let (lane, n) = self.position_lane();
+        mask_scatter_or_u32(ids, lane, &mut out, n);
+        out
     }
 }
