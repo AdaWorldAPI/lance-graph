@@ -354,3 +354,120 @@ fn join_size_grows_quadratically_while_work_grows_with_ids() {
     let (first, last) = (positions[0], positions[2]);
     assert!(last.2 / first.2 > 200 && last.1 / first.1 < 16);
 }
+
+/// A pair held twice counts twice, however the relation came to hold it and
+/// whatever was read before: base rows, edges added and retired one by one or in
+/// a batch, a log folded into the base, a map that grew. Judged by a plain list of
+/// rows after each step, on a cube of one tile and on a tiled one.
+///
+/// FAILS IF: a count reads the presence plane of a relation that holds a pair
+/// twice, or a plane that is older than the rows.
+#[test]
+fn a_duplicate_is_counted_through_every_change() {
+    use lance_graph_xlog::cube::EdgeOp;
+    let mut s = 0x0009_2594_u64;
+    let mut pick = |m: usize| {
+        s ^= s << 13;
+        s ^= s >> 7;
+        s ^= s << 17;
+        (s % m as u64) as usize
+    };
+    // Reads with no pair twice and with some, each with a log and without one.
+    let mut seen = [[0u32; 2]; 2];
+    for round in 0..240 {
+        let tiled = round % 3 == 0;
+        // Few ids: pairs repeat often, and often stop repeating.
+        let mut ids: Vec<u64> = (0..3 + pick(4) as u64).collect();
+        let mut rows: Vec<(u32, u32)> = (0..pick(7))
+            .map(|_| (pick(ids.len()) as u32, pick(ids.len()) as u32))
+            .collect();
+        let prepare = |ids: &[u64]| LocalMap::prepare(Width::W256, ids).unwrap();
+        let mut table = MapTable::new(1, 1);
+        table.advance(1, 1, vec![(TILE, Some(prepare(&ids)))]);
+        let frame = table.seal();
+        let mut cube = match tiled {
+            true => Cube::new_tiled(&table, &frame, &[TILE], &[&rows]).unwrap(),
+            false => Cube::new(&table, &frame, TILE, &[&rows]).unwrap(),
+        };
+        let mut logged = false;
+        for step in 0..14 {
+            if pick(3) > 0 {
+                let scan = cube.scan(0).unwrap();
+                let count = |k: u64, by: usize| {
+                    let at = |r: &&(u32, u32)| u64::from([r.0, r.1][by]) == k;
+                    rows.iter().filter(at).count() as i64
+                };
+                for by in [0usize, 1] {
+                    let got = cube.column_counts(&table, scan, by as u8).unwrap();
+                    let want: Vec<i64> = ids.iter().map(|&k| count(k, by)).collect();
+                    assert_eq!(
+                        got[..ids.len()],
+                        want,
+                        "round {round} step {step} column {by}"
+                    );
+                    assert!(got[ids.len()..].iter().all(|&n| n == 0));
+                }
+                let join = cube.join(scan, 1, scan, 0).unwrap();
+                let bag = cube.bag_count(&table, join).unwrap();
+                let want: Vec<i64> = ids.iter().map(|&k| count(k, 1) * count(k, 0)).collect();
+                assert_eq!(bag[..ids.len()], want, "round {round} step {step}");
+                let size = cube.join_size(&table, join).unwrap();
+                assert_eq!(size, i128::from(want.iter().sum::<i64>()));
+                let mut once = rows.clone();
+                once.sort_unstable();
+                once.dedup();
+                let twice = usize::from(once.len() < rows.len());
+                seen[twice][usize::from(logged)] += u32::from(!tiled);
+            }
+            let edge = match rows.is_empty() || pick(2) == 0 {
+                true => (pick(ids.len()) as u32, pick(ids.len()) as u32),
+                false => rows[pick(rows.len())],
+            };
+            let op = [EdgeOp::Add, EdgeOp::Retire][pick(2)];
+            match pick(5) {
+                0 => {
+                    cube.refold(0).unwrap();
+                    logged = false;
+                    continue;
+                }
+                1 => {
+                    // The same edge twice in a batch, under a map that grew.
+                    ids.push(ids.len() as u64);
+                    let (grown, new) = (prepare(&ids), ids.len() as u32 - 1);
+                    let ops = [(0, op, edge.0, edge.1), (0, EdgeOp::Add, new, edge.1)];
+                    let ops = [ops[0], ops[1], ops[1]];
+                    let staged = cube.stage(&table, Some((TILE, &grown)), &ops).unwrap();
+                    table.advance(1, step + 2, vec![(TILE, Some(grown))]);
+                    let frame = table.seal();
+                    cube.commit(&table, &frame, staged).unwrap();
+                    rows.extend([(new, edge.1); 2]);
+                }
+                _ if op == EdgeOp::Add => cube.add_edge(&table, 0, edge.0, edge.1).unwrap(),
+                _ => cube.retire_edge(&table, 0, edge.0, edge.1).unwrap(),
+            }
+            logged = true;
+            match op {
+                EdgeOp::Add => rows.push(edge),
+                EdgeOp::Retire => {
+                    if let Some(at) = rows.iter().position(|r| *r == edge) {
+                        rows.remove(at);
+                    }
+                }
+            }
+        }
+    }
+    assert!(seen.iter().flatten().all(|&n| n > 50), "{seen:?}");
+}
+
+/// A count bound to an id that is not in the map reads no row: nothing is built
+/// for it, so a pair added afterwards needs no plane brought up to date.
+#[test]
+fn a_bound_outside_the_map_counts_nothing() {
+    let table = table_over(&RELS, Width::W256);
+    let mut cube = Cube::new(&table, &table.seal(), TILE, &RELS).unwrap();
+    let scan = cube.scan(1).unwrap();
+    let bound = cube.bind(&table, scan, 1, 1000).unwrap();
+    let got = cube.column_counts(&table, bound, 0).unwrap();
+    assert!(got.iter().all(|&n| n == 0));
+    assert_eq!(cube.stats().programs, 0);
+}

@@ -1507,6 +1507,11 @@ impl Cube {
     ///   and a popcount per plane, so a pair held twice counts twice.
     fn degrees_into(&self, side: Side, join_col: u8, out: &mut [i64]) -> Result<(), CubeRefusal> {
         let s_join = self.only_masks(side)?[join_col as usize];
+        // Bound to an id that is not in the map: no row, and none is read.
+        if matches!(side.bound, Some((_, None))) {
+            out.fill(0);
+            return Ok(());
+        }
         let free = match self.free_mask(side, join_col)? {
             None if self.held_once(side.rel)? => Some(&EVERY[..]),
             free => free,
@@ -1533,7 +1538,8 @@ impl Cube {
     }
 
     /// Whether every row of `rel` is a pair of its own, so that its presence
-    /// plane holds them all.
+    /// plane holds them all. Asked only of a relation without a log: a changed
+    /// one is counted off the count planes ([`Cube::free_mask`]).
     fn held_once(&self, rel: RelId) -> Result<bool, CubeRefusal> {
         Ok(!self.tiled && self.plane(rel)?.len() == self.lanes(rel)?.n as u64)
     }
