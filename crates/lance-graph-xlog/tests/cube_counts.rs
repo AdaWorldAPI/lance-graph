@@ -149,8 +149,8 @@ fn join_size_equals_materialized_rows_without_building_any() {
     );
     assert_eq!(
         after.programs - before.programs,
-        2,
-        "one count program per side"
+        1,
+        "a count program for the side with a repeat only"
     );
     let rows = cube.materialize_rows(&table, j).unwrap();
     assert_eq!(size, rows.len() as i128);
@@ -340,7 +340,7 @@ fn join_size_grows_quadratically_while_work_grows_with_ids() {
         let after = cube.stats();
         assert_eq!(size, i128::from(k) * i128::from(k), "k = {k}");
         assert_eq!(after.rows_materialized, before.rows_materialized, "k = {k}");
-        assert_eq!(after.programs - before.programs, 2, "k = {k}");
+        assert_eq!(after.programs - before.programs, 0, "k = {k}");
         let scan = cube.scan(0).unwrap();
         let n = cube.column_counts(&table, scan, 1).unwrap().len();
         assert_eq!(

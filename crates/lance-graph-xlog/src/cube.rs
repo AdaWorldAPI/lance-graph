@@ -17,7 +17,7 @@
 //! | terminal | answer | how |
 //! |---|---|---|
 //! | [`Cube::support`] | which join values have a partner on both sides | two `ScatterOrU32` programs, `and` |
-//! | [`Cube::bag_count`] | derivations per join value | two `GroupReduce Count` programs, checked `i64` product |
+//! | [`Cube::bag_count`] | derivations per join value | per side `popcount(presence & selection)` at each coordinate, or one `GroupReduce Count` program where pairs repeat; checked `i64` product |
 //! | [`Cube::materialize_rows`] | the joined tuples | the one named place rows are built |
 //!
 //! Every terminal re-checks the cube's `MapTable` frame, so a view over a
@@ -1495,8 +1495,10 @@ impl Cube {
 
     /// Rows per join coordinate of one side.
     ///
-    /// Unrestricted: one `GroupReduce Count` program. Restricted, every read
-    /// is addressed by a coordinate of the loop, never by a value read from a
+    /// Unrestricted and with no pair held twice, the presence plane addresses
+    /// every row, and the count at a coordinate is the popcount of its words;
+    /// no program runs. Unrestricted with repeats: one `GroupReduce Count`
+    /// program. Restricted, every read is addressed by a coordinate of the loop, never by a value read from a
     /// lane (ADMISSION B: execution stays co-addressed; no gather):
     /// - join column only: the program's counts, masked at their own
     ///   coordinate `p`;
@@ -1505,7 +1507,11 @@ impl Cube {
     ///   and a popcount per plane, so a pair held twice counts twice.
     fn degrees_into(&self, side: Side, join_col: u8, out: &mut [i64]) -> Result<(), CubeRefusal> {
         let s_join = self.only_masks(side)?[join_col as usize];
-        let Some(s_free) = self.free_mask(side, join_col)? else {
+        let free = match self.free_mask(side, join_col)? {
+            None if self.held_once(side.rel)? => Some(&EVERY[..]),
+            free => free,
+        };
+        let Some(s_free) = free else {
             self.program_degrees_into(side, join_col, None, out)?;
             if let Some(m) = s_join {
                 keep_at(m, out);
@@ -1524,6 +1530,12 @@ impl Cube {
         let set = self.only_masks(side)?[1 - usize::from(join_col)];
         let changed = !self.tiled && !self.log(side.rel)?.is_empty();
         Ok(set.or(changed.then_some(&EVERY[..])))
+    }
+
+    /// Whether every row of `rel` is a pair of its own, so that its presence
+    /// plane holds them all.
+    fn held_once(&self, rel: RelId) -> Result<bool, CubeRefusal> {
+        Ok(!self.tiled && self.plane(rel)?.len() == self.lanes(rel)?.n as u64)
     }
 
     /// The free-column form of [`Cube::degrees_into`].

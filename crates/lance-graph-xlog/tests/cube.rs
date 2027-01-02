@@ -172,7 +172,11 @@ fn composing_views_runs_nothing() {
         "a support builds no rows"
     );
     cube.bag_count(&table, last.unwrap()).unwrap();
-    assert_eq!(cube.stats().programs, 4);
+    assert_eq!(
+        cube.stats().programs,
+        2,
+        "a count of pairs held once runs none"
+    );
     assert_eq!(cube.stats().rows_materialized, 0);
 }
 
