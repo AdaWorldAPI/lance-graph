@@ -3,7 +3,6 @@
 //! `tests/data/graphify/make.py`), the cube's closure, and a plain
 //! gather/scatter fold over the same lanes.
 
-use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -40,8 +39,11 @@ fn id(g: &Occurrences<'_>, name: &str) -> u32 {
     g.id(&format!("shop::{name}")).expect("symbol")
 }
 
+/// Names with a step or a length, sorted by name.
+type Found = Vec<(String, u16)>;
+
 /// `kind TAB symbol TAB name@n,..` lines of `expected.tsv`.
-fn expected(kind: &str) -> Vec<(String, BTreeMap<String, u16>)> {
+fn expected(kind: &str) -> Vec<(String, Found)> {
     let text = fs::read_to_string(data("graphify").join("expected.tsv")).expect("expected");
     let rows: Vec<_> = text
         .lines()
@@ -54,7 +56,9 @@ fn expected(kind: &str) -> Vec<(String, BTreeMap<String, u16>)> {
                     let (n, at) = h.rsplit_once('@').expect("name@n");
                     (n.to_string(), at.parse().expect("number"))
                 });
-                (name, hits.collect())
+                let mut hits: Found = hits.collect();
+                hits.sort();
+                (name, hits)
             })
         })
         .collect();
@@ -63,14 +67,16 @@ fn expected(kind: &str) -> Vec<(String, BTreeMap<String, u16>)> {
 }
 
 /// What the walk reached after its seeds, with the step.
-fn reached(g: &Occurrences<'_>, sp: &WalkSpace) -> BTreeMap<String, u16> {
-    bits(sp.reached())
+fn reached(g: &Occurrences<'_>, sp: &WalkSpace) -> Found {
+    let mut out: Found = bits(sp.reached())
         .filter(|&s| sp.hop()[s] != 0)
         .map(|s| {
             let name = g.name(s as u32).strip_prefix("shop::").expect("namespace");
             (name.to_string(), sp.hop()[s])
         })
-        .collect()
+        .collect();
+    out.sort();
+    out
 }
 
 #[test]
@@ -105,7 +111,11 @@ fn a_path_is_as_short_as_networkx_finds_and_every_step_is_a_row() {
             let (a, b) = (id(&g, from), id(&g, to));
             let path = g.path(a, b, &uses, &mut sp).expect("path");
             let steps = path.as_ref().map(|p| p.len() as u16);
-            assert_eq!(steps, want.get(to).copied(), "{from} -> {to}");
+            assert_eq!(
+                steps,
+                want.iter().find(|w| w.0 == *to).map(|w| w.1),
+                "{from} -> {to}"
+            );
             let mut at = a;
             for &row in path.iter().flatten() {
                 assert_eq!(g.lanes().subject[row as usize], at);
@@ -165,7 +175,10 @@ fn a_grade_can_be_left_out() {
     let mut ask = |keep: fn(&str) -> bool| {
         let b = g.bind(&["CALLS_NAMED"], Dir::Backward, keep);
         g.walk(&seed, &b, u16::MAX, &mut sp).expect("walk");
-        reached(&g, &sp).into_keys().collect::<Vec<_>>()
+        reached(&g, &sp)
+            .into_iter()
+            .map(|(n, _)| n)
+            .collect::<Vec<_>>()
     };
     assert_eq!(ask(|_| true), ["shop_run", "shop_shop_close"]);
     assert_eq!(ask(|g| g.ends_with("+EXTRACTED")), ["shop_shop_close"]);
