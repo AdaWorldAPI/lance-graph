@@ -151,7 +151,8 @@ struct PosStage<'a> {
     base: &'a Positions,
     ids: Vec<u32>,
     owners: Vec<u32>,
-    of_new: HashMap<u32, Pos>,
+    /// Per id the position this stage gave it, [`NONE`] otherwise.
+    of_new: Vec<Pos>,
     last_owner: u32,
 }
 
@@ -165,7 +166,8 @@ struct StagedPositions {
 
 impl PosAt for PosStage<'_> {
     fn at(&self, id: u32) -> Option<Pos> {
-        self.base.at(id).or_else(|| self.of_new.get(&id).copied())
+        let new = || self.of_new.get(id as usize).copied();
+        self.base.at(id).or_else(|| new().filter(|&p| p != NONE))
     }
     fn len(&self) -> usize {
         self.base.len() + self.ids.len()
@@ -178,7 +180,7 @@ impl<'a> PosStage<'a> {
             base,
             ids: Vec::new(),
             owners: Vec::new(),
-            of_new: HashMap::new(),
+            of_new: Vec::new(),
             last_owner: base.last_owner,
         }
     }
@@ -189,7 +191,10 @@ impl<'a> PosStage<'a> {
             return p;
         }
         let p = self.len() as Pos;
-        self.of_new.insert(id, p);
+        if self.of_new.len() <= id as usize {
+            self.of_new.resize(id as usize + 1, NONE);
+        }
+        self.of_new[id as usize] = p;
         self.ids.push(id);
         let owner = {
             let name = symbols.name(id);

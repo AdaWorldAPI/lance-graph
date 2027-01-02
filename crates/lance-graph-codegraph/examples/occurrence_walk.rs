@@ -20,7 +20,9 @@ use lance_graph_codegraph::Codegraph;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    let t = Instant::now();
     let store = Codegraph::open(Path::new(&args[0])).expect("store");
+    let open = t.elapsed();
     let t = Instant::now();
     let g = store.occurrences();
     let order = t.elapsed();
@@ -99,10 +101,11 @@ fn main() {
             let q = |p: usize| ns[(ns.len() - 1) * p / 100].0 as f64 / 1e3;
             writeln!(
                 out,
-                "rows {} admitted {} symbols {} | order {:.0} us | bind {:.1} us, extracted only {:.1} us | walk depth {} us p50 {:.1} p95 {:.1} p99 {:.1} max {:.1} | lanes {} KiB, order {} KiB, binding {} KiB, space {} KiB",
+                "rows {} admitted {} symbols {} | open {:.0} us | order {:.0} us | bind {:.1} us, extracted only {:.1} us | walk depth {} us p50 {:.1} p95 {:.1} p99 {:.1} max {:.1} | lanes {} KiB, order {} KiB, binding {} KiB, space {} KiB",
                 g.lanes().len(),
                 over.len(),
                 nodes.len(),
+                open.as_secs_f64() * 1e6,
                 order.as_secs_f64() * 1e6,
                 bind.as_secs_f64() * 1e6,
                 graded.as_secs_f64() * 1e6,

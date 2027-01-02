@@ -142,44 +142,82 @@ impl Hasher for FastHasher {
 /// Build-hasher for the crate's interner maps.
 pub type FastBuild = BuildHasherDefault<FastHasher>;
 
-/// One string interner shared by the whole graph: ids are dense `u32`s in
-/// first-seen order. A new name is the only allocation (two small boxes).
+/// The store's one dictionary of texts: ids are dense `u32`s in first-seen
+/// order, and each text's bytes are kept once, one after the other. An id is a
+/// place in `end`; a lookup hashes the text to a slot holding an id and compares
+/// the bytes that id names. Nothing is allocated per name.
 #[derive(Debug, Default)]
 pub struct Symbols {
-    names: Vec<Box<str>>,
-    index: HashMap<Box<str>, u32, FastBuild>,
+    text: String,
+    /// Where each id's text ends; it starts where the one before ends.
+    end: Vec<usize>,
+    /// Open addressing, [`NO_ID`] when free; a power of two and never full.
+    slot: Vec<u32>,
 }
 
 impl Symbols {
+    /// The slot holding `s`, or the free one it would go to.
+    fn slot_of(&self, s: &str) -> usize {
+        let mask = self.slot.len() - 1;
+        let mut h = FastHasher::default();
+        h.write(s.as_bytes());
+        let mut at = h.finish() as usize & mask;
+        while self.slot[at] != NO_ID && self.name(self.slot[at]) != s {
+            at = (at + 1) & mask;
+        }
+        at
+    }
+
+    /// Room for one more name with at least a quarter of the slots free.
+    fn reserve(&mut self) {
+        if (self.end.len() + 1) * 4 <= self.slot.len() * 3 {
+            return;
+        }
+        self.slot = vec![NO_ID; (self.slot.len() * 2).max(16)];
+        for id in 0..self.end.len() as u32 {
+            let at = self.slot_of(self.name(id));
+            self.slot[at] = id;
+        }
+    }
+
     /// The id of `s`, interning it on first sight.
     pub fn intern(&mut self, s: &str) -> u32 {
-        if let Some(&id) = self.index.get(s) {
-            return id;
+        self.reserve();
+        let at = self.slot_of(s);
+        if self.slot[at] == NO_ID {
+            self.slot[at] = self.end.len() as u32;
+            self.text.push_str(s);
+            self.end.push(self.text.len());
         }
-        let id = self.names.len() as u32;
-        self.names.push(s.into());
-        self.index.insert(s.into(), id);
-        id
+        self.slot[at]
     }
 
     /// The id of `s` if it was interned.
     pub fn get(&self, s: &str) -> Option<u32> {
-        self.index.get(s).copied()
+        if self.slot.is_empty() {
+            return None;
+        }
+        Some(self.slot[self.slot_of(s)]).filter(|&id| id != NO_ID)
     }
 
     /// The text of `id`; empty for an id never issued.
     pub fn name(&self, id: u32) -> &str {
-        self.names.get(id as usize).map_or("", |b| &**b)
+        let id = id as usize;
+        let Some(&end) = self.end.get(id) else {
+            return "";
+        };
+        let start = id.checked_sub(1).map_or(0, |before| self.end[before]);
+        &self.text[start..end]
     }
 
     /// Distinct names interned.
     pub fn len(&self) -> usize {
-        self.names.len()
+        self.end.len()
     }
 
     /// Whether nothing is interned.
     pub fn is_empty(&self) -> bool {
-        self.names.is_empty()
+        self.end.is_empty()
     }
 
     /// Append the names a [`SymbolStage`] over this interner allocated, in
@@ -188,13 +226,11 @@ impl Symbols {
     pub fn absorb(&mut self, staged: StagedNames) {
         debug_assert_eq!(
             staged.base_len,
-            self.names.len(),
+            self.len(),
             "interner changed under the stage"
         );
-        for name in staged.names {
-            let id = self.names.len() as u32;
-            self.index.insert(name.clone(), id);
-            self.names.push(name);
+        for id in 0..staged.names.len() as u32 {
+            self.intern(staged.names.name(id));
         }
     }
 }
@@ -237,14 +273,13 @@ impl Interner for Symbols {
 /// dropped (a refresh that refuses, leaving the base exactly as it was).
 pub struct SymbolStage<'a> {
     base: &'a Symbols,
-    names: Vec<Box<str>>,
-    index: HashMap<Box<str>, u32, FastBuild>,
+    names: Symbols,
 }
 
 /// The names a dropped-borrow [`SymbolStage`] allocated, for [`Symbols::absorb`].
 pub struct StagedNames {
     base_len: usize,
-    names: Vec<Box<str>>,
+    names: Symbols,
 }
 
 impl<'a> SymbolStage<'a> {
@@ -252,8 +287,7 @@ impl<'a> SymbolStage<'a> {
     pub fn new(base: &'a Symbols) -> Self {
         Self {
             base,
-            names: Vec::new(),
-            index: HashMap::default(),
+            names: Symbols::default(),
         }
     }
 
@@ -273,22 +307,21 @@ impl<'a> SymbolStage<'a> {
 
 impl Interner for SymbolStage<'_> {
     fn intern(&mut self, s: &str) -> u32 {
-        if let Some(id) = self.get(s) {
-            return id;
+        match self.base.get(s) {
+            Some(id) => id,
+            None => self.base.len() as u32 + self.names.intern(s),
         }
-        let id = (self.base.len() + self.names.len()) as u32;
-        self.names.push(s.into());
-        self.index.insert(s.into(), id);
-        id
     }
     fn get(&self, s: &str) -> Option<u32> {
-        self.base.get(s).or_else(|| self.index.get(s).copied())
+        self.base
+            .get(s)
+            .or_else(|| self.names.get(s).map(|id| self.base.len() as u32 + id))
     }
     fn name(&self, id: u32) -> &str {
         let id = id as usize;
         match id.checked_sub(self.base.len()) {
             None => self.base.name(id as u32),
-            Some(k) => self.names.get(k).map_or("", |b| &**b),
+            Some(k) => self.names.name(k as u32),
         }
     }
     fn len(&self) -> usize {
