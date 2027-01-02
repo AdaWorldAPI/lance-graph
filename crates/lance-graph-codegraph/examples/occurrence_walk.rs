@@ -21,7 +21,9 @@ use lance_graph_codegraph::Codegraph;
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let store = Codegraph::open(Path::new(&args[0])).expect("store");
+    let t = Instant::now();
     let g = store.occurrences();
+    let order = t.elapsed();
     let preds: Vec<&str> = args[2].split(',').collect();
     let t = Instant::now();
     let over = g.bind(&preds, Dir::Backward, |_| true);
@@ -75,6 +77,10 @@ fn main() {
             }
         }
         _ => {
+            let t = Instant::now();
+            let extracted = g.bind(&preds, Dir::Backward, |g| g.ends_with("EXTRACTED"));
+            let graded = t.elapsed();
+            assert!(extracted.len() <= over.len());
             let sample: Vec<u32> = nodes
                 .iter()
                 .copied()
@@ -93,17 +99,21 @@ fn main() {
             let q = |p: usize| ns[(ns.len() - 1) * p / 100].0 as f64 / 1e3;
             writeln!(
                 out,
-                "rows {} admitted {} symbols {} | bind {:.0} us | walk depth {} us p50 {:.1} p95 {:.1} max {:.1} | lanes {} KiB, binding {} KiB, space {} KiB",
+                "rows {} admitted {} symbols {} | order {:.0} us | bind {:.1} us, extracted only {:.1} us | walk depth {} us p50 {:.1} p95 {:.1} p99 {:.1} max {:.1} | lanes {} KiB, order {} KiB, binding {} KiB, space {} KiB",
                 g.lanes().len(),
                 over.len(),
                 nodes.len(),
+                order.as_secs_f64() * 1e6,
                 bind.as_secs_f64() * 1e6,
+                graded.as_secs_f64() * 1e6,
                 args[3],
                 q(50),
                 q(95),
+                q(99),
                 q(100),
                 g.lanes().len() * 8 / 1024,
-                (over.len() + sp.hop().len()) * 4 / 1024,
+                (g.lanes().len() * 4 + sp.hop().len() * 16) / 1024,
+                g.row_words() * 8 / 1024,
                 (g.row_words() * 8 + g.symbol_words() * 24 + sp.hop().len() * 6) / 1024,
             )
             .expect("write");
