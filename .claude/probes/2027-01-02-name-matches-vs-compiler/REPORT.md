@@ -20,7 +20,8 @@ twice from the same files:
 - The grade does not separate right from wrong: 98 of the 100 wrong rows are `EXTRACTED`.
 - In all wrong rows read, a method call was bound by its name alone: `self.index.get(..)` to
   the crate's own `get`, where the compiler has `HashMap::get`.
-- A `dyn` call is bound to one implementation and graded `EXTRACTED` too (14 rows, `ambiguous`).
+- A call through a trait is bound to one implementation and graded `EXTRACTED` too: the 14 `ambiguous`
+  rows, 8 through a generic bound, 5 through `dyn`, 1 on a line with both.
 
 **Limits.** Half of the source rows (2,058 of 3,764) come from callers the compiler did not build here,
 mostly tests, and are not judged. One language, one author's code, calls inside a crate only.
@@ -73,5 +74,5 @@ ALL	recall, pairs	1505/2446	0.615
    --dest-file $T/$n.llbc -- --lib --ignore-rust-version)
 ruff_charon import $T/compiler $T/$n.llbc $n
 graphify export codegraph crates/$c/src --out $T/source --name $n
-python3 compare.py $T/compiler $T/source $n --show incorrect 20
+python3 .claude/probes/2027-01-02-name-matches-vs-compiler/compare.py $T/compiler $T/source $n --show incorrect 20
 ```

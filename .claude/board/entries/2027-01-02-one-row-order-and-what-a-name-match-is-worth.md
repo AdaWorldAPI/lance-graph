@@ -21,7 +21,7 @@
 | admit a relation set | 4,400 to 5,600 µs | 44 to 60 µs |
 | the same, one grade left out | the same | 500 to 590 µs |
 | walk, depth 2: p50 / p95 / p99 / max | 8 to 13 / 13 to 19 / not taken / 27 to 32 µs | 7 to 9 / 10 to 15 / 17 to 51 / 27 to 63 µs |
-| memory | 1,087 KiB per relation set | 3,529 KiB once, 45 KiB per relation set |
+| memory | 1,087 KiB per relation set | 4,259 KiB once (46 of them per predicate), 45 KiB per relation set |
 | open | 238 to 337 ms | 192 to 254 ms |
 | peak of the process | 101 MiB | 85 MiB, of which the text file is 62 |
 
