@@ -125,9 +125,12 @@ fn store() -> BindStore {
     s
 }
 
-/// 40 edges over ids 100..130, with repeats in both columns.
+/// 41 edges over ids 100..130, with repeats in both columns. One edge is there
+/// twice: counting such a relation runs a program, and these tests tell by
+/// that whether anything ran.
 fn edges() -> Vec<(u32, u32)> {
     (0..40u32)
+        .chain([0])
         .map(|i| (100 + (i * 7) % 13, 110 + (i * 5) % 19))
         .collect()
 }

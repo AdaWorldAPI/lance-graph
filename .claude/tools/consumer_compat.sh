@@ -54,6 +54,18 @@ OLD=(
   "drf-focus-probe --tests"
 )
 
+# Old tests that no longer hold, by full name, with the crate they belong to.
+# Each fixes how many mask-risc programs a count runs. Since Jan's decision of
+# 2027-01-02 (EXO-489) a count of pairs held once is a popcount and runs none.
+# What they say about answers is checked by the tests of the same names in this
+# tree. A test is added here only by such a decision.
+NO_LONGER=(
+  "lance-graph-xlog composing_views_runs_nothing"
+  "lance-graph-xlog join_size_equals_materialized_rows_without_building_any"
+  "lance-graph-xlog join_size_grows_quadratically_while_work_grows_with_ids"
+  "lance-graph-xlog a_foreign_frame_store_with_its_own_seal_is_refused_before_any_program_runs"
+)
+
 case $WHAT in fixtures | old-tests | api | all) ;; *)
   sed -n '2,/^set/p' "$0" | sed '$d; s/^# \{0,1\}//'
   exit 2
@@ -125,8 +137,13 @@ if wants old-tests; then
       git -C "$TREE" cat-file -e "$BASE:$dir/$part" 2>/dev/null &&
         git -C "$TREE" checkout --quiet "$BASE" -- "$dir/$part"
     done
-    echo "== the old tests of ${args[0]}"
-    (cd "$TREE/$dir" && cargo test --quiet "${args[@]:1}")
+    but=()
+    for line in "${NO_LONGER[@]}"; do
+      read -r crate name <<<"$line"
+      [[ $crate == "${args[0]}" ]] && but+=(--skip "$name")
+    done
+    echo "== the old tests of ${args[0]}${but:+, $((${#but[@]} / 2)) no longer held}"
+    (cd "$TREE/$dir" && cargo test --quiet "${args[@]:1}" ${but:+-- --exact "${but[@]}"})
   done
 fi
 if [[ $ran == 0 ]]; then

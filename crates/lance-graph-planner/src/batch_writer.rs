@@ -112,6 +112,11 @@ pub struct BatchWriter<P> {
     /// writer never inspects `P`). A drain takes all of them, so they always
     /// belong to the last `pending_payloads.len()` casts on the board.
     pending_payloads: Vec<P>,
+    /// The row a cast lands on, at the position its [`CastId`] names, and one
+    /// bit for each that says whether it named one: row 0 is a row. Both end at
+    /// the last cast that did, so a writer without such casts keeps neither.
+    rows: Vec<u64>,
+    has_row: Vec<u64>,
     /// What [`BatchWriter::resolve_owner`] was told, in page order.
     resolved: Vec<ResolvedPage>,
 }
@@ -128,6 +133,8 @@ impl<P> BatchWriter<P> {
         Self {
             board: Vec::new(),
             pending_payloads: Vec::new(),
+            rows: Vec::new(),
+            has_row: Vec::new(),
             resolved: Vec::new(),
         }
     }
@@ -143,6 +150,39 @@ impl<P> BatchWriter<P> {
         self.board.push((on_behalf, moves));
         self.pending_payloads.push(payload);
         cast
+    }
+
+    /// [`cast`](Self::cast) for a payload that lands on `row`. The row belongs
+    /// to this cast from here on ([`row_of`](Self::row_of)), whatever else is
+    /// cast before or after it. It is an address of its own: one mailbox may
+    /// land on several rows, and several mailboxes on one.
+    ///
+    /// The writer keeps 8 bytes and 1 bit for each cast up to the last one that
+    /// named a row, for as long as it keeps the cast itself: a drain takes the
+    /// payloads alone.
+    pub fn cast_at(
+        &mut self,
+        on_behalf: MailboxId,
+        moves: Vec<KanbanMove>,
+        payload: P,
+        row: u64,
+    ) -> CastId {
+        let cast = self.cast(on_behalf, moves, payload);
+        let at = self.board.len() - 1;
+        self.rows.resize(at, 0);
+        self.rows.push(row);
+        self.has_row.resize(at / 64 + 1, 0);
+        self.has_row[at / 64] |= 1 << (at % 64);
+        cast
+    }
+
+    /// The row a cast named ([`cast_at`](Self::cast_at)), `None` for one that
+    /// named none.
+    #[must_use]
+    pub fn row_of(&self, cast: CastId) -> Option<u64> {
+        let at = usize::try_from(cast.0).ok()?;
+        let named = self.has_row.get(at / 64)? >> (at % 64) & 1 == 1;
+        named.then(|| self.rows[at])
     }
 
     /// The record at the position `cast` names.
@@ -299,5 +339,32 @@ mod tests {
         assert_eq!(w.on_behalf_of(c2), Some(9));
         assert_eq!(w.on_behalf_of(CastId(4)), None, "not cast yet");
         assert_eq!(w.on_behalf_of(CastId(u64::MAX)), None);
+    }
+
+    /// Row 0 and no row are different things, and a row stays with its cast
+    /// through other casts and a drain.
+    #[test]
+    fn a_row_belongs_to_the_cast_that_named_it() {
+        let mut w: BatchWriter<u8> = BatchWriter::new();
+        w.cast(7, vec![], 1);
+        assert!(w.rows.is_empty() && w.has_row.is_empty(), "nothing is kept");
+        let named = |i: u64| (i % 3 == 0).then_some(if i % 2 == 0 { 0 } else { u64::MAX - i });
+        for i in 1..200 {
+            match named(i) {
+                Some(row) => w.cast_at(7, vec![], 2, row),
+                None => w.cast(8, vec![], 3),
+            };
+            if i == 100 {
+                drop(w.drain_pending_payloads());
+            }
+        }
+        for i in 1..200 {
+            assert_eq!(w.row_of(CastId(i)), named(i), "{i}");
+            let owner = if named(i).is_some() { 7 } else { 8 };
+            assert_eq!(w.on_behalf_of(CastId(i)), Some(owner), "{i}");
+        }
+        for stray in [0, 200, u64::MAX] {
+            assert_eq!(w.row_of(CastId(stray)), None, "{stray}");
+        }
     }
 }

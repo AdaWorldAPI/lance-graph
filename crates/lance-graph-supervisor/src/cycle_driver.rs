@@ -351,6 +351,8 @@ impl<O: MailboxSoaOwner> MailboxFleet for HashMap<MailboxId, O> {
 ///   and never sealed-then-ignored.
 /// - Casts with no move are no-step landings (`paired_move = None`) — they
 ///   coalesce into the cycle image but contribute no transition.
+/// - A cast that named its row ([`BatchWriter::cast_at`]) lands there. `row_of`
+///   is asked once for every cast, in cast order, and answers for the others.
 ///
 /// Draining clears the writer's payload staging.
 #[must_use]
@@ -380,11 +382,13 @@ pub fn collect_casts(
                 held.push(HeldIntent { owner, mv });
             }
         }
+        // Asked also where the cast has its own: a caller may count the calls.
+        let row = row_of(owner);
         slots.push(SweepSlot {
             cycle,
             stream_position: position_base + cast.0,
             owner,
-            row: row_of(owner),
+            row: writer.row_of(cast).unwrap_or(row),
             paired_move,
             payload,
         });
@@ -1121,6 +1125,7 @@ mod tests {
         wal_writes: AtomicU64,
         reads: AtomicU64,      // scan_sealed + timeline — MUST stay 0 across P4a+P4b
         fail_next: AtomicBool, // injects ONE retryable (Io) WAL failure
+        offered: Mutex<Vec<DetachedCycleBatch>>, // every batch handed in, refused ones too
     }
     impl FakeWalSink {
         fn new() -> Self {
@@ -1130,6 +1135,7 @@ mod tests {
                 wal_writes: AtomicU64::new(0),
                 reads: AtomicU64::new(0),
                 fail_next: AtomicBool::new(false),
+                offered: Mutex::default(),
             }
         }
         fn wal_writes(&self) -> u64 {
@@ -1147,6 +1153,7 @@ mod tests {
             &mut self,
             batch: DetachedCycleBatch,
         ) -> Result<CommitOutcome, CommitError> {
+            self.offered.lock().unwrap().push(batch.clone());
             if self.fail_next.swap(false, Ordering::SeqCst) {
                 return Err(CommitError::Io(WriteFailed(
                     "injected retryable WAL failure".into(),
@@ -1453,6 +1460,76 @@ mod tests {
         let applied = apply_sealed_transitions(&mut fleet, &sealed, &mut wm).unwrap();
         assert_eq!(applied.applied.len(), 1, "owner advances exactly once");
         assert_eq!(fleet[&9].phase(), KanbanColumn::CognitiveWork);
+    }
+
+    /// The row a cast named is the row that is published, beside casts that
+    /// named none, and a retry offers the same batch again.
+    ///
+    /// FAILS IF: a landing is frozen under another row, a move of a cast
+    /// without a payload is lost, a retry differs in any byte, or the moves come
+    /// out in the order the casts were handed in instead of stream order.
+    #[tokio::test]
+    async fn a_named_row_is_the_row_that_is_sealed_and_offered_again() {
+        let step = |o| mv(o, KanbanColumn::Planning, KanbanColumn::CognitiveWork);
+        let mut w: BatchWriter<Vec<u8>> = BatchWriter::new();
+        w.cast_at(7, vec![step(7)], vec![0xA0; 16], 5);
+        let held = HeldIntent {
+            owner: 9,
+            mv: step(9),
+        };
+        restage_held(&mut w, vec![held]);
+        w.cast_at(8, vec![step(8)], vec![0xB0; 16], 0);
+        // A caller of before: its owner has one row, and the fleet knows it.
+        w.cast(3, Vec::new(), vec![0xC0; 16]);
+        // Another mailbox on the row of 8, later in the stream.
+        w.cast_at(7, Vec::new(), vec![0xD0; 16], 0);
+        let mut asked = Vec::new();
+        let slots = collect_casts(&mut w, CycleId(1), 100, |owner| {
+            asked.push(owner);
+            30 + u64::from(owner)
+        })
+        .slots;
+        assert_eq!(asked, [7, 9, 8, 3, 7], "asked once per cast, in cast order");
+
+        let landing = |at: u64, owner, row, paired_move, byte| SweepSlot {
+            cycle: CycleId(1),
+            stream_position: 100 + at,
+            owner,
+            row,
+            paired_move,
+            payload: vec![byte; 16],
+        };
+        let landings = vec![
+            landing(0, 7, 5, Some(step(7)), 0xA0),
+            landing(2, 8, 0, Some(step(8)), 0xB0),
+            landing(3, 3, 33, None, 0xC0),
+            landing(4, 7, 0, None, 0xD0),
+        ];
+        let frame = CycleFrame::new(CycleId(1), DatasetVersion(0));
+        let want = DetachedCycleBatch::freeze(frame, landings.clone());
+        let scrambled: Vec<SweepSlot> = slots.iter().rev().cloned().collect();
+        for casts in [slots, scrambled] {
+            let mut sink = FakeWalSink::new();
+            sink.fail_next_commit();
+            let failure = seal_cycle(&mut sink, frame, casts)
+                .await
+                .expect_err("injected WAL failure");
+            let sealed = seal_cycle(&mut sink, failure.frame, failure.casts)
+                .await
+                .expect("retry succeeds");
+            let offered = sink.offered.lock().unwrap();
+            assert_eq!(offered[..], [want.clone(), want.clone()]);
+            assert_eq!(offered[0].landings, landings);
+            let image: Vec<(u64, u8)> = offered[0].image.iter().map(|(r, p)| (*r, p[0])).collect();
+            assert_eq!(image, [(0, 0xD0), (5, 0xA0), (33, 0xC0)]);
+            let moved = sealed.transitions.iter();
+            let moved: Vec<_> = moved.map(|t| (t.stream_position, t.owner, t.mv)).collect();
+            assert_eq!(
+                moved,
+                [(100, 7, step(7)), (101, 9, step(9)), (102, 8, step(8))]
+            );
+            assert_eq!(sink.wal_writes(), 1);
+        }
     }
 
     // ── RESTART FALSIFIER: stream positions stay monotonic across writer rebuilds ─

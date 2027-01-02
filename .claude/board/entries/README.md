@@ -25,11 +25,13 @@ index row, (3) no duplicate entry id. Checks 1 and 2 are deliberately
 opposite directions; the stranding this convention prevents shows up in
 exactly one of them, never both.
 
-868 entries, 2026-08-06 .. 2027-01-02.
+870 entries, 2026-08-06 .. 2027-01-02.
 
 | date | entry id | finding | file |
 |---|---|---|---|
 | 2027-01-02 | `graphify-store-and-the-row-walk` |  | [2027-01-02-graphify-store-and-the-row-walk.md](2027-01-02-graphify-store-and-the-row-walk.md) |
+| 2027-01-02 | `a-landing-names-its-own-row` |  | [2027-01-02-a-landing-names-its-own-row.md](2027-01-02-a-landing-names-its-own-row.md) |
+| 2027-01-02 | `a-count-of-pairs-held-once-is-a-popcount` |  | [2027-01-02-a-count-of-pairs-held-once-is-a-popcount.md](2027-01-02-a-count-of-pairs-held-once-is-a-popcount.md) |
 | 2026-12-31 | `consumer-compatibility-and-the-address-contract` |  | [2026-12-31-consumer-compatibility-and-the-address-contract.md](2026-12-31-consumer-compatibility-and-the-address-contract.md) |
 | 2026-12-30 | `public-api-of-2574-2577-restored` |  | [2026-12-30-public-api-of-2574-2577-restored.md](2026-12-30-public-api-of-2574-2577-restored.md) |
 | 2026-12-30 | `E-ONE-PAYLOAD-PER-SEAL` |  | [2026-12-30-one-payload-per-seal.md](2026-12-30-one-payload-per-seal.md) |
