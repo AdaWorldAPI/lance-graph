@@ -28,7 +28,7 @@ use lance_graph_flow::cycle::{
     StepError, Thinking, ThoughtCycle, TieRule, W0Source,
 };
 use lance_graph_flow::overlay::Thought;
-use lance_graph_flow::resident::{ResidentError, ResidentW0, W0Log};
+use lance_graph_flow::resident::{ResidentW0, W0Log};
 use lance_graph_planner::batch_writer::BatchWriter;
 use lance_graph_planner::persist_sink::{
     CommitError, CommitOutcome, CycleId, DetachedCycleBatch, FrameMeta, LandedSlot, SweepSlot,
@@ -1471,50 +1471,60 @@ fn a_mailbox_lands_the_rows_it_thought_about_not_a_row_of_its_own() {
     );
 }
 
-/// OPEN GAP, pinned as it is today: [`ThoughtCycle::next_row`] answers 0 when
-/// it has no row left, and row 0 is a row like any other. A driver of its own
-/// that stages a cast this cycle did not make (`restage_held`, say) shifts the
-/// rows by one: the foreign cast takes the landing's row, and the landing goes
-/// to row 0, which nobody thought about. [`Board`] cannot get
-/// there, since only its own cycles cast into its writer.
+/// A driver of its own may stage casts that a [`ThoughtCycle`] did not make
+/// (`restage_held`, say). Each landing still goes to the row it concludes
+/// about: it names that row when it is cast, and [`ThoughtCycle::next_row`],
+/// which only counts, does not get to say. Before, one foreign cast sent the
+/// landing of row 2 to row 0, and the resident W0 could not move on.
 ///
-/// FAILS IF: the landing reaches row 2 or is refused (then the gap is closed:
-/// turn this into the test of that).
+/// FAILS IF: a landing takes the row of the cast beside it. Row 0 is a row like
+/// any other, so a landing there is no landing without a row.
 #[test]
-fn open_gap_a_foreign_cast_sends_a_landing_to_row_zero() {
+fn a_foreign_cast_sends_no_landing_to_another_row() {
     let (w, base) = (world(), rows());
     let w0 = AlphaAllocation::over(&base);
-    let m = mind(&w, &[60], Some(60));
-    let methods = m.guess.iter().map(|(r, _)| r.clone()).collect();
-    let (mut m, mut writer) = (m, BatchWriter::new());
-    let mut c = ThoughtCycle::new(&w.store, &w0, BOX, methods).unwrap();
-    let think = applied(K::Planning, K::CognitiveWork);
-    c.on_applied(&think, &mut m, &mut writer).unwrap();
-    collected(&mut c, &mut writer, 1);
+    let method = w.store.method_ref(CLASS, method_id(0, QS[0])).unwrap();
     let judge = applied(K::CognitiveWork, K::Evaluation);
-    let held = HeldIntent {
-        owner: BOX,
-        mv: judge,
-    };
-    restage_held(&mut writer, vec![held]);
-    c.on_applied(&judge, &mut m, &mut writer).unwrap();
-    let slots = collect_casts(&mut writer, CycleId(2), 0, |_| c.next_row()).slots;
-    assert_eq!((slots[0].row, slots[0].payload.len()), (ROW as u64, 0));
-    assert_eq!((slots[1].row, slots[1].payload.len()), (0, 512));
-    // The payload still says that it is row 2, so the resident W0 refuses it
-    // when it reads the landing back: row 0 is not overwritten in memory. By
-    // then the image is published under row 0, and this W0 cannot move on.
-    let landing = Landing {
-        version: DatasetVersion(1),
-        rows: vec![(slots[1].row, slots[1].payload.clone())],
-    };
-    let mut resident = ResidentW0::new(rows(), DatasetVersion(0), Store::default());
-    W0Source::landed(&mut resident, landing);
-    let read = tokio::runtime::Builder::new_current_thread()
-        .build()
-        .unwrap()
-        .block_on(resident.rows(DatasetVersion(1)));
-    assert!(matches!(read, Err(ResidentError::Image { row: 0 })));
+    for foreign in 0..4 {
+        for about in [[2, 5], [0, 5]] {
+            let mut mind = TwoRows(about);
+            let mut c = ThoughtCycle::new(&w.store, &w0, BOX, vec![method.clone()]).unwrap();
+            let mut writer = BatchWriter::new();
+            let think = applied(K::Planning, K::CognitiveWork);
+            c.on_applied(&think, &mut mind, &mut writer).unwrap();
+            collected(&mut c, &mut writer, 1);
+            let held = (0..foreign).map(|_| HeldIntent {
+                owner: BOX,
+                mv: judge,
+            });
+            restage_held(&mut writer, held.collect());
+            c.on_applied(&judge, &mut mind, &mut writer).unwrap();
+            restage_held(
+                &mut writer,
+                vec![HeldIntent {
+                    owner: BOX + 1,
+                    mv: judge,
+                }],
+            );
+            let slots = collect_casts(&mut writer, CycleId(2), 0, |_| c.next_row()).slots;
+            assert_eq!(slots.len(), foreign + 3);
+            let landed: Vec<&SweepSlot> = slots.iter().filter(|s| !s.payload.is_empty()).collect();
+            let at: Vec<u64> = landed.iter().map(|s| s.row).collect();
+            assert_eq!(at, about.map(|r| r as u64), "{foreign} foreign casts");
+            // The resident W0 takes the landing: each image has its row's key.
+            let landing = Landing {
+                version: DatasetVersion(1),
+                rows: landed.iter().map(|s| (s.row, s.payload.clone())).collect(),
+            };
+            let mut resident = ResidentW0::new(rows(), DatasetVersion(0), Store::default());
+            W0Source::landed(&mut resident, landing);
+            let read = tokio::runtime::Builder::new_current_thread()
+                .build()
+                .unwrap()
+                .block_on(resident.rows(DatasetVersion(1)));
+            assert!(read.is_ok(), "{foreign} foreign casts about {about:?}");
+        }
+    }
 }
 
 /// The evaluation is `lance_graph_planner::pearl`, not a stub: `PO` earns the

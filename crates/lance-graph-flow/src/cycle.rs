@@ -359,6 +359,8 @@ impl<'s, 'a> ThoughtCycle<'s, 'a> {
 
     /// The W0 row of the next collected cast: this mailbox's `row_of` for
     /// `cycle_driver::collect_casts`, which asks once per cast, in cast order.
+    /// A landing has named its row when it was cast, so a cast by somebody else
+    /// in between moves none to another row.
     pub fn next_row(&mut self) -> u64 {
         self.rows.pop_front().unwrap_or(0)
     }
@@ -555,9 +557,14 @@ impl<'s, 'a> ThoughtCycle<'s, 'a> {
             ..self.at
         };
         let mut moves = vec![mv];
-        let alone = landing.is_empty().then(|| (0, Vec::new()));
-        for (row, payload) in landing.into_iter().chain(alone) {
-            writer.cast(mv.mailbox, std::mem::take(&mut moves), payload);
+        if landing.is_empty() {
+            // No payload says that there is no row.
+            writer.cast(mv.mailbox, moves, Vec::new());
+            self.rows.push_back(0);
+            return to;
+        }
+        for (row, payload) in landing {
+            writer.cast_at(mv.mailbox, std::mem::take(&mut moves), payload, row);
             self.rows.push_back(row);
         }
         to

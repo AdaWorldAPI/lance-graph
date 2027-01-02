@@ -76,6 +76,8 @@ Pinned as `open_gap_a_foreign_cast_sends_a_landing_to_row_zero`. **OPEN:** `u64`
 has no room for "none" and a panic would break a call that is valid today. A
 refusal needs a new entry point, or `seal` comparing the image's key with its row.
 
+⊘ CLOSED 2027-01-02: `2027-01-02-a-landing-names-its-own-row.md`.
+
 ## Copies of a payload
 
 | Copy | Why it is there |

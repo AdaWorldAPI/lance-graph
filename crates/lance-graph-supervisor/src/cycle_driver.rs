@@ -351,6 +351,8 @@ impl<O: MailboxSoaOwner> MailboxFleet for HashMap<MailboxId, O> {
 ///   and never sealed-then-ignored.
 /// - Casts with no move are no-step landings (`paired_move = None`) — they
 ///   coalesce into the cycle image but contribute no transition.
+/// - A cast that named its row ([`BatchWriter::cast_at`]) lands there. `row_of`
+///   is asked once for every cast, in cast order, and answers for the others.
 ///
 /// Draining clears the writer's payload staging.
 #[must_use]
@@ -380,11 +382,13 @@ pub fn collect_casts(
                 held.push(HeldIntent { owner, mv });
             }
         }
+        // Asked also where the cast has its own: a caller may count the calls.
+        let row = row_of(owner);
         slots.push(SweepSlot {
             cycle,
             stream_position: position_base + cast.0,
             owner,
-            row: row_of(owner),
+            row: writer.row_of(cast).unwrap_or(row),
             paired_move,
             payload,
         });
