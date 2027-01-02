@@ -1,3 +1,12 @@
+## 2027-01-02 — the Codegraph rows read as a graph, also for source harvests (in PR)
+
+### Current Contract Inventory — net delta
+
+- `lance_graph_codegraph::occurrences` (new module): `Codegraph::occurrences() -> Occurrences` borrows the row lanes. `bind(predicates, Dir, keep_grade) -> Binding` is a pointer table of row numbers; `walk(seeds, &binding, depth, &mut WalkSpace)` gives the symbols reached with step and witnessing row, and the rows crossed; `path(from, to, ..)` gives one shortest path as rows. Any predicate of the store, `CALLS_NAMED` and `IMPORTS_FROM` included. The graded queries and their masks are unchanged.
+- `artifact::Lanes::other_predicates()` (new accessor).
+- `cg_query affected | path`: both over the command line, each line with predicate, grade and site.
+- A store written by `graphify export codegraph` (graphify fork) opens as it is; fixture `tests/data/graphify`.
+
 ## 2027-01-01 — a way through a graph, one byte a step (in PR)
 
 ### Current Contract Inventory — net delta
