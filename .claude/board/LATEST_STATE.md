@@ -1,3 +1,12 @@
+## 2027-01-02 — one row order per Codegraph store, and each name once (in PR)
+
+### Current Contract Inventory — net delta
+
+- `lance_graph_codegraph::occurrences`: the graph keeps one row order per state of its rows; `bind` is a mask over it and sorts nothing. `Binding::rows_of` is an iterator; `Binding::rows` and `reversed` are new.
+- `Codegraph::positions_of(ids) -> mask` (new): a walk's answer as cube positions, the mask the graded queries use.
+- `artifact::Symbols`: the same interface and ids, each text's bytes held once. No hash map.
+- Probe `.claude/probes/2027-01-02-name-matches-vs-compiler`: Graphify's `CALLS_NAMED` graded by Charon.
+
 ## 2027-01-02 — the Codegraph rows read as a graph, also for source harvests (in PR)
 
 ### Current Contract Inventory — net delta
