@@ -1103,6 +1103,11 @@ impl Codegraph {
         &self.lanes
     }
 
+    /// The interner the lanes' ids name.
+    pub(crate) fn symbols(&self) -> &Symbols {
+        &self.symbols
+    }
+
     /// Stored crates whose CRATE row is not `COMPLETE`.
     pub(crate) fn partial_crates(&self) -> u32 {
         self.crates

@@ -8,7 +8,16 @@
 //! cargo run --release --example cg_query -- <store_dir> <src_root> impact-report SYMBOL \
 //!     [--deps a,b | --consumers-closed] [--targets CRATE=lib,tests,examples,benches]... \
 //!     [--exclude CRATE=REGION]... [--no-freshness]
+//! cargo run --release --example cg_query -- <store_dir> <src_root> affected SYMBOL [--depth N] [--over PRED,..]
+//! cargo run --release --example cg_query -- <store_dir> <src_root> path FROM TO [--over PRED,..]
 //! ```
+//!
+//! `affected` and `path` walk the rows themselves ([`lance_graph_codegraph::occurrences`]): the
+//! predicates a compiler harvest writes and those of a source harvest (`CALLS_NAMED`,
+//! `IMPORTS_FROM`, ...) alike. Every line is a row with its step, grade and site. `affected`
+//! starts from SYMBOL and everything it contains. A SYMBOL that is not a name in the store is
+//! looked up as a `LABEL`; a label several symbols carry is refused with the candidates. No line
+//! means no row was found, never that nothing depends on the symbol.
 //!
 //! `effects SYMBOL` and `effects --kind EFFECT:KIND` (for example `ASSERT:DivisionByZero`,
 //! `DEREF_WRITE:Arg`) print the rows of `<crate>.effects.tsv`: what a function body witnesses.
@@ -39,6 +48,7 @@ use std::process::ExitCode;
 
 use lance_graph_codegraph::effects::{Effect, EffectAnswer, EffectClass, EffectKind, Effects};
 use lance_graph_codegraph::impact_report::{Consumers, Scope, SymbolState, Targets};
+use lance_graph_codegraph::occurrences::{bits, Dir, Occurrences};
 use lance_graph_codegraph::Codegraph;
 
 fn line_of(src_root: &Path, file: &str, offset: u32) -> String {
@@ -354,10 +364,144 @@ fn impact_report(g: &Codegraph, store: &Path, src: &Path, sym: &str, flags: &[St
     }
 }
 
+/// What a change may reach through: the calls, references, imports and derivations of both
+/// kinds of harvest.
+const DEPENDS: &str =
+    "CALLS_RESOLVED,MAY_DISPATCH,REFERENCES,IMPLEMENTS,CALLS_NAMED,INDIRECT_CALL,\
+REFERENCES_NAMED,IMPLEMENTS_NAMED,IMPORTS,IMPORTS_FROM,DYNAMIC_IMPORT,RE_EXPORTS,INHERITS,EXTENDS,\
+INCLUDES,USES,MIXES_IN,EMBEDS,DEFINES_NAMED,REQUIRES";
+
+/// The one symbol `text` names: itself, or the only one labelled with it.
+fn named(g: &Occurrences<'_>, text: &str) -> Result<u32, ExitCode> {
+    let l = g.lanes();
+    let Some(id) = g.id(text) else {
+        println!("UNKNOWN\tsymbol-not-in-store\t{text}");
+        return Err(ExitCode::from(4));
+    };
+    let mut of: Vec<u32> = (0..l.len())
+        .filter(|&r| l.object[r] == id && g.predicate(r) == "LABEL")
+        .map(|r| l.subject[r])
+        .collect();
+    of.sort_unstable();
+    of.dedup();
+    match of[..] {
+        // Not a label: a symbol, or a text no row uses as one (then it has no rows either).
+        [] => Ok(id),
+        [one] => Ok(one),
+        _ => {
+            for &s in &of {
+                println!("candidate\t{}", g.name(s));
+            }
+            println!("REFUSED\tambiguous-label\t{text}");
+            Err(ExitCode::from(3))
+        }
+    }
+}
+
+/// `affected SYMBOL [--depth N] [--over PRED,..]` and `path FROM TO [--over PRED,..]`.
+fn walk(g: &Codegraph, src: &Path, cmd: &str, args: &[String]) -> ExitCode {
+    let g = g.occurrences();
+    let (mut names, mut depth, mut over) = (Vec::new(), 2u16, DEPENDS);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match (a.as_str(), cmd) {
+            ("--depth", "affected") => match it.next().and_then(|v| v.parse().ok()) {
+                Some(n) => depth = n,
+                None => {
+                    eprintln!("--depth needs a number");
+                    return ExitCode::from(2);
+                }
+            },
+            ("--over", _) => match it.next() {
+                Some(v) => over = v,
+                None => {
+                    eprintln!("--over needs a comma-separated list of predicates");
+                    return ExitCode::from(2);
+                }
+            },
+            (name, _) if !name.starts_with("--") => names.push(name),
+            (flag, _) => {
+                eprintln!("unknown flag {flag}");
+                return ExitCode::from(2);
+            }
+        }
+    }
+    if names.len() != if cmd == "path" { 2 } else { 1 } {
+        eprintln!("affected needs one SYMBOL, path needs FROM and TO");
+        return ExitCode::from(2);
+    }
+    let mut ids = Vec::new();
+    for n in names {
+        match named(&g, n) {
+            Ok(id) => ids.push(id),
+            Err(code) => return code,
+        }
+    }
+    let over: Vec<&str> = over.split(',').collect();
+    let l = g.lanes();
+    let line = |step: u16, row: usize| {
+        let file = g.name(l.file[row]);
+        let at = match l.start[row] {
+            u32::MAX => "-".to_string(),
+            o => line_of(src, file, o),
+        };
+        println!(
+            "{cmd}\t{step}\t{}\t{}\t{}\t{}\t{file}:{at}",
+            g.name(l.subject[row]),
+            g.predicate(row),
+            g.name(l.object[row]),
+            g.name(l.grade[row])
+        );
+    };
+    let mut sp = g.space();
+    if cmd == "path" {
+        let bound = g.bind(&over, Dir::Forward, |_| true);
+        return match g.path(ids[0], ids[1], &bound, &mut sp) {
+            Err(e) => {
+                println!("REFUSED\tpath\t{e:?}");
+                ExitCode::from(3)
+            }
+            Ok(None) => {
+                println!("UNKNOWN\tno-path-in-store");
+                ExitCode::from(4)
+            }
+            Ok(Some(rows)) => {
+                for (i, r) in rows.iter().enumerate() {
+                    line(i as u16 + 1, *r as usize);
+                }
+                ExitCode::SUCCESS
+            }
+        };
+    }
+    let members = g.bind(&["CONTAINS", "METHOD"], Dir::Forward, |_| true);
+    let bound = g.bind(&over, Dir::Backward, |_| true);
+    let mut inner = g.space();
+    let walked = g
+        .walk(&g.seed(&ids), &members, u16::MAX, &mut inner)
+        .and_then(|_| g.walk(inner.reached(), &bound, depth, &mut sp));
+    match walked {
+        Err(e) => {
+            println!("REFUSED\taffected\t{e:?}");
+            ExitCode::from(3)
+        }
+        Ok(st) => {
+            for s in bits(sp.reached()).filter(|&s| sp.hop()[s] != 0) {
+                line(sp.hop()[s], sp.via()[s] as usize);
+            }
+            let found = bits(sp.reached()).filter(|&s| sp.hop()[s] != 0).count();
+            println!(
+                "affected\tsymbols={found}\trows={}\tdepth={depth}",
+                st.fired
+            );
+            ExitCode::SUCCESS
+        }
+    }
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.len() < 3 {
-        eprintln!("usage: cg_query <store_dir> <src_root> symbols [SUBSTR] | sweep | callers|callees|impact|refs SYMBOL | effects SYMBOL|--kind EFFECT:KIND | impact-report SYMBOL [--deps a,b | --consumers-closed] [--targets CRATE=LIST]... [--exclude CRATE=REGION]... [--no-freshness]");
+        eprintln!("usage: cg_query <store_dir> <src_root> symbols [SUBSTR] | sweep | callers|callees|impact|refs SYMBOL | affected SYMBOL [--depth N] [--over PRED,..] | path FROM TO [--over PRED,..] | effects SYMBOL|--kind EFFECT:KIND | impact-report SYMBOL [--deps a,b | --consumers-closed] [--targets CRATE=LIST]... [--exclude CRATE=REGION]... [--no-freshness]");
         return ExitCode::from(2);
     }
     let (store, src, cmd) = (
@@ -375,6 +519,9 @@ fn main() -> ExitCode {
             return ExitCode::from(3);
         }
     };
+    if cmd == "affected" || cmd == "path" {
+        return walk(&g, &src, cmd, &args[3..]);
+    }
     if cmd == "symbols" {
         let sub = args.get(3).map(String::as_str).unwrap_or("");
         let mut p = 0u32;

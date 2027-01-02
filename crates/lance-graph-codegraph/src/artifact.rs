@@ -357,6 +357,11 @@ impl Lanes {
             .map_or("", |k| symbols.name(self.other_pred[k].1))
     }
 
+    /// `(row, predicate text id)` of each [`P_OTHER`] row, ascending by row.
+    pub fn other_predicates(&self) -> &[(u32, u32)] {
+        &self.other_pred
+    }
+
     /// The recorded file digest of `krate`, if its file was read.
     pub fn digest_of(&self, krate: u32) -> Option<u64> {
         self.digests.iter().find(|d| d.0 == krate).map(|d| d.1)

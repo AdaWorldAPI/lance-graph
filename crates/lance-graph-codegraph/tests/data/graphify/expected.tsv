@@ -1,0 +1,28 @@
+affected	shop	
+affected	shop_base	shop_shop@1
+affected	shop_base_close	
+affected	shop_rationale_1	
+affected	shop_run	
+affected	shop_shop	shop_run@1
+affected	shop_shop_close	shop_run@1
+affected	shop_shop_close_settle	shop_run@2,shop_shop_close@1
+affected	shop_shop_init	shop_run@1
+affected	shop_unused	
+affected	store	shop@1,shop_run@2,shop_shop@1,shop_shop_close@1,shop_shop_close_settle@1,shop_shop_init@1
+affected	store_ledger	shop@1,shop_run@2,shop_shop@1,shop_shop_init@1
+affected	store_ledger_add	
+affected	store_total	shop@1,shop_run@2,shop_shop_close@1,shop_shop_close_settle@1,store_ledger_add@1
+paths	shop	shop@0,store@1,store_ledger@1,store_total@1
+paths	shop_base	shop_base@0
+paths	shop_base_close	shop_base_close@0
+paths	shop_rationale_1	shop_rationale_1@0
+paths	shop_run	shop_run@0,shop_shop_close@1,shop_shop_close_settle@2,shop_shop_init@1,store_ledger@2,store_total@2
+paths	shop_shop	shop_base@1,shop_shop@0,store_ledger@1
+paths	shop_shop_close	shop_shop_close@0,shop_shop_close_settle@1,store_total@1
+paths	shop_shop_close_settle	shop_shop_close_settle@0,store_total@1
+paths	shop_shop_init	shop_shop_init@0,store_ledger@1
+paths	shop_unused	shop_unused@0
+paths	store	store@0
+paths	store_ledger	store_ledger@0
+paths	store_ledger_add	store_ledger_add@0,store_total@1
+paths	store_total	store_total@0

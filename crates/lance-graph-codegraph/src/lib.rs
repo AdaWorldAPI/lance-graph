@@ -15,6 +15,7 @@ pub mod impact_report;
 mod lab_wal;
 #[cfg(test)]
 mod exo547_native_precursor;
+pub mod occurrences;
 pub mod proofs;
 pub mod query;
 
