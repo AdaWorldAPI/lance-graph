@@ -36,6 +36,13 @@ the landings and one after, landings on rows 2 and 5 and on rows 0 and 5, each
 read back by the resident W0. It fails when `collect_casts` ignores the row of
 the cast.
 
+`a_named_row_is_the_row_that_is_sealed_and_offered_again`, through `seal_cycle`
+and the existing fake sink: two owners on named rows, row 0 among them and
+written twice, a cast without a payload, and a cast of before whose row comes
+from its owner. The batch equals one frozen from landings written by hand, the
+retry offers it again, and the order the casts are handed in changes nothing. It
+also fails when `seal_cycle` no longer sorts the moves, which no test saw before.
+
 ## Still open
 
 - A caller of its own that uses `cast` with a payload and a `row_of` that counts

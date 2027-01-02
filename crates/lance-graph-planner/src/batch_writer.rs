@@ -156,6 +156,10 @@ impl<P> BatchWriter<P> {
     /// to this cast from here on ([`row_of`](Self::row_of)), whatever else is
     /// cast before or after it. It is an address of its own: one mailbox may
     /// land on several rows, and several mailboxes on one.
+    ///
+    /// The writer keeps 8 bytes and 1 bit for each cast up to the last one that
+    /// named a row, for as long as it keeps the cast itself: a drain takes the
+    /// payloads alone.
     pub fn cast_at(
         &mut self,
         on_behalf: MailboxId,

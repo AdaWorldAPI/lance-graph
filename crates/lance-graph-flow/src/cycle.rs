@@ -159,7 +159,9 @@ pub struct ThoughtCycle<'s, 'a> {
     live: Vec<Thought>,
     /// The last move applied to the mailbox.
     at: KanbanMove,
-    /// The W0 row of each cast staged and not yet collected, in cast order.
+    /// The W0 row of each cast staged and not yet collected, in cast order:
+    /// what `next_row` answers, and whether a cast is staged. Where a landing
+    /// goes is not read here but from its cast.
     rows: VecDeque<u64>,
     tie: TieRule,
     /// The slot the tie rule picked in the last evaluation.
