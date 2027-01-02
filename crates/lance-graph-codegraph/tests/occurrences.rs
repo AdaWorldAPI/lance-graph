@@ -142,7 +142,7 @@ fn two_call_sites_are_one_caller_and_two_rows() {
         .walk(&g.seed(&[settle]), &calls, 1, &mut sp)
         .expect("walk");
     assert_eq!((st.reached - 1, st.fired), (1, 2));
-    assert_eq!(calls.rows_of(settle).count(), 2);
+    assert_eq!(calls.rows_of(settle).len(), 2);
     let sites: Vec<u32> = bits(sp.fired()).map(|r| g.lanes().start[r]).collect();
     assert_eq!(sites.len(), 2);
     assert_ne!(sites[0], sites[1]);
@@ -163,7 +163,7 @@ fn a_name_matched_caller_is_outside_the_graded_masks() {
     assert!(graded.iter().flatten().all(|&w| w == 0));
     let g = cg.occurrences();
     let named = g.bind(&["CALLS_NAMED"], Dir::Backward, |_| true);
-    assert_eq!(named.rows_of(id(&g, "store_total")).count(), 4);
+    assert_eq!(named.rows_of(id(&g, "store_total")).len(), 4);
 }
 
 #[test]
@@ -200,7 +200,7 @@ fn without_a_depth_it_is_the_confirmed_impact() {
             .expect("walk");
         // `edge+` holds the start only when a row leads back to it.
         let back = calls
-            .rows_of(s)
+            .each_row_of(s)
             .chain(bits(sp.fired()).map(|r| r as u32))
             .any(|r| g.lanes().subject[r as usize] == s);
         let mut mine = vec![0u64; cg.words()];
@@ -407,7 +407,7 @@ fn nothing_between_two_symbols_is_folded_away() {
     let g = cg.occurrences();
     let (a, b) = (g.id("k::a").expect("a"), g.id("k::b").expect("b"));
     let n = |preds: &[&str], dir, keep: fn(&str) -> bool, of| {
-        g.bind(preds, dir, keep).rows_of(of).count()
+        g.bind(preds, dir, keep).rows_of(of).len()
     };
     let all = |_: &str| true;
     assert_eq!(n(&["CALLS_RESOLVED"], Dir::Forward, all, a), 2);
@@ -426,7 +426,7 @@ fn nothing_between_two_symbols_is_folded_away() {
     // Entered from the other end it is the same rows.
     let turned = g.bind(&["CALLS_RESOLVED"], Dir::Forward, all).reversed();
     assert_eq!(turned.rows(), calls.rows());
-    assert!(turned.rows_of(b).eq(calls.rows_of(b)));
+    assert!(turned.rows_of(b) == calls.rows_of(b));
 }
 
 /// The cube's own counts over the same relation: its support is the symbols one
@@ -450,7 +450,7 @@ fn one_step_is_the_cubes_support_and_bag_count() {
                     Dir::Backward => g.lanes().subject[r as usize],
                     Dir::Forward => g.lanes().object[r as usize],
                 };
-                let ends: Vec<u32> = bound.rows_of(s).map(far).collect();
+                let ends: Vec<u32> = bound.each_row_of(s).map(far).collect();
                 assert_eq!(ends.len() as u64, cube.sites, "{dir:?} {p}");
                 let support = cg.positions_of(&g.seed(&ends));
                 assert_eq!(support, cube.graded.confirmed, "{dir:?} {p}");
@@ -491,7 +491,7 @@ fn after_a_refresh_the_walk_reads_the_new_rows() {
     let users = |cg: &Codegraph, preds: &[&str], of: &str| {
         let g = cg.occurrences();
         let id = g.id(of).expect("symbol");
-        g.bind(preds, Dir::Backward, |_| true).rows_of(id).count()
+        g.bind(preds, Dir::Backward, |_| true).rows_of(id).len()
     };
     assert_eq!(users(&cg, &["CALLS_NAMED"], "k::b"), 1);
     write_rows(&dir, &[("k", &after)]);
@@ -500,4 +500,30 @@ fn after_a_refresh_the_walk_reads_the_new_rows() {
     assert_eq!(users(&cg, &["CALLS_NAMED"], "k::b"), 0);
     assert_eq!(users(&cg, &["CALLS_NAMED"], "k::a"), 1);
     assert_eq!(users(&cg, &["USES"], "k::c"), 1);
+}
+
+/// A reader of the interface as #2592 published it: a slice that outlives the
+/// call, a length, a binding shared between threads.
+#[test]
+fn a_binding_still_lends_its_rows_as_a_slice() {
+    fn lend<'b>(bound: &'b Binding<'_>, id: u32) -> &'b [u32] {
+        bound.rows_of(id)
+    }
+    fn shared<T: Send + Sync>(_: &T) {}
+    let store = shop();
+    let g = store.occurrences();
+    let mut rows = 0;
+    for dir in [Dir::Forward, Dir::Backward] {
+        let bound = g.bind(&DEPENDS, dir, |_| true);
+        shared(&bound);
+        for id in 0..g.space().hop().len() as u32 {
+            let lent = lend(&bound, id);
+            assert!(lent.iter().copied().eq(bound.each_row_of(id)), "{id}");
+            assert!(lent.is_sorted());
+            rows += lent.len();
+        }
+        assert!(lend(&bound, u32::MAX).is_empty());
+    }
+    assert_eq!(rows, 2 * g.bind(&DEPENDS, Dir::Forward, |_| true).len());
+    assert!(rows > 0);
 }

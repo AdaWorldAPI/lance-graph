@@ -28,6 +28,8 @@
 //! of any other predicate may name a symbol without one. Ids are local to one
 //! opened store.
 
+use std::sync::OnceLock;
+
 use ndarray::simd::{mask_gather_u32_under, mask_or_assign, mask_scatter_or_u32};
 
 use crate::artifact::{Lanes, Symbols, P_OTHER};
@@ -179,17 +181,44 @@ pub struct Binding<'a> {
     order: &'a RowOrder,
     dir: Dir,
     rows: Vec<u64>,
+    /// The admitted rows one after the other, for [`Binding::rows_of`] only.
+    listed: OnceLock<Groups>,
 }
 
 impl<'a> Binding<'a> {
-    /// The admitted rows entered from symbol `id`, ascending: its occurrences.
-    /// Their number is its multiplicity.
-    pub fn rows_of(&self, id: u32) -> impl Iterator<Item = u32> + '_ {
-        let groups = match self.dir {
+    fn groups(&self) -> &'a Groups {
+        match self.dir {
             Dir::Forward => &self.order.by_subject,
             Dir::Backward => &self.order.by_object,
-        };
-        groups
+        }
+    }
+
+    /// The admitted rows entered from symbol `id`, ascending: its occurrences.
+    /// The length is its multiplicity. The first call lists the admitted rows
+    /// of every symbol once; [`Binding::each_row_of`], which a walk reads, needs
+    /// no list.
+    pub fn rows_of(&self, id: u32) -> &[u32] {
+        let listed = self.listed.get_or_init(|| {
+            let mut at = Vec::with_capacity(self.len());
+            let symbols = self.groups().span.len() as u32;
+            let span = (0..symbols)
+                .map(|s| {
+                    let from = at.len() as u32;
+                    at.extend(self.each_row_of(s));
+                    (from, at.len() as u32)
+                })
+                .collect();
+            Groups { span, at: Some(at) }
+        });
+        match (listed.span.get(id as usize), &listed.at) {
+            (Some(&(from, to)), Some(at)) => &at[from as usize..to as usize],
+            _ => &[],
+        }
+    }
+
+    /// [`Binding::rows_of`] one by one, read through the shared order.
+    pub fn each_row_of(&self, id: u32) -> impl Iterator<Item = u32> + '_ {
+        self.groups()
             .rows_of(id)
             .filter(|&row| has(&self.rows, row as usize))
     }
@@ -217,7 +246,11 @@ impl<'a> Binding<'a> {
             Dir::Forward => Dir::Backward,
             Dir::Backward => Dir::Forward,
         };
-        Self { dir, ..self }
+        Self {
+            dir,
+            listed: OnceLock::new(),
+            ..self
+        }
     }
 }
 
@@ -361,7 +394,12 @@ impl<'a> Occurrences<'a> {
             mask_gather_u32_under(&kept, n, &self.lanes.grade, &rows, &mut graded);
             rows = graded;
         }
-        Binding { order, dir, rows }
+        Binding {
+            order,
+            dir,
+            rows,
+            listed: OnceLock::new(),
+        }
     }
 
     /// The lane a row is entered by and the lane it leads to.
@@ -424,7 +462,7 @@ impl<'a> Occurrences<'a> {
             steps += 1;
             sp.next.fill(0);
             for s in bits(&sp.frontier) {
-                for row in bound.rows_of(s as u32) {
+                for row in bound.each_row_of(s as u32) {
                     set(&mut sp.fired, row as usize);
                     let to = far[row as usize] as usize;
                     if sp.hop[to] == UNREACHED {
